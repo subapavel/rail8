@@ -345,12 +345,16 @@ Two rolls of the pool's nodes:
      409 until the roll ends. The UI says to try again after the roll.
 2. Once every live node names the same current key, each node's tick seals again up to 100 rows still under another key.
    Each batch is one transaction under the store's row lock. The ticks also ask the configuration to bind its rows again
-   under the new key. Sealing again changes a row's key id and nonce only: its `changed_at` and `changed_by` stay those of
-   the last person who wrote it. When no row of any table is left under another key, the node that sealed the last one
-   writes the audit row `secret.key-changed`, subject `secret-store`. Its actor is the node, its way `local`, and its
-   detail the old and the new key's ids and the number of rows.
-3. Once `GET /admin/secrets` shows no row under the old key, each node is restarted without
-   `RAIL8_SECRETS_KEY_PREVIOUS`.
+   under the new key, in that same transaction. Sealing again changes a row's key id and nonce only: its `changed_at` and
+   `changed_by` stay those of the last person who wrote it. When no row of any table is left under another key, the node
+   that finished the change writes the audit row `secret.key-changed`, subject `secret-store`, in the transaction of that
+   last batch, so a node that stops before the commit leaves the batch and the row undone, and the next tick does both.
+   Its actor is the node, its way `local`, and its detail the old and the new key's ids and the number of rows. A node
+   does none of this until the configuration has registered its tables with the store, as a node does right after it joins.
+3. The number `rowsUnderAnotherKey` of `GET /admin/secrets` counts the rows left under another key: the secrets sealed under
+   a key other than the common current key, and the configuration's tags (objects, consents and history) bound under a
+   previous key of a live node. The ticks and the drop of the previous key count the same rows. Once it is 0, each node is
+   restarted without `RAIL8_SECRETS_KEY_PREVIOUS`.
 
 - A node that starts without the old key while rows remain under it refuses its start, as above. A pool rolled back to
   the old key changes back the same way.
@@ -466,8 +470,8 @@ The list answers, for each secret:
 
 It also answers:
 - the names that a use names and the store does not hold, with their users;
-- the key's state: each live node's key ids, the rows under another key than the common one, and whether a previous key
-  is still set;
+- the key's state: each live node's key ids, `rowsUnderAnotherKey` (the secrets and the bound configuration rows left under
+  another key, as step 3 of changing the key defines it), and whether a previous key is still set;
 - the node that answered.
 
 The refusals and their codes:

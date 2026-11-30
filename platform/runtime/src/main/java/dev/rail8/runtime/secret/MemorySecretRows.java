@@ -189,6 +189,11 @@ final class MemorySecretRows implements SecretRows {
     }
 
     @Override
+    public <T> Future<T> read(Function<SqlConnection, Future<T>> work) {
+        return work.apply(null);
+    }
+
+    @Override
     public Future<Listing> listing() {
         synchronized (db) {
             return Future.succeededFuture(new Listing(db.rows.values().stream().map(Stored::meta).toList(), List.copyOf(db.uses), live(db.nodes),

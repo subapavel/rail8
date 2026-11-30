@@ -11,6 +11,7 @@ import java.util.Set;
 import dev.rail8.runtime.deploy.Secrets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The in-memory store passes the {@link SecretStoreContract}, and refuses a store beyond its limits. */
@@ -19,7 +20,89 @@ class MemorySecretStoreTest extends SecretStoreContract {
     final MemorySecretRows.Db db = new MemorySecretRows.Db();
     final Map<String, Long> epochs = new HashMap<>();
 
-    @Override SecretRows rows() { return new MemorySecretRows(db); }
+    /** Told, for each write, the connection its work ran on and whether it committed: what a table of bound rows needs to keep its changes. */
+    final List<java.util.function.BiConsumer<io.vertx.sqlclient.SqlConnection, Boolean>> ended = new java.util.ArrayList<>();
+    /** Whether a write's work runs on a connection of its own, as in Postgres, instead of none. */
+    boolean transactional;
+
+    @Override SecretRows rows() {
+        SecretRows real = new MemorySecretRows(db);
+        return transactional ? withConnections(real) : real;
+    }
+
+    @SuppressWarnings("unchecked")
+    private SecretRows withConnections(SecretRows real) {
+        return (SecretRows) java.lang.reflect.Proxy.newProxyInstance(SecretRows.class.getClassLoader(), new Class<?>[]{SecretRows.class}, (proxy, method, args) -> {
+            try {
+                if (!method.getName().equals("write")) return method.invoke(real, args);
+                io.vertx.sqlclient.SqlConnection connection = (io.vertx.sqlclient.SqlConnection) java.lang.reflect.Proxy.newProxyInstance(
+                        SecretRows.class.getClassLoader(), new Class<?>[]{io.vertx.sqlclient.SqlConnection.class}, (c, m, a) -> switch (m.getName()) {
+                            case "hashCode" -> System.identityHashCode(c);
+                            case "equals" -> c == a[0];
+                            default -> "connection";
+                        });
+                java.util.function.Function<SecretRows.Tx, io.vertx.core.Future<Object>> work = (java.util.function.Function<SecretRows.Tx, io.vertx.core.Future<Object>>) args[1];
+                io.vertx.core.Future<Object> done = (io.vertx.core.Future<Object>) method.invoke(real, args[0], (java.util.function.Function<SecretRows.Tx, io.vertx.core.Future<Object>>) tx ->
+                        work.apply((SecretRows.Tx) java.lang.reflect.Proxy.newProxyInstance(SecretRows.class.getClassLoader(), new Class<?>[]{SecretRows.Tx.class},
+                                (t, m, a) -> {
+                                    try {
+                                        return m.getName().equals("connection") ? connection : m.invoke(tx, a);
+                                    } catch (java.lang.reflect.InvocationTargetException failure) {
+                                        throw failure.getCause();
+                                    }
+                                })));
+                done.onComplete(result -> ended.forEach(e -> e.accept(connection, result.succeeded())));
+                return done;
+            } catch (java.lang.reflect.InvocationTargetException failure) {
+                throw failure.getCause();
+            }
+        });
+    }
+
+    /** A table of bound rows, {@code under} of them under the previous key {@code K1}: its changes are kept only by a write that commits. */
+    final class Table implements SecretStore.BoundRows {
+        long under;
+        private final Map<io.vertx.sqlclient.SqlConnection, Long> moved = new java.util.IdentityHashMap<>();
+
+        Table(long under) {
+            this.under = under;
+            ended.add((connection, committed) -> {
+                Long n = moved.remove(connection);
+                if (committed && n != null) this.under -= n;
+            });
+        }
+
+        @Override public io.vertx.core.Future<Long> countUnder(io.vertx.sqlclient.SqlConnection tx, byte[] keyId) {
+            return io.vertx.core.Future.succeededFuture(java.util.Arrays.equals(keyId, Seal.keyId(K1)) ? under - moved.getOrDefault(tx, 0L) : 0L);
+        }
+
+        @Override public io.vertx.core.Future<Integer> bindAgain(io.vertx.sqlclient.SqlConnection tx, int max) {
+            long n = under - moved.getOrDefault(tx, 0L);
+            moved.merge(tx, n, Long::sum);
+            return io.vertx.core.Future.succeededFuture((int) n);
+        }
+    }
+
+    @Test
+    void aStopBetweenTheLastRebindAndTheEventLeavesBothToTheNextTick() {
+        transactional = true;
+        Node a = start("a", K1);
+        SecretStore.Binding old = bind(a, "a setting");
+        a = restart(a, K2, K1);
+        Table table = new Table(1);
+        a.store.register(table);
+        db.auditFails(true);
+        failingTick(a);
+        assertEquals(1, table.under, "the rebind did not outlive the event it belongs to");
+        assertEquals(List.of(), audit("secret.key-changed"));
+        assertTrue(a.store.verify(old, "a setting".getBytes()), "the previous key is kept");
+        db.auditFails(false);
+        a.tick();
+        assertEquals(0, table.under);
+        assertEquals(1, audit("secret.key-changed").size(), "the retry finishes the change");
+        assertFalse(a.store.verify(old, "a setting".getBytes()), "and the key is dropped after it");
+        assertNoValueCaptured();
+    }
 
     @Override long join(String node) {
         long epoch = epochs.merge(node, 1L, Long::sum);
@@ -124,6 +207,7 @@ class MemorySecretStoreTest extends SecretStoreContract {
             }
             @Override public io.vertx.core.Future<List<NodeKeys>> liveNodes() { return inner.liveNodes(); }
             @Override public io.vertx.core.Future<List<NodeKeys>> sharedNodes(io.vertx.sqlclient.SqlConnection tx) { return inner.sharedNodes(tx); }
+            @Override public <T> io.vertx.core.Future<T> read(java.util.function.Function<io.vertx.sqlclient.SqlConnection, io.vertx.core.Future<T>> work) { return inner.read(work); }
             @Override public io.vertx.core.Future<Listing> listing() { return inner.listing(); }
         };
         Node b = start("b", K1);
