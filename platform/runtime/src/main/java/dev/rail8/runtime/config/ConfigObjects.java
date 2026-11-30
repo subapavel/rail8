@@ -1128,6 +1128,7 @@ public final class ConfigObjects implements ConfigStore {
             }
             if (Jcs.inexact(value)) throw invalid("values." + field, "a number is a whole number within ±2^53");
             if (value instanceof String s) {
+                if (s.indexOf('\0') >= 0) throw invalid("values." + field, "a text holds no U+0000");
                 boolean secret = form.secrets().contains(field);
                 if (secret) secretReference("values." + field, s);
                 else if (s.contains(REFERENCE)) throw invalid("values." + field, "only a secret field holds secret://");
@@ -1212,6 +1213,7 @@ public final class ConfigObjects implements ConfigStore {
         }
         for (Object host : list) {
             if (((String) host).contains(REFERENCE)) throw invalid("values." + ALLOWED_HOSTS, "only a secret field holds secret://");
+            if (((String) host).indexOf('\0') >= 0) throw invalid("values." + ALLOWED_HOSTS, "a text holds no U+0000");
         }
         return list.stream().map(String.class::cast).toList();
     }

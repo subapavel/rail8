@@ -83,6 +83,23 @@ class AdminServerConfigTest extends AdminAccessFixture {
     }
 
     @Test
+    void aSaveChecksEachNumberAsItsBodyWritesIt() {
+        String files = "/admin/config/connections/acme/files";
+        String etag = emptyEtag(files);
+        for (String port : List.of("443.00000000000000001", "442.99999999999999999", "443.5")) {
+            Answer answer = raw(connections, "POST", files + "/-/save", "{\"expect\": \"" + etag
+                    + "\", \"adapter\": \"sftp\", \"values\": {\"host\": \"files.example\", \"port\": " + port + "}}");
+            assertEquals(422, answer.status(), port + ": " + answer.body());
+            assertEquals("invalid", answer.code(), answer.body());
+            assertEquals("values.port", answer.json().getJsonObject("values").getString("field"), answer.body());
+        }
+        Answer whole = raw(connections, "POST", files + "/-/save", "{\"expect\": \"" + etag
+                + "\", \"adapter\": \"sftp\", \"values\": {\"host\": \"files.example\", \"port\": 443.0}}");
+        assertEquals(200, whole.status(), "443.0 is the whole number 443: " + whole.body());
+        assertEquals(443L, whole.json().getJsonObject("draft").getJsonObject("values").getLong("port"), whole.body());
+    }
+
+    @Test
     void aConnectionIsSavedConsentedActivatedStoppedAndStartedThroughItsRoutes() {
         String etag = emptyEtag(API);
         JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", etag).put("adapter", "web").put("values", PARTNER));
