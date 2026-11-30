@@ -4,7 +4,8 @@
 
 Date 2026-11-30. The bench of the first build step of the counts by status: `bench/counts_bench.py`, which measures the
 statement of `GET /admin/message-status-counts` (`PgMessageList.counts`) and V37 on the quickstart's Postgres. The numbers
-below are one full run at commit e014f76 with a clean tree. An earlier full run of the same harness, before the copy for the
+below are one full run at commit e014f76 with a clean tree, and the intake against main run again at commit 4585ecb, whose
+method charges each database's autovacuum to its own run. An earlier full run of the same harness, before the copy for the
 intake beside counts and the autovacuum after retention were added, is quoted where it differs.
 
 Machine: the session's cloud VM, KVM, 4 vCPU Intel Xeon @ 2.30 GHz, 15.7 GB, no swap, kernel 6.18.44-fc-v880, Docker 29.9.3.
@@ -39,24 +40,34 @@ force_custom_plan. One warm run, then three; the median is the gate's number. Th
 | a key one message carries | **17.6 ms** (12.7 / 17.6 / 24.0) | 11.8 ms | 1 / 0 / 0 / 0 |
 
 All three are under a second: the gate passes. Every count of the hour came from the index alone, with no heap fetch.
+The one flow's count ran with its two parallel workers; it was not timed with none.
 `--check` runs this part as the standing regression check: it exits 1 when one of the three is a second or more, or when
 Postgres ends one.
 
 ### The gate: healthy committed intake at V37 against main
 
 Two empty databases, `healthy_main` migrated to V36 (main's schema at f8ca5eeac: V37 is the only difference in
-`deploy/postgres`) and `healthy_v37` to V37, written by pgbench in turn, the first of each round alternating; before each
-run a checkpoint and no vacuum running. One client, synchronous commits. A transaction writes 100 messages as the
-recorder's batch does: three rows each into `messages` with the recorder's columns and `on conflict do nothing`, and a key
-each into `message_keys`; ids are random UUIDs, as the node's; 1 % of the last steps fail. 200 000 messages a round, each
-table's autovacuum on as shipped. WAL is the server's `pg_current_wal_lsn` over the run, with full-page images.
+`deploy/postgres`) and `healthy_v37` to V37, written by pgbench in turn, the first of each round alternating. Before each
+run: a checkpoint, and nothing vacuumed or due in either database. One client, synchronous commits. A transaction writes
+100 messages as the recorder's batch does: three rows each into `messages` with the recorder's columns and
+`on conflict do nothing`, and a key each into `message_keys`. Ids are random UUIDs, as the node's, and 1 % of the last
+steps fail. A round is 200 000 messages a side, with each table's autovacuum on as shipped.
+
+After its run, a side waits until no vacuum or analyze runs in its database and none of its tables is due by Postgres 18's
+rules. The time a vacuum ran in that wait is added to the run's own time: the **charged** rate. So the vacuums a side's
+writes make due are paid by that side, whichever round they land in. Every run of both sides was followed by such a
+vacuum. WAL is the server's
+`pg_current_wal_lsn` from the run's start to the end of that wait, with full-page images. The healthy databases are
+dropped before the storm.
 
 | | main msg/s, median | V37 msg/s, median | V37 against main, median of the ten paired rounds (range) | WAL B/msg, median main / V37 |
 |---|---|---|---|---|
-| healthy | 8 290 | 8 353 | **+3.6 %** (−12.6 % to +29.9 %) | 9 362 / 9 186 |
-| healthy, the earlier run | 8 963 | 8 787 | +3.7 % (−27.9 % to +11.3 %) | 9 473 / 9 083 |
+| healthy, charged | 6 781 | 6 778 | **+0.1 %** (−7.3 % to +8.2 %) | 9 332 / 9 332 |
+| healthy, the runs alone | 9 525 | 9 690 | +1.8 % (−2.9 % to +8.6 %) | |
+| healthy, the method before (run at e014f76) | 8 290 | 8 353 | +3.6 % (−12.6 % to +29.9 %) | 9 362 / 9 186 |
+| healthy, the method before, the earlier run | 8 963 | 8 787 | +3.7 % (−27.9 % to +11.3 %) | 9 473 / 9 083 |
 
-V37 is not below main at the median: the gate (no more than 5 % below) passes in both runs.
+V37 is not below main at the median: the gate (no more than 5 % below) passes. It passes by both methods and in all three runs.
 
 ### Reported: a storm of retries against main
 
@@ -65,33 +76,41 @@ rate over V37's, less 1.
 
 | | main msg/s, median | V37 msg/s, median | V37's cost against main, median of ten paired rounds | rate change (range) | WAL B/msg, median main / V37 |
 |---|---|---|---|---|---|
-| storm | 8 056 | 7 762 | **+9.1 %** | −8.3 % (−15.3 % to +7.8 %) | 9 068 / 9 537 |
-| storm, the earlier run | 9 402 | 9 019 | +7.8 % | −7.2 % (−12.7 % to +8.5 %) | 8 809 / 9 415 |
+| storm, charged | 6 820 | 6 588 | **+3.0 %** | −2.9 % (−7.0 % to +2.8 %) | 9 048 / 9 884 |
+| storm, the runs alone | 9 603 | 9 281 | +5.7 % | −5.4 % (−9.6 % to +3.9 %) | |
+| storm, the method before (run at e014f76) | 8 056 | 7 762 | +9.1 % | −8.3 % (−15.3 % to +7.8 %) | 9 068 / 9 537 |
+| storm, the method before, the earlier run | 9 402 | 9 019 | +7.8 % | −7.2 % (−12.7 % to +8.5 %) | 8 809 / 9 415 |
 
-Both runs are below the 10 % at which the design returns to the owner-proxy, the final one by 0.9 points.
+Every measurement is below the 10 % at which the design returns to the owner-proxy. The charged cost is +3.0 %. The
+method before measured +9.1 %, 0.9 points below the line.
 
-The rounds, final run (msg/s; the change is V37's rate against main's; autovacuums of each database's tables that ended in
-the run):
+The rounds at 4585ecb (msg/s charged; the change is V37's charged rate against main's; the vacuum after is the seconds a
+vacuum ran in the side's wait; autovacuums are those of the side's tables that ended within its run):
 
-| round, first | healthy main / V37 | change | autovacuums | storm main / V37 | change | autovacuums |
-|---|---|---|---|---|---|---|
-| 1, main | 14 210 / 13 355 | −6.0 % | 0 / 0 | 15 134 / 13 047 | −13.8 % | 0 / 0 |
-| 2, V37 | 8 843 / 11 483 | +29.9 % | 2 / 0 | 10 783 / 11 627 | +7.8 % | 2 / 0 |
-| 3, main | 9 742 / 9 120 | −6.4 % | 0 / 1 | 9 736 / 8 557 | −12.1 % | 0 / 1 |
-| 4, V37 | 9 213 / 9 438 | +2.4 % | 1 / 0 | 8 085 / 8 568 | +6.0 % | 2 / 0 |
-| 5, main | 8 033 / 9 045 | +12.6 % | 0 / 0 | 9 182 / 7 776 | −15.3 % | 0 / 0 |
-| 6, V37 | 8 546 / 7 471 | −12.6 % | 0 / 2 | 7 728 / 7 159 | −7.4 % | 2 / 0 |
-| 7, main | 7 144 / 7 658 | +7.2 % | 2 / 0 | 7 763 / 7 044 | −9.3 % | 0 / 1 |
-| 8, V37 | 6 652 / 6 967 | +4.7 % | 0 / 1 | 7 780 / 7 748 | −0.4 % | 2 / 0 |
-| 9, main | 6 997 / 7 661 | +9.5 % | 2 / 0 | 8 026 / 7 054 | −12.1 % | 0 / 1 |
-| 10, V37 | 7 301 / 6 781 | −7.1 % | 0 / 2 | 7 141 / 7 278 | +1.9 % | 2 / 0 |
+| round, first | healthy main / V37 | change | vacuum s after | autovacuums | storm main / V37 | change | vacuum s after | autovacuums |
+|---|---|---|---|---|---|---|---|---|
+| 1, main | 8 571 / 9 275 | +8.2 % | 7.9 / 7.4 | 0 / 0 | 9 783 / 9 454 | −3.4 % | 7.3 / 7.2 | 0 / 1 |
+| 2, V37 | 9 115 / 8 454 | −7.3 % | 6.6 / 7.9 | 2 / 0 | 8 659 / 8 217 | −5.1 % | 7.8 / 8.0 | 0 / 0 |
+| 3, main | 7 929 / 7 908 | −0.3 % | 8.4 / 8.4 | 0 / 0 | 7 690 / 7 174 | −6.7 % | 8.4 / 8.5 | 0 / 0 |
+| 4, V37 | 6 958 / 7 149 | +2.8 % | 8.8 / 8.5 | 0 / 0 | 7 396 / 7 111 | −3.9 % | 8.4 / 7.8 | 0 / 0 |
+| 5, main | 6 871 / 6 899 | +0.4 % | 8.5 / 9.0 | 0 / 0 | 7 189 / 6 684 | −7.0 % | 8.5 / 8.5 | 0 / 0 |
+| 6, V37 | 6 692 / 6 656 | −0.5 % | 8.5 / 8.7 | 0 / 0 | 6 451 / 6 491 | +0.6 % | 8.5 / 9.1 | 0 / 0 |
+| 7, main | 6 113 / 6 432 | +5.2 % | 9.5 / 9.1 | 0 / 0 | 6 235 / 6 101 | −2.2 % | 9.2 / 8.6 | 0 / 0 |
+| 8, V37 | 5 842 / 6 225 | +6.6 % | 9.5 / 9.1 | 0 / 0 | 5 833 / 5 694 | −2.4 % | 9.0 / 9.8 | 0 / 0 |
+| 9, main | 6 143 / 6 073 | −1.1 % | 9.1 / 9.0 | 0 / 0 | 5 621 / 5 638 | +0.3 % | 9.1 / 9.1 | 0 / 0 |
+| 10, V37 | 5 735 / 5 685 | −0.9 % | 9.0 / 9.6 | 0 / 0 | 5 765 / 5 926 | +2.8 % | 9.2 / 8.5 | 0 / 0 |
 
 Reading.
-- The spread of a round is wide (−13 % to +30 %) and follows the autovacuums: a database whose tables were vacuumed during
-  its run was the slower one of the round in 13 of the 16 rounds in which only one side had one. The rate also falls as the tables grow
-  (from about 14 000 to 7 000 msg/s over the ten rounds), and WAL per message rises with it, since each run starts after a
-  checkpoint and the first change to a page writes its full image. The median of the paired rounds is what the gate judges.
-- The vacuum's share of the WAL is not isolated: a round's WAL holds the autovacuums that ran in it.
+- With the method before, a database's tables were vacuumed during whichever run followed, often the other side's. That
+  side was the slower one of the round in 13 of the 16 rounds in which only one side had a vacuum, and the rounds spread
+  from −13 % to +30 %. Now each side waits out its own vacuums, 7 to 10 s a run on both sides, and an autovacuum ended
+  within a run in 2 of the 40 runs. The healthy rounds spread from −7 % to +8 %; nine of the ten storm rounds lie between
+  −7 % and +1 %.
+- The rate falls as the tables grow, from about 9 000 to 5 700 msg/s charged over the ten rounds. WAL per message rises
+  with it, since each run starts after a checkpoint and the first change to a page writes its full image.
+- Healthy intake writes the same WAL a message on both sides: `messages_attempts` takes no row. In the storm, V37 writes
+  9 % more WAL a message (9 884 against 9 048 B), the index's entries and their pages.
+- The median of the paired rounds is what the gate judges.
 
 ### Reported: every other count
 
@@ -210,8 +229,8 @@ setting), autovacuum was waited for, and then 100 000 more.
 
 ### What this run could not show
 
-- One machine and one run of each case: the counts have three runs each, the intake ten paired rounds, the intake beside
-  counts three rounds. Postgres ran in Docker on the VM's disk, as the quickstart runs it.
+- One machine and one run of each case: the counts have three runs each, the intake ten paired rounds (run twice, by
+  two methods), the intake beside counts three rounds. Postgres ran in Docker on the VM's disk, as the quickstart runs it.
 - Today's statement was measured on V37's indexes, as a step 1 node ran it; on main's indexes it was not measured again.
 - The node itself was not in the loop: the counts ran through psql with literal values (a custom plan, as the node's
   `force_custom_plan` gives), and intake was pgbench's transaction of 100 messages, not the node's recorder.
