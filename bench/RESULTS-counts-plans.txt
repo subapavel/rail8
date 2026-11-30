@@ -1,0 +1,1327 @@
+The plans of the bench of the counts by status (bench/counts_bench.py), the run of 2026-11-30 at commit e014f76 recorded in
+bench/RESULTS.md: EXPLAIN (ANALYZE, BUFFERS) of each case once after its timed runs, in the count's transaction (READ COMMITTED,
+plan_cache_mode force_custom_plan, jit off) with no statement timeout, on postgres:18.6 with the image's settings.
+
+=== the hour, no other condition
+Aggregate  (cost=139202.54..139202.55 rows=1 width=40) (actual time=399.666..399.677 rows=1.00 loops=1)
+  Buffers: shared hit=13966, temp read=113 written=274
+  ->  Hash Left Join  (cost=1141.57..74847.08 rows=990084 width=58) (actual time=12.941..301.869 rows=1000000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=13966, temp read=113 written=274
+        ->  Limit  (cost=0.43..61206.11 rows=990084 width=53) (actual time=0.030..159.911 rows=1000000.00 loops=1)
+              Buffers: shared hit=10424
+              ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..61206.11 rows=990084 width=53) (actual time=0.029..100.846 rows=1000000.00 loops=1)
+                    Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+                    Index Searches: 1
+                    Buffers: shared hit=10424
+        ->  Hash  (cost=1138.63..1138.63 rows=200 width=78) (actual time=12.896..12.904 rows=9302.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 855kB
+              Buffers: shared hit=3542, temp read=113 written=274
+              ->  Subquery Scan on e  (cost=1134.13..1138.63 rows=200 width=78) (actual time=7.368..11.220 rows=9302.00 loops=1)
+                    Buffers: shared hit=3542, temp read=113 written=274
+                    ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (actual time=7.366..10.531 rows=9302.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1568kB
+                          Buffers: shared hit=3542, temp read=113 written=274
+                          ->  Append  (cost=0.00..806.65 rows=14555 width=76) (actual time=0.009..3.780 rows=15302.00 loops=1)
+                                Buffers: shared hit=3542
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.009..0.141 rows=1000.00 loops=1)
+                                      Buffers: shared hit=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.012..0.096 rows=750.00 loops=1)
+                                      Buffers: shared hit=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.011..0.971 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared hit=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (actual time=0.021..1.644 rows=11000.00 loops=1)
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=3466
+Planning:
+  Buffers: shared hit=544
+Planning Time: 1.394 ms
+Execution Time: 400.136 ms
+
+=== the hour, one flow of twenty
+Aggregate  (cost=62764.76..62764.77 rows=1 width=40) (actual time=103.515..111.779 rows=1.00 loops=1)
+  Buffers: shared hit=13974, temp read=113 written=274
+  ->  Hash Left Join  (cost=2141.59..61710.78 rows=16215 width=58) (actual time=17.983..106.193 rows=50000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=13974, temp read=113 written=274
+        ->  Limit  (cost=1000.45..60364.93 rows=16215 width=53) (actual time=4.315..80.949 rows=50000.00 loops=1)
+              Buffers: shared hit=10432
+              ->  Gather Merge  (cost=1000.45..60364.93 rows=16215 width=53) (actual time=4.312..77.680 rows=50000.00 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=10432
+                    ->  Parallel Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..57493.29 rows=6756 width=53) (actual time=0.040..56.053 rows=16666.67 loops=3)
+                          Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                          Filter: ((flow = 'flow-01'::text) AND (step_name = 'ingress'::text))
+                          Rows Removed by Filter: 316667
+                          Heap Fetches: 0
+                          Index Searches: 1
+                          Buffers: shared hit=10432
+        ->  Hash  (cost=1138.63..1138.63 rows=200 width=78) (actual time=13.640..13.647 rows=9302.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 855kB
+              Buffers: shared hit=3542, temp read=113 written=274
+              ->  Subquery Scan on e  (cost=1134.13..1138.63 rows=200 width=78) (actual time=7.794..11.781 rows=9302.00 loops=1)
+                    Buffers: shared hit=3542, temp read=113 written=274
+                    ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (actual time=7.792..11.085 rows=9302.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1568kB
+                          Buffers: shared hit=3542, temp read=113 written=274
+                          ->  Append  (cost=0.00..806.65 rows=14555 width=76) (actual time=0.027..3.968 rows=15302.00 loops=1)
+                                Buffers: shared hit=3542
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.025..0.177 rows=1000.00 loops=1)
+                                      Buffers: shared hit=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.012..0.119 rows=750.00 loops=1)
+                                      Buffers: shared hit=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.010..1.007 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared hit=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (actual time=0.028..1.652 rows=11000.00 loops=1)
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=3466
+Planning:
+  Buffers: shared hit=544
+Planning Time: 1.826 ms
+Execution Time: 112.298 ms
+
+=== the hour, a key one message carries
+Aggregate  (cost=1364.10..1364.11 rows=1 width=40) (actual time=12.223..12.231 rows=1.00 loops=1)
+  Buffers: shared hit=3558, temp read=113 written=274
+  ->  Hash Right Join  (cost=1358.39..1363.65 rows=7 width=58) (actual time=12.215..12.223 rows=1.00 loops=1)
+        Hash Cond: (dlq.id = a.id)
+        Buffers: shared hit=3558, temp read=113 written=274
+        ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (actual time=8.279..11.440 rows=9302.00 loops=1)
+              Group Key: dlq.id
+              Batches: 5  Memory Usage: 681kB  Disk Usage: 1568kB
+              Buffers: shared hit=3542, temp read=113 written=274
+              ->  Append  (cost=0.00..806.65 rows=14555 width=76) (actual time=0.014..4.109 rows=15302.00 loops=1)
+                    Buffers: shared hit=3542
+                    ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.013..0.207 rows=1000.00 loops=1)
+                          Buffers: shared hit=23
+                    ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.016..0.138 rows=750.00 loops=1)
+                          Buffers: shared hit=11
+                    ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.012..1.018 rows=2552.00 loops=1)
+                          Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                          Buffers: shared hit=42
+                    ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (actual time=0.030..1.704 rows=11000.00 loops=1)
+                          Heap Fetches: 0
+                          Index Searches: 1
+                          Buffers: shared hit=3466
+        ->  Hash  (cost=224.17..224.17 rows=7 width=53) (actual time=0.115..0.118 rows=1.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 9kB
+              Buffers: shared hit=16
+              ->  Subquery Scan on a  (cost=224.08..224.17 rows=7 width=53) (actual time=0.110..0.113 rows=1.00 loops=1)
+                    Buffers: shared hit=16
+                    ->  Limit  (cost=224.08..224.10 rows=7 width=53) (actual time=0.108..0.111 rows=1.00 loops=1)
+                          Buffers: shared hit=16
+                          ->  Sort  (cost=224.08..224.10 rows=7 width=53) (actual time=0.106..0.108 rows=1.00 loops=1)
+                                Sort Key: m.started_at DESC, m.id DESC
+                                Sort Method: quicksort  Memory: 25kB
+                                Buffers: shared hit=16
+                                ->  Nested Loop  (cost=1.11..223.98 rows=7 width=53) (actual time=0.076..0.078 rows=1.00 loops=1)
+                                      Buffers: shared hit=10
+                                      ->  Index Only Scan Backward using message_keys_name_value_message on message_keys k  (cost=0.56..4.86 rows=15 width=37) (actual time=0.044..0.045 rows=1.00 loops=1)
+                                            Index Cond: ((name = 'order'::text) AND (value = 'o2000000'::text))
+                                            Heap Fetches: 0
+                                            Index Searches: 1
+                                            Buffers: shared hit=5
+                                      ->  Index Scan using messages_pkey on messages m  (cost=0.56..28.66 rows=2 width=53) (actual time=0.028..0.028 rows=1.00 loops=1)
+                                            Index Cond: ((id = k.message_id) AND (step = 0) AND (attempt = 1))
+                                            Filter: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                                            Index Searches: 1
+                                            Buffers: shared hit=5
+Planning:
+  Buffers: shared hit=654
+Planning Time: 1.882 ms
+Execution Time: 12.627 ms
+
+=== the hour, a key 500 000 messages carry
+Aggregate  (cost=73891.29..73891.30 rows=1 width=40) (actual time=588.379..610.864 rows=1.00 loops=1)
+  Buffers: shared hit=206658, temp read=17136 written=17387
+  ->  Hash Left Join  (cost=66606.45..71451.64 rows=37533 width=58) (actual time=341.203..560.669 rows=500000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=206658, temp read=17136 written=17387
+        ->  Limit  (cost=65465.31..69836.65 rows=37533 width=53) (actual time=328.216..478.219 rows=500000.00 loops=1)
+              Buffers: shared hit=203116, temp read=17023 written=17113
+              ->  Gather Merge  (cost=65465.31..69836.65 rows=37533 width=53) (actual time=328.213..447.987 rows=500000.00 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=203116, temp read=17023 written=17113
+                    ->  Sort  (cost=64465.29..64504.39 rows=15639 width=53) (actual time=324.502..351.149 rows=166666.67 loops=3)
+                          Sort Key: m.started_at DESC, m.id DESC
+                          Sort Method: external merge  Disk: 11712kB
+                          Buffers: shared hit=203116, temp read=17023 written=17113
+                          Worker 0:  Sort Method: external merge  Disk: 8936kB
+                          Worker 1:  Sort Method: external merge  Disk: 11752kB
+                          ->  Parallel Hash Join  (cost=6862.72..63375.81 rows=15639 width=53) (actual time=204.400..287.922 rows=166666.67 loops=3)
+                                Hash Cond: (m.id = k.message_id)
+                                Buffers: shared hit=203084, temp read=12973 written=13044
+                                ->  Parallel Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..55430.62 rows=412535 width=53) (actual time=0.070..38.999 rows=333333.33 loops=3)
+                                      Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=10433
+                                ->  Parallel Hash  (cost=6419.89..6419.89 rows=35392 width=37) (actual time=99.930..99.932 rows=166666.67 loops=3)
+                                      Buckets: 131072 (originally 131072)  Batches: 8 (originally 1)  Memory Usage: 5504kB
+                                      Buffers: shared hit=192651, temp written=3088
+                                      ->  Parallel Index Only Scan Backward using message_keys_name_value_message on message_keys k  (cost=0.56..6419.89 rows=35392 width=37) (actual time=0.036..50.301 rows=166666.67 loops=3)
+                                            Index Cond: ((name = 'tenant'::text) AND (value = 'big'::text))
+                                            Heap Fetches: 0
+                                            Index Searches: 1
+                                            Buffers: shared hit=192651
+        ->  Hash  (cost=1138.63..1138.63 rows=200 width=78) (actual time=12.970..12.980 rows=9302.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 855kB
+              Buffers: shared hit=3542, temp read=113 written=274
+              ->  Subquery Scan on e  (cost=1134.13..1138.63 rows=200 width=78) (actual time=7.435..11.385 rows=9302.00 loops=1)
+                    Buffers: shared hit=3542, temp read=113 written=274
+                    ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (actual time=7.433..10.641 rows=9302.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1568kB
+                          Buffers: shared hit=3542, temp read=113 written=274
+                          ->  Append  (cost=0.00..806.65 rows=14555 width=76) (actual time=0.029..3.602 rows=15302.00 loops=1)
+                                Buffers: shared hit=3542
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.028..0.133 rows=1000.00 loops=1)
+                                      Buffers: shared hit=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.011..0.077 rows=750.00 loops=1)
+                                      Buffers: shared hit=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.012..0.869 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared hit=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (actual time=0.022..1.610 rows=11000.00 loops=1)
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=3466
+Planning:
+  Buffers: shared hit=654
+Planning Time: 2.092 ms
+Execution Time: 613.305 ms
+
+=== the hour, a step every message passed
+Aggregate  (cost=540988.44..540988.45 rows=1 width=40) (actual time=1699.713..1742.710 rows=1.00 loops=1)
+  Buffers: shared hit=5653 read=61627, temp read=37577 written=38084
+  ->  Hash Left Join  (cost=348821.55..476632.98 rows=990084 width=58) (actual time=1159.990..1637.778 rows=1000000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=5653 read=61627, temp read=37577 written=38084
+        ->  Limit  (cost=347680.42..462992.01 rows=990084 width=53) (actual time=1145.799..1478.327 rows=1000000.00 loops=1)
+              Buffers: shared hit=2297 read=61441, temp read=37464 written=37810
+              ->  Gather Merge  (cost=347680.42..462992.01 rows=990084 width=53) (actual time=1145.797..1416.829 rows=1000000.00 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=2297 read=61441, temp read=37464 written=37810
+                    ->  Sort  (cost=346680.39..347711.73 rows=412535 width=53) (actual time=1119.243..1178.383 rows=333333.33 loops=3)
+                          Sort Key: m.started_at DESC, m.id DESC
+                          Sort Method: external merge  Disk: 23080kB
+                          Buffers: shared hit=2297 read=61441, temp read=37464 written=37810
+                          Worker 0:  Sort Method: external merge  Disk: 24840kB
+                          Worker 1:  Sort Method: external merge  Disk: 16864kB
+                          ->  Parallel Hash Semi Join  (cost=216342.21..294101.43 rows=412535 width=53) (actual time=865.820..1032.758 rows=333333.33 loops=3)
+                                Hash Cond: (m.id = s.id)
+                                Buffers: shared hit=2265 read=61441, temp read=26269 written=26576
+                                ->  Parallel Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..55430.62 rows=412535 width=53) (actual time=0.147..85.101 rows=333333.33 loops=3)
+                                      Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=12 read=10421
+                                ->  Parallel Hash  (cost=195327.00..195327.00 rows=1034543 width=37) (actual time=705.550..705.552 rows=834166.67 loops=3)
+                                      Buckets: 131072  Batches: 32  Memory Usage: 6592kB
+                                      Buffers: shared hit=2253 read=51020, temp written=17080
+                                      ->  Parallel Index Only Scan using messages_flow_step on messages s  (cost=0.56..195327.00 rows=1034543 width=37) (actual time=0.094..565.210 rows=834166.67 loops=3)
+                                            Index Cond: (step_name = 'transform'::text)
+                                            Heap Fetches: 0
+                                            Index Searches: 21
+                                            Buffers: shared hit=2253 read=51020
+        ->  Hash  (cost=1138.63..1138.63 rows=200 width=78) (actual time=14.180..14.188 rows=9302.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 855kB
+              Buffers: shared hit=3356 read=186, temp read=113 written=274
+              ->  Subquery Scan on e  (cost=1134.13..1138.63 rows=200 width=78) (actual time=8.660..12.513 rows=9302.00 loops=1)
+                    Buffers: shared hit=3356 read=186, temp read=113 written=274
+                    ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (actual time=8.658..11.827 rows=9302.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1568kB
+                          Buffers: shared hit=3356 read=186, temp read=113 written=274
+                          ->  Append  (cost=0.00..806.65 rows=14555 width=76) (actual time=0.247..4.980 rows=15302.00 loops=1)
+                                Buffers: shared hit=3356 read=186
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.246..0.591 rows=1000.00 loops=1)
+                                      Buffers: shared read=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.133..0.258 rows=750.00 loops=1)
+                                      Buffers: shared read=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.124..1.300 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared read=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (actual time=0.043..1.849 rows=11000.00 loops=1)
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=3356 read=110
+Planning:
+  Buffers: shared hit=541 read=77
+Planning Time: 2.142 ms
+Execution Time: 1744.841 ms
+
+=== the hour, a step no message passed
+Aggregate  (cost=1250.08..1250.09 rows=1 width=40) (actual time=0.557..0.561 rows=1.00 loops=1)
+  Buffers: shared hit=182
+  ->  Hash Right Join  (cost=1244.69..1249.95 rows=2 width=58) (actual time=0.552..0.555 rows=0.00 loops=1)
+        Hash Cond: (dlq.id = a.id)
+        Buffers: shared hit=182
+        ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (never executed)
+              Group Key: dlq.id
+              ->  Append  (cost=0.00..806.65 rows=14555 width=76) (never executed)
+                    ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (never executed)
+                    ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (never executed)
+                    ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (never executed)
+                          Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                    ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (never executed)
+                          Heap Fetches: 0
+                          Index Searches: 0
+        ->  Hash  (cost=110.53..110.53 rows=2 width=53) (actual time=0.539..0.541 rows=0.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 8kB
+              Buffers: shared hit=182
+              ->  Subquery Scan on a  (cost=110.51..110.53 rows=2 width=53) (actual time=0.538..0.539 rows=0.00 loops=1)
+                    Buffers: shared hit=182
+                    ->  Limit  (cost=110.51..110.51 rows=2 width=53) (actual time=0.537..0.538 rows=0.00 loops=1)
+                          Buffers: shared hit=182
+                          ->  Sort  (cost=110.51..110.51 rows=2 width=53) (actual time=0.535..0.536 rows=0.00 loops=1)
+                                Sort Key: m.started_at DESC, m.id DESC
+                                Sort Method: quicksort  Memory: 25kB
+                                Buffers: shared hit=182
+                                ->  Nested Loop  (cost=96.44..110.50 rows=2 width=53) (actual time=0.509..0.509 rows=0.00 loops=1)
+                                      Buffers: shared hit=176
+                                      ->  HashAggregate  (cost=95.88..95.89 rows=1 width=37) (actual time=0.508..0.508 rows=0.00 loops=1)
+                                            Group Key: s.id
+                                            Batches: 1  Memory Usage: 32kB
+                                            Buffers: shared hit=176
+                                            ->  Index Only Scan using messages_flow_step on messages s  (cost=0.56..95.88 rows=1 width=37) (actual time=0.506..0.506 rows=0.00 loops=1)
+                                                  Index Cond: (step_name = 'nowhere'::text)
+                                                  Heap Fetches: 0
+                                                  Index Searches: 41
+                                                  Buffers: shared hit=176
+                                      ->  Index Scan using messages_pkey on messages m  (cost=0.56..28.66 rows=2 width=53) (never executed)
+                                            Index Cond: ((id = s.id) AND (step = 0) AND (attempt = 1))
+                                            Filter: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                                            Index Searches: 0
+Planning:
+  Buffers: shared hit=618
+Planning Time: 2.236 ms
+Execution Time: 0.729 ms
+
+=== the hour, one flow and a step
+Aggregate  (cost=165250.65..165250.66 rows=1 width=40) (actual time=464.962..469.903 rows=1.00 loops=1)
+  Buffers: shared hit=157527 read=108974, temp read=113 written=274
+  ->  Hash Left Join  (cost=2142.15..164196.67 rows=16215 width=58) (actual time=30.188..463.312 rows=50000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=157527 read=108974, temp read=113 written=274
+        ->  Limit  (cost=1001.01..162850.82 rows=16215 width=53) (actual time=9.110..423.287 rows=50000.00 loops=1)
+              Buffers: shared hit=154176 read=108783
+              ->  Gather Merge  (cost=1001.01..162850.82 rows=16215 width=53) (actual time=9.107..419.519 rows=50000.00 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=154176 read=108783
+                    ->  Nested Loop Semi Join  (cost=0.99..159979.18 rows=6756 width=53) (actual time=0.099..304.482 rows=16666.67 loops=3)
+                          Buffers: shared hit=154176 read=108783
+                          ->  Parallel Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..57493.29 rows=6756 width=53) (actual time=0.047..51.589 rows=16666.67 loops=3)
+                                Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                                Filter: ((flow = 'flow-01'::text) AND (step_name = 'ingress'::text))
+                                Rows Removed by Filter: 316667
+                                Heap Fetches: 0
+                                Index Searches: 1
+                                Buffers: shared hit=10 read=10422
+                          ->  Index Scan using messages_pkey on messages s  (cost=0.56..50.71 rows=6 width=37) (actual time=0.015..0.015 rows=1.00 loops=50000)
+                                Index Cond: (id = m.id)
+                                Filter: (step_name = 'transform'::text)
+                                Rows Removed by Filter: 1
+                                Index Searches: 50000
+                                Buffers: shared hit=154166 read=98361
+        ->  Hash  (cost=1138.63..1138.63 rows=200 width=78) (actual time=21.043..21.049 rows=9302.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 855kB
+              Buffers: shared hit=3351 read=191, temp read=113 written=274
+              ->  Subquery Scan on e  (cost=1134.13..1138.63 rows=200 width=78) (actual time=12.261..18.547 rows=9302.00 loops=1)
+                    Buffers: shared hit=3351 read=191, temp read=113 written=274
+                    ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (actual time=12.258..17.682 rows=9302.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1568kB
+                          Buffers: shared hit=3351 read=191, temp read=113 written=274
+                          ->  Append  (cost=0.00..806.65 rows=14555 width=76) (actual time=0.151..6.563 rows=15302.00 loops=1)
+                                Buffers: shared hit=3351 read=191
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.149..0.467 rows=1000.00 loops=1)
+                                      Buffers: shared read=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.133..0.282 rows=750.00 loops=1)
+                                      Buffers: shared read=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.136..1.679 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared read=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (actual time=0.065..2.935 rows=11000.00 loops=1)
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=3351 read=115
+Planning:
+  Buffers: shared hit=545 read=73
+Planning Time: 2.821 ms
+Execution Time: 470.533 ms
+
+=== five minutes, no other condition
+Aggregate  (cost=12878.66..12878.67 rows=1 width=40) (actual time=49.243..49.251 rows=1.00 loops=1)
+  Buffers: shared hit=4414, temp read=113 written=274
+  ->  Hash Left Join  (cost=1141.57..7407.61 rows=84170 width=58) (actual time=14.735..41.009 rows=83333.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=4414, temp read=113 written=274
+        ->  Limit  (cost=0.43..5203.83 rows=84170 width=53) (actual time=0.032..14.494 rows=83333.00 loops=1)
+              Buffers: shared hit=872
+              ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..5203.83 rows=84170 width=53) (actual time=0.031..9.439 rows=83333.00 loops=1)
+                    Index Cond: ((started_at >= '2026-11-23 10:55:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+                    Index Searches: 1
+                    Buffers: shared hit=872
+        ->  Hash  (cost=1138.63..1138.63 rows=200 width=78) (actual time=14.687..14.694 rows=9302.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 855kB
+              Buffers: shared hit=3542, temp read=113 written=274
+              ->  Subquery Scan on e  (cost=1134.13..1138.63 rows=200 width=78) (actual time=7.931..12.880 rows=9302.00 loops=1)
+                    Buffers: shared hit=3542, temp read=113 written=274
+                    ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (actual time=7.930..12.140 rows=9302.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1568kB
+                          Buffers: shared hit=3542, temp read=113 written=274
+                          ->  Append  (cost=0.00..806.65 rows=14555 width=76) (actual time=0.008..3.979 rows=15302.00 loops=1)
+                                Buffers: shared hit=3542
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.007..0.121 rows=1000.00 loops=1)
+                                      Buffers: shared hit=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.011..0.137 rows=750.00 loops=1)
+                                      Buffers: shared hit=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.014..0.992 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared hit=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (actual time=0.021..1.777 rows=11000.00 loops=1)
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=3466
+Planning:
+  Buffers: shared hit=544
+Planning Time: 1.364 ms
+Execution Time: 49.721 ms
+
+=== the week, 2.5 million (over the limit)
+Aggregate  (cost=278505.83..278505.84 rows=1 width=40) (actual time=890.761..890.770 rows=1.00 loops=1)
+  Buffers: shared hit=3363 read=21022, temp read=113 written=274
+  ->  Hash Left Join  (cost=1141.57..148505.76 rows=2000001 width=58) (actual time=13.834..682.776 rows=2000001.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=3363 read=21022, temp read=113 written=274
+        ->  Limit  (cost=0.43..122114.56 rows=2000001 width=53) (actual time=0.040..394.878 rows=2000001.00 loops=1)
+              Buffers: shared hit=7 read=20836
+              ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..154916.84 rows=2537241 width=53) (actual time=0.039..273.679 rows=2000001.00 loops=1)
+                    Index Cond: ((started_at >= '2026-11-17 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+                    Index Searches: 1
+                    Buffers: shared hit=7 read=20836
+        ->  Hash  (cost=1138.63..1138.63 rows=200 width=78) (actual time=13.779..13.785 rows=9302.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 855kB
+              Buffers: shared hit=3356 read=186, temp read=113 written=274
+              ->  Subquery Scan on e  (cost=1134.13..1138.63 rows=200 width=78) (actual time=8.248..12.160 rows=9302.00 loops=1)
+                    Buffers: shared hit=3356 read=186, temp read=113 written=274
+                    ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (actual time=8.247..11.462 rows=9302.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1568kB
+                          Buffers: shared hit=3356 read=186, temp read=113 written=274
+                          ->  Append  (cost=0.00..806.65 rows=14555 width=76) (actual time=0.145..4.556 rows=15302.00 loops=1)
+                                Buffers: shared hit=3356 read=186
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.144..0.381 rows=1000.00 loops=1)
+                                      Buffers: shared read=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.064..0.154 rows=750.00 loops=1)
+                                      Buffers: shared read=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.090..1.080 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared read=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (actual time=0.029..1.994 rows=11000.00 loops=1)
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=3356 read=110
+Planning:
+  Buffers: shared hit=507 read=37
+Planning Time: 1.549 ms
+Execution Time: 891.208 ms
+
+=== the hour, a key 500 000 messages carry, no parallel worker
+Aggregate  (cost=78782.42..78782.43 rows=1 width=40) (actual time=1158.567..1158.579 rows=1.00 loops=1)
+  Buffers: shared hit=206634, temp read=21189 written=21369
+  ->  Hash Left Join  (cost=75775.09..76342.77 rows=37533 width=58) (actual time=949.726..1109.204 rows=500000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=206634, temp read=21189 written=21369
+        ->  Limit  (cost=74633.95..74727.78 rows=37533 width=53) (actual time=936.960..1016.391 rows=500000.00 loops=1)
+              Buffers: shared hit=203092, temp read=21076 written=21095
+              ->  Sort  (cost=74633.95..74727.78 rows=37533 width=53) (actual time=936.957..985.504 rows=500000.00 loops=1)
+                    Sort Key: m.started_at DESC, m.id DESC
+                    Sort Method: external merge  Disk: 32360kB
+                    Buffers: shared hit=203092, temp read=21076 written=21095
+                    ->  Hash Join  (cost=7977.57..71782.22 rows=37533 width=53) (actual time=165.450..793.906 rows=500000.00 loops=1)
+                          Hash Cond: (m.id = k.message_id)
+                          Buffers: shared hit=203086, temp read=12993 written=12993
+                          ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..61206.11 rows=990084 width=53) (actual time=0.021..94.158 rows=1000000.00 loops=1)
+                                Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                                Heap Fetches: 0
+                                Index Searches: 1
+                                Buffers: shared hit=10424
+                          ->  Hash  (cost=6915.38..6915.38 rows=84941 width=37) (actual time=164.876..164.877 rows=500000.00 loops=1)
+                                Buckets: 131072 (originally 131072)  Batches: 8 (originally 1)  Memory Usage: 7169kB
+                                Buffers: shared hit=192662, temp written=3040
+                                ->  Index Only Scan Backward using message_keys_name_value_message on message_keys k  (cost=0.56..6915.38 rows=84941 width=37) (actual time=0.032..69.714 rows=500000.00 loops=1)
+                                      Index Cond: ((name = 'tenant'::text) AND (value = 'big'::text))
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=192662
+        ->  Hash  (cost=1138.63..1138.63 rows=200 width=78) (actual time=12.750..12.756 rows=9302.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 855kB
+              Buffers: shared hit=3542, temp read=113 written=274
+              ->  Subquery Scan on e  (cost=1134.13..1138.63 rows=200 width=78) (actual time=7.470..11.297 rows=9302.00 loops=1)
+                    Buffers: shared hit=3542, temp read=113 written=274
+                    ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (actual time=7.467..10.612 rows=9302.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1568kB
+                          Buffers: shared hit=3542, temp read=113 written=274
+                          ->  Append  (cost=0.00..806.65 rows=14555 width=76) (actual time=0.043..3.689 rows=15302.00 loops=1)
+                                Buffers: shared hit=3542
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.041..0.178 rows=1000.00 loops=1)
+                                      Buffers: shared hit=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.035..0.113 rows=750.00 loops=1)
+                                      Buffers: shared hit=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.012..0.858 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared hit=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (actual time=0.020..1.557 rows=11000.00 loops=1)
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=3466
+Planning:
+  Buffers: shared hit=642
+Planning Time: 1.814 ms
+Execution Time: 1163.982 ms
+
+=== the hour, a step every message passed, no parallel worker
+Aggregate  (cost=625504.19..625504.20 rows=1 width=40) (actual time=2396.823..2396.835 rows=1.00 loops=1)
+  Buffers: shared hit=5247 read=61590, temp read=42146 written=42346
+  ->  Hash Left Join  (cost=546173.69..561148.73 rows=990084 width=58) (actual time=1951.220..2295.386 rows=1000000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=5247 read=61590, temp read=42146 written=42346
+        ->  Limit  (cost=545032.55..547507.76 rows=990084 width=53) (actual time=1936.665..2117.172 rows=1000000.00 loops=1)
+              Buffers: shared hit=1891 read=61404, temp read=42033 written=42072
+              ->  Sort  (cost=545032.55..547507.76 rows=990084 width=53) (actual time=1936.663..2055.497 rows=1000000.00 loops=1)
+                    Sort Key: m.started_at DESC, m.id DESC
+                    Sort Method: external merge  Disk: 64608kB
+                    Buffers: shared hit=1891 read=61404, temp read=42033 written=42072
+                    ->  Hash Semi Join  (cost=260245.33..378751.09 rows=990084 width=53) (actual time=823.977..1641.076 rows=1000000.00 loops=1)
+                          Hash Cond: (m.id = s.id)
+                          Buffers: shared hit=1885 read=61404, temp read=25883 written=25883
+                          ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..61206.11 rows=990084 width=53) (actual time=0.041..126.304 rows=1000000.00 loops=1)
+                                Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                                Heap Fetches: 0
+                                Index Searches: 1
+                                Buffers: shared hit=5 read=10419
+                          ->  Hash  (cost=209810.60..209810.60 rows=2482904 width=37) (actual time=823.036..823.038 rows=2502500.00 loops=1)
+                                Buckets: 131072  Batches: 32  Memory Usage: 6295kB
+                                Buffers: shared hit=1880 read=50985, temp written=16850
+                                ->  Index Only Scan using messages_flow_step on messages s  (cost=0.56..209810.60 rows=2482904 width=37) (actual time=0.091..470.175 rows=2502500.00 loops=1)
+                                      Index Cond: (step_name = 'transform'::text)
+                                      Heap Fetches: 0
+                                      Index Searches: 21
+                                      Buffers: shared hit=1880 read=50985
+        ->  Hash  (cost=1138.63..1138.63 rows=200 width=78) (actual time=14.540..14.546 rows=9302.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 855kB
+              Buffers: shared hit=3356 read=186, temp read=113 written=274
+              ->  Subquery Scan on e  (cost=1134.13..1138.63 rows=200 width=78) (actual time=9.122..13.095 rows=9302.00 loops=1)
+                    Buffers: shared hit=3356 read=186, temp read=113 written=274
+                    ->  HashAggregate  (cost=1134.13..1136.63 rows=200 width=78) (actual time=9.119..12.413 rows=9302.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1568kB
+                          Buffers: shared hit=3356 read=186, temp read=113 written=274
+                          ->  Append  (cost=0.00..806.65 rows=14555 width=76) (actual time=0.347..4.887 rows=15302.00 loops=1)
+                                Buffers: shared hit=3356 read=186
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.345..0.632 rows=1000.00 loops=1)
+                                      Buffers: shared read=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.073..0.197 rows=750.00 loops=1)
+                                      Buffers: shared read=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.076..1.184 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared read=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..595.71 rows=10253 width=78) (actual time=0.036..1.912 rows=11000.00 loops=1)
+                                      Heap Fetches: 0
+                                      Index Searches: 1
+                                      Buffers: shared hit=3356 read=110
+Planning:
+  Buffers: shared hit=529 read=77
+Planning Time: 1.989 ms
+Execution Time: 2406.676 ms
+
+=== the list's first page, the hour
+Limit  (cost=77.40..9357.70 rows=51 width=126) (actual time=1.340..1.923 rows=51.00 loops=1)
+  Buffers: shared hit=303
+  ->  Nested Loop  (cost=77.40..180162318.66 rows=990084 width=126) (actual time=1.338..1.918 rows=51.00 loops=1)
+        Buffers: shared hit=303
+        ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..61206.11 rows=990084 width=53) (actual time=0.032..0.038 rows=51.00 loops=1)
+              Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+              Heap Fetches: 0
+              Index Searches: 1
+              Buffers: shared hit=4
+        ->  Memoize  (cost=76.97..76.98 rows=1 width=41) (actual time=0.025..0.026 rows=1.00 loops=51)
+              Cache Key: m.id
+              Cache Mode: binary
+              Hits: 0  Misses: 51  Evictions: 0  Overflows: 0  Memory Usage: 9kB
+              Buffers: shared hit=265
+              ->  Subquery Scan on l  (cost=76.96..76.97 rows=1 width=41) (actual time=0.011..0.011 rows=1.00 loops=51)
+                    Buffers: shared hit=265
+                    ->  Limit  (cost=76.96..76.96 rows=1 width=49) (actual time=0.011..0.011 rows=1.00 loops=51)
+                          Buffers: shared hit=265
+                          ->  Sort  (cost=76.96..77.01 rows=18 width=49) (actual time=0.011..0.011 rows=1.00 loops=51)
+                                Sort Key: r.started_at DESC, r.attempt DESC, r.step DESC
+                                Sort Method: top-N heapsort  Memory: 25kB
+                                Buffers: shared hit=265
+                                ->  Index Scan using messages_pkey on messages r  (cost=0.56..76.87 rows=18 width=49) (actual time=0.009..0.009 rows=3.00 loops=51)
+                                      Index Cond: (id = m.id)
+                                      Index Searches: 51
+                                      Buffers: shared hit=259
+        SubPlan 2
+          ->  Seq Scan on dlq d  (cost=0.00..33.00 rows=1000 width=37) (actual time=0.013..0.107 rows=1000.00 loops=1)
+                Buffers: shared hit=23
+        SubPlan 4
+          ->  Seq Scan on work w  (cost=0.00..18.50 rows=750 width=45) (actual time=0.007..0.091 rows=750.00 loops=1)
+                Buffers: shared hit=11
+        SubPlan 6
+          ->  Seq Scan on audit c  (cost=0.00..73.90 rows=2552 width=44) (never executed)
+                Filter: (action = 'message.cancel'::text)
+        SubPlan 7
+          ->  Nested Loop Anti Join  (cost=1.11..82.01 rows=1 width=0) (never executed)
+                Join Filter: (g.attempt > f.attempt)
+                ->  Index Scan using messages_pkey on messages f  (cost=0.56..76.92 rows=1 width=4) (never executed)
+                      Index Cond: (id = m.id)
+                      Filter: (outcome = 'failed'::text)
+                      Index Searches: 0
+                ->  Index Only Scan using messages_pkey on messages g  (cost=0.56..4.87 rows=18 width=4) (never executed)
+                      Index Cond: (id = m.id)
+                      Heap Fetches: 0
+                      Index Searches: 0
+Planning:
+  Buffers: shared hit=511
+Planning Time: 1.293 ms
+Execution Time: 2.101 ms
+
+=== the list's first page, one flow
+Limit  (cost=77.40..9789.44 rows=51 width=126) (actual time=1.222..2.736 rows=51.00 loops=1)
+  Buffers: shared hit=420
+  ->  Nested Loop  (cost=77.40..3087933.32 rows=16215 width=126) (actual time=1.220..2.730 rows=51.00 loops=1)
+        Buffers: shared hit=420
+        ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..66156.53 rows=16215 width=53) (actual time=0.038..0.135 rows=51.00 loops=1)
+              Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+              Filter: ((flow = 'flow-01'::text) AND (step_name = 'ingress'::text))
+              Rows Removed by Filter: 950
+              Heap Fetches: 0
+              Index Searches: 1
+              Buffers: shared hit=14
+        ->  Memoize  (cost=76.97..76.98 rows=1 width=41) (actual time=0.022..0.022 rows=1.00 loops=51)
+              Cache Key: m.id
+              Cache Mode: binary
+              Hits: 0  Misses: 51  Evictions: 0  Overflows: 0  Memory Usage: 9kB
+              Buffers: shared hit=265
+              ->  Subquery Scan on l  (cost=76.96..76.97 rows=1 width=41) (actual time=0.013..0.013 rows=1.00 loops=51)
+                    Buffers: shared hit=265
+                    ->  Limit  (cost=76.96..76.96 rows=1 width=49) (actual time=0.013..0.013 rows=1.00 loops=51)
+                          Buffers: shared hit=265
+                          ->  Sort  (cost=76.96..77.01 rows=18 width=49) (actual time=0.013..0.013 rows=1.00 loops=51)
+                                Sort Key: r.started_at DESC, r.attempt DESC, r.step DESC
+                                Sort Method: top-N heapsort  Memory: 25kB
+                                Buffers: shared hit=265
+                                ->  Index Scan using messages_pkey on messages r  (cost=0.56..76.87 rows=18 width=49) (actual time=0.010..0.011 rows=3.00 loops=51)
+                                      Index Cond: (id = m.id)
+                                      Index Searches: 51
+                                      Buffers: shared hit=259
+        SubPlan 2
+          ->  Seq Scan on dlq d  (cost=0.00..33.00 rows=1000 width=37) (actual time=0.014..0.116 rows=1000.00 loops=1)
+                Buffers: shared hit=23
+        SubPlan 4
+          ->  Seq Scan on work w  (cost=0.00..18.50 rows=750 width=45) (actual time=0.007..0.069 rows=750.00 loops=1)
+                Buffers: shared hit=11
+        SubPlan 6
+          ->  Seq Scan on audit c  (cost=0.00..73.90 rows=2552 width=44) (actual time=0.005..0.236 rows=2552.00 loops=1)
+                Filter: (action = 'message.cancel'::text)
+                Buffers: shared hit=42
+        SubPlan 7
+          ->  Nested Loop Anti Join  (cost=1.11..82.01 rows=1 width=0) (actual time=0.004..0.004 rows=0.00 loops=13)
+                Join Filter: (g.attempt > f.attempt)
+                Buffers: shared hit=65
+                ->  Index Scan using messages_pkey on messages f  (cost=0.56..76.92 rows=1 width=4) (actual time=0.003..0.003 rows=0.00 loops=13)
+                      Index Cond: (id = m.id)
+                      Filter: (outcome = 'failed'::text)
+                      Rows Removed by Filter: 3
+                      Index Searches: 13
+                      Buffers: shared hit=65
+                ->  Index Only Scan using messages_pkey on messages g  (cost=0.56..4.87 rows=18 width=4) (never executed)
+                      Index Cond: (id = m.id)
+                      Heap Fetches: 0
+                      Index Searches: 0
+Planning:
+  Buffers: shared hit=511
+Planning Time: 1.379 ms
+Execution Time: 2.936 ms
+
+=== the list's first page, a key one message carries
+Limit  (cost=762.96..1538.20 rows=7 width=126) (actual time=0.660..0.663 rows=1.00 loops=1)
+  Buffers: shared hit=65
+  ->  Result  (cost=762.96..1538.20 rows=7 width=126) (actual time=0.659..0.661 rows=1.00 loops=1)
+        Buffers: shared hit=65
+        ->  Sort  (cost=762.96..762.98 rows=7 width=94) (actual time=0.089..0.091 rows=1.00 loops=1)
+              Sort Key: m.started_at DESC, m.id DESC
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=24
+              ->  Nested Loop  (cost=78.07..762.86 rows=7 width=94) (actual time=0.066..0.068 rows=1.00 loops=1)
+                    Buffers: shared hit=18
+                    ->  Nested Loop  (cost=1.11..223.98 rows=7 width=53) (actual time=0.043..0.045 rows=1.00 loops=1)
+                          Buffers: shared hit=10
+                          ->  Index Only Scan Backward using message_keys_name_value_message on message_keys k  (cost=0.56..4.86 rows=15 width=37) (actual time=0.020..0.021 rows=1.00 loops=1)
+                                Index Cond: ((name = 'order'::text) AND (value = 'o2000000'::text))
+                                Heap Fetches: 0
+                                Index Searches: 1
+                                Buffers: shared hit=5
+                          ->  Index Scan using messages_pkey on messages m  (cost=0.56..28.66 rows=2 width=53) (actual time=0.021..0.021 rows=1.00 loops=1)
+                                Index Cond: ((id = k.message_id) AND (step = 0) AND (attempt = 1))
+                                Filter: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                                Index Searches: 1
+                                Buffers: shared hit=5
+                    ->  Limit  (cost=76.96..76.96 rows=1 width=49) (actual time=0.021..0.022 rows=1.00 loops=1)
+                          Buffers: shared hit=8
+                          ->  Sort  (cost=76.96..77.01 rows=18 width=49) (actual time=0.021..0.021 rows=1.00 loops=1)
+                                Sort Key: r.started_at DESC, r.attempt DESC, r.step DESC
+                                Sort Method: top-N heapsort  Memory: 25kB
+                                Buffers: shared hit=8
+                                ->  Index Scan using messages_pkey on messages r  (cost=0.56..76.87 rows=18 width=49) (actual time=0.003..0.004 rows=3.00 loops=1)
+                                      Index Cond: (id = m.id)
+                                      Index Searches: 1
+                                      Buffers: shared hit=5
+        SubPlan 2
+          ->  Seq Scan on dlq d  (cost=0.00..33.00 rows=1000 width=37) (actual time=0.011..0.105 rows=1000.00 loops=1)
+                Buffers: shared hit=23
+        SubPlan 4
+          ->  Seq Scan on work w  (cost=0.00..18.50 rows=750 width=45) (actual time=0.006..0.066 rows=750.00 loops=1)
+                Buffers: shared hit=11
+        SubPlan 5
+          ->  Index Only Scan using audit_message_cancel on audit c  (cost=0.28..4.30 rows=1 width=0) (actual time=0.012..0.012 rows=0.00 loops=1)
+                Index Cond: (subject = ('message/'::text || m.id))
+                Heap Fetches: 0
+                Index Searches: 1
+                Buffers: shared hit=2
+        SubPlan 7
+          ->  Nested Loop Anti Join  (cost=1.11..82.01 rows=1 width=0) (actual time=0.008..0.008 rows=0.00 loops=1)
+                Join Filter: (g.attempt > f.attempt)
+                Buffers: shared hit=5
+                ->  Index Scan using messages_pkey on messages f  (cost=0.56..76.92 rows=1 width=4) (actual time=0.007..0.007 rows=0.00 loops=1)
+                      Index Cond: (id = m.id)
+                      Filter: (outcome = 'failed'::text)
+                      Rows Removed by Filter: 3
+                      Index Searches: 1
+                      Buffers: shared hit=5
+                ->  Index Only Scan using messages_pkey on messages g  (cost=0.56..4.87 rows=18 width=4) (never executed)
+                      Index Cond: (id = m.id)
+                      Heap Fetches: 0
+                      Index Searches: 0
+Planning:
+  Buffers: shared hit=625
+Planning Time: 1.596 ms
+Execution Time: 0.785 ms
+
+=== today's statement, the hour
+GroupAggregate  (cost=109821031.27..172747345.27 rows=568139 width=40) (actual time=9718.057..9857.421 rows=4.00 loops=1)
+  Group Key: (CASE WHEN (ANY (m.id = (hashed SubPlan 2).col1)) THEN 'failed'::text WHEN (ANY ((m.flow = (hashed SubPlan 4).col1) AND (m.id = (hashed SubPlan 4).col2))) THEN 'running'::text WHEN (ANY (('message/'::text || m.id) = (hashed SubPlan 6).col1)) THEN 'cancelled'::text WHEN EXISTS(SubPlan 7) THEN 'failed'::text ELSE 'completed'::text END)
+  Buffers: shared hit=4103950 read=966591, temp read=2083 written=2088
+  ->  Sort  (cost=109821031.27..109823506.48 rows=990084 width=32) (actual time=9717.921..9795.413 rows=1000000.00 loops=1)
+        Sort Key: (CASE WHEN (ANY (m.id = (hashed SubPlan 2).col1)) THEN 'failed'::text WHEN (ANY ((m.flow = (hashed SubPlan 4).col1) AND (m.id = (hashed SubPlan 4).col2))) THEN 'running'::text WHEN (ANY (('message/'::text || m.id) = (hashed SubPlan 6).col1)) THEN 'cancelled'::text WHEN EXISTS(SubPlan 7) THEN 'failed'::text ELSE 'completed'::text END)
+        Sort Method: external merge  Disk: 16664kB
+        Buffers: shared hit=4103950 read=966591, temp read=2083 written=2088
+        ->  Index Only Scan using messages_arrivals on messages m  (cost=0.43..109698741.31 rows=990084 width=32) (actual time=3.150..9579.340 rows=1000000.00 loops=1)
+              Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+              Heap Fetches: 0
+              Index Searches: 1
+              Buffers: shared hit=4103947 read=966591
+              SubPlan 2
+                ->  Seq Scan on dlq d  (cost=0.00..33.00 rows=1000 width=37) (actual time=0.139..0.500 rows=1000.00 loops=1)
+                      Buffers: shared read=23
+              SubPlan 4
+                ->  Seq Scan on work w  (cost=0.00..18.50 rows=750 width=45) (actual time=0.134..0.310 rows=750.00 loops=1)
+                      Buffers: shared read=11
+              SubPlan 6
+                ->  Seq Scan on audit c  (cost=0.00..73.90 rows=2552 width=44) (actual time=0.110..0.777 rows=2552.00 loops=1)
+                      Filter: (action = 'message.cancel'::text)
+                      Buffers: shared read=42
+              SubPlan 7
+                ->  Nested Loop Anti Join  (cost=1.11..82.01 rows=1 width=0) (actual time=0.009..0.009 rows=0.00 loops=997850)
+                      Join Filter: (g.attempt > f.attempt)
+                      Rows Removed by Join Filter: 0
+                      Buffers: shared hit=4103944 read=956095
+                      ->  Index Scan using messages_pkey on messages f  (cost=0.56..76.92 rows=1 width=4) (actual time=0.009..0.009 rows=0.00 loops=997850)
+                            Index Cond: (id = m.id)
+                            Filter: (outcome = 'failed'::text)
+                            Rows Removed by Filter: 3
+                            Index Searches: 997850
+                            Buffers: shared hit=4095127 read=956092
+                      ->  Index Only Scan using messages_pkey on messages g  (cost=0.56..4.87 rows=18 width=4) (actual time=0.003..0.003 rows=3.00 loops=2000)
+                            Index Cond: (id = m.id)
+                            Heap Fetches: 0
+                            Index Searches: 2000
+                            Buffers: shared hit=8817 read=3
+Planning:
+  Buffers: shared hit=518 read=65
+Planning Time: 3.156 ms
+Execution Time: 9861.030 ms
+
+=== 10:00 to 11:15, 250 000 of its arrivals not yet vacuumed
+Aggregate  (cost=203086.72..203086.73 rows=1 width=40) (actual time=686.410..686.417 rows=1.00 loops=1)
+  Buffers: shared hit=4377 read=39640, temp read=123 written=284
+  ->  Hash Left Join  (cost=3028.80..132229.24 rows=1090115 width=58) (actual time=17.200..559.436 rows=1250000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=4377 read=39640, temp read=123 written=284
+        ->  Limit  (cost=0.43..115438.13 rows=1090115 width=53) (actual time=0.048..358.864 rows=1250000.00 loops=1)
+              Buffers: shared hit=306 read=39042
+              ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..115438.13 rows=1090115 width=53) (actual time=0.047..281.855 rows=1250000.00 loops=1)
+                    Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:15:00+00'::timestamp with time zone))
+                    Heap Fetches: 250000
+                    Index Searches: 1
+                    Buffers: shared hit=306 read=39042
+        ->  Hash  (cost=3025.87..3025.87 rows=200 width=78) (actual time=17.135..17.140 rows=9902.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 902kB
+              Buffers: shared hit=4071 read=598, temp read=123 written=284
+              ->  Subquery Scan on e  (cost=3021.37..3025.87 rows=200 width=78) (actual time=11.121..15.322 rows=9902.00 loops=1)
+                    Buffers: shared hit=4071 read=598, temp read=123 written=284
+                    ->  HashAggregate  (cost=3021.37..3023.87 rows=200 width=78) (actual time=11.119..14.612 rows=9902.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1584kB
+                          Buffers: shared hit=4071 read=598, temp read=123 written=284
+                          ->  Append  (cost=0.00..2670.58 rows=15591 width=76) (actual time=0.098..7.153 rows=16402.00 loops=1)
+                                Buffers: shared hit=4071 read=598
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.097..0.263 rows=1000.00 loops=1)
+                                      Buffers: shared read=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.058..0.176 rows=750.00 loops=1)
+                                      Buffers: shared read=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.061..1.030 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared read=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..2454.46 rows=11289 width=78) (actual time=0.057..4.645 rows=12100.00 loops=1)
+                                      Heap Fetches: 1114
+                                      Index Searches: 1
+                                      Buffers: shared hit=4071 read=522
+Planning:
+  Buffers: shared hit=482 read=62
+Planning Time: 1.611 ms
+Execution Time: 686.899 ms
+
+=== the hour, beside 250 000 arrivals not yet vacuumed
+Aggregate  (cost=203086.72..203086.73 rows=1 width=40) (actual time=398.160..398.171 rows=1.00 loops=1)
+  Buffers: shared hit=15093, temp read=123 written=284
+  ->  Hash Left Join  (cost=3028.80..132229.24 rows=1090115 width=58) (actual time=14.856..301.899 rows=1000000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=15093, temp read=123 written=284
+        ->  Limit  (cost=0.43..115438.13 rows=1090115 width=53) (actual time=0.028..157.893 rows=1000000.00 loops=1)
+              Buffers: shared hit=10424
+              ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..115438.13 rows=1090115 width=53) (actual time=0.027..99.154 rows=1000000.00 loops=1)
+                    Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+                    Index Searches: 1
+                    Buffers: shared hit=10424
+        ->  Hash  (cost=3025.87..3025.87 rows=200 width=78) (actual time=14.812..14.820 rows=9902.00 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 902kB
+              Buffers: shared hit=4669, temp read=123 written=284
+              ->  Subquery Scan on e  (cost=3021.37..3025.87 rows=200 width=78) (actual time=8.839..13.058 rows=9902.00 loops=1)
+                    Buffers: shared hit=4669, temp read=123 written=284
+                    ->  HashAggregate  (cost=3021.37..3023.87 rows=200 width=78) (actual time=8.838..12.288 rows=9902.00 loops=1)
+                          Group Key: dlq.id
+                          Batches: 5  Memory Usage: 681kB  Disk Usage: 1584kB
+                          Buffers: shared hit=4669, temp read=123 written=284
+                          ->  Append  (cost=0.00..2670.58 rows=15591 width=76) (actual time=0.012..5.080 rows=16402.00 loops=1)
+                                Buffers: shared hit=4669
+                                ->  Seq Scan on dlq  (cost=0.00..33.00 rows=1000 width=78) (actual time=0.011..0.154 rows=1000.00 loops=1)
+                                      Buffers: shared hit=23
+                                ->  Seq Scan on work  (cost=0.00..18.50 rows=750 width=54) (actual time=0.008..0.075 rows=750.00 loops=1)
+                                      Buffers: shared hit=11
+                                ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.010..0.964 rows=2552.00 loops=1)
+                                      Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                      Buffers: shared hit=42
+                                ->  Index Only Scan using messages_attempts on messages  (cost=0.29..2454.46 rows=11289 width=78) (actual time=0.027..2.871 rows=12100.00 loops=1)
+                                      Heap Fetches: 1114
+                                      Index Searches: 1
+                                      Buffers: shared hit=4593
+Planning:
+  Buffers: shared hit=544
+Planning Time: 1.372 ms
+Execution Time: 398.582 ms
+
+=== sets at 1 million entries: the hour, no other condition
+Aggregate  (cost=216282.93..216282.94 rows=1 width=40) (actual time=2709.560..2709.656 rows=1.00 loops=1)
+  Buffers: shared hit=14006 read=28847, temp read=41477 written=48274
+  ->  Hash Left Join  (cost=90635.64..157803.73 rows=899680 width=58) (actual time=1831.038..2588.849 rows=1000000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=14006 read=28847, temp read=41477 written=48274
+        ->  Limit  (cost=0.43..55810.03 rows=899680 width=53) (actual time=0.045..202.814 rows=1000000.00 loops=1)
+              Buffers: shared hit=4 read=10420
+              ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..55810.03 rows=899680 width=53) (actual time=0.044..139.192 rows=1000000.00 loops=1)
+                    Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+                    Index Searches: 1
+                    Buffers: shared hit=4 read=10420
+        ->  Hash  (cost=90632.71..90632.71 rows=200 width=79) (actual time=1830.615..1830.708 rows=1004602.00 loops=1)
+              Buckets: 131072 (originally 1024)  Batches: 16 (originally 1)  Memory Usage: 7169kB
+              Buffers: shared hit=14002 read=18427, temp read=21068 written=36198
+              ->  Subquery Scan on e  (cost=90563.91..90632.71 rows=200 width=79) (actual time=774.325..1618.850 rows=1004602.00 loops=1)
+                    Buffers: shared hit=14002 read=18427, temp read=21068 written=27865
+                    ->  Finalize GroupAggregate  (cost=90563.91..90630.71 rows=200 width=79) (actual time=774.323..1538.022 rows=1004602.00 loops=1)
+                          Group Key: (substr(audit.subject, 9))
+                          Buffers: shared hit=14002 read=18427, temp read=21068 written=27865
+                          ->  Gather Merge  (cost=90563.91..90619.81 rows=480 width=79) (actual time=774.300..1235.245 rows=1005658.00 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                Buffers: shared hit=14002 read=18427, temp read=21068 written=27865
+                                ->  Sort  (cost=89563.89..89564.39 rows=200 width=79) (actual time=724.398..880.445 rows=335219.33 loops=3)
+                                      Sort Key: (substr(audit.subject, 9))
+                                      Sort Method: external merge  Disk: 20744kB
+                                      Buffers: shared hit=14002 read=18427, temp read=21068 written=27865
+                                      Worker 0:  Sort Method: external merge  Disk: 23216kB
+                                      Worker 1:  Sort Method: external merge  Disk: 16256kB
+                                      ->  Partial HashAggregate  (cost=89553.74..89556.24 rows=200 width=79) (actual time=232.158..394.804 rows=335219.33 loops=3)
+                                            Group Key: (substr(audit.subject, 9))
+                                            Batches: 21  Memory Usage: 8265kB  Disk Usage: 24280kB
+                                            Buffers: shared hit=13986 read=18427, temp read=13541 written=20316
+                                            Worker 0:  Batches: 21  Memory Usage: 8265kB  Disk Usage: 27496kB
+                                            Worker 1:  Batches: 21  Memory Usage: 8529kB  Disk Usage: 20040kB
+                                            ->  Parallel Append  (cost=0.00..74166.94 rows=683858 width=75) (actual time=0.122..144.144 rows=338800.67 loops=3)
+                                                  Buffers: shared hit=13986 read=18427
+                                                  ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.126..1.121 rows=2552.00 loops=1)
+                                                        Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                                        Buffers: shared read=42
+                                                  ->  Parallel Index Only Scan using messages_attempts on messages  (cost=0.42..63772.99 rows=557065 width=78) (actual time=0.060..109.415 rows=237366.67 loops=3)
+                                                        Heap Fetches: 0
+                                                        Index Searches: 1
+                                                        Buffers: shared hit=13986 read=13272
+                                                  ->  Parallel Seq Scan on work  (cost=0.00..4048.88 rows=118088 width=54) (actual time=0.061..11.608 rows=100375.00 loops=2)
+                                                        Buffers: shared read=2868
+                                                  ->  Parallel Seq Scan on dlq  (cost=0.00..2839.12 rows=59412 width=78) (actual time=0.174..12.453 rows=101000.00 loops=1)
+                                                        Buffers: shared read=2245
+Planning:
+  Buffers: shared hit=504 read=41
+Planning Time: 1.692 ms
+Execution Time: 2714.912 ms
+
+=== sets at 1 million entries: the hour, one flow of twenty
+Aggregate  (cost=146668.18..146668.19 rows=1 width=40) (actual time=2124.587..2124.778 rows=1.00 loops=1)
+  Buffers: shared hit=14007 read=28844, temp read=33250 written=40166
+  ->  Hash Left Join  (cost=91635.67..145793.87 rows=13451 width=58) (actual time=1828.911..2117.309 rows=50000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=14007 read=28844, temp read=33250 written=40166
+        ->  Limit  (cost=1000.45..54988.83 rows=13451 width=53) (actual time=5.273..167.291 rows=50000.00 loops=1)
+              Buffers: shared hit=15 read=10417
+              ->  Gather Merge  (cost=1000.45..54988.83 rows=13451 width=53) (actual time=5.270..163.739 rows=50000.00 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=15 read=10417
+                    ->  Parallel Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..52436.23 rows=5605 width=53) (actual time=0.055..113.885 rows=16666.67 loops=3)
+                          Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                          Filter: ((flow = 'flow-01'::text) AND (step_name = 'ingress'::text))
+                          Rows Removed by Filter: 316667
+                          Heap Fetches: 0
+                          Index Searches: 1
+                          Buffers: shared hit=15 read=10417
+        ->  Hash  (cost=90632.71..90632.71 rows=200 width=79) (actual time=1823.322..1823.369 rows=1004602.00 loops=1)
+              Buckets: 131072 (originally 1024)  Batches: 16 (originally 1)  Memory Usage: 7169kB
+              Buffers: shared hit=13992 read=18427, temp read=21099 written=36348
+              ->  Subquery Scan on e  (cost=90563.91..90632.71 rows=200 width=79) (actual time=792.224..1610.681 rows=1004602.00 loops=1)
+                    Buffers: shared hit=13992 read=18427, temp read=21099 written=28015
+                    ->  Finalize GroupAggregate  (cost=90563.91..90630.71 rows=200 width=79) (actual time=792.221..1532.420 rows=1004602.00 loops=1)
+                          Group Key: (substr(audit.subject, 9))
+                          Buffers: shared hit=13992 read=18427, temp read=21099 written=28015
+                          ->  Gather Merge  (cost=90563.91..90619.81 rows=480 width=79) (actual time=792.188..1242.272 rows=1005697.00 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                Buffers: shared hit=13992 read=18427, temp read=21099 written=28015
+                                ->  Sort  (cost=89563.89..89564.39 rows=200 width=79) (actual time=738.487..898.835 rows=335232.33 loops=3)
+                                      Sort Key: (substr(audit.subject, 9))
+                                      Sort Method: external merge  Disk: 20488kB
+                                      Buffers: shared hit=13992 read=18427, temp read=21099 written=28015
+                                      Worker 0:  Sort Method: external merge  Disk: 17448kB
+                                      Worker 1:  Sort Method: external merge  Disk: 22248kB
+                                      ->  Partial HashAggregate  (cost=89553.74..89556.24 rows=200 width=79) (actual time=222.663..396.181 rows=335232.33 loops=3)
+                                            Group Key: (substr(audit.subject, 9))
+                                            Batches: 21  Memory Usage: 8265kB  Disk Usage: 24176kB
+                                            Buffers: shared hit=13976 read=18427, temp read=13576 written=20471
+                                            Worker 0:  Batches: 21  Memory Usage: 9041kB  Disk Usage: 23472kB
+                                            Worker 1:  Batches: 21  Memory Usage: 8265kB  Disk Usage: 25224kB
+                                            ->  Parallel Append  (cost=0.00..74166.94 rows=683858 width=75) (actual time=0.157..137.994 rows=338800.67 loops=3)
+                                                  Buffers: shared hit=13976 read=18427
+                                                  ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.058..1.027 rows=2552.00 loops=1)
+                                                        Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                                        Buffers: shared read=42
+                                                  ->  Parallel Index Only Scan using messages_attempts on messages  (cost=0.42..63772.99 rows=557065 width=78) (actual time=0.127..103.954 rows=237366.67 loops=3)
+                                                        Heap Fetches: 0
+                                                        Index Searches: 1
+                                                        Buffers: shared hit=13976 read=13272
+                                                  ->  Parallel Seq Scan on work  (cost=0.00..4048.88 rows=118088 width=54) (actual time=0.099..11.825 rows=100375.00 loops=2)
+                                                        Buffers: shared read=2868
+                                                  ->  Parallel Seq Scan on dlq  (cost=0.00..2839.12 rows=59412 width=78) (actual time=0.135..13.141 rows=101000.00 loops=1)
+                                                        Buffers: shared read=2245
+Planning:
+  Buffers: shared hit=499 read=46
+Planning Time: 1.811 ms
+Execution Time: 2129.898 ms
+
+=== sets at 1 million entries: the hour, a key one message carries
+Aggregate  (cost=90902.04..90902.05 rows=1 width=40) (actual time=966.037..974.321 rows=1.00 loops=1)
+  Buffers: shared hit=13998 read=18434, temp read=16388 written=27964
+  ->  Merge Left Join  (cost=90832.17..90901.52 rows=8 width=58) (actual time=966.025..974.309 rows=1.00 loops=1)
+        Merge Cond: (a.id = (substr(audit.subject, 9)))
+        Buffers: shared hit=13998 read=18434, temp read=16388 written=27964
+        ->  Sort  (cost=268.26..268.28 rows=8 width=53) (actual time=0.108..0.113 rows=1.00 loops=1)
+              Sort Key: a.id
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=6 read=7
+              ->  Subquery Scan on a  (cost=268.04..268.14 rows=8 width=53) (actual time=0.099..0.104 rows=1.00 loops=1)
+                    Buffers: shared hit=6 read=7
+                    ->  Limit  (cost=268.04..268.06 rows=8 width=53) (actual time=0.098..0.101 rows=1.00 loops=1)
+                          Buffers: shared hit=6 read=7
+                          ->  Sort  (cost=268.04..268.06 rows=8 width=53) (actual time=0.097..0.099 rows=1.00 loops=1)
+                                Sort Key: m.started_at DESC, m.id DESC
+                                Sort Method: quicksort  Memory: 25kB
+                                Buffers: shared hit=6 read=7
+                                ->  Nested Loop  (cost=1.12..267.92 rows=8 width=53) (actual time=0.078..0.080 rows=1.00 loops=1)
+                                      Buffers: shared hit=3 read=7
+                                      ->  Index Only Scan Backward using message_keys_name_value_message on message_keys k  (cost=0.56..4.91 rows=18 width=37) (actual time=0.045..0.046 rows=1.00 loops=1)
+                                            Index Cond: ((name = 'order'::text) AND (value = 'o2000000'::text))
+                                            Heap Fetches: 0
+                                            Index Searches: 1
+                                            Buffers: shared hit=1 read=4
+                                      ->  Index Scan using messages_pkey on messages m  (cost=0.56..28.66 rows=2 width=53) (actual time=0.031..0.031 rows=1.00 loops=1)
+                                            Index Cond: ((id = k.message_id) AND (step = 0) AND (attempt = 1))
+                                            Filter: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                                            Index Searches: 1
+                                            Buffers: shared hit=2 read=3
+        ->  Finalize GroupAggregate  (cost=90563.91..90630.71 rows=200 width=79) (actual time=764.106..955.867 rows=227335.00 loops=1)
+              Group Key: (substr(audit.subject, 9))
+              Buffers: shared hit=13992 read=18427, temp read=16388 written=27964
+              ->  Gather Merge  (cost=90563.91..90619.81 rows=480 width=79) (actual time=764.079..883.511 rows=227555.00 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=13992 read=18427, temp read=16388 written=27964
+                    ->  Sort  (cost=89563.89..89564.39 rows=200 width=79) (actual time=731.856..771.447 rows=76355.33 loops=3)
+                          Sort Key: (substr(audit.subject, 9))
+                          Sort Method: external merge  Disk: 20200kB
+                          Buffers: shared hit=13992 read=18427, temp read=16388 written=27964
+                          Worker 0:  Sort Method: external merge  Disk: 18168kB
+                          Worker 1:  Sort Method: external merge  Disk: 21832kB
+                          ->  Partial HashAggregate  (cost=89553.74..89556.24 rows=200 width=79) (actual time=226.906..397.373 rows=335195.00 loops=3)
+                                Group Key: (substr(audit.subject, 9))
+                                Batches: 21  Memory Usage: 8265kB  Disk Usage: 24112kB
+                                Buffers: shared hit=13976 read=18427, temp read=13575 written=20418
+                                Worker 0:  Batches: 21  Memory Usage: 9041kB  Disk Usage: 23688kB
+                                Worker 1:  Batches: 21  Memory Usage: 8265kB  Disk Usage: 24640kB
+                                ->  Parallel Append  (cost=0.00..74166.94 rows=683858 width=75) (actual time=0.083..142.702 rows=338800.67 loops=3)
+                                      Buffers: shared hit=13976 read=18427
+                                      ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.083..1.051 rows=2552.00 loops=1)
+                                            Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                            Buffers: shared read=42
+                                      ->  Parallel Index Only Scan using messages_attempts on messages  (cost=0.42..63772.99 rows=557065 width=78) (actual time=0.055..109.512 rows=237366.67 loops=3)
+                                            Heap Fetches: 0
+                                            Index Searches: 1
+                                            Buffers: shared hit=13976 read=13272
+                                      ->  Parallel Seq Scan on work  (cost=0.00..4048.88 rows=118088 width=54) (actual time=0.106..11.046 rows=100375.00 loops=2)
+                                            Buffers: shared read=2868
+                                      ->  Parallel Seq Scan on dlq  (cost=0.00..2839.12 rows=59412 width=78) (actual time=0.107..12.464 rows=101000.00 loops=1)
+                                            Buffers: shared read=2245
+Planning:
+  Buffers: shared hit=610 read=45
+Planning Time: 2.100 ms
+Execution Time: 979.645 ms
+
+=== sets at 1 million entries: the week, 2.5 million (over the limit)
+Aggregate  (cost=369949.83..369949.84 rows=1 width=40) (actual time=3400.180..3400.257 rows=1.00 loops=1)
+  Buffers: shared hit=14003 read=39263, temp read=50073 written=57131
+  ->  Hash Left Join  (cost=90635.64..239949.77 rows=2000001 width=58) (actual time=1808.905..3163.621 rows=2000001.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=14003 read=39263, temp read=50073 written=57131
+        ->  Limit  (cost=0.43..124064.48 rows=2000001 width=53) (actual time=0.059..374.154 rows=2000001.00 loops=1)
+              Buffers: shared hit=7 read=20836
+              ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..143415.49 rows=2311953 width=53) (actual time=0.057..253.807 rows=2000001.00 loops=1)
+                    Index Cond: ((started_at >= '2026-11-17 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+                    Index Searches: 1
+                    Buffers: shared hit=7 read=20836
+        ->  Hash  (cost=90632.71..90632.71 rows=200 width=79) (actual time=1808.105..1808.179 rows=1004602.00 loops=1)
+              Buckets: 131072 (originally 1024)  Batches: 16 (originally 1)  Memory Usage: 7169kB
+              Buffers: shared hit=13996 read=18427, temp read=20966 written=36357
+              ->  Subquery Scan on e  (cost=90563.91..90632.71 rows=200 width=79) (actual time=806.104..1603.101 rows=1004602.00 loops=1)
+                    Buffers: shared hit=13996 read=18427, temp read=20966 written=28024
+                    ->  Finalize GroupAggregate  (cost=90563.91..90630.71 rows=200 width=79) (actual time=806.103..1525.161 rows=1004602.00 loops=1)
+                          Group Key: (substr(audit.subject, 9))
+                          Buffers: shared hit=13996 read=18427, temp read=20966 written=28024
+                          ->  Gather Merge  (cost=90563.91..90619.81 rows=480 width=79) (actual time=806.085..1232.049 rows=1005614.00 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                Buffers: shared hit=13996 read=18427, temp read=20966 written=28024
+                                ->  Sort  (cost=89563.89..89564.39 rows=200 width=79) (actual time=716.288..866.828 rows=335204.67 loops=3)
+                                      Sort Key: (substr(audit.subject, 9))
+                                      Sort Method: external merge  Disk: 18784kB
+                                      Buffers: shared hit=13996 read=18427, temp read=20966 written=28024
+                                      Worker 0:  Sort Method: external merge  Disk: 24576kB
+                                      Worker 1:  Sort Method: external merge  Disk: 16832kB
+                                      ->  Partial HashAggregate  (cost=89553.74..89556.24 rows=200 width=79) (actual time=233.554..393.482 rows=335204.67 loops=3)
+                                            Group Key: (substr(audit.subject, 9))
+                                            Batches: 21  Memory Usage: 8265kB  Disk Usage: 23808kB
+                                            Buffers: shared hit=13980 read=18427, temp read=13442 written=20478
+                                            Worker 0:  Batches: 21  Memory Usage: 8265kB  Disk Usage: 27784kB
+                                            Worker 1:  Batches: 21  Memory Usage: 9041kB  Disk Usage: 22280kB
+                                            ->  Parallel Append  (cost=0.00..74166.94 rows=683858 width=75) (actual time=0.089..141.597 rows=338800.67 loops=3)
+                                                  Buffers: shared hit=13980 read=18427
+                                                  ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.111..1.215 rows=2552.00 loops=1)
+                                                        Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                                        Buffers: shared read=42
+                                                  ->  Parallel Index Only Scan using messages_attempts on messages  (cost=0.42..63772.99 rows=557065 width=78) (actual time=0.074..104.823 rows=237366.67 loops=3)
+                                                        Heap Fetches: 0
+                                                        Index Searches: 1
+                                                        Buffers: shared hit=13980 read=13272
+                                                  ->  Parallel Seq Scan on work  (cost=0.00..4048.88 rows=118088 width=54) (actual time=0.105..11.652 rows=100375.00 loops=2)
+                                                        Buffers: shared read=2868
+                                                  ->  Parallel Seq Scan on dlq  (cost=0.00..2839.12 rows=59412 width=78) (actual time=0.092..16.285 rows=101000.00 loops=1)
+                                                        Buffers: shared read=2245
+Planning:
+  Buffers: shared hit=491 read=54
+Planning Time: 1.575 ms
+Execution Time: 3405.295 ms
+
+=== sets at 3 million entries: the hour, no other condition
+Aggregate  (cost=357327.52..357327.53 rows=1 width=40) (actual time=5682.031..5682.122 rows=1.00 loops=1)
+  Buffers: shared hit=221297 read=57576, temp read=107019 written=126423
+  ->  Hash Left Join  (cost=225753.30..295764.98 rows=947116 width=58) (actual time=4740.994..5545.140 rows=1000000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=221297 read=57576, temp read=107019 written=126423
+        ->  Limit  (cost=0.43..58054.75 rows=947116 width=53) (actual time=0.147..191.566 rows=1000000.00 loops=1)
+              Buffers: shared hit=5 read=10419
+              ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..58054.75 rows=947116 width=53) (actual time=0.142..131.947 rows=1000000.00 loops=1)
+                    Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+                    Index Searches: 1
+                    Buffers: shared hit=5 read=10419
+        ->  Hash  (cost=225750.37..225750.37 rows=200 width=79) (actual time=4740.226..4740.314 rows=2000802.00 loops=1)
+              Buckets: 131072 (originally 1024)  Batches: 32 (originally 1)  Memory Usage: 7169kB
+              Buffers: shared hit=221292 read=47157, temp read=73214 written=109935
+              ->  Subquery Scan on e  (cost=225681.57..225750.37 rows=200 width=79) (actual time=2622.959..4306.858 rows=2000802.00 loops=1)
+                    Buffers: shared hit=221292 read=47157, temp read=73214 written=92618
+                    ->  Finalize GroupAggregate  (cost=225681.57..225748.37 rows=200 width=79) (actual time=2622.956..4140.770 rows=2000802.00 loops=1)
+                          Group Key: (substr(audit.subject, 9))
+                          Buffers: shared hit=221292 read=47157, temp read=73214 written=92618
+                          ->  Gather Merge  (cost=225681.57..225737.47 rows=480 width=79) (actual time=2622.935..3505.112 rows=2012091.00 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                Buffers: shared hit=221292 read=47157, temp read=73214 written=92618
+                                ->  Sort  (cost=224681.54..224682.04 rows=200 width=79) (actual time=2067.610..2360.886 rows=670697.00 loops=3)
+                                      Sort Key: (substr(audit.subject, 9))
+                                      Sort Method: external merge  Disk: 26328kB
+                                      Buffers: shared hit=221292 read=47157, temp read=73214 written=92618
+                                      Worker 0:  Sort Method: external merge  Disk: 56504kB
+                                      Worker 1:  Sort Method: external merge  Disk: 38648kB
+                                      ->  Partial HashAggregate  (cost=224671.40..224673.90 rows=200 width=79) (actual time=822.267..1281.129 rows=670697.00 loops=3)
+                                            Group Key: (substr(audit.subject, 9))
+                                            Batches: 21  Memory Usage: 9041kB  Disk Usage: 45224kB
+                                            Buffers: shared hit=221276 read=47157, temp read=50973 written=70332
+                                            Worker 0:  Batches: 85  Memory Usage: 8265kB  Disk Usage: 77320kB
+                                            Worker 1:  Batches: 21  Memory Usage: 9041kB  Disk Usage: 85336kB
+                                            ->  Parallel Append  (cost=0.00..187141.69 rows=1667987 width=75) (actual time=0.105..502.082 rows=1005467.33 loops=3)
+                                                  Buffers: shared hit=221276 read=47157
+                                                  ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.051..1.011 rows=2552.00 loops=1)
+                                                        Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                                        Buffers: shared read=42
+                                                  ->  Parallel Index Only Scan using messages_attempts on messages  (cost=0.43..161531.47 rows=1332861 width=78) (actual time=0.114..384.711 rows=737366.67 loops=3)
+                                                        Heap Fetches: 0
+                                                        Index Searches: 1
+                                                        Buffers: shared hit=221276 read=33272
+                                                  ->  Parallel Seq Scan on work  (cost=0.00..9240.46 rows=208646 width=54) (actual time=0.021..27.680 rows=250375.00 loops=2)
+                                                        Buffers: shared read=7154
+                                                  ->  Parallel Seq Scan on dlq  (cost=0.00..7943.17 rows=125417 width=78) (actual time=0.203..71.939 rows=301000.00 loops=1)
+                                                        Buffers: shared read=6689
+Planning:
+  Buffers: shared hit=488 read=55
+Planning Time: 4.041 ms
+Execution Time: 5688.692 ms
+
+=== sets at 3 million entries: the hour, one flow of twenty
+Aggregate  (cost=284109.04..284109.05 rows=1 width=40) (actual time=4812.332..4812.450 rows=1.00 loops=1)
+  Buffers: shared hit=221980 read=57575, temp read=101181 written=121173
+  ->  Hash Left Join  (cost=226753.32..283148.41 rows=14779 width=58) (actual time=4316.561..4804.187 rows=50000.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=221980 read=57575, temp read=101181 written=121173
+        ->  Limit  (cost=1000.45..57208.95 rows=14779 width=53) (actual time=4.574..205.599 rows=50000.00 loops=1)
+              Buffers: shared hit=14 read=10418
+              ->  Gather Merge  (cost=1000.45..57208.95 rows=14779 width=53) (actual time=4.571..201.747 rows=50000.00 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=14 read=10418
+                    ->  Parallel Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..54503.07 rows=6158 width=53) (actual time=0.073..142.623 rows=16666.67 loops=3)
+                          Index Cond: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                          Filter: ((flow = 'flow-01'::text) AND (step_name = 'ingress'::text))
+                          Rows Removed by Filter: 316667
+                          Heap Fetches: 0
+                          Index Searches: 1
+                          Buffers: shared hit=14 read=10418
+        ->  Hash  (cost=225750.37..225750.37 rows=200 width=79) (actual time=4310.767..4310.802 rows=2000802.00 loops=1)
+              Buckets: 131072 (originally 1024)  Batches: 32 (originally 1)  Memory Usage: 7169kB
+              Buffers: shared hit=221966 read=47157, temp read=75913 written=113222
+              ->  Subquery Scan on e  (cost=225681.57..225750.37 rows=200 width=79) (actual time=2345.229..3879.661 rows=2000802.00 loops=1)
+                    Buffers: shared hit=221966 read=47157, temp read=75913 written=95905
+                    ->  Finalize GroupAggregate  (cost=225681.57..225748.37 rows=200 width=79) (actual time=2345.226..3717.432 rows=2000802.00 loops=1)
+                          Group Key: (substr(audit.subject, 9))
+                          Buffers: shared hit=221966 read=47157, temp read=75913 written=95905
+                          ->  Gather Merge  (cost=225681.57..225737.47 rows=480 width=79) (actual time=2345.208..3088.132 rows=2013056.00 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                Buffers: shared hit=221966 read=47157, temp read=75913 written=95905
+                                ->  Sort  (cost=224681.54..224682.04 rows=200 width=79) (actual time=2044.312..2249.754 rows=671018.67 loops=3)
+                                      Sort Key: (substr(audit.subject, 9))
+                                      Sort Method: external merge  Disk: 41560kB
+                                      Buffers: shared hit=221966 read=47157, temp read=75913 written=95905
+                                      Worker 0:  Sort Method: external merge  Disk: 30464kB
+                                      Worker 1:  Sort Method: external merge  Disk: 49480kB
+                                      ->  Partial HashAggregate  (cost=224671.40..224673.90 rows=200 width=79) (actual time=601.425..1109.915 rows=671018.67 loops=3)
+                                            Group Key: (substr(audit.subject, 9))
+                                            Batches: 73  Memory Usage: 9041kB  Disk Usage: 70840kB
+                                            Buffers: shared hit=221950 read=47157, temp read=49355 written=69301
+                                            Worker 0:  Batches: 21  Memory Usage: 9041kB  Disk Usage: 68552kB
+                                            Worker 1:  Batches: 85  Memory Usage: 8265kB  Disk Usage: 73304kB
+                                            ->  Parallel Append  (cost=0.00..187141.69 rows=1667987 width=75) (actual time=0.453..350.781 rows=1005467.33 loops=3)
+                                                  Buffers: shared hit=221950 read=47157
+                                                  ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.160..1.213 rows=2552.00 loops=1)
+                                                        Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                                        Buffers: shared read=42
+                                                  ->  Parallel Index Only Scan using messages_attempts on messages  (cost=0.43..161531.47 rows=1332861 width=78) (actual time=0.116..258.022 rows=737366.67 loops=3)
+                                                        Heap Fetches: 0
+                                                        Index Searches: 1
+                                                        Buffers: shared hit=221950 read=33272
+                                                  ->  Parallel Seq Scan on work  (cost=0.00..9240.46 rows=208646 width=54) (actual time=0.067..24.773 rows=250375.00 loops=2)
+                                                        Buffers: shared read=7154
+                                                  ->  Parallel Seq Scan on dlq  (cost=0.00..7943.17 rows=125417 width=78) (actual time=0.998..31.418 rows=301000.00 loops=1)
+                                                        Buffers: shared read=6689
+Planning:
+  Buffers: shared hit=474 read=69
+Planning Time: 1.941 ms
+Execution Time: 4822.202 ms
+
+=== sets at 3 million entries: the hour, a key one message carries
+Aggregate  (cost=226019.70..226019.71 rows=1 width=40) (actual time=2632.301..2647.681 rows=1.00 loops=1)
+  Buffers: shared hit=221630 read=47164, temp read=64075 written=96021
+  ->  Merge Left Join  (cost=225949.82..226019.18 rows=8 width=58) (actual time=2632.291..2647.671 rows=1.00 loops=1)
+        Merge Cond: (a.id = (substr(audit.subject, 9)))
+        Buffers: shared hit=221630 read=47164, temp read=64075 written=96021
+        ->  Sort  (cost=268.26..268.28 rows=8 width=53) (actual time=0.113..0.118 rows=1.00 loops=1)
+              Sort Key: a.id
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=6 read=7
+              ->  Subquery Scan on a  (cost=268.04..268.14 rows=8 width=53) (actual time=0.105..0.110 rows=1.00 loops=1)
+                    Buffers: shared hit=6 read=7
+                    ->  Limit  (cost=268.04..268.06 rows=8 width=53) (actual time=0.104..0.107 rows=1.00 loops=1)
+                          Buffers: shared hit=6 read=7
+                          ->  Sort  (cost=268.04..268.06 rows=8 width=53) (actual time=0.102..0.104 rows=1.00 loops=1)
+                                Sort Key: m.started_at DESC, m.id DESC
+                                Sort Method: quicksort  Memory: 25kB
+                                Buffers: shared hit=6 read=7
+                                ->  Nested Loop  (cost=1.12..267.92 rows=8 width=53) (actual time=0.084..0.086 rows=1.00 loops=1)
+                                      Buffers: shared hit=3 read=7
+                                      ->  Index Only Scan Backward using message_keys_name_value_message on message_keys k  (cost=0.56..4.91 rows=18 width=37) (actual time=0.046..0.046 rows=1.00 loops=1)
+                                            Index Cond: ((name = 'order'::text) AND (value = 'o2000000'::text))
+                                            Heap Fetches: 0
+                                            Index Searches: 1
+                                            Buffers: shared hit=1 read=4
+                                      ->  Index Scan using messages_pkey on messages m  (cost=0.56..28.66 rows=2 width=53) (actual time=0.035..0.035 rows=1.00 loops=1)
+                                            Index Cond: ((id = k.message_id) AND (step = 0) AND (attempt = 1))
+                                            Filter: ((started_at >= '2026-11-23 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                                            Index Searches: 1
+                                            Buffers: shared hit=2 read=3
+        ->  Finalize GroupAggregate  (cost=225681.57..225748.37 rows=200 width=79) (actual time=2304.203..2615.509 rows=451744.00 loops=1)
+              Group Key: (substr(audit.subject, 9))
+              Buffers: shared hit=221624 read=47157, temp read=64075 written=96021
+              ->  Gather Merge  (cost=225681.57..225737.47 rows=480 width=79) (actual time=2304.183..2479.676 rows=454418.00 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=221624 read=47157, temp read=64075 written=96021
+                    ->  Sort  (cost=224681.54..224682.04 rows=200 width=79) (actual time=2014.707..2053.023 rows=151953.33 loops=3)
+                          Sort Key: (substr(audit.subject, 9))
+                          Sort Method: external merge  Disk: 37672kB
+                          Buffers: shared hit=221624 read=47157, temp read=64075 written=96021
+                          Worker 0:  Sort Method: external merge  Disk: 51568kB
+                          Worker 1:  Sort Method: external merge  Disk: 32248kB
+                          ->  Partial HashAggregate  (cost=224671.40..224673.90 rows=200 width=79) (actual time=658.794..1135.799 rows=670823.33 loops=3)
+                                Group Key: (substr(audit.subject, 9))
+                                Batches: 21  Memory Usage: 9041kB  Disk Usage: 64400kB
+                                Buffers: shared hit=221608 read=47157, temp read=48893 written=69645
+                                Worker 0:  Batches: 81  Memory Usage: 8521kB  Disk Usage: 81808kB
+                                Worker 1:  Batches: 21  Memory Usage: 9041kB  Disk Usage: 72552kB
+                                ->  Parallel Append  (cost=0.00..187141.69 rows=1667987 width=75) (actual time=0.129..390.178 rows=1005467.33 loops=3)
+                                      Buffers: shared hit=221608 read=47157
+                                      ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.175..1.280 rows=2552.00 loops=1)
+                                            Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                            Buffers: shared read=42
+                                      ->  Parallel Index Only Scan using messages_attempts on messages  (cost=0.43..161531.47 rows=1332861 width=78) (actual time=0.068..288.835 rows=737366.67 loops=3)
+                                            Heap Fetches: 0
+                                            Index Searches: 1
+                                            Buffers: shared hit=221608 read=33272
+                                      ->  Parallel Seq Scan on work  (cost=0.00..9240.46 rows=208646 width=54) (actual time=0.185..28.877 rows=250375.00 loops=2)
+                                            Buffers: shared read=7154
+                                      ->  Parallel Seq Scan on dlq  (cost=0.00..7943.17 rows=125417 width=78) (actual time=0.076..39.960 rows=301000.00 loops=1)
+                                            Buffers: shared read=6689
+Planning:
+  Buffers: shared hit=596 read=57
+Planning Time: 2.359 ms
+Execution Time: 2656.368 ms
+
+=== sets at 3 million entries: the week, 2.5 million (over the limit)
+Aggregate  (cost=503593.32..503593.33 rows=1 width=40) (actual time=6522.102..6522.230 rows=1.00 loops=1)
+  Buffers: shared hit=221728 read=67996, temp read=120030 written=139443
+  ->  Hash Left Join  (cost=225753.30..373593.25 rows=2000001 width=58) (actual time=4603.054..6221.108 rows=2000001.00 loops=1)
+        Hash Cond: (m.id = e.id)
+        Buffers: shared hit=221728 read=67996, temp read=120030 written=139443
+        ->  Limit  (cost=0.43..122590.32 rows=2000001 width=53) (actual time=0.047..396.661 rows=2000001.00 loops=1)
+              Buffers: shared hit=6 read=20837
+              ->  Index Only Scan Backward using messages_arrivals on messages m  (cost=0.43..146882.91 rows=2396324 width=53) (actual time=0.046..272.011 rows=2000001.00 loops=1)
+                    Index Cond: ((started_at >= '2026-11-17 10:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-23 11:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+                    Index Searches: 1
+                    Buffers: shared hit=6 read=20837
+        ->  Hash  (cost=225750.37..225750.37 rows=200 width=79) (actual time=4601.944..4602.068 rows=2000802.00 loops=1)
+              Buckets: 131072 (originally 1024)  Batches: 32 (originally 1)  Memory Usage: 7169kB
+              Buffers: shared hit=221722 read=47159, temp read=77236 written=113966
+              ->  Subquery Scan on e  (cost=225681.57..225750.37 rows=200 width=79) (actual time=2560.975..4153.349 rows=2000802.00 loops=1)
+                    Buffers: shared hit=221722 read=47159, temp read=77236 written=96649
+                    ->  Finalize GroupAggregate  (cost=225681.57..225748.37 rows=200 width=79) (actual time=2560.973..3984.391 rows=2000802.00 loops=1)
+                          Group Key: (substr(audit.subject, 9))
+                          Buffers: shared hit=221722 read=47159, temp read=77236 written=96649
+                          ->  Gather Merge  (cost=225681.57..225737.47 rows=480 width=79) (actual time=2560.951..3336.551 rows=2013255.00 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                Buffers: shared hit=221722 read=47159, temp read=77236 written=96649
+                                ->  Sort  (cost=224681.54..224682.04 rows=200 width=79) (actual time=2134.437..2358.908 rows=671085.00 loops=3)
+                                      Sort Key: (substr(audit.subject, 9))
+                                      Sort Method: external merge  Disk: 38400kB
+                                      Buffers: shared hit=221722 read=47159, temp read=77236 written=96649
+                                      Worker 0:  Sort Method: external merge  Disk: 29944kB
+                                      Worker 1:  Sort Method: external merge  Disk: 53192kB
+                                      ->  Partial HashAggregate  (cost=224671.40..224673.90 rows=200 width=79) (actual time=638.081..1167.503 rows=671085.00 loops=3)
+                                            Group Key: (substr(audit.subject, 9))
+                                            Batches: 21  Memory Usage: 9041kB  Disk Usage: 67360kB
+                                            Buffers: shared hit=221706 read=47159, temp read=50608 written=69975
+                                            Worker 0:  Batches: 21  Memory Usage: 9041kB  Disk Usage: 65176kB
+                                            Worker 1:  Batches: 85  Memory Usage: 8521kB  Disk Usage: 75360kB
+                                            ->  Parallel Append  (cost=0.00..187141.69 rows=1667987 width=75) (actual time=0.114..380.128 rows=1005467.33 loops=3)
+                                                  Buffers: shared hit=221706 read=47159
+                                                  ->  Seq Scan on audit  (cost=0.00..86.66 rows=2552 width=73) (actual time=0.170..1.267 rows=2552.00 loops=1)
+                                                        Filter: (starts_with(subject, 'message/'::text) AND (action = 'message.cancel'::text))
+                                                        Buffers: shared read=42
+                                                  ->  Parallel Index Only Scan using messages_attempts on messages  (cost=0.43..161531.47 rows=1332861 width=78) (actual time=0.069..284.400 rows=737366.67 loops=3)
+                                                        Heap Fetches: 0
+                                                        Index Searches: 1
+                                                        Buffers: shared hit=221706 read=33274
+                                                  ->  Parallel Seq Scan on work  (cost=0.00..9240.46 rows=208646 width=54) (actual time=0.093..23.528 rows=250375.00 loops=2)
+                                                        Buffers: shared read=7154
+                                                  ->  Parallel Seq Scan on dlq  (cost=0.00..7943.17 rows=125417 width=78) (actual time=0.113..40.791 rows=301000.00 loops=1)
+                                                        Buffers: shared read=6689
+Planning:
+  Buffers: shared hit=472 read=71
+Planning Time: 1.897 ms
+Execution Time: 6531.749 ms
