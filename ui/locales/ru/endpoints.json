@@ -59,7 +59,7 @@
   "endpoints.form.componentsUnread": "Не удалось прочитать компоненты узла: {reason}",
   "endpoints.form.describing": "Читается описание компонента",
   "endpoints.form.edit": "Изменить",
-  "endpoints.form.group.connection": "Connection",
+  "endpoints.form.group.connection": "Соединение",
   "endpoints.form.group.flow": "В потоке",
   "endpoints.form.invalid": "Некоторые настройки неверны. Исправьте их, затем сохраните.",
   "endpoints.form.noComponent": "Узел не предоставляет компонент схемы {scheme}.",

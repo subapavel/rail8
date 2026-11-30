@@ -131,14 +131,9 @@ const BUNDLES = import.meta.glob<Record<string, string>>(
   { eager: true, import: 'default' },
 );
 
-/** The fields whose texts the sftp adapter's translations lack here, so that the pictures show the English where one has none. */
-const UNTRANSLATED = ['sftp.field.user.', 'sftp.field.minAgeMs.'];
-
 /** The translations of `scheme` into `language` as the node serves them, or null when it has none. */
 function bundleOf(scheme: string, language: string): TextBundle | null {
-  const found = Object.entries(BUNDLES).find(([path]) => path.endsWith(`/texts/${scheme}/${language}.json`))?.[1];
-  if (found === undefined) return null;
-  return Object.fromEntries(Object.entries(found).filter(([key]) => !UNTRANSLATED.some((prefix) => key.startsWith(prefix))));
+  return Object.entries(BUNDLES).find(([path]) => path.endsWith(`/texts/${scheme}/${language}.json`))?.[1] ?? null;
 }
 
 /**
