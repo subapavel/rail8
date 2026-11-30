@@ -13,7 +13,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -38,8 +37,7 @@ import java.util.stream.Stream;
  * </ul>
  * Its duration runs from the start of its arrival to the end of its row that started last; its keys are those that row
  * carries. The cursor is the page's last start, in microseconds, and id. {@link #counts(Query)} counts the list's rows by the
- * same status, in one statement on a pool of its own; {@link #counts(Instant, Instant, Optional)} counts the messages of a
- * time range and a flow by it on the list's pool.
+ * same status, in one statement on a pool of its own.
  */
 public final class PgMessageList {
 
@@ -174,7 +172,7 @@ public final class PgMessageList {
     private final long countLimit;
     private final Duration countTimeout;
 
-    /** The list and {@link #counts(Instant, Instant, Optional)} on {@code pool}, {@link #counts(Query)} on {@code counts}. */
+    /** The list on {@code pool}, {@link #counts(Query)} on {@code counts}. */
     public PgMessageList(Pool pool, Pool counts) {
         this(pool, counts, COUNT_LIMIT, COUNT_TIMEOUT);
     }
@@ -257,28 +255,6 @@ public final class PgMessageList {
 
     private static Map<Status, Long> tally(long completed, long failed, long running, long cancelled) {
         return Map.of(Status.COMPLETED, completed, Status.FAILED, failed, Status.RUNNING, running, Status.CANCELLED, cancelled);
-    }
-
-    /**
-     * How many messages are in each status, every status named and counted from 0: the messages whose arrival started at
-     * {@code from} or later and before {@code to}, of {@code flow} when it is given, as {@link #list} lists them. A range that
-     * is empty, reversed or longer than {@link #MAX_RANGE} is an {@link IllegalArgumentException}, thrown.
-     */
-    public Future<Map<Status, Long>> counts(Instant from, Instant to, Optional<String> flow) {
-        Objects.requireNonNull(from, "from");
-        Objects.requireNonNull(to, "to");
-        Objects.requireNonNull(flow, "flow");
-        requireRange(from, to);
-        Map<Status, Long> counts = new EnumMap<>(Status.class);
-        for (Status s : Status.values()) counts.put(s, 0L);
-        if (flow.isPresent() && flow.get().indexOf('\0') >= 0) return Future.succeededFuture(counts);   // a Postgres text holds no NUL
-        List<Object> params = new ArrayList<>();
-        StringBuilder where = arrivals(params, from, to, flow);
-        String sql = "select a.status, count(*) as n from (select " + STATUS + " as status from messages m where " + where + ") a group by a.status";
-        return pool.preparedQuery(sql).execute(Tuple.wrap(params)).map(rows -> {
-            for (Row r : rows) counts.put(Status.valueOf(r.getString("status").toUpperCase(Locale.ROOT)), r.getLong("n"));
-            return counts;
-        });
     }
 
     /** Whether {@code query} names a flow, key or step with a NUL: a Postgres text holds none, so no row has it. */

@@ -5,7 +5,7 @@ import { chooseLanguage, currentLanguage } from '../language';
 import { SessionGate } from '../SessionGate';
 import { sessionClient, type Me } from '../session';
 import { Shell } from '../Shell';
-import { AdminError, type AdminApi, type Audited, type Listed, type ListQuery, type StepRecord, type Timeline } from './admin';
+import { AdminError, httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type StepRecord, type Timeline } from './admin';
 import { messagesScreen } from './screen';
 
 function step(attempt: number, n: number, name: string, extra: Partial<StepRecord> = {}): StepRecord {
@@ -74,6 +74,8 @@ function row(id: string, extra: Partial<Listed> = {}): Listed {
   return { id, flow: 'demo/orders', status: 'completed', startedAt: '2026-11-19T07:30:00Z', durationNanos: 2_500_000, keys: {}, ...extra };
 }
 
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
 /** When the list's range ends in these tests. */
 const NOW = new Date('2026-11-19T08:00:00Z');
 
@@ -86,7 +88,7 @@ function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
         ? { items: [row('m-1', { status: 'failed', startedAt: '2026-11-19T07:50:00Z', keys: { order: 'A-7' } })], next: 'page-2' }
         : { items: [row('m-2')], next: null },
     ),
-    counts: vi.fn(async () => ({ completed: 12, failed: 2, running: 1, cancelled: 0 })),
+    counts: vi.fn(async (): Promise<Counts> => ({ completed: 12, failed: 2, running: 1, cancelled: 0, since: null })),
     flows: vi.fn(async () => ['demo/invoices', 'demo/orders']),
     timeline: vi.fn(async (id: string) => byId.get(id) ?? null),
     payload: vi.fn(async () => ({ contentType: 'application/json', text: '{"order":7}', complete: true })),
@@ -213,7 +215,7 @@ describe('Messages', () => {
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     const later = { from: '2026-11-19T07:30:00.000Z', to: '2026-11-19T08:30:00.000Z' };
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...later, status: 'failed', step: 'send' }));
-    await vi.waitFor(() => expect(api.counts).toHaveBeenLastCalledWith(later));
+    await vi.waitFor(() => expect(api.counts).toHaveBeenLastCalledWith({ ...later, status: 'failed', step: 'send' }));
 
     const calls = vi.mocked(api.list).mock.calls.length;
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
@@ -255,7 +257,7 @@ describe('Messages', () => {
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
   });
 
-  test('counts the messages of the time range and flow by status above the list; a count narrows the list to its status', async () => {
+  test("counts the list's messages by status above the list, with the list's whole filter; a count narrows the list to its status", async () => {
     const api = fakeApi();
     render(api);
     const strip = page.getByRole('group', { name: 'Messages by status' });
@@ -272,7 +274,7 @@ describe('Messages', () => {
 
     await page.getByRole('combobox', { name: 'Flow' }).click();
     await page.getByRole('option', { name: 'demo/orders', exact: true }).click();
-    await vi.waitFor(() => expect(api.counts).toHaveBeenLastCalledWith({ ...lastHour, flow: 'demo/orders' }));
+    await vi.waitFor(() => expect(api.counts).toHaveBeenLastCalledWith({ ...lastHour, flow: 'demo/orders', status: 'failed' }));
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...lastHour, flow: 'demo/orders', status: 'failed' }));
 
     await page.getByRole('textbox', { name: 'Key name' }).fill('order');
@@ -288,6 +290,105 @@ describe('Messages', () => {
     await expect.element(page.getByText('The messages could not be counted by status', { exact: false })).toBeVisible();
     await expect.element(page.getByText('the time range is longer than 31 days')).toBeVisible();
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    expect(page.getByRole('group', { name: 'Messages by status' }).elements()).toHaveLength(0);
+  });
+
+  test("shows no numbers when the node ended the count, and the refusal's text with its seconds", async () => {
+    const ended = async () => json(503, { error: 'the database ended the count', code: 'counts-ended', values: { seconds: 5 } });
+    render(fakeApi({ counts: httpAdminApi(ended as typeof fetch).counts }));
+    await expect.element(page.getByText("No counts: the database ended the count. The count's statement timeout is 5 s.")).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    expect(page.getByRole('group', { name: 'Messages by status' }).elements()).toHaveLength(0);
+  });
+
+  test('says that the node and the page are of different versions when the node has no address for the counts', async () => {
+    const gone = async () => json(404, { error: 'no such route', code: 'no-route', values: {} });
+    render(fakeApi({ counts: httpAdminApi(gone as typeof fetch).counts }));
+    await expect.element(page.getByText('This node has no address for the counts: the node and the page are of different versions.')).toBeVisible();
+    await expect.element(page.getByText('This address has no route.')).not.toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    expect(page.getByRole('group', { name: 'Messages by status' }).elements()).toHaveLength(0);
+  });
+
+  test('a key one message has shows Completed 1 beside that one row', async () => {
+    const api = fakeApi({
+      list: vi.fn(async (query: ListQuery) => ({ items: query.key === undefined ? [row('m-1'), row('m-2')] : [row('m-2', { keys: { order: 'A-7' } })], next: null })),
+      counts: vi.fn(async (query: ListQuery): Promise<Counts> => ({ completed: query.key === undefined ? 1_100_059 : 1, failed: 0, running: 0, cancelled: 0, since: null })),
+    });
+    render(api);
+    const strip = page.getByRole('group', { name: 'Messages by status' });
+    await expect.element(strip.getByRole('button', { name: 'Completed 1,100,059' })).toBeVisible();
+    await page.getByRole('textbox', { name: 'Key name' }).fill('order');
+    await page.getByRole('textbox', { name: 'Key value' }).fill('A-7');
+    await page.getByRole('textbox', { name: 'Step name' }).fill('send');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect.element(strip.getByRole('button', { name: 'Completed 1', exact: true })).toBeVisible();
+    expect(api.counts).toHaveBeenLastCalledWith({ ...lastHour, key: { name: 'order', value: 'A-7' }, step: 'send' });
+    const list = page.getByRole('table', { name: 'Messages' });
+    await expect.element(list.getByRole('button', { name: 'm-2' })).toBeVisible();
+    await expect.element(list.getByRole('button', { name: 'm-1' })).not.toBeInTheDocument();
+  });
+
+  test("an earlier read's answer, numbers or a refusal, does not repaint the strip once a later read has answered", async () => {
+    for (const late of ['numbers', 'refusal'] as const) {
+      let answerA: () => void = () => undefined;
+      let forA: Promise<Counts> = Promise.reject(new Error('key A was not asked for'));
+      forA.catch(() => undefined);
+      const api = fakeApi({
+        counts: vi.fn((query: ListQuery): Promise<Counts> => {
+          if (query.key?.value !== 'A') return Promise.resolve({ completed: query.key === undefined ? 9 : 2, failed: 0, running: 0, cancelled: 0, since: null });
+          forA = new Promise((resolve, reject) => {
+            answerA = () =>
+              late === 'numbers' ? resolve({ completed: 7, failed: 0, running: 0, cancelled: 0, since: null }) : reject(new AdminError(400, 'refused for key A'));
+          });
+          return forA;
+        }),
+      });
+      render(api);
+      const strip = page.getByRole('group', { name: 'Messages by status' });
+      await expect.element(strip.getByRole('button', { name: 'Completed 9' })).toBeVisible();
+      await page.getByRole('textbox', { name: 'Key name' }).fill('order');
+      await page.getByRole('textbox', { name: 'Key value' }).fill('A');
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await vi.waitFor(() => expect(api.counts).toHaveBeenLastCalledWith({ ...lastHour, key: { name: 'order', value: 'A' } }));
+      await page.getByRole('textbox', { name: 'Key value' }).fill('B');
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await expect.element(strip.getByRole('button', { name: 'Completed 2' })).toBeVisible();
+      answerA();
+      await forA.catch(() => undefined);
+      // the page's own handler of the answer ran before this one; a frame later React has painted what it set
+      await new Promise((painted) => requestAnimationFrame(painted));
+      await expect.element(strip.getByRole('button', { name: 'Completed 2' })).toBeVisible();
+      await expect.element(page.getByText('refused for key A')).not.toBeInTheDocument();
+      await expect.element(strip.getByRole('button', { name: 'Completed 7' })).not.toBeInTheDocument();
+      root?.unmount();
+      host?.remove();
+    }
+  });
+
+  test('shows no numbers from an answer without since, under the limit too', async () => {
+    const old = { completed: 3, failed: 0, running: 0, cancelled: 0 } as unknown as Counts;
+    render(fakeApi({ counts: async () => old }));
+    await expect.element(page.getByText('The messages could not be counted by status')).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    expect(page.getByRole('group', { name: 'Messages by status' }).elements()).toHaveLength(0);
+  });
+
+  test('with a time in since, every number, a zero too, reads at least, and a line names the newest counted and the oldest one', async () => {
+    render(fakeApi({ counts: async () => ({ completed: 2_000_000, failed: 1, running: 0, cancelled: 0, since: '2026-11-19T07:29:59Z' }) }));
+    const strip = page.getByRole('group', { name: 'Messages by status' });
+    const bounds: [string, string][] = [
+      ['Completed at least 2,000,000', '≥ 2,000,000'],
+      ['Failed at least 1', '≥ 1'],
+      ['Running at least 0', '≥ 0'],
+      ['Cancelled at least 0', '≥ 0'],
+    ];
+    for (const [name, shown] of bounds) {
+      const button = strip.getByRole('button', { name, exact: true });
+      await expect.element(button).toBeVisible();
+      await expect.element(button.getByText(shown, { exact: true })).toBeVisible();
+    }
+    await expect.element(page.getByText('The newest 2,000,001 of them; the oldest counted arrived at 07:29:59 UTC.')).toBeVisible();
   });
 
   test('opens a message by its id, and says so when the node recorded none', async () => {

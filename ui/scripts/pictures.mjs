@@ -45,6 +45,8 @@ const press = (name) => (page) => page.getByRole('button', { name, exact: true }
 const collapse = (page) => page.getByRole('button', { name: 'Collapse menu' }).click();
 /** Opens the page again behind the session's gate, with `scene` as its `session` (out, first, in, none, admin, developer, secrets or failed). */
 const visit = (scene) => (page) => page.goto(`${page.url().split('?')[0]}?session=${scene}`);
+/** Opens the page again over a node whose counts by status answer as `answer` (bound, ended or no-route) says. */
+const counting = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?counts=${answer}`);
 /** Types `text` into the field labelled `label`. */
 const fill = (label, text) => (page) => page.getByLabel(label, { exact: true }).fill(text);
 /** Presses `action` in the row of the user `name` on the Users screen. */
@@ -142,6 +144,10 @@ const SCENES = {
   'session-refused-tab': [visit('in'), menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('order-to-idoc')],
   messages: [menu('Messages')],
   'messages-failed': [menu('Messages'), press('Failed 1')],
+  'messages-key': [menu('Messages'), fill('Key name', 'order'), fill('Key value', 'A-6'), press('Search')],
+  'messages-bound': [counting('bound'), menu('Messages')],
+  'messages-counts-ended': [counting('ended'), menu('Messages')],
+  'messages-no-route': [counting('no-route'), menu('Messages')],
   message: [menu('Messages'), message('m-7f3a')],
   'message-payload': [menu('Messages'), message('m-7f3a'), press('Show the payload after step 2 of attempt 1')],
   'session-no-body': [visit('in'), menu('Messages'), message('m-7f3a')],

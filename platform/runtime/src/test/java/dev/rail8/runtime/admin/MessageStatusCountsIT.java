@@ -37,9 +37,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The counts by status at their address {@code GET /admin/message-status-counts?from=&to=} over Postgres, through
  * {@link AdminPgFixture}: after a random history through the node's writers (deliveries, parks, an operator's cancels and
  * retries, sync runs whose step failed, messages left in the queue), each count equals the list filtered to its status over all
- * its pages, for the range, the flow, the key and the step, and {@code since} is null; the address refuses what the list refuses;
- * a count Postgres ended is 503 {@code counts-ended} with the count's statement timeout in seconds, and the pool's refusal 503
- * {@code pool-busy}.
+ * its pages, for the range, the flow, the key and the step, and {@code since} is null; the address refuses what the list refuses,
+ * and the counts' older address {@code /admin/message-counts} is gone; a count Postgres ended is 503 {@code counts-ended}
+ * with the count's statement timeout in seconds, and the pool's refusal 503 {@code pool-busy}.
  */
 class MessageStatusCountsIT {
 
@@ -138,6 +138,14 @@ class MessageStatusCountsIT {
         JsonObject zeros = new JsonObject().put("completed", 0L).put("failed", 0L).put("running", 0L).put("cancelled", 0L).putNull("since");
         assertEquals(zeros, send(counts + HOUR + "&key=" + URLEncoder.encode("order:7:2", StandardCharsets.UTF_8)), "a key with a second colon: its value is 7:2");
         assertEquals(zeros, send(counts + HOUR + "&flow=shop%00orders"), "a text with a NUL: all zeros, as the list's empty page");
+    }
+
+    @Test
+    void theOlderAddressOfTheCountsIsTheRoutersOwn404() throws Exception {
+        node = new AdminPgFixture(vertx, pool, client, tmp);
+        AdminPgFixture.Answer gone = node.send(HttpMethod.GET, "/admin/message-counts" + HOUR);
+        assertEquals(404, gone.status(), gone.body().toString());
+        assertEquals(new JsonObject().put("error", "no such route").put("code", "no-route").put("values", new JsonObject()), gone.json());
     }
 
     @Test
