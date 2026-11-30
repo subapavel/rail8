@@ -465,6 +465,8 @@ if [ "$#" -gt 1 ]; then
     for a in "$@"; do
       status=0
       "$root/ci/check" "$a" || status=$?
+      # an area ended by a signal (128 and up) ends the run, the next areas are not started
+      if [ "$status" -gt 128 ]; then exit "$status"; fi
       case $status in 0) ;; 3) not_run=1 ;; *) failed=1 ;; esac
     done
     if [ "$failed" = 1 ]; then exit 1; elif [ "$not_run" = 1 ]; then exit 3; fi
