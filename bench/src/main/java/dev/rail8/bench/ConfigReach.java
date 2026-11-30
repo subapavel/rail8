@@ -45,7 +45,7 @@ import java.util.concurrent.TimeUnit;
  * <p>Its record holds, in milliseconds, the time of each save and activation while filling and while changing; the time of
  * each node's first read of the whole store; and per change the time from the activation's commit until every node's
  * snapshot holds the change, as percentiles and the maximum. {@code unreached} counts the changes some node did not hold
- * within {@code within}.
+ * within {@code within}. When it returns, each node's row of {@code nodes} names the generation the store is at.
  */
 final class ConfigReach {
 
@@ -121,6 +121,8 @@ final class ConfigReach {
 
             JsonObject delivered = changes(writer, environments, sizes, true, 1);
             JsonObject dropped = changes(writer, environments, sizes, false, 2);
+            // a node reports what it holds after its listeners took a snapshot: one more read each, so every row is written
+            environments.forEach(environment -> environment.notice().await());
             return new JsonObject()
                     .put("connections", sizes.connections()).put("systems", sizes.systems()).put("nodes", sizes.nodes()).put("changes", sizes.changes())
                     .put("fill", new JsonObject().put("save", stats(fillSave)).put("activate", stats(fillActivate)))
