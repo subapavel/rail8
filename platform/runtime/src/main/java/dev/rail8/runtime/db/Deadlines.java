@@ -7,6 +7,7 @@ import io.vertx.core.Promise;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The bound on a call to Postgres over a connection that is not pooled, on the node's injected {@link Timer}: the client has no
@@ -21,7 +22,8 @@ public final class Deadlines {
 
     /**
      * {@code call} as its own answer, or a {@link TimeoutException} when it has not answered {@code bound} after this call; then
-     * {@code expired} runs once, to close the connection the call is waiting on. An answer after that is dropped.
+     * {@code expired} runs once, to close the connection the call is waiting on, before the failure is reported: whoever reacts to
+     * the timeout finds that connection closing already. An answer after that is dropped.
      *
      * @param timer the node's timer
      * @param bound the longest the call waits
@@ -35,13 +37,20 @@ public final class Deadlines {
         Objects.requireNonNull(bound, "bound");
         Objects.requireNonNull(expired, "expired");
         Promise<T> answer = Promise.promise();
+        AtomicBoolean ended = new AtomicBoolean();   // set once, by the answer or by the deadline, whichever comes first
         Timer.Cancellable deadline = timer.schedule(bound, () -> {
-            if (answer.tryFail(new TimeoutException(what + " did not answer within " + bound))) expired.run();
+            if (!ended.compareAndSet(false, true)) return;
+            try {
+                expired.run();
+            } finally {
+                answer.fail(new TimeoutException(what + " did not answer within " + bound));
+            }
         });
         call.onComplete(done -> {
             deadline.cancel();
-            if (done.succeeded()) answer.tryComplete(done.result());
-            else answer.tryFail(done.cause());
+            if (!ended.compareAndSet(false, true)) return;
+            if (done.succeeded()) answer.complete(done.result());
+            else answer.fail(done.cause());
         });
         return answer.future();
     }

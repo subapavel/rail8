@@ -63,9 +63,9 @@ class PgDeploymentStoreSilenceIT {
                 .setPassword(pg.getPassword()).setCachePreparedStatements(true);
     }
 
-    private static PgDeploymentStore storeThrough(PgWire wire, FakeClock clock) {
+    private static PgDeploymentStore storeThrough(PgWire wire, FakeTimer timer) {
         PgConnectOptions through = options("127.0.0.1", wire.port()).addProperty("application_name", "silence-deploy");
-        return new PgDeploymentStore(pool, () -> PgConnection.connect(vertx, through).map(c -> (SqlConnection) c), null, new FakeTimer(clock), BOUND);
+        return new PgDeploymentStore(pool, () -> PgConnection.connect(vertx, through).map(c -> (SqlConnection) c), null, timer, BOUND);
     }
 
     /** Waits until {@code step} ended, and checks that it failed with the bound's timeout, not that the wait for it ran out. */
@@ -88,10 +88,13 @@ class PgDeploymentStoreSilenceIT {
     void aLockWhoseTryIsNeverAnsweredFailsAtTheBound() throws Exception {
         FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
         try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
-            PgDeploymentStore store = storeThrough(wire, clock);
+            FakeTimer timer = new FakeTimer(clock);
+            PgDeploymentStore store = storeThrough(wire, timer);
             PgWire.Held held = wire.holdNext(PgWire.statementStarting("select pg_try_advisory_lock"));
             Future<Optional<DeploymentStore.PoolLock>> locking = store.lock();
             held.awaitReached();
+            // the try is sent on the connection's event loop, which arms its bound right after: the relay may hold it first
+            waitUntil(() -> timer.pending() == 1, "the lock's bound is armed");
             clock.advance(BOUND.minusMillis(1));
             assertFalse(locking.isComplete(), "the lock waits while the bound has not passed");
 
@@ -105,7 +108,7 @@ class PgDeploymentStoreSilenceIT {
     void aReadOnTheLocksConnectionThatIsNeverAnsweredFailsAtTheBoundAndClosesTheConnection() throws Exception {
         FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
         try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
-            PgDeploymentStore store = storeThrough(wire, clock);
+            PgDeploymentStore store = storeThrough(wire, new FakeTimer(clock));
             DeploymentStore.PoolLock lock = store.lock().await(DEADLINE_SECONDS, TimeUnit.SECONDS).orElseThrow();
             PgWire.Held held = wire.holdNext(PgWire.statementStarting("select deployment, system, definition"));
             Future<?> read = lock.systems();
@@ -114,7 +117,7 @@ class PgDeploymentStoreSilenceIT {
             clock.advance(BOUND);
             failsAsATimeout(read, "the read fails at the bound");
             Future<?> next = lock.connectionUses();
-            waitUntil(next::isComplete, "the connection was closed: the next step on it ends at once, it does not wait");
+            assertTrue(next.isComplete(), "the connection was closed: the next step on it ends at once, it does not wait");
             assertTrue(next.failed(), "the next step on the closed connection fails");
             held.releaseQuietly();
             lock.close().await(DEADLINE_SECONDS, TimeUnit.SECONDS);
@@ -125,7 +128,7 @@ class PgDeploymentStoreSilenceIT {
     void aWriteOnTheLocksConnectionThatIsNeverAnsweredFailsAtTheBound() throws Exception {
         FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
         try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
-            PgDeploymentStore store = storeThrough(wire, clock);
+            PgDeploymentStore store = storeThrough(wire, new FakeTimer(clock));
             DeploymentStore.PoolLock lock = store.lock().await(DEADLINE_SECONDS, TimeUnit.SECONDS).orElseThrow();
             PgWire.Held held = wire.holdNext(PgWire.statementStarting("update deploy_pool"));
             Future<Long> write = lock.delete("shop", TestActors.named("test"), new JsonObject());
@@ -148,7 +151,7 @@ class PgDeploymentStoreSilenceIT {
     void anUnlockThatIsNeverAnsweredEndsAtTheBound() throws Exception {
         FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
         try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
-            PgDeploymentStore store = storeThrough(wire, clock);
+            PgDeploymentStore store = storeThrough(wire, new FakeTimer(clock));
             DeploymentStore.PoolLock lock = store.lock().await(DEADLINE_SECONDS, TimeUnit.SECONDS).orElseThrow();
             PgWire.Held held = wire.holdNext(PgWire.statementStarting("select pg_advisory_unlock"));
             Future<Void> closing = lock.close();
