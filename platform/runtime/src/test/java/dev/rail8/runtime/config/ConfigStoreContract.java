@@ -17,6 +17,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -1663,6 +1664,18 @@ abstract class ConfigStoreContract {
         });
         refused(404, "not-found", () -> a.store.read(FILES));
         refused(404, "not-found", () -> a.store.read(API));
+    }
+
+    @Test
+    void aWholeNumberWrittenWithAFractionOrAnExponentIsKeptAsTheWholeNumber() {
+        Node a = node("a");
+        save(a, API, with(PLAIN, "timeoutMs", new BigDecimal("0E-16384")));
+        assertEquals("0", String.valueOf(read(a, API).json().getJsonObject("draft").getJsonObject("values").getValue("timeoutMs")));
+        save(a, FILES, "sftp", values("host", "sftp.example", "port", new BigDecimal("443.0")));
+        assertEquals("443", String.valueOf(read(a, FILES).json().getJsonObject("draft").getJsonObject("values").getValue("port")));
+        Ref zero = Ref.connection("acme/zero");
+        imported(a, EVERYTHING, List.of(plainFile(zero, "timeoutMs: 0E-16384")), Optional.empty());
+        assertEquals("0", String.valueOf(read(a, zero).json().getJsonObject("draft").getJsonObject("values").getValue("timeoutMs")));
     }
 
     /** The expect of the dry run of {@code files}, whether it has problems or not. */

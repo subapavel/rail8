@@ -13,6 +13,7 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.SqlConnection;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Clock;
@@ -1126,6 +1127,7 @@ public final class ConfigObjects implements ConfigStore {
             if (!(value instanceof String || value instanceof Boolean || value instanceof Number)) {
                 throw invalid("values." + field, "a value is a text, a whole number or a boolean");
             }
+            if (value instanceof BigDecimal written) value = whole("values." + field, written);
             if (Jcs.inexact(value)) throw invalid("values." + field, "a number is a whole number within ±2^53");
             if (value instanceof String s) {
                 if (s.indexOf('\0') >= 0) throw invalid("values." + field, "a text holds no U+0000");
@@ -1216,6 +1218,18 @@ public final class ConfigObjects implements ConfigStore {
             if (((String) host).indexOf('\0') >= 0) throw invalid("values." + ALLOWED_HOSTS, "a text holds no U+0000");
         }
         return list.stream().map(String.class::cast).toList();
+    }
+
+    /**
+     * {@code written}, a number as its text writes it, such as {@code 443.0} or {@code 0E-16384}, as the long it equals: what a store
+     * keeps and shows. A fraction, or a number a long does not hold, is 422 {@code invalid} naming {@code field}.
+     */
+    private static long whole(String field, BigDecimal written) {
+        try {
+            return written.longValueExact();
+        } catch (ArithmeticException notWhole) {
+            throw invalid(field, "a number is a whole number within ±2^53");
+        }
     }
 
     private static void secretReference(String field, String value) {
