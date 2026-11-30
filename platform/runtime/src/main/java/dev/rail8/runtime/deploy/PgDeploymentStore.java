@@ -4,10 +4,13 @@ import dev.rail8.api.Secret;
 import dev.rail8.api.Timer;
 import dev.rail8.core.audit.Actor;
 import dev.rail8.runtime.db.Deadlines;
+import dev.rail8.runtime.db.PgConnect;
 import dev.rail8.runtime.secret.SecretStore;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import io.vertx.pgclient.PgConnectOptions;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
@@ -172,6 +175,19 @@ public final class PgDeploymentStore implements DeploymentStore {
         if ((timer == null) != (bound == null)) throw new IllegalArgumentException("a timer and a bound are given together");
         this.timer = timer;
         this.bound = bound;
+    }
+
+    /**
+     * A store whose lock holders each open a connection of their own to {@code options}, and whose attempt to open it is given up,
+     * its socket closed, when it takes longer than {@code bound} on {@code timer}; each step on it is bound as the constructor
+     * above says.
+     */
+    public static PgDeploymentStore connecting(Pool pool, Vertx vertx, PgConnectOptions options, SecretStore secrets, Timer timer, Duration bound) {
+        Objects.requireNonNull(vertx, "vertx");
+        Objects.requireNonNull(options, "options");
+        Objects.requireNonNull(timer, "timer");
+        Objects.requireNonNull(bound, "bound");
+        return new PgDeploymentStore(pool, () -> PgConnect.open(vertx, options, timer, bound).map(c -> c), secrets, timer, bound);
     }
 
     /** A new connection for one holder of the pool's lock; one that answers after the bound is closed. */

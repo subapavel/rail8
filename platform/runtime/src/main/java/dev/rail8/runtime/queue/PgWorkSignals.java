@@ -5,6 +5,7 @@ import dev.rail8.core.flow.WorkEvents;
 import dev.rail8.core.flow.WorkSignals;
 import dev.rail8.core.flow.Workers;
 import dev.rail8.runtime.db.Deadlines;
+import dev.rail8.runtime.db.PgConnect;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.pgclient.PgConnectOptions;
@@ -15,7 +16,6 @@ import io.vertx.sqlclient.Tuple;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -158,13 +158,9 @@ public final class PgWorkSignals implements WorkSignals {
     /** A connection of its own that listens: the notifications handed on; one whose LISTEN failed is closed and the failure answered. */
     private Future<PgConnection> open() {
         AtomicReference<PgConnection> reached = new AtomicReference<>();
-        AtomicBoolean abandoned = new AtomicBoolean();
-        Future<PgConnection> attempt = PgConnection.connect(vertx, listen).compose(conn -> {
+        Future<PgConnection> connecting = attemptBound == null ? PgConnection.connect(vertx, listen) : PgConnect.open(vertx, listen, timer, attemptBound);
+        Future<PgConnection> attempt = connecting.compose(conn -> {
             reached.set(conn);
-            if (abandoned.get()) {   // the bound passed before the connect answered
-                conn.close();
-                return Future.failedFuture("the try was given up");
-            }
             conn.notificationHandler(n -> {
                 if (STORE_CHANNEL.equals(n.getChannel())) {
                     var _ = storeNotice.get();   // the look reports its own failure
@@ -179,7 +175,6 @@ public final class PgWorkSignals implements WorkSignals {
         });
         if (attemptBound == null) return attempt;
         return Deadlines.within(timer, attemptBound, attempt, "opening the listening connection and its LISTEN", () -> {
-            abandoned.set(true);
             PgConnection conn = reached.get();
             if (conn != null) conn.close();
         });

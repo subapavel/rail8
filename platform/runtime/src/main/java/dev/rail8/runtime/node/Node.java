@@ -62,7 +62,6 @@ import io.vertx.core.net.NetClientOptions;
 import io.vertx.core.net.PemTrustOptions;
 import io.vertx.pgclient.PgBuilder;
 import io.vertx.pgclient.PgConnectOptions;
-import io.vertx.pgclient.PgConnection;
 import io.vertx.redis.client.Redis;
 import io.vertx.redis.client.RedisOptions;
 import io.vertx.sqlclient.Pool;
@@ -417,8 +416,7 @@ public final class Node implements AutoCloseable {
             // grouped saves on the intake pool; the wake and the announce after a commit are fire-and-forget on the work pool
             PgIntake intake = new PgIntake(intakePool, blobs, messages, work, workers, timer, config.intakeGroup(), signals);
             Deployments restored = new Deployments(withStore, runtime, byScheme, clock, timer, stepFactories, expressions, messages, dlq, work,
-                    Meter.system(), new PgDeploymentStore(pool, () -> PgConnection.connect(vertx, connectOptions(pg, "deploy", config.nodeId())).map(c -> c), store,
-                            timer, config.stopDeadline()),
+                    Meter.system(), PgDeploymentStore.connecting(pool, vertx, connectOptions(pg, "deploy", config.nodeId()), store, timer, config.stopDeadline()),
                     intake, leases,
                     new Targets(config.targets().defaults(), config.targets().overrides(), timer), lease, workers, signals, caches,
                     epoch.get(), environment);   // the node's one Targets and fence; its rows of what it runs are written as the joined epoch
