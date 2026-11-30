@@ -4,6 +4,7 @@ import dev.rail8.api.Timer;
 import dev.rail8.core.flow.WorkEvents;
 import dev.rail8.core.flow.WorkSignals;
 import dev.rail8.core.flow.Workers;
+import dev.rail8.runtime.db.Deadlines;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.pgclient.PgConnectOptions;
@@ -14,6 +15,8 @@ import io.vertx.sqlclient.Tuple;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
@@ -27,7 +30,10 @@ import java.util.function.Supplier;
  * network, a terminated backend) is reopened on the timer after a backoff — {@value #FIRST_BACKOFF_MILLIS} ms, doubled after each
  * failed try up to {@value #MAX_BACKOFF_MILLIS} ms, tried until {@link #close()}, back to the first once a {@code LISTEN} is
  * acknowledged — and after every {@code LISTEN} acknowledged, the first included, every started worker of the node is woken once:
- * an event missed while nobody listened costs one claim.
+ * an event missed while nobody listened costs one claim. With an attempt bound (the nine-argument constructor) each try — the
+ * connect and the {@code LISTEN} — that is not acknowledged within the bound is closed and fails like a lost connection:
+ * {@link #start()} fails, a reconnect arms the next one. Once listening, the connection sends nothing, so the bound has no
+ * statement to bound there; a notice lost on a connection that silently died is covered as one lost while nobody listened is.
  *
  * <p>Sending: an announce — made after the commit it tells of is acknowledged — is sent on the pool in autocommit, never in a
  * transaction: a leading edge as {@code select pg_notify('rail8_work', $1)}, a window's end as one {@code select
@@ -63,6 +69,7 @@ public final class PgWorkSignals implements WorkSignals {
     private final Pool pool;
     private final Workers workers;
     private final Timer timer;
+    private final Duration attemptBound;     // null: a try is not bounded
     private final WorkEvents events;
 
     private final Object lock = new Object();
@@ -96,6 +103,17 @@ public final class PgWorkSignals implements WorkSignals {
      */
     public PgWorkSignals(Vertx vertx, PgConnectOptions listen, Pool pool, String node, Workers workers, Timer timer,
                          Supplier<Future<Void>> storeNotice, Supplier<Future<Void>> configNotice) {
+        this(vertx, listen, pool, node, workers, timer, storeNotice, configNotice, null);
+    }
+
+    /**
+     * As the constructor above, and each try to open the connection and acknowledge the {@code LISTEN} is given up, its connection
+     * closed, when it takes longer than {@code attemptBound}.
+     */
+    public PgWorkSignals(Vertx vertx, PgConnectOptions listen, Pool pool, String node, Workers workers, Timer timer,
+                         Supplier<Future<Void>> storeNotice, Supplier<Future<Void>> configNotice, Duration attemptBound) {
+        if (attemptBound != null && !attemptBound.isPositive()) throw new IllegalArgumentException("attemptBound " + attemptBound + " must be positive");
+        this.attemptBound = attemptBound;
         this.storeNotice = Objects.requireNonNull(storeNotice, "storeNotice");
         this.configNotice = Objects.requireNonNull(configNotice, "configNotice");
         this.vertx = Objects.requireNonNull(vertx, "vertx");
@@ -139,7 +157,14 @@ public final class PgWorkSignals implements WorkSignals {
 
     /** A connection of its own that listens: the notifications handed on; one whose LISTEN failed is closed and the failure answered. */
     private Future<PgConnection> open() {
-        return PgConnection.connect(vertx, listen).compose(conn -> {
+        AtomicReference<PgConnection> reached = new AtomicReference<>();
+        AtomicBoolean abandoned = new AtomicBoolean();
+        Future<PgConnection> attempt = PgConnection.connect(vertx, listen).compose(conn -> {
+            reached.set(conn);
+            if (abandoned.get()) {   // the bound passed before the connect answered
+                conn.close();
+                return Future.failedFuture("the try was given up");
+            }
             conn.notificationHandler(n -> {
                 if (STORE_CHANNEL.equals(n.getChannel())) {
                     var _ = storeNotice.get();   // the look reports its own failure
@@ -151,6 +176,12 @@ public final class PgWorkSignals implements WorkSignals {
             });
             return conn.query(LISTEN).execute().transform(ack -> ack.succeeded() ? Future.succeededFuture(conn)
                     : conn.close().transform(gone -> Future.failedFuture(ack.cause())));
+        });
+        if (attemptBound == null) return attempt;
+        return Deadlines.within(timer, attemptBound, attempt, "opening the listening connection and its LISTEN", () -> {
+            abandoned.set(true);
+            PgConnection conn = reached.get();
+            if (conn != null) conn.close();
         });
     }
 

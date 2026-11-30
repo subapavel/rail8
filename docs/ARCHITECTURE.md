@@ -283,8 +283,22 @@ network to Postgres was cut or its host froze: the caller gets a failure, and th
 next caller. Sessions still run with `statement_timeout=0`. The bound has two costs. A pooled connection left unused that
 long is closed too, and the next caller opens a new one. A caller whose connection is closed during a commit does not know
 whether the commit happened. A save whose answer does not come within the save timeout is in the same state today, and the
-sender's retry under at-least-once covers it. The membership, LISTEN and deploy connections are not pooled and do not
-have this bound.
+sender's retry under at-least-once covers it.
+
+The membership, LISTEN and deploy connections are not pooled and have no idle timeout: each is quiet between its calls by
+design. Each has a bound of its own, counted on the node's timer:
+
+- The membership connection: a call on it (the join, a renew, a release, the count of the other members) that is not
+  answered within half of `RAIL8_NODE_LEASE` (15 s by default) fails and closes the connection; the next call opens
+  another. The node lease's own deadline for a renew is the same bound.
+- The LISTEN connection: each try to open it and have its `LISTEN` acknowledged that takes longer than
+  `RAIL8_PG_IDLE_TIMEOUT` is closed. The node's start fails on the first try, and a reconnect tries again after its
+  backoff. A connection that is listening sends nothing, so one that went silent is not noticed; what it would have
+  carried is found anyway, by the workers' check every 30 s, the configuration's read every 5 s and the secret store's
+  tick.
+- The deploy connection, which holds the pool's lock: a step on it (the connect, the lock, a read, a write, the unlock)
+  that is not answered within `RAIL8_STOP_DEADLINE` (10 s by default) fails and closes the connection. Closing it frees
+  the pool's lock once the server sees the connection gone.
 
 ### The body journal
 
