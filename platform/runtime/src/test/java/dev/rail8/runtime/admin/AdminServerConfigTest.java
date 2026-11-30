@@ -1,12 +1,14 @@
 package dev.rail8.runtime.admin;
 
 import dev.rail8.runtime.config.Answers;
+import dev.rail8.runtime.config.ConfigStore;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +16,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -106,10 +109,20 @@ class AdminServerConfigTest extends AdminAccessFixture {
     @Tag("1.5") @Tag("R1.6")
     void aNewValueOfASecretTheDraftNamesLeavesTheTokenValid() {
         JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("adapter", "web").put("values", PARTNER));
+        rt.clock().advance(Duration.ofMinutes(1));
         Answer overwritten = call(secretAdmin, "POST", "/admin/secrets/partner.token", new JsonObject().put("kind", "value").put("value", "the-token-value-2"));
         assertEquals(200, overwritten.status(), overwritten.body());
-        assertEquals(saved.getString("etag"), ok(developer, "GET", API, null).getString("etag"));
+        JsonObject read = ok(developer, "GET", API, null);
+        assertNotEquals(changedAt(saved, "partner.token"), changedAt(read, "partner.token"), "the answer shows the overwrite: " + read);
+        assertEquals(saved.getString("etag"), read.getString("etag"));
+        assertEquals(saved.getString("etag"), new ConfigStore.ObjectView(read).etag(), "the store's token of the answer the route gives");
         ok(connections, "POST", API + "/-/discard", new JsonObject().put("expect", saved.getString("etag")));
+    }
+
+    /** When the secret {@code name} of an answer's {@code secrets} last changed, as the secret store's list gives it. */
+    static String changedAt(JsonObject answer, String name) {
+        return answer.getJsonArray("secrets").stream().map(JsonObject.class::cast).filter(e -> name.equals(e.getString("name")))
+                .findFirst().orElseThrow().getString("changedAt");
     }
 
     @Test

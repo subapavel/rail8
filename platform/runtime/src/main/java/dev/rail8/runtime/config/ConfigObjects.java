@@ -571,7 +571,7 @@ public final class ConfigObjects implements ConfigStore {
     /** Refuses with 409 {@code in-use} when some use would be unserved and {@code confirm} is not the digest of those uses. */
     private static void confirm(Ref ref, List<Unserved> unserved, Optional<String> confirm) {
         if (unserved.isEmpty()) return;
-        String digest = usesDigest(unserved.stream().map(Unserved::use).toList());
+        String digest = usesDigest(unserved.stream().map(Unserved::use).sorted(USE_ORDER).toList());
         if (confirm.isPresent() && confirm.get().equals(digest)) return;
         JsonArray uses = new JsonArray();
         for (Unserved u : unserved) {
@@ -586,12 +586,14 @@ public final class ConfigObjects implements ConfigStore {
     private static final Comparator<ConfigRows.Use> USE_ORDER = Comparator.comparing(ConfigRows.Use::flow).thenComparing(ConfigRows.Use::step)
             .thenComparing(ConfigRows.Use::direction).thenComparing(ConfigRows.Use::connection).thenComparing(ConfigRows.Use::address);
 
-    /** The hex SHA-256 of the RFC 8785 array of the uses {@code {flow, step, direction, address}}, in the order of {@code USE_ORDER}. */
+    /**
+     * The hex SHA-256 of the RFC 8785 array of the uses {@code {flow, step, direction, address}}, in the order given; a caller
+     * gives them in the order of {@code USE_ORDER}.
+     */
     static String usesDigest(List<ConfigRows.Use> uses) {
-        List<Map<String, Object>> sorted = new ArrayList<>();
-        uses.stream().sorted(USE_ORDER)
-                .forEach(u -> sorted.add(Map.of("flow", u.flow(), "step", u.step(), "direction", u.direction(), "address", u.address())));
-        return HEX.formatHex(Jcs.sha256(sorted));
+        List<Map<String, Object>> projected = new ArrayList<>();
+        uses.forEach(u -> projected.add(Map.of("flow", u.flow(), "step", u.step(), "direction", u.direction(), "address", u.address())));
+        return HEX.formatHex(Jcs.sha256(projected));
     }
 
     /** A stop or a start of a connection in force, stating its {@code run}. */
@@ -642,7 +644,7 @@ public final class ConfigObjects implements ConfigStore {
                     for (ConfigRows.Use u : tx.uses(r.ref.key())) unserved.add(new Unserved(u, List.of(new JsonObject().put("lacks", "mocked"))));
                 }
                 if (!unserved.isEmpty()) {
-                    String digest = usesDigest(unserved.stream().map(Unserved::use).toList());
+                    String digest = usesDigest(unserved.stream().map(Unserved::use).sorted(USE_ORDER).toList());
                     if (change.confirm().isEmpty() || !change.confirm().get().equals(digest)) {
                         JsonArray uses = new JsonArray();
                         for (Unserved u : unserved) {
@@ -1276,13 +1278,19 @@ public final class ConfigObjects implements ConfigStore {
 
     /**
      * The lines of what the values lack, for each direction the adapter connects: the form's problems, a secret not set and a
-     * secret of a kind its field does not take; an empty list for a direction that is complete. Never a value.
+     * secret of a kind its field does not take; an empty list for a direction that is complete. Never a value. A direction's
+     * lines follow the order the form declares its fields in; the lines of keys no field has and of groups come last.
      */
     private static Map<Direction, List<JsonObject>> lines(Adapter adapter, Body body, Map<String, Secret.Kind> kinds) {
         Settings form = adapter.forms().connection();
         Map<String, Object> checked = new LinkedHashMap<>(body.values());
         checked.remove(ALLOWED_HOSTS);
         Map<String, Set<Direction>> serves = directions(form);
+        List<String> declared = List.copyOf(serves.keySet());
+        Comparator<JsonObject> byField = Comparator.comparingInt(l -> {
+            int at = declared.indexOf(l.getString("field"));
+            return at < 0 ? declared.size() : at;
+        });
         Map<Direction, List<JsonObject>> lines = new java.util.EnumMap<>(Direction.class);
         for (Direction d : Direction.values()) {
             if (!adapter.forms().connects(d)) continue;
@@ -1298,14 +1306,15 @@ public final class ConfigObjects implements ConfigStore {
                 if (kind == null) of.add(new JsonObject().put("field", field).put("code", "not-set").put("direction", direction));
                 else if (!form.kinds(field).contains(kind)) of.add(new JsonObject().put("field", field).put("code", "kind").put("direction", direction));
             }
+            of.sort(byField);
             lines.put(d, of);
         }
         return lines;
     }
 
-    /** The directions each field of {@code form} serves, as its description gives them. */
+    /** The directions each field of {@code form} serves, as its description gives them, in the order the form declares its fields. */
     private static Map<String, Set<Direction>> directions(Settings form) {
-        Map<String, Set<Direction>> serves = new HashMap<>();
+        Map<String, Set<Direction>> serves = new LinkedHashMap<>();
         Object fields = form.toJson().get("fields");
         if (!(fields instanceof List<?> list)) return serves;
         for (Object f : list) {
@@ -1551,7 +1560,10 @@ public final class ConfigObjects implements ConfigStore {
         return inForce;
     }
 
-    /** The draft as the screen shows it, with its changes, and for a connection the problems an activation would have and its consent. */
+    /**
+     * The draft as the screen shows it, with its changes, and for a connection the problems an activation would have, its
+     * consent, and whether it holds a consent a withdrawal would drop ({@code canWithdraw}), whether or not that consent binds.
+     */
     private JsonObject draftView(ConfigRows.Tx tx, ConfigRows.ObjectRow r, Optional<Adapter> adapter) {
         boolean removed = r.draft.getBoolean("removed", false);
         JsonObject draft = new JsonObject().put("id", decimal(r.draftId)).put("removed", removed);
@@ -1566,6 +1578,7 @@ public final class ConfigObjects implements ConfigStore {
         }
         draft.put("problems", problems);
         draft.put("sends", sends(pairs(r.ref, draftOf(r))));
+        draft.put("canWithdraw", r.consent != null);
         Optional<Needed> needed = needed(tx, r);
         draft.put("consent", needed.map(n -> {
             boolean given = r.consent != null && n.hex().equals(HEX.formatHex(r.consent)) && consentVerifies(r);
@@ -1584,7 +1597,7 @@ public final class ConfigObjects implements ConfigStore {
         into.put("adapter", body.getString("adapter")).put("values", body.getValue("values")).put("mock", body.getValue("mock"));
     }
 
-    /** The secrets {@code body}'s secret fields name, each with its field and the kinds the field takes; never a value. */
+    /** The secrets {@code body}'s secret fields name, each with its field and the kinds the field takes, in the form's order; never a value. */
     private static JsonArray secretsView(Optional<Adapter> adapter, JsonObject body) {
         JsonArray secrets = new JsonArray();
         if (adapter.isEmpty() || body == null || !(body.getValue("values") instanceof JsonObject values)) return secrets;
@@ -1592,7 +1605,7 @@ public final class ConfigObjects implements ConfigStore {
         for (String field : form.secrets()) {
             if (!(values.getValue(field) instanceof String s) || !s.startsWith(REFERENCE)) continue;
             JsonArray kinds = new JsonArray();
-            form.kinds(field).stream().sorted().forEach(k -> kinds.add(k.id()));
+            form.kinds(field).forEach(k -> kinds.add(k.id()));
             secrets.add(new JsonObject().put("field", field).put("name", s.substring(REFERENCE.length())).put("kinds", kinds));
         }
         return secrets;

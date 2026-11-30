@@ -235,4 +235,12 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
             db.uses.removeIf(u -> u.connection().equals(connection));
         }
     }
+
+    @Override
+    List<String> secretUses(Ref ref) {
+        synchronized (db) {
+            return new java.util.TreeMap<>(db.secretUses.getOrDefault(ref.key(), Map.of())).entrySet().stream()
+                    .map(e -> e.getKey() + " " + e.getValue()).toList();
+        }
+    }
 }
