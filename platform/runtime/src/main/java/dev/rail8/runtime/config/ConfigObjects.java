@@ -1722,11 +1722,6 @@ public final class ConfigObjects implements ConfigStore {
         return flat;
     }
 
-    /** Whether a deployed system names {@code ref}: a system by its key, a connection by its name in its system's definition. */
-    private static boolean named(ConfigRows.Tx tx, Ref ref) {
-        return ref.kind() == Ref.Kind.SYSTEM ? tx.deployed(ref.key()) : tx.deployedAdapter(ref.key()).isPresent();
-    }
-
     private static JsonObject withRemote(Actor actor, JsonObject detail) {
         return detail.put("remote", actor.who().remote());
     }
