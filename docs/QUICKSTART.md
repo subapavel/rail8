@@ -273,6 +273,9 @@ Then start the UI again with the command of the first run:
 
 If the node does not start after a pull, the database volume may be from an older checkout. `docker compose down -v`
 removes this stack's database and the node's git cache; start again from `docker compose up`, then deploy the demo again.
+Until the first production run the database is working state, and a schema change may need this rebuild. For example,
+the schema change that adds the counts by status (V37) stops the start with `messages has no index messages_arrivals`
+when an earlier start broke off in it.
 
 A package deployed by an older checkout can be listed FAILED after a pull when its endpoint files name an option the node
 no longer takes. For example, an `http` in endpoint now names its `address` (`/in`, served at `localhost:8080/http/in`),
@@ -307,6 +310,7 @@ curl -H "$auth" "localhost:8081/admin/messages?from=$from&to=$(date -u +%FT%TZ)"
 # {"items":[{"id":"<id>","flow":"demo/invoice-sync","status":"completed","startedAt":"…","durationNanos":…,"keys":{"invoiceId":"4711"}}],"next":null}
 curl -H "$auth" "localhost:8081/admin/messages?from=$from&to=$(date -u +%FT%TZ)&status=failed"   # the ones that failed: none
 curl -H "$auth" "localhost:8081/admin/message-counts?from=$from&to=$(date -u +%FT%TZ)"   # {"completed":1,"failed":0,"running":0,"cancelled":0}: by status
+curl -H "$auth" "localhost:8081/admin/message-status-counts?from=$from&to=$(date -u +%FT%TZ)&key=invoiceId:4711"   # {"completed":1,…,"since":null}: the list's own rows, exact
 curl -H "$auth" 'localhost:8081/admin/messages?key=invoiceId:4711'    # the messages with that key, at any time: {"items":[{"id":"<id>","flow":"demo/invoice-sync"}],"next":null}
 curl -H "$auth" localhost:8081/admin/messages/<id>/steps/5/body       # the payload after step 5: the partner's answer
 ```

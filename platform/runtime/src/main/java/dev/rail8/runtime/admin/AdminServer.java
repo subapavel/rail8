@@ -115,8 +115,13 @@ import java.util.stream.Collectors;
  * {@code status} (completed, failed, running or cancelled), {@code key=name:value} and {@code step} narrow it; its items are
  * {@code {id, flow, status, startedAt, durationNanos, keys}}, and it is 400 for a range the list refuses, for an instant or a
  * status that does not parse, and on a server built without the list. {@code GET /admin/message-counts?from=&to=} counts the
- * messages of that list in each status ({@link PgMessageList#counts}), of {@code flow} when it is given: an object
- * {@code {completed, failed, running, cancelled}}, 400 for the same refusals as the list.
+ * messages of that list in each status ({@link PgMessageList#counts(Instant, Instant, Optional)}), of {@code flow} when it is
+ * given: an object {@code {completed, failed, running, cancelled}}, 400 for the same refusals as the list.
+ * {@code GET /admin/message-status-counts?from=&to=} counts the rows the list shows for the same {@code from}, {@code to},
+ * {@code flow}, {@code key} and {@code step}, read by the list's own code, over all its pages ({@link PgMessageList#counts(PgMessageList.Query)}):
+ * {@code {completed, failed, running, cancelled, since}}, {@code since} null when every number is exact, else the time the
+ * oldest counted row arrived at and every number a lower bound; 400 for the list's refusals, 503 {@code counts-ended} with the
+ * count's statement timeout in {@code seconds} when Postgres ended the count, and the pool's 503 {@code pool-busy}.
  *
  * <p>A verticle owns the socket and routes on its event loop; with a certificate ({@link Config#tls}) the socket serves HTTPS
  * only; every route body runs on a fresh virtual thread — it awaits
@@ -747,6 +752,7 @@ public final class AdminServer {
             admin.get("/admin/git", Action.GIT_READ, (c, who) -> git());
             admin.get("/admin/messages", Action.MESSAGE_READ, (c, who) -> search(c));
             admin.get("/admin/message-counts", Action.MESSAGE_READ, (c, who) -> counts(c));
+            admin.get("/admin/message-status-counts", Action.MESSAGE_READ, (c, who) -> statusCounts(c));
             admin.get("/admin/messages/:id", Action.MESSAGE_READ, (c, who) -> timeline(c));
             admin.get("/admin/messages/:id/audit", Action.MESSAGE_READ, (c, who) -> audit(c));
             admin.get("/admin/messages/:id/steps/:n/body", Action.MESSAGE_BODY, AdminServer.this::body);
@@ -1031,13 +1037,17 @@ public final class AdminServer {
 
     /**
      * A failure as the API answers it: a {@link Refused} 400 — only what the routes map to Refused: a bad limit, cursor, key, step
-     * number or body; an {@link AccessRefused} as {@link #refusal} answers it; the pool's refusal 503; anything else 500, logged.
+     * number or body; an {@link AccessRefused} as {@link #refusal} answers it; a count Postgres ended 503 {@code counts-ended}
+     * with the count's statement timeout in {@code seconds}; the pool's refusal 503; anything else 500, logged.
      */
     private static Reply failed(Throwable failure, RoutingContext ctx) {
         if (failure instanceof Refused refused) return Json.of(400, error(refused.code, "bad request: " + refused.getMessage(), Map.of()));
         if (failure instanceof AccessRefused refused) return refusal(refused, ctx.request().path().startsWith(MODULES));
         if (failure instanceof SecretRefused refused) return Json.of(refused.status(), refused.body());
         if (failure instanceof ConfigRefusal refused) return Json.of(refused.status(), refused.body());
+        if (failure instanceof PgMessageList.CountEnded ended) {
+            return Json.of(503, error(RefusalCode.COUNTS_ENDED, ended.getMessage(), Map.of("seconds", ended.timeout().toSeconds())));
+        }
         if (PgTx.refusedByThePool(failure)) return busy();
         LOG.log(System.Logger.Level.WARNING, "admin request " + Access.redacted(ctx.request().path()) + " failed", failure);
         return Json.of(500, error(RefusalCode.INTERNAL_ERROR, "internal error", Map.of()));
@@ -1281,6 +1291,12 @@ public final class AdminServer {
     /** The list of recent messages: {@code from} and {@code to}, and the optional {@code flow}, {@code status}, {@code key} and {@code step}. */
     private Reply recent(RoutingContext ctx) {
         PgMessageList recent = list.orElseThrow(() -> new Refused(RefusalCode.NO_MESSAGE_LIST, "this server does not list messages by time"));
+        PgMessageList.Query query = query(ctx);
+        return Json.of(200, page(refusable(() -> recent.list(query, after(ctx), limit(ctx)).await()), AdminServer::listed));
+    }
+
+    /** The list's query: {@code from} and {@code to}, and the optional {@code flow}, {@code status}, {@code key} and {@code step}. */
+    private static PgMessageList.Query query(RoutingContext ctx) {
         Optional<PgMessageList.Status> status = given(ctx, "status").map(s -> switch (s) {
             case "completed" -> PgMessageList.Status.COMPLETED;
             case "failed" -> PgMessageList.Status.FAILED;
@@ -1293,9 +1309,7 @@ public final class AdminServer {
             if (colon < 0) throw new Refused("key must be name:value");
             return new PgMessageList.Key(k.substring(0, colon), k.substring(colon + 1));
         });
-        PgMessageList.Query query = refusable(() -> new PgMessageList.Query(instant(ctx, "from"), instant(ctx, "to"), given(ctx, "flow"), status, key,
-                given(ctx, "step")));
-        return Json.of(200, page(refusable(() -> recent.list(query, after(ctx), limit(ctx)).await()), AdminServer::listed));
+        return refusable(() -> new PgMessageList.Query(instant(ctx, "from"), instant(ctx, "to"), given(ctx, "flow"), status, key, given(ctx, "step")));
     }
 
     /** How many messages of the list of recent messages are in each status: {@code from} and {@code to}, and the optional {@code flow}. */
@@ -1304,6 +1318,20 @@ public final class AdminServer {
         Map<PgMessageList.Status, Long> counts = refusable(() -> recent.counts(instant(ctx, "from"), instant(ctx, "to"), given(ctx, "flow")).await());
         JsonObject answer = new JsonObject();
         counts.forEach((status, n) -> answer.put(status.name().toLowerCase(Locale.ROOT), n));
+        return Json.of(200, answer);
+    }
+
+    /**
+     * How many rows of the list are in each status, over all its pages: the list's query, its status not applied. Each number is
+     * exact when {@code since} is null; otherwise each is a lower bound, counted over the rows that arrived from {@code since} on.
+     */
+    private Reply statusCounts(RoutingContext ctx) {
+        PgMessageList recent = list.orElseThrow(() -> new Refused(RefusalCode.NO_MESSAGE_LIST, "this server does not count messages by time"));
+        PgMessageList.Query query = query(ctx);
+        PgMessageList.Counts counts = recent.counts(query).await();
+        JsonObject answer = new JsonObject();
+        for (PgMessageList.Status status : PgMessageList.Status.values()) answer.put(status.name().toLowerCase(Locale.ROOT), counts.byStatus().get(status));
+        answer.put("since", counts.since().map(Instant::toString).orElse(null));
         return Json.of(200, answer);
     }
 

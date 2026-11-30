@@ -94,7 +94,8 @@ import java.util.function.Supplier;
  *
  * <p>{@code start} builds the three pools (the intake pool of {@code RAIL8_PG_POOL_INTAKE} connections for the
  * at-least-once saves and the journal's segment rows, the work pool of the rest of {@code RAIL8_PG_POOL_SIZE} for everything
- * else, and the access pool of {@value #ACCESS_POOL_SIZE} connections for the admin API's users and sessions; no connection yet), the timer, ids and clock, builds the components from them and from the
+ * else, the access pool of {@value #ACCESS_POOL_SIZE} connections for the admin API's users and sessions, and the counts' pool of
+ * {@value #COUNTS_POOL_SIZE} connections for the counts by status of the list of messages; no connection yet), the timer, ids and clock, builds the components from them and from the
  * node's blob store (bound once the journal is open, see below) and its HTTP port ({@code RAIL8_HTTP_HOST}:{@code RAIL8_HTTP_PORT},
  * not listening yet), refuses two components for one scheme and a component whose HTTP prefix is refused
  * ({@link SharedHttpPort#prefixes}) (in every environment) and, in a deployed environment, a mock binding — the scheme {@code mock}, or a component
@@ -134,7 +135,7 @@ import java.util.function.Supplier;
  * the start, then the journal's {@link SegmentSweeper} ({@code RAIL8_JOURNAL_SWEEP_*}, its first pass an interval later); when any of this fails, what was opened closes again — the deployments first (the
  * restored flows stop while the pools are open; a stop that fails is added to the start's failure as suppressed), then the HTTP port, then the node lease
  * and its connection, then the sampler, then the work queue's completion batch, then the work events, then the peer link (its reads,
- * then its listener), then the journal, the store, the intake pool, the work pool, the access pool, the Valkey client — so nothing is left running, listening
+ * then its listener), then the journal, the store, the intake pool, the work pool, the access pool, the counts' pool, the Valkey client — so nothing is left running, listening
  * or pooled; {@code /ready}'s lifecycle is UP only once the start returns. {@code close} first marks the node not ready
  * ({@code /ready} 503), then closes the deployments — no deploy is taken any more and every deployed flow stops within {@code RAIL8_STOP_DEADLINE}, its lease
  * released, while the admin port still answers; a request a consumer took on the HTTP port and has not answered by that deadline is
@@ -144,7 +145,7 @@ import java.util.function.Supplier;
  * batch (every completion handed over answered first), then the work events, then the peer link (its reads, then its
  * listener), then closes the journal (its spills and persists in flight first; its {@code LOCK}
  * given up), then flushes and closes the message store, then closes the intake pool, then the work pool, then the access pool,
- * then the Valkey client, each step even when the one before failed; Vert.x stays its caller's.
+ * then the counts' pool, then the Valkey client, each step even when the one before failed; Vert.x stays its caller's.
  *
  * @since 0.1
  */
@@ -195,6 +196,8 @@ public final class Node implements AutoCloseable {
     private final Pool pool;
     /** The access pool: the admin API's users, sessions and login limits, and the audit rows written at its door. */
     private final Pool access;
+    /** The counts' pool: the counts by status of the list of messages, so a count never takes a connection from the work pool. */
+    private final Pool counts;
     /** Closes the Valkey client of the poller leases; nothing when they are held in memory. */
     private final Runnable closeValkey;
     private final Runnable closeSignals;
@@ -208,7 +211,7 @@ public final class Node implements AutoCloseable {
 
     private Node(Deployments deployments, SharedHttpPort http, NodeLease lease, PgMembership membership, Optional<CpuSampler> sampler, AdminServer admin,
                  int adminPort, Retention retention, SegmentSweeper sweeper, Journal journal, PgMessageStore messages, Pool intake, Pool pool,
-                 Pool access, Runnable closeValkey, Runnable closeSignals, Runnable closeWork, AtomicBoolean ready, PeerReads peerReads,
+                 Pool access, Pool counts, Runnable closeValkey, Runnable closeSignals, Runnable closeWork, AtomicBoolean ready, PeerReads peerReads,
                  PeerServer peerServer) {
         this.deployments = deployments;
         this.http = http;
@@ -224,6 +227,7 @@ public final class Node implements AutoCloseable {
         this.intake = intake;
         this.pool = pool;
         this.access = access;
+        this.counts = counts;
         this.closeValkey = closeValkey;
         this.closeSignals = closeSignals;
         this.closeWork = closeWork;
@@ -276,6 +280,7 @@ public final class Node implements AutoCloseable {
         Pool pool = pool(vertx, pg, connectOptions(pg, "work", config.nodeId()), pg.workPoolSize());
         // the admin API's door reads here, so a deploy or an undeploy is let in while the work queue holds the work pool
         Pool accessPool = pool(vertx, pg, connectOptions(pg, "access", config.nodeId()), ACCESS_POOL_SIZE);
+        Pool countsPool = pool(vertx, pg, connectOptions(pg, "counts", config.nodeId()), COUNTS_POOL_SIZE);
         PgMessageStore messages = null;
         Journal journal = null;   // once open: closed after the deployments, before the store and the pools its rows go through
         Runnable closeValkey = () -> {};   // the Valkey client once built: closed last
@@ -445,7 +450,7 @@ public final class Node implements AutoCloseable {
                             "journal", () -> Future.succeededFuture(opened.health())), messages::failed, notices, readiness,
                             () -> restored.credentials().flatMap(CredentialsCheck::last)),
                     Optional.of(restored), work, new PgFailedMessages(pool, work), sampler.map(s -> new AdminServer.Sampling(s.period(), s.since(), cpu, s::failed)),
-                    new PgMessageList(pool), workers, signals, new AdminServer.Modules(listed.get(), services, clock), access);
+                    new PgMessageList(pool, countsPool), workers, signals, new AdminServer.Modules(listed.get(), services, clock), access);
             admin.configuration(new AdminServer.Configuration(configStore, environment::notice, Optional.of(store)));
             int port = admin.start(vertx).await();
             retention.start();   // its first run on a virtual thread of its own: the start does not wait for it
@@ -453,7 +458,7 @@ public final class Node implements AutoCloseable {
             SegmentSweeper sweeper = new SegmentSweeper(opened, new PgSegmentRows(pool), intake::openSaves, config.journalSweep(), clock, timer);
             sweeper.start();
             Node node = new Node(restored, http, lease, membership, sampler, admin, port, retention, sweeper, opened, messages, intakePool, pool,
-                    accessPool, closeValkey, closeSignals, closeWork, ready, peerReads, peerServer);
+                    accessPool, countsPool, closeValkey, closeSignals, closeWork, ready, peerReads, peerServer);
             ready.set(true);   // the start's last act: from here /ready may answer UP
             return node;
         } catch (Throwable failure) {
@@ -484,7 +489,7 @@ public final class Node implements AutoCloseable {
                                 try {
                                     closePeers(peerReads, peerServer);   // before the journal it serves
                                 } finally {
-                                    closeStores(journal, messages, intakePool, pool, accessPool, closeValkey);
+                                    closeStores(journal, messages, intakePool, pool, accessPool, countsPool, closeValkey);
                                 }
                             }
                         }
@@ -500,6 +505,12 @@ public final class Node implements AutoCloseable {
      * and the login and the users' changes run short transactions; no connection is held while a password is hashed.
      */
     static final int ACCESS_POOL_SIZE = 2;
+
+    /**
+     * The connections of the counts' pool: the counts by status of the list of messages, each one statement in a transaction of
+     * its own; a third count waits for a connection as a statement waits on any of the node's pools.
+     */
+    static final int COUNTS_POOL_SIZE = 2;
 
     /** The longest SQL text a connection caches prepared (characters): above the client's 2048, so the intake's KEEP (2514) is cached too. */
     static final int STATEMENT_CACHE_SQL_LIMIT = 8192;
@@ -554,7 +565,7 @@ public final class Node implements AutoCloseable {
     /**
      * {@link #connectOptions(NodeConfig.Pg)} — the one source of the server, the credentials, the session pins and TLS — with the
      * session named {@code rail8-<role>@<nodeId>} ({@code application_name}), so {@code pg_stat_activity} shows
-     * which pool or connection of which node a session is: {@code intake}, {@code work}, {@code access}, {@code membership},
+     * which pool or connection of which node a session is: {@code intake}, {@code work}, {@code access}, {@code counts}, {@code membership},
      * {@code listen} or {@code deploy}.
      */
     public static PgConnectOptions connectOptions(NodeConfig.Pg pg, String role, String nodeId) {
@@ -671,7 +682,7 @@ public final class Node implements AutoCloseable {
                                         try {
                                             closePeers(peerReads, peerServer);   // after the flows that read, before the journal it serves
                                         } finally {
-                                            closeStores(journal, messages, intake, pool, access, closeValkey);
+                                            closeStores(journal, messages, intake, pool, access, counts, closeValkey);
                                         }
                                     }
                                 }
@@ -687,38 +698,42 @@ public final class Node implements AutoCloseable {
      * Closes the journal (none yet: nothing to close; a failed close is thrown unchecked once the rest is closed, unless a later
      * close throws too: that one is thrown, as between the others), then
      * flushes and closes the store (none yet: nothing to flush), then closes the intake pool, then the work pool, then the access
-     * pool, then the Valkey client (none: nothing) — each even when the one before failed.
+     * pool, then the counts' pool, then the Valkey client (none: nothing) — each even when the one before failed.
      */
-    private static void closeStores(Journal journal, PgMessageStore messages, Pool intake, Pool pool, Pool access, Runnable closeValkey) {
+    private static void closeStores(Journal journal, PgMessageStore messages, Pool intake, Pool pool, Pool access, Pool counts, Runnable closeValkey) {
         try {
             if (journal != null) journal.close();
         } catch (IOException e) {
             throw new UncheckedIOException("the journal did not close", e);
         } finally {
-            closeStores(messages, intake, pool, access, closeValkey);
+            closeStores(messages, intake, pool, access, counts, closeValkey);
         }
     }
 
-    private static void closeStores(PgMessageStore messages, Pool intake, Pool pool, Pool access, Runnable closeValkey) {
+    private static void closeStores(PgMessageStore messages, Pool intake, Pool pool, Pool access, Pool counts, Runnable closeValkey) {
         try {
             if (messages != null) messages.close();
         } finally {
             try {
                 intake.close().await();
             } finally {
-                closePools(pool, access, closeValkey);
+                closePools(pool, access, counts, closeValkey);
             }
         }
     }
 
-    private static void closePools(Pool pool, Pool access, Runnable closeValkey) {
+    private static void closePools(Pool pool, Pool access, Pool counts, Runnable closeValkey) {
         try {
             pool.close().await();
         } finally {
             try {
                 access.close().await();
             } finally {
-                closeValkey.run();
+                try {
+                    counts.close().await();
+                } finally {
+                    closeValkey.run();
+                }
             }
         }
     }

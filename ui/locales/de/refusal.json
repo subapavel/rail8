@@ -19,6 +19,7 @@
   "refusal.config-full": "Die Konfiguration enthält die meisten Objekte dieser Art, die sie enthalten darf.",
   "refusal.consent-needed": "Der Entwurf von {key} sendet Secrets an neue Server: zuerst stimmt der Secret-Administrator zu.",
   "refusal.content-mismatch": "{repository} auf {commit} enthält andere Dateien, als sein Eintrag nennt.",
+  "refusal.counts-ended": "Keine Zahlen: Die Datenbank hat die Zählung beendet. Das Zeitlimit der Anweisung der Zählung beträgt {seconds} s.",
   "refusal.deploy-record-unknown": "Ob die Bereitstellung vermerkt wurde, ist unbekannt; nichts aus dem Paket läuft. Lesen Sie, was der Pool ausführt, bevor Sie es erneut versuchen.",
   "refusal.deploy-running": "Auf diesem Knoten läuft bereits ein anderes Bereitstellen oder Entfernen.",
   "refusal.deploy-stale": "Der Pool vermerkt {records} für das Paket {package}, aber diese Bereitstellung erwartet {expect}. Prüfen Sie erneut, und stellen Sie dann bereit.",

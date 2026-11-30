@@ -255,7 +255,7 @@ Postgres holds everything whose loss would lose a message, and the message histo
 | Table | Holds |
 | --- | --- |
 | `work` | messages accepted and not yet done: flow, key, attempt, due time, lease, whether it is held, stops its key or is cancelled, and where the body is in the journal |
-| `messages`, `message_keys` | one record per step of each message (outcome, error, times, CPU, headers, props, keys, body hash and size, the lines the step's code logged), indexed by flow, step name and start for the search by step, by the start of each arrival for the list of recent messages, and the business keys for search |
+| `messages`, `message_keys` | one record per step of each message (outcome, error, times, CPU, headers, props, keys, body hash and size, the lines the step's code logged), indexed by flow, step name and start for the search by step, by the start of each arrival (with its flow and step name) for the list of recent messages, by the start of each failed or retried row for the counts by status, and the business keys for search |
 | `dlq` | parked messages, by reference |
 | `body_refs`, `journal_segments`, `journal_keys`, `journal_nodes`, `journal_losses` | where each durable body is, the journal files, their wrapped encryption keys, and losses an operator accepted |
 | `nodes` | node membership and leases, and what each node holds of the configuration of the environment: the generation and stamp it read, in which epoch, when, and the objects it left out; only the admin API's answers read those columns |
@@ -269,16 +269,17 @@ Postgres holds everything whose loss would lose a message, and the message histo
 
 Migrations run at node start (Flyway).
 
-A node holds at most `RAIL8_PG_POOL_SIZE` + 4 connections to Postgres, and one more while it deploys or undeploys. The
+A node holds at most `RAIL8_PG_POOL_SIZE` + 6 connections to Postgres, and one more while it deploys or undeploys. The
 intake pool holds the at-least-once saves, and the work pool everything else; the two together make `RAIL8_PG_POOL_SIZE`.
 The admin API checks users and sessions in a pool of two connections of its own, so it lets a deploy or an undeploy in
-while the work pool is busy. The membership and the LISTEN connection have one connection each. Check `max_connections`
+while the work pool is busy. The counts by status of the list of messages run in a pool of two connections of their own,
+so a count never takes a connection from the workers; a third count waits for one as a statement waits on any pool. The membership and the LISTEN connection have one connection each. Check `max_connections`
 against the number of nodes before upgrading. Once the LISTEN connection listens, the node reads the secret store and
 the configuration again, for any change it was told of before it listened. Its start waits for those two reads before
 it restores the packages, so the restore's read does not find the work pool's queue full of the node's own reads.
 
 A pooled connection that reads and writes no byte for `RAIL8_PG_IDLE_TIMEOUT` (default one minute, from 1 ms to one
-hour) is closed by the client, in each of the three pools. This bounds a statement whose server went silent, when the
+hour) is closed by the client, in each of the four pools. This bounds a statement whose server went silent, when the
 network to Postgres was cut or its host froze: the caller gets a failure, and the pool opens a fresh connection for its
 next caller. Sessions still run with `statement_timeout=0`. The bound has two costs. A pooled connection left unused that
 long is closed too, and the next caller opens a new one. A caller whose connection is closed during a commit does not know
@@ -1467,6 +1468,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | --- | --- |
 | `GET /admin/messages?from=…&to=…` | the list of recent messages, newest first, narrowed by `flow`, `status`, `key` and `step` |
 | `GET /admin/message-counts?from=…&to=…` | how many messages of the list are completed, failed, running and cancelled, of a `flow` when given |
+| `GET /admin/message-status-counts?from=…&to=…` | how many rows the list shows for `flow`, `key` and `step` are completed, failed, running and cancelled, with `since`: null when every number is exact, else the arrival of the oldest row counted |
 | `GET /admin/messages?key=…` | find messages by business key, each as `{id, flow}` |
 | `GET /admin/messages?flow=…&step=…` | find a flow's messages that passed a named step, newest first, each as `{id, flow}` |
 | `GET /admin/messages/{id}` | a message's steps with their times and the lines their code logged |
@@ -1511,6 +1513,33 @@ keys it carries, at most 500 to a page (50 by default). Its status is read when 
 
 A message is listed by its recorded arrival, so a flow with the recording level `errors` or `off` lists
 none of its messages.
+
+`GET /admin/message-status-counts` counts the rows the list shows for the same `from`, `to`, `flow`, `key` and
+`step`, over all its pages, by the same status, in one SQL statement: the list's rows newest first, at most
+2 000 001 of them, each given its status from the same snapshot. Nothing is stored for it. When the list has at
+most 2 000 000 rows every number is exact and `since` is null. Otherwise `since` is the time the oldest counted row
+arrived at, and every number is a lower bound. Each count is a transaction of its own in the counts' pool, which
+sets READ COMMITTED, `statement_timeout = '5s'` and `plan_cache_mode = force_custom_plan` for itself alone. Postgres
+applies that timeout to the statement's preparation and to its run, each on its own, so a count can spend almost
+10 s in Postgres. When Postgres ends the count, by that timeout or by a cancel, the answer is 503 `counts-ended` with
+`seconds: 5`, and no numbers. Every count reads the whole of the parked messages, the work queue, the operators'
+cancels and the failed or retried rows of all the history kept: a count slows as those grow, and ends at the timeout
+near three million of them. `GET /admin/message-counts` still counts the time range and flow as before, on the work
+pool and with no time limit, until the Messages screen moves to the new address.
+
+The counts read the list's rows from the arrivals index alone where vacuum has marked the table's pages
+all-visible, so `messages` is due for a vacuum after 500 000 inserted rows
+(`autovacuum_vacuum_insert_scale_factor = 0`, `autovacuum_vacuum_insert_threshold = 500000`), not after 20 % of it is
+new. V37 sets this and overwrites an operator's own value of those two parameters. `select reloptions from pg_class
+where relname = 'messages'` shows the setting, and `select last_autovacuum, n_ins_since_vacuum from pg_stat_user_tables
+where relname = 'messages'` shows when vacuum last ran and how many rows came since. Until it has run, the newest rows
+are read from the table and the counts are slower.
+
+V37 builds the arrivals index again, adds the index of failed and retried rows, and drops the arrivals index of
+its own `messages` only, found through the table it belongs to. It runs at the start of a node while no other node
+serves, as every upgrade here, and a database with many rows takes seconds. A start that fails in it, such as on a
+database whose `messages` has no `messages_arrivals`, changes nothing. Until the first production run, such a
+database is rebuilt: `docker compose down -v`.
 
 The counts by status read the same messages of a time range (the same limit of 31 days) and, when it is
 given, of one flow, with the same status, and answer every status, 0 included:
