@@ -312,6 +312,12 @@ class PgConfigStoreIT extends ConfigStoreContract {
         sql("delete from deployment_connection_uses where connection = $1", connection);
     }
 
+    @Override
+    List<String> secretUses(Ref ref) {
+        return sql("select name || ' ' || kinds::text from secret_uses where user_kind = 'connection' and user_id = $1 order by name", ref.key())
+                .stream().map(r -> r.getString(0)).toList();
+    }
+
     @Test
     void theTablesCheckRefusesTheKeysTheParserRefuses() {
         List<String> keys = List.of("eshop", "acme/erp", "eshop/rest", "acme/erp/rest", "a/b/c/d", "", "Eshop", "1shop", "-shop", "e_shop", "e shop",

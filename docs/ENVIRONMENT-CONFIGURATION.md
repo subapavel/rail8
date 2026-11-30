@@ -292,10 +292,13 @@ stopped, missing, or a draft waiting.
 ```
 
 - With a draft: `"draft": {"id", "values", "mock", "removed", "savedAt", "savedBy", "changes": [{field, from, to}],
-  "problems": [{field, code, direction}], "consent": null | {"digest", "sends": [{secret, server}],
-  "given": null | {at, by}}}`. `problems` and `consent` are computed at the read, so the form shows what an activation
-  would refuse before anyone presses it. `consent` is null when the draft needs none; its `sends` are the pairs that
-  need it. What the answer says of a draft (`problems`, `sends`, `consent`, and `secrets`) is computed for the draft's
+  "problems": [{field, code, direction}], "sends": [{secret, server}], "canWithdraw", "consent": null | {"digest",
+  "sends": [{secret, server}], "given": null | {at, by}}}`. `problems` and `consent` are computed at the read, so the
+  form shows what an activation would refuse before anyone presses it. `consent` is null when the draft needs none; its
+  `sends` are the pairs that need it. `canWithdraw` says whether the draft holds a consent that a withdrawal would drop,
+  whether or not that consent is `given`; a withdrawal of a draft that holds none is 409 `nothing-to-consent`.
+- What the answer takes from the adapter's form keeps the form's order: a secret's `kinds` are in the order its field
+  names them, and each direction's `problems` follow the order the form declares its fields in. What the answer says of a draft (`problems`, `sends`, `consent`, and `secrets`) is computed for the draft's
   own adapter; `adapter` and `form` at the top are those of the version in force.
 - `incarnation`, `revision`, `activation`, `draft.id` and `inForce.generation` are decimal strings, so a counter or an
   id beyond 2^53 is read exactly.
