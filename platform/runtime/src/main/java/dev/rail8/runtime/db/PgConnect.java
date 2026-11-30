@@ -2,6 +2,7 @@ package dev.rail8.runtime.db;
 
 import dev.rail8.api.Timer;
 import io.vertx.core.Future;
+import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
 import io.vertx.pgclient.PgBuilder;
 import io.vertx.pgclient.PgConnectOptions;
@@ -40,16 +41,32 @@ public final class PgConnect {
     public static Future<PgConnection> open(Vertx vertx, PgConnectOptions options, Timer timer, Duration bound) {
         Objects.requireNonNull(vertx, "vertx");
         Objects.requireNonNull(options, "options");
-        Pool pool = PgBuilder.pool().connectingTo(options).with(new PoolOptions().setMaxSize(1)).using(vertx).build();
+        return open(PgBuilder.pool().connectingTo(options).with(new PoolOptions().setMaxSize(1)).using(vertx).build(), timer, bound);
+    }
+
+    /** As {@link #open(Vertx, PgConnectOptions, Timer, Duration)} on {@code pool}, which this connection alone uses and closes. */
+    static Future<PgConnection> open(Pool pool, Timer timer, Duration bound) {
         Future<PgConnection> opened = pool.getConnection().map(conn -> closingItsPool(pool, PgConnection.cast(conn)));
         return Deadlines.within(timer, bound, opened, "opening the connection", () -> { }).onFailure(failed -> pool.close());
     }
 
-    /** {@code conn}, a connection of {@code pool}, whose close closes {@code pool} as well; every other call is {@code conn}'s. */
+    /**
+     * {@code conn}, a connection of {@code pool}, whose pool is closed when it closes, by itself or by the server; every other call
+     * is {@code conn}'s, and the close handler a caller sets runs after the pool is closed.
+     */
     private static PgConnection closingItsPool(Pool pool, PgConnection conn) {
+        conn.closeHandler(gone -> pool.close());
         return (PgConnection) Proxy.newProxyInstance(PgConnection.class.getClassLoader(), new Class<?>[] {PgConnection.class}, (proxy, method, args) -> {
             try {
                 if (method.getName().equals("close") && method.getParameterCount() == 0) return conn.close().eventually(() -> pool.close());
+                if (method.getName().equals("closeHandler") && method.getParameterCount() == 1) {
+                    @SuppressWarnings("unchecked") Handler<Void> handler = (Handler<Void>) args[0];
+                    conn.closeHandler(gone -> {
+                        pool.close();
+                        if (handler != null) handler.handle(gone);
+                    });
+                    return proxy;
+                }
                 return method.invoke(conn, args);
             } catch (InvocationTargetException e) {
                 throw e.getCause();

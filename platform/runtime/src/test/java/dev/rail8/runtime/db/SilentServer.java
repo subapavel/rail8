@@ -142,8 +142,13 @@ public final class SilentServer implements AutoCloseable {
         return peer;
     }
 
+    /** Closes every connection the client made, as a restarted server or a cut network does; the server goes on accepting. */
+    public void dropClients() throws IOException {
+        for (Socket socket : sockets) socket.close();
+    }
+
     @Override public void close() throws IOException {
         server.close();
-        for (Socket socket : sockets) socket.close();
+        dropClients();
     }
 }
