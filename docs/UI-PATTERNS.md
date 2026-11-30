@@ -69,7 +69,8 @@ Reference: Pro's Search Table; in Rail8, Packages (`packages-*.png`, `packages-s
 - The name column is a link (`Button type="link"` with the class `rail8-link`) that opens the object's tab.
 - The status column is the status vocabulary below.
 - A text column that tells objects apart, such as a description, takes the width the other columns leave and is cut
-  to one line (`ellipsis`), whole on hover; every other column has its `width`.
+  to one line (`Typography.Text` with `ellipsis`), whole on hover; every other column is as wide as its content, on
+  one line. The table's class `rail8-one-line` and that column's class `rail8-fill` do this.
 - An empty list says so in the table, in a few words (`Empty` with `Empty.PRESENTED_IMAGE_SIMPLE`), with no
   explanation and none of the page's actions repeated. A search that matches no row says so the same way, with the
   text searched for.

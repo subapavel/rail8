@@ -96,6 +96,17 @@ body {
   height: auto;
   padding: 0;
 }
+/* a table whose cells keep to one line: each column is as wide as its content, and the column .rail8-fill takes the
+   width the others leave, its text cut to it */
+.rail8-one-line .ant-table-cell {
+  white-space: nowrap;
+}
+.rail8-one-line .ant-table-cell.rail8-fill {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .rail8-empty {
   padding: var(--ant-padding-xl);
 }
