@@ -190,7 +190,7 @@ class PgMessageCountsIT {
     @Test
     void aTruncateHeldOpenAcrossACountIsSeenWholeOrNotAtAll() throws Exception {
         for (int i = 0; i < 5; i++) insertArrival("m" + i, "p/a", T0.plusSeconds(i));
-        PgMessageList list = new PgMessageList(pool, countsPool(1), PgMessageList.COUNT_LIMIT, Duration.ofSeconds(2));
+        PgMessageList list = new PgMessageList(pool, countsPool(1), PgMessageList.COUNT_LIMIT, Duration.ofSeconds(5));
         Query hour = new Query(T0, T0.plus(HOUR), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
 
         PgConnection truncating = locker();
@@ -205,7 +205,7 @@ class PgMessageCountsIT {
         truncating.query("truncate messages").execute().await();
         Throwable ended = failure(list.counts(hour));
         assertInstanceOf(CountEnded.class, ended, "held past the timeout: no numbers");
-        assertEquals(Duration.ofSeconds(2), ((CountEnded) ended).timeout());
+        assertEquals(Duration.ofSeconds(5), ((CountEnded) ended).timeout());
 
         waits = list.counts(hour);
         until(() -> countsWaitingOnALock() == 1, "the count waits for the truncate's lock");

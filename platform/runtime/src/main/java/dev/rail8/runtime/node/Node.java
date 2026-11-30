@@ -92,7 +92,7 @@ import java.util.function.Supplier;
  * A running node: the Postgres stores, the blob store, the components and the admin API on its caller's
  * Vert.x. {@link #start} and {@link #close} block on Vert.x futures: call them on a virtual thread.
  *
- * <p>{@code start} builds the three pools (the intake pool of {@code RAIL8_PG_POOL_INTAKE} connections for the
+ * <p>{@code start} builds the four pools (the intake pool of {@code RAIL8_PG_POOL_INTAKE} connections for the
  * at-least-once saves and the journal's segment rows, the work pool of the rest of {@code RAIL8_PG_POOL_SIZE} for everything
  * else, the access pool of {@value #ACCESS_POOL_SIZE} connections for the admin API's users and sessions, and the counts' pool of
  * {@value #COUNTS_POOL_SIZE} connections for the counts by status of the list of messages; no connection yet), the timer, ids and clock, builds the components from them and from the
@@ -644,7 +644,7 @@ public final class Node implements AutoCloseable {
      * completion batch (waits until every completion handed over is answered), then the work events
      * (their listening connection; nothing sent from then on), then the peer link (its reads, then its listener), then closes the
      * journal, then flushes and closes the message store, then closes
-     * the intake pool, then the work pool, then the access pool, then the Valkey client — each step even when the one before failed.
+     * the intake pool, then the work pool, then the access pool, then the counts' pool, then the Valkey client — each step even when the one before failed.
      */
     @Override
     public void close() {
