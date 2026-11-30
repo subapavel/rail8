@@ -23,8 +23,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,11 +38,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.random.RandomGenerator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,6 +61,8 @@ class PgConfigStoreIT extends ConfigStoreContract {
     static Pool pool;
 
     final List<String> snapshots = new ArrayList<>();
+    /** What each store a test starts from now on reads its rows through. */
+    Function<ConfigRows, ConfigRows> rowsOf = Function.identity();
 
     @BeforeAll
     static void start() {
@@ -105,7 +113,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
     @Override
     ConfigObjects configStore(SecretStore secrets, Function<String, Optional<ConfigObjects.Adapter>> adapters, Clock clock, RandomGenerator random,
                               Consumer<String> warn, ConfigFiles files) {
-        return new ConfigObjects(new PgConfigRows(pool, secrets, PgConfigRows.LOCK_WAIT), secrets, adapters, clock, random, warn, files);
+        return new ConfigObjects(rowsOf.apply(new PgConfigRows(pool, secrets, PgConfigRows.LOCK_WAIT)), secrets, adapters, clock, random, warn, files);
     }
 
     @Override
@@ -266,6 +274,70 @@ class PgConfigStoreIT extends ConfigStoreContract {
         assertTrue(sql("select 1 from config_history where key = 'acme/api' and version in (1, 2)").isEmpty());
         assertEquals(100, historyRows(API), "the 100 newest activations stay");
         assertEquals(2, read(a, API).json().getInteger("version"), "the object itself stays");
+    }
+
+    /**
+     * {@code rows}, whose transactions run {@code then} once {@code armed}, after their first read of the deployment's tables,
+     * and disarm.
+     */
+    static ConfigRows afterADeploymentRead(ConfigRows rows, AtomicBoolean armed, Runnable then) {
+        Set<String> reads = Set.of("inputs", "deployedAdapter", "deployed", "uses", "usesOfSystem");
+        Function<ConfigRows.Tx, ConfigRows.Tx> watched = tx -> (ConfigRows.Tx) Proxy.newProxyInstance(ConfigRows.Tx.class.getClassLoader(),
+                new Class<?>[] {ConfigRows.Tx.class}, (proxy, method, args) -> {
+                    Object result;
+                    try {
+                        result = method.invoke(tx, args);
+                    } catch (InvocationTargetException thrown) {
+                        throw thrown.getCause();
+                    }
+                    if (reads.contains(method.getName()) && armed.compareAndSet(true, false)) then.run();
+                    return result;
+                });
+        return new ConfigRows() {
+            @Override
+            public <T> T read(Function<Tx, T> work) {
+                return rows.read(tx -> work.apply(watched.apply(tx)));
+            }
+
+            @Override
+            public <T> T write(Function<Tx, T> work) {
+                return rows.write(tx -> work.apply(watched.apply(tx)));
+            }
+
+            @Override
+            public <T> io.vertx.core.Future<T> within(io.vertx.sqlclient.SqlConnection tx, Function<Tx, T> work) {
+                return rows.within(tx, t -> work.apply(watched.apply(t)));
+            }
+
+            @Override
+            public void holds(String node, long epoch, long generation, long stamp, ConfigStore.Refused refused) {
+                rows.holds(node, epoch, generation, stamp, refused);
+            }
+        };
+    }
+
+    @Test
+    @Tag("2.5") @Tag("R4.2")
+    void anEvaluationReadsTheDeploymentAsOneStateWhileAnotherTransactionCommitsANewOne() {
+        AtomicBoolean armed = new AtomicBoolean();
+        rowsOf = rows -> afterADeploymentRead(rows, armed, () -> pool.withTransaction(c -> c.preparedQuery(
+                        "update deployment_systems set definition = $1 where system = 'acme'")
+                .execute(Tuple.of(new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "sftp")))))
+                .compose(updated -> c.preparedQuery("delete from deployment_connection_uses where connection = $1").execute(Tuple.of(API.key())))
+                .compose(deleted -> c.preparedQuery("insert into deployment_connection_uses (deployment, flow, step, connection, adapter, direction,"
+                        + " address) values ('pkg', 'billing/pull', 'files', $1, 'sftp', 'out', false)").execute(Tuple.of(API.key())))).await());
+        Node a = node("a");
+        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "web"))));
+        use("orders/send", "partner", API.key(), "web", "out", true);
+        save(a, API, PLAIN);
+        String etag = etag(a, API);
+        armed.set(true);
+        JsonObject saved = write(a, CONNECTIONS, API, new Change.Save(etag, "web", with(PLAIN, "path", "/v2"), Optional.empty())).json();
+        assertFalse(armed.get(), "the other transaction committed while the save ran");
+        String adapter = saved.getString("deployedAdapter");
+        List<String> flows = saved.getJsonObject("usedBy").getJsonArray("flows").stream().map(u -> ((JsonObject) u).getString("flow")).toList();
+        assertTrue(adapter.equals("web") && flows.equals(List.of("orders/send")) || adapter.equals("sftp") && flows.equals(List.of("billing/pull")),
+                "the adapter and the uses of one deployment: " + saved.encode());
     }
 
     @Override

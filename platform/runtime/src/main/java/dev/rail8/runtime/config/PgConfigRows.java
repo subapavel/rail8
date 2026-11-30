@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -55,7 +56,7 @@ final class PgConfigRows implements ConfigRows {
             + " activated_by = excluded.activated_by, draft_id = excluded.draft_id, draft_format = excluded.draft_format, draft = excluded.draft,"
             + " draft_at = excluded.draft_at, draft_by = excluded.draft_by, consent = excluded.consent, consent_key_id = excluded.consent_key_id,"
             + " consent_tag = excluded.consent_tag, consent_at = excluded.consent_at, consent_by = excluded.consent_by, run = excluded.run,"
-            + " stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by";
+            + " stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by returning " + COLUMNS;
     private static final String ROWS = "select " + COLUMNS + " from config_objects where kind = $1 and starts_with(key, $2) and key collate \"C\" > $3"
             + " order by key collate \"C\" limit $4";
     private static final String IN_FORCE = "select " + COLUMNS + " from config_objects where body is not null order by kind, key";
@@ -71,8 +72,6 @@ final class PgConfigRows implements ConfigRows {
             + " $12, $13, $14, $15, $16, $17, $18, $19) returning id";
     private static final String ACTIVATIONS = "select " + HISTORY_COLUMNS + " from config_history where kind = $1 and key = $2"
             + " and change = 'activate' order by id desc";
-    private static final String VERSION = "select " + HISTORY_COLUMNS + " from config_history where kind = $1 and key = $2"
-            + " and change = 'activate' and version = $3 order by id desc limit 1";
     private static final String HISTORY = "select " + HISTORY_COLUMNS + " from config_history where kind = $1 and key = $2 and id < $3"
             + " order by id desc limit $4";
     private static final String TRIM = """
@@ -82,11 +81,26 @@ final class PgConfigRows implements ConfigRows {
                    and id not in (select id from config_history where kind = $1 and key = $2 and change = 'activate' order by id desc limit $4)
                  order by id
                  limit greatest(0, (select count(*) from config_history where kind = $1 and key = $2) - $3))""";
-    private static final String DEPLOYED_SYSTEM = "select definition from deployment_systems where system = $1";
+    /**
+     * What one evaluation reads beside the row, by one statement so all of it is one state: the head, the deployed system
+     * {@code $3} (null when none is), the uses of the connection {@code $2} or of every connection of the system {@code $2}, and the
+     * object's activations of the history, newest first.
+     */
+    private static final String INPUTS = """
+            select s.generation, s.stamp, s.mocks_allowed,
+                   (select json_build_object('definition', definition) from deployment_systems where system = $3) as system,
+                   (select coalesce(json_agg(json_build_object('flow', flow, 'step', step, 'connection', connection, 'adapter', adapter,
+                                'direction', direction, 'address', address)), '[]'::json)
+                      from deployment_connection_uses
+                     where case when $1 = 'connection' then connection = $2
+                                else starts_with(connection, $2 || '/') and position('/' in substr(connection, length($2) + 2)) = 0 end) as uses,
+                   (select coalesce(json_agg(json_build_object('id', id, 'generation', generation, 'version', version, 'format', format,
+                                'body', body, 'incarnation', incarnation, 'activation', activation, 'keyId', encode(key_id, 'hex'),
+                                'tag', encode(tag, 'hex')) order by id desc), '[]'::json)
+                      from config_history where kind = $1 and key = $2 and change = 'activate') as kept
+              from config_store s""";
     private static final String USES = "select flow, step, connection, adapter, direction, address from deployment_connection_uses"
             + " where connection = $1 order by flow, step, direction";
-    private static final String USES_OF_SYSTEM = "select flow, step, connection, adapter, direction, address from deployment_connection_uses"
-            + " where starts_with(connection, $1 || '/') and position('/' in substr(connection, length($1) + 2)) = 0 order by flow, step, direction";
     private static final String AUDIT = "insert into audit (at, actor, action, subject, detail, user_id, via, credential)"
             + " values ($1, $2, $3, $4, $5, $6, $7, $8)";
     private static final String SECRET_ACTS = "select at, actor, action, subject from audit where action in ('secret.overwrite', 'secret.delete')"
@@ -244,7 +258,7 @@ final class PgConfigRows implements ConfigRows {
         }
 
         @Override
-        public void put(ConfigRows.ObjectRow r) {
+        public ConfigRows.ObjectRow put(ConfigRows.ObjectRow r) {
             Tuple t = Tuple.tuple().addString(r.ref.kind().id()).addString(r.ref.key()).addLong(r.incarnation).addLong(r.revision)
                     .addInteger(r.version).addLong(r.activation).addValue(r.format == null ? null : r.format.shortValue()).addValue(r.body)
                     .addValue(buffer(r.keyId)).addValue(buffer(r.tag)).addValue(time(r.activatedAt)).addString(r.activatedBy)
@@ -252,7 +266,7 @@ final class PgConfigRows implements ConfigRows {
                     .addValue(time(r.draftAt)).addString(r.draftBy).addValue(buffer(r.consent)).addValue(buffer(r.consentKeyId))
                     .addValue(buffer(r.consentTag)).addValue(time(r.consentAt)).addString(r.consentBy).addInteger(r.run)
                     .addValue(time(r.stoppedAt)).addString(r.stoppedBy);
-            run(PUT, t);
+            return object(run(PUT, t).iterator().next());
         }
 
         @Override
@@ -299,11 +313,6 @@ final class PgConfigRows implements ConfigRows {
         }
 
         @Override
-        public Optional<History> version(Ref ref, int version) {
-            return histories(run(VERSION, Tuple.of(ref.kind().id(), ref.key(), version))).stream().findFirst();
-        }
-
-        @Override
         public List<History> history(Ref ref, OptionalLong before, int limit) {
             return histories(run(HISTORY, Tuple.of(ref.kind().id(), ref.key(), before.orElse(Long.MAX_VALUE), limit)));
         }
@@ -314,37 +323,43 @@ final class PgConfigRows implements ConfigRows {
         }
 
         @Override
-        public Optional<String> deployedAdapter(String connectionKey) {
-            String system = connectionKey.substring(0, connectionKey.lastIndexOf('/'));
-            String name = connectionKey.substring(connectionKey.lastIndexOf('/') + 1);
-            RowSet<Row> found = run(DEPLOYED_SYSTEM, Tuple.of(system));
-            if (found.size() == 0) return Optional.empty();
-            Object definition = found.iterator().next().getValue(0);
-            if (!(definition instanceof JsonObject d) || !(d.getValue("connections") instanceof JsonObject connections)
-                    || !(connections.getValue(name) instanceof JsonObject connection)) {
-                return Optional.empty();
+        public Inputs inputs(Ref ref) {
+            String system = ref.kind() == Ref.Kind.CONNECTION ? ref.key().substring(0, ref.key().lastIndexOf('/')) : ref.key();
+            Row r = run(INPUTS, Tuple.of(ref.kind().id(), ref.key(), system)).iterator().next();
+            Head head = new Head(r.getLong(0), r.getLong(1), r.getBoolean(2));
+            Optional<JsonObject> definition = Optional.ofNullable(r.getJsonObject(3))
+                    .map(found -> found.getValue("definition") instanceof JsonObject d ? d : new JsonObject());
+            List<Use> uses = new ArrayList<>();
+            for (Object o : r.getJsonArray(4)) {
+                JsonObject u = (JsonObject) o;
+                uses.add(new Use(u.getString("flow"), u.getString("step"), u.getString("connection"), u.getString("adapter"), u.getString("direction"),
+                        u.getBoolean("address")));
             }
-            return Optional.ofNullable(connection.getString("adapter"));
-        }
-
-        @Override
-        public boolean deployed(String systemKey) {
-            return run(DEPLOYED_SYSTEM, Tuple.of(systemKey)).size() > 0;
+            List<History> kept = new ArrayList<>();
+            for (Object o : r.getJsonArray(5)) {
+                JsonObject k = (JsonObject) o;
+                History h = new History();
+                h.id = k.getLong("id");
+                h.ref = ref;
+                h.change = "activate";
+                h.generation = k.getLong("generation");
+                h.version = k.getInteger("version");
+                h.format = k.getInteger("format");
+                h.body = json(k.getValue("body"));
+                h.incarnation = k.getLong("incarnation");
+                h.activation = k.getLong("activation");
+                h.keyId = hex(k.getString("keyId"));
+                h.tag = hex(k.getString("tag"));
+                kept.add(h);
+            }
+            return new Inputs(head, definition, uses, kept);
         }
 
         @Override
         public List<Use> uses(String connectionKey) {
-            return uses(run(USES, Tuple.of(connectionKey)));
-        }
-
-        @Override
-        public List<Use> usesOfSystem(String systemKey) {
-            return uses(run(USES_OF_SYSTEM, Tuple.of(systemKey)));
-        }
-
-        private List<Use> uses(RowSet<Row> rows) {
             List<Use> uses = new ArrayList<>();
-            rows.forEach(r -> uses.add(new Use(r.getString(0), r.getString(1), r.getString(2), r.getString(3), r.getString(4), r.getBoolean(5))));
+            run(USES, Tuple.of(connectionKey)).forEach(r -> uses.add(new Use(r.getString(0), r.getString(1), r.getString(2), r.getString(3),
+                    r.getString(4), r.getBoolean(5))));
             return uses;
         }
 
@@ -468,6 +483,10 @@ final class PgConfigRows implements ConfigRows {
 
     private static OptionalLong optional(Long value) {
         return value == null ? OptionalLong.empty() : OptionalLong.of(value);
+    }
+
+    private static byte[] hex(String text) {
+        return text == null ? null : HexFormat.of().parseHex(text);
     }
 
     private static Buffer buffer(byte[] bytes) {

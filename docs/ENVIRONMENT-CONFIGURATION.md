@@ -314,19 +314,29 @@ stopped, missing, or a draft waiting.
 
 ### Every write
 
-1. The action at the door (403), then the body (400, 413).
+1. The action at the door (403), then the body (400, and 413 for a request over the door's size), and nothing else.
 2. One transaction. Locks in this order, which every writer keeps:
    1. the secret store's row, by an activation and a consent, which bind under the store's key as every seal does;
    2. `config_store` `for update`, by an activation, a stop, a start, the switch of mocks, a batch of binding again, and
       a save that creates a row;
    3. the object's row `for update`, inserted when absent with a new incarnation;
    4. the names' advisory locks, through the secret store's one method of uses.
-3. `expect` is compared: 412 `changed`, answering the object as it is now. Then the verb's own checks (409, 422).
+3. One evaluation of the locked row builds the object as a read shows it, with what the write decides by. Beside the
+   row it reads `config_store`, the deployed system, the uses and the object's kept versions by one statement, so they
+   are one state; the kinds of the secrets a draft names come from the secret store. `expect` is compared with its
+   `etag`: 412 `changed`, answering that object. Then the verb's own checks (404, 409, 413, 422), each from that
+   evaluation, so no check comes before the 412: not the checks of a save with their 413 for more than 128 fields or
+   64 KiB, nor the length of a note. A check that needs what the object does not hold, such as the count of rows or the
+   bytes in force, reads it once under the locks.
 4. The row, its history row, the audit row where the audit lists one, the uses, the generation and stamp, and
-   `pg_notify('rail8_config', '<generation>')`. Then the commit.
+   `pg_notify('rail8_config', '<generation>')`. The answer is one more evaluation, of the row as the store holds it after
+   the history row and the trim of the history, so its `etag` is the `expect` of the next write. Then the commit.
 5. The node that wrote reads the store again before it answers, so a change in force holds on that node when it is
    answered. Every other node has it within one notice, or one tick when the notice is lost; the read's `nodes` shows
-   which do.
+   which do. The route answers the write's own object. Its `nodes` are those of a read after that refresh when the read
+   shows the write's incarnation and activation, else, and when that read fails, the write's own. When the secret
+   store's list fails, each entry of `secrets` leaves out `set`, `kind`, `changedAt`, `changedBy` and `unreadable`. A
+   write that committed is never answered with a refusal.
 
 **Save** checks the shape, of the values kept under a mock too:
 - the adapter is known to the node; it is the adapter the deployed system file names, when one does (409
@@ -337,7 +347,7 @@ stopped, missing, or a draft waiting.
 
 A save that creates a row counts the rows under `config_store`'s lock, drafts and removed objects included (409
 `config-full`). A draft may be incomplete. `fromVersion` copies that version's body from the history into the draft,
-checked as any save. A save equal to the version in force drops the draft. A save over a draft replaces it, keeps its
+checked as any save; a version the history does not keep is 404 `not-found`. A save equal to the version in force drops the draft. A save over a draft replaces it, keeps its
 `draft_id`, and drops its consent when what it sends changes.
 
 **Activate** checks against the state of its own transaction:

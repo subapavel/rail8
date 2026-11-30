@@ -45,6 +45,7 @@ final class MemorySecretRows implements SecretRows {
         private volatile boolean dropNotices;
         private volatile boolean auditFails;
         private volatile boolean readsFail;
+        private volatile boolean listingFails;
 
         /** Runs {@code look} after each commit that changed the store, unless notices are dropped. */
         void listen(Runnable look) {
@@ -64,6 +65,11 @@ final class MemorySecretRows implements SecretRows {
         /** Whether every read of the head and the rows outside a write fails from now on. */
         void readsFail(boolean fail) {
             readsFail = fail;
+        }
+
+        /** Whether every listing of the secrets fails from now on. */
+        void listingFails(boolean fail) {
+            listingFails = fail;
         }
 
         synchronized void node(String node, long epoch, boolean live) {
@@ -195,6 +201,7 @@ final class MemorySecretRows implements SecretRows {
 
     @Override
     public Future<Listing> listing() {
+        if (db.listingFails) return Future.failedFuture(new IllegalStateException("the secrets cannot be listed"));
         synchronized (db) {
             return Future.succeededFuture(new Listing(db.rows.values().stream().map(Stored::meta).toList(), List.copyOf(db.uses), live(db.nodes),
                     List.copyOf(db.unknown)));
