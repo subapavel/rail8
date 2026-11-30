@@ -248,7 +248,6 @@
   "packages.list.deployedOn": "<code>{commit}</code> на {count} из {total, plural, one {# узла} few {# узлов} many {# узлов} other {# узла}}, {age}",
   "packages.list.inFolder": "в папке {folder}",
   "packages.list.none": "Нет пакетов",
-  "packages.list.none.hint": "В рабочей папке нет клона с <code>package.yaml</code> в корне. Создайте его кнопкой Новый пакет или получите с его git-хостинга кнопкой Получить пакет….",
   "packages.list.truncated": "Показаны не все папки рабочей папки",
   "packages.list.truncated.description": "В рабочей папке больше {max} пакетов или больше {max} папок, которые не являются пакетами; показаны только первые.",
   "packages.lock": "Зафиксировать",
