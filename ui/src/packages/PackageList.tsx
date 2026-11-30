@@ -96,7 +96,7 @@ function DeployedLine({ row, at }: { row: PackageRow; at: Date }) {
     line = deployed.deployedAt === '' ? rich('packages.pool.nodesAt', { code, commit, count, total }) : rich('packages.list.deployedOn', { code, commit, count, total, age });
   }
   return (
-    <Flex gap="small" wrap align="center">
+    <Flex gap="small" align="center">
       <Tooltip title={hint ?? problems}>
         <Badge status={status} text={text} />
       </Tooltip>
@@ -112,7 +112,8 @@ function DeployedLine({ row, at }: { row: PackageRow; at: Date }) {
  * description narrows as it is typed, the page's heading counting the rows shown. A row holds the package's name, a link that
  * opens its tab, with its version and its folder when that is named otherwise; its description; its branch; its last
  * commit; how many of its files changed; and what the node runs of it in one line. Package and Last commit sort, and
- * the description takes the width the other columns leave. An empty list says so in two words.
+ * the description takes the width the other columns leave, each of them as wide as its content. An empty list says
+ * so in a few words.
  * A folder of the working folder that is no package is not listed. Without a working folder it says how to set one; a
  * refusal, such as git missing, shows why.
  */
@@ -194,6 +195,7 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
         <ProTable<PackageRow>
           aria-label={t('packages.screen.title')}
           rowKey="repository"
+          className="rail8-one-line"
           size="small"
           dataSource={shown}
           search={false}
@@ -221,7 +223,6 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
             {
               title: t('frame.package'),
               key: 'package',
-              width: 176,
               defaultSortOrder: 'ascend',
               sorter: (a, b) => byText(nameOf(a), nameOf(b)) || byText(a.repository, b.repository),
               render: (_, row) => <PackageName row={row} onOpen={() => onOpen(row.repository, list.writable)} />,
@@ -229,24 +230,23 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
             {
               title: t('packages.description'),
               key: 'description',
-              dataIndex: ['package', 'description'],
-              ellipsis: { tooltip: true },
+              className: 'rail8-fill',
+              render: (_, row) =>
+                row.package?.description === undefined ? '-' : <Typography.Text ellipsis={{ tooltip: row.package.description }}>{row.package.description}</Typography.Text>,
             },
-            { title: t('packages.branch'), key: 'branch', width: 96, render: (_, row) => <BranchFact state={row} /> },
+            { title: t('packages.branch'), key: 'branch', render: (_, row) => <BranchFact state={row} /> },
             {
               title: t('packages.lastCommit'),
               key: 'head',
-              width: 200,
               sorter: (a, b) => (a.head === null ? 0 : Date.parse(a.head.at)) - (b.head === null ? 0 : Date.parse(b.head.at)),
               render: (_, row) => <LastCommit row={row} at={at} />,
             },
             {
               title: t('packages.changes'),
               key: 'changed',
-              width: 112,
               render: (_, row) => (row.changed === 0 ? '-' : <Badge status="warning" text={t('packages.list.changed', { count: row.changed })} />),
             },
-            { title: t('packages.deployed'), key: 'deployed', width: 352, render: (_, row) => <DeployedLine row={row} at={at} /> },
+            { title: t('packages.deployed'), key: 'deployed', render: (_, row) => <DeployedLine row={row} at={at} /> },
           ]}
         />
       </Flex>
