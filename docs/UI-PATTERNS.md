@@ -151,7 +151,8 @@ browser; without a choice the UI follows the browser's languages.
   a sentence from pieces: give the whole sentence a key.
 - Dates are `instant(texts, iso)`, minutes in UTC in the language's form; numbers go through `texts.intl`.
 - Names from data stay as they are: a user's, a package's, a flow's, a role's. The terms of
-  `ui/locales/<language>/terms.md` stay in English in every language, with their capital letter.
+  `ui/locales/<language>/terms.md` stay in English in every language, with their capital letter. The heading of the endpoint
+  form's group of connection settings is translated all the same, like the heading of the flow's group beside it.
 - The labels, help texts, choices and tabs of an adapter's form are the adapter's own: a screen that draws the form
   asks the node for the adapter's translations and the platform's (`GET /admin/components/<scheme>/texts/<language>`)
   in the language shown, keeps them in a table of their own by scheme, never among the UI's texts, and shows the

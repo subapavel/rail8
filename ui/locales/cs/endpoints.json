@@ -59,7 +59,7 @@
   "endpoints.form.componentsUnread": "Komponenty uzlu se nepodařilo načíst: {reason}",
   "endpoints.form.describing": "Načítá se popis komponenty",
   "endpoints.form.edit": "Upravit",
-  "endpoints.form.group.connection": "Connection",
+  "endpoints.form.group.connection": "Spojení",
   "endpoints.form.group.flow": "V toku",
   "endpoints.form.invalid": "Některá nastavení nejsou platná. Opravte je a pak uložte.",
   "endpoints.form.noComponent": "Uzel nenabízí žádnou komponentu schématu {scheme}.",

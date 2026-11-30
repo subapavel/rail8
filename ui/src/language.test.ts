@@ -6,6 +6,12 @@ const files = import.meta.glob<Record<string, string>>('../locales/*/*.json', { 
 const terms = import.meta.glob<string>('../locales/*/terms.md', { eager: true, query: '?raw', import: 'default' });
 const english = textsOf('en');
 
+/**
+ * Texts whose English is one of the terms kept in English, translated all the same in every language: the heading of the
+ * endpoint form's group of connection settings, translated like the heading of the flow's group beside it.
+ */
+const TRANSLATED_TERMS = ['endpoints.form.group.connection'];
+
 /** The names of the values a message takes, its tags included, in every branch of its plurals and selects. */
 function argumentsOf(elements: readonly MessageFormatElement[], into = new Set<string>()): Set<string> {
   for (const element of elements) {
@@ -47,10 +53,21 @@ describe('the files of translations', () => {
     const kept = list!.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2).trim());
     const own = textsOf(language);
     for (const [key, text] of Object.entries(english)) {
-      if (!(key in own)) continue;
+      if (!(key in own) || TRANSLATED_TERMS.includes(key)) continue;
       // a term that is the whole text, or that stands inside it with its capital letter, as a name
       const named = kept.filter((term) => text === term || new RegExp(`(?<=\\S.*)\\b${term}\\b`).test(text));
       for (const term of named) expect(own[key], `${key} keeps "${term}"`).toContain(term);
+    }
+  });
+
+  test.each(LANGUAGES.filter((language) => language !== 'en'))('%s translates each text that is a term but is translated all the same', (language) => {
+    const list = terms[`../locales/${language}/terms.md`]!;
+    const kept = list.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2).trim());
+    const own = textsOf(language);
+    for (const key of TRANSLATED_TERMS) {
+      expect(kept, `the English of ${key} is a term`).toContain(english[key]);
+      expect(own[key], `${key} is translated`).toBeDefined();
+      expect(own[key], `${key} is translated`).not.toBe(english[key]);
     }
   });
 });
