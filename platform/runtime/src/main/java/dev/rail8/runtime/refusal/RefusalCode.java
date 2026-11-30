@@ -137,6 +137,8 @@ public enum RefusalCode {
     BODY_LOST("body-lost"),
     /** 400: this node does not list or count messages by time. */
     NO_MESSAGE_LIST("no-message-list"),
+    /** 503: the database ended the count of messages by status; the count's statement timeout is {@code seconds}. */
+    COUNTS_ENDED("counts-ended"),
     /** 404: no held work item {@code seq}. */
     NO_HELD_WORK("no-held-work"),
     /** 404: no lost work item {@code seq}. */
