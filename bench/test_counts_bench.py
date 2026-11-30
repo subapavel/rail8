@@ -33,6 +33,10 @@ class PairedTest(unittest.TestCase):
         rounds = [{"main": 1000.0, "v37": 800.0}]
         self.assertAlmostEqual(cb.changes(rounds, "cost")[0], 0.25)
 
+    def test_a_side_s_rate_carries_the_vacuums_its_run_made_due(self):
+        self.assertAlmostEqual(cb.charged(200_000, 10_000.0, 0.0), 10_000.0)
+        self.assertAlmostEqual(cb.charged(200_000, 10_000.0, 5.0), 8_000.0)
+
     def test_healthy_intake_fails_more_than_five_percent_below_main_and_needs_ten_rounds(self):
         ten = [{"main": 1000.0, "v37": 960.0}] * 10
         self.assertEqual(cb.intake_verdict(ten), "pass")
