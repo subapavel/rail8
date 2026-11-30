@@ -68,9 +68,11 @@ import java.util.stream.Collectors;
  *
  * <p><b>The key.</b> A node seals under its own current key only. A write is 409 {@code keys-differ} unless every live node
  * holds that key, current or previous, by its current join. Once every live node names the same current key, each tick seals
- * again up to {@value #BATCH} rows under another key and asks each {@link BoundRows} to bind again, in the store's transactions; the node that seals the last
- * writes the audit row {@code secret.key-changed}. A node drops its previous key once every live node names its current key and
- * no row, nor any bound row, is under the previous one.
+ * again up to {@value #BATCH} rows under another key and asks each {@link BoundRows} to bind again, in one transaction of the
+ * store, which also writes the audit row {@code secret.key-changed} when it leaves no row under another key. A node drops its
+ * previous key once every live node names its current key and no row, nor any bound row, is under the previous one. The ticks do
+ * none of this before a {@link BoundRows} is registered. The list, the tick and the drop count the same rows: the secrets under
+ * another key than the current one, and the bound rows under the previous one.
  *
  * <p><b>The import.</b> The store is the only source of a secret. The join of a store of generation 0, one that was never
  * written, imports the node's variables ({@link Import}) as the creates a secret administrator would make, all or none, and
@@ -1055,7 +1057,24 @@ public final class SecretStore {
      * state. A node's keys count only while its join is its current one.
      */
     public Future<JsonObject> list() {
-        return rows.listing().map(this::listed);
+        return rows.listing().compose(l -> rows.read(connection -> boundUnder(connection, previousKeys(l, common(l))))
+                .map(boundLeft -> listed(l, boundLeft)));
+    }
+
+    /** The key id, in hex, that every live node names as its current key; this node's own while they differ or one has not joined. */
+    private String common(SecretRows.Listing l) {
+        Set<String> currents = new TreeSet<>();
+        for (SecretRows.NodeKeys n : l.nodes()) currents.add(String.valueOf(n.joined() && n.key() != null ? HEX.formatHex(n.key()) : null));
+        return currents.size() == 1 && !currents.contains("null") ? currents.iterator().next() : HEX.formatHex(Seal.keyId(key.current()));
+    }
+
+    /** The ids of the previous keys the live nodes hold by their current join, other than {@code common}. */
+    private static List<byte[]> previousKeys(SecretRows.Listing l, String common) {
+        Map<String, byte[]> previous = new TreeMap<>();
+        for (SecretRows.NodeKeys n : l.nodes()) {
+            if (n.joined() && n.previous() != null && !HEX.formatHex(n.previous()).equals(common)) previous.put(HEX.formatHex(n.previous()), n.previous());
+        }
+        return List.copyOf(previous.values());
     }
 
     /** The entry of {@code name}: a stored secret's, or a missing name a use names; empty when neither is. */
@@ -1071,7 +1090,7 @@ public final class SecretStore {
         });
     }
 
-    private JsonObject listed(SecretRows.Listing l) {
+    private JsonObject listed(SecretRows.Listing l, long boundLeft) {
         Map<String, List<SecretRows.Use>> uses = new TreeMap<>();
         l.uses().forEach(u -> uses.computeIfAbsent(u.name(), n -> new ArrayList<>()).add(u));
         State held = state;
@@ -1099,8 +1118,6 @@ public final class SecretStore {
             if (stored.contains(name)) return;
             missing.add(new JsonObject().put("name", name).put("stored", false).put("usedBy", users(list)).put("users", list.size()));
         });
-        StoreKey k = key;
-        byte[] mine = Seal.keyId(k.current());
         JsonArray nodes = new JsonArray();
         Set<String> currents = new TreeSet<>();
         boolean previous = false;
@@ -1111,8 +1128,8 @@ public final class SecretStore {
             previous |= before != null;
             nodes.add(new JsonObject().put("node", n.node()).put("joined", n.joined()).put("key", current).put("previous", before));
         }
-        String common = currents.size() == 1 && !currents.contains("null") ? currents.iterator().next() : HEX.formatHex(mine);
-        long other = common == null ? l.rows().size() : l.rows().stream().filter(m -> !HEX.formatHex(m.keyId()).equals(common)).count();
+        String common = common(l);
+        long other = rowsNotUnder(l.rows(), HEX.parseHex(common)) + boundLeft;
         JsonObject keyState = new JsonObject().put("nodes", nodes).put("common", currents.size() == 1 && !currents.contains("null") ? common : null)
                 .put("rowsUnderAnotherKey", other).put("previousSet", previous);
         return new JsonObject().put("secrets", secrets).put("missing", missing).put("key", keyState).put("node", node);
@@ -1171,38 +1188,55 @@ public final class SecretStore {
 
     // ---------------------------------------------------------------------------------------------------------------- the key
 
-    /** One tick's work on the key: seal again, bind again, and drop the previous key once nothing needs it. */
+    /**
+     * One tick's work on the key: bind again, seal again, write the audit row when that finished the change, and drop the
+     * previous key once nothing needs it. It waits until a table of bound rows is registered: without one it cannot know that
+     * nothing is bound under the previous key.
+     */
     private Future<Void> maintain() {
+        if (bound.isEmpty()) return Future.succeededFuture();
         StoreKey k = key;
         byte[] current = Seal.keyId(k.current());
         byte[] previous = k.previous().map(Seal::keyId).orElse(null);
         return rows.liveNodes().compose(nodes -> {
             if (!nodes.stream().allMatch(n -> n.names(current))) return Future.succeededFuture();   // the roll has not ended
-            return rows.<long[]>write(List.of(), tx -> tx.liveNodes().compose(live -> {
-                if (!live.stream().allMatch(n -> n.names(current))) return Future.succeededFuture(new long[]{0, 1});
-                Future<long[]> chain = Future.succeededFuture(new long[]{0, 0});
-                for (BoundRows b : bound) {
-                    chain = chain.compose(sum -> b.bindAgain(tx.connection(), BATCH).compose(n -> boundUnder(tx, b, previous)
-                            .map(left -> new long[]{sum[0] + n, sum[1] + left})));
-                }
-                return chain;
-            })).compose(b -> sealAgain(k, current, b[0] > 0, b[1]).compose(remaining -> {
-                if (remaining != 0 || b[1] != 0 || previous == null) return Future.succeededFuture();
+            return sealAgain(k, current, previous).compose(left -> {
+                if (left != 0 || previous == null) return Future.succeededFuture();
                 return dropPrevious(k, current, previous);
-            }));
+            });
         });
     }
 
-    private static Future<Long> boundUnder(SecretRows.Tx tx, BoundRows b, byte[] keyId) {
-        return keyId == null ? Future.succeededFuture(0L) : b.countUnder(tx.connection(), keyId);
+    /** How many of {@code secrets} are under a key other than {@code keyId}. */
+    private static long rowsNotUnder(List<SecretRows.Meta> secrets, byte[] keyId) {
+        return secrets.stream().filter(m -> !Arrays.equals(m.keyId(), keyId)).count();
     }
 
-    /** Seals again up to {@value #BATCH} rows under another key, in one transaction; answers the rows left under another key. */
-    private Future<Integer> sealAgain(StoreKey k, byte[] current, boolean rebound, long boundLeft) {
+    /** The bound rows of every registered table that are under any of {@code keys}, counted in the transaction {@code tx}. */
+    private Future<Long> boundUnder(SqlConnection tx, Collection<byte[]> keys) {
+        Future<Long> left = Future.succeededFuture(0L);
+        for (BoundRows b : bound) {
+            for (byte[] keyId : keys) left = left.compose(sum -> b.countUnder(tx, keyId).map(n -> sum + n));
+        }
+        return left;
+    }
+
+    /**
+     * Binds again the rows of each registered table, then seals again up to {@value #BATCH} rows under another key, in one
+     * transaction, and writes the audit row {@code secret.key-changed} in it when that left no row under another key: a stop
+     * before the commit leaves none of it done, and the next tick does it all.
+     *
+     * @return the rows left under another key, secrets and bound rows together, as {@link #list} counts them; -1 when a live node
+     *         does not name the current key
+     */
+    private Future<Long> sealAgain(StoreKey k, byte[] current, byte[] previous) {
         byte[] currentKey = k.current();
-        Future<int[]> done = rows.write(List.of(), tx -> tx.liveNodes().compose(nodes -> {
-            if (!nodes.stream().allMatch(n -> n.names(current))) return Future.succeededFuture(new int[]{-1, 0});
-            return tx.rows().compose(all -> {
+        Future<long[]> done = rows.write(List.of(), tx -> tx.liveNodes().compose(nodes -> {
+            if (!nodes.stream().allMatch(n -> n.names(current))) return Future.succeededFuture(new long[]{-1, 0});
+            Future<Long> rebound = Future.succeededFuture(0L);
+            for (BoundRows b : bound) rebound = rebound.compose(sum -> b.bindAgain(tx.connection(), BATCH).map(n -> sum + n));
+            return rebound.compose(reboundRows -> boundUnder(tx.connection(), previous == null ? List.of() : List.of(previous))
+                    .compose(boundLeft -> tx.rows().compose(all -> {
                 List<SecretRows.Meta> others = all.stream().filter(m -> !Arrays.equals(m.keyId(), current))
                         .sorted((a, b) -> a.name().compareTo(b.name())).toList();
                 List<byte[]> from = new ArrayList<>();
@@ -1224,18 +1258,18 @@ public final class SecretStore {
                     }));
                 }
                 return chain.compose(sealedAgain -> {
-                    int remaining = others.size() - sealedAgain;
+                    long left = others.size() - sealedAgain + boundLeft;
                     Future<Void> audited = Future.succeededFuture();
-                    if ((sealedAgain > 0 || rebound) && remaining == 0 && boundLeft == 0) {
+                    if ((sealedAgain > 0 || reboundRows > 0) && left == 0) {
                         String old = HEX.formatHex(from.isEmpty() ? k.previous().map(Seal::keyId).orElse(current) : from.getFirst());
                         audited = tx.auditByNode(node, "secret.key-changed", "secret-store",
                                 new JsonObject().put("oldKey", old).put("newKey", HEX.formatHex(current)).put("rows", all.size()));
                     }
-                    int[] result = {remaining, sealedAgain};
+                    long[] result = {left, sealedAgain};
                     if (sealedAgain == 0) return audited.map(result);
                     return audited.compose(v -> tx.changed()).map(result);
                 });
-            });
+            })));
         }));
         return done.compose(result -> result[1] == 0 ? Future.succeededFuture(result[0]) : look().map(result[0]));
     }
@@ -1246,9 +1280,7 @@ public final class SecretStore {
             if (!nodes.stream().allMatch(n -> n.names(current))) return Future.succeededFuture(false);
             return tx.rows().compose(all -> {
                 if (all.stream().anyMatch(m -> Arrays.equals(m.keyId(), previous))) return Future.succeededFuture(false);
-                Future<Long> left = Future.succeededFuture(0L);
-                for (BoundRows b : bound) left = left.compose(sum -> b.countUnder(tx.connection(), previous).map(n -> sum + n));
-                return left.compose(n -> n != 0 ? Future.succeededFuture(false) : tx.clearPrevious(node).map(true));
+                return boundUnder(tx.connection(), List.of(previous)).compose(n -> n != 0 ? Future.succeededFuture(false) : tx.clearPrevious(node).map(true));
             });
         })).map(cleared -> {
             if (cleared && key == k) {

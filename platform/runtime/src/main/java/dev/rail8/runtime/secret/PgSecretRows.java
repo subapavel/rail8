@@ -138,6 +138,11 @@ final class PgSecretRows implements SecretRows {
     }
 
     @Override
+    public <T> Future<T> read(Function<SqlConnection, Future<T>> work) {
+        return pool.withTransaction(work);
+    }
+
+    @Override
     public Future<Listing> listing() {
         return pool.withTransaction(tx -> tx.query(REPEATABLE).execute()
                 .compose(v -> tx.query(ROWS).execute()).compose(rows -> tx.query(USES).execute()

@@ -51,6 +51,8 @@ abstract class SecretStoreContract {
     final List<String> written = new CopyOnWriteArrayList<>();
     /** Every text a test captured: warnings, answers, refusals, audit rows. */
     final List<String> captured = new CopyOnWriteArrayList<>();
+    /** Whether each node's store is given a table of bound rows, with none in it, as the node does before its first tick. */
+    boolean registered = true;
 
     static byte[] key(int seed) {
         byte[] k = new byte[32];
@@ -165,7 +167,20 @@ abstract class SecretStoreContract {
             captured.add(text);
         });
         hear(n.store);
+        if (registered) n.store.register(bound(() -> 0, () -> 0));
         return n;
+    }
+
+    /** A table of bound rows: {@code under} says how many are under the previous key {@code K1}, {@code again} how many it binds again. */
+    static SecretStore.BoundRows bound(java.util.function.LongSupplier under, java.util.function.LongSupplier again) {
+        return new SecretStore.BoundRows() {
+            @Override public Future<Long> countUnder(io.vertx.sqlclient.SqlConnection tx, byte[] keyId) {
+                return Future.succeededFuture(Arrays.equals(keyId, Seal.keyId(K1)) ? under.getAsLong() : 0L);
+            }
+            @Override public Future<Integer> bindAgain(io.vertx.sqlclient.SqlConnection tx, int max) {
+                return Future.succeededFuture((int) again.getAsLong());
+            }
+        };
     }
 
     /** {@code env} with the key {@code K1}. */
@@ -688,6 +703,41 @@ abstract class SecretStoreContract {
         assertFalse(b.store.verify(old, "a setting".getBytes()), "the other node drops it too");
         assertTrue(a.store.verify(bind(a, "a setting"), "a setting".getBytes()));
         assertFalse(a.store.verify(bind(a, "a setting"), "another setting".getBytes()));
+    }
+
+    @Test
+    void theListCountsTheBoundRowsThatThePreviousKeyStillBinds() {
+        Node a = start("a", K1);
+        a = restart(a, K2, K1);
+        long[] under = {2};
+        a.store.register(bound(() -> under[0], () -> 0));
+        assertEquals(2L, list(a).getJsonObject("key").getLong("rowsUnderAnotherKey"), "no secret is under another key, two tags are");
+        a.tick();
+        assertEquals(Health.Status.UP, a.store.health().status(), "the key is kept while the list shows a row under it");
+        under[0] = 0;
+        assertEquals(0L, list(a).getJsonObject("key").getLong("rowsUnderAnotherKey"));
+        a.tick();
+        assertEquals(Health.Status.DEGRADED, a.store.health().status(), "dropped once the list shows none");
+        assertNoValueCaptured();
+    }
+
+    @Test
+    void aTickBeforeTheBoundTablesAreRegisteredDoesNotDropThePreviousKeyNorWriteTheEvent() {
+        registered = false;
+        Node a = start("a", K1);
+        create(a, value("db", "the-value"));
+        SecretStore.Binding old = bind(a, "a setting");
+        a = restart(a, K2, K1);
+        a.tick();
+        a.tick();
+        assertTrue(a.store.verify(old, "a setting".getBytes()), "kept while no table is registered");
+        assertEquals(List.of(), audit("secret.key-changed"), "the change is not finished while a table may still be bound under the old key");
+        a.store.register(bound(() -> 0, () -> 0));
+        a.tick();
+        assertEquals(1, audit("secret.key-changed").size());
+        a.tick();
+        assertFalse(a.store.verify(old, "a setting".getBytes()), "dropped once the tables are registered and nothing is under it");
+        assertNoValueCaptured();
     }
 
     @Test

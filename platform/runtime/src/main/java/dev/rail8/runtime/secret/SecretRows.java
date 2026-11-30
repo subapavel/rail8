@@ -131,6 +131,9 @@ interface SecretRows {
     /** Every node's row whose lease holds. */
     Future<List<NodeKeys>> liveNodes();
 
+    /** {@code work} in one transaction, on its connection; null in memory. */
+    <T> Future<T> read(Function<SqlConnection, Future<T>> work);
+
     /** In the caller's transaction {@code tx}: the store's row lock for share, then every node's row whose lease holds. */
     Future<List<NodeKeys>> sharedNodes(SqlConnection tx);
 
