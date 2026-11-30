@@ -16,8 +16,10 @@ What it does, in this order (--only picks phases, in this order still):
              three; the two cases that depend on parallel workers with and without them; the list's three pages; today's
              statement (main's GET /admin/message-counts) on the hour; each case's plan with its buffers.
   intake     healthy and storm intake against main, in paired rounds: two empty databases, one at V36 and one at V37,
-             written by pgbench one round each in turn (which goes first alternates), each round after a checkpoint with
-             no vacuum running. A transaction writes 100 messages as the recorder's batch does: three rows each into
+             written by pgbench one round each in turn (which goes first alternates), each run after a checkpoint with
+             no vacuum running. After each run the bench waits until that database has no autovacuum running or due; the
+             time one ran then is added to that run's time, and its WAL to the run's, so that no database's vacuum falls
+             into the other's run. The healthy databases are dropped before the storm's rounds. A transaction writes 100 messages as the recorder's batch does: three rows each into
              `messages` and a key each into `message_keys`; 1 % of the last steps fail; in the storm every row is attempt 2.
              One client, synchronous commits (the image's setting), each table's autovacuum on.
   beside     intake into a copy of the loaded database for --window seconds alone, while two counts of the hour run back to back,
@@ -37,7 +39,7 @@ standing regression check.
 Writes bench/out/counts.json (every number), bench/out/counts-plans.txt (every plan) and prints the tables.
 
 Usage: python3 bench/counts_bench.py [--check] [--only load,counts,...] [--rounds 10] [--round-messages 200000]
-                                     [--window 60] [--beside-rounds 3] [--keep]
+                                     [--window 60] [--beside-rounds 3] [--keep] [--reuse]
 """
 from __future__ import annotations
 
@@ -90,6 +92,11 @@ def changes(rounds: list[dict[str, float]], kind: str) -> list[float]:
     if kind == "rate":
         return [r["v37"] / r["main"] - 1 for r in rounds]
     return [r["main"] / r["v37"] - 1 for r in rounds]
+
+
+def charged(messages: int, rate: float, vacuum_seconds: float) -> float:
+    """A side's messages a second with the time of the vacuums its run made due added to the run's own time."""
+    return messages / (messages / rate + vacuum_seconds)
 
 
 def intake_verdict(rounds: list[dict[str, float]]) -> str:
@@ -195,7 +202,7 @@ def list_sql(q: dict, limit: int = 50) -> str:
 
 
 def todays_sql(q: dict) -> str:
-    """Main's statement of GET /admin/message-counts, the address step 2 removed: the range and the flow only."""
+    """Main's statement of GET /admin/message-counts, an address the node no longer has: the range and the flow only."""
     w = f"m.step = 0 and m.attempt = 1 and m.started_at >= {lit(q['from'])} and m.started_at < {lit(q['to'])}"
     if q.get("flow"):
         w += f" and m.flow = {lit(q['flow'])} and m.step_name = 'ingress'"
@@ -457,18 +464,63 @@ def put_script() -> None:
     sh("docker", "exec", "-i", CONTAINER, "sh", "-c", "cat > /tmp/intake.sql", stdin=INTAKE)
 
 
-def pgbench(db: str, attempt: int, transactions: int | None = None, seconds: int | None = None) -> dict:
-    """One pgbench run of the intake script by one client; its messages a second and the WAL bytes a message wrote."""
+def pgbench(db: str, attempt: int, transactions: int | None = None, seconds: int | None = None, own_vacuums: bool = False) -> dict:
+    """One pgbench run of the intake script by one client: its messages a second and the WAL bytes a message wrote, the
+    autovacuums of db's tables that ended in it. With own_vacuums, it then waits until db has no vacuum or analyze running
+    or due; `vacuum_seconds` is how long one ran in db during that wait, the WAL counts what they wrote, and
+    `charged_rate` adds their time to the run's."""
     wal0 = value("rail8", "select pg_current_wal_lsn()")
     av0 = value(db, "select coalesce(sum(autovacuum_count), 0) from pg_stat_user_tables")
     limit = ["-t", str(transactions)] if transactions else ["-T", str(seconds)]
     r = sh("docker", "exec", CONTAINER, "pgbench", "-n", "-U", "rail8", "-c", "1", *limit, "-D", f"attempt={attempt}",
            "-f", "/tmp/intake.sql", db)
     tps = pgbench_tps(r.stdout)
-    done = int(re.search(r"actually processed: (\d+)", r.stdout).group(1))
-    wal = int(value("rail8", f"select pg_wal_lsn_diff(pg_current_wal_lsn(), '{wal0}')"))
+    messages = int(re.search(r"actually processed: (\d+)", r.stdout).group(1)) * 100
     av = int(value(db, "select coalesce(sum(autovacuum_count), 0) from pg_stat_user_tables")) - int(av0)
-    return {"rate": tps * 100, "messages": done * 100, "wal_per_message": wal / (done * 100), "autovacuums": av}
+    vacuum_seconds = own_vacuum_seconds(db) if own_vacuums else 0.0
+    wal = int(value("rail8", f"select pg_wal_lsn_diff(pg_current_wal_lsn(), '{wal0}')"))
+    return {"rate": tps * 100, "messages": messages, "wal_per_message": wal / messages, "autovacuums": av,
+            "vacuum_seconds": vacuum_seconds, "charged_rate": charged(messages, tps * 100, vacuum_seconds)}
+
+
+# Whether autovacuum is running in the current database, and how many of its tables it would vacuum or analyze now, by
+# Postgres 18's rules: dead rows over the threshold (capped by autovacuum_vacuum_max_threshold), rows inserted since the
+# last vacuum over the insert threshold scaled by the table's unfrozen share, rows changed since the last analyze over its
+# threshold; a table's own options first.
+DUE = """with t as (
+  select s.n_dead_tup, s.n_ins_since_vacuum, s.n_mod_since_analyze, greatest(c.reltuples, 0) as tuples,
+         case when c.relpages > 0 and c.relallfrozen > 0 then 1 - c.relallfrozen::float8 / c.relpages else 1 end as unfrozen,
+         (select option_value from pg_options_to_table(c.reloptions) where option_name = 'autovacuum_enabled') as enabled,
+         (select option_value::float8 from pg_options_to_table(c.reloptions) where option_name = 'autovacuum_vacuum_insert_threshold') as ins_base,
+         (select option_value::float8 from pg_options_to_table(c.reloptions) where option_name = 'autovacuum_vacuum_insert_scale_factor') as ins_scale
+  from pg_stat_user_tables s join pg_class c on c.oid = s.relid)
+select (select count(*) from pg_stat_progress_vacuum where datname = current_database())
+     + (select count(*) from pg_stat_progress_analyze where datname = current_database()) || ':' ||
+       (select count(*) from t where coalesce(enabled, 'true') <> 'false' and (
+          n_dead_tup > least(current_setting('autovacuum_vacuum_threshold')::float8
+                             + current_setting('autovacuum_vacuum_scale_factor')::float8 * tuples,
+                             current_setting('autovacuum_vacuum_max_threshold')::float8)
+          or n_ins_since_vacuum > coalesce(ins_base, current_setting('autovacuum_vacuum_insert_threshold')::float8)
+                                  + coalesce(ins_scale, current_setting('autovacuum_vacuum_insert_scale_factor')::float8) * tuples * unfrozen
+          or n_mod_since_analyze > current_setting('autovacuum_analyze_threshold')::float8
+                                   + current_setting('autovacuum_analyze_scale_factor')::float8 * tuples))"""
+
+
+def own_vacuum_seconds(db: str, limit: float = 900) -> float:
+    """Waits until db has no vacuum or analyze running and no table due for one; answers the seconds one ran meanwhile."""
+    begun = last = time.monotonic()
+    ran = 0.0
+    time.sleep(1)   # the run's statistics reach the server when its session ends
+    while time.monotonic() - begun < limit:
+        running, due = value(db, DUE).split(":")
+        now = time.monotonic()
+        if running != "0":
+            ran += now - last
+        elif due == "0":
+            return ran
+        last = now
+        time.sleep(0.5)
+    raise RuntimeError(f"autovacuum of {db} did not end within {limit} s")
 
 
 def paired(kind: str, attempt: int, rounds: int, messages: int) -> list[dict]:
@@ -482,12 +534,15 @@ def paired(kind: str, attempt: int, rounds: int, messages: int) -> list[dict]:
         rnd = {}
         for side in order:
             no_vacuum_then_checkpoint()
-            rnd[side] = pgbench(dbs[side], attempt, transactions=messages // 100)
-        change = rnd["v37"]["rate"] / rnd["main"]["rate"] - 1
-        print(f"  {kind} round {i + 1} ({order[0]} first): main {rnd['main']['rate']:.0f} msg/s, V37 {rnd['v37']['rate']:.0f} msg/s, "
-              f"{change * 100:+.1f} %; WAL B/msg {rnd['main']['wal_per_message']:.0f} / {rnd['v37']['wal_per_message']:.0f}; "
-              f"autovacuums {rnd['main']['autovacuums']} / {rnd['v37']['autovacuums']}", flush=True)
+            rnd[side] = pgbench(dbs[side], attempt, transactions=messages // 100, own_vacuums=True)
+        change = rnd["v37"]["charged_rate"] / rnd["main"]["charged_rate"] - 1
+        print(f"  {kind} round {i + 1} ({order[0]} first): main {rnd['main']['charged_rate']:.0f} msg/s, V37 {rnd['v37']['charged_rate']:.0f} msg/s, "
+              f"{change * 100:+.1f} %; runs alone {rnd['main']['rate']:.0f} / {rnd['v37']['rate']:.0f}; vacuum s after "
+              f"{rnd['main']['vacuum_seconds']:.1f} / {rnd['v37']['vacuum_seconds']:.1f}; WAL B/msg {rnd['main']['wal_per_message']:.0f} / "
+              f"{rnd['v37']['wal_per_message']:.0f}; autovacuums in the run {rnd['main']['autovacuums']} / {rnd['v37']['autovacuums']}", flush=True)
         out.append({"first": order[0], **rnd})
+    for name in dbs.values():   # no database of this kind is left for autovacuum to visit during the next kind's rounds
+        psql("rail8", f"drop database {name}")
     return out
 
 
@@ -644,8 +699,8 @@ def main() -> int:
             healthy = paired("healthy", 1, a.rounds, a.round_messages)
             storm = paired("storm", 2, a.rounds, a.round_messages)
             result["intake"] = {"healthy": healthy, "storm": storm}
-            hv = intake_verdict([{s: r[s]["rate"] for s in ("main", "v37")} for r in healthy])
-            sv = storm_verdict([{s: r[s]["rate"] for s in ("main", "v37")} for r in storm])
+            hv = intake_verdict([{s: r[s]["charged_rate"] for s in ("main", "v37")} for r in healthy])
+            sv = storm_verdict([{s: r[s]["charged_rate"] for s in ("main", "v37")} for r in storm])
             result["intake"]["verdicts"] = {"healthy": hv, "storm": sv}
             print(f"  healthy intake: {hv}; storm: {sv}", flush=True)
             if hv == "fail":
