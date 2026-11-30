@@ -244,8 +244,6 @@
   "packages.list.changed": "{count, plural, one {# Datei} other {# Dateien}}",
   "packages.list.commit": "{author}, {age}",
   "packages.list.count": "Pakete ({count})",
-  "packages.list.deployed": "<code>{commit}</code> {age}",
-  "packages.list.deployedOn": "<code>{commit}</code> auf {count} von {total, plural, one {# Knoten} other {# Knoten}}, {age}",
   "packages.list.inFolder": "im Ordner {folder}",
   "packages.list.none": "Keine Pakete",
   "packages.list.truncated": "Nicht jeder Ordner des Arbeitsordners ist aufgelistet",

@@ -180,8 +180,8 @@ describe('the tab of a package', () => {
 
     await page.getByRole('tab', { name: 'Packages' }).click();
     const row = page.getByRole('table', { name: 'Packages' }).getByRole('row').filter({ hasText: 'orders' });
-    await expect.element(row).toMatchTextContent(why);
-    await expect.element(row.getByText('Behind 1')).not.toBeInTheDocument();
+    await expect.element(row).toBeVisible();
+    expect(row.element().textContent).not.toMatch(/Needs the role|Behind/);
   });
 
   test('keeps each of its own tabs as it was left while another one is shown', async () => {

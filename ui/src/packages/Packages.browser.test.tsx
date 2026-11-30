@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe('the Packages screen', () => {
-  test('lists each package with its version, branch, last commit, changes and what the node runs, and no explaining text', async () => {
+  test('lists each package with its version, branch, last commit and changes, nothing of what the node runs, and no explaining text', async () => {
     open({
       clones: [
         { folder: 'orders', commits: ['first', 'second'], upstream: { at: 'first', more: ['theirs'] } },
@@ -65,27 +65,19 @@ describe('the Packages screen', () => {
 
     await expect.element(page.getByRole('heading', { level: 1, name: 'Packages (5)' })).toBeVisible();
     expect(page.getByRole('heading', { name: /^Packages/ }).elements()).toHaveLength(1);
-    expect(document.body.textContent).not.toMatch(/Deployed state on the node|The packages of the working folder|127\.0\.0\.1:8081/);
+    expect(document.body.textContent).not.toMatch(/Deployed|Not running|Failed|Behind|The packages of the working folder|127\.0\.0\.1:8081/);
     expect(listed()).toEqual(['billing', 'orders', 'returns', 'shipping', 'stock']);
-    expect(packages().getByRole('columnheader').elements().map((h) => h.textContent)).toEqual(['Package', 'Description', 'Branch', 'Last commit', 'Changes', 'Deployed']);
+    expect(packages().getByRole('columnheader').elements().map((h) => h.textContent)).toEqual(['Package', 'Description', 'Branch', 'Last commit', 'Changes']);
 
     const orders = rowOf('orders');
     await expect.element(orders).toMatchTextContent('orders1.0.0');
     await expect.element(orders).toMatchTextContent('main');
     await expect.element(orders).toMatchTextContent('Seed Author, 22 days ago');
     expect(orders.element().textContent).not.toMatch(/ahead|behind|fetch/);
-    await expect.element(orders.getByText('Deployed', { exact: true })).toBeVisible();
-    await expect.element(orders).toMatchTextContent(/[0-9a-f]{7} 3 days ago/);
     expect(orders.element().querySelectorAll('td')[4]?.textContent).toBe('-');
 
-    await expect.element(rowOf('billing').getByText('Behind 2')).toBeVisible();
-    await expect.element(rowOf('shipping').getByText('Deployed, with changes since')).toBeVisible();
     await expect.element(rowOf('shipping').getByText('2 files', { exact: true })).toBeVisible();
-    await expect.element(rowOf('stock').getByText('Failed')).toBeVisible();
-    await rowOf('stock').getByText('Failed').hover();
-    await expect.element(page.getByRole('tooltip').getByText('flows/stock.yaml: no endpoint stock-in')).toBeVisible();
     await expect.element(rowOf('returns')).toMatchTextContent('No commit yet');
-    await expect.element(rowOf('returns').getByText('Not running', { exact: true })).toBeVisible();
   });
 
   test('shows a package whose folder is named otherwise with its folder, and one whose package.yaml cannot be read by its folder', async () => {
@@ -149,62 +141,9 @@ describe('the Packages screen', () => {
     await expect.element(page.getByRole('button', { name: 'Get a package…' })).not.toHaveClass(/ant-btn-primary/);
   });
 
-  test('says in one line on how many nodes of the pool the commit the node runs runs, and when it was deployed', async () => {
-    const why = 'the commit could not be fetched: connection refused';
-    const state = open({
-      clones: [{ folder: 'orders', commits: ['first', 'second'] }, { folder: 'billing' }],
-      node: [{ repository: 'orders', commit: 'second' }],
-      pool: {
-        records: [{ repository: 'orders', commit: 'second' }],
-        nodes: [
-          { node: 'node-a', packages: [{ repository: 'orders', commit: 'second' }] },
-          { node: 'node-b', packages: [{ repository: 'orders', commit: 'first', behind: [why] }] },
-          { node: 'node-c', packages: [{ repository: 'orders', commit: 'second', state: 'FAILED' }] },
-        ],
-      },
-    });
-    const second = state.folders.find((f) => f.name === 'orders')!.commits.find((c) => c.subject === 'second')!.id.slice(0, 7);
+  test('reads a detached HEAD and a merge left open', async () => {
+    open({ clones: [{ folder: 'stock', detached: true }, { folder: 'returns', conflict: true }] });
 
-    const orders = rowOf('orders');
-    await expect.element(orders.getByText('Deployed', { exact: true })).toBeVisible();
-    await expect.element(orders).toMatchTextContent(`Deployed${second} on 1 of 3 nodes, 3 days ago`);
-    expect(orders.element().textContent).not.toMatch(/node-b|Behind the pool/);
-    expect(orders.element().querySelectorAll('.ant-badge').length).toBe(1);
-    await expect.element(rowOf('billing').getByText('Not running', { exact: true })).toBeVisible();
-  });
-
-  test('a node that answers no pool route, or a pool that cannot be read, shows the node alone', async () => {
-    open({ clones: [{ folder: 'orders' }], node: [{ repository: 'orders', commit: 'first' }] });
-
-    await expect.element(rowOf('orders').getByText('Deployed', { exact: true })).toBeVisible();
-    expect(rowOf('orders').element().textContent).not.toMatch(/ of \d+ nodes?|pool/);
-
-    root?.unmount();
-    document.body.innerHTML = '';
-    open({ clones: [{ folder: 'orders' }], node: [{ repository: 'orders', commit: 'first' }], pool: 'fails' });
-
-    await expect.element(rowOf('orders')).toMatchTextContent(/[0-9a-f]{7} 3 days ago/);
-    expect(rowOf('orders').element().textContent).not.toMatch(/ of \d+ nodes?|pool/);
-  });
-
-  test('reads Ahead and Other commit, a detached HEAD and a merge left open', async () => {
-    open({
-      clones: [
-        { folder: 'orders', upstream: { at: 'first', more: ['next', 'last'] } },
-        { folder: 'billing', commits: ['first', 'second'], upstream: { at: 'first', more: ['theirs'] } },
-        { folder: 'stock', detached: true },
-        { folder: 'returns', conflict: true },
-      ],
-      node: [
-        { repository: 'orders', commit: 'last' },
-        { repository: 'billing', commit: 'theirs' },
-      ],
-    });
-
-    await expect.element(rowOf('orders').getByText('Ahead 2')).toBeVisible();
-    await rowOf('orders').getByText('Ahead 2').hover();
-    await expect.element(page.getByRole('tooltip').getByText('The node runs commits that HEAD lacks: pull them.')).toBeVisible();
-    await expect.element(rowOf('billing').getByText('Other commit')).toBeVisible();
     await expect.element(rowOf('stock').getByText('Detached HEAD')).toBeVisible();
     await expect.element(rowOf('returns').getByText('Merge in progress')).toBeVisible();
   });
@@ -236,16 +175,12 @@ describe('the Packages screen', () => {
     expect(document.body.textContent).not.toMatch(/docs|loose|tree|no package/);
   });
 
-  test('says when the node gives no answer, and why, and reads it again on Refresh', async () => {
-    const state = open({ clones: [{ folder: 'orders' }], node: 'silent' });
+  test('says nothing of the node, even when it does not answer', async () => {
+    open({ clones: [{ folder: 'orders' }], node: 'silent' });
 
-    await expect.element(page.getByRole('alert').filter({ hasText: 'The node at 127.0.0.1:8081 does not answer' })).toBeVisible();
-    await expect.element(rowOf('orders').getByText('Unknown')).toBeVisible();
-
-    state.node = { host: '127.0.0.1:8081', answers: true, running: [] };
-    await page.getByRole('button', { name: 'Refresh' }).click();
-    await expect.element(rowOf('orders').getByText('Not running', { exact: true })).toBeVisible();
-    await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+    await expect.poll(listed).toEqual(['orders']);
+    expect(page.getByRole('alert').elements()).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(/127\.0\.0\.1:8081|does not answer|Unknown/);
   });
 
   test('says when git is missing', async () => {
@@ -434,8 +369,6 @@ describe('the Packages screen in another language', () => {
     const czech = page.getByRole('table', { name: 'Balíčky' });
     const row = (repository: string) => czech.getByRole('row').filter({ hasText: repository });
     await expect.element(row('orders')).toMatchTextContent('Seed Author, před 22 dny');
-    await expect.element(row('orders')).toMatchTextContent(/[0-9a-f]{7} před 3 dny/);
-    await expect.element(row('billing').getByText('Pozadu o 2')).toBeVisible();
     await expect.element(page.getByRole('button', { name: 'Obnovit' })).toBeVisible();
     await page.getByLabelText('Hledat balíčky', { exact: true }).fill('nic');
     await expect.element(czech.getByText('Žádný balíček neodpovídá „nic“')).toBeVisible();

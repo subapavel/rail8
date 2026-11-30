@@ -94,7 +94,7 @@ The menu at the left lists the screens; each opens in a tab of its own in the ro
 Mac) finds a screen, an open tab or an artifact of any package, a flow, an endpoint, a mapping or a test, by its name or
 its path, and Ctrl+B (⌘B) folds the menu to its icons.
 The UI has **Messages**, the list of the messages the node recorded, and **Packages**, each package of `RAIL8_WORKSPACE`
-with its description, branch, last commit, changed files and what the node runs of it, found by its name or its
+with its description, branch, last commit and changed files, found by its name or its
 description in the search above the list, each opening a tab of its changes, artifacts and history. A package's **Artifacts** tab is one tree of its folders, each holding its flows, endpoints,
 mappings and tests and every other file, with the artifacts that use it, and a folder whose `folder.yaml` gives a namespace shows it beside its name.
 A flow opens in its picture, an endpoint in its settings form, a mapping in the mapping studio. Above the tree, the kind
