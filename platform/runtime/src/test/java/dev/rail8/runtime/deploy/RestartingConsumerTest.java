@@ -105,6 +105,8 @@ class RestartingConsumerTest {
         final AtomicInteger stops = new AtomicInteger();
         /** The thread its start was called on. */
         volatile Thread startedOn;
+        /** The thread that asked for its {@code broken()}: the one that ends the attempt of its start. */
+        volatile Thread brokenOn;
 
         Inner(int n) { this.n = n; }
 
@@ -145,7 +147,10 @@ class RestartingConsumerTest {
             return (held == null ? Future.<Void>succeededFuture() : held.future()).andThen(done -> log.add("stopped c" + n));
         }
 
-        @Override public Future<Void> broken() { return broken.future(); }
+        @Override public Future<Void> broken() {
+            brokenOn = Thread.currentThread();
+            return broken.future();
+        }
     }
 
     /** The next inner consumer: {@code c<n>}, set up by {@link #next} when the case armed it. */
@@ -477,6 +482,36 @@ class RestartingConsumerTest {
         runs(3);
         clock.advance(Duration.ofHours(1));
         assertEquals(3, built.size(), "one fresh consumer for the two restarts: " + log);
+    }
+
+    /**
+     * A restart asked during an attempt is answered by the attempt that follows it: when that attempt already began by the time the
+     * first restart's wake-up has run, the consumer it started is not given up again.
+     */
+    @Test
+    void aRestartWaitingForAnAttemptIsNotAppliedToTheNextAttempt() throws InterruptedException {
+        Inner c1 = inner();
+        next(c -> c.holdStart().holdStop());
+        Future<Void> start = restarting(c1, false).start();
+        until(start::isComplete, "it runs");
+        c1.breakNow("dropped");
+        waitsFor(Duration.ofSeconds(1), 1);
+        clock.advance(Duration.ofSeconds(1));
+        startedAttempt(2);
+        restarting.restart();
+        restarting.restart();
+        // c2's stop is called by the first restart's wake-up; the next attempt is due and begins before the second one's wake-up runs
+        c(2).onStop = () -> clock.advance(Duration.ZERO);
+        c(2).heldStart.complete();
+        until(() -> c(2).stops.get() == 1, "the first restart gave c2 up");
+        c(2).brokenOn.join();   // the thread that ended attempt 2 ran both restarts' wake-ups
+        c(2).heldStop.complete();
+        runs(3);
+        until(() -> c(3).brokenOn != null, "c3's attempt is ending");
+        c(3).brokenOn.join();   // the thread that ends attempt 3: whatever a restart does to c3 is done when it has ended
+        clock.advance(Duration.ofHours(1));
+        assertEquals(3, built.size(), "the second restart did not give c3 up: " + log);
+        assertEquals(0, c(3).stops.get(), "c3 runs: " + log);
     }
 
     /** A restart before the start, after a failed start not tried again, and after the stop does nothing. */
