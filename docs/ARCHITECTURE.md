@@ -635,6 +635,23 @@ restarted while the flow drained, or one that never ran it. The mark's copy of t
 as a restore installs a record, and only that flow is built, with no consumer. A drain that does not
 build or start is a WARNING, `UNDRAINED` in `/health`, and every tick tries again.
 
+A record of what runs per flow is built beside the record per package, and nothing calls it yet: the
+deploy, the work queue and the listings still read and write `deployments`, `retiring` and
+`node_packages`. Its tables are `deployed_flows`, one row per running flow (`<package>/<flow>`) with
+the commit it runs and its delivery; `draining_flows`, the mark of a flow that only drains, a copy of
+the at-least-once row it ran under; `flow_connection_uses`, the connections each row and mark uses;
+`ran`, every flow ever deployed with its first and last deploy, at most 200 000, past which a write
+forgets the oldest that have no row and `deploy_pool.ran_since` says from when the rest is complete;
+and `node_flows` with `node_reports`, what each node runs per flow, replaced whole per pass under its
+epoch and lease. Its store, `FlowRecordStore`, has an in-memory and a Postgres version that pass one
+contract suite. Its lock is the pool's advisory lock; a write of a few lines, each a deploy or a
+removal of one flow that names the commit it expects to replace, is one transaction that raises the
+generation by one, writes nothing when the generation moved, marks each at-least-once flow it removes
+or makes another delivery, ends the mark of a flow that comes back at-least-once, writes the flows'
+secret uses and an audit row per line, and refuses a pool past 5 000 flows or 5 000 marks. A mark's
+end raises the generation too, and only once no work row of the flow is left and no admitted write
+of it is open.
+
 **Planned**
 - Systems and connections replace the endpoint files (#443). A package holds a system's file with
   the names of its connections; git holds nothing else of a connection. A flow names a system and a
