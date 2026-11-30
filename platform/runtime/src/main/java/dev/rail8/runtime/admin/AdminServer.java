@@ -1621,7 +1621,7 @@ public final class AdminServer {
             admin.get(base, Action.CONFIG_READ, (c, who) -> configList(c, config, kind));
             admin.keyed(HttpMethod.GET, base + "/{key}", Action.CONFIG_READ, 0, (c, who) -> {
                 Ref ref = configRef(c, kind);
-                return Json.of(200, shown(config, config.store().read(ref)));
+                return Json.of(200, shown(config, config.store().read(ref).json()));
             });
             admin.keyed(HttpMethod.GET, base + "/{key}/-/history", Action.CONFIG_READ, 0, (c, who) -> configHistory(c, config, kind));
             admin.keyed(HttpMethod.POST, base + "/{key}/-/save", Action.CONFIG_CONNECTIONS, CONFIG_BODY_MAX,
@@ -1704,15 +1704,31 @@ public final class AdminServer {
 
     /**
      * A write of one object: the key first, then the body as {@code change} reads it, then the store's write. It answers the object
-     * once this node's environment has read the store again, so a change in force holds on this node when it is answered.
+     * the write answered, once this node's environment has read the store again, so a change in force holds on this node when it
+     * is answered. Its {@code nodes} are those of a read after that refresh when the read shows the write's own incarnation and
+     * activation, else the write's own; when the secret store's list fails, its secrets leave out what the list says of them. A
+     * write that committed is never answered with a refusal.
      */
     private static Reply configWrite(RoutingContext ctx, Caller who, Configuration config, Ref.Kind kind, Action action,
                                      Supplier<Change> change) {
         Ref ref = configRef(ctx, kind);
         Change asked = change.get();
-        config.store().write(configActor(ctx, who, action), ref, asked);
+        JsonObject answer = config.store().write(configActor(ctx, who, action), ref, asked).json();
         config.reread().get().otherwiseEmpty().await();   // a read that failed leaves the answer's nodes saying so
-        return Json.of(200, shown(config, config.store().read(ref)));
+        try {
+            JsonObject now = config.store().read(ref).json();
+            if (Objects.equals(now.getValue("incarnation"), answer.getValue("incarnation"))
+                    && Objects.equals(now.getValue("activation"), answer.getValue("activation"))) {
+                answer.put("nodes", now.getValue("nodes"));
+            }
+        } catch (RuntimeException unread) {
+            // the answer keeps the nodes its write saw
+        }
+        try {
+            return Json.of(200, shown(config, answer.copy()));
+        } catch (RuntimeException unlisted) {
+            return Json.of(200, answer);
+        }
     }
 
     /** A save: of a connection its values, mock or removal, or a copy of a version; of a system its instance name, removal or copy. */
@@ -1828,11 +1844,11 @@ public final class AdminServer {
     }
 
     /**
-     * The object as the screen shows it, each secret its connection names with what the secret store's list says of it: whether
-     * it is set, and if so its kind, when and by whom it last changed, and whether this node can read it. Never a value.
+     * The object {@code json} as the screen shows it, each secret its connection names with what the secret store's list says of
+     * it: whether it is set, and if so its kind, when and by whom it last changed, and whether this node can read it. Never a
+     * value. It changes {@code json} in place, and fails, before changing it, when the list fails.
      */
-    private static JsonObject shown(Configuration config, ConfigStore.ObjectView view) {
-        JsonObject json = view.json();
+    private static JsonObject shown(Configuration config, JsonObject json) {
         JsonArray secrets = json.getJsonArray("secrets");
         if (secrets == null || secrets.isEmpty()) return json;
         Map<String, JsonObject> listed = new HashMap<>();

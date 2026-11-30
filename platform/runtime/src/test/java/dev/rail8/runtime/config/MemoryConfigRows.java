@@ -178,7 +178,10 @@ final class MemoryConfigRows implements ConfigRows {
             return r == null ? Optional.empty() : Optional.of(r.copy());
         }
 
-        @Override public void put(ObjectRow row) { d.objects.put(row.ref, row.copy()); }
+        @Override public ObjectRow put(ObjectRow row) {
+            d.objects.put(row.ref, row.copy());
+            return row.copy();
+        }
 
         @Override public List<ObjectRow> rows(Ref.Kind kind, String prefix, String after, int limit) {
             return d.objects.values().stream().filter(r -> r.ref.kind() == kind && r.ref.key().startsWith(prefix) && r.ref.key().compareTo(after) > 0)
@@ -223,10 +226,6 @@ final class MemoryConfigRows implements ConfigRows {
             return of(ref).stream().filter(h -> h.change.equals("activate")).toList();
         }
 
-        @Override public Optional<History> version(Ref ref, int version) {
-            return activations(ref).stream().filter(h -> h.version == version).findFirst();
-        }
-
         @Override public List<History> history(Ref ref, OptionalLong before, int limit) {
             return of(ref).stream().filter(h -> h.id < before.orElse(Long.MAX_VALUE)).limit(limit).toList();
         }
@@ -247,25 +246,17 @@ final class MemoryConfigRows implements ConfigRows {
             d.history.removeIf(h -> gone.contains(h.id));
         }
 
-        @Override public Optional<String> deployedAdapter(String connectionKey) {
-            String system = connectionKey.substring(0, connectionKey.lastIndexOf('/'));
-            String name = connectionKey.substring(connectionKey.lastIndexOf('/') + 1);
-            JsonObject definition = d.systems.get(system);
-            if (definition == null || definition.getJsonObject("connections") == null) return Optional.empty();
-            JsonObject connection = definition.getJsonObject("connections").getJsonObject(name);
-            return connection == null ? Optional.empty() : Optional.ofNullable(connection.getString("adapter"));
+        @Override public Inputs inputs(Ref ref) {
+            boolean connection = ref.kind() == Ref.Kind.CONNECTION;
+            String system = connection ? ref.key().substring(0, ref.key().lastIndexOf('/')) : ref.key();
+            List<Use> uses = d.uses.stream().filter(u -> connection ? u.connection().equals(ref.key())
+                    : u.connection().startsWith(system + "/") && u.connection().indexOf('/', system.length() + 1) < 0).toList();
+            return new Inputs(d.head, Optional.ofNullable(d.systems.get(system)).map(JsonObject::copy), uses, activations(ref));
         }
-
-        @Override public boolean deployed(String systemKey) { return d.systems.containsKey(systemKey); }
 
         @Override public List<Use> uses(String connectionKey) {
             return d.uses.stream().filter(u -> u.connection().equals(connectionKey))
                     .sorted(Comparator.comparing(Use::flow).thenComparing(Use::step).thenComparing(Use::direction)).toList();
-        }
-
-        @Override public List<Use> usesOfSystem(String systemKey) {
-            return d.uses.stream().filter(u -> u.connection().startsWith(systemKey + "/") && u.connection().indexOf('/', systemKey.length() + 1) < 0)
-                    .toList();
         }
 
         @Override public List<String> replaceUses(Ref ref, Map<String, Set<Secret.Kind>> uses) {

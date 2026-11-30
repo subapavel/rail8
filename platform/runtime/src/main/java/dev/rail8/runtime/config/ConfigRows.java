@@ -61,8 +61,8 @@ interface ConfigRows {
         /** The object's row; {@code for update} when {@code lock}. */
         Optional<ObjectRow> row(Ref ref, boolean lock);
 
-        /** Inserts or replaces the object's row. */
-        void put(ObjectRow row);
+        /** Inserts or replaces the object's row; answers the row as the store holds it after the write. */
+        ObjectRow put(ObjectRow row);
 
         /** Every row of {@code kind} whose key starts with {@code prefix} and sorts after {@code after}, by key, at most {@code limit}. */
         List<ObjectRow> rows(Ref.Kind kind, String prefix, String after, int limit);
@@ -85,26 +85,20 @@ interface ConfigRows {
         /** The object's activation rows of the history, newest first. */
         List<History> activations(Ref ref);
 
-        /** The activation row of the history that made version {@code version} of the object. */
-        Optional<History> version(Ref ref, int version);
-
         /** The object's history rows before the id {@code before}, newest first, at most {@code limit}. */
         List<History> history(Ref ref, OptionalLong before, int limit);
 
         /** Deletes the object's oldest history rows beyond {@code max}, never one of its {@code keep} newest activations. */
         void trim(Ref ref, int max, int keep);
 
-        /** The adapter the deployed definition of the connection's system names for it, when one does. */
-        Optional<String> deployedAdapter(String connectionKey);
-
-        /** Whether a deployed system definition names the system {@code systemKey}. */
-        boolean deployed(String systemKey);
+        /**
+         * What one evaluation of the object reads beside its row, as one state of the database: in Postgres by one statement,
+         * in memory under the one lock.
+         */
+        Inputs inputs(Ref ref);
 
         /** The deployed flows' uses of the connection {@code connectionKey}. */
         List<Use> uses(String connectionKey);
-
-        /** The deployed flows' uses of every connection of the system {@code systemKey}. */
-        List<Use> usesOfSystem(String systemKey);
 
         /**
          * Replaces the connection's uses of secrets with {@code uses} through the secret store's one method of uses, taking
@@ -140,6 +134,23 @@ interface ConfigRows {
 
     /** The one row of {@code config_store}. */
     record Head(long generation, long stamp, boolean mocksAllowed) { }
+
+    /**
+     * What one evaluation of an object reads beside its row, all of one state of the database.
+     *
+     * @param head   the one row of {@code config_store}
+     * @param system the deployed definition of the object's system (a connection's own system, or the system itself) when one
+     *               is deployed; an empty object when its stored definition is not a JSON object
+     * @param uses   the deployed flows' uses of the connection, or of every connection of the system, in no order of their own
+     * @param kept   the object's activation rows of the history, newest first, each with its id, version, format, body,
+     *               incarnation, activation, key id, tag and generation; its other members are not read
+     */
+    record Inputs(Head head, Optional<JsonObject> system, List<Use> uses, List<History> kept) {
+        public Inputs {
+            uses = List.copyOf(uses);
+            kept = List.copyOf(kept);
+        }
+    }
 
     /** A deployed flow's use of a connection, as {@code deployment_connection_uses} holds it. */
     record Use(String flow, String step, String connection, String adapter, String direction, boolean address) { }
