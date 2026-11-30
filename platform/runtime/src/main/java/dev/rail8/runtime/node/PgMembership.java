@@ -1,6 +1,8 @@
 package dev.rail8.runtime.node;
 
+import dev.rail8.api.Timer;
 import dev.rail8.core.node.Membership;
+import dev.rail8.runtime.db.Deadlines;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.pgclient.PgConnectOptions;
@@ -17,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -34,6 +37,10 @@ import java.util.function.Supplier;
  * unanswered half a lease after its send — closes it at once, failing the calls on it, so a renew hung on a black-holed
  * connection is not waited for: the next call opens another. A given connection is never reconnected (its caller's). {@link
  * #close} closes it and fails every later call.
+ *
+ * <p>A membership from the five-argument {@link #connecting} bounds each call: one not answered within the bound after it was made
+ * fails with a {@link java.util.concurrent.TimeoutException} and reconnects, so a join, a renew, a release or a count on a
+ * connection whose server went silent never waits without a limit.
  *
  * @since 0.1
  */
@@ -74,6 +81,8 @@ public final class PgMembership implements Membership {
 
     private final Supplier<Future<SqlConnection>> connector;   // null: the one connection given
     private final String peerAddress;                           // null: none (a node without the peer link's address)
+    private final Timer timer;                                  // null: the calls are not bounded
+    private final Duration bound;                               // the longest a call waits; meaningful with a timer
     private Future<SqlConnection> connection;                   // guarded by this: null until the next call connects
     private boolean closed;                                     // guarded by this
     private volatile Map<String, String> peers = Map.of();      // the last renew's answer
@@ -92,12 +101,16 @@ public final class PgMembership implements Membership {
     public PgMembership(SqlConnection connection, String peerAddress) {
         this.connector = null;
         this.peerAddress = peerAddress;
+        this.timer = null;
+        this.bound = null;
         this.connection = Future.succeededFuture(Objects.requireNonNull(connection, "connection"));
     }
 
-    private PgMembership(Supplier<Future<SqlConnection>> connector, String peerAddress) {
+    private PgMembership(Supplier<Future<SqlConnection>> connector, String peerAddress, Timer timer, Duration bound) {
         this.connector = connector;
         this.peerAddress = peerAddress;
+        this.timer = timer;
+        this.bound = bound;
     }
 
     /** A membership on a connection of its own to {@code options}, opened on the first call and again after it closed; no peer address. */
@@ -112,18 +125,30 @@ public final class PgMembership implements Membership {
     public static PgMembership connecting(Vertx vertx, PgConnectOptions options, String peerAddress) {
         Objects.requireNonNull(vertx, "vertx");
         Objects.requireNonNull(options, "options");
-        return new PgMembership(() -> PgConnection.connect(vertx, options).map(c -> c), peerAddress);
+        return new PgMembership(() -> PgConnection.connect(vertx, options).map(c -> c), peerAddress, null, null);
+    }
+
+    /**
+     * As {@link #connecting(Vertx, PgConnectOptions, String)}, and every call fails and reconnects when it has not answered
+     * {@code bound} after it was made, on {@code timer}.
+     */
+    public static PgMembership connecting(Vertx vertx, PgConnectOptions options, String peerAddress, Timer timer, Duration bound) {
+        Objects.requireNonNull(vertx, "vertx");
+        Objects.requireNonNull(options, "options");
+        Objects.requireNonNull(timer, "timer");
+        if (!Objects.requireNonNull(bound, "bound").isPositive()) throw new IllegalArgumentException("bound " + bound + " must be positive");
+        return new PgMembership(() -> PgConnection.connect(vertx, options).map(c -> c), peerAddress, timer, bound);
     }
 
     @Override public Future<Long> join(String node, Duration lease) {
-        return connection().compose(conn -> conn.begin().compose(tx -> conn.preparedQuery(RERUN_AFTER_OLD_LEASE).execute(Tuple.of(node))
+        return call("the join", conn -> conn.begin().compose(tx -> conn.preparedQuery(RERUN_AFTER_OLD_LEASE).execute(Tuple.of(node))
                 .compose(moved -> conn.preparedQuery(UPSERT).execute(Tuple.of(node, seconds(lease), peerAddress)))
                 .compose(rows -> tx.commit().map(rows.iterator().next().getLong(0)).onSuccess(e -> epoch = e),
                         failure -> tx.rollback().transform(rolledBack -> Future.<Long>failedFuture(failure)))));
     }
 
     @Override public Future<Renewal> renew(String node, long epoch, Duration lease) {
-        return connection().compose(conn -> conn.preparedQuery(RENEW).execute(Tuple.of(node, epoch, seconds(lease)))).map(rows -> {
+        return call("the renew", conn -> conn.preparedQuery(RENEW).execute(Tuple.of(node, epoch, seconds(lease)))).map(rows -> {
             Row r = rows.iterator().next();
             String[] nodes = r.getArrayOfStrings(3);
             String[] addresses = r.getArrayOfStrings(4);
@@ -163,13 +188,13 @@ public final class PgMembership implements Membership {
     }
 
     @Override public Future<List<String>> release(List<String> peers) {
-        return connection().compose(conn -> conn.preparedQuery(RELEASE).execute(Tuple.tuple().addArrayOfString(peers.toArray(String[]::new))))
+        return call("the release", conn -> conn.preparedQuery(RELEASE).execute(Tuple.tuple().addArrayOfString(peers.toArray(String[]::new))))
                 .map(PgMembership::nodes);
     }
 
     /** The members other than {@code node} whose lease runs now. */
     public Future<Integer> others(String node) {
-        return connection().compose(conn -> conn.preparedQuery(OTHERS).execute(Tuple.of(node))).map(rows -> rows.iterator().next().getInteger(0));
+        return call("the count of the other members", conn -> conn.preparedQuery(OTHERS).execute(Tuple.of(node))).map(rows -> rows.iterator().next().getInteger(0));
     }
 
     /** Drops the connection {@link #connecting} opened, failing the calls on it — closed once it opened, if it is opening; the next call opens another. */
@@ -192,6 +217,12 @@ public final class PgMembership implements Membership {
             connection = null;
         }
         return open == null ? Future.succeededFuture() : open.transform(c -> c.succeeded() ? c.result().close() : Future.succeededFuture());
+    }
+
+    /** {@code statement} on the connection of the next call, bounded when this membership has a timer: at the bound the connection is dropped. */
+    private <T> Future<T> call(String what, Function<SqlConnection, Future<T>> statement) {
+        Future<T> answer = connection().compose(statement);
+        return timer == null ? answer : Deadlines.within(timer, bound, answer, what + " on the membership connection", this::reconnect);
     }
 
     /** The connection of the next call: the one given, the one open, or a new one once the last closed. */
