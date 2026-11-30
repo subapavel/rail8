@@ -75,7 +75,6 @@ class CheckTest(unittest.TestCase):
                         if (self.dir / "started").exists():
                             break
                         time.sleep(0.1)
-                    process.send_signal(sig)
                     # the stub's sleep gets the signal too, as it does when a runner stops the whole process group
                     os.killpg(process.pid, sig)
                     out, err = process.communicate(timeout=TIMEOUT)
@@ -84,6 +83,26 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(128 + sig, process.returncode, err)
                 self.assertNotIn("passed", out + err)
                 self.assertIn(f"ci/check guard: INTERRUPTED by {sig.name}", err)
+
+    def test_several_areas_stop_at_the_first_one_ended_by_a_signal(self):
+        self.stub("python3", f'echo started >> "{self.dir}/started"; exec sleep 30')
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("JAVA_", "_JAVA_", "GIT_", "TZ", "MAVEN", "GITHUB_"))}
+        env["PATH"] = f"{self.bin}:{env.get('PATH', '/usr/bin:/bin')}"
+        env["HOME"] = str(self.dir)
+        process = subprocess.Popen([str(CHECK), "guard", "guard"], cwd=REPO, env=env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            for _ in range(100):
+                if (self.dir / "started").exists():
+                    break
+                time.sleep(0.1)
+            os.killpg(process.pid, signal.SIGINT)
+            out, err = process.communicate(timeout=TIMEOUT)
+        finally:
+            process.kill()
+        self.assertEqual(130, process.returncode, err)
+        self.assertNotIn("passed", out + err)
+        self.assertEqual(1, (self.dir / "started").read_text().count("started"))
 
     def test_an_unknown_area_is_a_usage_error(self):
         result = self.run_check("nope")
