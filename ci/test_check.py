@@ -7,7 +7,9 @@ Each case runs ci/check of this repository with stubs of java, node, npm and pyt
 HOME whose git configuration names a user, so no case builds anything or starts Docker.
 """
 import os
+import signal
 import stat
+import time
 import subprocess
 import tempfile
 import textwrap
@@ -56,6 +58,32 @@ class CheckTest(unittest.TestCase):
         env["PATH"] = f"{self.bin}:{env.get('PATH', '/usr/bin:/bin')}"
         env["HOME"] = str(self.dir)
         return subprocess.run([command, *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=TIMEOUT)
+
+    def test_an_area_ended_by_a_signal_is_interrupted_never_passed(self):
+        # the guard area's python3 sleeps; the signal comes while it runs
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig.name):
+                self.stub("python3", f'echo started >> "{self.dir}/started"; exec sleep 30')
+                (self.dir / "started").unlink(missing_ok=True)
+                env = {k: v for k, v in os.environ.items() if not k.startswith(("JAVA_", "_JAVA_", "GIT_", "TZ", "MAVEN", "GITHUB_"))}
+                env["PATH"] = f"{self.bin}:{env.get('PATH', '/usr/bin:/bin')}"
+                env["HOME"] = str(self.dir)
+                process = subprocess.Popen([str(CHECK), "guard"], cwd=REPO, env=env, stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, text=True, start_new_session=True)
+                try:
+                    for _ in range(100):
+                        if (self.dir / "started").exists():
+                            break
+                        time.sleep(0.1)
+                    process.send_signal(sig)
+                    # the stub's sleep gets the signal too, as it does when a runner stops the whole process group
+                    os.killpg(process.pid, sig)
+                    out, err = process.communicate(timeout=TIMEOUT)
+                finally:
+                    process.kill()
+                self.assertEqual(128 + sig, process.returncode, err)
+                self.assertNotIn("passed", out + err)
+                self.assertIn(f"ci/check guard: INTERRUPTED by {sig.name}", err)
 
     def test_an_unknown_area_is_a_usage_error(self):
         result = self.run_check("nope")

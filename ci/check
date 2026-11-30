@@ -483,6 +483,13 @@ esac
 # the area. The background processes started are stopped first, each with its process group.
 on_exit=()
 groups=()
+interrupted=
+# A signal ends the area as failed, 128 plus its number, and finish says it was interrupted, never that it passed.
+interrupt() {
+  interrupted=$1
+  trap '' INT TERM HUP
+  exit $((128 + $2))
+}
 finish() {
   local status=$? f g
   for g in "${groups[@]}"; do kill -TERM -- "-$g" 2> /dev/null || true; done
@@ -494,7 +501,8 @@ finish() {
     fi
   done
   rm -rf "$tmp"
-  if [ "$status" = 0 ]; then echo "ci/check $area: passed"; elif [ "$status" != 3 ]; then echo "ci/check $area: FAILED ($status)" >&2; fi
+  if [ -n "$interrupted" ]; then echo "ci/check $area: INTERRUPTED by $interrupted, not finished" >&2
+  elif [ "$status" = 0 ]; then echo "ci/check $area: passed"; elif [ "$status" != 3 ]; then echo "ci/check $area: FAILED ($status)" >&2; fi
   exit "$status"
 }
 
@@ -507,6 +515,9 @@ if [ -n "${_JAVA_OPTIONS:-}" ]; then
 fi
 tmp=$(mktemp -d)
 trap finish EXIT
+trap 'interrupt SIGINT 2' INT
+trap 'interrupt SIGTERM 15' TERM
+trap 'interrupt SIGHUP 1' HUP
 # git as on a runner: an empty global configuration and no system one
 : > "$tmp/gitconfig"
 export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1
