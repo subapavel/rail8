@@ -22,7 +22,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -52,8 +51,9 @@ import java.util.regex.Pattern;
  * a decimal string. A body whose tag does not verify is never used: it is left out of every node's state and consents to
  * nothing. Only a pair of secret and server that a verified version of a connection sent counts as consented.
  *
- * <p>{@code etag} is base64url without padding of the SHA-256 of {@code ["rail8 etag v1", incarnation, revision, draft id,
- * consent, consent time]}, the consent in hex and its time as ISO-8601, nulls where the row has none; {@code run} is the
+ * <p>Every answer about an object is built by one function, {@code evaluate}, and its {@code etag} is the digest of that
+ * answer, as {@link ConfigStore.ObjectView} computes it; a write compares its {@code expect} with the {@code etag} of an
+ * evaluation of its locked row. Every write that states an {@code etag} raises the row's revision. {@code run} is the
  * incarnation and the run counter in hex, joined by {@code .}. Ids, incarnations and stamps are drawn from the injected
  * {@link RandomGenerator}, never zero and never one another row holds; times come from the injected clock, to the
  * microsecond, as Postgres keeps them.
@@ -97,7 +97,6 @@ public final class ConfigObjects implements ConfigStore {
     private static final Set<String> SHAPE_CODES = Set.of(Settings.Problem.TYPE, Settings.Problem.MIN, Settings.Problem.MAX,
             Settings.Problem.PATTERN, Settings.Problem.CHOICE, Settings.Problem.UNKNOWN);
     private static final HexFormat HEX = HexFormat.of();
-    private static final String EMPTY_ETAG = etag(null);
     private static final System.Logger LOG = System.getLogger(ConfigObjects.class.getName());
 
     private final ConfigRows rows;
@@ -153,11 +152,12 @@ public final class ConfigObjects implements ConfigStore {
         Objects.requireNonNull(ref, "ref");
         return rows.read(tx -> {
             Optional<ConfigRows.ObjectRow> row = tx.row(ref, false);
-            if (row.isEmpty() && !named(tx, ref)) {
-                throw new ConfigRefusal(404, RefusalCode.NOT_FOUND, "no configuration of " + ref + " is held",
-                        values(ref).put("etag", EMPTY_ETAG));
+            ObjectView answer = evaluate(tx, ref, row);
+            if (row.isEmpty() && !answer.json().getBoolean("deployed")) {
+                throw new ConfigRefusal(404, RefusalCode.NOT_FOUND, "no configuration of " + ref + " is held", values(ref),
+                        new JsonObject(), answer);
             }
-            return view(tx, ref, row);
+            return answer;
         });
     }
 
@@ -180,7 +180,7 @@ public final class ConfigObjects implements ConfigStore {
                         more = true;
                         break;
                     }
-                    items.add(view(tx, r.ref, Optional.of(r), overview));
+                    items.add(evaluate(tx, r.ref, Optional.of(r), overview));
                 }
                 if (more || page.size() < MAX_PAGE) break;
             }
@@ -353,7 +353,7 @@ public final class ConfigObjects implements ConfigStore {
             r.revision++;
             tx.put(r);
             history(tx, r, actor, now, change, diff(from, r.draft != null ? r.draft : inForceBody(r)), null, null);
-            return view(tx, ref, Optional.of(r));
+            return evaluate(tx, ref, Optional.of(r));
         });
     }
 
@@ -381,7 +381,7 @@ public final class ConfigObjects implements ConfigStore {
             r.revision++;
             tx.put(r);
             history(tx, r, actor, now, "discard", diff(from, inForceBody(r)), null, null);
-            return view(tx, ref, Optional.of(r));
+            return evaluate(tx, ref, Optional.of(r));
         });
     }
 
@@ -421,9 +421,10 @@ public final class ConfigObjects implements ConfigStore {
                 r.consentBy = actor.who().name();
                 detail.put("digest", needed.get().hex()).put("sends", sends(needed.get().pairs()));
             }
+            r.revision++;
             tx.put(r);
             tx.audit(actor.who(), now, "config.consent", ref.subject(), withRemote(actor, detail));
-            return view(tx, ref, Optional.of(r));
+            return evaluate(tx, ref, Optional.of(r));
         });
     }
 
@@ -505,7 +506,7 @@ public final class ConfigObjects implements ConfigStore {
             a.note().ifPresent(n -> detail.put("note", n));
             tx.audit(actor.who(), now, "config.activate", ref.subject(), withRemote(actor, detail));
             tx.notifyGeneration(generation);
-            return view(tx, ref, Optional.of(r));
+            return evaluate(tx, ref, Optional.of(r));
         });
     }
 
@@ -581,10 +582,14 @@ public final class ConfigObjects implements ConfigStore {
                 + " unserved: confirm with the digest of the uses", values(ref), new JsonObject().put("uses", uses).put("digest", digest), null);
     }
 
-    /** The hex SHA-256 of the RFC 8785 array of the uses {@code {flow, step, direction, address}}, sorted by flow, step and direction. */
+    /** The order of uses in an answer and in their digest: by flow, step, direction, then connection, then address (false first). */
+    private static final Comparator<ConfigRows.Use> USE_ORDER = Comparator.comparing(ConfigRows.Use::flow).thenComparing(ConfigRows.Use::step)
+            .thenComparing(ConfigRows.Use::direction).thenComparing(ConfigRows.Use::connection).thenComparing(ConfigRows.Use::address);
+
+    /** The hex SHA-256 of the RFC 8785 array of the uses {@code {flow, step, direction, address}}, in the order of {@code USE_ORDER}. */
     static String usesDigest(List<ConfigRows.Use> uses) {
         List<Map<String, Object>> sorted = new ArrayList<>();
-        uses.stream().sorted(Comparator.comparing(ConfigRows.Use::flow).thenComparing(ConfigRows.Use::step).thenComparing(ConfigRows.Use::direction))
+        uses.stream().sorted(USE_ORDER)
                 .forEach(u -> sorted.add(Map.of("flow", u.flow(), "step", u.step(), "direction", u.direction(), "address", u.address())));
         return HEX.formatHex(Jcs.sha256(sorted));
     }
@@ -614,7 +619,7 @@ public final class ConfigObjects implements ConfigStore {
             tx.audit(actor.who(), now, action, ref.subject(), withRemote(actor, new JsonObject().put("kind", ref.kind().id())
                     .put("key", ref.key()).put("generation", generation)));
             tx.notifyGeneration(generation);
-            return view(tx, ref, Optional.of(r));
+            return evaluate(tx, ref, Optional.of(r));
         });
     }
 
@@ -741,7 +746,7 @@ public final class ConfigObjects implements ConfigStore {
                     tx.put(r);
                     history(tx, r, actor, now, "import", diff(from, r.draft), note.orElse(null), null);
                 }
-                answered.add(values(n.ref).put("change", n.change).put("etag", r == null ? EMPTY_ETAG : etag(r)).put("inForce", n.inForce));
+                answered.add(values(n.ref).put("change", n.change).put("etag", evaluate(tx, n.ref, Optional.ofNullable(r)).etag()).put("inForce", n.inForce));
                 audited.add(values(n.ref).put("change", n.change).put("fields", n.fields.copy()));
             }
             JsonObject json = planned.json();
@@ -824,7 +829,7 @@ public final class ConfigObjects implements ConfigStore {
         List<Map<String, Object>> etags = new ArrayList<>();
         for (Named n : named.values()) {
             ConfigRows.ObjectRow r = n.row.orElse(null);
-            etags.add(Map.of("kind", n.ref.kind().id(), "key", n.ref.key(), "etag", r == null ? EMPTY_ETAG : etag(r)));
+            etags.add(Map.of("kind", n.ref.kind().id(), "key", n.ref.key(), "etag", evaluate(tx, n.ref, n.row).etag()));
             if (n.file == null) continue;
             try {
                 n.body = n.ref.kind() == Ref.Kind.CONNECTION ? importedConnection(n, problems) : systemBody(n.file.getString("instanceName"));
@@ -1445,47 +1450,42 @@ public final class ConfigObjects implements ConfigStore {
 
     // ---------------------------------------------------------------------------------------------------------------- tokens
 
-    /** The {@code etag} of {@code r}, or of a key no row holds when it is null. */
-    static String etag(ConfigRows.ObjectRow r) {
-        List<Object> array = new ArrayList<>();
-        array.add("rail8 etag v1");
-        array.add(r == null ? null : decimal(r.incarnation));
-        array.add(r == null ? "0" : decimal(r.revision));
-        array.add(r == null ? null : decimal(r.draftId));
-        array.add(r == null || r.consent == null ? null : HEX.formatHex(r.consent));
-        array.add(r == null || r.consentAt == null ? null : r.consentAt.toString());
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(Jcs.sha256(array));
-    }
-
     /** The {@code run} token of {@code r}: its incarnation and run counter in hex. */
     static String run(ConfigRows.ObjectRow r) {
         return Long.toHexString(r.incarnation) + "." + Integer.toHexString(r.run);
     }
 
+    /** Refuses with 412 {@code changed}, answering the evaluation of {@code row}, when {@code expect} is not its {@code etag}. */
     private void expect(ConfigRows.Tx tx, Ref ref, Optional<ConfigRows.ObjectRow> row, String expect) {
-        String now = row.map(ConfigObjects::etag).orElse(EMPTY_ETAG);
-        if (!now.equals(expect)) throw changed(tx, ref, row, ref + " changed since it was read");
+        ObjectView now = evaluate(tx, ref, row);
+        if (!now.etag().equals(expect)) throw changed(ref, now, ref + " changed since it was read");
     }
 
     /** A 412 answering the object as {@code row} holds it now. */
     private ConfigRefusal changed(ConfigRows.Tx tx, Ref ref, Optional<ConfigRows.ObjectRow> row, String text) {
-        return new ConfigRefusal(412, RefusalCode.CHANGED, text, values(ref), new JsonObject(), view(tx, ref, row));
+        return changed(ref, evaluate(tx, ref, row), text);
+    }
+
+    private static ConfigRefusal changed(Ref ref, ObjectView now, String text) {
+        return new ConfigRefusal(412, RefusalCode.CHANGED, text, values(ref), new JsonObject(), now);
     }
 
     // ---------------------------------------------------------------------------------------------------------------- views
 
-    private ObjectView view(ConfigRows.Tx tx, Ref ref, Optional<ConfigRows.ObjectRow> row) {
+    private ObjectView evaluate(ConfigRows.Tx tx, Ref ref, Optional<ConfigRows.ObjectRow> row) {
         ConfigRows.Head head = tx.head(false);
-        return view(tx, ref, row, new Overview(head.generation(), head.stamp(), head.mocksAllowed(), tx.nodes()));
+        return evaluate(tx, ref, row, new Overview(head.generation(), head.stamp(), head.mocksAllowed(), tx.nodes()));
     }
 
     /**
      * The object as the screen shows it: what is in force and the draft, each with its values or instance name; for a draft its
      * changes against the version in force, and for a connection's draft what an activation would refuse ({@code problems}) and
      * the consent it needs; the stop; the secrets the values name; whether each live node holds the version in force; the
-     * deployed uses with their digest; and the adapter's connection form. Never a secret's value.
+     * deployed uses with their digest; and the adapter's connection form. Never a secret's value. What it says of a draft is
+     * computed for the draft's own adapter; {@code adapter} and {@code form} are those of the version in force, else of the draft,
+     * else of the deployed system. Every member is a function of the stored state and the adapters the node holds.
      */
-    private ObjectView view(ConfigRows.Tx tx, Ref ref, Optional<ConfigRows.ObjectRow> row, Overview overview) {
+    private ObjectView evaluate(ConfigRows.Tx tx, Ref ref, Optional<ConfigRows.ObjectRow> row, Overview overview) {
         boolean connection = ref.kind() == Ref.Kind.CONNECTION;
         JsonObject json = new JsonObject().put("kind", ref.kind().id()).put("key", ref.key());
         Optional<String> deployed = connection ? tx.deployedAdapter(ref.key()) : Optional.empty();
@@ -1493,22 +1493,26 @@ public final class ConfigObjects implements ConfigStore {
             json.put("system", ref.key().substring(0, ref.key().lastIndexOf('/')));
             deployed.ifPresent(a -> json.put("deployedAdapter", a));
         }
+        json.put("deployed", connection ? deployed.isPresent() : tx.deployed(ref.key()));
         Optional<String> adapterName = connection ? row.flatMap(r -> Optional.ofNullable(bodyOf(r)).or(() -> Optional.ofNullable(draftOf(r))))
                 .flatMap(b -> Optional.ofNullable(b.getString("adapter"))).or(() -> deployed) : Optional.empty();
         adapterName.ifPresent(a -> json.put("adapter", a));
         Optional<Adapter> adapter = adapterName.flatMap(adapters);
         if (row.isEmpty()) {
-            json.put("etag", EMPTY_ETAG).put("revision", 0).put("version", 0).putNull("activation").putNull("inForce").putNull("draft");
+            json.putNull("incarnation").put("revision", "0").put("version", 0).putNull("activation").putNull("inForce").putNull("draft");
             if (connection) json.putNull("run").putNull("stopped").put("secrets", new JsonArray());
         } else {
             ConfigRows.ObjectRow r = row.get();
-            json.put("etag", etag(r)).put("revision", r.revision).put("version", r.version).put("activation", decimal(r.activation));
+            json.put("incarnation", decimal(r.incarnation)).put("revision", decimal(r.revision)).put("version", r.version)
+                    .put("activation", decimal(r.activation));
+            Optional<Adapter> draftAdapter = r.draft == null ? Optional.empty()
+                    : Optional.ofNullable(draftOf(r).getString("adapter")).flatMap(adapters);
             json.put("inForce", r.version == 0 ? null : inForceView(tx, r));
-            json.put("draft", r.draft == null ? null : draftView(tx, r, adapter));
+            json.put("draft", r.draft == null ? null : draftView(tx, r, draftAdapter));
             if (connection) {
                 json.put("run", run(r));
                 json.put("stopped", r.stoppedAt == null ? null : new JsonObject().put("at", r.stoppedAt.toString()).put("by", r.stoppedBy));
-                json.put("secrets", secretsView(adapter, r.draft != null ? draftOf(r) : bodyOf(r)));
+                json.put("secrets", r.draft != null ? secretsView(draftAdapter, draftOf(r)) : secretsView(adapter, bodyOf(r)));
             }
         }
         JsonArray nodes = new JsonArray();
@@ -1522,7 +1526,8 @@ public final class ConfigObjects implements ConfigStore {
             nodes.add(node);
         }
         json.put("nodes", nodes);
-        List<ConfigRows.Use> uses = connection ? tx.uses(ref.key()) : tx.usesOfSystem(ref.key());
+        List<ConfigRows.Use> uses = new ArrayList<>(connection ? tx.uses(ref.key()) : tx.usesOfSystem(ref.key()));
+        uses.sort(USE_ORDER);
         JsonArray flows = new JsonArray();
         for (ConfigRows.Use u : uses.subList(0, Math.min(uses.size(), MAX_PAGE))) {
             JsonObject use = new JsonObject().put("flow", u.flow()).put("step", u.step()).put("direction", u.direction());
@@ -1540,7 +1545,7 @@ public final class ConfigObjects implements ConfigStore {
         JsonObject inForce = new JsonObject().put("version", r.version).put("removed", r.body == null);
         if (r.body != null) bodyView(r.ref, bodyOf(r), inForce);
         inForce.put("activatedAt", r.activatedAt.toString()).put("activatedBy", r.activatedBy)
-                .put("generation", tx.version(r.ref, r.version).map(h -> h.generation).orElse(null))
+                .put("generation", tx.version(r.ref, r.version).map(h -> h.generation).map(ConfigObjects::decimal).orElse(null))
                 .put("binding", r.keyId != null && verifies(r) ? "ok" : "fails");
         if (r.keyId != null) inForce.put("keyId", HEX.formatHex(r.keyId));
         return inForce;
@@ -1549,7 +1554,7 @@ public final class ConfigObjects implements ConfigStore {
     /** The draft as the screen shows it, with its changes, and for a connection the problems an activation would have and its consent. */
     private JsonObject draftView(ConfigRows.Tx tx, ConfigRows.ObjectRow r, Optional<Adapter> adapter) {
         boolean removed = r.draft.getBoolean("removed", false);
-        JsonObject draft = new JsonObject().put("removed", removed);
+        JsonObject draft = new JsonObject().put("id", decimal(r.draftId)).put("removed", removed);
         if (!removed) bodyView(r.ref, draftOf(r), draft);
         draft.put("savedAt", r.draftAt.toString()).put("savedBy", r.draftBy).put("changes", diff(inForceBody(r), draftOf(r)));
         if (r.ref.kind() != Ref.Kind.CONNECTION) return draft;
@@ -1755,7 +1760,7 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     private ConfigRefusal notFound(ConfigRows.Tx tx, Ref ref) {
-        return new ConfigRefusal(404, RefusalCode.NOT_FOUND, "no configuration of " + ref + " is held", values(ref).put("etag", EMPTY_ETAG));
+        return new ConfigRefusal(404, RefusalCode.NOT_FOUND, "no configuration of " + ref + " is held", values(ref));
     }
 
     /** A connection's body of format 1, read as it is stored. */

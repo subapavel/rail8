@@ -188,4 +188,51 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
             db.lapsed.add(node);
         }
     }
+
+    private ConfigRows.History activation(Ref ref, int version) {
+        return db.history.stream().filter(h -> h.ref.equals(ref) && h.change.equals("activate") && h.version == version).findFirst().orElseThrow();
+    }
+
+    @Override
+    void clearTag(Ref ref) {
+        synchronized (db) {
+            row(ref).tag = null;
+        }
+    }
+
+    @Override
+    void clearTag(Ref ref, int version) {
+        synchronized (db) {
+            activation(ref, version).tag = null;
+        }
+    }
+
+    @Override
+    void removeVersion(Ref ref, int version) {
+        synchronized (db) {
+            db.history.remove(activation(ref, version));
+        }
+    }
+
+    @Override
+    void consentBy(Ref ref, String by) {
+        synchronized (db) {
+            row(ref).consentBy = by;
+        }
+    }
+
+    @Override
+    void counters(Ref ref, long revision, long generation) {
+        synchronized (db) {
+            row(ref).revision = revision;
+            activation(ref, row(ref).version).generation = generation;
+        }
+    }
+
+    @Override
+    void unuse(String connection) {
+        synchronized (db) {
+            db.uses.removeIf(u -> u.connection().equals(connection));
+        }
+    }
 }

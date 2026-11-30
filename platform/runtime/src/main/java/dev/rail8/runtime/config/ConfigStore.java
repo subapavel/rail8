@@ -1,8 +1,10 @@
 package dev.rail8.runtime.config;
 
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,8 +32,8 @@ public interface ConfigStore {
     /**
      * The object as the screen shows it.
      *
-     * @throws ConfigRefusal 404 {@code not-found}, carrying the {@code etag} of a key no row holds, when no row holds the key
-     *                       and no deployed system names it
+     * @throws ConfigRefusal 404 {@code not-found}, answering the object as it is (a key no row holds, with its {@code etag}),
+     *                       when no row holds the key and no deployed system names it
      */
     ObjectView read(Ref ref);
 
@@ -151,10 +153,31 @@ public interface ConfigStore {
         }
     }
 
-    /** An object as the screen shows it, as JSON; immutable. */
+    /**
+     * An object as the screen shows it, as JSON; immutable. Its {@code etag} is computed here and nowhere else: base64url without
+     * padding of the SHA-256 of the RFC 8785 JSON of {@code ["rail8 etag v3", answer]}, where the answer leaves out its top
+     * members {@code etag}, {@code run}, {@code stopped}, {@code nodes} and {@code form}, and in each entry of {@code secrets}
+     * the secret store's state of it ({@code set}, {@code kind}, {@code changedAt}, {@code changedBy}, {@code unreadable}). A
+     * member of the same name deeper in the answer is covered. An {@code etag} in the JSON given is replaced.
+     */
     record ObjectView(JsonObject json) {
+        private static final List<String> UNCOVERED = List.of("etag", "run", "stopped", "nodes", "form");
+        private static final List<String> SECRET_STATE = List.of("set", "kind", "changedAt", "changedBy", "unreadable");
+
         public ObjectView {
             json = json.copy();
+            json.put("etag", etag(json));
+        }
+
+        private static String etag(JsonObject answer) {
+            JsonObject covered = answer.copy();
+            UNCOVERED.forEach(covered::remove);
+            if (covered.getValue("secrets") instanceof JsonArray secrets) {
+                for (Object entry : secrets) {
+                    if (entry instanceof JsonObject secret) SECRET_STATE.forEach(secret::remove);
+                }
+            }
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(Jcs.sha256(List.of("rail8 etag v3", covered)));
         }
 
         @Override
