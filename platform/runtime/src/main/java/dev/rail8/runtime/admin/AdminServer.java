@@ -1,5 +1,7 @@
 package dev.rail8.runtime.admin;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.rail8.api.BlobKey;
 import dev.rail8.api.BlobNotFoundException;
 import dev.rail8.api.BodyLostException;
@@ -287,6 +289,12 @@ public final class AdminServer {
     public static final int DEFAULT_LIMIT = 50;
 
     private static final System.Logger LOG = System.getLogger(AdminServer.class.getName());
+    /**
+     * The reader of a request's JSON object: the parser Vert.x decodes with, but a number with a fraction is the BigDecimal its text
+     * writes, never a rounded double.
+     */
+    private static final ObjectMapper BODY = io.vertx.core.json.jackson.DatabindCodec.mapper().copy()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     /** How long before its {@code notAfter} the listener's certificate is named in the {@code notices} of {@code /health}. */
     static final Duration CERTIFICATE_NOTICE = Duration.ofDays(14);
@@ -2035,7 +2043,8 @@ public final class AdminServer {
 
     /**
      * The request's body as a JSON object holding every member of {@code required} and none but those and {@code optional}; else a
-     * 400 saying {@code shape}: no body, a form, no JSON, or another shape.
+     * 400 saying {@code shape}: no body, a form, no JSON, or another shape. A number with a fraction is a {@link java.math.BigDecimal}
+     * of the digits it is written with, so {@code 443.00000000000000001} is not taken for 443.
      */
     private static JsonObject object(RoutingContext ctx, String shape, Set<String> required, Set<String> optional) {
         String type = ctx.request().getHeader(HttpHeaders.CONTENT_TYPE);
@@ -2043,12 +2052,14 @@ public final class AdminServer {
         if (ctx.body().isEmpty()) throw new Refused(shape + ": there is none");
         Object json;
         try {
-            json = io.vertx.core.json.Json.decodeValue(ctx.body().buffer());
-        } catch (DecodeException notJson) {
+            json = BODY.readValue(ctx.body().buffer().getBytes(), Object.class);
+        } catch (IOException notJson) {
             throw new Refused(shape + ": it is not JSON");
         }
-        if (!(json instanceof JsonObject o) || !o.fieldNames().containsAll(required)
-                || !o.fieldNames().stream().allMatch(m -> required.contains(m) || optional.contains(m))) {
+        if (!(json instanceof Map<?, ?> map)) throw new Refused(shape);
+        @SuppressWarnings("unchecked")   // the keys of a JSON object Jackson reads are strings
+        JsonObject o = new JsonObject((Map<String, Object>) map);
+        if (!o.fieldNames().containsAll(required) || !o.fieldNames().stream().allMatch(m -> required.contains(m) || optional.contains(m))) {
             throw new Refused(shape);
         }
         return o;
