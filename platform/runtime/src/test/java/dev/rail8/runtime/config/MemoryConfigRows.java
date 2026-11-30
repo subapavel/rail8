@@ -135,6 +135,13 @@ final class MemoryConfigRows implements ConfigRows {
     }
 
     @Override
+    public <T> T rolledBack(Function<Tx, T> work) {
+        synchronized (db) {
+            return work.apply(new MemTx(db.copy()));
+        }
+    }
+
+    @Override
     public <T> Future<T> within(SqlConnection tx, Function<Tx, T> work) {
         try {
             return Future.succeededFuture(write(work));
@@ -213,6 +220,10 @@ final class MemoryConfigRows implements ConfigRows {
             h.id = d.nextId++;
             d.history.add(h);
             return h.id;
+        }
+
+        @Override public void note(long id, String note) {
+            for (History h : d.history) if (h.id == id) h.note = note;
         }
 
         private List<History> of(Ref ref) {

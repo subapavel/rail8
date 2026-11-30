@@ -620,10 +620,20 @@ instanceName: ACME-ERP-TEST
   field at its default is neither exported nor counted as part of a server. A change that would is a new adapter.
   So every stored body and every file stays readable, and a server stays the same when a field is added. A file
   that sets a field the target's adapter does not know is a problem of the dry run, naming the adapter and the field.
-- **The dry run** takes the scope it covers (`kind` and `prefix`, or everything) and answers `{expect, objects: [{kind,
-  key, change, fields, inForce}], blockers, notes, unnamed, problems}`:
+- **The dry run** takes the scope it covers (`kind` and `prefix`, or everything). It is the import carried out and rolled
+  back: under the write's locks, in a transaction that is never committed, it computes the plan, writes each draft with its
+  history row and the trim, and reads each object as those writes left it. It leaves no row, history row or audit row; an
+  activation, a stop, a start or the switch of mocks waits for it as for an import, and it answers 503 `busy` when the
+  locks are not had in time. It answers its document, `{expect, objects: [{kind, key, change, fields, inForce, before,
+  draft}], blockers, notes, unnamed, problems}`:
   - `change` is `created`, `changed` or `unchanged`, against the draft, else the version in force; `inForce` says
     whether the file equals the version in force;
+  - `before` is a fingerprint of the object's `etag` before the import, the hex SHA-256 of the RFC 8785 JSON of
+    `["rail8 import before v1", etag]`. It is no `etag` and no write accepts it: the document issues no token;
+  - `draft` is the object's draft as the import leaves it, as a read shows it but without its `id`, `savedAt` and
+    `savedBy`, which only a commit fixes: the file's draft, or the waiting draft the import keeps because it equals the
+    file; null when none is left. Its `consent` is reckoned against the history the import leaves, its own history row
+    and the trim included. With problems nothing is written and no object holds `draft`;
   - `blockers` are what would refuse a later activation without refusing the draft: a secret the target does not hold,
     holds unreadable, or holds of a kind its field does not take;
   - `notes` are keys that no deployed system defines yet, and mocked files in an environment that does not allow mocks;
@@ -632,14 +642,20 @@ instanceName: ACME-ERP-TEST
     the scope, a field the target's adapter does not know, and a draft that waits and differs from the file
     (`draft-waits`): an import never replaces another's draft, which its author or a connection administrator first
     discards;
-  - `expect` is the SHA-256 over the scope, the files as sent, and each named object's kind, key and `etag`.
+  - `expect` is the hex SHA-256 of the RFC 8785 JSON of `["rail8 import v2", scope, the files' paths and digests, the
+    document without expect]`.
+- A file equals a stored body when they are equal once each value at its field's default is left out. A default the
+  canonical form does not take, such as the largest long, equals no value a save accepts.
 - **The write** sends the scope, the files and `expect` back. It takes `config_store` first, as a save that creates a
-  row does, and counts the rows it creates (409 `config-full`). It locks the named rows in the order of their kind and
-  key, computes the dry run again under those locks, and when anything differs from `expect` it is 412 `changed`,
-  answering the new dry run. It writes a draft for each created or changed object in one transaction and never
-  deletes, discards or activates. An object whose file equals its draft keeps the draft and its consent. It answers
-  each object with its `etag` and `inForce`. Each object gets a history row `import`; the import gets one audit row
-  `config.import`.
+  row does, locks the named rows in the order of their kind and key, and computes the document as the dry run does,
+  under those locks. Then, in this order: when the document differs from `expect` it is 412 `changed`, answering the
+  new document; 422 for problems; 409 `config-full` for the rows it creates; 422 `invalid` for a note over 200
+  characters. Only then is the note attached to the history rows it wrote, the audit row written and the transaction
+  committed. It writes a draft for each created or changed object and never deletes, discards or activates. An object
+  whose file equals its draft keeps the draft and its consent. It answers `{objects: [{kind, key, change, inForce,
+  etag, draft}], blockers, notes, unnamed}`: each object's `etag` and whole `draft` after the writes, from one reading
+  of the object, so that `etag` is the `expect` of its next write. Each object gets a history row `import`; the
+  import gets one audit row `config.import`.
 - A file is at most 128 KiB, so every body a store accepts has a file. A call holds at most 1,000 files and 4 MiB;
   `rail8 config import` refuses a folder beyond either and says to import it by `--kind` or `--prefix`, each call all
   or none. The UI's server passes the import's 4 MiB on that one route.
@@ -655,7 +671,7 @@ for a usage error. It never fills in an expected state, a confirmation or a dige
 | `rail8 config get connection\|system <key>` | the read, printed as JSON with its `etag` and `run` |
 | `rail8 config export <dir> [--kind k] [--prefix p]` | the export, one file per object |
 | `rail8 config import <dir> [--kind k] [--prefix p] --check` | the dry run; prints it and its `expect` |
-| `rail8 config import <dir> [--kind k] [--prefix p] --expect <sha256> [--note text]` | the write of the drafts; prints each object's `etag` |
+| `rail8 config import <dir> [--kind k] [--prefix p] --expect <sha256> [--note text]` | the write of the drafts; prints each object's `etag` and draft |
 | `rail8 config consent connection <key> --expect <etag> --digest <sha256>` | one consent |
 | `rail8 config activate connection\|system <key> --expect <etag> [--confirm <digest>] [--note text]` | one activation |
 | `rail8 config stop\|start <key> --expect <run>` | stops or starts a connection |

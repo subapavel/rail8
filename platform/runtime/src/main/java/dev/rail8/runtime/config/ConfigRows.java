@@ -29,6 +29,12 @@ interface ConfigRows {
     <T> T write(Function<Tx, T> work);
 
     /**
+     * {@code work} in a write transaction of its own that is always rolled back, even when it returns: what it wrote is never
+     * committed, and it takes and waits for locks as {@link #write} does; its result.
+     */
+    <T> T rolledBack(Function<Tx, T> work);
+
+    /**
      * {@code work} in the caller's transaction {@code tx}, which the caller commits: the secret store's tick binding again. In
      * Postgres it runs on a virtual thread of its own, since the tick runs on an event loop; in memory on the caller's thread.
      */
@@ -81,6 +87,9 @@ interface ConfigRows {
 
         /** Adds a row to the history; answers its id. */
         long add(History row);
+
+        /** Writes {@code note} as the note of the history's row {@code id}. */
+        void note(long id, String note);
 
         /** The object's activation rows of the history, newest first. */
         List<History> activations(Ref ref);

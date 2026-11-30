@@ -252,9 +252,18 @@ final class ConfigFiles {
             }
         }
         for (String name : List.copyOf(values.fieldNames())) {
-            if (defaults.containsKey(name) && Jcs.write(defaults.get(name)).equals(Jcs.write(values.getValue(name)))) values.remove(name);
+            if (defaults.containsKey(name) && atDefault(defaults.get(name), values.getValue(name))) values.remove(name);
         }
         return copy;
+    }
+
+    /** Whether {@code value} is the default {@code byDefault}: never when either has no canonical form, as a default may not. */
+    private static boolean atDefault(Object byDefault, Object value) {
+        try {
+            return Jcs.write(byDefault).equals(Jcs.write(value));
+        } catch (IllegalArgumentException noCanonicalForm) {
+            return false;
+        }
     }
 
     private static List<String> fieldNames(Settings form) {

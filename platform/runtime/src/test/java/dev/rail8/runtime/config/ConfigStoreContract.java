@@ -200,7 +200,14 @@ abstract class ConfigStoreContract {
     static final ConfigObjects.Adapter LOGIN = new ConfigObjects.Adapter(new Forms(LOGIN_FORM, Settings.NONE,
             Map.of(Direction.OUT, Forms.Reach.CONNECTION)), Set.of());
 
-    static final Map<String, ConfigObjects.Adapter> ADAPTERS = Map.of("web", WEB, "sftp", SFTP, "tls", TLS, "login", LOGIN);
+    /** A form, out only, whose count has a default the canonical form does not take: the largest long. */
+    static final Settings COUNT_FORM = Settings.of(
+            Field.text("host", "Host", "The server.").required().server().out(),
+            Field.integer("count", "Count", "How many.").byDefault(Long.MAX_VALUE).out());
+    static final ConfigObjects.Adapter COUNT = new ConfigObjects.Adapter(new Forms(COUNT_FORM, Settings.NONE,
+            Map.of(Direction.OUT, Forms.Reach.CONNECTION)), Set.of());
+
+    static final Map<String, ConfigObjects.Adapter> ADAPTERS = Map.of("web", WEB, "sftp", SFTP, "tls", TLS, "login", LOGIN, "count", COUNT);
 
     static final Ref API = Ref.connection("acme/api");
     static final Ref FILES = Ref.connection("acme/files");
@@ -2319,7 +2326,8 @@ abstract class ConfigStoreContract {
         assertEquals(etag(a, API), object(answer, API).getString("etag"));
         assertEquals("/v2", read(a, API).json().getJsonObject("draft").getJsonObject("values").getString("path"));
         assertEquals(revision, read(a, created).json().getString("revision"), "an object no file names is not touched");
-        refused(422, "invalid", () -> a.store.importWrite(CONNECTIONS, EVERY_KIND, EVERYTHING, files, expect, Optional.of("x".repeat(ConfigObjects.MAX_NOTE + 1))));
+        refused(422, "invalid", () -> a.store.importWrite(CONNECTIONS, EVERY_KIND, EVERYTHING, files, dryRunExpect(a, EVERYTHING, files),
+                Optional.of("x".repeat(ConfigObjects.MAX_NOTE + 1))));
     }
 
     @Test
@@ -2433,5 +2441,290 @@ abstract class ConfigStoreContract {
         ConfigStore.Export e = exported(a, EVERYTHING);
         assertEquals(List.of(), e.files());
         assertEquals(List.of(API), e.refused());
+    }
+
+    // ------------------------------------------------------------------------------------------------- the import's document
+
+    /** The document of the dry run of {@code files}: its answer, or the detail of its 422. */
+    JsonObject document(Node n, ConfigStore.Scope scope, List<ConfigStore.File> files) {
+        try {
+            return dryRun(n, scope, files);
+        } catch (ConfigRefusal r) {
+            captured.add(r.body().encode());
+            assertEquals(422, r.status(), r.getMessage());
+            return r.detail();
+        }
+    }
+
+    /** The write of an import stating {@code expect}, refused: its refusal, captured. */
+    ConfigRefusal importRefused(Node n, ConfigStore.Scope scope, List<ConfigStore.File> files, String expect, Optional<String> note) {
+        return refused(() -> n.store.importWrite(CONNECTIONS, EVERY_KIND, scope, files, expect, note));
+    }
+
+    /** The fingerprint a document shows of the etag an object had before the import. */
+    static String fingerprint(String etag) {
+        return HexFormat.of().formatHex(Jcs.sha256(List.of("rail8 import before v1", etag)));
+    }
+
+    /** {@code draft} without the members only a commit fixes. */
+    static JsonObject uncommitted(JsonObject draft) {
+        JsonObject copy = draft.copy();
+        copy.remove("id");
+        copy.remove("savedAt");
+        copy.remove("savedBy");
+        return copy;
+    }
+
+    /** Every string and member name in {@code value}. */
+    static void strings(Object value, List<String> into) {
+        switch (value) {
+            case JsonObject o -> o.forEach(e -> {
+                into.add(e.getKey());
+                strings(e.getValue(), into);
+            });
+            case JsonArray a -> a.forEach(v -> strings(v, into));
+            case String s -> into.add(s);
+            case null, default -> { }
+        }
+    }
+
+    /** What a refused write must leave as it was: each object, its history and its secrets' uses, and the audit. */
+    List<Object> leftAlone(Node n, List<Ref> refs) {
+        List<Object> state = new ArrayList<>();
+        for (Ref ref : refs) {
+            state.add(etag(n, ref));
+            state.add(history(n, ref));
+            state.add(secretUses(ref));
+        }
+        state.add(audited("config.import"));
+        state.add(audited());
+        return state;
+    }
+
+    @Test
+    @Tag("3.1") @Tag("R2.1") @Tag("R2.4") @Tag("R4.12")
+    void aDryRunAndItsWriteGoThroughAndTheAnswerHoldsTheEtagAndDraftOfARead() {
+        Node a = node("a");
+        partnerSecrets(a);
+        inForce(a, API, PLAIN);
+        List<ConfigStore.File> files = List.of(
+                file(API, "adapter: web\nvalues:\n  url: https://partner.example/api\n  token: secret://partner.token\n  pin: secret://partner.pin\n  inbox: /in\n"),
+                file(FILES, "adapter: sftp\nvalues:\n  host: sftp.example\n"),
+                new ConfigStore.File("system/acme.yaml", "schemaVersion: 1\nkind: environment.system\nkey: acme\ninstanceName: ACME\n"));
+        List<Ref> named = List.of(API, FILES, ACME);
+        List<Object> before = leftAlone(a, named);
+        JsonObject plan = dryRun(a, EVERYTHING, files);
+        assertEquals(before, leftAlone(a, named), "a dry run leaves the rows, the history and the audit as they were");
+        refused(404, "not-found", () -> a.store.read(FILES));
+        for (Ref ref : named) assertNotNull(object(plan, ref).getJsonObject("draft"), ref + ": " + plan.encode());
+        assertEquals("partner.example:443", object(plan, API).getJsonObject("draft").getJsonObject("consent").getJsonArray("sends")
+                .getJsonObject(0).getString("server"), "the dry run shows the consent the draft needs");
+
+        JsonObject answer = a.store.importWrite(CONNECTIONS, EVERY_KIND, EVERYTHING, files, plan.getString("expect"), Optional.empty()).json();
+        captured.add(answer.encode());
+        for (Ref ref : named) {
+            JsonObject written = object(answer, ref);
+            assertEquals(object(plan, ref).getJsonObject("draft"), uncommitted(written.getJsonObject("draft")), ref + ": the dry run's draft");
+            JsonObject read = read(a, ref).json();
+            assertEquals(read.getString("etag"), written.getString("etag"), ref + ": the etag of a read taken at once");
+            assertEquals(read.getJsonObject("draft"), written.getJsonObject("draft"), ref + ": the draft of that read");
+        }
+        write(a, BOTH, API, new Change.Activate(object(answer, API).getString("etag"), Optional.empty(), Optional.empty()));
+        write(a, CONNECTIONS, FILES, new Change.Discard(object(answer, FILES).getString("etag")));
+        write(a, CONNECTIONS, ACME, new Change.Discard(object(answer, ACME).getString("etag")));
+    }
+
+    /** One change, made alone after a dry run, that makes its plan stale. */
+    enum StalePlan { SECRET, UNNAMED, TAG, DRAFT_CHANGED, DRAFT_ADDED }
+
+    @ParameterizedTest
+    @EnumSource(StalePlan.class)
+    @Tag("3.2") @Tag("R2.3") @Tag("R3.2")
+    void aWriteWithTheExpectOfADryRunBeforeAChangeIsChangedAnsweringTheNewDocument(StalePlan change) {
+        Node a = node("a");
+        partnerSecrets(a);
+        inForce(a, API, PARTNER);
+        Ref waiting = Ref.connection("acme/waiting");
+        save(a, waiting, PLAIN);
+        List<ConfigStore.File> files = new ArrayList<>(exported(a, EVERYTHING).files());
+        files.add(plainFile(waiting));
+        files.add(file(FILES, "adapter: sftp\nvalues:\n  host: sftp.example\n"));
+        if (change == StalePlan.SECRET) await(a.secrets.delete(MemorySecretStores.ADMIN, "partner.token", Optional.of("partner.token")));
+        JsonObject stale = document(a, EVERYTHING, files);
+        assertEquals(List.of(), codes(stale), stale.encode());
+        switch (change) {
+            case SECRET -> secret(a, "partner.token", "the-token-value");
+            case UNNAMED -> save(a, Ref.connection("acme/other"), PLAIN);
+            case TAG -> clearTag(API);
+            case DRAFT_CHANGED -> tamperDraft(waiting, body(with(PLAIN, "path", "/x")));
+            case DRAFT_ADDED -> save(a, FILES, "sftp", values("host", "sftp.example"));
+        }
+        List<Ref> named = List.of(API, FILES, waiting);
+        List<Object> before = leftAlone(a, named);
+        ConfigRefusal r = importRefused(a, EVERYTHING, files, stale.getString("expect"), Optional.empty());
+        assertEquals("412 changed", r.status() + " " + r.code(), r.getMessage());
+        assertEquals(before, leftAlone(a, named), "nothing is written");
+        assertEquals(document(a, EVERYTHING, files), r.detail(), "the 412 answers the document as it is now");
+        if (change == StalePlan.SECRET) {
+            JsonObject was = stale.copy();
+            JsonObject now = r.detail().copy();
+            assertNotEquals(was.getJsonArray("blockers"), now.getJsonArray("blockers"));
+            for (JsonObject d : List.of(was, now)) {
+                d.remove("expect");
+                d.remove("blockers");
+            }
+            assertEquals(was, now, "only a blocker differs");
+        }
+    }
+
+    @Test
+    @Tag("3.3") @Tag("R3.1")
+    void aDryRunShowsTheConsentTheTrimOfItsOwnHistoryRowLeavesAndTheActivationConsentsToIt() {
+        Node a = node("a");
+        partnerSecrets(a);
+        a.store.limits(new ConfigObjects.Limits(ConfigObjects.MAX_CONNECTIONS, ConfigObjects.MAX_SYSTEMS, 4, 1));
+        save(a, API, PARTNER);
+        activate(a, BOTH, API);
+        inForce(a, API, PLAIN);
+        write(a, CONNECTIONS, API, new Change.Stop(read(a, API).run()));
+        assertEquals(4, historyRows(API), "at the limit of the history");
+        List<ConfigStore.File> files = List.of(file(API, PARTNER_V2));
+        JsonObject plan = dryRun(a, EVERYTHING, files);
+        JsonObject consent = object(plan, API).getJsonObject("draft").getJsonObject("consent");
+        assertNotNull(consent, "the import's own history row trims version 1, which sent the draft's pairs: " + plan.encode());
+        JsonArray sends = consent.getJsonArray("sends");
+        assertFalse(sends.isEmpty());
+        JsonObject answer = a.store.importWrite(CONNECTIONS, EVERY_KIND, EVERYTHING, files, plan.getString("expect"), Optional.empty()).json();
+        captured.add(answer.encode());
+        assertEquals(consent, object(answer, API).getJsonObject("draft").getJsonObject("consent"));
+        write(a, BOTH, API, new Change.Activate(object(answer, API).getString("etag"), Optional.empty(), Optional.empty()));
+        assertEquals(sends, audited("config.activate").getLast().getJsonObject("detail").getJsonArray("sends"), "the pairs it consented to");
+    }
+
+    @Test
+    @Tag("3.4") @Tag("R3.6")
+    void aWaitingDraftEqualToItsFileButForADefaultIsTheDraftTheDryRunAndTheAnswerShow() {
+        Node a = node("a");
+        save(a, API, with(PLAIN, "timeoutMs", 30_000));
+        List<ConfigStore.File> files = List.of(plainFile(API));
+        JsonObject plan = dryRun(a, EVERYTHING, files);
+        assertEquals("unchanged", object(plan, API).getString("change"));
+        JsonObject draft = object(plan, API).getJsonObject("draft");
+        assertNotNull(draft, plan.encode());
+        assertEquals(30_000L, ((Number) draft.getJsonObject("values").getValue("timeoutMs")).longValue(), "the waiting draft, with its default");
+        JsonObject answer = a.store.importWrite(CONNECTIONS, EVERY_KIND, EVERYTHING, files, plan.getString("expect"), Optional.empty()).json();
+        captured.add(answer.encode());
+        assertEquals(read(a, API).json().getJsonObject("draft"), object(answer, API).getJsonObject("draft"));
+        assertEquals(draft, uncommitted(object(answer, API).getJsonObject("draft")));
+    }
+
+    /** The values of a file of a web connection: {@link #PARTNER} with the path {@code /v2}. */
+    static final String PARTNER_V2 = "adapter: web\nvalues:\n  url: https://partner.example/api\n  path: /v2\n  token: secret://partner.token\n"
+            + "  pin: secret://partner.pin\n  inbox: /in\n";
+
+    @Test
+    @Tag("3.5") @Tag("R4.6")
+    void aDocumentHoldsNoEtagAndNoWriteTakesItsFingerprint() {
+        Node a = node("a");
+        partnerSecrets(a);
+        inForce(a, API, PLAIN);
+        save(a, API, PARTNER);
+        assertNotNull(read(a, API).json().getJsonObject("draft").getValue("consent"), "the waiting draft needs consent");
+        List<ConfigStore.File> waits = List.of(plainFile(API, "path: /v2"));
+        JsonObject waitsDoc = problems(a, EVERYTHING, waits, "problems");
+        assertEquals(List.of("draft-waits"), codes(waitsDoc));
+        String waitingEtag = etag(a, API);
+        assertEquals(fingerprint(waitingEtag), object(waitsDoc, API).getString("before"));
+        noEtagIn(waitsDoc, List.of(waitingEtag));
+        Object waiting = snapshot();
+        write(a, BOTH, API, new Change.Activate(waitingEtag, Optional.empty(), Optional.empty()));
+        setBack(waiting);
+        List<Object> before = leftAlone(a, List.of(API));
+        ConfigRefusal r = refused(() -> a.store.write(BOTH, API, new Change.Activate(object(waitsDoc, API).getString("before"), Optional.empty(), Optional.empty())));
+        assertEquals("412 changed", r.status() + " " + r.code(), r.getMessage());
+        assertEquals(before, leftAlone(a, List.of(API)), "the refused activation left everything as it was");
+
+        write(a, CONNECTIONS, API, new Change.Discard(etag(a, API)));
+        List<ConfigStore.File> files = List.of(file(API, PARTNER_V2), file(FILES, "adapter: sftp\nvalues:\n  host: sftp.example\n"));
+        String inForceEtag = etag(a, API);
+        JsonObject plan = dryRun(a, EVERYTHING, files);
+        assertEquals(fingerprint(inForceEtag), object(plan, API).getString("before"));
+        assertEquals(fingerprint(etag(a, FILES)), object(plan, FILES).getString("before"));
+        noEtagIn(plan, List.of(inForceEtag, etag(a, FILES)));
+        JsonObject answer = a.store.importWrite(CONNECTIONS, EVERY_KIND, EVERYTHING, files, plan.getString("expect"), Optional.empty()).json();
+        captured.add(answer.encode());
+        String written = object(answer, API).getString("etag");
+        noEtagIn(plan, List.of(written, object(answer, FILES).getString("etag")));
+        save(a, Ref.connection("acme/other"), PLAIN);
+        ConfigRefusal stale = importRefused(a, EVERYTHING, files, plan.getString("expect"), Optional.empty());
+        assertEquals("412 changed", stale.status() + " " + stale.code(), stale.getMessage());
+        noEtagIn(stale.detail(), List.of(written, etag(a, FILES), etag(a, Ref.connection("acme/other"))));
+
+        String fingerprint = object(plan, API).getString("before");
+        JsonObject now = read(a, API).json();
+        Object changed = snapshot();
+        for (Verb verb : fixture(Ref.Kind.CONNECTION).verbs()) {
+            setBack(changed);
+            Change control = change(API, verb, now.getString("etag"), body(with(PLAIN, "path", "/v3")), 1, consentDigest(now));
+            try {
+                a.store.write(BOTH, API, control);
+            } catch (ConfigRefusal other) {
+                assertNotEquals(412, other.status(), verb + " with the etag of a read: " + other.getMessage());
+            }
+            setBack(changed);
+            List<Object> was = leftAlone(a, List.of(API));
+            ConfigRefusal f = refused(() -> a.store.write(BOTH, API, change(API, verb, fingerprint, body(with(PLAIN, "path", "/v3")), 1, consentDigest(now))));
+            assertEquals("412 changed", f.status() + " " + f.code(), verb + ": " + f.getMessage());
+            assertEquals(was, leftAlone(a, List.of(API)), verb + " left everything as it was");
+        }
+    }
+
+    /** {@code document} holds no member named etag and none of {@code etags}. */
+    static void noEtagIn(JsonObject document, List<String> etags) {
+        List<String> all = new ArrayList<>();
+        strings(document, all);
+        assertFalse(all.contains("etag"), document.encode());
+        for (String etag : etags) assertFalse(all.contains(etag), "the document holds the etag " + etag + ": " + document.encode());
+    }
+
+    @Test
+    @Tag("3.6") @Tag("R3.8") @Tag("R4.8")
+    void aStaleExpectIsChangedBeforeTheProblemsTheLimitAndANoteTooLong() {
+        Node a = node("a");
+        inForce(a, API, PLAIN);
+        List<ConfigStore.File> files = List.of(plainFile(API, "path: /v2"));
+        String stale = dryRun(a, EVERYTHING, files).getString("expect");
+        save(a, API, with(PLAIN, "path", "/elsewhere"));
+        write(a, CONNECTIONS, API, new Change.Discard(etag(a, API)));
+        Optional<String> note = Optional.of("n".repeat(ConfigObjects.MAX_NOTE + 1));
+        List<Ref> named = List.of(API, Ref.connection("acme/new"));
+        List<Object> before = leftAlone(a, named);
+
+        ConfigRefusal alone = importRefused(a, EVERYTHING, files, dryRun(a, EVERYTHING, files).getString("expect"), note);
+        assertEquals("422 invalid note", alone.status() + " " + alone.code() + " " + alone.values().getString("field"), alone.getMessage());
+        assertEquals(before, leftAlone(a, named));
+        ConfigRefusal both = importRefused(a, EVERYTHING, files, stale, note);
+        assertEquals("412 changed", both.status() + " " + both.code(), both.getMessage());
+        assertEquals(before, leftAlone(a, named), "nothing is written");
+
+        List<ConfigStore.File> waits = List.of(plainFile(API, "path: /v2"), plainFile(API, "path: /v3"));
+        ConfigRefusal problems = importRefused(a, EVERYTHING, waits, dryRunExpect(a, EVERYTHING, waits), note);
+        assertEquals("422 problems", problems.status() + " " + problems.code(), problems.getMessage());
+        a.store.limits(new ConfigObjects.Limits(1, 1, ConfigObjects.MAX_HISTORY, ConfigObjects.KEPT_ACTIVATIONS));
+        List<ConfigStore.File> full = List.of(plainFile(API, "path: /v2"), plainFile(Ref.connection("acme/new")));
+        ConfigRefusal limit = importRefused(a, EVERYTHING, full, dryRunExpect(a, EVERYTHING, full), note);
+        assertEquals("409 config-full", limit.status() + " " + limit.code(), limit.getMessage());
+        assertEquals(before, leftAlone(a, named), "nothing is written");
+    }
+
+    @Test
+    @Tag("3.7") @Tag("R4.9")
+    void aDefaultTheCanonicalFormDoesNotTakeEqualsNoValueOfAFile() {
+        Node a = node("a");
+        Ref counted = Ref.connection("acme/counted");
+        List<ConfigStore.File> files = List.of(file(counted, "adapter: count\nvalues:\n  host: count.example\n  count: 5\n"));
+        JsonObject plan = dryRun(a, EVERYTHING, files);
+        assertEquals("created", object(plan, counted).getString("change"), plan.encode());
+        assertEquals(5L, ((Number) object(plan, counted).getJsonObject("draft").getJsonObject("values").getValue("count")).longValue(), plan.encode());
     }
 }
