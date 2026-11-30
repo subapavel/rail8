@@ -334,7 +334,7 @@ public final class PgWire implements AutoCloseable {
     }
 
     /** Holds the next frontend message {@code matches} accepts, on whichever connection it comes ({@link Held}). */
-    Held holdNext(Predicate<Sent> matches) {
+    public Held holdNext(Predicate<Sent> matches) {
         Held h = new Held(matches);
         everyHold.add(h);
         armed.add(h);
@@ -359,7 +359,7 @@ public final class PgWire implements AutoCloseable {
     }
 
     /** A statement (Query or Parse) whose SQL starts with {@code prefix}, case ignored. */
-    static Predicate<Sent> statementStarting(String prefix) {
+    public static Predicate<Sent> statementStarting(String prefix) {
         return s -> (s.type() == 'Q' || s.type() == 'P') && s.sql() != null && s.sql().trim().toLowerCase(java.util.Locale.ROOT).startsWith(prefix.toLowerCase(java.util.Locale.ROOT));
     }
 

@@ -321,7 +321,8 @@ public final class Node implements AutoCloseable {
             peerServer = PeerServer.listen(vertx, config.peer(), () -> new PeerIdentity(config.nodeId(), epoch.get(), opened.id(), masters), opened, timer,
                     owner -> epochs.get().applyAsLong(owner)).await();
             // the node lease: after the journal's LOCK (one process per journal joins), before any flow is built (each is fenced)
-            membership = PgMembership.connecting(vertx, connectOptions(pg, "membership", config.nodeId()), config.peer().address(peerServer.port()));   // its own connection, never a pool's
+            membership = PgMembership.connecting(vertx, connectOptions(pg, "membership", config.nodeId()), config.peer().address(peerServer.port()),
+                    timer, config.nodeLease().dividedBy(2));   // its own connection, never a pool's; a call waits at most half a lease
             epochs.set(membership::epochOf);
             lease = new NodeLease(config.nodeId(), membership, config.nodeLease(), config.nodeLeaseRenew(), System::nanoTime, timer, Node::halt);
             lease.start().await();
@@ -394,7 +395,7 @@ public final class Node implements AutoCloseable {
             // the work events between the nodes: listening on a connection of their own before any worker starts
             // the secret store's and the configuration's notices too: each looks on each of its own, and after each LISTEN acknowledged
             PgWorkSignals signals = new PgWorkSignals(vertx, connectOptions(pg, "listen", config.nodeId()), pool, opened.node(), workers, timer, store::notice,
-                    environment::notice);
+                    environment::notice, pg.idleTimeout());
             closeSignals = () -> {
                 try {
                     signals.close().await();
@@ -411,7 +412,8 @@ public final class Node implements AutoCloseable {
             // grouped saves on the intake pool; the wake and the announce after a commit are fire-and-forget on the work pool
             PgIntake intake = new PgIntake(intakePool, blobs, messages, work, workers, timer, config.intakeGroup(), signals);
             Deployments restored = new Deployments(withStore, runtime, byScheme, clock, timer, stepFactories, expressions, messages, dlq, work,
-                    Meter.system(), new PgDeploymentStore(pool, () -> PgConnection.connect(vertx, connectOptions(pg, "deploy", config.nodeId())).map(c -> c), store),
+                    Meter.system(), new PgDeploymentStore(pool, () -> PgConnection.connect(vertx, connectOptions(pg, "deploy", config.nodeId())).map(c -> c), store,
+                            timer, config.stopDeadline()),
                     intake, leases,
                     new Targets(config.targets().defaults(), config.targets().overrides(), timer), lease, workers, signals, caches,
                     epoch.get(), environment);   // the node's one Targets and fence; its rows of what it runs are written as the joined epoch
