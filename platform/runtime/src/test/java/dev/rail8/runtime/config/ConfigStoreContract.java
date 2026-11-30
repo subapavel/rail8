@@ -40,6 +40,7 @@ import java.util.TreeSet;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -1005,6 +1006,146 @@ abstract class ConfigStoreContract {
                         .add(new JsonObject().put("field", "login").put("code", "not-set").put("direction", "out"))
                         .add(new JsonObject().put("field", "host").put("code", "required").put("direction", "out")),
                 saved.json().getJsonObject("draft").getJsonArray("problems"));
+    }
+
+    // ------------------------------------------------------------------------------------------------- one evaluation
+
+    /** Clears, in {@code tx}, the tag of version {@code version} of {@code ref}, its key id left as it was. */
+    static void clearTag(ConfigRows.Tx tx, Ref ref, int version) {
+        for (ConfigRows.History h : tx.activations(ref)) {
+            if (Integer.valueOf(version).equals(h.version)) tx.bindHistory(h.id, h.keyId, null);
+        }
+    }
+
+    @Test
+    @Tag("2.1") @Tag("R2.2") @Tag("R3.10")
+    void aWriteDecidesFromOneEvaluationOfItsRowAndEvaluatesItOnceMoreAfterItsWrites() {
+        Node a = node("a");
+        partnerSecrets(a);
+        for (Ref ref : List.of(API, FILES)) {
+            save(a, ref, PARTNER);
+            activate(a, BOTH, ref);
+            inForce(a, ref, PLAIN);
+        }
+        save(a, API, with(PARTNER, "path", "/v1"));
+        assertNull(read(a, API).json().getJsonObject("draft").getValue("consent"), "version 1 sent the draft's pairs");
+        AtomicBoolean armed = new AtomicBoolean();
+        List<String> evaluations = new CopyOnWriteArrayList<>();
+        a.store.evaluated((tx, view) -> {
+            if (!armed.get()) return;
+            String key = view.json().getString("key");
+            evaluations.add(key);
+            clearTag(tx, Ref.connection(key), 1);
+        });
+
+        String stale = etag(a, API);
+        save(a, API, with(PARTNER, "path", "/v2"));
+        for (Verb verb : fixture(Ref.Kind.CONNECTION).verbs()) {
+            JsonObject now = read(a, API).json();
+            List<JsonObject> history = history(a, API);
+            List<JsonObject> audit = audited();
+            List<String> uses = secretUses(API);
+            evaluations.clear();
+            armed.set(true);
+            ConfigRefusal r = refused(() -> a.store.write(BOTH, API, change(API, verb, stale, body(with(PARTNER, "path", "/v3")), 1, "00")));
+            armed.set(false);
+            assertEquals("412 changed", r.status() + " " + r.code(), verb + ": " + r.getMessage());
+            assertEquals(List.of(API.key()), evaluations, verb + " evaluates its row once");
+            assertEquals(read(a, API).json(), r.object().orElseThrow().json(), verb + " answers the object a read gives next");
+            assertEquals(now, read(a, API).json(), verb + " left the object as it was");
+            assertEquals(history, history(a, API), verb + " left the history as it was");
+            assertEquals(audit, audited(), verb + " left the audit as it was");
+            assertEquals(uses, secretUses(API), verb + " left the secrets' uses as they were");
+        }
+
+        save(a, FILES, with(PARTNER, "allowedHosts", List.of("other.example")));
+        JsonObject waiting = read(a, FILES).json();
+        JsonArray needs = waiting.getJsonObject("draft").getJsonObject("consent").getJsonArray("sends");
+        assertEquals(List.of("other.example:443", "other.example:443"), needs.stream().map(p -> ((JsonObject) p).getString("server")).toList(),
+                "version 1 sent the pairs of the partner's server");
+        List<JsonObject> history = history(a, FILES);
+        List<JsonObject> audit = audited();
+        List<String> uses = secretUses(FILES);
+        evaluations.clear();
+        armed.set(true);
+        ConfigRefusal wrong = refused(() -> a.store.write(SECRETS, FILES, new Change.Consent(waiting.getString("etag"), Optional.of("00"))));
+        armed.set(false);
+        assertEquals("412 changed", wrong.status() + " " + wrong.code(), wrong.getMessage());
+        assertEquals(List.of(FILES.key()), evaluations, "a consent to another digest evaluates its row once");
+        assertEquals(read(a, FILES).json(), wrong.object().orElseThrow().json(), "and answers the object a read gives next");
+        assertEquals(waiting, read(a, FILES).json());
+        assertEquals(history, history(a, FILES));
+        assertEquals(audit, audited());
+        assertEquals(uses, secretUses(FILES));
+
+        evaluations.clear();
+        armed.set(true);
+        write(a, SECRETS, FILES, new Change.Consent(waiting.getString("etag"), Optional.of(consentDigest(waiting))));
+        armed.set(false);
+        assertEquals(List.of(FILES.key(), FILES.key()), evaluations, "a write that goes through evaluates before its checks and after its writes");
+        assertEquals(needs, audited("config.consent").getLast().getJsonObject("detail").getJsonArray("sends"),
+                "the consent is to the pairs of the evaluation before its checks");
+
+        String fresh = etag(a, API);
+        evaluations.clear();
+        armed.set(true);
+        ConfigStore.ObjectView active = write(a, CONNECTIONS, API, new Change.Activate(fresh, Optional.empty(), Optional.empty()));
+        armed.set(false);
+        assertEquals(List.of(API.key(), API.key()), evaluations, "an activation evaluates before its checks and after its writes");
+        assertEquals("/v2", active.json().getJsonObject("inForce").getJsonObject("values").getString("path"),
+                "it needs no consent by the evaluation before its checks");
+    }
+
+    @Test
+    @Tag("2.2") @Tag("R3.8")
+    void aStaleEtagIsChangedBeforeANoteTooLongAnInvalidValueOrTooManyFields() {
+        Node a = node("a");
+        save(a, API, PLAIN);
+        write(a, CONNECTIONS, ACME, saveOf(ACME, etag(a, ACME), instanceName("ACME")));
+        Map<Ref, String> stale = Map.of(API, etag(a, API), ACME, etag(a, ACME));
+        save(a, API, with(PLAIN, "path", "/v2"));
+        write(a, CONNECTIONS, ACME, saveOf(ACME, etag(a, ACME), instanceName("ACME production")));
+        Map<String, Object> many = new LinkedHashMap<>();
+        for (int i = 0; i < ConfigObjects.MAX_FIELDS + 1; i++) many.put("field" + i, "x");
+        String note = "n".repeat(ConfigObjects.MAX_NOTE + 1);
+        record Fault(String name, Ref ref, Function<String, Change> change, String alone) { }
+        List<Fault> faults = List.of(
+                new Fault("a note of 201 characters", API, e -> new Change.Activate(e, Optional.empty(), Optional.of(note)), "422 invalid"),
+                new Fault("an invalid value", API, e -> new Change.Save(e, "web", with(PLAIN, "token", "plain"), Optional.empty()), "422 invalid"),
+                new Fault("129 fields", API, e -> new Change.Save(e, "web", many, Optional.empty()), "413 too-large"),
+                new Fault("an invalid instance name", ACME, e -> new Change.SaveSystem(e, " "), "422 invalid"));
+        for (Fault f : faults) {
+            JsonObject now = read(a, f.ref()).json();
+            List<JsonObject> history = history(a, f.ref());
+            List<JsonObject> audit = audited();
+            List<String> uses = secretUses(f.ref());
+            ConfigRefusal alone = refused(() -> a.store.write(BOTH, f.ref(), f.change().apply(now.getString("etag"))));
+            assertEquals(f.alone(), alone.status() + " " + alone.code(), f.name() + " alone: " + alone.getMessage());
+            ConfigRefusal both = refused(() -> a.store.write(BOTH, f.ref(), f.change().apply(stale.get(f.ref()))));
+            assertEquals("412 changed", both.status() + " " + both.code(), f.name() + " with a stale etag: " + both.getMessage());
+            assertEquals(read(a, f.ref()).json(), both.object().orElseThrow().json(), f.name());
+            assertEquals(now, read(a, f.ref()).json(), f.name() + " left the object as it was");
+            assertEquals(history, history(a, f.ref()), f.name() + " left the history as it was");
+            assertEquals(audit, audited(), f.name() + " left the audit as it was");
+            assertEquals(uses, secretUses(f.ref()), f.name() + " left the secrets' uses as they were");
+        }
+    }
+
+    @Test
+    @Tag("2.3") @Tag("R2.4")
+    void theEtagAWriteAnswersIsTheExpectOfTheNextWriteWithNoReadBetween() {
+        Node a = node("a");
+        partnerSecrets(a);
+        Map<String, Object> spelled = new LinkedHashMap<>();
+        spelled.put("url", "https://partner.example/api");
+        spelled.put("token", "secret://partner.token");
+        spelled.put("timeoutMs", new BigDecimal("3.0E+4"));
+        spelled.put("pin", "secret://partner.pin");
+        spelled.put("inbox", "/in");
+        ConfigStore.ObjectView saved = write(a, CONNECTIONS, API, new Change.Save(etag(a, API), "web", spelled, Optional.empty()));
+        ConfigStore.ObjectView consented = write(a, SECRETS, API, new Change.Consent(saved.etag(), Optional.of(consentDigest(saved.json()))));
+        ConfigStore.ObjectView active = write(a, CONNECTIONS, API, new Change.Activate(consented.etag(), Optional.empty(), Optional.empty()));
+        assertEquals(30_000L, ((Number) active.json().getJsonObject("inForce").getJsonObject("values").getValue("timeoutMs")).longValue());
     }
 
     @Test

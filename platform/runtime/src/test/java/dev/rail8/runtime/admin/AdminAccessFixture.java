@@ -56,6 +56,7 @@ import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -68,7 +69,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * of a view of a body are not written; while {@link #revokeFails} is set, a revoke of a token throws as a failed store would; {@link #viewsAtOpen} holds, for each stream of a body opened, how many views the audit
  * held at that moment. Its deployments read the secret store {@link #secrets}, whose routes the servers mount. The routes of
  * {@code /admin/config} serve the configuration store {@link #configStore}, in memory over {@link #configs}, whose calls through the
- * routes {@link #configCalls} names, and the environment {@link #environment} of node {@code node-1} over it.
+ * routes {@link #configCalls} names, and the environment {@link #environment} of node {@code node-1} over it. The node's refresh
+ * that a write of a route runs first takes and runs {@link #duringRefresh} when it is set; while {@link #configReadFails} is set, a
+ * read of an object through the routes throws as a failed store would.
  */
 abstract class AdminAccessFixture {
 
@@ -102,6 +105,10 @@ abstract class AdminAccessFixture {
     ConfigStore configStore;
     /** The names of the methods of {@link #configStore} the routes called, in order. */
     final List<String> configCalls = new CopyOnWriteArrayList<>();
+    /** What the node's refresh after a write of a route runs once, before the environment reads the store. */
+    final AtomicReference<Runnable> duringRefresh = new AtomicReference<>();
+    /** While set, a read of an object through the routes throws. */
+    final AtomicBoolean configReadFails = new AtomicBoolean();
     StoredEnvironment environment;
     AdminServer keyServer;
     int key;
@@ -169,8 +176,15 @@ abstract class AdminAccessFixture {
         AdminServer server = new AdminServer(config, messages, new InMemoryDlq(), blobs,
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.of(deployments), Optional.of(rows), Optional.of(new InMemoryFailedMessages(rows)),
                 Optional.empty(), Optional.empty(), new Workers(), WorkSignals.NONE, modules, access);
-        server.configuration(new AdminServer.Configuration(around(ConfigStore.class, configStore, m -> configCalls.add(m.getName())),
-                environment::notice, Optional.of(secrets)));
+        ConfigStore routed = around(ConfigStore.class, configStore, m -> {
+            configCalls.add(m.getName());
+            if (configReadFails.get() && m.getName().equals("read")) throw new IllegalStateException("the configuration cannot be read");
+        });
+        server.configuration(new AdminServer.Configuration(routed, () -> {
+            Runnable during = duringRefresh.getAndSet(null);
+            if (during != null) during.run();
+            return environment.notice();
+        }, Optional.of(secrets)));
         started.add(server);
         return server;
     }

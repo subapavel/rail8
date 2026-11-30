@@ -86,6 +86,11 @@ public final class MemorySecretStores {
         db.auditFails(fails);
     }
 
+    /** Whether every listing of the secrets fails from now on. */
+    public void listingFails(boolean fails) {
+        db.listingFails(fails);
+    }
+
     /** {@code store} creates the plain value {@code name}. */
     public static void createValue(SecretStore store, String name, String value) {
         done(store.create(ADMIN, new JsonObject().put("name", name).put("kind", "value").put("value", value)));

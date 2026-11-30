@@ -1,7 +1,10 @@
 package dev.rail8.runtime.admin;
 
+import dev.rail8.runtime.config.Actor;
 import dev.rail8.runtime.config.Answers;
+import dev.rail8.runtime.config.Change;
 import dev.rail8.runtime.config.ConfigStore;
+import dev.rail8.runtime.config.Ref;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,6 +16,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -123,6 +128,71 @@ class AdminServerConfigTest extends AdminAccessFixture {
     static String changedAt(JsonObject answer, String name) {
         return answer.getJsonArray("secrets").stream().map(JsonObject.class::cast).filter(e -> name.equals(e.getString("name")))
                 .findFirst().orElseThrow().getString("changedAt");
+    }
+
+    /** A second caller, who writes through the store while the first caller's write refreshes the node. */
+    static final Actor SECOND = new Actor(new dev.rail8.core.audit.Actor("second", OptionalLong.of(9), "session", Optional.empty(), "127.0.0.9"), false);
+    static final Ref API_REF = Ref.connection("acme/api");
+    /** The values of a partner with no secret. */
+    static final JsonObject PLAIN = new JsonObject().put("url", "https://plain.example/api").put("inbox", "/in");
+
+    /** What an answer says of whether node {@code node-1} holds the object. */
+    static String holds(JsonObject answer) {
+        return answer.getJsonArray("nodes").stream().map(JsonObject.class::cast).filter(n -> n.getString("node").equals("node-1"))
+                .findFirst().orElseThrow().getString("holds");
+    }
+
+    @Test
+    @Tag("2.4") @Tag("R3.3") @Tag("R4.4") @Tag("R4.11")
+    void theRouteOfAWriteAnswersTheWritesOwnView() {
+        duringRefresh.set(() -> configStore.write(SECOND, API_REF, new Change.Save(configStore.read(API_REF).etag(), "web", PLAIN.getMap(), Optional.empty())));
+        JsonObject own = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("adapter", "web").put("values", PARTNER));
+        assertEquals(PARTNER, own.getJsonObject("draft").getJsonObject("values"), "the answer holds its own draft: " + own);
+        assertEquals(Answers.etag(own), own.getString("etag"));
+        JsonObject second = ok(developer, "GET", API, null);
+        assertEquals(PLAIN, second.getJsonObject("draft").getJsonObject("values"), "the second save is in the store");
+        refused(412, "changed", connections, "POST", API + "/-/discard", new JsonObject().put("expect", own.getString("etag")));
+        assertEquals(second.getString("etag"), ok(developer, "GET", API, null).getString("etag"), "the refused discard changed nothing");
+
+        String etag = ok(developer, "GET", API, null).getString("etag");
+        JsonObject alone = ok(connections, "POST", API + "/-/activate", new JsonObject().put("expect", etag));
+        assertEquals("yes", holds(alone), "with nothing between, the nodes are those of the read after the refresh: " + alone);
+        JsonObject next = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", alone.getString("etag")).put("adapter", "web")
+                .put("values", PLAIN.copy().put("path", "/v2")));
+        duringRefresh.set(() -> {
+            ConfigStore.ObjectView saved = configStore.write(SECOND, API_REF, new Change.Save(configStore.read(API_REF).etag(), "web",
+                    PLAIN.copy().put("path", "/v3").getMap(), Optional.empty()));
+            configStore.write(SECOND, API_REF, new Change.Activate(saved.etag(), Optional.empty(), Optional.empty()));
+        });
+        JsonObject mine = ok(connections, "POST", API + "/-/activate", new JsonObject().put("expect", next.getString("etag")));
+        assertEquals("/v2", mine.getJsonObject("inForce").getJsonObject("values").getString("path"), "its own activation: " + mine);
+        assertEquals("no", holds(mine), "its own nodes, which had not read it: " + mine);
+        JsonObject later = ok(developer, "GET", API, null);
+        assertEquals("/v3", later.getJsonObject("inForce").getJsonObject("values").getString("path"));
+        assertEquals("yes", holds(later), "the node read and reported the second activation");
+        assertEquals(Answers.etag(mine), mine.getString("etag"));
+
+        JsonObject draft = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", later.getString("etag")).put("adapter", "web")
+                .put("values", PLAIN.copy().put("path", "/v4")));
+        duringRefresh.set(() -> configReadFails.set(true));
+        JsonObject unread = ok(connections, "POST", API + "/-/activate", new JsonObject().put("expect", draft.getString("etag")));
+        configReadFails.set(false);
+        assertEquals("/v4", unread.getJsonObject("inForce").getJsonObject("values").getString("path"));
+        assertEquals("no", holds(unread), "the read for the nodes failed, so the nodes are the write's own: " + unread);
+        assertEquals(Answers.etag(unread), unread.getString("etag"));
+        assertEquals(unread.getString("etag"), ok(developer, "GET", API, null).getString("etag"), "it is the object as the store holds it");
+
+        duringRefresh.set(() -> secretDb.listingFails(true));
+        JsonObject unlisted = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", unread.getString("etag")).put("adapter", "web")
+                .put("values", PARTNER));
+        secretDb.listingFails(false);
+        for (Object entry : unlisted.getJsonArray("secrets")) {
+            assertEquals(Set.of("field", "name", "kinds"), ((JsonObject) entry).fieldNames(), "the list failed, so no secret's state: " + unlisted);
+        }
+        assertEquals(PARTNER, unlisted.getJsonObject("draft").getJsonObject("values"));
+        JsonObject listed = ok(developer, "GET", API, null);
+        assertEquals(unlisted.getString("etag"), listed.getString("etag"));
+        assertEquals(true, listed.getJsonArray("secrets").getJsonObject(0).getBoolean("set"));
     }
 
     @Test
