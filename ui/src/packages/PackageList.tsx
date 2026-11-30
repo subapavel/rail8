@@ -109,9 +109,10 @@ function DeployedLine({ row, at }: { row: PackageRow; at: Date }) {
  * The packages of the working folder, as a list page: Refresh, Get a package… and New package in the page's corner,
  * the last two off on a server that takes no writes; above the list, a warning while the node does not answer or finds
  * its git credentials refused; and one card with the table of the packages, one row each, which a search by name and
- * description narrows as it is typed, its heading counting the rows shown. A row holds the package's name, a link that
+ * description narrows as it is typed, the page's heading counting the rows shown. A row holds the package's name, a link that
  * opens its tab, with its version and its folder when that is named otherwise; its description; its branch; its last
- * commit; how many of its files changed; and what the node runs of it in one line. Package and Last commit sort.
+ * commit; how many of its files changed; and what the node runs of it in one line. Package and Last commit sort, and
+ * the description takes the width the other columns leave. An empty list says so in two words.
  * A folder of the working folder that is no package is not listed. Without a working folder it says how to set one; a
  * refusal, such as git missing, shows why.
  */
@@ -141,18 +142,19 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
     </Tooltip>
   );
 
-  const newButton = (writable: boolean, key = 'new') => (
-    <Button key={key} type="primary" icon={<PlusOutlined aria-hidden />} disabled={!writable} onClick={() => setMaking(true)}>
+  const newButton = (writable: boolean) => (
+    <Button key="new" type="primary" icon={<PlusOutlined aria-hidden />} disabled={!writable} onClick={() => setMaking(true)}>
       {t('packages.new')}
     </Button>
   );
 
-  const getButton = (writable: boolean, key = 'get') => (
-    <Button key={key} icon={<CloudDownloadOutlined aria-hidden />} disabled={!writable} onClick={() => setGetting(true)}>
+  const getButton = (writable: boolean) => (
+    <Button key="get" icon={<CloudDownloadOutlined aria-hidden />} disabled={!writable} onClick={() => setGetting(true)}>
       {t('packages.get.open')}
     </Button>
   );
 
+  let title = t('packages.screen.title');
   let body;
   if (result.kind === 'reading') {
     body = <ReadSpinner label={t('packages.reading')} />;
@@ -176,6 +178,7 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
     const silent = list.packages.map((p) => p.deployed).find((d) => d.node === 'unreachable');
     const term = query.trim().toLowerCase();
     const shown = list.packages.filter((row) => holds(row, term));
+    title = t('packages.list.count', { count: shown.length });
     body = (
       <Flex vertical gap="large">
         {list.truncated && (
@@ -196,7 +199,6 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
           search={false}
           options={false}
           pagination={false}
-          headerTitle={<h2>{t('packages.list.count', { count: shown.length })}</h2>}
           toolbar={{
             search: {
               'aria-label': t('packages.search'),
@@ -212,27 +214,14 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
               list.packages.length > 0 ? (
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('packages.search.none', { query: query.trim() })} />
               ) : (
-                <Empty
-                  description={
-                    <>
-                      <Typography.Title level={2}>{t('packages.list.none')}</Typography.Title>
-                      {rich('packages.list.none.hint', { code: (chunks) => <code>{chunks}</code> })}
-                    </>
-                  }
-                >
-                  {list.writable && (
-                    <Flex gap="small" justify="center">
-                      {getButton(true, 'get-empty')}
-                      {newButton(true, 'new-empty')}
-                    </Flex>
-                  )}
-                </Empty>
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('packages.list.none')} />
               ),
           }}
           columns={[
             {
               title: t('frame.package'),
               key: 'package',
+              width: 176,
               defaultSortOrder: 'ascend',
               sorter: (a, b) => byText(nameOf(a), nameOf(b)) || byText(a.repository, b.repository),
               render: (_, row) => <PackageName row={row} onOpen={() => onOpen(row.repository, list.writable)} />,
@@ -243,11 +232,11 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
               dataIndex: ['package', 'description'],
               ellipsis: { tooltip: true },
             },
-            { title: t('packages.branch'), key: 'branch', width: 128, render: (_, row) => <BranchFact state={row} /> },
+            { title: t('packages.branch'), key: 'branch', width: 96, render: (_, row) => <BranchFact state={row} /> },
             {
               title: t('packages.lastCommit'),
               key: 'head',
-              width: 208,
+              width: 200,
               sorter: (a, b) => (a.head === null ? 0 : Date.parse(a.head.at)) - (b.head === null ? 0 : Date.parse(b.head.at)),
               render: (_, row) => <LastCommit row={row} at={at} />,
             },
@@ -267,7 +256,7 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
   const writable = result.kind === 'read' && result.list.configured ? result.list.writable : undefined;
   return (
     <Page
-      title={t('packages.screen.title')}
+      title={title}
       tags={writable === false ? <Tag>{t('packages.readOnly.tag')}</Tag> : undefined}
       extra={writable === undefined ? [refreshButton] : [refreshButton, getButton(writable), newButton(writable)]}
     >

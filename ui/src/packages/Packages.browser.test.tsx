@@ -63,8 +63,8 @@ describe('the Packages screen', () => {
       ],
     });
 
-    await expect.element(page.getByRole('heading', { level: 1, name: 'Packages' })).toBeVisible();
-    await expect.element(page.getByRole('heading', { level: 2, name: 'Packages (5)' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { level: 1, name: 'Packages (5)' })).toBeVisible();
+    expect(page.getByRole('heading', { name: /^Packages/ }).elements()).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/Deployed state on the node|The packages of the working folder|127\.0\.0\.1:8081/);
     expect(listed()).toEqual(['billing', 'orders', 'returns', 'shipping', 'stock']);
     expect(packages().getByRole('columnheader').elements().map((h) => h.textContent)).toEqual(['Package', 'Description', 'Branch', 'Last commit', 'Changes', 'Deployed']);
@@ -114,12 +114,12 @@ describe('the Packages screen', () => {
 
     await search.fill('INVOICE');
     await expect.poll(listed).toEqual(['billing']);
-    await expect.element(page.getByRole('heading', { level: 2, name: 'Packages (1)' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { level: 1, name: 'Packages (1)' })).toBeVisible();
     await search.fill('ship');
     await expect.poll(listed).toEqual(['shipping']);
     await search.fill('payroll');
     await expect.element(packages().getByText('No package matches “payroll”')).toBeVisible();
-    await expect.element(page.getByRole('heading', { level: 2, name: 'Packages (0)' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { level: 1, name: 'Packages (0)' })).toBeVisible();
     await search.fill('');
     await expect.poll(listed).toEqual(['billing', 'orders', 'shipping']);
   });
@@ -260,16 +260,13 @@ describe('the Packages screen', () => {
     await expect.element(page.getByRole('heading', { level: 2, name: 'No working folder' })).toBeVisible();
   });
 
-  test('says when the working folder holds no package', async () => {
+  test('says when the working folder holds no package, with no explaining text and no second Get or New', async () => {
     open({ plain: ['docs'] });
 
-    await expect.element(page.getByRole('heading', { level: 2, name: 'No packages' })).toBeVisible();
-    expect(document.body.textContent).not.toMatch(/docs/);
-    await packages().getByRole('button', { name: 'Get a package…' }).click();
-    await expect.element(page.getByRole('dialog', { name: 'Get a package' })).toBeVisible();
-    await page.getByRole('dialog', { name: 'Get a package' }).getByRole('button', { name: 'Cancel' }).click();
-    await packages().getByRole('button', { name: 'New package' }).click();
-    await expect.element(page.getByRole('dialog', { name: 'New package' })).toBeVisible();
+    await expect.element(packages().getByText('No packages', { exact: true })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/docs|working folder|package\.yaml/);
+    expect(page.getByRole('button', { name: 'Get a package…' }).elements()).toHaveLength(1);
+    expect(page.getByRole('button', { name: 'New package' }).elements()).toHaveLength(1);
   });
 
   test('is marked read-only under RAIL8_READ_ONLY, and says when not every folder is listed', async () => {
@@ -433,8 +430,7 @@ describe('the Packages screen in another language', () => {
       ],
     });
 
-    await expect.element(page.getByRole('heading', { level: 1, name: 'Balíčky' })).toBeVisible();
-    await expect.element(page.getByRole('heading', { level: 2, name: 'Balíčky (3)' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { level: 1, name: 'Balíčky (3)' })).toBeVisible();
     const czech = page.getByRole('table', { name: 'Balíčky' });
     const row = (repository: string) => czech.getByRole('row').filter({ hasText: repository });
     await expect.element(row('orders')).toMatchTextContent('Seed Author, před 22 dny');

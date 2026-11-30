@@ -57,18 +57,22 @@ that names it, with that name as its `aria-label`; every other action is a butto
 Reference: Pro's Search Table; in Rail8, Packages (`packages-*.png`, `packages-search-*.png`), and Messages
 (`messages-*.png`) for a list with a search form.
 
-- `Page` with the title, the page's actions in `extra` (Refresh as an icon button first, the main one last and
-  primary), and no `content`.
-- One card per list: a ProTable with `headerTitle` (a heading of level 2) that holds the count of the rows it shows,
-  such as "Packages (2)", `search={false}`, `options={false}`, and `toolbar.search` at the card's top right, an
-  `Input.Search` with `allowClear` and an `aria-label`, which narrows the rows as it is typed over the texts the rows
-  show, such as a name and a description. A column of few values that people pick rows by gets `filters`; a column it
+- `Page` with the title, which holds the count of the rows the list shows once it is read, such as "Packages (2)",
+  the page's actions in `extra` (Refresh as an icon button first, the main one last and primary), and no `content`.
+  The page's title is its one heading: the card has no `headerTitle`.
+- One card per list: a ProTable with `search={false}`, `options={false}`, and `toolbar.search` at the card's top
+  left, an `Input.Search` with `allowClear` and an `aria-label`, which narrows the rows as it is typed over the texts
+  the rows show, such as a name and a description. A column of few values that people pick rows by gets `filters`; a column it
   makes sense to order by, such as a name or a date, gets a `sorter`. A list filtered by many fields uses a search form
   instead, as Messages does.
 - Plain columns: one fact per column, one line where it fits. The details of an object belong on its own page.
 - The name column is a link (`Button type="link"` with the class `rail8-link`) that opens the object's tab.
 - The status column is the status vocabulary below.
-- A search that matches no row says so in the table, with the text searched for.
+- A text column that tells objects apart, such as a description, takes the width the other columns leave and is cut
+  to one line (`ellipsis`), whole on hover; every other column has its `width`.
+- An empty list says so in the table, in a few words (`Empty` with `Empty.PRESENTED_IMAGE_SIMPLE`), with no
+  explanation and none of the page's actions repeated. A search that matches no row says so the same way, with the
+  text searched for.
 - A second list of the same page is a second card below.
 
 ## A detail page
@@ -122,7 +126,7 @@ The content area always shows one of these.
 | State | What shows |
 | --- | --- |
 | Loading | `ReadSpinner` with what is read, such as "Reading the packages", in place of the content |
-| Empty | `Empty` saying what is missing, how to get it, and the action if there is one; in place of a whole page's content it starts with a heading of level 2 |
+| Empty | `Empty` saying what is missing, with no explanation, and an action the page does not already show, if there is one; in place of a whole page's content it starts with a heading of level 2 |
 | Failed | `Alert type="error" showIcon`: "The … could not be read", the reason, and Try again as its action |
 | Partly read | `Alert type="warning" showIcon` above the content, saying what is missing |
 
