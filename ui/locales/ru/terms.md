@@ -35,3 +35,5 @@ and does not inflect them; the sentence around them is built so that it needs no
 - Operator
 - Message bodies
 - Secret administrator
+
+The heading of the endpoint form's group of connection settings is translated all the same: "Соединение", like "В потоке" beside it.

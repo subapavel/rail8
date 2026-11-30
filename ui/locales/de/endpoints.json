@@ -59,7 +59,7 @@
   "endpoints.form.componentsUnread": "Die Komponenten des Knotens konnten nicht gelesen werden: {reason}",
   "endpoints.form.describing": "Die Beschreibung der Komponente wird gelesen",
   "endpoints.form.edit": "Bearbeiten",
-  "endpoints.form.group.connection": "Connection",
+  "endpoints.form.group.connection": "Verbindung",
   "endpoints.form.group.flow": "Im Flow",
   "endpoints.form.invalid": "Einige Einstellungen sind ungültig. Korrigieren Sie sie und speichern Sie dann.",
   "endpoints.form.noComponent": "Der Knoten bietet keine Komponente des Schemas {scheme}.",
