@@ -96,18 +96,21 @@ connection key `eshop/rest` or `acme/erp/rest`.
 
 | What | Of | Changes at | Used for |
 | --- | --- | --- | --- |
-| `revision` | one object | a save, a discard, an activation | the history; people |
+| `revision` | one object | a save, a discard, a consent, a withdrawal, an activation | the history; people |
 | `version` | one object | an activation: 1, 2, 3 … | going back, as `fromVersion`; people |
 | `activation` | one object | an activation: a new random 64-bit id, never reused | the connection's version in a node's snapshot, so a producer is never taken for other values; the binding |
 | `incarnation` | one row | the row's creation: a new random 64-bit id | the tokens and the binding, so a row deleted and created again never matches an old request |
-| `etag` | one object | any change of its row's revision, draft or consent | `expect` of every save, discard, consent, withdrawal and activation |
+| `etag` | one object | any change of what a read of it shows, but for its run, its stop, the nodes and the form | `expect` of every save, discard, consent, withdrawal and activation |
 | `run` | one connection | a stop, a start, a removal | `expect` of a stop and a start |
 | `generation` | the environment | an activation, a stop, a start, the switch of mocks, a batch of binding again | the deploy's record; each node's report |
 
-- `etag` is the SHA-256 of the row's incarnation, revision, draft and consent, as opaque text, and for a key no row
-  holds the SHA-256 of the same array with no incarnation, revision 0, and no draft or consent; `run` is its
-  incarnation and a counter. Neither is secret or bound: they only say what the caller saw. A write whose `expect`
-  differs is 412 `changed`, answering the object as it is now.
+- `etag` is the digest of the answer beside it: base64url without padding of the SHA-256 of the RFC 8785 JSON of
+  `["rail8 etag v3", answer]`. The answer is the object as a read shows it, without `etag`, `run`, `stopped`, `nodes`
+  and `form` at its top, and without `set`, `kind`, `changedAt`, `changedBy` and `unreadable` in each entry of
+  `secrets`; a member of the same name deeper in it, such as a field of the values named `run`, is covered. `run` is
+  the row's incarnation and a counter. Neither is secret or bound: they only say what the caller saw. A write compares
+  its `expect` with the `etag` of the object as its locked row is now; when it differs, it is 412 `changed`, answering
+  that object. Only an object carries an `etag`: no refusal's `values` hold one.
 - A stop or a start states `run`, not `etag`. So an operator who stops a connection never refuses an administrator's
   pending activation, nor the other way round, and a stop delayed past a colleague's stop and start is refused.
 - A draft never raises the generation and never wakes a node.
@@ -261,10 +264,12 @@ so a save carries a body of 64 KiB, and an import's at most 4 MiB.
 A `note` is at most 200 printable characters, kept in the history and the audit row: a pipeline names the commit that
 was approved, so the history says more than the technical account that activated.
 
-A key that no row holds has one fixed `etag`, the same for every such key. A read of a key that no row holds and no
-deployed system names is 404 `not-found`, carrying that `etag`; a key that a deployed system names and no row holds
-reads as an object with nothing in force and that `etag`. A first save states it and creates the row, so a connection
-is configured before its system is deployed.
+A key that no row holds has an answer too: `incarnation` null, `revision` `"0"`, nothing in force, no draft, and
+`deployed`, whether a deployed system names it. Its `etag` is that answer's, so it changes when a deployment comes to
+name the key. A read of a key that no row holds and no deployed system names is 404 `not-found`, answering that object
+as a 412 does; a key that a deployed system names and no row holds reads as that object. A first save states its `etag`
+and creates the row, so a connection is configured before its system is deployed. The 404 of a write carries no
+object.
 
 `GET /admin/systems` of the design of systems and connections reads each connection's state from here: set, mocked,
 stopped, missing, or a draft waiting.
@@ -272,11 +277,11 @@ stopped, missing, or a draft waiting.
 ### One connection, as the screen shows it
 
 ```json
-{"kind": "connection", "key": "acme/erp/rest", "system": "acme/erp", "adapter": "http", "revision": 12,
- "etag": "…", "run": "…",
+{"kind": "connection", "key": "acme/erp/rest", "system": "acme/erp", "deployedAdapter": "http", "deployed": true,
+ "adapter": "http", "incarnation": "…", "revision": "12", "version": 4, "activation": "…", "etag": "…", "run": "…",
  "inForce": {"version": 4, "values": {"url": "https://erp.acme.example:8443/api", "timeoutMs": 5000,
              "password": "secret://erp-pw"},
-             "activatedAt": "…", "activatedBy": "jana", "generation": 381, "binding": "ok"},
+             "activatedAt": "…", "activatedBy": "jana", "generation": "381", "binding": "ok"},
  "draft": null,
  "stopped": null,
  "secrets": [{"field": "password", "name": "erp-pw", "kinds": ["value", "credentials"], "kind": "value",
@@ -286,11 +291,14 @@ stopped, missing, or a draft waiting.
  "form": ["the adapter's connection form, format 2"]}
 ```
 
-- With a draft: `"draft": {"values", "mock", "removed", "savedAt", "savedBy", "changes": [{field, from, to}],
+- With a draft: `"draft": {"id", "values", "mock", "removed", "savedAt", "savedBy", "changes": [{field, from, to}],
   "problems": [{field, code, direction}], "consent": null | {"digest", "sends": [{secret, server}],
   "given": null | {at, by}}}`. `problems` and `consent` are computed at the read, so the form shows what an activation
   would refuse before anyone presses it. `consent` is null when the draft needs none; its `sends` are the pairs that
-  need it.
+  need it. What the answer says of a draft (`problems`, `sends`, `consent`, and `secrets`) is computed for the draft's
+  own adapter; `adapter` and `form` at the top are those of the version in force.
+- `incarnation`, `revision`, `activation`, `draft.id` and `inForce.generation` are decimal strings, so a counter or an
+  id beyond 2^53 is read exactly.
 - `binding` is `ok` or `fails`.
 - A node `holds` the version in force (`yes`) when its lease holds, its `config_epoch` is its epoch, its
   `config_generation` and `config_stamp` are the store's, and its `config_refused` does not name the object. It is
@@ -298,7 +306,8 @@ stopped, missing, or a draft waiting.
   `no` for a moment even for an object that did not change; the screen never shows `yes` for a node that lacks it.
 - `secrets` comes from the secret store's list: it shows that a secret changed, never its value.
 - `usedBy` comes from `deployment_connection_uses`, paged, with the digest of the whole sorted set of uses that a
-  confirmation states.
+  confirmation states. The uses, and the list the digest hashes, are ordered by flow, step, direction, then connection,
+  then address, before the page is cut.
 
 ### Every write
 
@@ -391,7 +400,8 @@ else. The consent is held on the object and given to the exact draft it covers.
   that of the draft as it is now, it is 412 `changed`, answering the object; so a draft
   changed after the secret administrator read it, through the API or in SQL, is never consented unseen. With no draft,
   or one that needs none, it is 409 `nothing-to-consent`. `digest: null` withdraws a consent given by mistake. A
-  consent and a withdrawal change the `etag`, so of two secret administrators the later one sees the earlier one's act.
+  consent and a withdrawal raise the revision and so change the `etag`: of two secret administrators the later one sees
+  the earlier one's act, even within one instant.
 - **The consent belongs to its draft.** An activation uses it up; a discard, or a save that changes what the draft
   sends, drops it; a save that keeps what it sends keeps it. A consent of an earlier draft never verifies for a later
   one, since each draft has its own id. A version in force carries its own consent in its bound body.
@@ -413,8 +423,8 @@ else. The consent is held on the object and given to the exact draft it covers.
 - Each body in force is bound: an HMAC-SHA256 tag through the secret store's binding (a subkey of the store's key, HKDF
   info `rail8 settings v1 bind`, named by the key's id) over the RFC 8785 JSON array `["rail8 config v1", kind, key,
   incarnation, version, activation, format, body]`. A consent is bound over `["rail8 consent v1", kind, key,
-  incarnation, draft id, activation in force or null, digest]`. The integers of these arrays and of the `etag`'s are
-  written as decimal strings, since RFC 8785 writes a number as a double and a random 64-bit id would lose its low
+  incarnation, draft id, activation in force or null, digest]`. The integers of these arrays, and the ids and counters of an
+  object's answer, are written as decimal strings, since RFC 8785 writes a number as a double and a random 64-bit id would lose its low
   bits. A value of a body that is a number beyond ±2^53 is refused at its save (422 `invalid`), so a body's canonical
   JSON is exact.
 - A node refuses a body in force that is unbound or whose tag does not verify, whether it names a secret or not, at its
@@ -810,7 +820,7 @@ This is a loop of activations, not a change list.
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `bad-request` | a path or a body not of the route's form, a key the parser refuses among them, naming the rule it breaks, or without `expect`; after the caller's authorisation, before any read of the store, with no audit row. A well-formed key that no row holds is 404; in an import file a refused key is a problem of that file |
-| 404 | `not-found` | a read of a key no row holds and no deployed system names; a `fromVersion` whose history row is gone |
+| 404 | `not-found` | a read of a key no row holds and no deployed system names, answering the object; a `fromVersion` whose history row is gone |
 | 409 | `no-draft`, `nothing-to-consent` | a discard or activation without a draft; a consent with no draft, or to one that needs none |
 | 409 | `not-set` | a stop or start of a connection with nothing in force |
 | 409 | `consent-needed` | an activation or a test of a draft whose consent is missing or does not verify, by a caller who does not consent by the same act; names the pairs |

@@ -14,8 +14,11 @@ import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -66,7 +69,7 @@ abstract class ConfigStoreContract {
     abstract ConfigObjects configStore(SecretStore secrets, Function<String, Optional<ConfigObjects.Adapter>> adapters, Clock clock,
                                        RandomGenerator random, Consumer<String> warn, ConfigFiles files);
 
-    /** Records the deployed definition of system {@code system}, as a deploy writes it. */
+    /** Records the deployed definition of system {@code system}, as a deploy writes it, in place of the one before. */
     abstract void deploySystem(String system, JsonObject definition);
 
     /** Records a deployed flow's use of a connection, as a deploy writes it. */
@@ -120,6 +123,24 @@ abstract class ConfigStoreContract {
     /** Lets the lease of node {@code node} lapse. */
     abstract void lapse(String node);
 
+    /** Clears the tag of the version in force of {@code ref}, its key id as it was. */
+    abstract void clearTag(Ref ref);
+
+    /** Clears the tag of the activation of version {@code version} of {@code ref} in its history, its key id as it was. */
+    abstract void clearTag(Ref ref, int version);
+
+    /** Deletes the activation of version {@code version} of {@code ref} from its history. */
+    abstract void removeVersion(Ref ref, int version);
+
+    /** Writes {@code by} as the giver of the consent of {@code ref}. */
+    abstract void consentBy(Ref ref, String by);
+
+    /** Writes {@code revision} as the revision of {@code ref}, and {@code generation} as the generation of its version in force. */
+    abstract void counters(Ref ref, long revision, long generation);
+
+    /** Deletes every deployed flow's use of the connection {@code connection}. */
+    abstract void unuse(String connection);
+
     // ------------------------------------------------------------------------------------------------- nodes
 
     static final Instant START = Instant.parse("2026-11-26T10:00:00Z");
@@ -146,7 +167,8 @@ abstract class ConfigStoreContract {
             Field.integer("timeoutMs", "Timeout (ms)", "How long.").byDefault(30_000),
             Field.secret("token", "Token", "The login."),
             Field.secret("pin", "Pinned certificate", "The partner's certificate."),
-            Field.text("inbox", "Inbox", "Where the partner's messages arrive.").required().in());
+            Field.text("inbox", "Inbox", "Where the partner's messages arrive.").required().in(),
+            Field.text("run", "Run", "A label of the partner's run, which the token covers like any other value."));
     static final ConfigObjects.Adapter WEB = new ConfigObjects.Adapter(new Forms(WEB_FORM, Settings.NONE,
             Map.of(Direction.IN, Forms.Reach.CONNECTION, Direction.OUT, Forms.Reach.CONNECTION)), Set.of("https"));
 
@@ -326,8 +348,10 @@ abstract class ConfigStoreContract {
                 .put("password", password)));
     }
 
+    /** {@code view}, captured, after checking that its {@code etag} is the digest of the answer beside it. */
     ConfigStore.ObjectView seen(ConfigStore.ObjectView view) {
         captured.add(view.json().encode());
+        assertEquals(Answers.etag(view.json()), view.etag(), "the etag is the digest of its answer: " + view.json().encode());
         return view;
     }
 
@@ -340,7 +364,7 @@ abstract class ConfigStoreContract {
         try {
             return n.store.read(ref).etag();
         } catch (ConfigRefusal notFound) {
-            return notFound.values().getString("etag");
+            return notFound.object().orElseThrow().etag();
         }
     }
 
@@ -376,10 +400,13 @@ abstract class ConfigStoreContract {
         return activate(n, ref);
     }
 
+    /** The refusal of {@code call}, captured: no etag in its values, and the etag of the object it answers is that object's digest. */
     ConfigRefusal refused(Executable call) {
         ConfigRefusal r = assertThrows(ConfigRefusal.class, call);
         captured.add(r.getMessage());
         captured.add(r.body().encode());
+        assertFalse(r.values().containsKey("etag"), "a refusal's values hold no etag: " + r.body().encode());
+        r.object().ifPresent(this::seen);
         return r;
     }
 
@@ -455,11 +482,11 @@ abstract class ConfigStoreContract {
         ConfigRefusal r = refused(() -> a.store.read(API));
         assertEquals(404, r.status());
         assertEquals("not-found", r.code());
-        String none = r.values().getString("etag");
+        String none = r.object().orElseThrow().etag();
         assertNotNull(none);
         deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "web"))));
         ConfigStore.ObjectView view = read(a, API);
-        assertEquals(none, view.etag());
+        assertNotEquals(none, view.etag(), "the answer says the key is deployed, so its etag is another");
         assertEquals("web", view.json().getString("deployedAdapter"));
         assertEquals(0, view.json().getInteger("version"));
         assertNull(view.json().getValue("inForce"));
@@ -575,6 +602,338 @@ abstract class ConfigStoreContract {
         refused(400, "bad-request", () -> a.store.write(CONNECTIONS, ACME, new Change.Stop("1.0")));
         assertEquals("/v2", read(a, API).json().getJsonObject("draft").getJsonObject("values").getString("path"),
                 "no refused write changed the object");
+    }
+
+    // ------------------------------------------------------------------------------------------------- the token
+
+    /** A verb that states the etag its author read. */
+    enum Verb { SAVE, REMOVE, GO_BACK, DISCARD, CONSENT, ACTIVATE }
+
+    /**
+     * What the suite writes of one kind: its object, the body of a first version put in force, a draft, another draft that sends
+     * the same pairs, and the verbs of the kind that state an etag.
+     */
+    record Fixture(Ref ref, JsonObject first, JsonObject draft, JsonObject other, List<Verb> verbs) { }
+
+    static Fixture fixture(Ref.Kind kind) {
+        return switch (kind) {
+            case CONNECTION -> new Fixture(API, body(PLAIN), body(with(PARTNER, "path", "/v1")), body(with(PARTNER, "path", "/v2")),
+                    List.of(Verb.SAVE, Verb.REMOVE, Verb.GO_BACK, Verb.DISCARD, Verb.CONSENT, Verb.ACTIVATE));
+            case SYSTEM -> new Fixture(ACME, instanceName("ACME"), instanceName("ACME production"), instanceName("ACME test"),
+                    List.of(Verb.SAVE, Verb.REMOVE, Verb.GO_BACK, Verb.DISCARD, Verb.ACTIVATE));
+        };
+    }
+
+    static JsonObject instanceName(String name) {
+        return new JsonObject().put("instanceName", name);
+    }
+
+    /** A save of {@code body}, of the kind of {@code ref}. */
+    static Change saveOf(Ref ref, String expect, JsonObject body) {
+        return switch (ref.kind()) {
+            case CONNECTION -> new Change.Save(expect, body.getString("adapter"), body.getJsonObject("values").getMap(), Optional.empty());
+            case SYSTEM -> new Change.SaveSystem(expect, body.getString("instanceName"));
+        };
+    }
+
+    /** {@code verb} of {@code ref} stating {@code expect}: a save of {@code body}, going back to {@code version}, a consent to {@code digest}. */
+    static Change change(Ref ref, Verb verb, String expect, JsonObject body, int version, String digest) {
+        return switch (verb) {
+            case SAVE -> saveOf(ref, expect, body);
+            case REMOVE -> new Change.Remove(expect);
+            case GO_BACK -> new Change.GoBack(expect, version);
+            case DISCARD -> new Change.Discard(expect);
+            case CONSENT -> new Change.Consent(expect, Optional.of(digest));
+            case ACTIVATE -> new Change.Activate(expect, Optional.empty(), Optional.empty());
+        };
+    }
+
+    /** Puts the fixture's first version in force as version 1, by one who holds both roles, and saves its draft. */
+    void prepare(Node n, Fixture f) {
+        partnerSecrets(n);
+        write(n, BOTH, f.ref(), saveOf(f.ref(), etag(n, f.ref()), f.first()));
+        write(n, BOTH, f.ref(), new Change.Activate(etag(n, f.ref()), Optional.empty(), Optional.empty()));
+        write(n, BOTH, f.ref(), saveOf(f.ref(), etag(n, f.ref()), f.draft()));
+    }
+
+    /** The digest of the consent the draft of {@code answer} needs, null when it needs none. */
+    static String consentDigest(JsonObject answer) {
+        JsonObject draft = answer.getJsonObject("draft");
+        JsonObject consent = draft == null ? null : draft.getJsonObject("consent");
+        return consent == null ? null : consent.getString("digest");
+    }
+
+    /** What an answer shows of a body: a connection's adapter and values, or a system's instance name. */
+    static JsonObject shown(JsonObject body) {
+        return body.containsKey("instanceName") ? instanceName(body.getString("instanceName"))
+                : new JsonObject().put("adapter", body.getString("adapter")).put("values", body.getJsonObject("values"));
+    }
+
+    long revision(Node n, Ref ref) {
+        return Long.parseLong(read(n, ref).json().getString("revision"));
+    }
+
+    @Test
+    @Tag("1.1") @Tag("R1.4") @Tag("R1.14") @Tag("R3.9") @Tag("R4.12") @Tag("R4.15")
+    void theTokenIsTheDigestOfTheAnswerBesideItAndOnlyAnObjectCarriesOne() {
+        Node a = node("a");
+        partnerSecrets(a);
+        ConfigRefusal notFound = refused(() -> a.store.read(API));
+        assertEquals(404, notFound.status());
+        assertTrue(notFound.object().isPresent(), "a read's 404 answers the object");
+        String slow = save(a, API, with(PARTNER, "run", "slow")).etag();
+        tamperDraft(API, body(with(PARTNER, "run", "fast")));
+        assertNotEquals(slow, read(a, API).etag(), "a field of the draft named run is covered");
+        consent(a, SECRETS, API);
+        activate(a, CONNECTIONS, API);
+        write(a, CONNECTIONS, API, new Change.Stop(read(a, API).run()));
+        write(a, CONNECTIONS, API, new Change.Start(read(a, API).run()));
+        save(a, API, PLAIN);
+        write(a, CONNECTIONS, API, new Change.GoBack(etag(a, API), 1));
+        write(a, CONNECTIONS, API, new Change.Remove(etag(a, API)));
+        write(a, CONNECTIONS, API, new Change.Discard(etag(a, API)));
+        refused(412, "changed", () -> a.store.write(CONNECTIONS, API, new Change.Discard(slow)));
+        for (ConfigStore.ObjectView item : a.store.list(new ConfigStore.Query(Ref.Kind.CONNECTION, Optional.empty(), Optional.empty(), 10,
+                Optional.empty())).items()) {
+            seen(item);
+        }
+
+        ConfigRefusal removeNone = refused(() -> a.store.write(CONNECTIONS, FILES, new Change.Remove(etag(a, FILES))));
+        assertEquals(404, removeNone.status());
+        assertEquals(Optional.empty(), removeNone.object(), "the 404 of a write carries no object");
+        ConfigRefusal backToNone = refused(() -> a.store.write(CONNECTIONS, API, new Change.GoBack(etag(a, API), 9)));
+        assertEquals(404, backToNone.status());
+        assertEquals(Optional.empty(), backToNone.object(), "the 404 of a write carries no object");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Ref.Kind.class)
+    @Tag("1.2") @Tag("R1.4")
+    void aDraftChangedBetweenTheReadAndTheWriteIsChangedForEveryVerbAndGoesInForceOnceReadAgain(Ref.Kind kind) {
+        Node a = node("a");
+        Fixture f = fixture(kind);
+        prepare(a, f);
+        JsonObject first = read(a, f.ref()).json();
+        String stale = first.getString("etag");
+        tamperDraft(f.ref(), f.other());
+        for (Verb verb : f.verbs()) {
+            ConfigRefusal r = refused(() -> a.store.write(BOTH, f.ref(), change(f.ref(), verb, stale, f.draft(), 1, consentDigest(first))));
+            assertEquals(412, r.status(), verb + ": " + r.getMessage());
+            assertEquals("changed", r.code(), verb.name());
+            assertEquals(read(a, f.ref()).json(), r.object().orElseThrow().json(), verb + " answers the object as it is now");
+        }
+        ConfigStore.ObjectView active = write(a, BOTH, f.ref(), new Change.Activate(etag(a, f.ref()), Optional.empty(), Optional.empty()));
+        assertEquals(shown(f.other()), shown(active.json().getJsonObject("inForce")), "the changed draft is in force");
+    }
+
+    /** One change, made alone, of what an answer shows. */
+    enum Stale { VALUE, ORDER, SECRET, GIVER, TAG_IN_FORCE, KEPT_TAG, KEPT_ROW, USES, ADAPTER }
+
+    /** A draft that names a secret not set yet and lists two allowed hosts. */
+    static final Map<String, Object> WAITING = with(PARTNER, "pin", "secret://partner.later", "path", "/d", "allowedHosts",
+            List.of("a.example", "b.example"));
+
+    /** What {@code verb} answers once stated with the etag read after {@code change}: empty when it goes through, else its status and code. */
+    static Optional<String> after(Stale change, Verb verb) {
+        Optional<String> adapterDiffers = change == Stale.ADAPTER ? Optional.of("409 adapter-differs") : Optional.empty();
+        return switch (verb) {
+            case SAVE, GO_BACK -> adapterDiffers;
+            case REMOVE, DISCARD, CONSENT -> Optional.empty();
+            case ACTIVATE -> switch (change) {
+                case SECRET -> Optional.empty();
+                case ADAPTER -> adapterDiffers;
+                case VALUE, ORDER, GIVER, TAG_IN_FORCE, KEPT_TAG, KEPT_ROW, USES -> Optional.of("422 incomplete");
+            };
+        };
+    }
+
+    @ParameterizedTest
+    @EnumSource(Stale.class)
+    @Tag("1.3") @Tag("R1.6") @Tag("R3.4") @Tag("R3.5") @Tag("R4.1") @Tag("R4.13")
+    void whatTheAnswerShowsChangedAloneMakesTheTokenStaleForEveryVerb(Stale change) {
+        Node a = node("a");
+        partnerSecrets(a);
+        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "web"))));
+        save(a, API, PARTNER);
+        activate(a, BOTH, API);
+        inForce(a, API, PLAIN);
+        save(a, API, WAITING);
+        consent(a, SECRETS, API);
+        String first = etag(a, API);
+        switch (change) {
+            case VALUE -> tamperDraft(API, body(with(WAITING, "path", "/x")));
+            case ORDER -> tamperDraft(API, body(with(WAITING, "allowedHosts", List.of("b.example", "a.example"))));
+            case SECRET -> secret(a, "partner.later", "the-later-value");
+            case GIVER -> consentBy(API, "secrets-too");
+            case TAG_IN_FORCE -> clearTag(API);
+            case KEPT_TAG -> clearTag(API, 1);
+            case KEPT_ROW -> removeVersion(API, 1);
+            case USES -> use("orders/send", "partner", API.key(), "web", "out", true);
+            case ADAPTER -> deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "sftp"))));
+        }
+        Object changed = snapshot();
+        for (Verb verb : fixture(Ref.Kind.CONNECTION).verbs()) {
+            setBack(changed);
+            JsonObject now = read(a, API).json();
+            assertNotEquals(first, now.getString("etag"), change.name());
+            ConfigRefusal r = refused(() -> a.store.write(BOTH, API, change(API, verb, first, body(with(WAITING, "path", "/e")), 2, consentDigest(now))));
+            assertEquals(412, r.status(), verb + ": " + r.getMessage());
+            assertEquals("changed", r.code(), verb.name());
+            JsonObject object = r.object().orElseThrow().json();
+            assertEquals(read(a, API).json(), object, verb + " answers the object a read gives next");
+            Change fresh = change(API, verb, object.getString("etag"), body(with(WAITING, "path", "/e")), 2, consentDigest(object));
+            Optional<String> refusal = after(change, verb);
+            if (refusal.isEmpty()) {
+                write(a, BOTH, API, fresh);
+            } else {
+                ConfigRefusal f = refused(() -> a.store.write(BOTH, API, fresh));
+                assertEquals(refusal.get(), f.status() + " " + f.code(), verb + ": " + f.getMessage());
+            }
+        }
+        if (change == Stale.VALUE || change == Stale.ORDER) {
+            setBack(changed);
+            tamperDraft(API, body(WAITING));
+            assertEquals(first, etag(a, API), "a draft set back to its first stored text has its first etag again");
+        }
+    }
+
+    @Test
+    @Tag("1.3") @Tag("R3.4") @Tag("R4.13")
+    void aSystemsVersionInForceWhoseTagIsClearedMakesASaveOfItStale() {
+        Node a = node("a");
+        Fixture f = fixture(Ref.Kind.SYSTEM);
+        prepare(a, f);
+        String first = etag(a, f.ref());
+        Object before = snapshot();
+        assertNull(write(a, CONNECTIONS, f.ref(), saveOf(f.ref(), first, f.first())).json().getValue("draft"),
+                "a save of the version in force drops the draft");
+        setBack(before);
+        clearTag(f.ref());
+        refused(412, "changed", () -> a.store.write(CONNECTIONS, f.ref(), saveOf(f.ref(), first, f.first())));
+    }
+
+    @Test
+    @Tag("1.4") @Tag("R4.3")
+    void aKeyADeploymentNamesHasAnotherTokenThanAKeyNothingNames() {
+        Node a = node("a");
+        ConfigRefusal r = refused(() -> a.store.read(ACME));
+        assertEquals(404, r.status());
+        assertEquals("not-found", r.code());
+        ConfigStore.ObjectView none = r.object().orElseThrow();
+        assertEquals(false, none.json().getBoolean("deployed"));
+        deploySystem("acme", new JsonObject().put("connections", new JsonObject()));
+        ConfigStore.ObjectView deployed = read(a, ACME);
+        assertEquals(true, deployed.json().getBoolean("deployed"));
+        assertNotEquals(none.etag(), deployed.etag());
+        refused(412, "changed", () -> a.store.write(CONNECTIONS, ACME, new Change.SaveSystem(none.etag(), "ACME")));
+    }
+
+    @Test
+    @Tag("1.5") @Tag("R1.6") @Tag("R2.2")
+    void aStopAStartAndANodesReportLeaveTheTokenValid() {
+        Node a = node("a");
+        inForce(a, API, PLAIN);
+        save(a, API, with(PLAIN, "path", "/v2"));
+        String before = etag(a, API);
+        write(a, CONNECTIONS, API, new Change.Stop(read(a, API).run()));
+        write(a, CONNECTIONS, API, new Change.Start(read(a, API).run()));
+        ConfigStore.State state = a.store.state(ConfigStore.Held.nothing());
+        a.store.holds("a", epoch("a"), state.generation(), state.stamp(), ConfigStore.Refused.none());
+        assertEquals("yes", holdsOf(a, API, "a"), "the node's report is in the answer");
+        assertEquals(before, etag(a, API));
+        write(a, CONNECTIONS, API, new Change.Activate(before, Optional.empty(), Optional.empty()));
+    }
+
+    @Test
+    @Tag("1.5") @Tag("R4.14")
+    void aStopWhoseHistoryRowTrimsTheVersionThatSentTheDraftsPairsMakesTheTokenStale() {
+        Node a = node("a");
+        partnerSecrets(a);
+        a.store.limits(new ConfigObjects.Limits(ConfigObjects.MAX_CONNECTIONS, ConfigObjects.MAX_SYSTEMS, 4, 1));
+        save(a, API, PARTNER);
+        activate(a, BOTH, API);
+        inForce(a, API, PLAIN);
+        save(a, API, with(PARTNER, "path", "/v2"));
+        assertNull(read(a, API).json().getJsonObject("draft").getValue("consent"), "a kept version sent the draft's pairs");
+        String before = etag(a, API);
+        write(a, CONNECTIONS, API, new Change.Stop(read(a, API).run()));
+        ConfigRefusal r = refused(() -> a.store.write(BOTH, API, new Change.Activate(before, Optional.empty(), Optional.empty())));
+        assertEquals(412, r.status(), r.getMessage());
+        JsonArray sends = r.object().orElseThrow().json().getJsonObject("draft").getJsonObject("consent").getJsonArray("sends");
+        assertFalse(sends.isEmpty(), "the 412 shows the pairs that now need consent");
+        write(a, BOTH, API, new Change.Activate(r.object().orElseThrow().etag(), Optional.empty(), Optional.empty()));
+        assertEquals(sends, audited("config.activate").getLast().getJsonObject("detail").getJsonArray("sends"), "the pairs it consented to");
+    }
+
+    @Test
+    @Tag("1.6") @Tag("R4.5")
+    void countersBeyondTwoToTheFiftyThirdAreDecimalStringsAndTheirTokenIsWritten() {
+        Node a = node("a");
+        inForce(a, API, PLAIN);
+        save(a, API, with(PLAIN, "path", "/v2"));
+        long big = (1L << 53) + 1;
+        counters(API, big, big);
+        JsonObject answer = read(a, API).json();
+        assertEquals("9007199254740993", answer.getValue("revision"));
+        assertEquals("9007199254740993", answer.getJsonObject("inForce").getValue("generation"));
+        ConfigStore.ObjectView discarded = write(a, CONNECTIONS, API, new Change.Discard(answer.getString("etag")));
+        assertEquals("9007199254740994", discarded.json().getValue("revision"));
+    }
+
+    @Test
+    @Tag("1.7") @Tag("R1.14")
+    void twoNodesAnswerOneTokenAndUsesThatTieAnswerOneInEitherOrder() {
+        Node a = node("a");
+        Node b = node("b");
+        inForce(a, API, PLAIN);
+        save(a, API, with(PLAIN, "path", "/v2"));
+        assertEquals(read(a, API).etag(), read(b, API).etag());
+        write(b, CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty()));
+
+        write(a, CONNECTIONS, ACME, new Change.SaveSystem(etag(a, ACME), "ACME"));
+        use("orders/send", "partner", API.key(), "web", "out", true);
+        use("orders/send", "partner", FILES.key(), "sftp", "out", false);
+        JsonObject one = read(a, ACME).json();
+        unuse(API.key());
+        use("orders/send", "partner", API.key(), "web", "out", true);
+        JsonObject other = read(a, ACME).json();
+        assertEquals(one.getJsonObject("usedBy").getString("digest"), other.getJsonObject("usedBy").getString("digest"));
+        assertEquals(one.getString("etag"), other.getString("etag"));
+    }
+
+    @Test
+    @Tag("1.8") @Tag("R2.6") @Tag("R2.15")
+    void twoConsentsInOneInstantAndAWithdrawalEachRaiseTheRevision() {
+        Node a = node("a");
+        partnerSecrets(a);
+        save(a, API, PARTNER);
+        long saved = revision(a, API);
+        consent(a, SECRETS, API);
+        assertEquals(saved + 1, revision(a, API));
+        String beforeSecond = etag(a, API);
+        consent(a, SECRETS_TOO, API);
+        assertEquals(saved + 2, revision(a, API));
+        refused(412, "changed", () -> a.store.write(SECRETS, API, new Change.Consent(beforeSecond, Optional.empty())));
+        write(a, SECRETS, API, new Change.Consent(etag(a, API), Optional.empty()));
+        assertEquals(saved + 3, revision(a, API));
+    }
+
+    @Test
+    @Tag("1.9") @Tag("R3.5")
+    void whatTheAnswerSaysOfADraftIsForTheDraftsOwnAdapter() {
+        Node a = node("a");
+        inForce(a, API, PLAIN);
+        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "sftp"))));
+        ConfigStore.ObjectView saved = save(a, API, "sftp", values("host", "files.example", "password", "secret://files.pw"));
+        assertEquals("web", saved.json().getString("adapter"), "the adapter at the top is the one in force");
+        JsonObject draft = saved.json().getJsonObject("draft");
+        assertEquals(new JsonArray().add(new JsonObject().put("field", "password").put("code", "not-set").put("direction", "out")),
+                draft.getJsonArray("problems"));
+        assertEquals(new JsonArray().add(new JsonObject().put("field", "password").put("name", "files.pw").put("kinds", new JsonArray().add("credentials"))),
+                saved.json().getJsonArray("secrets"));
+        JsonArray sends = draft.getJsonArray("sends");
+        assertEquals(List.of("files.pw"), sends.stream().map(s -> ((JsonObject) s).getString("secret")).distinct().toList());
+        assertEquals(sends, draft.getJsonObject("consent").getJsonArray("sends"));
     }
 
     @Test
@@ -1716,12 +2075,12 @@ abstract class ConfigStoreContract {
         assertNull(read(a, API).json().getValue("draft"), "all or none");
         refused(404, "not-found", () -> a.store.read(Ref.connection("acme/new2")));
 
-        int revision = read(a, created).json().getInteger("revision");
+        String revision = read(a, created).json().getString("revision");
         JsonObject answer = imported(a, EVERYTHING, List.of(plainFile(API, "path: /v2")), Optional.empty());
         assertEquals("changed", object(answer, API).getString("change"));
         assertEquals(etag(a, API), object(answer, API).getString("etag"));
         assertEquals("/v2", read(a, API).json().getJsonObject("draft").getJsonObject("values").getString("path"));
-        assertEquals(revision, read(a, created).json().getInteger("revision"), "an object no file names is not touched");
+        assertEquals(revision, read(a, created).json().getString("revision"), "an object no file names is not touched");
         refused(422, "invalid", () -> a.store.importWrite(CONNECTIONS, EVERY_KIND, EVERYTHING, files, expect, Optional.of("x".repeat(ConfigObjects.MAX_NOTE + 1))));
     }
 

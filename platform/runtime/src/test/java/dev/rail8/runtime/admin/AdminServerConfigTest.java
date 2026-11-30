@@ -1,8 +1,10 @@
 package dev.rail8.runtime.admin;
 
+import dev.rail8.runtime.config.Answers;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -79,7 +81,35 @@ class AdminServerConfigTest extends AdminAccessFixture {
 
     /** The etag of a key no row holds, which its 404 carries. */
     String emptyEtag(String path) {
-        return refused(404, "not-found", connections, "GET", path, null).getJsonObject("values").getString("etag");
+        return refused(404, "not-found", connections, "GET", path, null).getJsonObject("object").getString("etag");
+    }
+
+    @Test
+    @Tag("1.1") @Tag("R1.4") @Tag("R1.14") @Tag("R3.9") @Tag("R4.12") @Tag("R4.15")
+    void theRoutesAnswerAnObjectWhoseTokenIsTheDigestOfTheAnswerBesideIt() {
+        JsonObject notFound = refused(404, "not-found", connections, "GET", API, null);
+        assertFalse(notFound.getJsonObject("values").containsKey("etag"), "a refusal's values hold no etag: " + notFound);
+        JsonObject none = notFound.getJsonObject("object");
+        assertEquals(Answers.etag(none), none.getString("etag"));
+        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", none.getString("etag")).put("adapter", "web")
+                .put("values", PARTNER.copy().put("run", "slow")));
+        assertTrue(saved.containsKey("nodes") && saved.getJsonArray("secrets").getJsonObject(0).containsKey("set"), saved.encode());
+        assertEquals(Answers.etag(saved), saved.getString("etag"), "the answer of a write, with the nodes and the secrets' state in it");
+        JsonObject read = ok(developer, "GET", API, null);
+        assertEquals(Answers.etag(read), read.getString("etag"));
+        assertEquals(saved.getString("etag"), read.getString("etag"));
+        JsonObject row = ok(developer, "GET", "/admin/config/connections", null).getJsonArray("items").getJsonObject(0);
+        assertFalse(row.containsKey("etag"), "a row of the list holds no etag: " + row);
+    }
+
+    @Test
+    @Tag("1.5") @Tag("R1.6")
+    void aNewValueOfASecretTheDraftNamesLeavesTheTokenValid() {
+        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("adapter", "web").put("values", PARTNER));
+        Answer overwritten = call(secretAdmin, "POST", "/admin/secrets/partner.token", new JsonObject().put("kind", "value").put("value", "the-token-value-2"));
+        assertEquals(200, overwritten.status(), overwritten.body());
+        assertEquals(saved.getString("etag"), ok(developer, "GET", API, null).getString("etag"));
+        ok(connections, "POST", API + "/-/discard", new JsonObject().put("expect", saved.getString("etag")));
     }
 
     @Test
