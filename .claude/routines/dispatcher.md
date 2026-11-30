@@ -1,6 +1,6 @@
 # Dispatcher
 
-Runs once an hour in a fresh session. It starts one worker session per idle stream for the next
+Runs when a worker reports, when the owner answers, and three times a day. It starts one worker session per idle stream for the next
 ready issue in `subapavel/rail8`, and cleans up workers that stopped. It changes no code. It never
 asks the owner anything: what needs the owner carries `owner-question`, and the dispatcher skips it.
 All times are UTC.
@@ -59,9 +59,10 @@ issues, on an issue that touches a different part of the code than the worker al
    - `title`: `dispatcher-worker: #N <stream> <issue title>`
    - `tags`: `["dispatcher-worker", "stream:<stream>"]`
    - `model` and `effort` from the class: `class:A` `claude-sonnet-5-5`, medium; `class:B`
-     `claude-opus-5-5`, high; `class:C` `claude-fable-5-2`, xhigh while the issue has
-     no label `design-agreed` (the session designs and stops), and `claude-opus-5-5`, high once
-     it has it (the session builds from the agreed design).
+     `claude-opus-5-5`, high; `class:C` with no label `design-agreed` (the session designs and stops)
+     `claude-opus-5-5`, high, or `claude-fable-5-2`, xhigh when the issue is labelled `security`,
+     or `claude-fable-5-2`, high when it is labelled `storage`; `class:C` with `design-agreed`
+     (the session builds from the agreed design) `claude-opus-5-5`, high.
    - `prompt` (replace N):
 
      > Solve issue #N in subapavel/rail8 following AGENTS.md on main. The owner is away: do not
@@ -71,6 +72,13 @@ issues, on an issue that touches a different part of the code than the worker al
      > `in-progress`, and add `failed-once`, or `blocked` if the issue already has `failed-once`.
 
    If `create_session` fails, remove `in-progress` again and leave the issue as it was.
+
+## 4a. Workflows on `main`
+
+For each merge a worker reported since the last run: read the runs of the workflows it started
+(`gh api repos/subapavel/rail8/actions/workflows/<file>/runs -f branch=main -f per_page=3`). For a
+red one, open an issue with the failing job and the merge commit, labelled with its stream,
+`priority` and `class:B`, unless one is open.
 
 ## 5. End
 

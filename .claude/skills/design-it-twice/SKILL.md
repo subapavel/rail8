@@ -75,6 +75,10 @@ cloud environment over this repository, read-only.
    without another round; then remove the label and go on.
    When two rounds in a row go on the same part of the design, take that part out or make it
    simpler before the next prompt, and say so to the control session.
+   After the second answer that opens with `Revise`, or when the session's own cost passes
+   60 USD (`get_session` with no id, `external_metadata.usage.cost_usd`), stop: post nothing
+   new, send the control session what is agreed, what is open and what the next round would
+   change, and wait for its word.
 6. A design is agreed, merged and built only after an answer from Codex without blocking
    objections. No deadline ends the wait. While you wait, an agent on a different Claude model
    than yours may argue against the recommendation, so that the design is ready sooner; the
