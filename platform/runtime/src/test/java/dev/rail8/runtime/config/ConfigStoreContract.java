@@ -1110,17 +1110,18 @@ abstract class ConfigStoreContract {
         String note = "n".repeat(ConfigObjects.MAX_NOTE + 1);
         record Fault(String name, Ref ref, Function<String, Change> change, String alone) { }
         List<Fault> faults = List.of(
-                new Fault("a note of 201 characters", API, e -> new Change.Activate(e, Optional.empty(), Optional.of(note)), "422 invalid"),
-                new Fault("an invalid value", API, e -> new Change.Save(e, "web", with(PLAIN, "token", "plain"), Optional.empty()), "422 invalid"),
-                new Fault("129 fields", API, e -> new Change.Save(e, "web", many, Optional.empty()), "413 too-large"),
-                new Fault("an invalid instance name", ACME, e -> new Change.SaveSystem(e, " "), "422 invalid"));
+                new Fault("a note of 201 characters", API, e -> new Change.Activate(e, Optional.empty(), Optional.of(note)), "422 invalid note"),
+                new Fault("an invalid value", API, e -> new Change.Save(e, "web", with(PLAIN, "token", "plain"), Optional.empty()), "422 invalid values.token"),
+                new Fault("129 fields", API, e -> new Change.Save(e, "web", many, Optional.empty()), "413 too-large -"),
+                new Fault("an invalid instance name", ACME, e -> new Change.SaveSystem(e, " "), "422 invalid instanceName"));
         for (Fault f : faults) {
             JsonObject now = read(a, f.ref()).json();
             List<JsonObject> history = history(a, f.ref());
             List<JsonObject> audit = audited();
             List<String> uses = secretUses(f.ref());
             ConfigRefusal alone = refused(() -> a.store.write(BOTH, f.ref(), f.change().apply(now.getString("etag"))));
-            assertEquals(f.alone(), alone.status() + " " + alone.code(), f.name() + " alone: " + alone.getMessage());
+            assertEquals(f.alone(), alone.status() + " " + alone.code() + " " + alone.values().getString("field", "-"),
+                    f.name() + " alone: " + alone.getMessage());
             ConfigRefusal both = refused(() -> a.store.write(BOTH, f.ref(), f.change().apply(stale.get(f.ref()))));
             assertEquals("412 changed", both.status() + " " + both.code(), f.name() + " with a stale etag: " + both.getMessage());
             assertEquals(read(a, f.ref()).json(), both.object().orElseThrow().json(), f.name());

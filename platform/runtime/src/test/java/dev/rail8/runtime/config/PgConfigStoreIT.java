@@ -281,7 +281,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
      * and disarm.
      */
     static ConfigRows afterADeploymentRead(ConfigRows rows, AtomicBoolean armed, Runnable then) {
-        Set<String> reads = Set.of("inputs", "deployedAdapter", "deployed", "uses", "usesOfSystem");
+        Set<String> reads = Set.of("inputs", "uses");
         Function<ConfigRows.Tx, ConfigRows.Tx> watched = tx -> (ConfigRows.Tx) Proxy.newProxyInstance(ConfigRows.Tx.class.getClassLoader(),
                 new Class<?>[] {ConfigRows.Tx.class}, (proxy, method, args) -> {
                     Object result;
