@@ -48,11 +48,10 @@ change touches. Everything in the repository is in English, except the UI's tran
    comments. Wording in docs is never a reason to send a change back. One round of fixes.
 5. Its own build green and the sign-off check green, then the session merges the pull request with the
    rebase method. It does not wait for other checks on GitHub.
-6. After the merge, it starts each workflow of the table's last column on `main` and fixes what turns it
-   red before it ends. GitHub tools: `actions_run_trigger` (`run_workflow`, ref `main`); the run's id
-   from `actions_list` (`list_workflow_runs`, event `workflow_dispatch`, branch `main`); `actions_get`
-   (`get_workflow_run`) until `completed`, a background `sleep 600` between reads; `get_job_logs` for
-   a red job. Without them it sends its parent the merge commit and the workflows to start.
+6. After the merge, it starts each workflow of the table's last column on `main` (GitHub tool
+   `actions_run_trigger`: `run_workflow`, ref `main`), removes `in-progress`, sends its parent the
+   merge commit and the workflows it started, and ends. It does not wait for them: the control
+   session reads their results, and a red one becomes an issue labelled `priority`.
 
 The dispatcher (`.claude/routines/dispatcher.md`) picks the tasks and starts their sessions; a
 session removes the label `in-progress` from its issue once its pull request is merged.
@@ -70,7 +69,11 @@ Every task issue carries one class label (an `owner-question` issue carries none
 | --- | --- | --- | --- | --- |
 | `class:A` mechanical | docs, CI scripts, fixtures, mock behaviour, compose files | Sonnet 5.5, medium | Opus 5.5, medium | no |
 | `class:B` standard | a component with its mock or a step behind an agreed contract, a fix in existing code, the admin API, the CLI | Opus 5.5, high | Opus 5.5, high | no |
-| `class:C` hard | a new contract, public types in `rail8-api`, JSON Schemas, storage format, security, batcher, admission, `BlobStore`, concurrency, leases | design: Fable 5.2, xhigh; build: Opus 5.5, high | Opus 5.5, xhigh | yes, `design-it-twice` |
+| `class:C` hard | a new contract, public types in `rail8-api`, JSON Schemas, storage format, security, batcher, admission, `BlobStore`, concurrency, leases | design: Opus 5.5, high (label `security`: Fable 5.2, xhigh; label `storage`: Fable 5.2, high); build: Opus 5.5, high | Opus 5.5, high | yes, `design-it-twice` |
+
+A `class:C` issue whose design is one of security carries the label `security`; one whose design
+sets a storage format carries `storage`. The highest effort is the default nowhere else: a session
+asks its parent for it, and the owner agrees, when a design has not moved after two rounds of review.
 
 Whoever opens the issue sets the class; when it is unclear, the owner-proxy decides. When a task
 turns out harder than its class, raise the label and say why in the issue. Never lower it mid-task.
