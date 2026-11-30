@@ -1,4 +1,4 @@
-import type { AdminApi, Audited, Listed, StepRecord, Timeline } from '../../src/messages/admin';
+import { httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type StepRecord, type Timeline } from '../../src/messages/admin';
 
 const step = (n: number, name: string, startedAt: string, outcome: StepRecord['outcome'] = 'OK', error: string | null = null, connection?: string): StepRecord => ({
   step: n,
@@ -60,11 +60,34 @@ const LISTED: Listed[] = [
   listed('m-7f37', 'cancelled', '2026-11-23T09:20:04Z', 'A-4'),
 ];
 
-/** The messages of the pictures: a few recent orders, one in each status; the failed one failed at its last step and has an audit, the others have none. */
-export function pictureMessages(): AdminApi {
+/** The rows of the list `query` names, its status not applied. */
+const rowsOf = (query: ListQuery) => LISTED.filter((row) => query.key === undefined || row.keys[query.key.name] === query.key.value);
+
+/** How the node answers for the counts by status: exactly, past its limit, ended by the database, or not at all, being older than the page. */
+export type CountsAnswer = 'exact' | 'bound' | 'ended' | 'no-route';
+
+/** The counts a node of `answer` gives through the page's own client, which reads its refusals. */
+function countsOf(answer: CountsAnswer): AdminApi['counts'] {
+  const refused = (status: number, body: unknown) => httpAdminApi((async () => new Response(JSON.stringify(body), { status })) as typeof fetch).counts;
+  if (answer === 'ended') return refused(503, { error: 'the database ended the count', code: 'counts-ended', values: { seconds: 5 } });
+  if (answer === 'no-route') return refused(404, { error: 'no such route', code: 'no-route', values: {} });
+  if (answer === 'bound') return async () => ({ completed: 1_998_412, failed: 1_203, running: 385, cancelled: 1, since: '2026-11-23T09:29:59Z' });
+  return async (query): Promise<Counts> => {
+    const counts: Counts = { completed: 0, failed: 0, running: 0, cancelled: 0, since: null };
+    for (const row of rowsOf(query)) counts[row.status]++;
+    return counts;
+  };
+}
+
+/**
+ * The messages of the pictures: a few recent orders, one in each status, each with its business key; the failed one
+ * failed at its last step and has an audit, the others have none. The counts by status are those rows' unless `answer`
+ * says otherwise.
+ */
+export function pictureMessages(answer: CountsAnswer = 'exact'): AdminApi {
   return {
-    list: async (query) => ({ items: LISTED.filter((row) => query.status === undefined || row.status === query.status), next: null }),
-    counts: async () => ({ completed: 2, failed: 1, running: 1, cancelled: 1 }),
+    list: async (query) => ({ items: rowsOf(query).filter((row) => query.status === undefined || row.status === query.status), next: null }),
+    counts: countsOf(answer),
     flows: async () => ['demo/orders'],
     timeline: async (id) => [orders, delivered].find((t) => t.id === id) ?? null,
     payload: async () => ({ contentType: 'application/json', text: '{"order":"A-7"}', complete: true }),

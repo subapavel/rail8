@@ -1240,8 +1240,13 @@ form above the list, the time range (the last 15 minutes, hour, 24 hours or 7 da
 opens), the flow and the status apply as soon as they are chosen; a business key (name and value) and the
 name of a step the message passed apply with Search, which also reads the list again up to now, as Refresh
 does; Reset goes back to the last hour of every flow. Under the list's title, a strip counts the messages
-of the time range and flow in each status; choosing a count narrows the list to that status, and choosing
-it again shows every status. A message's tab is a detail page: its header holds the flow, the start, the
+the list shows under its whole filter but the status, in each status, read from
+`GET /admin/message-status-counts`; when the node counted only the newest of them, every number reads "at
+least" (`≥`) and a line names how many were counted and when the oldest of them arrived. A node that ended
+the count shows its refusal and no numbers, and a node without that address says that the node and the page
+are of different versions. Choosing a count narrows the list to that status, and choosing it again shows
+every status. The page reads the list and the counts in two requests, which the browser neither answers
+from its cache nor keeps. A message's tab is a detail page: its header holds the flow, the start, the
 number of attempts and the time between steps that no row shows, and at its right the state of the latest
 attempt and the message's duration, the duration of the list. Below, one card per attempt shows it step by
 step: outcome, start, wall and CPU time, payload size and error; `ingress` times nothing and shows no wall
@@ -1467,7 +1472,6 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | Route | Purpose |
 | --- | --- |
 | `GET /admin/messages?from=…&to=…` | the list of recent messages, newest first, narrowed by `flow`, `status`, `key` and `step` |
-| `GET /admin/message-counts?from=…&to=…` | how many messages of the list are completed, failed, running and cancelled, of a `flow` when given |
 | `GET /admin/message-status-counts?from=…&to=…` | how many rows the list shows for `flow`, `key` and `step` are completed, failed, running and cancelled, with `since`: null when every number is exact, else the arrival of the oldest row counted |
 | `GET /admin/messages?key=…` | find messages by business key, each as `{id, flow}` |
 | `GET /admin/messages?flow=…&step=…` | find a flow's messages that passed a named step, newest first, each as `{id, flow}` |
@@ -1524,8 +1528,7 @@ applies that timeout to the statement's preparation and to its run, each on its 
 10 s in Postgres. When Postgres ends the count, by that timeout or by a cancel, the answer is 503 `counts-ended` with
 `seconds: 5`, and no numbers. Every count reads the whole of the parked messages, the work queue, the operators'
 cancels and the failed or retried rows of all the history kept: a count slows as those grow, and ends at the timeout
-near three million of them. `GET /admin/message-counts` still counts the time range and flow as before, on the work
-pool and with no time limit, until the Messages screen moves to the new address.
+near three million of them.
 
 The counts read the list's rows from the arrivals index alone where vacuum has marked the table's pages
 all-visible, so `messages` is due for a vacuum after 500 000 inserted rows

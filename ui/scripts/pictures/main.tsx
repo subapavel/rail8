@@ -16,7 +16,7 @@ import { secretsScreen } from '../../src/secrets/screen';
 import { auditScreen, myTokensScreen, tokensScreen, usersScreen } from '../../src/users/screen';
 import { pictureAudit } from './audit';
 import { pictureEndpoints, pictureFlows } from './flows';
-import { pictureMessages } from './messages';
+import { pictureMessages, type CountsAnswer } from './messages';
 import { pictureSecrets } from './secrets';
 import { pictureUsers } from './users';
 import { NOW, pictureWorld } from './world';
@@ -35,7 +35,8 @@ const kinds = new Map(
 );
 const fakes: Record<string, Screen> = {
   packages: packagesScreen(world, () => NOW),
-  messages: messagesScreen(pictureMessages(), () => NOW),
+  // with ?counts=bound, ended or no-route, the node counts past its limit, its database ends the count, or it is older than the page
+  messages: messagesScreen(pictureMessages((query.get('counts') ?? 'exact') as CountsAnswer), () => NOW),
   users: usersScreen(people.users, people.tokens),
   tokens: tokensScreen(people.tokens),
   audit: auditScreen(pictureAudit()),

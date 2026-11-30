@@ -44,17 +44,56 @@ describe('httpAdminApi', () => {
     ]);
   });
 
-  it('counts the messages of a time range by status, of a flow when one is given', async () => {
-    const counts = { completed: 3, failed: 1, running: 0, cancelled: 2 };
-    const { send, calls } = fakeFetch(json(200, counts), json(200, counts));
+  it("counts the list's rows by status at the counts' address, with the list's whole filter written as the list writes it", async () => {
+    const exact = { completed: 3, failed: 1, running: 0, cancelled: 2, since: null };
+    const bound = { completed: 2_000_000, failed: 1, running: 0, cancelled: 0, since: '2026-11-19T07:29:59Z' };
+    const { send, calls } = fakeFetch(json(200, exact), json(200, bound), json(200, exact), json(200, exact));
     const api = httpAdminApi(send);
     const range = { from: '2026-11-19T07:00:00.000Z', to: '2026-11-19T08:00:00.000Z' };
-    expect(await api.counts(range)).toEqual(counts);
-    expect(await api.counts({ ...range, flow: 'demo/order-jq' })).toEqual(counts);
+    const filtered = { ...range, flow: 'demo/order-jq', status: 'running', key: { name: 'order', value: 'A:1 & 2' }, step: 'call/pick' } as const;
+    expect(await api.counts(range)).toEqual(exact);
+    expect(await api.counts(filtered)).toEqual(bound);
+    await api.list(filtered);
     expect(calls.map((c) => c.url)).toEqual([
-      '/admin/message-counts?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z',
-      '/admin/message-counts?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z&flow=demo%2Forder-jq',
+      '/admin/message-status-counts?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z',
+      '/admin/message-status-counts?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z&flow=demo%2Forder-jq&status=running&key=order%3AA%3A1+%26+2&step=call%2Fpick',
+      '/admin/messages?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z&flow=demo%2Forder-jq&status=running&key=order%3AA%3A1+%26+2&step=call%2Fpick',
     ]);
+  });
+
+  it("reads the list, the counts and every other JSON answer past the browser's cache, and a payload as before", async () => {
+    const page = { items: [], next: null };
+    const { send, calls } = fakeFetch(
+      json(200, page),
+      json(200, { completed: 0, failed: 0, running: 0, cancelled: 0, since: null }),
+      json(200, { items: [] }),
+      new Response('{}'),
+    );
+    const api = httpAdminApi(send);
+    const range = { from: '2026-11-19T07:00:00.000Z', to: '2026-11-19T08:00:00.000Z' };
+    await api.list(range);
+    await api.counts(range);
+    await api.flows();
+    await api.payload('m-1', 1, 1);
+    expect(calls.map((c) => c.init?.cache)).toEqual(['no-store', 'no-store', 'no-store', undefined]);
+  });
+
+  it("carries a refusal's code and values, and its text: the UI's own for its code, else the node's", async () => {
+    const { send } = fakeFetch(
+      json(503, { error: 'the database ended the count', code: 'counts-ended', values: { seconds: 5 } }),
+      json(404, { error: 'no such route', code: 'no-route', values: {} }),
+      json(400, { error: 'bad request: from must be before to' }),
+    );
+    const api = httpAdminApi(send);
+    const range = { from: '2026-11-19T07:00:00.000Z', to: '2026-11-19T08:00:00.000Z' };
+    await expect(api.counts(range)).rejects.toMatchObject({
+      status: 503,
+      code: 'counts-ended',
+      values: { seconds: 5 },
+      message: "No counts: the database ended the count. The count's statement timeout is 5 s.",
+    });
+    await expect(api.counts(range)).rejects.toMatchObject({ status: 404, code: 'no-route', values: {} });
+    await expect(api.counts(range)).rejects.toMatchObject({ status: 400, code: undefined, values: {}, message: 'bad request: from must be before to' });
   });
 
   it('lists the ids of the deployed flows', async () => {
@@ -79,8 +118,8 @@ describe('httpAdminApi', () => {
     );
     const api = httpAdminApi(send);
     await inLanguage('cs', async () => {
-      await expect(api.timeline('m-1')).rejects.toEqual(new AdminError(409, 'Zpráva m-1 není ve frontě, neběží ani není odstavená, takže ji nelze zrušit.'));
-      await expect(api.timeline('m-1')).rejects.toEqual(new AdminError(409, 'the node says no'));
+      await expect(api.timeline('m-1')).rejects.toEqual(new AdminError(409, 'Zpráva m-1 není ve frontě, neběží ani není odstavená, takže ji nelze zrušit.', 'not-cancellable', { id: 'm-1' }));
+      await expect(api.timeline('m-1')).rejects.toEqual(new AdminError(409, 'the node says no', 'not-a-code-of-the-ui', {}));
     });
   });
 
