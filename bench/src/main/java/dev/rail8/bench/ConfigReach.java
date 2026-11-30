@@ -179,7 +179,7 @@ final class ConfigReach {
         try {
             return store.read(ref).etag();
         } catch (ConfigRefusal notFound) {
-            return notFound.values().getString("etag");
+            return notFound.object().orElseThrow().etag();
         }
     }
 

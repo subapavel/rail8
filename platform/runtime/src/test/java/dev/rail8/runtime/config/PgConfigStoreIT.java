@@ -110,7 +110,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
 
     @Override
     void deploySystem(String system, JsonObject definition) {
-        sql("insert into deployment_systems values ('pkg', $1, $2)", system, definition);
+        sql("insert into deployment_systems values ('pkg', $1, $2) on conflict (system) do update set definition = excluded.definition", system, definition);
     }
 
     @Override
@@ -276,6 +276,40 @@ class PgConfigStoreIT extends ConfigStoreContract {
     @Override
     void lapse(String node) {
         sql("update nodes set lease_until = now() - interval '1 minute' where node = $1", node);
+    }
+
+    @Override
+    void clearTag(Ref ref) {
+        assertEquals(1, sql("update config_objects set tag = null where kind = $1 and key = $2 returning 1", ref.kind().id(), ref.key()).size());
+    }
+
+    @Override
+    void clearTag(Ref ref, int version) {
+        assertEquals(1, sql("update config_history set tag = null where kind = $1 and key = $2 and change = 'activate' and version = $3 returning 1",
+                ref.kind().id(), ref.key(), version).size());
+    }
+
+    @Override
+    void removeVersion(Ref ref, int version) {
+        assertEquals(1, sql("delete from config_history where kind = $1 and key = $2 and change = 'activate' and version = $3 returning 1",
+                ref.kind().id(), ref.key(), version).size());
+    }
+
+    @Override
+    void consentBy(Ref ref, String by) {
+        assertEquals(1, sql("update config_objects set consent_by = $1 where kind = $2 and key = $3 returning 1", by, ref.kind().id(), ref.key()).size());
+    }
+
+    @Override
+    void counters(Ref ref, long revision, long generation) {
+        assertEquals(1, sql("update config_objects set revision = $1 where kind = $2 and key = $3 returning 1", revision, ref.kind().id(), ref.key()).size());
+        assertEquals(1, sql("update config_history h set generation = $1 from config_objects o where o.kind = $2 and o.key = $3 and h.kind = o.kind"
+                + " and h.key = o.key and h.change = 'activate' and h.version = o.version returning 1", generation, ref.kind().id(), ref.key()).size());
+    }
+
+    @Override
+    void unuse(String connection) {
+        sql("delete from deployment_connection_uses where connection = $1", connection);
     }
 
     @Test
