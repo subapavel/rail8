@@ -56,7 +56,8 @@ import java.util.function.Supplier;
  * the lock, so a node that vanishes frees it once the server sees the connection gone. Reads run on {@code pool}. A store built
  * with a timer and a bound ({@link #PgDeploymentStore(Pool, Supplier, SecretStore, Timer, Duration)}) bounds each step on that
  * connection — the connect, the lock, each read and write, the unlock: one not answered within the bound fails with a {@link
- * java.util.concurrent.TimeoutException} and closes the connection, which frees the lock once the server sees it gone.
+ * java.util.concurrent.TimeoutException} and closes the connection, which frees the lock once the server sees it gone; each later
+ * step of that holder fails at once, without being sent.
  *
  * <p>What each node runs are rows of {@code node_packages}, written on {@code pool}. A node's write is one transaction: its row of
  * {@code nodes} locked {@code for key share} — a join of the node, which locks that row {@code for update}, waits for the write,
@@ -392,6 +393,8 @@ public final class PgDeploymentStore implements DeploymentStore {
         private final Snapshot snapshot;
         /** The generation the next write raises: the one read, then the one the last write committed. */
         private volatile long generation;
+        /** Set when a step on the connection did not answer within the bound and closed it: no later step is sent. */
+        private volatile boolean lost;
 
         Held(SqlConnection conn, Snapshot snapshot) {
             this.conn = conn;
@@ -406,12 +409,26 @@ public final class PgDeploymentStore implements DeploymentStore {
 
         @Override
         public Future<List<DeployedSystem>> systems() {
-            return bounded(conn, "the read of the systems", conn.query(SYSTEMS).execute().map(PgDeploymentStore::systems));
+            return step("the read of the systems", () -> conn.query(SYSTEMS).execute().map(PgDeploymentStore::systems));
         }
 
         @Override
         public Future<List<ConnectionUse>> connectionUses() {
-            return bounded(conn, "the read of the connection uses", conn.query(CONNECTION_USES).execute().map(PgDeploymentStore::uses));
+            return step("the read of the connection uses", () -> conn.query(CONNECTION_USES).execute().map(PgDeploymentStore::uses));
+        }
+
+        /**
+         * {@code call} sent on the lock's connection, and closing it when it has not answered within the bound; once a step timed
+         * out, a failure at once, without sending it: the connection is closed, and a step queued behind the silent one would
+         * otherwise wait for its own bound.
+         */
+        private <T> Future<T> step(String what, Supplier<Future<T>> call) {
+            if (lost) return Future.failedFuture(new IllegalStateException(what + " was not sent: an earlier step timed out and closed the deploy connection"));
+            if (timer == null) return call.get();
+            return Deadlines.within(timer, bound, call.get(), what + " on the deploy connection", () -> {
+                lost = true;
+                conn.close();
+            });
         }
 
         @Override
@@ -502,7 +519,7 @@ public final class PgDeploymentStore implements DeploymentStore {
          */
         private Future<Long> write(List<Map.Entry<String, Tuple>> statements, Function<SqlConnection, Future<Void>> last) {
             long expected = generation;
-            return bounded(conn, "the write", Future.<Void>succeededFuture().compose(start -> conn.begin()).compose(tx -> conn.preparedQuery(RAISE).execute(Tuple.of(expected)).compose(raised -> {
+            return step("the write", () -> Future.<Void>succeededFuture().compose(start -> conn.begin()).compose(tx -> conn.preparedQuery(RAISE).execute(Tuple.of(expected)).compose(raised -> {
                 if (raised.rowCount() == 0) {
                     return Future.<Long>failedFuture(new IllegalStateException("the pool's generation is no longer " + expected));
                 }
@@ -517,7 +534,7 @@ public final class PgDeploymentStore implements DeploymentStore {
 
         @Override
         public Future<Void> close() {
-            return closedAfter(conn, bounded(conn, "freeing the lock", Future.<Void>succeededFuture().compose(start -> conn.query(UNLOCK).execute().<Void>mapEmpty())))
+            return closedAfter(conn, step("freeing the lock", () -> Future.<Void>succeededFuture().compose(start -> conn.query(UNLOCK).execute().<Void>mapEmpty())))
                     .otherwiseEmpty();
         }
     }
