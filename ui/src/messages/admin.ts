@@ -1,5 +1,5 @@
 import type { AuditRow } from '../audit';
-import { refusalText } from '../refusal';
+import { refusalOf, refusalText, type RefusalValues } from '../refusal';
 import { uiFetch } from '../session';
 
 /** How a recorded step ended: it handed a message on, it handed nothing on, or it threw. */
@@ -61,15 +61,11 @@ export interface ListQuery {
   step?: string;
 }
 
-/** How many messages are in each status. */
-export type Counts = Record<Status, number>;
-
-/** What the counts by status count: the messages of the list over `from` and `to`, of `flow` when it is given. */
-export interface CountsQuery {
-  from: string;
-  to: string;
-  flow?: string;
-}
+/**
+ * How many of the list's messages are in each status, and `since`: null when every number is exact, else the arrival of
+ * the oldest message counted (an ISO-8601 instant), each number then counting only the newest messages and so a lower bound.
+ */
+export type Counts = Record<Status, number> & { since: string | null };
 
 /** One page of a list, and the cursor of the next page, or null on the last one. */
 export interface Page<T> {
@@ -100,8 +96,8 @@ export interface AdminApi {
    * and `<call>/<step>` for a step of a local process.
    */
   list(query: ListQuery, after?: string): Promise<Page<Listed>>;
-  /** How many of the messages `query` names are in each status. */
-  counts(query: CountsQuery): Promise<Counts>;
+  /** How many of the messages `query` names are in each status, its status not applied: the list's own rows over all its pages. */
+  counts(query: ListQuery): Promise<Counts>;
   /** The ids of the flows deployed on the node, sorted by id. */
   flows(): Promise<string[]>;
   /** The message's recorded steps, or null when the node recorded no message with that id. */
@@ -114,14 +110,21 @@ export interface AdminApi {
   audit(id: string, after?: string): Promise<Page<Audited>>;
 }
 
-/** A refusal by the node: its HTTP status and the error text it gave. */
+/**
+ * A refusal by the node: its HTTP status, its text in the language the UI showed when it came, and as the node gave them
+ * its code (undefined: none) and the values its text names.
+ */
 export class AdminError extends Error {
   readonly status: number;
+  readonly code: string | undefined;
+  readonly values: RefusalValues;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string, values: RefusalValues = {}) {
     super(message);
     this.name = 'AdminError';
     this.status = status;
+    this.code = code;
+    this.values = values;
   }
 }
 
@@ -129,13 +132,25 @@ export class AdminError extends Error {
 export const PAYLOAD_SHOWN = 1024 * 1024;
 
 async function refusal(res: Response): Promise<AdminError> {
-  let text = `${res.status} ${res.statusText}`.trim();
+  const line = `${res.status} ${res.statusText}`.trim();
+  let body: unknown;
   try {
-    text = refusalText(await res.json()) ?? text;
+    body = await res.json();
   } catch {
-    // not JSON: the status line stands
+    return new AdminError(res.status, line); // not JSON: the status line stands
   }
-  return new AdminError(res.status, text);
+  const { code, values } = refusalOf(body);
+  return new AdminError(res.status, refusalText(body) ?? line, code, values);
+}
+
+/** The parameters of `query`: its range and each of its filters that is given, as the list and the counts take them. */
+function listed({ from, to, flow, status, key, step }: ListQuery): URLSearchParams {
+  const query = new URLSearchParams({ from, to });
+  if (flow !== undefined) query.set('flow', flow);
+  if (status !== undefined) query.set('status', status);
+  if (key !== undefined) query.set('key', `${key.name}:${key.value}`);
+  if (step !== undefined) query.set('step', step);
+  return query;
 }
 
 /** Reads at most `limit` bytes of `res`'s body, then stops reading. */
@@ -165,27 +180,22 @@ async function readStart(res: Response, limit: number): Promise<{ bytes: Uint8Ar
 export function httpAdminApi(send: typeof fetch = uiFetch): AdminApi {
   const message = (id: string) => `/admin/messages/${encodeURIComponent(id)}`;
 
+  // the browser neither answers a JSON read from its cache nor keeps the answer: a node may answer differently a moment later
   async function json<T>(url: string, init?: RequestInit): Promise<T> {
-    const res = await send(url, { ...init, headers: { accept: 'application/json' } });
+    const res = await send(url, { ...init, cache: 'no-store', headers: { accept: 'application/json' } });
     if (!res.ok) throw await refusal(res);
     return (await res.json()) as T;
   }
 
   return {
-    list({ from, to, flow, status, key, step }, after) {
-      const query = new URLSearchParams({ from, to });
-      if (flow !== undefined) query.set('flow', flow);
-      if (status !== undefined) query.set('status', status);
-      if (key !== undefined) query.set('key', `${key.name}:${key.value}`);
-      if (step !== undefined) query.set('step', step);
-      if (after !== undefined) query.set('after', after);
-      return json<Page<Listed>>(`/admin/messages?${query}`);
+    list(query, after) {
+      const params = listed(query);
+      if (after !== undefined) params.set('after', after);
+      return json<Page<Listed>>(`/admin/messages?${params}`);
     },
 
-    counts({ from, to, flow }) {
-      const query = new URLSearchParams({ from, to });
-      if (flow !== undefined) query.set('flow', flow);
-      return json<Counts>(`/admin/message-counts?${query}`);
+    counts(query) {
+      return json<Counts>(`/admin/message-status-counts?${listed(query)}`);
     },
 
     async flows() {

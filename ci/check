@@ -340,10 +340,10 @@ check_quickstart() {
   echo "$listed"
   echo "$listed" | grep -q '"flow":"demo/invoice-sync","status":"completed"' && echo "$listed" | grep -q '"keys":{"invoiceId":"4711"}' \
     || { echo "::error::the invoice is not in the list of recent messages through the UI's /admin: $listed"; exit 1; }
-  # the strip of counts above the list: the invoice among the completed ones, none failed
-  counted=$(curl -sf -H 'Sec-Fetch-Site: same-origin' "localhost:5173/admin/message-counts?from=$(date -u -d '1 hour ago' +%FT%TZ)&to=$(date -u -d '1 minute' +%FT%TZ)" || true)
+  # the strip of counts above the list: the invoice among the completed ones, none failed, every number exact
+  counted=$(curl -sf -H 'Sec-Fetch-Site: same-origin' "localhost:5173/admin/message-status-counts?from=$(date -u -d '1 hour ago' +%FT%TZ)&to=$(date -u -d '1 minute' +%FT%TZ)" || true)
   echo "$counted"
-  echo "$counted" | grep -Eq '"completed":[1-9]' && echo "$counted" | grep -q '"failed":0' \
+  echo "$counted" | grep -Eq '"completed":[1-9]' && echo "$counted" | grep -q '"failed":0' && echo "$counted" | grep -q '"since":null' \
     || { echo "::error::the invoice is not counted as completed through the UI's /admin: $counted"; exit 1; }
 
   # one message to each of the other demo flows, found through the UI's server

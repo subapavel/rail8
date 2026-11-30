@@ -114,9 +114,7 @@ import java.util.stream.Collectors;
  * messages ({@link PgMessageList}): {@code from} and {@code to} are ISO-8601 instants, both required, and {@code flow},
  * {@code status} (completed, failed, running or cancelled), {@code key=name:value} and {@code step} narrow it; its items are
  * {@code {id, flow, status, startedAt, durationNanos, keys}}, and it is 400 for a range the list refuses, for an instant or a
- * status that does not parse, and on a server built without the list. {@code GET /admin/message-counts?from=&to=} counts the
- * messages of that list in each status ({@link PgMessageList#counts(Instant, Instant, Optional)}), of {@code flow} when it is
- * given: an object {@code {completed, failed, running, cancelled}}, 400 for the same refusals as the list.
+ * status that does not parse, and on a server built without the list.
  * {@code GET /admin/message-status-counts?from=&to=} counts the rows the list shows for the same {@code from}, {@code to},
  * {@code flow}, {@code key} and {@code step}, read by the list's own code, over all its pages ({@link PgMessageList#counts(PgMessageList.Query)}):
  * {@code {completed, failed, running, cancelled, since}}, {@code since} null when every number is exact, else the time the
@@ -751,7 +749,6 @@ public final class AdminServer {
             admin.get("/admin/modules", Action.DEPLOYMENT_READ, (c, who) -> listed(modules));
             admin.get("/admin/git", Action.GIT_READ, (c, who) -> git());
             admin.get("/admin/messages", Action.MESSAGE_READ, (c, who) -> search(c));
-            admin.get("/admin/message-counts", Action.MESSAGE_READ, (c, who) -> counts(c));
             admin.get("/admin/message-status-counts", Action.MESSAGE_READ, (c, who) -> statusCounts(c));
             admin.get("/admin/messages/:id", Action.MESSAGE_READ, (c, who) -> timeline(c));
             admin.get("/admin/messages/:id/audit", Action.MESSAGE_READ, (c, who) -> audit(c));
@@ -1310,15 +1307,6 @@ public final class AdminServer {
             return new PgMessageList.Key(k.substring(0, colon), k.substring(colon + 1));
         });
         return refusable(() -> new PgMessageList.Query(instant(ctx, "from"), instant(ctx, "to"), given(ctx, "flow"), status, key, given(ctx, "step")));
-    }
-
-    /** How many messages of the list of recent messages are in each status: {@code from} and {@code to}, and the optional {@code flow}. */
-    private Reply counts(RoutingContext ctx) {
-        PgMessageList recent = list.orElseThrow(() -> new Refused(RefusalCode.NO_MESSAGE_LIST, "this server does not count messages by time"));
-        Map<PgMessageList.Status, Long> counts = refusable(() -> recent.counts(instant(ctx, "from"), instant(ctx, "to"), given(ctx, "flow")).await());
-        JsonObject answer = new JsonObject();
-        counts.forEach((status, n) -> answer.put(status.name().toLowerCase(Locale.ROOT), n));
-        return Json.of(200, answer);
     }
 
     /**

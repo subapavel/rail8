@@ -1,11 +1,11 @@
 import { ReloadOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
-import { Alert, Badge, Button, Empty, Flex, Form, Input, Space } from 'antd';
+import { Alert, Badge, Button, Empty, Flex, Form, Input, Space, Typography } from 'antd';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { msg, say, useText, type Message, type Texts } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
-import type { AdminApi, Counts, Listed, ListQuery, Status } from './admin';
+import { AdminError, type AdminApi, type Counts, type Listed, type ListQuery, type Status } from './admin';
 import { duration } from './progress';
 
 export interface MessageListProps {
@@ -60,8 +60,11 @@ interface Shown {
 
 type Result = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'shown'; shown: Shown };
 
-/** The counts by status of the list's time range and flow: being read, refused, or read. */
-type Counted = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'counted'; counts: Counts };
+/**
+ * The counts by status of the list's filter: being read, refused or answered without `since` (with the reason shown, if
+ * any), refused by a node without their address, or read.
+ */
+type Counted = { kind: 'loading' } | { kind: 'failed'; message: string | undefined } | { kind: 'noRoute' } | { kind: 'counted'; counts: Counts };
 
 const BROWSER_CLOCK = () => new Date();
 
@@ -173,7 +176,8 @@ const filtersOf = (values: Partial<Filters>): Filters => ({ ...DEFAULTS, ...valu
  * table, each message with its id, which opens it in a tab of its own, its start, flow, status, duration and business
  * keys. It opens on the last hour of every flow; the time range, the flow and the status apply when chosen, the business
  * key and the step name with Search, which also reads the list again up to now, as Refresh does; Reset goes back to the
- * last hour of every flow. Under the card's title a strip counts the messages of the time range and flow in each status;
+ * last hour of every flow. Under the card's title a strip counts the messages the list shows in each status, under the
+ * whole filter but its status, each number marked "at least" when the node counted only the newest of them;
  * choosing a count narrows the list to that status, and choosing it again shows every status. In the card's corner, Open
  * opens the message whose id is typed beside it.
  */
@@ -191,19 +195,23 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK }: MessageListPro
   const latestCounts = useRef(0);
   const columns = useMemo(() => columnsIn(texts, flows), [texts, flows]);
 
-  // reads the first page of what `chosen` names and the counts of its time range and flow, and shows them, unless a later
-  // read began meanwhile
+  // reads the first page of what `chosen` names and its counts by status, and shows them, unless a later read began
+  // meanwhile; an answer without `since` shows no numbers, and a node without the counts' address says so in this
+  // screen's words
   const read = useCallback(
     (chosen: Filters) => {
       const asked = ++latest.current;
       const askedCounts = ++latestCounts.current;
       const query = queryOf(chosen, now());
-      api.counts({ from: query.from, to: query.to, flow: query.flow }).then(
+      api.counts(query).then(
         (counts) => {
-          if (askedCounts === latestCounts.current) setCounted({ kind: 'counted', counts });
+          if (askedCounts !== latestCounts.current) return;
+          const since: unknown = (counts as Partial<Counts>).since;
+          setCounted(since === null || typeof since === 'string' ? { kind: 'counted', counts } : { kind: 'failed', message: undefined });
         },
         (failed: unknown) => {
-          if (askedCounts === latestCounts.current) setCounted({ kind: 'failed', message: reason(failed) });
+          if (askedCounts !== latestCounts.current) return;
+          setCounted(failed instanceof AdminError && failed.code === 'no-route' ? { kind: 'noRoute' } : { kind: 'failed', message: reason(failed) });
         },
       );
       api.list(query).then(
@@ -259,26 +267,45 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK }: MessageListPro
   let strip;
   if (counted.kind === 'loading') strip = <ReadSpinner size="small" label={t('messages.counting')} />;
   else if (counted.kind === 'failed') strip = <Alert showIcon type="error" title={t('messages.counts.unread')} description={counted.message} />;
-  else
-    strip = (
+  else if (counted.kind === 'noRoute') strip = <Alert showIcon type="error" title={t('messages.counts.unread')} description={t('messages.counts.noRoute')} />;
+  else {
+    const { counts } = counted;
+    const bound = counts.since !== null;
+    const buttons = (
       <Flex role="group" aria-label={t('messages.byStatus')} gap="small" wrap>
         {STATUSES.map(({ value, label, badge }) => {
           const pressed = filters.status === value;
+          const count = texts.intl.formatNumber(counts[value]);
           return (
             <Button
               key={value}
-              aria-label={t('messages.byStatus.count', { status: say(texts, label), count: counted.counts[value] })}
+              aria-label={t(bound ? 'messages.byStatus.atLeast' : 'messages.byStatus.count', { status: say(texts, label), count })}
               aria-pressed={pressed}
               color={pressed ? 'primary' : 'default'}
               variant={pressed ? 'outlined' : 'filled'}
               onClick={() => chooseStatus(pressed ? '' : value)}
             >
-              <Badge status={badge} text={say(texts, label)} /> <strong>{texts.intl.formatNumber(counted.counts[value])}</strong>
+              <Badge status={badge} text={say(texts, label)} /> <strong>{bound ? `≥ ${count}` : count}</strong>
             </Button>
           );
         })}
       </Flex>
     );
+    strip =
+      counts.since === null ? (
+        buttons
+      ) : (
+        <Flex vertical gap="small">
+          {buttons}
+          <Typography.Text type="secondary">
+            {t('messages.counts.since', {
+              count: texts.intl.formatNumber(STATUSES.reduce((sum, { value }) => sum + counts[value], 0)),
+              time: texts.intl.formatTime(counts.since, { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }),
+            })}
+          </Typography.Text>
+        </Flex>
+      );
+  }
 
   const shown = result.kind === 'shown' ? result.shown : null;
   return (
