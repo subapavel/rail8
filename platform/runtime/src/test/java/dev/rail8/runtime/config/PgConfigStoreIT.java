@@ -305,6 +305,11 @@ class PgConfigStoreIT extends ConfigStoreContract {
             }
 
             @Override
+            public <T> T rolledBack(Function<Tx, T> work) {
+                return rows.rolledBack(tx -> work.apply(watched.apply(tx)));
+            }
+
+            @Override
             public <T> io.vertx.core.Future<T> within(io.vertx.sqlclient.SqlConnection tx, Function<Tx, T> work) {
                 return rows.within(tx, t -> work.apply(watched.apply(t)));
             }

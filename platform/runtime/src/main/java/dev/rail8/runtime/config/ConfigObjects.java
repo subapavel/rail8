@@ -367,7 +367,7 @@ public final class ConfigObjects implements ConfigStore {
             }
             r.revision++;
             ConfigRows.ObjectRow stored = tx.put(r);
-            history(tx, stored, actor, now, change, diff(from, stored.draft != null ? stored.draft : inForceBody(stored)), null, null);
+            history(tx, stored, Author.of(actor), now, change, diff(from, stored.draft != null ? stored.draft : inForceBody(stored)), null, null);
             return evaluate(tx, ref, Optional.of(stored)).view();
         });
     }
@@ -397,7 +397,7 @@ public final class ConfigObjects implements ConfigStore {
             r.dropDraft();
             r.revision++;
             ConfigRows.ObjectRow stored = tx.put(r);
-            history(tx, stored, actor, now, "discard", diff(from, inForceBody(stored)), null, null);
+            history(tx, stored, Author.of(actor), now, "discard", diff(from, inForceBody(stored)), null, null);
             return evaluate(tx, ref, Optional.of(stored)).view();
         });
     }
@@ -516,7 +516,7 @@ public final class ConfigObjects implements ConfigStore {
             ConfigRows.ObjectRow stored = tx.put(r);
             long generation = raise(tx, head, head.mocksAllowed(), drawn);
             JsonArray diff = diff(from, inForceBody(stored));
-            history(tx, stored, actor, now, "activate", diff, a.note().orElse(null), generation);
+            history(tx, stored, Author.of(actor), now, "activate", diff, a.note().orElse(null), generation);
             List<String> fields = new ArrayList<>();
             for (Object d : diff) fields.add(((JsonObject) d).getString("field"));
             detail.put("version", stored.version).put("generation", generation).put("changed", new JsonArray(fields));
@@ -635,7 +635,7 @@ public final class ConfigObjects implements ConfigStore {
             r.stoppedBy = stop ? actor.who().name() : null;
             ConfigRows.ObjectRow stored = tx.put(r);
             long generation = raise(tx, head, head.mocksAllowed(), new HashSet<>());
-            history(tx, stored, actor, now, stop ? "stop" : "start", new JsonArray(), null, generation);
+            history(tx, stored, Author.of(actor), now, stop ? "stop" : "start", new JsonArray(), null, generation);
             String action = stop ? "config.stop" : "config.start";
             tx.audit(actor.who(), now, action, ref.subject(), withRemote(actor, new JsonObject().put("kind", ref.kind().id())
                     .put("key", ref.key()).put("generation", generation)));
@@ -712,10 +712,11 @@ public final class ConfigObjects implements ConfigStore {
     public Plan importCheck(Set<Ref.Kind> writes, Scope scope, List<File> files) {
         importAsked(writes, scope, files);
         Map<String, JsonObject> listed = listedSecrets();
-        return rows.read(tx -> {
-            Planned planned = plan(tx, writes, scope, files, listed, false);
-            refuseProblems(planned);
-            return new Plan(planned.json());
+        Instant now = now();
+        return rows.rolledBack(tx -> {
+            Imported imported = imported(tx, Author.DRY_RUN, writes, scope, files, listed, now);
+            refuseProblems(imported.document());
+            return new Plan(imported.document());
         });
     }
 
@@ -725,62 +726,62 @@ public final class ConfigObjects implements ConfigStore {
         importAsked(writes, scope, files);
         requireExpect(expect);
         Objects.requireNonNull(note, "note");
-        if (note.isPresent() && note.get().length() > MAX_NOTE) {
-            throw new ConfigRefusal(422, RefusalCode.INVALID, "a note holds at most " + MAX_NOTE + " characters",
-                    new JsonObject().put("field", "note").put("max", MAX_NOTE));
-        }
         Map<String, JsonObject> listed = listedSecrets();
         Instant now = now();
         return rows.write(tx -> {
-            Planned planned = plan(tx, writes, scope, files, listed, true);
-            if (!planned.json().getString("expect").equals(expect)) {
+            Imported imported = imported(tx, Author.of(actor), writes, scope, files, listed, now);
+            JsonObject document = imported.document();
+            if (!document.getString("expect").equals(expect)) {
                 throw new ConfigRefusal(412, RefusalCode.CHANGED, "the files or the objects they name changed since the dry run that gave"
-                        + " expect: this is the dry run as it is now", new JsonObject(), planned.json(), null);
+                        + " expect: this is the dry run as it is now", new JsonObject(), document, null);
             }
-            refuseProblems(planned);
+            refuseProblems(document);
             for (Ref.Kind kind : Ref.Kind.values()) {
-                long creates = planned.named().stream().filter(n -> n.ref.kind() == kind && n.row.isEmpty()).count();
+                boolean creates = imported.named().stream().anyMatch(n -> n.ref.kind() == kind && n.creates);
                 long most = kind == Ref.Kind.CONNECTION ? limits.connections() : limits.systems();
-                if (creates > 0 && tx.count(kind) + creates > most) {
+                if (creates && tx.count(kind) > most) {
                     throw new ConfigRefusal(409, RefusalCode.CONFIG_FULL, "the import would make the configuration hold more than " + most
                             + " objects of kind " + kind.id() + ", the most it holds", new JsonObject().put("kind", kind.id()).put("most", most));
                 }
             }
-            Set<Long> drawn = new HashSet<>();
+            if (note.isPresent() && note.get().length() > MAX_NOTE) {
+                throw new ConfigRefusal(422, RefusalCode.INVALID, "a note holds at most " + MAX_NOTE + " characters",
+                        new JsonObject().put("field", "note").put("max", MAX_NOTE));
+            }
+            note.ifPresent(text -> imported.staged().forEach(id -> tx.note(id, text)));
             JsonArray answered = new JsonArray();
             JsonArray audited = new JsonArray();
-            for (Named n : planned.named()) {
-                ConfigRows.ObjectRow r = n.row.map(ConfigRows.ObjectRow::copy).orElse(null);
-                if (!n.change.equals("unchanged")) {
-                    if (r == null) {
-                        r = new ConfigRows.ObjectRow();
-                        r.ref = n.ref;
-                        r.incarnation = draw(tx, drawn);
-                    }
-                    JsonObject from = inForceBody(r);
-                    r.draftId = draw(tx, drawn);
-                    r.draftFormat = this.files.newest(n.ref.kind());
-                    r.draft = n.body.copy();
-                    r.draftAt = now;
-                    r.draftBy = actor.who().name();
-                    r.revision++;
-                    r = tx.put(r);
-                    history(tx, r, actor, now, "import", diff(from, r.draft), note.orElse(null), null);
-                }
-                answered.add(values(n.ref).put("change", n.change).put("etag", evaluate(tx, n.ref, Optional.ofNullable(r)).view().etag())
-                        .put("inForce", n.inForce));
+            for (Named n : imported.named()) {
+                answered.add(values(n.ref).put("change", n.change).put("inForce", n.inForce).put("etag", n.after.etag())
+                        .put("draft", n.after.json().getValue("draft")));
                 audited.add(values(n.ref).put("change", n.change).put("fields", n.fields.copy()));
             }
-            JsonObject json = planned.json();
-            JsonObject detail = new JsonObject().put("scope", scope.json()).put("objects", audited).put("blockers", json.getJsonArray("blockers"));
+            JsonObject detail = new JsonObject().put("scope", scope.json()).put("objects", audited).put("blockers", document.getJsonArray("blockers"));
             note.ifPresent(text -> detail.put("note", text));
             tx.audit(actor.who(), now, "config.import", "config/import", withRemote(actor, detail));
-            return new Plan(new JsonObject().put("objects", answered).put("blockers", json.getJsonArray("blockers"))
-                    .put("notes", json.getJsonArray("notes")).put("unnamed", json.getJsonArray("unnamed")));
+            return new Plan(new JsonObject().put("objects", answered).put("blockers", document.getJsonArray("blockers"))
+                    .put("notes", document.getJsonArray("notes")).put("unnamed", document.getJsonArray("unnamed")));
         });
     }
 
-    /** One object an import's files name: the first file that names it, its row, and what the file does to it once checked. */
+    /**
+     * Who a history row and a draft name: the actor's name, user id (null for none), the path it came by and its credential
+     * (null for none).
+     */
+    private record Author(String name, Long userId, String via, String credential) {
+
+        /** The store's own author, whom the rows a dry run writes, and rolls back, name. */
+        static final Author DRY_RUN = new Author("rail8-dry-run", null, "local", null);
+
+        static Author of(Actor actor) {
+            return new Author(actor.who().name(), actor.who().userOrNull(), actor.who().via(), actor.who().credential().orElse(null));
+        }
+    }
+
+    /**
+     * One object an import's files name and checks: the first file that names it, its row, what the file does to it, and its
+     * answer before the import and after its writes.
+     */
     private static final class Named {
         final Ref ref;
         final String path;
@@ -792,6 +793,12 @@ public final class ConfigObjects implements ConfigStore {
         String change;
         boolean inForce;
         JsonArray fields = new JsonArray();
+        /** Whether the import creates the object's row. */
+        boolean creates;
+        /** The object's answer before the import. */
+        ObjectView before;
+        /** The object's answer as the import's writes left it; null when the import has problems. */
+        ObjectView after;
 
         Named(Ref ref, String path, JsonObject file) {
             this.ref = ref;
@@ -800,8 +807,15 @@ public final class ConfigObjects implements ConfigStore {
         }
     }
 
-    /** A dry run: its answer and the objects its files name, by kind and key. */
-    private record Planned(JsonObject json, List<Named> named) { }
+    /** The plan of an import: the named objects whose files were checked, by kind and key, and the lists of its document. */
+    private record Planned(List<Named> named, List<Map<String, Object>> digests, JsonArray blockers, JsonArray notes, JsonArray unnamed,
+                           JsonArray problems) { }
+
+    /**
+     * An import carried out in a transaction: its document, the objects it names with their answers, and the ids of the history
+     * rows it staged, which hold no note.
+     */
+    private record Imported(JsonObject document, List<Named> named, List<Long> staged) { }
 
     private static final Comparator<Ref> BY_KIND_AND_KEY = Comparator.comparing(Ref::kind).thenComparing(Ref::key);
 
@@ -816,10 +830,71 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     /**
-     * The dry run of {@code files} over {@code scope} in {@code tx}. With {@code lock}, as the write computes it: {@code config_store}
-     * for update, then the named rows for update, by kind and key.
+     * The import of {@code files} over {@code scope} by {@code author} in the write transaction {@code tx}, as the dry run and the
+     * write both compute it: the plan under the write's locks, with one evaluation of each named object for {@code before}; when
+     * it has no problem, a draft of each object a file creates or changes, each with its history row and no note, and the trim;
+     * then one evaluation of each named object as the writes left it. Its document is
+     * {@code {expect, objects: [{kind, key, change, fields, inForce, before, draft}], blockers, notes, unnamed, problems}}.
      */
-    private Planned plan(ConfigRows.Tx tx, Set<Ref.Kind> writes, Scope scope, List<File> files, Map<String, JsonObject> listed, boolean lock) {
+    private Imported imported(ConfigRows.Tx tx, Author author, Set<Ref.Kind> writes, Scope scope, List<File> files,
+                              Map<String, JsonObject> listed, Instant now) {
+        Planned planned = plan(tx, writes, scope, files, listed);
+        List<Long> staged = new ArrayList<>();
+        boolean writing = planned.problems().isEmpty();
+        if (writing) {
+            Set<Long> drawn = new HashSet<>();
+            for (Named n : planned.named()) {
+                ConfigRows.ObjectRow r = n.row.map(ConfigRows.ObjectRow::copy).orElse(null);
+                if (!n.change.equals("unchanged")) {
+                    if (r == null) {
+                        r = new ConfigRows.ObjectRow();
+                        r.ref = n.ref;
+                        r.incarnation = draw(tx, drawn);
+                        n.creates = true;
+                    }
+                    JsonObject from = inForceBody(r);
+                    r.draftId = draw(tx, drawn);
+                    r.draftFormat = this.files.newest(n.ref.kind());
+                    r.draft = n.body.copy();
+                    r.draftAt = now;
+                    r.draftBy = author.name();
+                    r.revision++;
+                    r = tx.put(r);
+                    staged.add(history(tx, r, author, now, "import", diff(from, r.draft), null, null).id);
+                }
+                n.row = Optional.ofNullable(r);
+            }
+            for (Named n : planned.named()) n.after = evaluate(tx, n.ref, n.row).view();
+        }
+        JsonArray objects = new JsonArray();
+        for (Named n : planned.named()) {
+            JsonObject object = values(n.ref).put("change", n.change).put("fields", n.fields.copy()).put("inForce", n.inForce)
+                    .put("before", HEX.formatHex(Jcs.sha256(List.of("rail8 import before v1", n.before.etag()))));
+            if (writing) object.put("draft", uncommitted(n.after.json().getValue("draft")));
+            objects.add(object);
+        }
+        JsonObject document = new JsonObject().put("objects", objects).put("blockers", planned.blockers()).put("notes", planned.notes())
+                .put("unnamed", planned.unnamed()).put("problems", planned.problems());
+        String expect = HEX.formatHex(Jcs.sha256(List.of("rail8 import v2", scope.json(), planned.digests(), document)));
+        return new Imported(new JsonObject().put("expect", expect).mergeIn(document), planned.named(), staged);
+    }
+
+    /** A draft as an import's document shows it: without its id, when it was saved and by whom, which only a commit fixes. */
+    private static Object uncommitted(Object draft) {
+        if (!(draft instanceof JsonObject d)) return null;
+        JsonObject copy = d.copy();
+        copy.remove("id");
+        copy.remove("savedAt");
+        copy.remove("savedBy");
+        return copy;
+    }
+
+    /**
+     * The plan of {@code files} over {@code scope} in {@code tx}, under the write's locks: {@code config_store} for update, then
+     * the named rows for update, by kind and key. Each named object whose file was checked is evaluated once, for its answer
+     * before the import.
+     */
+    private Planned plan(ConfigRows.Tx tx, Set<Ref.Kind> writes, Scope scope, List<File> files, Map<String, JsonObject> listed) {
         JsonArray problems = new JsonArray();
         List<Map<String, Object>> digests = new ArrayList<>();
         TreeMap<Ref, Named> named = new TreeMap<>(BY_KIND_AND_KEY);
@@ -843,17 +918,15 @@ public final class ConfigObjects implements ConfigStore {
             }
             named.put(ref, new Named(ref, f.path(), read.body().orElse(null)));
         }
-        ConfigRows.Head head = tx.head(lock);
-        for (Named n : named.values()) n.row = tx.row(n.ref, lock);
-        JsonArray objects = new JsonArray();
+        ConfigRows.Head head = tx.head(true);
+        for (Named n : named.values()) n.row = tx.row(n.ref, true);
+        List<Named> checked = new ArrayList<>();
         JsonArray blockers = new JsonArray();
         JsonArray notes = new JsonArray();
-        List<Map<String, Object>> etags = new ArrayList<>();
         for (Named n : named.values()) {
             ConfigRows.ObjectRow r = n.row.orElse(null);
-            Evaluation e = evaluate(tx, n.ref, n.row);
-            etags.add(Map.of("kind", n.ref.kind().id(), "key", n.ref.key(), "etag", e.view().etag()));
             if (n.file == null) continue;
+            Evaluation e = evaluate(tx, n.ref, n.row);
             try {
                 n.body = n.ref.kind() == Ref.Kind.CONNECTION ? importedConnection(n, problems) : systemBody(n.file.getString("instanceName"));
                 if (n.body != null && n.ref.kind() == Ref.Kind.CONNECTION) adapterDiffers(e, n.ref, n.body.getString("adapter"));
@@ -862,6 +935,7 @@ public final class ConfigObjects implements ConfigStore {
                 n.body = null;
             }
             if (n.body == null) continue;
+            n.before = e.view();
             JsonObject mine = normal(n.ref, n.body);
             JsonObject draft = r == null || r.draft == null ? null : normal(n.ref, draftOf(r));
             JsonObject inForce = r == null || r.body == null ? null : normal(n.ref, bodyOf(r));
@@ -873,7 +947,7 @@ public final class ConfigObjects implements ConfigStore {
                 problems.add(problem(n.path, n.ref, "draft-waits", n.ref + " has a draft saved by " + r.draftBy + " that differs from its file:"
                         + " its author or a connection administrator discards it first").put("savedBy", r.draftBy));
             }
-            objects.add(values(n.ref).put("change", n.change).put("fields", n.fields.copy()).put("inForce", n.inForce));
+            checked.add(n);
             if (!e.deployed()) notes.add(values(n.ref).put("code", "not-deployed").put("text", "no deployed system defines " + n.ref + " yet"));
             boolean mocked = n.body.containsKey("mock");
             if (mocked && !head.mocksAllowed()) {
@@ -886,10 +960,7 @@ public final class ConfigObjects implements ConfigStore {
             if ((r.body != null || r.draft != null) && !named.containsKey(r.ref)) unnamed.add(values(r.ref));
         }
         digests.sort(Comparator.comparing((Map<String, Object> d) -> (String) d.get("path")).thenComparing(d -> (String) d.get("sha256")));
-        String expect = HEX.formatHex(Jcs.sha256(Map.of("scope", scope.json(), "files", digests, "objects", etags)));
-        JsonObject json = new JsonObject().put("expect", expect).put("objects", objects).put("blockers", blockers).put("notes", notes)
-                .put("unnamed", unnamed).put("problems", problems);
-        return new Planned(json, List.copyOf(named.values()));
+        return new Planned(List.copyOf(checked), digests, blockers, notes, unnamed, problems);
     }
 
     /**
@@ -945,13 +1016,13 @@ public final class ConfigObjects implements ConfigStore {
         return blockers;
     }
 
-    /** Refuses with 422 when the dry run has problems: {@code format} when a file is of a kind or a format this node does not read. */
-    private static void refuseProblems(Planned planned) {
-        JsonArray problems = planned.json().getJsonArray("problems");
+    /** Refuses with 422, answering {@code document}, when it has problems: {@code format} when a file is of a kind or a format this node does not read. */
+    private static void refuseProblems(JsonObject document) {
+        JsonArray problems = document.getJsonArray("problems");
         if (problems.isEmpty()) return;
         boolean format = problems.stream().anyMatch(p -> "format".equals(((JsonObject) p).getString("code")));
         throw new ConfigRefusal(422, format ? RefusalCode.FORMAT : RefusalCode.PROBLEMS, "the import has " + problems.size()
-                + " problems, so nothing is written", new JsonObject().put("problems", problems.size()), planned.json(), null);
+                + " problems, so nothing is written", new JsonObject().put("problems", problems.size()), document, null);
     }
 
     /** Every row of {@code scope}, by kind and key. */
@@ -1736,15 +1807,15 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     /** Writes the history row of a change of {@code r} and trims the object's history to its limit. */
-    private ConfigRows.History history(ConfigRows.Tx tx, ConfigRows.ObjectRow r, Actor actor, Instant at, String change, JsonArray diff,
+    private ConfigRows.History history(ConfigRows.Tx tx, ConfigRows.ObjectRow r, Author author, Instant at, String change, JsonArray diff,
                                               String note, Long generation) {
         ConfigRows.History h = new ConfigRows.History();
         h.ref = r.ref;
         h.at = at;
-        h.actor = actor.who().name();
-        h.userId = actor.who().userOrNull();
-        h.via = actor.who().via();
-        h.credential = actor.who().credential().orElse(null);
+        h.actor = author.name();
+        h.userId = author.userId();
+        h.via = author.via();
+        h.credential = author.credential();
         h.change = change;
         h.revision = r.revision;
         h.diff = diff;

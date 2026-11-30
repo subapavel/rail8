@@ -116,6 +116,7 @@ final class PgConfigRows implements ConfigRows {
     private static final String NODES = "select node, epoch, config_epoch, config_generation, config_stamp, config_read_at, config_refused,"
             + " config_refused_count from nodes where lease_until >= now() order by node";
     private static final String BIND_HISTORY = "update config_history set key_id = $2, tag = $3 where id = $1";
+    private static final String NOTE = "update config_history set note = $2 where id = $1";
     private static final String COUNT_UNDER = "select (select count(*) from config_objects where tag is not null and key_id = $1)"
             + " + (select count(*) from config_objects where consent_tag is not null and consent_key_id = $1)"
             + " + (select count(*) from config_history where tag is not null and key_id = $1)";
@@ -132,13 +133,23 @@ final class PgConfigRows implements ConfigRows {
 
     @Override
     public <T> T read(Function<Tx, T> work) {
-        return transaction(true, work);
+        return transaction(true, true, work);
     }
 
     @Override
     public <T> T write(Function<Tx, T> work) {
+        return locking(work, true);
+    }
+
+    @Override
+    public <T> T rolledBack(Function<Tx, T> work) {
+        return locking(work, false);
+    }
+
+    /** {@code work} in a write transaction, committed when it returns and {@code commit} holds, else rolled back. */
+    private <T> T locking(Function<Tx, T> work, boolean commit) {
         try {
-            return transaction(false, work);
+            return transaction(false, commit, work);
         } catch (PgException pg) {
             if (LOCK_NOT_AVAILABLE.equals(pg.getSqlState())) {
                 throw new ConfigRefusal(503, RefusalCode.BUSY, "another change of the configuration holds its locks: try again", new JsonObject());
@@ -147,7 +158,7 @@ final class PgConfigRows implements ConfigRows {
         }
     }
 
-    private <T> T transaction(boolean repeatable, Function<Tx, T> work) {
+    private <T> T transaction(boolean repeatable, boolean commit, Function<Tx, T> work) {
         SqlConnection connection = pool.getConnection().await();
         try {
             Transaction tx = connection.begin().await();
@@ -160,7 +171,8 @@ final class PgConfigRows implements ConfigRows {
                 tx.rollback().await();
                 throw failure;
             }
-            tx.commit().await();
+            if (commit) tx.commit().await();
+            else tx.rollback().await();
             return result;
         } finally {
             connection.close();
@@ -305,6 +317,11 @@ final class PgConfigRows implements ConfigRows {
                     .addValue(h.format == null ? null : h.format.shortValue()).addValue(h.body).addLong(h.incarnation).addLong(h.activation)
                     .addValue(buffer(h.keyId)).addValue(buffer(h.tag)).addValue(h.diff).addString(h.note);
             return run(ADD, t).iterator().next().getLong(0);
+        }
+
+        @Override
+        public void note(long id, String note) {
+            run(NOTE, Tuple.of(id, note));
         }
 
         @Override

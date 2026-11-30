@@ -72,22 +72,30 @@ public interface ConfigStore {
 
     /**
      * The dry run of an import of {@code files} over {@code scope} by a caller who may write the objects of the kinds
-     * {@code writes}: what each file changes, the blockers of a later activation, the notes, the objects of the scope no file
-     * names, the problems, and the {@code expect} its write states. It changes nothing.
+     * {@code writes}: the import carried out under the write's locks in a transaction that is always rolled back, so it leaves
+     * no row, history row or audit row. Answers its document, {@code {expect, objects: [{kind, key, change, fields, inForce,
+     * before, draft}], blockers, notes, unnamed, problems}}: what each file changes, a fingerprint of each object's {@code etag}
+     * before the import ({@code before}, which no write accepts), the draft the import leaves without its id, time and author
+     * ({@code draft}, absent when there are problems), the blockers of a later activation, the notes, the objects of the scope
+     * no file names, the problems, and the {@code expect} its write states, a digest of the scope, the files and the rest of the
+     * document. It issues no {@code etag}.
      *
      * @throws ConfigRefusal 422 {@code problems}, or {@code format} when a file is of a kind or a format this node does not read,
-     *                       answering the dry run; 413 {@code too-large} beyond {@value #MAX_IMPORT_FILES} files
+     *                       answering the document; 413 {@code too-large} beyond {@value #MAX_IMPORT_FILES} files; 503
+     *                       {@code busy} when the write's locks are not had in time
      */
     Plan importCheck(Set<Ref.Kind> writes, Scope scope, List<File> files);
 
     /**
-     * The write of an import: under the locks of the objects its files name, the dry run again, then a draft of each object a
-     * file creates or changes, all in one transaction, with a history row {@code import} each and one audit row
-     * {@code config.import}. It never deletes, discards, activates or replaces a draft that differs from its file. Answers each
-     * object its file names with its {@code etag} and whether its file is the version in force.
+     * The write of an import: under the locks of the objects its files name, the document again, computed as the dry run computes
+     * it, then a draft of each object a file creates or changes, all in one transaction, with a history row {@code import} each
+     * and one audit row {@code config.import}. It never deletes, discards, activates or replaces a draft that differs from its
+     * file. Answers {@code blockers}, {@code notes}, {@code unnamed} and each object its file names as {@code {kind, key, change,
+     * inForce, etag, draft}}: its {@code etag} and whole {@code draft} after the writes, from one evaluation.
      *
-     * @throws ConfigRefusal 412 {@code changed} when the dry run differs from {@code expect}, answering the new dry run; 422 as
-     *                       {@link #importCheck}; 409 {@code config-full}; 422 {@code invalid} for a note over 200 characters
+     * @throws ConfigRefusal in this order: 412 {@code changed} when the document differs from {@code expect}, answering the new
+     *                       document; 422 as {@link #importCheck}; 409 {@code config-full}; 422 {@code invalid} for a note
+     *                       over 200 characters
      */
     Plan importWrite(Actor actor, Set<Ref.Kind> writes, Scope scope, List<File> files, String expect, Optional<String> note);
 
