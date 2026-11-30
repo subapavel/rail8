@@ -778,9 +778,11 @@ abstract class ConfigStoreContract {
         invalid.put("values.timeoutMs  ", with(PLAIN, "timeoutMs", 1.5));
         invalid.put("values.token", with(PLAIN, "token", "the-token-itself"));
         invalid.put("values.path", with(PLAIN, "path", "secret://partner.token"));
+        invalid.put("values.path ", with(PLAIN, "path", "/in\0side"));
         invalid.put("values.url", with(PLAIN, "url", "https://user:pw@plain.example/api"));
         invalid.put("values.unknown", with(PLAIN, "unknown", "x"));
         invalid.put("values.allowedHosts", with(PLAIN, "allowedHosts", List.of("secret://partner.token")));
+        invalid.put("values.allowedHosts ", with(PLAIN, "allowedHosts", List.of("cdn\0.example:443")));
         invalid.forEach((field, values) -> {
             ConfigRefusal r = refused(() -> a.store.write(CONNECTIONS, API, new Change.Save(etag(a, API), "web", values, Optional.empty())));
             assertEquals(422, r.status(), field + ": " + r.getMessage());
@@ -1640,6 +1642,27 @@ abstract class ConfigStoreContract {
         List<ConfigStore.File> many = new ArrayList<>();
         for (int i = 0; i <= ConfigStore.MAX_IMPORT_FILES; i++) many.add(plainFile(Ref.connection("acme/c" + i)));
         refused(413, "too-large", () -> a.store.importCheck(EVERY_KIND, EVERYTHING, many));
+    }
+
+    @Test
+    void anImportChecksEachNumberAsItsFileWritesItAndRefusesATextThatHoldsUPlus0000() {
+        Node a = node("a");
+        JsonObject plan = dryRun(a, EVERYTHING, List.of(file(FILES, "adapter: sftp\nvalues:\n  host: sftp.example\n  port: 443.0\n")));
+        assertEquals("created", object(plan, FILES).getString("change"), "443.0 is the whole number 443: " + plan.encode());
+
+        Map<String, ConfigStore.File> wrong = new LinkedHashMap<>();
+        wrong.put("values.port", file(FILES, "adapter: sftp\nvalues:\n  host: sftp.example\n  port: 443.00000000000000001\n"));
+        wrong.put("values.port ", file(FILES, "adapter: sftp\nvalues:\n  host: sftp.example\n  port: 442.99999999999999999\n"));
+        wrong.put("values.path", plainFile(API, "path: \"/in\\0side\""));
+        wrong.forEach((field, f) -> {
+            JsonObject problems = problems(a, EVERYTHING, List.of(f), "problems");
+            assertEquals(List.of("invalid"), codes(problems), field + ": " + problems.encode());
+            JsonObject problem = problems.getJsonArray("problems").getJsonObject(0);
+            assertEquals(field.strip(), problem.getString("field"), problem.encode());
+            assertEquals(f.path(), problem.getString("path"), problem.encode());
+        });
+        refused(404, "not-found", () -> a.store.read(FILES));
+        refused(404, "not-found", () -> a.store.read(API));
     }
 
     /** The expect of the dry run of {@code files}, whether it has problems or not. */
