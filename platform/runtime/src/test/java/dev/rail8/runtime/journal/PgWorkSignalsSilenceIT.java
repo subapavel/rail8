@@ -23,7 +23,7 @@ import java.util.concurrent.TimeoutException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A try of the work events' listening connection whose server went silent after the {@code LISTEN} was sent is given up once the
@@ -82,9 +82,10 @@ class PgWorkSignalsSilenceIT {
             assertFalse(started.isComplete(), "the start waits while the bound has not passed");
 
             clock.advance(Duration.ofMillis(1));
-            Throwable failure = assertThrows(Exception.class, () -> started.await(DEADLINE_SECONDS, TimeUnit.SECONDS),
-                    "the start fails once the bound has passed, it does not wait for the server");
-            assertInstanceOf(TimeoutException.class, failure.getCause() == null ? failure : failure.getCause(), String.valueOf(failure));
+            PgWorkSignalsIT.until(started::isComplete, () -> "the start ends once the bound has passed, it does not wait for the server");
+            assertTrue(started.failed(), "the start fails");
+            assertInstanceOf(TimeoutException.class, started.cause(), "with the bound's timeout, not the wait's");
+            assertTrue(started.cause().getMessage().contains("did not answer within"), started.cause().getMessage());
             held.releaseQuietly();
             signals.close().await(DEADLINE_SECONDS, TimeUnit.SECONDS);
         }
