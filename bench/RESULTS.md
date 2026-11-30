@@ -1,5 +1,223 @@
 # Bench results — Phase 2 (P2-08), Phase 1 (gate P1-10, P1-01, P1-02) and Phase 0 (gate, spikes, baselines)
 
+## The counts by status at the new address, and what V37 costs intake — quickstart's Postgres 18.6, cloud VM, 4 vCPU @ 2.30 GHz
+
+Date 2026-11-30. The bench of the first build step of the counts by status: `bench/counts_bench.py`, which measures the
+statement of `GET /admin/message-status-counts` (`PgMessageList.counts`) and V37 on the quickstart's Postgres. The numbers
+below are one full run at commit e014f76 with a clean tree. An earlier full run of the same harness, before the copy for the
+intake beside counts and the autovacuum after retention were added, is quoted where it differs.
+
+Machine: the session's cloud VM, KVM, 4 vCPU Intel Xeon @ 2.30 GHz, 15.7 GB, no swap, kernel 6.18.44-fc-v880, Docker 29.9.3.
+Postgres: the image `postgres:18.6` (sha256:e3d24f69…, pulled through Google's mirror of Docker Hub, the same digest), on a
+volume of its own on the host's disk, with the image's settings: `shared_buffers` 128 MB, `work_mem` 4 MB,
+`max_parallel_workers_per_gather` 2, `max_wal_size` 1 GB, `synchronous_commit` on, `fsync` and `full_page_writes` on,
+`/dev/shm` 64 MB as Docker gives it, autovacuum as shipped. The bench's sessions set `jit` off, as the node's do. Nothing else
+ran on the host during the run.
+
+Command, from the repository root (Docker only; about 75 minutes):
+
+```sh
+python3 bench/counts_bench.py            # every phase; --check: the load and the three bounded counts only
+```
+
+The data: 2.5 million messages, three rows each (7 505 000 rows with the retries), a million in the hour 10:00–11:00 of
+2026-11-23 and 1.5 million over the six days before; twenty flows; a key `order` per message and the key `tenant` = `big`
+on 500 000 of the hour's messages; healthy sets of 1 000 parked (with a failed step), 750 in the work queue (the hour's
+newest), 2 552 cancels (52 of no message), and 11 000 failed or retried rows (2 500 messages whose last step failed, 2 500
+retried once after a failed step, the parked ones). It is loaded at V36 in chunks of 250 000 messages in arrival order;
+then autovacuum is waited for (no vacuum or analyze by hand), V37 is applied, and autovacuum is waited for again.
+
+### The gate: the three bounded counts, each under 1 s
+
+Each case is run as the node runs it: one transaction with READ COMMITTED, `statement_timeout` 5 s and `plan_cache_mode`
+force_custom_plan. One warm run, then three; the median is the gate's number. The time is psql's, of the statement alone.
+
+| count of the hour of a million, healthy sets | median (three runs) | the earlier run | answer: read / failed / running / cancelled |
+|---|---|---|---|
+| no other condition | **275 ms** (340 / 275 / 208) | 219 ms | 1 000 000 / 1 400 / 750 / 1 000 |
+| one flow of twenty | **115 ms** (115 / 121 / 97) | 84 ms | 50 000 / 0 / 38 / 0 |
+| a key one message carries | **17.6 ms** (12.7 / 17.6 / 24.0) | 11.8 ms | 1 / 0 / 0 / 0 |
+
+All three are under a second: the gate passes. Every count of the hour came from the index alone, with no heap fetch.
+`--check` runs this part as the standing regression check: it exits 1 when one of the three is a second or more, or when
+Postgres ends one.
+
+### The gate: healthy committed intake at V37 against main
+
+Two empty databases, `healthy_main` migrated to V36 (main's schema at f8ca5eeac: V37 is the only difference in
+`deploy/postgres`) and `healthy_v37` to V37, written by pgbench in turn, the first of each round alternating; before each
+run a checkpoint and no vacuum running. One client, synchronous commits. A transaction writes 100 messages as the
+recorder's batch does: three rows each into `messages` with the recorder's columns and `on conflict do nothing`, and a key
+each into `message_keys`; ids are random UUIDs, as the node's; 1 % of the last steps fail. 200 000 messages a round, each
+table's autovacuum on as shipped. WAL is the server's `pg_current_wal_lsn` over the run, with full-page images.
+
+| | main msg/s, median | V37 msg/s, median | V37 against main, median of the ten paired rounds (range) | WAL B/msg, median main / V37 |
+|---|---|---|---|---|
+| healthy | 8 290 | 8 353 | **+3.6 %** (−12.6 % to +29.9 %) | 9 362 / 9 186 |
+| healthy, the earlier run | 8 963 | 8 787 | +3.7 % (−27.9 % to +11.3 %) | 9 473 / 9 083 |
+
+V37 is not below main at the median: the gate (no more than 5 % below) passes in both runs.
+
+### Reported: a storm of retries against main
+
+The same, with every row at attempt 2, so each enters `messages_attempts`. The cost is the time a message takes: main's
+rate over V37's, less 1.
+
+| | main msg/s, median | V37 msg/s, median | V37's cost against main, median of ten paired rounds | rate change (range) | WAL B/msg, median main / V37 |
+|---|---|---|---|---|---|
+| storm | 8 056 | 7 762 | **+9.1 %** | −8.3 % (−15.3 % to +7.8 %) | 9 068 / 9 537 |
+| storm, the earlier run | 9 402 | 9 019 | +7.8 % | −7.2 % (−12.7 % to +8.5 %) | 8 809 / 9 415 |
+
+Both runs are below the 10 % at which the design returns to the owner-proxy, the final one by 0.9 points.
+
+The rounds, final run (msg/s; the change is V37's rate against main's; autovacuums of each database's tables that ended in
+the run):
+
+| round, first | healthy main / V37 | change | autovacuums | storm main / V37 | change | autovacuums |
+|---|---|---|---|---|---|---|
+| 1, main | 14 210 / 13 355 | −6.0 % | 0 / 0 | 15 134 / 13 047 | −13.8 % | 0 / 0 |
+| 2, V37 | 8 843 / 11 483 | +29.9 % | 2 / 0 | 10 783 / 11 627 | +7.8 % | 2 / 0 |
+| 3, main | 9 742 / 9 120 | −6.4 % | 0 / 1 | 9 736 / 8 557 | −12.1 % | 0 / 1 |
+| 4, V37 | 9 213 / 9 438 | +2.4 % | 1 / 0 | 8 085 / 8 568 | +6.0 % | 2 / 0 |
+| 5, main | 8 033 / 9 045 | +12.6 % | 0 / 0 | 9 182 / 7 776 | −15.3 % | 0 / 0 |
+| 6, V37 | 8 546 / 7 471 | −12.6 % | 0 / 2 | 7 728 / 7 159 | −7.4 % | 2 / 0 |
+| 7, main | 7 144 / 7 658 | +7.2 % | 2 / 0 | 7 763 / 7 044 | −9.3 % | 0 / 1 |
+| 8, V37 | 6 652 / 6 967 | +4.7 % | 0 / 1 | 7 780 / 7 748 | −0.4 % | 2 / 0 |
+| 9, main | 6 997 / 7 661 | +9.5 % | 2 / 0 | 8 026 / 7 054 | −12.1 % | 0 / 1 |
+| 10, V37 | 7 301 / 6 781 | −7.1 % | 0 / 2 | 7 141 / 7 278 | +1.9 % | 2 / 0 |
+
+Reading.
+- The spread of a round is wide (−13 % to +30 %) and follows the autovacuums: a database whose tables were vacuumed during
+  its run was the slower one of the round in 13 of the 16 rounds in which only one side had one. The rate also falls as the tables grow
+  (from about 14 000 to 7 000 msg/s over the ten rounds), and WAL per message rises with it, since each run starts after a
+  checkpoint and the first change to a page writes its full image. The median of the paired rounds is what the gate judges.
+- The vacuum's share of the WAL is not isolated: a round's WAL holds the autovacuums that ran in it.
+
+### Reported: every other count
+
+The same transaction and runs as the gate. The plan columns are of one `EXPLAIN (ANALYZE, BUFFERS)` after the timed runs,
+with no statement timeout; its time carries the timing overhead of ANALYZE. Every plan is in
+[RESULTS-counts-plans.txt](RESULTS-counts-plans.txt).
+
+| case | median ms (three runs) | shared hit / read | heap fetches | temp blocks read / written | workers launched of planned | EXPLAIN ms |
+|---|---|---|---|---|---|---|
+| the hour, no other condition (gate) | 275 (340 / 275 / 208) | 13 966 / 0 | 0 | 113 / 274 | 0 of 0 | 400 |
+| the hour, one flow of twenty (gate) | 115 (115 / 121 / 97) | 13 974 / 0 | 0 | 113 / 274 | 2 of 2 | 112 |
+| the hour, a key one message carries (gate) | 17.6 (12.7 / 17.6 / 24.0) | 3 558 / 0 | 0 | 113 / 274 | 0 of 0 | 13 |
+| the hour, a key 500 000 messages carry | 538 (538 / 560 / 482) | 206 658 / 0 | 0 | 17 136 / 17 387 | 2 of 2 | 613 |
+| the same, no parallel worker | 877 (865 / 877 / 892) | 206 634 / 0 | 0 | 21 189 / 21 369 | 0 of 0 | 1 164 |
+| the hour, a step every message passed | 1 666 (1 583 / 1 748 / 1 666) | 5 653 / 61 627 | 0 | 37 577 / 38 084 | 2 of 2 | 1 745 |
+| the same, no parallel worker | 1 819 (1 871 / 1 819 / 1 738) | 5 247 / 61 590 | 0 | 42 146 / 42 346 | 0 of 0 | 2 407 |
+| the hour, a step no message passed | 4.9 (4.9 / 5.2 / 3.4) | 182 / 0 | 0 | 0 / 0 | 0 of 0 | 1 |
+| the hour, one flow and a step | 478 (478 / 490 / 442) | 157 527 / 108 974 | 0 | 113 / 274 | 2 of 2 | 471 |
+| five minutes, no other condition | 42.7 (42.7 / 63.0 / 29.4) | 4 414 / 0 | 0 | 113 / 274 | 0 of 0 | 50 |
+| the week, 2.5 million: the newest 2 000 001, `since` 2026-11-19 09:59:59.6544 | 489 (489 / 477 / 691) | 3 363 / 21 022 | 0 | 113 / 274 | 0 of 0 | 891 |
+| today's statement (main's `GET /admin/message-counts`), the hour, on V37's indexes | 9 352 (one run) | 4 103 950 / 966 591 | 0 | 2 083 / 2 088 | 0 of 0 | 9 861 |
+
+The list's pages (bound: each under 0.1 s; this design changes none of them):
+
+| page | median ms (three runs) | shared hit / read | heap fetches |
+|---|---|---|---|
+| the first page, the hour | 4.2 (5.5 / 4.1 / 4.2) | 303 / 0 | 0 |
+| the first page, one flow | 6.4 (6.2 / 6.4 / 6.7) | 420 / 0 | 0 |
+| the first page, a key one message carries | 4.3 (4.3 / 4.8 / 3.4) | 65 / 0 | 0 |
+
+- Every answer of the hour equals today's statement's: 1 400 failed, 750 running, 1 000 cancelled, 996 850 completed.
+- The two cases that depend on parallel workers, with two and with none: the key 500 000 messages carry 538 against 877 ms,
+  the step every message passed 1 666 against 1 819 ms. Both sort or hash through temporary files at the image's `work_mem`
+  of 4 MB (17 000 to 42 000 blocks of 8 kB).
+- Every count's set side writes 113 to 274 temporary blocks: the grouping of the sets by id spills at 4 MB `work_mem`.
+
+### Reported: V37's time, 250 000 arrivals not yet vacuumed, intake beside two counts
+
+**V37 on the bench's table** (7 505 000 rows, table 2.0 GiB, after autovacuum): **2.9 s** (2.7 s in the earlier run). It
+built `messages_arrivals` at 204 MiB and `messages_attempts` at 0.9 MiB. The load took 209 s; autovacuum then took 123 s to
+settle before V37 and 92 s after it.
+
+**250 000 arrivals not yet vacuumed**: 250 000 more messages (750 000 rows) at 11:00–11:15 with the table's autovacuum off,
+counted at once:
+
+| case | runs (ms) | heap fetches |
+|---|---|---|
+| 10:00 to 11:15 (1 250 000 arrivals, 250 000 of them not vacuumed) | warm run, then **ended at the 5 s timeout**, 1 019, 434 | 251 114 |
+| the hour beside them (its own arrivals all vacuumed) | 218, 206, 253 | 1 114 |
+
+The first reads of the new rows cost far more than the later ones: one ended at the timeout, the next took 1.0 s and the
+third 0.43 s. Why is not isolated here. A first read sets the rows' hint bits, and with the checksums that Postgres 18's
+initdb enables by default that writes WAL. Then autovacuum was turned back on and waited for.
+
+**Intake while two counts run back to back** (a copy of the loaded database, so its intake leaves it as it was): pgbench as
+above into the copy for 60 s, alone, while two connections run the hour's count back to back in the node's transaction,
+and while two run today's statement of the hour back to back, with the database's parallel setting. Three rounds; the order
+of the three turns each round.
+
+| round | alone | two counts at the new address | two of today's statement |
+|---|---|---|---|
+| 1 (this order) | 7 935 msg/s | 7 142 msg/s (248 counts, median 358 ms) | 6 712 msg/s (8 statements, median 17.3 s) |
+| 2 (new, today's, alone) | 5 968 | 6 411 (231 counts, 384 ms) | 6 440 (8, 16.7 s) |
+| 3 (today's, alone, new) | 5 932 | 5 510 (192 counts, 488 ms) | 6 200 (8, 16.8 s) |
+| median | 5 968 | 6 411 | 6 440 |
+
+- Intake fell from window to window as the copy grew by about 400 000 messages a window (7 900 to 5 500 msg/s). That drift
+  is as large as any difference between the three columns, so three rounds show none. The two counts' cost to intake is
+  not distinguishable from that of two of today's statements. No count ended.
+- Two connections ran 671 counts of the hour in three minutes, at a median of 393 ms. In the same time today's statement ran
+  24 times, at a median of 17 s.
+
+### Reported: the sets at 1 and 3 million entries
+
+The sets grown over the whole week (every 25th message by residue), then autovacuum waited for. The gate's three counts
+and the week, with the node's timeout of 5 s; a case that Postgres ended in any of its runs is run once more with no
+timeout.
+
+| sets | case | runs (ms) | with no timeout | answer: read / failed / running / cancelled |
+|---|---|---|---|---|
+| 1 016 402 entries (101 000 parked, 200 750 queued, 2 552 cancels, 712 100 failed or retried rows) | the hour | 2 057 / 2 309 / 2 212 | | 1 000 000 / 320 190 / 80 660 / 1 000 |
+| | one flow | 1 862 / 1 902 / 1 777 | | 50 000 / 9 992 / 10 030 / 0 |
+| | a key one message carries | 960 / 837 / 875 | | 1 / 0 / 0 / 0 |
+| | the week (2.5 million) | ended / ended / 2 799 | 2 561 | the newest 2 000 001 |
+| 3 016 402 entries (301 000, 500 750, 2 552, 2 212 100) | the hour | 4 819 / 4 475 / 4 930 | | 1 000 000 / 599 040 / 200 110 / 1 000 |
+| | one flow | 4 214 / 4 235 / ended | 4 772 | 50 000 / … |
+| | a key one message carries | 2 463 / 2 419 / 2 712 | | 1 / 0 / 0 / 0 |
+| | the week (2.5 million) | ended / ended / ended | 5 207 | |
+
+- At a million entries the hour takes 2.2 s and the search for one message 0.9 s; the week ended at the timeout in two
+  runs of three. At three million entries the hour takes 4.5–4.9 s, just under the timeout, one flow reaches it in one run
+  of three, and the week in every run. The earlier run ended the hour at three million in all three (5.26 s with none).
+- The cost grows with the sets wherever their messages arrived. The search for one message pays 0.9 s and 2.5 s for them.
+- Their grouping spills to temporary files (96 000 to 139 000 blocks written at three million).
+
+### Reported: `messages_attempts` after a retention run
+
+The retention job's batch statement (batches of 1 000 rows) was run until it ended, deleting what was created before
+2026-11-20 10:00. That is 2 191 500 rows in 137 s, with the sets at three million entries; the messages with a work or a
+DLQ row were kept. Then 200 000 retried messages were written (600 000 rows, which make the table due for an autovacuum by V37's
+setting), autovacuum was waited for, and then 100 000 more.
+
+| | size | leaf pages | deleted pages | leaf density | entries |
+|---|---|---|---|---|---|
+| before retention | 261 MiB | 33 270 | 0 | 59.3 % | 2 212 100 |
+| after retention, no vacuum yet | 261 MiB | 33 270 | 0 | 59.3 % | 1 549 100 |
+| after 200 000 retried messages and their autovacuum | 326 MiB | 31 954 | 9 635 | 59.0 % | 2 149 100 |
+| after 100 000 retried messages more | 359 MiB | 36 140 | 9 635 | 59.1 % | 2 449 100 |
+
+- Retention does empty whole pages: the autovacuum after it deleted 9 635 leaf pages, which held the 663 000 entries it
+  removed (69 entries a page, as the leaf pages hold).
+- Within this bench nothing reused them. The 600 000 entries written before that vacuum grew the index by 65 MiB. The
+  300 000 after it grew it by 33 MiB more, while the 9 635 deleted pages (75 MiB) stayed. When a later vacuum gives them back
+  for reuse was not measured. Until autovacuum runs, the deleted rows' entries stay in the index: the table's deletes alone
+  made no vacuum due.
+
+### What this run could not show
+
+- One machine and one run of each case: the counts have three runs each, the intake ten paired rounds, the intake beside
+  counts three rounds. Postgres ran in Docker on the VM's disk, as the quickstart runs it.
+- Today's statement was measured on V37's indexes, as a step 1 node ran it; on main's indexes it was not measured again.
+- The node itself was not in the loop: the counts ran through psql with literal values (a custom plan, as the node's
+  `force_custom_plan` gives), and intake was pgbench's transaction of 100 messages, not the node's recorder.
+
+Raw records: `bench/out/counts.json` of each run, in the session's scratchpad; not committed.
+
 ## The platform's speed by delivery mode — cloud VM, 4 vCPU @ 2.10 GHz (a direction, not a target)
 
 Date 2026-11-18. What each delivery mode gives: messages per second, the time until the sender has its answer, and what a
