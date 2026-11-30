@@ -187,16 +187,24 @@ final class RestartingConsumer implements Consumer {
 
     /**
      * Starts the consumer again at once, with no delay, built afresh: the one that runs is given up, and a next attempt that is
-     * waiting comes now. While an attempt is in flight, one restart follows once it ended, so a restart made obsolete by a later
-     * one never runs. Does nothing before {@link #start()}, after {@link #stop()}, and after a failed start not tried again.
+     * waiting comes now. While an attempt is in flight, one restart follows once it ended, unless a later attempt began by then:
+     * that one builds a fresh consumer anyway, so a restart made obsolete by a later one never runs. Does nothing before
+     * {@link #start()}, after {@link #stop()}, and after a failed start not tried again.
      */
     void restart() {
+        restart(null);
+    }
+
+    /** {@code waited}: the attempt this call waited for, null for a call of the caller's. */
+    private void restart(Future<Void> waited) {
         Consumer inner = null;
         Promise<Void> down = null;
         synchronized (this) {
             if (!started || stopping) return;
+            if (waited != null && attempt != waited) return;   // a later attempt began: it builds a fresh consumer and answers the restart
             if (!attempt.isComplete()) {
-                attempt.onComplete(ended -> restart());   // a second of these finds the first's attempt due and does nothing
+                Future<Void> inFlight = attempt;
+                inFlight.onComplete(ended -> restart(inFlight));   // a second of these finds the first's attempt due and does nothing
                 return;
             }
             if (current != null) {
