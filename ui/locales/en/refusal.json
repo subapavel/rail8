@@ -19,6 +19,7 @@
   "refusal.config-full": "The configuration holds the most objects of this kind it may hold.",
   "refusal.consent-needed": "The draft of {key} sends secrets to new servers: the secret administrator consents first.",
   "refusal.content-mismatch": "{repository} at {commit} holds other files than its record names.",
+  "refusal.counts-ended": "No counts: the database ended the count. The count's statement timeout is {seconds} s.",
   "refusal.deploy-record-unknown": "Whether the deploy was recorded is unknown; nothing of the package runs. Read what the pool runs before you try again.",
   "refusal.deploy-running": "Another deploy or undeploy is running on this node.",
   "refusal.deploy-stale": "The pool records {records} for package {package}, but this deploy expects {expect}. Check again, then deploy.",

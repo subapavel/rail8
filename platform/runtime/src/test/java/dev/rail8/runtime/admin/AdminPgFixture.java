@@ -110,6 +110,11 @@ final class AdminPgFixture implements AutoCloseable {
     final int port;
 
     AdminPgFixture(Vertx vertx, Pool pool, HttpClientAgent client, Path tmp) throws Exception {
+        this(vertx, pool, client, tmp, new PgMessageList(pool, pool));
+    }
+
+    /** As {@link #AdminPgFixture(Vertx, Pool, HttpClientAgent, Path)} with the server's list of messages given. */
+    AdminPgFixture(Vertx vertx, Pool pool, HttpClientAgent client, Path tmp, PgMessageList list) throws Exception {
         this.pool = pool;
         this.client = client;
         journal = TestJournals.open(pool, Files.createDirectories(tmp.resolve("journal")), NODE);
@@ -135,7 +140,7 @@ final class AdminPgFixture implements AutoCloseable {
         // the audit's rows of a body view, by the node's clock, sort with those of a retry and a cancel, by Postgres's: the system clock
         server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, blobs,
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.of(deployments), queue, new PgFailedMessages(pool, queue), Optional.empty(),
-                new PgMessageList(pool), new Workers(), WorkSignals.NONE, AdminServer.Modules.NONE,
+                list, new Workers(), WorkSignals.NONE, AdminServer.Modules.NONE,
                 new PgAccess(pool, Clock.systemUTC(), new Argon2id(new SecureRandom()), new HashPlaces(), new SecureRandom(), Optional.of(TOKEN)));
         port = server.start(vertx).await(10, TimeUnit.SECONDS);
     }
