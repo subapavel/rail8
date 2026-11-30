@@ -138,15 +138,20 @@ class PgConnectTest {
         return PgBuilder.pool().connectingTo(server.options()).with(new PoolOptions().setMaxSize(1)).using(vertx).build();
     }
 
-    /** Waits until {@code pool} refuses a connection because it is closed: an open pool connects or keeps waiting. */
+    /**
+     * Waits until {@code pool} refuses a connection because it is closed. An open pool connects to the server, or keeps waiting
+     * for it; a connection it gives meanwhile, because the close had not reached it yet, is closed and the pool asked again.
+     */
     private static void assertClosed(Pool pool) {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(DEADLINE_SECONDS);
         while (true) {
             Future<SqlConnection> attempt = pool.getConnection();
-            if (attempt.isComplete() && attempt.failed()) return;
-            attempt.onSuccess(SqlConnection::close);
-            if (System.nanoTime() > end) throw new AssertionError("the pool was not closed within " + DEADLINE_SECONDS + " s");
-            Thread.onSpinWait();
+            while (!attempt.isComplete()) {
+                if (System.nanoTime() > end) throw new AssertionError("the pool was not closed within " + DEADLINE_SECONDS + " s");
+                Thread.onSpinWait();
+            }
+            if (attempt.failed()) return;
+            attempt.result().close();
         }
     }
 
