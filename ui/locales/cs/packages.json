@@ -248,7 +248,6 @@
   "packages.list.deployedOn": "<code>{commit}</code> na {count} z {total, plural, one {# uzlu} few {# uzlů} many {# uzlu} other {# uzlů}}, {age}",
   "packages.list.inFolder": "ve složce {folder}",
   "packages.list.none": "Žádné balíčky",
-  "packages.list.none.hint": "Pracovní složka neobsahuje žádný klon s <code>package.yaml</code> v kořeni. Vytvořte ho pomocí Nový balíček, nebo ho získejte z jeho git hostingu pomocí Získat balíček….",
   "packages.list.truncated": "Nejsou uvedeny všechny složky pracovní složky",
   "packages.list.truncated.description": "Pracovní složka obsahuje víc než {max} balíčků nebo víc než {max} složek, které nejsou balíčkem; uvedeny jsou jen první.",
   "packages.lock": "Zamknout",
