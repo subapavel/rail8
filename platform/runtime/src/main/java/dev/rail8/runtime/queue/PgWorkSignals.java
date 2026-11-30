@@ -16,6 +16,7 @@ import io.vertx.sqlclient.Tuple;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -158,9 +159,14 @@ public final class PgWorkSignals implements WorkSignals {
     /** A connection of its own that listens: the notifications handed on; one whose LISTEN failed is closed and the failure answered. */
     private Future<PgConnection> open() {
         AtomicReference<PgConnection> reached = new AtomicReference<>();
+        AtomicBoolean abandoned = new AtomicBoolean();
         Future<PgConnection> connecting = attemptBound == null ? PgConnection.connect(vertx, listen) : PgConnect.open(vertx, listen, timer, attemptBound);
         Future<PgConnection> attempt = connecting.compose(conn -> {
             reached.set(conn);
+            if (abandoned.get()) {   // the bound passed before the connect answered
+                conn.close();
+                return Future.failedFuture("the try was given up");
+            }
             conn.notificationHandler(n -> {
                 if (STORE_CHANNEL.equals(n.getChannel())) {
                     var _ = storeNotice.get();   // the look reports its own failure
@@ -175,6 +181,7 @@ public final class PgWorkSignals implements WorkSignals {
         });
         if (attemptBound == null) return attempt;
         return Deadlines.within(timer, attemptBound, attempt, "opening the listening connection and its LISTEN", () -> {
+            abandoned.set(true);
             PgConnection conn = reached.get();
             if (conn != null) conn.close();
         });

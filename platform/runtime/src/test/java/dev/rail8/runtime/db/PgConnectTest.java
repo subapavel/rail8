@@ -5,13 +5,18 @@ import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeTimer;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.pgclient.PgBuilder;
 import io.vertx.pgclient.PgConnection;
+import io.vertx.sqlclient.Pool;
+import io.vertx.sqlclient.PoolOptions;
+import io.vertx.sqlclient.SqlConnection;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -58,6 +63,19 @@ class PgConnectTest {
     }
 
     @Test
+    void anAbandonedAttemptClosesItsPool() throws Exception {
+        FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
+        try (SilentServer server = SilentServer.start()) {
+            Pool pool = pool(server);
+            Future<PgConnection> opening = PgConnect.open(pool, new FakeTimer(clock), BOUND);
+            server.awaitConnection();
+            clock.advance(BOUND);
+            assertThrows(Exception.class, () -> opening.await(DEADLINE_SECONDS, TimeUnit.SECONDS));
+            assertClosed(pool);
+        }
+    }
+
+    @Test
     void anAttemptTheServerRefusesFails() throws Exception {
         FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
         SilentServer server = SilentServer.start();
@@ -76,6 +94,59 @@ class PgConnectTest {
             Peer socket = server.awaitConnection();
             connection.close().await(DEADLINE_SECONDS, TimeUnit.SECONDS);
             assertTrue(socket.closedByClient(), "the socket was closed with the connection");
+        }
+    }
+
+    @Test
+    void aConnectionClosedByItsOwnerClosesItsPool() throws Exception {
+        FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
+        try (SilentServer server = SilentServer.acceptingLogin()) {
+            Pool pool = pool(server);
+            PgConnect.open(pool, new FakeTimer(clock), BOUND).await(DEADLINE_SECONDS, TimeUnit.SECONDS).close().await(DEADLINE_SECONDS, TimeUnit.SECONDS);
+            assertClosed(pool);
+        }
+    }
+
+    @Test
+    void aConnectionTheServerEndsClosesItsPool() throws Exception {
+        FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
+        try (SilentServer server = SilentServer.acceptingLogin()) {
+            Pool pool = pool(server);
+            PgConnect.open(pool, new FakeTimer(clock), BOUND).await(DEADLINE_SECONDS, TimeUnit.SECONDS);
+            server.awaitConnection();
+            server.dropClients();
+            assertClosed(pool);
+        }
+    }
+
+    @Test
+    void aConnectionTheServerEndsClosesItsPoolAndThenTellsItsOwner() throws Exception {
+        FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
+        try (SilentServer server = SilentServer.acceptingLogin()) {
+            Pool pool = pool(server);
+            PgConnection connection = PgConnect.open(pool, new FakeTimer(clock), BOUND).await(DEADLINE_SECONDS, TimeUnit.SECONDS);
+            CountDownLatch told = new CountDownLatch(1);
+            connection.closeHandler(gone -> told.countDown());
+            server.awaitConnection();
+            server.dropClients();
+            assertTrue(told.await(DEADLINE_SECONDS, TimeUnit.SECONDS), "the owner's close handler ran");
+            assertClosed(pool);
+        }
+    }
+
+    private static Pool pool(SilentServer server) {
+        return PgBuilder.pool().connectingTo(server.options()).with(new PoolOptions().setMaxSize(1)).using(vertx).build();
+    }
+
+    /** Waits until {@code pool} refuses a connection because it is closed: an open pool connects or keeps waiting. */
+    private static void assertClosed(Pool pool) {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(DEADLINE_SECONDS);
+        while (true) {
+            Future<SqlConnection> attempt = pool.getConnection();
+            if (attempt.isComplete() && attempt.failed()) return;
+            attempt.onSuccess(SqlConnection::close);
+            if (System.nanoTime() > end) throw new AssertionError("the pool was not closed within " + DEADLINE_SECONDS + " s");
+            Thread.onSpinWait();
         }
     }
 
