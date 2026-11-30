@@ -26,7 +26,7 @@ import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A step on the pool's lock connection whose server went silent after the statement was sent fails once the bound has passed on
@@ -68,9 +68,20 @@ class PgDeploymentStoreSilenceIT {
         return new PgDeploymentStore(pool, () -> PgConnection.connect(vertx, through).map(c -> (SqlConnection) c), null, new FakeTimer(clock), BOUND);
     }
 
+    /** Waits until {@code step} ended, and checks that it failed with the bound's timeout, not that the wait for it ran out. */
     private static void failsAsATimeout(Future<?> step, String what) {
-        Throwable failure = assertThrows(Exception.class, () -> step.await(DEADLINE_SECONDS, TimeUnit.SECONDS), what);
-        assertInstanceOf(TimeoutException.class, failure.getCause() == null ? failure : failure.getCause(), String.valueOf(failure));
+        waitUntil(step::isComplete, what + ": it did not end");
+        assertTrue(step.failed(), what);
+        assertInstanceOf(TimeoutException.class, step.cause(), what);
+        assertTrue(step.cause().getMessage().contains("did not answer within"), step.cause().getMessage());
+    }
+
+    private static void waitUntil(java.util.function.BooleanSupplier condition, String what) {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(DEADLINE_SECONDS);
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() > end) throw new AssertionError("not within " + DEADLINE_SECONDS + " s: " + what);
+            Thread.onSpinWait();
+        }
     }
 
     @Test
@@ -102,8 +113,9 @@ class PgDeploymentStoreSilenceIT {
 
             clock.advance(BOUND);
             failsAsATimeout(read, "the read fails at the bound");
-            assertThrows(Exception.class, () -> lock.connectionUses().await(DEADLINE_SECONDS, TimeUnit.SECONDS),
-                    "the connection was closed: the next step on it fails, it does not wait");
+            Future<?> next = lock.connectionUses();
+            waitUntil(next::isComplete, "the connection was closed: the next step on it ends at once, it does not wait");
+            assertTrue(next.failed(), "the next step on the closed connection fails");
             held.releaseQuietly();
             lock.close().await(DEADLINE_SECONDS, TimeUnit.SECONDS);
         }
@@ -121,8 +133,14 @@ class PgDeploymentStoreSilenceIT {
 
             clock.advance(BOUND);
             failsAsATimeout(write, "the write fails at the bound");
+            Future<Void> closing = lock.close();   // the connection is closed and may never answer a second close: this does not wait for one
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(DEADLINE_SECONDS);
+            while (!closing.isComplete()) {
+                if (System.nanoTime() > end) throw new AssertionError("the lock's close did not end within " + DEADLINE_SECONDS + " s");
+                clock.advance(BOUND);
+                Thread.onSpinWait();
+            }
             held.releaseQuietly();
-            lock.close().await(DEADLINE_SECONDS, TimeUnit.SECONDS);
         }
     }
 

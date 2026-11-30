@@ -182,12 +182,17 @@ public final class PgDeploymentStore implements DeploymentStore {
     }
 
     /**
-     * {@code done} once {@code conn} is closed. A step that timed out closed it already, and a second close of it never answers, so
-     * that one is not waited for.
+     * {@code done} once {@code conn} is closed, or once a close has not answered within the bound: a connection that a timed-out
+     * step closed while the client still waited for an answer to a statement never answers a second close. A step that timed out
+     * closed it already, so that one is not waited for.
      */
-    private static <T> Future<T> closedAfter(SqlConnection conn, Future<T> done) {
-        return done.transform(result -> (result.failed() && result.cause() instanceof TimeoutException ? Future.<Void>succeededFuture() : conn.close())
-                .transform(closed -> result.succeeded() ? Future.succeededFuture(result.result()) : Future.<T>failedFuture(result.cause())));
+    private <T> Future<T> closedAfter(SqlConnection conn, Future<T> done) {
+        return done.transform(result -> {
+            if (result.failed() && result.cause() instanceof TimeoutException) return Future.<T>failedFuture(result.cause());
+            Future<Void> closing = timer == null ? conn.close()
+                    : Deadlines.within(timer, bound, conn.close(), "closing the deploy connection", () -> { });
+            return closing.transform(closed -> result.succeeded() ? Future.succeededFuture(result.result()) : Future.<T>failedFuture(result.cause()));
+        });
     }
 
     /** {@code step} on {@code conn}, which is closed when it has not answered within the bound. */

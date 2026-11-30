@@ -201,11 +201,18 @@ public final class PgMembership implements Membership {
     @Override public void reconnect() {
         Future<SqlConnection> dropped;
         synchronized (this) {
-            if (connector == null) return;   // the given connection is its caller's
             dropped = connection;
-            connection = null;
         }
-        if (dropped != null) dropped.onSuccess(SqlConnection::close);
+        if (dropped != null) drop(dropped);
+    }
+
+    /** Closes {@code used}, a connection {@link #connecting} opened, and opens another for the next call unless one has replaced it already. */
+    private void drop(Future<SqlConnection> used) {
+        synchronized (this) {
+            if (connector == null) return;   // the given connection is its caller's
+            if (connection == used) connection = null;
+        }
+        used.onSuccess(SqlConnection::close);
     }
 
     /** Closes the connection {@link #connecting} opened (one given to the constructor is its caller's); every later call fails. */
@@ -219,10 +226,11 @@ public final class PgMembership implements Membership {
         return open == null ? Future.succeededFuture() : open.transform(c -> c.succeeded() ? c.result().close() : Future.succeededFuture());
     }
 
-    /** {@code statement} on the connection of the next call, bounded when this membership has a timer: at the bound the connection is dropped. */
+    /** {@code statement} on the connection of the next call, bounded when this membership has a timer: at the bound that connection is dropped. */
     private <T> Future<T> call(String what, Function<SqlConnection, Future<T>> statement) {
-        Future<T> answer = connection().compose(statement);
-        return timer == null ? answer : Deadlines.within(timer, bound, answer, what + " on the membership connection", this::reconnect);
+        Future<SqlConnection> used = connection();
+        Future<T> answer = used.compose(statement);
+        return timer == null ? answer : Deadlines.within(timer, bound, answer, what + " on the membership connection", () -> drop(used));
     }
 
     /** The connection of the next call: the one given, the one open, or a new one once the last closed. */
