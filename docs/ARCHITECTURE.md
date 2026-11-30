@@ -301,6 +301,9 @@ design. Each has a bound of its own, counted on the node's timer:
   that is not answered within `RAIL8_STOP_DEADLINE` (10 s by default) fails and closes the connection. Closing it frees
   the pool's lock once the server sees the connection gone.
 
+The connect of each of the three counts in its bound, handshake included: a server that accepts the connection and then says
+nothing does not keep the attempt, or its socket, open past the bound. An attempt that runs out of it closes its socket.
+
 ### The body journal
 
 Bodies do not go into Postgres. Each node writes them to an append-only journal on its local disk:
