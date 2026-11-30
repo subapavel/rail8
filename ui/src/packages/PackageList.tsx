@@ -6,11 +6,10 @@ import { GitCredentialsAlert } from '../GitCredentialsAlert';
 import { useText } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
-import { useMay } from '../SessionGate';
 import type { PackageList as Listed, PackageRow, PackagesApi } from './api';
 import { GetPackageDialog } from './GetPackageDialog';
 import { NewPackageDialog } from './NewPackageDialog';
-import { Age, BranchFact, code, deployedStatus, short } from './parts';
+import { Age, BranchFact, short } from './parts';
 import { MAX_PACKAGES } from './rules';
 
 export interface PackageListProps {
@@ -64,57 +63,14 @@ function LastCommit({ row, at }: { row: PackageRow; at: Date }) {
 }
 
 /**
- * What the node runs of the package, in one line: its status, with what to do or the problems of a failed deploy on
- * hover, then the commit, on how many nodes of the pool it runs when the node answers its pool route, and when it was
- * deployed. A session that may not read deployments sees why instead.
- */
-function DeployedLine({ row, at }: { row: PackageRow; at: Date }) {
-  const texts = useText();
-  const { t, rich } = texts;
-  const readable = useMay('deployment.read');
-  if (readable !== true) return <Typography.Text type="secondary">{readable}</Typography.Text>;
-  const deployed = row.deployed;
-  if (deployed.node === 'answered' && deployed.relation === 'none') return <Badge status="default" text={t('packages.run.notRunning')} />;
-  const { status, text, hint } = deployedStatus(texts, row);
-  if (deployed.node === 'unreachable') return <Badge status={status} text={text} />;
-  const problems = deployed.problems.length === 0 ? undefined : (
-    <Flex vertical>
-      {deployed.problems.map((problem, n) => (
-        <span key={n}>{problem}</span>
-      ))}
-    </Flex>
-  );
-  const pool = deployed.pool !== undefined && !('error' in deployed.pool) ? deployed.pool : undefined;
-  const commit = short(deployed.commit);
-  const age = <Age at={deployed.deployedAt} now={at} />;
-  let line;
-  if (pool === undefined) {
-    line = deployed.deployedAt === '' ? rich('packages.deployed.unknownTime', { code, commit }) : rich('packages.list.deployed', { code, commit, age });
-  } else {
-    const count = pool.nodes.filter((n) => n.relation !== 'none' && n.commit === deployed.commit && n.state === 'RUNNING').length;
-    const total = pool.nodes.length;
-    line = deployed.deployedAt === '' ? rich('packages.pool.nodesAt', { code, commit, count, total }) : rich('packages.list.deployedOn', { code, commit, count, total, age });
-  }
-  return (
-    <Flex gap="small" align="center">
-      <Tooltip title={hint ?? problems}>
-        <Badge status={status} text={text} />
-      </Tooltip>
-      <Typography.Text type="secondary">{line}</Typography.Text>
-    </Flex>
-  );
-}
-
-/**
  * The packages of the working folder, as a list page: Refresh, Get a package… and New package in the page's corner,
- * the last two off on a server that takes no writes; above the list, a warning while the node does not answer or finds
- * its git credentials refused; and one card with the table of the packages, one row each, which a search by name and
- * description narrows as it is typed, the page's heading counting the rows shown. A row holds the package's name, a link that
- * opens its tab, with its version and its folder when that is named otherwise; its description; its branch; its last
- * commit; how many of its files changed; and what the node runs of it in one line. Package and Last commit sort, and
+ * the last two off on a server that takes no writes; above the list, a warning while git's credentials are refused;
+ * and one card with the table of the packages, one row each, which a search by name and description narrows as it is
+ * typed, the page's heading counting the rows shown. A row holds the package's name, a link that opens its tab, with
+ * its version and its folder when that is named otherwise; its description; its branch; its last commit; and how many
+ * of its files changed. What the node runs is the package page's, not the list's. Package and Last commit sort, and
  * the description takes the width the other columns leave, each of them as wide as its content. An empty list says
- * so in a few words.
- * A folder of the working folder that is no package is not listed. Without a working folder it says how to set one; a
+ * so in a few words. A folder of the working folder that is no package is not listed. Without a working folder it says how to set one; a
  * refusal, such as git missing, shows why.
  */
 export function PackageList({ api, now, onOpen }: PackageListProps) {
@@ -176,7 +132,6 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
     );
   } else {
     const { list, at } = result;
-    const silent = list.packages.map((p) => p.deployed).find((d) => d.node === 'unreachable');
     const term = query.trim().toLowerCase();
     const shown = list.packages.filter((row) => holds(row, term));
     title = t('packages.list.count', { count: shown.length });
@@ -190,7 +145,6 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
             description={t('packages.list.truncated.description', { max: MAX_PACKAGES })}
           />
         )}
-        {silent !== undefined && <Alert type="warning" showIcon title={t('packages.node.silent', { node: list.node })} description={silent.error} />}
         <GitCredentialsAlert />
         <ProTable<PackageRow>
           aria-label={t('packages.screen.title')}
@@ -246,7 +200,6 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
               key: 'changed',
               render: (_, row) => (row.changed === 0 ? '-' : <Badge status="warning" text={t('packages.list.changed', { count: row.changed })} />),
             },
-            { title: t('packages.deployed'), key: 'deployed', render: (_, row) => <DeployedLine row={row} at={at} /> },
           ]}
         />
       </Flex>
