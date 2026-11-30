@@ -3,6 +3,7 @@ package dev.rail8.runtime.node;
 import dev.rail8.api.Timer;
 import dev.rail8.core.node.Membership;
 import dev.rail8.runtime.db.Deadlines;
+import dev.rail8.runtime.db.PgConnect;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.pgclient.PgConnectOptions;
@@ -137,7 +138,7 @@ public final class PgMembership implements Membership {
         Objects.requireNonNull(options, "options");
         Objects.requireNonNull(timer, "timer");
         if (!Objects.requireNonNull(bound, "bound").isPositive()) throw new IllegalArgumentException("bound " + bound + " must be positive");
-        return new PgMembership(() -> PgConnection.connect(vertx, options).map(c -> c), peerAddress, timer, bound);
+        return new PgMembership(() -> PgConnect.open(vertx, options, timer, bound).map(c -> c), peerAddress, timer, bound);
     }
 
     @Override public Future<Long> join(String node, Duration lease) {
