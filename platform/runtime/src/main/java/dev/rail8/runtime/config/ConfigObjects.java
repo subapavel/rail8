@@ -559,7 +559,7 @@ public final class ConfigObjects implements ConfigStore {
             throw new ConfigRefusal(422, RefusalCode.INCOMPLETE, "the values of " + ref + " are not complete for any direction its adapter"
                     + " connects", values(ref), new JsonObject().put("lines", all), null);
         }
-        sendsOf(adapter, body, "draft");
+        sendsOf(adapter, body, "draft");   // for its refusal alone: the draft's servers that cannot be read are 422 invalid
         Optional<Needed> needed = e.needed();
         if (needed.isPresent()) {
             boolean given = e.consentGiven();
