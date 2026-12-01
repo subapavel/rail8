@@ -71,6 +71,10 @@ issues, on an issue that touches a different part of the code than the worker al
      > `in-progress` from the issue. If you cannot finish, write in the issue why, remove
      > `in-progress`, and add `failed-once`, or `blocked` if the issue already has `failed-once`.
 
+   For a `class:C` issue with no label `design-agreed`, add to the prompt the limits of the design
+   session: it stops at 60 USD of its own cost or after the second review round, as the skill
+   `design-it-twice` says.
+
    If `create_session` fails, remove `in-progress` again and leave the issue as it was.
 
 ## 4a. Workflows on `main`
