@@ -43,6 +43,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -315,33 +316,27 @@ class DeploymentsHashTest {
     }
 
     /**
-     * {@code shop} whose {@code flows/main.xsl} also probes {@code flows/data/missing.txt} with {@code unparsed-text-available()}
-     * and lists {@code flows/lookup/} with {@code uri-collection()}, both in static variables: the build reports a path that does
-     * not exist and a directory. {@code lookup/} holds {@code a.txt}.
+     * {@code shop} whose {@code flows/main.xsl} also holds a static variable {@code probed} selecting {@code select};
+     * {@code flows/lookup/} holds {@code a.txt}.
      */
-    static PackageDraft probing() {
+    static PackageDraft probing(String select) {
         return shop().file("flows/main.xsl", XSL + "<xsl:include href=\"xsl/lib.xsl\"/>"
-                        + "<xsl:variable name=\"probed\" static=\"yes\" select=\"unparsed-text-available('data/missing.txt')\"/>"
-                        + "<xsl:variable name=\"listed\" static=\"yes\" select=\"count(uri-collection('lookup'))\"/>"
-                        + "<xsl:output method=\"text\"/><xsl:template match=\"/\"><xsl:call-template name=\"lib\"/>|<xsl:value-of select=\"$probed\"/>|"
-                        + "<xsl:value-of select=\"$listed\"/></xsl:template></xsl:stylesheet>")
+                        + "<xsl:variable name=\"probed\" static=\"yes\" select=\"" + select + "\"/>"
+                        + "<xsl:output method=\"text\"/><xsl:template match=\"/\"><xsl:call-template name=\"lib\"/>|"
+                        + "<xsl:value-of select=\"$probed\"/></xsl:template></xsl:stylesheet>")
                 .file("flows/lookup/a.txt", "a");
     }
 
-    /**
-     * A reported path that does not exist (an {@code absent} line) or is a directory (a {@code dir} line with its sorted entry names)
-     * does not fail the deploy; creating the probed file or adding an entry to the listed directory changes the reader's hash.
-     */
+    /** A stylesheet that probes a file with {@code unparsed-text-available()} or lists a folder with {@code uri-collection()} does not deploy. */
     @Test
-    void aProbedMissingFileOrListedDirectoryStillDeploys() throws Exception {
-        Map<String, String> base = hashes(probing());
-        assertEquals(Set.of(AUDIT, ORDERS, PING), base.keySet(), "the deploy succeeded with an absent file and a directory among the reads");
-        assertEquals(Set.of(), changed(base, hashes(probing())), "the same probe and the same listing: the same hash on another node");
-
-        assertEquals(Set.of(ORDERS), changed(base, hashes(probing().file("flows/data/missing.txt", "now here"))),
-                "the probed file created: its reader's hash changes");
-        assertEquals(Set.of(ORDERS), changed(base, hashes(probing().file("flows/lookup/b.txt", "b"))),
-                "an entry added to the listed directory: its reader's hash changes");
+    void aStylesheetThatProbesAFileOrListsAFolderDoesNotDeploy() {
+        Map<String, String> probes = Map.of(
+                "unparsed-text-available('data/missing.txt')", "unparsed-text-available#1",
+                "count(uri-collection('lookup'))", "uri-collection#1");
+        probes.forEach((select, function) -> {
+            DeployRefusedException refused = assertThrows(DeployRefusedException.class, () -> hashes(probing(select)), select);
+            assertTrue(refused.getMessage().contains("uses the function " + function + ", which is not available"), refused.getMessage());
+        });
     }
 
     // --- FIX-17: one node's step factories compile once for every flow with the same files; a hit hashes as a fresh compile
