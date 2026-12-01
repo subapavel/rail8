@@ -56,6 +56,23 @@ public final class SharedPostgres {
         return server;
     }
 
+    /**
+     * Makes the locale {@code language}{@code .UTF-8} (as {@code de_DE}) available to the server, which ships the message
+     * translations but only the C and en_US locales: a session can then set {@code lc_messages} to it. The locale is written
+     * as a directory of its own, not into the archive the running server mapped when it started. Fails if it cannot.
+     */
+    public void addLocale(String language) {
+        try {
+            var made = server().execInContainer("localedef", "--no-archive", "-i", language, "-f", "UTF-8", language + ".UTF-8");
+            if (made.getExitCode() != 0) throw new IllegalStateException("localedef " + language + " failed: " + made.getStderr());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("localedef " + language + " could not run in the container", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while making the locale " + language, e);
+        }
+    }
+
     private static Connection admin() throws SQLException {
         PostgreSQLContainer s = server();
         return DriverManager.getConnection(s.getJdbcUrl(), s.getUsername(), s.getPassword());

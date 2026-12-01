@@ -240,6 +240,8 @@ class PgDeploymentStoreCommitIT {
         volatile boolean closeRequested;
         /** Set: a COMMIT call hands the COMMIT on, then throws it before it returns. */
         volatile Throwable throwAfterCommit;
+        /** The lock connection wrapped last, unwrapped: a case sends its own statements on that session through it. */
+        volatile PgConnection last;
 
         private static Promise<Void> completed() {
             Promise<Void> p = Promise.promise();
@@ -252,6 +254,7 @@ class PgDeploymentStoreCommitIT {
         }
 
         SqlConnection wrap(PgConnection real) {
+            last = real;
             return proxy(SqlConnection.class, real, (method, args) -> switch (method.getName()) {
                 case "close" -> {
                     closeRequested = true;
@@ -520,6 +523,45 @@ class PgDeploymentStoreCommitIT {
         }
     }
 
+    /**
+     * The session's language changes while the lock is held, as a reload of {@code lc_messages} does, and the server then
+     * refuses the COMMIT with an ERROR (a deferred trigger raises at the commit) whose severity reads {@code FEHLER} or
+     * {@code ERREUR}: the refusal is known, and nothing was written.
+     */
+    @ParameterizedTest
+    @MethodSource("writesAndLanguages")
+    void anErrorReplyAfterTheSessionsLanguageChangedWhileTheLockIsHeldIsKnown(Write write, String language, String severity) throws Exception {
+        pg.addLocale(language);
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            Stored before = now(c);
+            DeploymentStore.PoolLock lock = c.lock();
+            c.watched.last.query("set lc_messages = '" + language + ".UTF-8'").execute().await();
+            pool.query("create function refuse_at_commit() returns trigger language plpgsql as $$ begin raise exception 'commit refused by the test'; end $$")
+                    .execute().await();
+            try {
+                pool.query("create constraint trigger refuse_at_commit after update on deploy_pool deferrable initially deferred "
+                        + "for each row execute function refuse_at_commit()").execute().await();
+                Future<Long> writing = write.on(lock);
+
+                Throwable refused = assertKnown(writing, "an ERROR reply to the COMMIT in " + language);
+                PgException reply = assertInstanceOf(PgException.class, refused, "the server's refusal");
+                assertEquals(severity, reply.getSeverity(), "fixture: the session's language changed while the lock was held");
+                assertEquals("P0001", reply.getSqlState(), "the SQLSTATE, which no language changes");
+            } finally {
+                pool.query("drop trigger if exists refuse_at_commit on deploy_pool").execute().await();
+                pool.query("drop function if exists refuse_at_commit()").execute().await();
+            }
+            c.close(lock);
+            assertEquals(before, now(c), "nothing written: the record, the generation and the audit as they were");
+        }
+    }
+
+    static Stream<Arguments> writesAndLanguages() {
+        return Stream.of(Write.values()).flatMap(w -> Stream.of(Arguments.of(w, "de_DE", "FEHLER"), Arguments.of(w, "fr_FR", "ERREUR")));
+    }
+
     /** A point a thread waits at, until the test releases it. */
     private static final class Pause {
         private final CountDownLatch reached = new CountDownLatch(1);
@@ -606,8 +648,6 @@ class PgDeploymentStoreCommitIT {
             Case c = new Case(wire);
             c.seed();
             Stored before = now(c);
-            // the store learns how the lock's session spells ERROR from a division by zero it sends when it takes the lock
-            if (!severity.equals("ERROR")) wire.localizeErrorReplyTo(PgWire.query("select 1 / 0"), severity);
             DeploymentStore.PoolLock lock = c.lock();
             pool.query("create function refuse_at_commit() returns trigger language plpgsql as $$ begin raise exception 'commit refused by the test'; end $$")
                     .execute().await();
