@@ -294,7 +294,8 @@ so a save carries a body of 64 KiB, and an import's at most 4 MiB.
 | `POST /admin/config/import` | `config.import` | `{scope, files, expect, note?}` | writes the drafts, all or none |
 
 A `note` is at most 200 printable characters, kept in the history and the audit row: a pipeline names the commit that
-was approved, so the history says more than the technical account that activated.
+was approved, so the history says more than the technical account that activated. A note over 200 characters, or one
+holding U+0000, is 422 `invalid` naming `note`.
 
 A key that no row holds has an answer too: `incarnation` null, `revision` `"0"`, nothing in force, no draft, and
 `deployed`, whether a deployed system names it. Its `etag` is that answer's, so it changes when a deployment comes to
@@ -347,9 +348,9 @@ stopped, missing, or a draft waiting.
   `unknown` when the node left out more objects than it can name, and `no` otherwise. A node one change behind shows
   `no` for a moment even for an object that did not change; the screen never shows `yes` for a node that lacks it.
 - `secrets` comes from the secret store's list: it shows that a secret changed, never its value.
-- `usedBy` comes from `deployment_connection_uses`, paged, with the digest of the whole sorted set of uses that a
-  confirmation states. The uses, and the list the digest hashes, are ordered by flow, step, direction, then connection,
-  then address, before the page is cut.
+- `usedBy` comes from `deployment_connection_uses`, paged, with the digest of the whole sorted set of uses. The uses,
+  and the list the digest hashes, are ordered by flow, step, direction, then connection, then address, before the page
+  is cut. It is not a confirmation: that is the digest a 409 `in-use` answers.
 
 ### Every write
 
@@ -391,8 +392,9 @@ version in force that does not verify writes a draft. A save over a draft replac
 its consent when what it sends changes.
 
 **Going back**, `{expect, fromVersion}`, copies that version's body from the history into the draft. In this order,
-after the 412: a version the history does not keep, and a `fromVersion` below 1, is 404 `not-found`; a kept version
-whose binding does not verify is 409 `binding-fails`, with `{kind, key, version}`, and nothing is written: a body
+after the 412: a version the history does not keep, and a `fromVersion` below 1, is 404 `not-found`; a version that
+more than one kept activation carries, as after a database was set back, names no one of them, and a kept version
+whose binding does not verify, are 409 `binding-fails`, with `{kind, key, version}`, and nothing is written: a body
 changed in the database, a tag cleared, a body the reader does not read, or a body and format set to SQL NULL; then the
 checks of a save on the kept body; then 409 `adapter-differs` and 409 `config-full`. A kept removal gives a removal
 draft and skips the checks of a save. A kept version that verifies in a format newer than the node reads answers the
@@ -414,7 +416,11 @@ its own transaction:
 - **mocks**: a mocked body only in an environment that allows mocks (409 `mocks-refused`);
 - **one confirmation**: a change after which a use that `deployment_connection_uses` names could not be served needs
   `confirm`, the digest of the uses as the caller saw them (409 `in-use`, with the uses, what each would lack, and their
-  digest): a removal; values incomplete for a direction a use needs, with the lines of `incomplete`; an `allowedHosts`
+  digest). The digest is bound to the object and to those uses: the hex SHA-256 of the RFC 8785 array
+  `["rail8 confirm v1", subject, uses]`, where the subject is the audit row's (`config/connection/<key>`, or
+  `config/mocks` for the switch of mocks) and each use is `{connection, flow, step, direction, address, lacks}`, in the
+  order of `usedBy`; a confirmation of one object, or of uses that now lack something else, is 409 `in-use` again. The
+  changes that need it: a removal; values incomplete for a direction a use needs, with the lines of `incomplete`; an `allowedHosts`
   left empty while a use goes through an address field. Its sends then fail, naming the connection and the reason, and
   are retried by their flow's retry and then parked, as any failed send; a polling sender through it fails its start.
   A switch to the mock leaves every use served and needs none;
@@ -904,7 +910,7 @@ This is a loop of activations, not a change list.
 | --- | --- | --- |
 | 400 | `bad-request` | a path or a body not of the route's form, a key the parser refuses among them, naming the rule it breaks, or without `expect`; after the caller's authorisation, before any read of the store, with no audit row. A well-formed key that no row holds is 404; in an import file a refused key is a problem of that file |
 | 404 | `not-found` | a read of a key no row holds and no deployed system names, answering the object; a `fromVersion` whose history row is gone |
-| 409 | `binding-fails` | going back to a kept version whose binding does not verify; `{kind, key, version}` |
+| 409 | `binding-fails` | going back to a kept version whose binding does not verify, or to a version more than one kept activation carries; `{kind, key, version}` |
 | 409 | `no-draft`, `nothing-to-consent` | a discard or activation without a draft; a consent with no draft, or to one that needs none |
 | 409 | `not-set` | a stop or start of a connection with nothing in force |
 | 409 | `consent-needed` | an activation or a test of a draft whose consent is missing or does not verify, by a caller who does not consent by the same act; names the pairs |
@@ -916,7 +922,7 @@ This is a loop of activations, not a change list.
 | 409 | `config-full` | beyond a limit |
 | 412 | `changed` | `expect` or a digest differs; answers the object, or a new dry run, as it is now |
 | 413 | `too-large` | a request's body over its limit |
-| 422 | `invalid`, `reserved` | a value against its field, a value in a secret field, a URL with user information, a number beyond ±2^53, a note over 200 characters; a `rail8.` name |
+| 422 | `invalid`, `reserved` | a value against its field, a value in a secret field, a URL with user information, a number beyond ±2^53, a note over 200 characters or holding U+0000; a `rail8.` name |
 | 422 | `incomplete` | an activation's problems, each with field, code and direction, never a value |
 | 422 | `format` | an import file of an unknown kind or a newer format |
 | 422 | `problems` | an import whose dry run has problems, `draft-waits` among them |
