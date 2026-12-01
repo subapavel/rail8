@@ -109,6 +109,8 @@ class NothingLookedUpTest {
         }
         flow.module("token.xsl", NamesTest.module("<xsl:include href='lib/inc.xsl'/><xsl:include _href=\"{'rail8-reference:' || '1'}\"/>" + CALL));
         refused("token.xsl", Flow.ABSOLUTE_REFUSED, wrong);
+        flow.module("itself.xsl", NamesTest.module("<xsl:include _href=\"{'" + ModuleReader.REFERENCE + (ModuleReader.REFERENCES.get() + 1) + "'}\"/>" + CALL));
+        refused("itself.xsl", Flow.ABSOLUTE_REFUSED, wrong);
         assertTrue(wrong.isEmpty(), wrong.size() + " cases:\n" + String.join("\n", wrong));
     }
 

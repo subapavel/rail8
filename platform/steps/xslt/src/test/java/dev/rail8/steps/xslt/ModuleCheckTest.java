@@ -209,10 +209,13 @@ class ModuleCheckTest {
                 "<xsl:template match='/' use-when='false()'><xsl:sequence select='concat(: a (: nested :) comment :)#1'/></xsl:template>",
                 "<xsl:template match='/' use-when='false()'><xsl:value-of select=\"doc (: a comment :) ('inside.xml')\"/></xsl:template>",
                 "<xsl:template match='/' use-when='false()'><xsl:sequence select='Q{" + FunctionsNotThereTest.FN + "}concat # 1'/></xsl:template>",
-                "<xsl:template match='/' use-when='false()'><xsl:sequence select='doc#99999999999'/></xsl:template>"};
+                "<xsl:template match='/' use-when='false()'><xsl:sequence select='doc#99999999999'/></xsl:template>",
+                "<xsl:template match='/' use-when='false()'><xsl:value-of select=\"1 -doc('inside.xml')\"/></xsl:template>",
+                "<xsl:template match='/' use-when='false()'><xsl:value-of select=\"-doc('inside.xml')\"/></xsl:template>",
+                "<xsl:template match='/' use-when='false()'>{2-doc('inside.xml')}</xsl:template>"};
         String[] named = {"doc", "doc", "unparsed-text", "environment-variable", "fn:doc#1", "Q{" + FunctionsNotThereTest.FN + "}document", "v:eval", "json-doc",
                 "doc", "concat#1", "current-dateTime#1", "concat#1", "concat#1", "concat#1", "concat#1", "doc", "Q{" + FunctionsNotThereTest.FN + "}concat#1",
-                "doc#99999999999"};
+                "doc#99999999999", "doc", "doc", "doc"};
         for (int i = 0; i < branches.length; i++) {
             flow.module("b" + i + ".xsl", "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0' expand-text='yes'>" + branches[i] + "</xsl:stylesheet>");
             expect("b" + i + ".xsl", "rail8:///b" + i + ".xsl", "uses the function " + named[i] + NOT_AVAILABLE);
@@ -221,7 +224,7 @@ class ModuleCheckTest {
         flow.module("words.xsl", "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0' expand-text='yes'><xsl:output method='text'/>"
                 + "<xsl:template match='/' use-when=\"if (true()) then true() else false()\">"
                 + "<xsl:sequence select=\"if (exists(node())) then string(element()[1]) else (1 to 2) ! (. + 1)\"/>|{count(//text())}"
-                + "<xsl:sequence use-when='true()' select=\"concat # 2 ('', '')\"/>"
+                + "<xsl:sequence use-when='true()' select=\"concat # 2 ('', '') || (let $x-doc := concat#2 return $x-doc('', '') || $ x-doc('', ''))\"/>"
                 + "</xsl:template></xsl:stylesheet>");
         assertEquals("4711CZKA-12100B-71350.5|8", flow.run(flow.build("words.xsl")),
                 "XPath's own words with a parenthesis and functions on the list pass the check of a branch under use-when");

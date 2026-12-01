@@ -70,8 +70,8 @@ final class BuildScope extends Refusals.Scope {
     /** Keeps the shadow {@code _href} {@code shadow}, as its module wrote it, under the token the processor is given for it. */
     void shadow(String token, String shadow) { shadows.put(token, shadow); }
 
-    /** The shadow {@code _href} kept under {@code token}; {@code null} when there is none. */
-    String shadowed(String token) { return shadows.get(token); }
+    /** The shadow {@code _href} kept under {@code token}, kept no longer, so that it is given once; {@code null} when there is none. */
+    String shadowed(String token) { return shadows.remove(token); }
 
     /**
      * The module reference as its module wrote it, or as its shadow computed it, from the token the processor asks for;
