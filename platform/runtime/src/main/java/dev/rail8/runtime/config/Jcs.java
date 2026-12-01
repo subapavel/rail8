@@ -49,11 +49,6 @@ final class Jcs {
         }
     }
 
-    /** Whether {@code value} is a number this form refuses: a fraction, or beyond ±2^53. */
-    static boolean inexact(Object value) {
-        return value instanceof Number n && whole(n).isEmpty();
-    }
-
     /**
      * The whole number {@code n} is, the one exact conversion: an integer type as it is, a {@link BigDecimal} or a
      * {@link BigInteger} tested as itself, a double or a float only when it is finite and whole. Empty for a fraction, a value
