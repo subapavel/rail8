@@ -51,10 +51,11 @@ import java.util.regex.Pattern;
  *       name the parser itself maps to the JDK's, never as a Java name the search for providers would be asked for.</li>
  *   <li>An entity is read through the compilation open on the thread ({@link BuildScope#read}), from the module or
  *       entity that names it; without a compilation every entity is refused. Its resolver cannot be replaced.</li>
- *   <li>The {@code href} of {@code xsl:include} and {@code xsl:import}, also as a shadow attribute, reaches the
- *       processor behind a prefix of its own ({@link #reference}), different for each, so that the processor makes no
- *       key of what the module wrote and reads no module again for another reference: the resolver decides the
- *       reference as written, from the module that writes it. One under a base that {@code xml:base} changed is refused
+ *   <li>The {@code href} of {@code xsl:include} and {@code xsl:import} reaches the processor as a token of its own
+ *       ({@link #REFERENCE}), different for each, and a shadow {@code _href} as a shadow that gives such a token; the
+ *       compilation keeps the reference under it ({@link BuildScope#reference}). So the processor makes no key of what
+ *       the module wrote or its shadow computed, and reads no module again for another reference: the resolver decides
+ *       the reference as written, from the module that writes it. One under a base that {@code xml:base} changed is refused
  *       here, before the processor resolves that base.</li>
  *   <li>The outermost element is an element of the XSLT namespace; an XSLT element is on {@link Allowed#ELEMENTS},
  *       and each attribute of no namespace it holds, also as a shadow attribute, is one {@link Allowed#attribute} gives
@@ -90,9 +91,12 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
             "some", "every");
 
     private static final String NCNAME = "[\\p{L}_][\\p{L}\\p{N}._\\-]*";
-    /** A name, prefixed, braced or plain; not one after {@code $}. What follows it is read by {@link #names}. */
-    private static final Pattern CALL = Pattern.compile("(?<![\\p{L}\\p{N}._\\-$:}])(Q\\{([^{}]*)\\}(" + NCNAME + ")|(?:(" + NCNAME + "):)?(" + NCNAME
-            + "))");
+    /**
+     * A variable's name with its {@code $}, which {@link #names} passes over, or a name, prefixed, braced or plain,
+     * whose following text {@link #names} reads.
+     */
+    private static final Pattern CALL = Pattern.compile("(\\$\\s*(?:Q\\{[^{}]*\\}" + NCNAME + "|(?:" + NCNAME + ":)?" + NCNAME + "))"
+            + "|(?<![\\p{L}\\p{N}_$:}])(Q\\{([^{}]*)\\}(" + NCNAME + ")|(?:(" + NCNAME + "):)?(" + NCNAME + "))");
 
     private static final String OUTERMOST = "has an outermost element that is not an XSLT element";
 
@@ -114,7 +118,7 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
      * evaluates it ({@link #shadowed}).
      */
     static final String REFERENCE = "rail8-reference:";
-    private static final AtomicLong REFERENCES = new AtomicLong();
+    static final AtomicLong REFERENCES = new AtomicLong();
     private static final String XML = "http://www.w3.org/XML/1998/namespace";
 
     ModuleReader() {
@@ -325,8 +329,9 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
     }
 
     /**
-     * {@code atts} with {@code href} and {@code _href} behind a prefix of their own ({@link #REFERENCE}); refused when {@code base} is not the
-     * module or entity that writes them, as the compilation open on the thread read it.
+     * {@code atts} with {@code href} as a token of its own ({@link #REFERENCE}) and {@code _href} as a shadow that gives
+     * one, each reference kept by the compilation under its token; refused when {@code base} is not the module or entity
+     * that writes them, as the compilation open on the thread read it.
      */
     private Attributes references(Attributes atts, String base) throws SAXException {
         int shadow = atts.getIndex("", "_href");
@@ -343,12 +348,12 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
         AttributesImpl tagged = new AttributesImpl(atts);
         for (int i = 0; i < tagged.getLength(); i++) {
             String name = tagged.getLocalName(i);
-            if (!tagged.getURI(i).isEmpty()) continue;
+            if (!tagged.getURI(i).isEmpty() || !name.equals("href") && !name.equals("_href")) continue;
             String token = REFERENCE + REFERENCES.incrementAndGet();
             if (name.equals("href")) {
                 if (scope != null) scope.written(token, tagged.getValue(i));
                 tagged.setValue(i, token);
-            } else if (name.equals("_href")) {
+            } else {
                 if (scope != null) scope.shadow(token, tagged.getValue(i));
                 tagged.setValue(i, "{'" + token + "'}");
             }
@@ -433,6 +438,7 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
     private void names(String text) {
         Matcher m = CALL.matcher(text);
         while (m.find()) {
+            if (m.group(1) != null) continue;
             int after = skip(text, m.end());
             String arity = null;
             if (after < text.length() && text.charAt(after) == '#') {
@@ -446,20 +452,20 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
             }
             String namespace;
             String local;
-            if (m.group(2) != null) {
-                namespace = m.group(2).strip();
-                local = m.group(3);
-            } else if (m.group(4) != null) {
-                namespace = namespaces.getURI(m.group(4));
-                local = m.group(5);
+            if (m.group(3) != null) {
+                namespace = m.group(3).strip();
+                local = m.group(4);
+            } else if (m.group(5) != null) {
+                namespace = namespaces.getURI(m.group(5));
+                local = m.group(6);
                 if (namespace == null) {
                     Refusals.unavailableInText(here(), "the function " + written(m, arity));
                     return;
                 }
             } else {
-                if (WORDS.contains(m.group(5))) continue;
+                if (WORDS.contains(m.group(6))) continue;
                 namespace = Allowed.FN;
-                local = m.group(5);
+                local = m.group(6);
             }
             boolean listed = arity == null ? Allowed.function(Allowed.Kind.STYLESHEET, namespace, local)
                     : arity.length() <= 9 && Allowed.function(Allowed.Kind.STYLESHEET, namespace, local, Integer.parseInt(arity));
@@ -472,7 +478,7 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
 
     /** The name as written, with its arity when one is written. */
     private static String written(Matcher m, String arity) {
-        return m.group(1) + (arity != null ? "#" + arity : "");
+        return m.group(2) + (arity != null ? "#" + arity : "");
     }
 
     /** The first place in {@code text} from {@code at} that is not whitespace or a comment, nested or not. */
