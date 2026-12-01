@@ -200,7 +200,7 @@ final class ListedLibrary implements FunctionLibrary {
     /**
      * Evaluates {@code call} once, in the compilation, when its operands are written in the code: made of literals and
      * of documents {@code parse-xml()} makes of them, with no other call, no variable and no focus. A refusal it makes
-     * is recorded there; any other error is left to the message, where it is raised as before. Operands computed in any
+     * is recorded there; any other error is left to the message, which raises it. Operands computed in any
      * other way are checked when the message runs.
      */
     private static void evaluateIfConstant(Expression call, Expression[] operands, StaticContext env) {
