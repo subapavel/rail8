@@ -465,7 +465,7 @@ class DeploymentsRecordTest {
     }
 
     /**
-     * [r2.12] The save of a first deploy commits and loses its reply, and the audit row of that unknown outcome never answers: the
+     * The save of a first deploy commits and loses its reply, and the audit row of that unknown outcome never answers: the
      * caller is answered {@code deploy-record-unknown} at the audit's bound, the stop deadline; the pool's lock is free; and the
      * follow the node asks for installs the record the lost reply wrote, with no further advance of the clock.
      */
@@ -490,7 +490,7 @@ class DeploymentsRecordTest {
     }
 
     /**
-     * [r1.4] The save of a redeploy commits v2 and loses its reply: the caller gets {@code deploy-record-unknown}, the audit row
+     * The save of a redeploy commits v2 and loses its reply: the caller gets {@code deploy-record-unknown}, the audit row
      * says {@code unknown}, and this node runs v1 again. Once the node's locks are free it asks for a follow, which installs v2,
      * the version the record names, with no advance of the clock.
      */

@@ -1124,7 +1124,7 @@ class AdminServerDeployTest {
     }
 
     /**
-     * [r1.4] A store that commits and then loses its reply: a first deploy, a redeploy and an undeploy each answer 500
+     * A store that commits and then loses its reply: a first deploy, a redeploy and an undeploy each answer 500
      * {@code deploy-record-unknown}, and the audit row of each says its outcome is unknown. Each time the node then follows the
      * pool's record, which the lost reply wrote.
      */
