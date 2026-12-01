@@ -1,10 +1,17 @@
 package dev.rail8.steps.xslt;
 
 import net.sf.saxon.event.ProxyReceiver;
-import net.sf.saxon.event.ReceivingContentHandler;
 import net.sf.saxon.event.Receiver;
+import net.sf.saxon.event.ReceivingContentHandler;
+import net.sf.saxon.expr.Expression;
+import net.sf.saxon.expr.StaticContext;
+import net.sf.saxon.expr.StringLiteral;
+import net.sf.saxon.om.NamespaceUri;
+import net.sf.saxon.style.AttributeValueTemplate;
 import net.sf.saxon.style.UseWhenFilter;
+import net.sf.saxon.style.UseWhenStaticContext;
 import net.sf.saxon.trans.XPathException;
+import net.sf.saxon.tree.AttributeLocation;
 import net.sf.saxon.value.DateTimeValue;
 import org.xml.sax.Attributes;
 import org.xml.sax.ContentHandler;
@@ -51,8 +58,10 @@ import java.util.regex.Pattern;
  *       here, before the processor resolves that base.</li>
  *   <li>The outermost element is an element of the XSLT namespace; an XSLT element is on {@link Allowed#ELEMENTS},
  *       and each attribute of no namespace it holds, also as a shadow attribute, is one {@link Allowed#attribute} gives
- *       it; no element or attribute of a namespace of the vendor. An attribute of {@code xsl:output} in a namespace is
- *       a serialization parameter off the list.</li>
+ *       it, and it holds no attribute of the XSLT namespace; an element outside that namespace holds only the attributes
+ *       of the XSLT namespace that {@link Allowed#literalAttribute} gives, also as shadow attributes; no element or
+ *       attribute of a namespace of the vendor. An attribute of {@code xsl:output} in a namespace is a serialization
+ *       parameter off the list.</li>
  *   <li>An element that carries {@code use-when} (on an XSLT element, also its shadow {@code _use-when}), and everything inside it, is read as text: every attribute of an XSLT
  *       element, and what stands in curly brackets in any other attribute and in text. There a name followed by
  *       {@code (} or by {@code #} and a number is refused when it names a function in a namespace of the standard's
@@ -81,9 +90,9 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
             "some", "every");
 
     private static final String NCNAME = "[\\p{L}_][\\p{L}\\p{N}._\\-]*";
-    /** A name, prefixed, braced or plain, followed by {@code (} or by {@code #} and a number; not one after {@code $}. */
+    /** A name, prefixed, braced or plain; not one after {@code $}. What follows it is read by {@link #names}. */
     private static final Pattern CALL = Pattern.compile("(?<![\\p{L}\\p{N}._\\-$:}])(Q\\{([^{}]*)\\}(" + NCNAME + ")|(?:(" + NCNAME + "):)?(" + NCNAME
-            + "))(?:\\s*\\(|(#\\d+))");
+            + "))");
 
     private static final String OUTERMOST = "has an outermost element that is not an XSLT element";
 
@@ -98,7 +107,12 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
     /** For each open element: the module or entity it stands in, by spelling, and its base, {@code null} when not a URI. */
     private final Deque<String[]> bases = new ArrayDeque<>();
 
-    /** The start of every module reference as the processor gets it: the prefix, a number of its own and a colon. */
+    /**
+     * The start of every module reference the processor gets: the prefix and a number of its own, the reference itself
+     * kept by the compilation under that token. A written {@code href} is the token; a shadow {@code _href} becomes a
+     * shadow that gives the token, and the reference its module wrote is computed, then kept, when the processor
+     * evaluates it ({@link #shadowed}).
+     */
     static final String REFERENCE = "rail8-reference:";
     private static final AtomicLong REFERENCES = new AtomicLong();
     private static final String XML = "http://www.w3.org/XML/1998/namespace";
@@ -271,8 +285,10 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
             String attributeUri = atts.getURI(i);
             String attribute = atts.getLocalName(i);
             if (xslt && localName.equals("output") && !attributeUri.isEmpty()) throw new SAXException(Refusals.refuse(Refusals.Kind.PARAMETER, here()).getMessage());
-            if (Allowed.vendor(attributeUri) || xslt && attributeUri.isEmpty()
-                    && !Allowed.attribute(localName, attribute.startsWith("_") ? attribute.substring(1) : attribute)) {
+            String unshadowed = attribute.startsWith("_") ? attribute.substring(1) : attribute;
+            boolean inXslt = Allowed.XSLT.equals(attributeUri);
+            if (Allowed.vendor(attributeUri) || xslt && attributeUri.isEmpty() && !Allowed.attribute(localName, unshadowed)
+                    || xslt && inXslt || !xslt && inXslt && !Allowed.literalAttribute(unshadowed)) {
                 throw unavailable("the attribute " + atts.getQName(i) + " of " + qName);
             }
         }
@@ -309,14 +325,15 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
     }
 
     /**
-     * {@code atts} with {@code href} and {@code _href} behind a prefix of their own; refused when {@code base} is not the
+     * {@code atts} with {@code href} and {@code _href} behind a prefix of their own ({@link #REFERENCE}); refused when {@code base} is not the
      * module or entity that writes them, as the compilation open on the thread read it.
      */
     private Attributes references(Attributes atts, String base) throws SAXException {
         int shadow = atts.getIndex("", "_href");
         int href = shadow >= 0 ? shadow : atts.getIndex("", "href");
         if (href < 0) return atts;
-        if (Refusals.current() instanceof BuildScope scope) {
+        BuildScope scope = Refusals.current() instanceof BuildScope open ? open : null;
+        if (scope != null) {
             try {
                 scope.under(here(), base, atts.getValue(href));
             } catch (XPathException refused) {
@@ -326,18 +343,40 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
         AttributesImpl tagged = new AttributesImpl(atts);
         for (int i = 0; i < tagged.getLength(); i++) {
             String name = tagged.getLocalName(i);
-            if (tagged.getURI(i).isEmpty() && (name.equals("href") || name.equals("_href"))) {
-                tagged.setValue(i, REFERENCE + REFERENCES.incrementAndGet() + ":" + tagged.getValue(i));
+            if (!tagged.getURI(i).isEmpty()) continue;
+            String token = REFERENCE + REFERENCES.incrementAndGet();
+            if (name.equals("href")) {
+                if (scope != null) scope.written(token, tagged.getValue(i));
+                tagged.setValue(i, token);
+            } else if (name.equals("_href")) {
+                if (scope != null) scope.shadow(token, tagged.getValue(i));
+                tagged.setValue(i, "{'" + token + "'}");
             }
         }
         return tagged;
     }
 
-    /** The module reference as its module wrote it, from the text the processor asks the resolver for; {@code null} when it is not one. */
-    static String reference(String requested) {
-        if (requested == null || !requested.startsWith(REFERENCE)) return null;
-        int colon = requested.indexOf(':', REFERENCE.length());
-        return colon < 0 ? null : requested.substring(colon + 1);
+    /**
+     * {@code parsed}, the token that stands for a shadow {@code _href} as the processor parses it, as the shadow its
+     * module wrote: a call that computes it, keeps what it computes under the token and gives the token. Any other
+     * expression is {@code parsed} itself.
+     */
+    static Expression shadowed(Expression parsed, StaticContext context) throws XPathException {
+        if (!(parsed instanceof StringLiteral literal) || !(context instanceof UseWhenStaticContext)
+                || !(Refusals.current() instanceof BuildScope scope)
+                || !(context.getContainingLocation() instanceof AttributeLocation attribute)
+                || !attribute.getElementName().hasURI(NamespaceUri.XSLT)
+                || !attribute.getAttributeName().getNamespaceUri().isEmpty()
+                || !attribute.getAttributeName().getLocalPart().equals("_href")) {
+            return parsed;
+        }
+        String token = literal.stringify();
+        String written = scope.shadowed(token);
+        if (written == null) return parsed;
+        return Unfolded.call(AttributeValueTemplate.make(written, context), context, computed -> {
+            scope.written(token, computed);
+            return token;
+        });
     }
 
     @Override
@@ -385,14 +424,26 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
     }
 
     /**
-     * Records the first name in {@code text} followed by a parenthesis or an arity that names a function off the list, with
-     * that arity when one is written.
+     * Records the first name in {@code text} followed by a parenthesis or by {@code #} and an arity that names a function
+     * off the list, with that arity when one is written. Whitespace and comments may stand between the name, the
+     * {@code #} and the arity, as in XPath.
      * The parse goes on, so that where the processor binds the name its own refusal names it; the one found here decides
      * when nothing else is refused, as in a branch {@code use-when} discards.
      */
     private void names(String text) {
         Matcher m = CALL.matcher(text);
         while (m.find()) {
+            int after = skip(text, m.end());
+            String arity = null;
+            if (after < text.length() && text.charAt(after) == '#') {
+                int from = skip(text, after + 1);
+                int to = from;
+                while (to < text.length() && text.charAt(to) >= '0' && text.charAt(to) <= '9') to++;
+                if (to == from) continue;
+                arity = text.substring(from, to);
+            } else if (after >= text.length() || text.charAt(after) != '(') {
+                continue;
+            }
             String namespace;
             String local;
             if (m.group(2) != null) {
@@ -402,7 +453,7 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
                 namespace = namespaces.getURI(m.group(4));
                 local = m.group(5);
                 if (namespace == null) {
-                    Refusals.unavailableInText(here(), "the function " + written(m));
+                    Refusals.unavailableInText(here(), "the function " + written(m, arity));
                     return;
                 }
             } else {
@@ -410,17 +461,44 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
                 namespace = Allowed.FN;
                 local = m.group(5);
             }
-            boolean listed = m.group(6) != null ? Allowed.function(Allowed.Kind.STYLESHEET, namespace, local, Integer.parseInt(m.group(6).substring(1)))
-                    : Allowed.function(Allowed.Kind.STYLESHEET, namespace, local);
+            boolean listed = arity == null ? Allowed.function(Allowed.Kind.STYLESHEET, namespace, local)
+                    : arity.length() <= 9 && Allowed.function(Allowed.Kind.STYLESHEET, namespace, local, Integer.parseInt(arity));
             if (Allowed.vendor(namespace) || Allowed.standardFunctions(namespace) && !listed) {
-                Refusals.unavailableInText(here(), "the function " + written(m));
+                Refusals.unavailableInText(here(), "the function " + written(m, arity));
                 return;
             }
         }
     }
 
     /** The name as written, with its arity when one is written. */
-    private static String written(Matcher m) {
-        return m.group(1) + (m.group(6) != null ? m.group(6) : "");
+    private static String written(Matcher m, String arity) {
+        return m.group(1) + (arity != null ? "#" + arity : "");
+    }
+
+    /** The first place in {@code text} from {@code at} that is not whitespace or a comment, nested or not. */
+    private static int skip(String text, int at) {
+        int i = at;
+        while (i < text.length()) {
+            char c = text.charAt(i);
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+                i++;
+            } else if (text.startsWith("(:", i)) {
+                int nesting = 0;
+                while (i < text.length()) {
+                    if (text.startsWith("(:", i)) {
+                        nesting++;
+                        i += 2;
+                    } else if (text.startsWith(":)", i)) {
+                        i += 2;
+                        if (--nesting == 0) break;
+                    } else {
+                        i++;
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+        return i;
     }
 }

@@ -125,8 +125,12 @@ class ModuleCheckTest {
         String xsl = XSL.replace("'3.0'", "'4.0'");
         String written = xsl + "<xsl:template match='/' review-unused='yes'>ok</xsl:template></xsl:stylesheet>";
         String shadow = xsl + "<xsl:template match='/' _review-unused=\"{'yes'}\">ok</xsl:template></xsl:stylesheet>";
+        String inXslt = xsl + "<xsl:template match='/'><xsl:value-of select='1 + 1' xsl:unused='example'/></xsl:template></xsl:stylesheet>";
+        String inXsltShadow = xsl + "<xsl:template match='/'><xsl:value-of select='1 + 1' xsl:_unused=\"{'example'}\"/></xsl:template></xsl:stylesheet>";
+        String onLiteral = xsl + "<xsl:template match='/'><out xsl:unused='example'>ok</out></xsl:template></xsl:stylesheet>";
+        String onLiteralShadow = xsl + "<xsl:template match='/'><out xsl:_unused=\"{'example'}\">ok</out></xsl:template></xsl:stylesheet>";
         Processor plain = new Processor(false);
-        for (String module : List.of(written, shadow)) {
+        for (String module : List.of(written, shadow, inXslt, inXsltShadow, onLiteral, onLiteralShadow)) {
             plain.newXsltCompiler().compile(new StreamSource(new StringReader(module), flow.dir.resolve("x.xsl").toUri().toString()));
         }
         flow.module("v4.xsl", written);
@@ -135,8 +139,18 @@ class ModuleCheckTest {
         expect("v4s.xsl", "rail8:///v4s.xsl", "uses the attribute _review-unused of xsl:template" + NOT_AVAILABLE);
         flow.module("v4i.xsl", xsl + "<xsl:include href='v4s.xsl'/></xsl:stylesheet>");
         expect("v4i.xsl", "rail8:///v4s.xsl", "uses the attribute _review-unused of xsl:template" + NOT_AVAILABLE);
-        flow.module("v4ok.xsl", xsl + "<xsl:output method='text'/><xsl:template match='/' _mode=\"{'#default'}\" expand-text='yes'>{1 + 1}</xsl:template>"
-                + "</xsl:stylesheet>");
+        flow.module("v4x.xsl", inXslt);
+        expect("v4x.xsl", "rail8:///v4x.xsl", "uses the attribute xsl:unused of xsl:value-of" + NOT_AVAILABLE);
+        flow.module("v4xs.xsl", inXsltShadow);
+        expect("v4xs.xsl", "rail8:///v4xs.xsl", "uses the attribute xsl:_unused of xsl:value-of" + NOT_AVAILABLE);
+        flow.module("v4l.xsl", onLiteral);
+        expect("v4l.xsl", "rail8:///v4l.xsl", "uses the attribute xsl:unused of out" + NOT_AVAILABLE);
+        flow.module("v4ls.xsl", onLiteralShadow);
+        expect("v4ls.xsl", "rail8:///v4ls.xsl", "uses the attribute xsl:_unused of out" + NOT_AVAILABLE);
+        flow.module("v3x.xsl", inXslt.replace("'4.0'", "'3.0'"));
+        expect("v3x.xsl", "rail8:///v3x.xsl", "uses the attribute xsl:unused of xsl:value-of" + NOT_AVAILABLE);
+        flow.module("v4ok.xsl", xsl + "<xsl:output method='text'/><xsl:template match='/' _mode=\"{'#default'}\" expand-text='yes'>{1 + 1}"
+                + "<out xsl:expand-text='no' xsl:_use-when=\"{'true()'}\" xsl:exclude-result-prefixes='#all'/></xsl:template></xsl:stylesheet>");
         assertEquals("2", flow.run(flow.build("v4ok.xsl")));
         done();
     }
@@ -188,9 +202,17 @@ class ModuleCheckTest {
                 "<xsl:template match='/'><out xsl:use-when='false()'><xsl:value-of select=\"json-doc('inside.json')\"/></out></xsl:template>",
                 "<xsl:template match='/' _use-when=\"{'false()'}\"><xsl:value-of select=\"doc('inside.xml')\"/></xsl:template>",
                 "<xsl:template match='/'><xsl:sequence use-when='false()' select='concat#1'/>ok</xsl:template>",
-                "<xsl:template match='/' use-when='false()'><xsl:sequence select='current-dateTime#1'/></xsl:template>"};
+                "<xsl:template match='/' use-when='false()'><xsl:sequence select='current-dateTime#1'/></xsl:template>",
+                "<xsl:template match='/'><xsl:sequence use-when='false()' select='concat # 1'/>ok</xsl:template>",
+                "<xsl:template match='/' use-when='false()'>{concat\n#\t1}</xsl:template>",
+                "<xsl:template match='/' use-when='false()'><xsl:sequence select='concat (: a comment :) # (: another :) 1'/></xsl:template>",
+                "<xsl:template match='/' use-when='false()'><xsl:sequence select='concat(: a (: nested :) comment :)#1'/></xsl:template>",
+                "<xsl:template match='/' use-when='false()'><xsl:value-of select=\"doc (: a comment :) ('inside.xml')\"/></xsl:template>",
+                "<xsl:template match='/' use-when='false()'><xsl:sequence select='Q{" + FunctionsNotThereTest.FN + "}concat # 1'/></xsl:template>",
+                "<xsl:template match='/' use-when='false()'><xsl:sequence select='doc#99999999999'/></xsl:template>"};
         String[] named = {"doc", "doc", "unparsed-text", "environment-variable", "fn:doc#1", "Q{" + FunctionsNotThereTest.FN + "}document", "v:eval", "json-doc",
-                "doc", "concat#1", "current-dateTime#1"};
+                "doc", "concat#1", "current-dateTime#1", "concat#1", "concat#1", "concat#1", "concat#1", "doc", "Q{" + FunctionsNotThereTest.FN + "}concat#1",
+                "doc#99999999999"};
         for (int i = 0; i < branches.length; i++) {
             flow.module("b" + i + ".xsl", "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0' expand-text='yes'>" + branches[i] + "</xsl:stylesheet>");
             expect("b" + i + ".xsl", "rail8:///b" + i + ".xsl", "uses the function " + named[i] + NOT_AVAILABLE);
@@ -199,6 +221,7 @@ class ModuleCheckTest {
         flow.module("words.xsl", "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0' expand-text='yes'><xsl:output method='text'/>"
                 + "<xsl:template match='/' use-when=\"if (true()) then true() else false()\">"
                 + "<xsl:sequence select=\"if (exists(node())) then string(element()[1]) else (1 to 2) ! (. + 1)\"/>|{count(//text())}"
+                + "<xsl:sequence use-when='true()' select=\"concat # 2 ('', '')\"/>"
                 + "</xsl:template></xsl:stylesheet>");
         assertEquals("4711CZKA-12100B-71350.5|8", flow.run(flow.build("words.xsl")),
                 "XPath's own words with a parenthesis and functions on the list pass the check of a branch under use-when");

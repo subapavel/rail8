@@ -1,8 +1,10 @@
 package dev.rail8.steps.xslt;
 
+import java.util.function.UnaryOperator;
 import net.sf.saxon.Configuration;
 import net.sf.saxon.event.PipelineConfiguration;
 import net.sf.saxon.expr.Expression;
+import net.sf.saxon.expr.StaticContext;
 import net.sf.saxon.expr.StringLiteral;
 import net.sf.saxon.expr.XPathContext;
 import net.sf.saxon.functions.ScalarSystemFunction;
@@ -17,8 +19,10 @@ import net.sf.saxon.om.NodeName;
 import net.sf.saxon.s9api.Location;
 import net.sf.saxon.style.Compilation;
 import net.sf.saxon.style.DataElement;
+import net.sf.saxon.style.ExpressionContext;
 import net.sf.saxon.style.StyleElement;
 import net.sf.saxon.style.StyleNodeFactory;
+import net.sf.saxon.style.XSLForEachGroup;
 import net.sf.saxon.style.XSLMergeKey;
 import net.sf.saxon.style.XSLSort;
 import net.sf.saxon.trans.XPathException;
@@ -38,7 +42,8 @@ import net.sf.saxon.value.StringValue;
  *       written, before the processor resolves it against a base.</li>
  *   <li>A collation written on {@code xsl:sort}, {@code xsl:merge-key}, {@code xsl:for-each-group} or {@code xsl:key}
  *       is checked as written, before the processor resolves it against a base. One that {@code xsl:sort} or
- *       {@code xsl:merge-key} computes is checked as computed, when the message runs, before the processor resolves it.</li>
+ *       {@code xsl:merge-key} computes is checked as computed, when the message runs, before the processor resolves it;
+ *       so is one that {@code xsl:for-each-group} computes, which the processor is kept from folding ({@link #unfolded}).</li>
  * </ul>
  */
 final class ListedStyleNodes extends StyleNodeFactory {
@@ -142,6 +147,21 @@ final class ListedStyleNodes extends StyleNodeFactory {
             super.prepareAttributes();
             collationName = collation(collationName, this);
         }
+    }
+
+    /**
+     * {@code parsed} as a part of the collation of {@code xsl:for-each-group}, which the processor folds and resolves
+     * against a base itself when it is constant: wrapped in a call the processor never evaluates before the message, so
+     * that the collation is computed then and checked as computed before it is resolved; {@code parsed} itself for
+     * every other attribute.
+     */
+    static Expression unfolded(Expression parsed, StaticContext context) {
+        if (!(context instanceof ExpressionContext attribute) || !(attribute.getStyleElement() instanceof XSLForEachGroup)
+                || attribute.getAttributeName() == null || !attribute.getAttributeName().getNamespaceUri().isEmpty()
+                || !attribute.getAttributeName().getLocalPart().equals("collation")) {
+            return parsed;
+        }
+        return Unfolded.call(parsed, context, UnaryOperator.identity());
     }
 
     /** The string value of a computed collation, refused when it is not on the list. */

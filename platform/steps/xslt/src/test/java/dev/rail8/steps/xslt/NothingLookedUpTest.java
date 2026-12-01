@@ -75,6 +75,43 @@ class NothingLookedUpTest {
         flow.nothingOpened("module references");
     }
 
+    /**
+     * A module reference reaches the processor as a token that holds nothing of what the module wrote: no key the
+     * processor makes holds a scheme of the node or the node's path, also when the reference names a file inside the
+     * package by its absolute URI, which reaches that file.
+     */
+    @Test
+    void theProcessorsKeyOfAModuleReferenceHoldsNothingTheModuleWrote() {
+        String inside = flow.dir.resolve("lib/inc.xsl").toUri().toString();
+        Map<String, String> modules = new TreeMap<>(Map.of(
+                "include.xsl", NamesTest.module("<xsl:include href='" + inside + "'/>" + CALL),
+                "import.xsl", NamesTest.module("<xsl:import href='" + inside.replace("file:", "FILE:") + "'/>" + CALL),
+                "shadow.xsl", NamesTest.module("<xsl:include _href=\"{'" + inside + "'}\"/>" + CALL),
+                "spaced.xsl", NamesTest.module("<xsl:include href=' " + inside + " '/>" + CALL),
+                "path.xsl", NamesTest.module("<xsl:include href='" + flow.dir.resolve("lib/inc.xsl") + "'/>" + CALL),
+                "relative.xsl", NamesTest.module("<xsl:include href='lib/inc.xsl'/>" + CALL),
+                "parts.xsl", NamesTest.module("<xsl:include _href=\"lib/{'inc'}.xsl\"/>" + CALL),
+                "computed.xsl", NamesTest.module("<xsl:include _href=\"{concat('lib/', 'inc.xsl')}\"/>" + CALL),
+                "both.xsl", NamesTest.module("<xsl:include href='nothing.xsl' _href=\"{'lib/inc.xsl'}\"/>" + CALL)));
+        List<String> wrong = new ArrayList<>();
+        for (Map.Entry<String, String> m : modules.entrySet()) {
+            flow.module(m.getKey(), m.getValue());
+            flow.keys.clear();
+            try {
+                String got = flow.run(flow.build(m.getKey()));
+                if (!got.equals("inc")) wrong.add(m.getKey() + " -> gives " + got);
+            } catch (RuntimeException failed) {
+                if (!m.getKey().equals("spaced.xsl")) wrong.add(m.getKey() + " -> " + failed.getMessage());
+            }
+            for (String key : List.copyOf(flow.keys)) {
+                if (!key.matches("rail8-reference:\\d+")) wrong.add(m.getKey() + " -> the processor made the key " + key);
+            }
+        }
+        flow.module("token.xsl", NamesTest.module("<xsl:include href='lib/inc.xsl'/><xsl:include _href=\"{'rail8-reference:' || '1'}\"/>" + CALL));
+        refused("token.xsl", Flow.ABSOLUTE_REFUSED, wrong);
+        assertTrue(wrong.isEmpty(), wrong.size() + " cases:\n" + String.join("\n", wrong));
+    }
+
     @Test
     void aReferenceToAModuleTheProcessorHasReadIsDecidedFromTheModuleThatWritesIt() {
         List<String> wrong = new ArrayList<>();

@@ -3,7 +3,12 @@ package dev.rail8.steps.xslt;
 import net.sf.saxon.Configuration;
 import net.sf.saxon.event.PipelineConfiguration;
 import net.sf.saxon.event.Receiver;
+import net.sf.saxon.expr.Expression;
+import net.sf.saxon.expr.StaticContext;
 import net.sf.saxon.expr.XPathContext;
+import net.sf.saxon.expr.parser.XPathParser;
+import net.sf.saxon.pattern.Pattern;
+import net.sf.saxon.pattern.PatternParser;
 import net.sf.saxon.functions.FunctionLibraryList;
 import net.sf.saxon.lib.CollectionFinder;
 import net.sf.saxon.lib.Feature;
@@ -83,6 +88,36 @@ final class ClosedConfiguration extends Configuration {
         throw Refusals.refuse(Refusals.Kind.JAVA_TYPE);
     }
 
+    /**
+     * The processor's parsers of XPath and of patterns, which check each call on {@code serialize#2} as an item after a
+     * parse, keep a collation that {@code xsl:for-each-group} computes from being folded, and compute a shadow
+     * {@code _href} behind its token.
+     */
+    @Override
+    public XPathParser newExpressionParser(String language, boolean updating, StaticContext env) throws XPathException {
+        if ("XP".equals(language)) {
+            return new XPathParser(env) {
+                @Override
+                public Expression parse(String expression, int start, int terminator, StaticContext context) throws XPathException {
+                    Expression parsed = super.parse(expression, start, terminator, context);
+                    ListedLibrary.checkSerializeItems(parsed, context);
+                    return ModuleReader.shadowed(ListedStyleNodes.unfolded(parsed, context), context);
+                }
+            };
+        }
+        if ("PATTERN".equals(language)) {
+            return new PatternParser(env) {
+                @Override
+                public Pattern parsePattern(String pattern, StaticContext context) throws XPathException {
+                    Pattern parsed = super.parsePattern(pattern, context);
+                    ListedLibrary.checkSerializeItems(parsed, context);
+                    return parsed;
+                }
+            };
+        }
+        return super.newExpressionParser(language, updating, env);
+    }
+
     @Override
     public StringCollator getCollation(String collationName) throws XPathException {
         return super.getCollation(listed(collationName));
@@ -109,14 +144,16 @@ final class ClosedConfiguration extends Configuration {
 
         /**
          * A module a compilation open on this thread includes or imports, from a module it read, by the reference as the
-         * module wrote it ({@link ModuleReader#reference}); every other request is refused.
+         * module wrote it ({@link BuildScope#reference}); every other request is refused.
          */
         @Override
         public Source resolve(ResourceRequest request) throws XPathException {
-            String reference = ModuleReader.reference(request.relativeUri);
-            if (Refusals.current() instanceof BuildScope scope && ResourceRequest.XSLT_NATURE.equals(request.nature) && reference != null) {
-                BuildScope.Read read = scope.read(request.baseUri, reference);
-                return new StreamSource(new ByteArrayInputStream(read.bytes()), read.spelling());
+            if (Refusals.current() instanceof BuildScope scope && ResourceRequest.XSLT_NATURE.equals(request.nature)) {
+                String reference = scope.reference(request.relativeUri);
+                if (reference != null) {
+                    BuildScope.Read read = scope.read(request.baseUri, reference);
+                    return new StreamSource(new ByteArrayInputStream(read.bytes()), read.spelling());
+                }
             }
             throw Refusals.refuse(Refusals.Kind.READ);
         }
