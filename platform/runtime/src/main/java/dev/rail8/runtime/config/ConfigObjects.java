@@ -53,8 +53,8 @@ import java.util.regex.Pattern;
  * <p>Every body in force, every activation of the history and every consent is bound under the secret store's key: an
  * HMAC-SHA256 tag of the RFC 8785 array {@code ["rail8 config v1", kind, key, incarnation, version, activation, format,
  * body]}, or {@code ["rail8 consent v1", kind, key, incarnation, draft id, activation in force or null, digest]}, each integer
- * a decimal string. A body whose tag does not verify is never used: it is left out of every node's state and consents to
- * nothing. Only a pair of secret and server that a verified version of a connection sent counts as consented.
+ * a decimal string. A body whose tag does not verify is never used: it is left out of every node's state, consents to
+ * nothing, is not copied by going back, and no save, removal or file is equal to it. Only a pair of secret and server that a verified version of a connection sent counts as consented.
  *
  * <p>The rows hand every stored body over as its text, and one reader, {@code stored}, reads it; a member of another type
  * than the body's shape gives is one the body does not have. One function, {@code reading}, says what a stored draft is: no
@@ -126,6 +126,8 @@ public final class ConfigObjects implements ConfigStore {
     private volatile Limits limits = new Limits(MAX_CONNECTIONS, MAX_SYSTEMS, MAX_HISTORY, KEPT_ACTIVATIONS);
     /** Told of each evaluation of an object, with the transaction it ran in; nothing but in a test. */
     private volatile BiConsumer<ConfigRows.Tx, ObjectView> evaluated = (tx, view) -> { };
+    /** Run by an activation between its first read of the row and its locks, in its transaction; nothing but in a test. */
+    private volatile Consumer<ConfigRows.Tx> beforeLocks = tx -> { };
 
     /** The limits of the objects' counts and of each object's history, lower in a test than in production. */
     record Limits(int connections, int systems, int history, int keptActivations) { }
@@ -169,6 +171,14 @@ public final class ConfigObjects implements ConfigStore {
      */
     void evaluated(BiConsumer<ConfigRows.Tx, ObjectView> hook) {
         this.evaluated = Objects.requireNonNull(hook, "hook");
+    }
+
+    /**
+     * Runs {@code hook} in each activation between its first read of the row, with the uses of secrets it writes, and its locks,
+     * with the activation's transaction, which the hook may write in; for a test.
+     */
+    void beforeLocks(Consumer<ConfigRows.Tx> hook) {
+        this.beforeLocks = Objects.requireNonNull(hook, "hook");
     }
 
     // ---------------------------------------------------------------------------------------------------------------- reads
@@ -328,7 +338,7 @@ public final class ConfigObjects implements ConfigStore {
     /**
      * A draft of {@code ref}: the body {@code checked} gives from the evaluation of the locked row once its {@code etag} is
      * {@code expect}, or a removal when it gives null. A save that creates a row counts the rows under {@code config_store}'s
-     * lock; a save equal to the version in force drops the draft; one over a draft keeps its id, and its consent while what it
+     * lock; a save equal to a version in force that verifies drops the draft; one over a draft keeps its id, and its consent while what it
      * sends is unchanged; one over a refused draft writes its draft with a new id and drops the consent.
      */
     private ObjectView draft(Actor actor, Ref ref, String expect, Function<Evaluation, JsonObject> checked, String change) {
@@ -367,7 +377,7 @@ public final class ConfigObjects implements ConfigStore {
             }
             Optional<Reading> was = e.reading();
             JsonObject from = was.isPresent() ? side(was.get()) : inForceBody(r);
-            if (sameAsInForce(r, body)) {
+            if (sameAsInForce(r, e.inForceVerifies(), body)) {
                 r.dropDraft();
             } else {
                 if (was.isEmpty()) {
@@ -391,16 +401,22 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     /**
-     * The body going back to version {@code version} gives, checked as a save checks it: null for a kept removal. A version the
-     * evaluation does not hold among the kept ones is 404 {@code not-found}.
+     * The body going back to version {@code version} gives, checked as a save checks it: null for a kept removal. In this order: a
+     * version the evaluation does not hold among the kept ones is 404 {@code not-found}; one whose binding does not verify is 409
+     * {@code binding-fails}; one in a format this node does not read is the 422 {@code format} of an imported file of that format.
      */
     private JsonObject goneBackTo(Ref ref, Evaluation e, int version) {
         ConfigRows.History kept = e.kept().stream().filter(h -> h.version != null && h.version == version).findFirst()
                 .orElseThrow(() -> new ConfigRefusal(404, RefusalCode.NOT_FOUND, "version " + version + " of " + ref + " is not kept in its history",
                         values(ref).put("version", version)));
+        if (!verifies(kept)) {
+            throw new ConfigRefusal(409, RefusalCode.BINDING_FAILS, "version " + version + " of " + ref + " is kept, but its binding does not"
+                    + " verify, so it is not copied: save its values instead", values(ref).put("version", version));
+        }
         if (kept.body == null) return null;
         JsonObject read = body(ref, kept.format, kept.body);
-        return checked(ref, read == null ? new JsonObject() : read);
+        if (read == null) throw files.newerFormat();
+        return checked(ref, read);
     }
 
     private ObjectView discard(Actor actor, Ref ref, String expect) {
@@ -466,93 +482,103 @@ public final class ConfigObjects implements ConfigStore {
         });
     }
 
-    /**
-     * Puts the draft in force, checked against the state of its own transaction: the reading of the draft, which answers a refused
-     * draft's refusal, the adapter the deployed system names, the
-     * switch of mocks, completeness, consent, the one confirmation of the uses it would leave unserved, an instance name in use,
-     * and the key every live node holds. Then it binds the body, writes the next version under a new activation, the history
-     * row with the same binding, the uses of the secrets it names, the audit row and a new generation.
-     */
+    /** Puts the draft of {@code ref} in force in one transaction, through {@link #putInForce}. */
     private ObjectView activate(Actor actor, Ref ref, Change.Activate a) {
         requireExpect(a.expect());
         Objects.requireNonNull(a.confirm(), "confirm");
         Objects.requireNonNull(a.note(), "note");
         Instant now = now();
-        return rows.write(tx -> {
-            Optional<ConfigRows.ObjectRow> peeked = tx.row(ref, false);
-            Optional<Reading> peekedDraft = peeked.flatMap(this::reading).filter(Reading::good);
-            List<String> problems = List.of();
-            if (ref.kind() == Ref.Kind.CONNECTION && peekedDraft.isPresent()) {
-                problems = tx.replaceUses(ref, peekedDraft.get().removal() ? Map.of() : secretUses(peekedDraft.get().body()));
+        return rows.write(tx -> putInForce(tx, actor, ref, a, now));
+    }
+
+    /**
+     * Puts the draft in force in {@code tx}, the one code that raises the version, draws an activation and writes a body in force.
+     * In order: (a) before the locks, it reads the row and writes the uses of secrets of a good draft, or takes a removed
+     * connection's uses away; (b) the locks; (c) {@code expect} against the evaluation of the locked row, 412 {@code changed};
+     * (d) a draft is there, 409 {@code no-draft}; (e) the row read in (a) is the locked one, with the same incarnation, draft
+     * id, draft format and stored draft text, else 412 {@code changed}; (f) the reading of the locked draft answers a refused
+     * draft's refusal; (g) the adapter the deployed system names; (h) the length of the note, then the switch of mocks,
+     * completeness, consent, the one confirmation of the uses it would leave unserved, an instance name in use, the bytes in
+     * force, and the key every live node holds; (i) it binds the locked draft's stored text and format, or for a removal a body
+     * and a format of SQL NULL, and writes the next version under a new activation, the history row with the same body and
+     * binding, the audit row and a new generation. A refusal rolls the transaction back, the uses of (a) with it.
+     */
+    private ObjectView putInForce(ConfigRows.Tx tx, Actor actor, Ref ref, Change.Activate a, Instant now) {
+        Optional<ConfigRows.ObjectRow> peeked = tx.row(ref, false);
+        Optional<Reading> peekedDraft = peeked.flatMap(this::reading).filter(Reading::good);
+        List<String> problems = List.of();
+        if (ref.kind() == Ref.Kind.CONNECTION && peekedDraft.isPresent()) {
+            problems = tx.replaceUses(ref, peekedDraft.get().removal() ? Map.of() : secretUses(peekedDraft.get().body()));
+        }
+        beforeLocks.accept(tx);
+        SecretStore.Binder binder = binder(tx);
+        ConfigRows.Head head = tx.head(true);
+        Optional<ConfigRows.ObjectRow> row = tx.row(ref, true);
+        Evaluation e = expect(tx, ref, row, a.expect());
+        if (row.isEmpty() || row.get().draft == null) throw noDraft(ref);
+        ConfigRows.ObjectRow r = row.get().copy();
+        if (peeked.isEmpty() || !Objects.equals(r.incarnation, peeked.get().incarnation) || !Objects.equals(r.draftId, peeked.get().draftId)
+                || !Objects.equals(r.draftFormat, peeked.get().draftFormat) || !Objects.equals(r.draft, peeked.get().draft)) {
+            throw changed(ref, e.view(), "the draft of " + ref + " changed while it was activated");
+        }
+        Reading reading = e.reading().orElseThrow();
+        if (!reading.good()) throw reading.refused();
+        boolean removal = reading.removal();
+        if (ref.kind() == Ref.Kind.CONNECTION && !removal) adapterDiffers(e, ref, Body.of(reading.body()).adapter());
+        if (a.note().isPresent() && a.note().get().length() > MAX_NOTE) {
+            throw new ConfigRefusal(422, RefusalCode.INVALID, "a note holds at most " + MAX_NOTE + " characters",
+                    values(ref).put("field", "note").put("max", MAX_NOTE));
+        }
+        JsonObject detail = new JsonObject().put("kind", ref.kind().id()).put("key", ref.key());
+        if (ref.kind() == Ref.Kind.CONNECTION) {
+            checkConnection(e, r, removal, head, problems, actor, a.confirm(), detail);
+        } else if (removal) {
+            List<ConfigRows.Use> used = e.uses();
+            if (!used.isEmpty()) {
+                List<String> flows = used.stream().map(ConfigRows.Use::flow).distinct().sorted().toList();
+                throw new ConfigRefusal(409, RefusalCode.NAME_IN_USE, "the instance name of " + ref + " is used by the flows " + flows
+                        + ": change it instead of removing it", values(ref), new JsonObject().put("flows", new JsonArray(flows)), null);
             }
-            SecretStore.Binder binder = binder(tx);
-            ConfigRows.Head head = tx.head(true);
-            Optional<ConfigRows.ObjectRow> row = tx.row(ref, true);
-            Evaluation e = expect(tx, ref, row, a.expect());
-            if (row.isEmpty() || row.get().draft == null) throw noDraft(ref);
-            ConfigRows.ObjectRow r = row.get().copy();
-            if (peeked.isEmpty() || !Objects.equals(r.draftId, peeked.get().draftId) || !Objects.equals(r.draft, peeked.get().draft)) {
-                throw changed(ref, e.view(), "the draft of " + ref + " changed while it was activated");
+        }
+        JsonObject from = inForceBody(r);
+        JsonObject body = removal ? null : reading.body();
+        Integer format = removal ? null : r.draftFormat;
+        if (body != null) {
+            long bytes = Jcs.bytes(body).length;
+            if (tx.bodyBytes(ref) + bytes > MAX_BODIES_BYTES) {
+                throw new ConfigRefusal(409, RefusalCode.CONFIG_FULL, "the bodies in force would take more than " + MAX_BODIES_BYTES
+                        + " bytes, the most they take", values(ref).put("most", MAX_BODIES_BYTES));
             }
-            Reading reading = e.reading().orElseThrow();
-            if (!reading.good()) throw reading.refused();
-            boolean removal = reading.removal();
-            if (ref.kind() == Ref.Kind.CONNECTION && !removal) adapterDiffers(e, ref, Body.of(reading.body()).adapter());
-            if (a.note().isPresent() && a.note().get().length() > MAX_NOTE) {
-                throw new ConfigRefusal(422, RefusalCode.INVALID, "a note holds at most " + MAX_NOTE + " characters",
-                        values(ref).put("field", "note").put("max", MAX_NOTE));
-            }
-            JsonObject detail = new JsonObject().put("kind", ref.kind().id()).put("key", ref.key());
-            if (ref.kind() == Ref.Kind.CONNECTION) {
-                checkConnection(e, r, removal, head, problems, actor, a.confirm(), detail);
-            } else if (removal) {
-                List<ConfigRows.Use> used = e.uses();
-                if (!used.isEmpty()) {
-                    List<String> flows = used.stream().map(ConfigRows.Use::flow).distinct().sorted().toList();
-                    throw new ConfigRefusal(409, RefusalCode.NAME_IN_USE, "the instance name of " + ref + " is used by the flows " + flows
-                            + ": change it instead of removing it", values(ref), new JsonObject().put("flows", new JsonArray(flows)), null);
-                }
-            }
-            JsonObject from = inForceBody(r);
-            JsonObject body = removal ? null : reading.body();
-            Integer format = removal ? null : r.draftFormat;
-            if (body != null) {
-                long bytes = Jcs.bytes(body).length;
-                if (tx.bodyBytes(ref) + bytes > MAX_BODIES_BYTES) {
-                    throw new ConfigRefusal(409, RefusalCode.CONFIG_FULL, "the bodies in force would take more than " + MAX_BODIES_BYTES
-                            + " bytes, the most they take", values(ref).put("most", MAX_BODIES_BYTES));
-                }
-            }
-            Set<Long> drawn = new HashSet<>();
-            r.version++;
-            r.activation = draw(tx, drawn);
-            r.format = format;
-            r.body = body == null ? null : r.draft;
-            SecretStore.Binding binding = bind(binder, Jcs.bytes(bodyArray(r.ref, r.incarnation, r.version, r.activation, r.format, body)));
-            r.keyId = binding.keyId();
-            r.tag = binding.tag();
-            r.activatedAt = now;
-            r.activatedBy = actor.who().name();
-            r.dropDraft();
-            if (removal) {
-                r.stoppedAt = null;
-                r.stoppedBy = null;
-                r.run++;
-            }
-            r.revision++;
-            ConfigRows.ObjectRow stored = tx.put(r);
-            long generation = raise(tx, head, head.mocksAllowed(), drawn);
-            JsonArray diff = diff(from, inForceBody(stored));
-            history(tx, stored, Author.of(actor), now, "activate", diff, a.note().orElse(null), generation);
-            List<String> fields = new ArrayList<>();
-            for (Object d : diff) fields.add(((JsonObject) d).getString("field"));
-            detail.put("version", stored.version).put("generation", generation).put("changed", new JsonArray(fields));
-            a.confirm().ifPresent(c -> detail.put("confirm", c));
-            a.note().ifPresent(n -> detail.put("note", n));
-            tx.audit(actor.who(), now, "config.activate", ref.subject(), withRemote(actor, detail));
-            tx.notifyGeneration(generation);
-            return evaluate(tx, ref, Optional.of(stored)).view();
-        });
+        }
+        Set<Long> drawn = new HashSet<>();
+        r.version++;
+        r.activation = draw(tx, drawn);
+        r.format = format;
+        r.body = body == null ? null : r.draft;
+        SecretStore.Binding binding = bind(binder, Jcs.bytes(bodyArray(r.ref, r.incarnation, r.version, r.activation, r.format, body)));
+        r.keyId = binding.keyId();
+        r.tag = binding.tag();
+        r.activatedAt = now;
+        r.activatedBy = actor.who().name();
+        r.dropDraft();
+        if (removal) {
+            r.stoppedAt = null;
+            r.stoppedBy = null;
+            r.run++;
+        }
+        r.revision++;
+        ConfigRows.ObjectRow stored = tx.put(r);
+        long generation = raise(tx, head, head.mocksAllowed(), drawn);
+        JsonArray diff = diff(from, inForceBody(stored));
+        history(tx, stored, Author.of(actor), now, "activate", diff, a.note().orElse(null), generation);
+        List<String> fields = new ArrayList<>();
+        for (Object d : diff) fields.add(((JsonObject) d).getString("field"));
+        detail.put("version", stored.version).put("generation", generation).put("changed", new JsonArray(fields));
+        a.confirm().ifPresent(c -> detail.put("confirm", c));
+        a.note().ifPresent(n -> detail.put("note", n));
+        tx.audit(actor.who(), now, "config.activate", ref.subject(), withRemote(actor, detail));
+        tx.notifyGeneration(generation);
+        return evaluate(tx, ref, Optional.of(stored)).view();
     }
 
     /**
@@ -969,8 +995,8 @@ public final class ConfigObjects implements ConfigStore {
             JsonObject draft = reading.isEmpty() || refused ? null : normal(n.ref, side(reading.get()));
             JsonObject inForce = r == null || r.body == null ? null : normal(n.ref, Objects.requireNonNullElseGet(bodyOf(r), JsonObject::new));
             JsonObject base = draft != null ? draft : inForce;
-            n.change = base == null ? "created" : same(base, mine) ? "unchanged" : "changed";
-            n.inForce = inForce != null && same(inForce, mine);
+            n.inForce = e.inForceVerifies() && inForce != null && same(inForce, mine);
+            n.change = base == null ? "created" : (draft != null ? same(draft, mine) : n.inForce) ? "unchanged" : "changed";
             for (Object d : diff(base == null ? new JsonObject() : base, mine)) n.fields.add(((JsonObject) d).getString("field"));
             if (refused || draft != null && !same(draft, mine)) {
                 problems.add(problem(n.path, n.ref, "draft-waits", n.ref + " has a draft saved by " + r.draftBy + " that differs from its file:"
@@ -2013,8 +2039,13 @@ public final class ConfigObjects implements ConfigStore {
         return bodyOf(r);
     }
 
-    /** Whether {@code body}, or a removal when it is null, is the version in force of {@code r}. */
-    private boolean sameAsInForce(ConfigRows.ObjectRow r, JsonObject body) {
+    /**
+     * Whether {@code body}, or a removal when it is null, is the version in force of {@code r}: a removal is the nothing in force
+     * before the first version, and otherwise only a version in force that {@code verifies} is equal to anything.
+     */
+    private boolean sameAsInForce(ConfigRows.ObjectRow r, boolean verifies, JsonObject body) {
+        if (r.version == 0) return body == null;
+        if (!verifies) return false;
         if (body == null) return r.body == null;
         JsonObject inForce = bodyOf(r);
         return inForce != null && Jcs.write(inForce).equals(Jcs.write(body));

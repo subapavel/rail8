@@ -165,10 +165,12 @@ class PgConfigStoreIT extends ConfigStoreContract {
     JsonObject consentOf(Ref ref) {
         Row r = sql("select consent, consent_key_id, consent_tag, consent_at, consent_by from config_objects where kind = $1 and key = $2",
                 ref.kind().id(), ref.key()).getFirst();
-        Base64.Encoder b64 = Base64.getEncoder();
-        return new JsonObject().put("consent", b64.encodeToString(r.getBuffer(0).getBytes())).put("keyId", b64.encodeToString(r.getBuffer(1).getBytes()))
-                .put("tag", r.getBuffer(2) == null ? null : b64.encodeToString(r.getBuffer(2).getBytes()))
-                .put("at", r.getOffsetDateTime(3).toInstant().toString()).put("by", r.getString(4));
+        return new JsonObject().put("consent", base64(r.getBuffer(0))).put("keyId", base64(r.getBuffer(1))).put("tag", base64(r.getBuffer(2)))
+                .put("at", r.getOffsetDateTime(3) == null ? null : r.getOffsetDateTime(3).toInstant().toString()).put("by", r.getString(4));
+    }
+
+    private static String base64(Buffer bytes) {
+        return bytes == null ? null : Base64.getEncoder().encodeToString(bytes.getBytes());
     }
 
     @Override
@@ -418,6 +420,17 @@ class PgConfigStoreIT extends ConfigStoreContract {
     }
 
     @Override
+    void bodyFormat(Ref ref, int format) {
+        assertEquals(1, sql("update config_objects set format = $1 where kind = $2 and key = $3 returning 1", format, ref.kind().id(), ref.key()).size());
+    }
+
+    @Override
+    void keptFormat(Ref ref, int version, int format) {
+        assertEquals(1, sql("update config_history set format = $1 where kind = $2 and key = $3 and change = 'activate' and version = $4 returning 1",
+                format, ref.kind().id(), ref.key(), version).size());
+    }
+
+    @Override
     JsonObject storedDraft(Ref ref) {
         Row r = sql("select draft::text, draft_id, draft_format from config_objects where kind = $1 and key = $2", ref.kind().id(), ref.key()).getFirst();
         return new JsonObject().put("text", r.getString(0)).put("id", r.getLong(1) == null ? null : Long.toString(r.getLong(1)))
@@ -427,6 +440,25 @@ class PgConfigStoreIT extends ConfigStoreContract {
     @Override
     boolean storesTextAsWritten() {
         return false;
+    }
+
+    @Override
+    JsonObject storedBody(Ref ref) {
+        Row r = sql("select body::text, format from config_objects where kind = $1 and key = $2", ref.kind().id(), ref.key()).getFirst();
+        return new JsonObject().put("text", r.getString(0)).put("format", r.getValue(1) == null ? null : r.getInteger(1));
+    }
+
+    @Override
+    JsonObject storedKeptBody(Ref ref, int version) {
+        Row r = sql("select body::text, format from config_history where kind = $1 and key = $2 and change = 'activate' and version = $3",
+                ref.kind().id(), ref.key(), version).getFirst();
+        return new JsonObject().put("text", r.getString(0)).put("format", r.getValue(1) == null ? null : r.getInteger(1));
+    }
+
+    @Override
+    void dropKeptBody(Ref ref, int version) {
+        assertEquals(1, sql("update config_history set body = null, format = null where kind = $1 and key = $2 and change = 'activate' and version = $3"
+                + " returning 1", ref.kind().id(), ref.key(), version).size());
     }
 
     /** The SQL state of {@code sql}'s refusal, null when it goes through. */

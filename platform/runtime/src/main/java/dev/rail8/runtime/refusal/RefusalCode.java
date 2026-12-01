@@ -214,6 +214,8 @@ public enum RefusalCode {
     MOCKS_REFUSED("mocks-refused"),
     /** 409: the connection {@code key} takes another adapter than its deployed system names. */
     ADAPTER_DIFFERS("adapter-differs"),
+    /** 409: version {@code version} of the object {@code key} is kept, but its binding does not verify, so going back does not copy it. */
+    BINDING_FAILS("binding-fails"),
     /** 409: the configuration holds the most objects of the kind, or the most bytes of bodies in force, it holds. */
     CONFIG_FULL("config-full"),
     /** 412: the object {@code key} changed since the caller read it, or a digest is not the draft's as it is now. */

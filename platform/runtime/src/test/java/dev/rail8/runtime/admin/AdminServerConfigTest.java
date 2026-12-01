@@ -196,6 +196,20 @@ class AdminServerConfigTest extends AdminAccessFixture {
     }
 
     @Test
+    @Tag("5.6")
+    void goingBackToAKeptVersionWhoseBindingDoesNotVerifyIsBindingFails() {
+        JsonObject first = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("adapter", "web").put("values", PLAIN));
+        JsonObject one = ok(connections, "POST", API + "/-/activate", new JsonObject().put("expect", first.getString("etag")));
+        JsonObject second = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", one.getString("etag")).put("adapter", "web")
+                .put("values", PLAIN.copy().put("path", "/v2")));
+        ok(connections, "POST", API + "/-/activate", new JsonObject().put("expect", second.getString("etag")));
+        configs.clearTag(API_REF, 1);
+        String etag = ok(developer, "GET", API, null).getString("etag");
+        JsonObject refused = refused(409, "binding-fails", connections, "POST", API + "/-/save", new JsonObject().put("expect", etag).put("fromVersion", 1));
+        assertEquals(new JsonObject().put("kind", "connection").put("key", "acme/api").put("version", 1), refused.getJsonObject("values"), refused.encode());
+    }
+
+    @Test
     void aSaveChecksEachNumberAsItsBodyWritesIt() {
         String files = "/admin/config/connections/acme/files";
         String etag = emptyEtag(files);

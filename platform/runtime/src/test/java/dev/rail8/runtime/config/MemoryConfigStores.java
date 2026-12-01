@@ -38,6 +38,14 @@ public final class MemoryConfigStores {
         }
     }
 
+    /** Clears the tag of the kept version {@code version} of {@code ref}, its key id left as it was, as a writer of the database could. */
+    public void clearTag(Ref ref, int version) {
+        synchronized (db) {
+            db.history.stream().filter(h -> h.ref.equals(ref) && h.change.equals("activate") && h.version == version).findFirst()
+                    .orElseThrow().tag = null;
+        }
+    }
+
     /** A deployed flow's use of the connection {@code connection}, as the deploy records it. */
     public void use(String flow, String step, String connection, String adapter, String direction, boolean address) {
         synchronized (db) {
