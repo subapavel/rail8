@@ -168,9 +168,19 @@ class PgDeploymentStoreCommitIT {
         final FakeTimer fake = new FakeTimer(clock);
         /** Set: the timer throws at each registration. */
         volatile boolean refusing;
+        /** Set: the next cancel of a task waits at this pause until it is released. */
+        volatile Pause pauseNextCancel;
         final Timer timer = (delay, task) -> {
             if (refusing) throw new IllegalStateException("the timer refuses the registration (test)");
-            return fake.schedule(delay, task);
+            Timer.Cancellable scheduled = fake.schedule(delay, task);
+            return () -> {
+                Pause pause = pauseNextCancel;
+                if (pause != null) {
+                    pauseNextCancel = null;
+                    pause.hold();
+                }
+                return scheduled.cancel();
+            };
         };
         final Watched watched = new Watched();
         final PgDeploymentStore store;
@@ -445,6 +455,95 @@ class PgDeploymentStoreCommitIT {
         }
     }
 
+    /**
+     * A second write on a lock while the first has ended on the connection but not yet given its answer (paused as it cancels its
+     * bound) fails at once and sends nothing: the wire carries one BEGIN; the first lands whole, and the generation it answers is
+     * the one the pool holds.
+     */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void aSecondWriteOnALockBeforeTheFirstHasAnsweredSendsNothing(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            Stored before = now(c);
+            DeploymentStore.PoolLock lock = c.lock();
+            Pause pause = new Pause();
+            c.pauseNextCancel = pause;
+            int mark = wire.mark();
+            Future<Long> first = write.on(lock);
+            pause.awaitReached();
+            Future<Long> second;
+            try {
+                second = (write == Write.SAVE ? Write.DELETE : Write.SAVE).on(lock);
+                assertTrue(second.failed(), "the second write fails at once, while the first has not answered");
+            } finally {
+                pause.release();
+            }
+
+            waitUntil(() -> first.isComplete() && second.isComplete(), "both writes ended");
+            assertFalse(second.cause() instanceof DeploymentStore.RecordUnknown, "the second write is known to have written nothing: " + second.cause());
+            assertTrue(first.succeeded(), "the first write lands: " + first.cause());
+            c.close(lock);
+            assertEquals(1, wire.since(mark).stream().filter(PgWire.query("BEGIN")).count(), "one BEGIN on the wire: the second write sent nothing");
+            Stored after = now(c);
+            write.assertLandedOn(before, after);
+            assertEquals(after.snapshot().generation(), first.result(), "the generation the first write answers is the pool's");
+        }
+    }
+
+    /**
+     * A write called from the answer of the last write on the lock, as it is given, is admitted and starts from the generation
+     * that answer published: both land, in order, and the generation is two higher.
+     */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void aWriteCalledAsTheLastOneAnswersLandsOnItsGeneration(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            Stored before = now(c);
+            DeploymentStore.PoolLock lock = c.lock();
+            Write then = write == Write.SAVE ? Write.DELETE : Write.SAVE;
+            Future<Long> first = write.on(lock);
+            Future<Long> second = first.compose(answered -> then.on(lock));
+
+            waitUntil(second::isComplete, "both writes ended");
+            assertTrue(first.succeeded(), "the first write lands: " + first.cause());
+            assertTrue(second.succeeded(), "the write called from the first one's answer lands: " + second.cause());
+            c.close(lock);
+            Stored after = now(c);
+            assertEquals(before.snapshot().generation() + 2, after.snapshot().generation(), "the generation is two higher");
+            assertEquals(after.snapshot().generation(), second.result(), "the generation the second write answers is the pool's");
+            then.assertLanded(after.snapshot());
+            assertEquals(before.audit().size() + 2, after.audit().size(), "one audit row for each write: " + after.audit());
+        }
+    }
+
+    /** A point a thread waits at, until the test releases it. */
+    private static final class Pause {
+        private final CountDownLatch reached = new CountDownLatch(1);
+        private final CountDownLatch released = new CountDownLatch(1);
+
+        void hold() {
+            reached.countDown();
+            try {
+                if (!released.await(DEADLINE_SECONDS, TimeUnit.SECONDS)) throw new AssertionError("fixture: the pause was not released");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("fixture: interrupted at the pause", e);
+            }
+        }
+
+        void awaitReached() throws InterruptedException {
+            assertTrue(reached.await(DEADLINE_SECONDS, TimeUnit.SECONDS), "fixture: the pause was reached");
+        }
+
+        void release() {
+            released.countDown();
+        }
+    }
+
     /** The bound passes once the COMMIT was sent, before its reply. */
     @ParameterizedTest
     @EnumSource(Write.class)
@@ -648,7 +747,10 @@ class PgDeploymentStoreCommitIT {
         }
     }
 
-    /** The bound cannot be armed (the timer throws at the registration): nothing is sent and the write fails, known. */
+    /**
+     * The bound cannot be armed (the timer throws at the registration): nothing is sent and the write fails, known; it has
+     * answered, so the next write on the lock, its bound armed, lands.
+     */
     @ParameterizedTest
     @EnumSource(Write.class)
     void aTimerWhoseRegistrationThrowsSendsNothingAndIsKnown(Write write) throws Exception {
@@ -662,8 +764,13 @@ class PgDeploymentStoreCommitIT {
 
             assertKnown(write.on(lock), "a bound that cannot be armed");
             assertEquals(List.of(), wire.since(mark), "nothing was sent on the lock's connection");
-            c.close(lock);
             assertEquals(before, now(c), "nothing written: the record, the generation and the audit as they were");
+            c.refusing = false;
+            Future<Long> next = write.on(lock);
+            waitUntil(next::isComplete, "the next write ended");
+            assertTrue(next.succeeded(), "the next write on the lock lands: " + next.cause());
+            c.close(lock);
+            write.assertLandedOn(before, now(c));
         }
     }
 }
