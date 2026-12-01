@@ -85,6 +85,42 @@ class NothingLookedUpTest {
         assertTrue(wrong.isEmpty(), wrong.size() + " cases:\n" + String.join("\n", wrong));
     }
 
+    /**
+     * A module reference under a base that {@code xml:base} changed is refused before the processor resolves that base,
+     * also when the base is the spelling of another module this build read, and the search for URL handlers is asked
+     * nothing for it.
+     */
+    @Test
+    void aReferenceUnderABaseThatXmlBaseChangedIsRefusedBeforeTheBaseIsResolved() {
+        List<String> wrong = new ArrayList<>();
+        RecordingUrlHandlers.ASKED.clear();
+        flow.module("main.xsl", NamesTest.module("<xsl:include href='sub/other.xsl'/>" + CALL));
+        flow.module("sub/other.xsl", NamesTest.module("<xsl:include xml:base='rail8:///main.xsl' href='lib/inc.xsl'/>"));
+        String m;
+        try {
+            m = flow.buildError("main.xsl");
+            if (!m.contains("rail8:///sub/other.xsl " + Flow.referenceRefused("lib/inc.xsl", "its base is not a module this build read"))) wrong.add("sub/other.xsl -> " + m);
+        } catch (AssertionError built) {
+            wrong.add("sub/other.xsl -> " + built.getMessage());
+        }
+        flow.module("jar.xsl", NamesTest.module("<xsl:include xml:base='jar:rail8probe:x!/' href='lib/inc.xsl'/>" + CALL));
+        refused("jar.xsl", Flow.referenceRefused("lib/inc.xsl", "its base is not a module this build read"), wrong);
+        if (!RecordingUrlHandlers.ASKED.isEmpty()) wrong.add("jar.xsl -> asked " + RecordingUrlHandlers.ASKED);
+        assertTrue(wrong.isEmpty(), wrong.size() + " cases:\n" + String.join("\n", wrong));
+    }
+
+    /** Two modules that write the same relative reference each read the file it names from them. */
+    @Test
+    void theSameReferenceWrittenInTwoFoldersReadsTwoFiles() {
+        flow.module("a/x.xsl", NamesTest.module("<xsl:include href='inc.xsl'/>"));
+        flow.module("a/inc.xsl", NamesTest.module("<xsl:template name='a'>A</xsl:template>"));
+        flow.module("b/x.xsl", NamesTest.module("<xsl:include href='inc.xsl'/>"));
+        flow.module("b/inc.xsl", NamesTest.module("<xsl:template name='b'>B</xsl:template>"));
+        flow.module("ab.xsl", NamesTest.module("<xsl:include href='a/x.xsl'/><xsl:include href='b/x.xsl'/><xsl:output method='text'/>"
+                + "<xsl:template match='/'><xsl:call-template name='a'/><xsl:call-template name='b'/></xsl:template>"));
+        assertEquals("AB", flow.run(flow.build("ab.xsl")));
+    }
+
     @Test
     void streamAvailableIsARequestToReadRefusedBeforeTheProcessorMakesAKeyOfIt() {
         String outside = flow.root.resolve("outside.xml").toUri().toString();

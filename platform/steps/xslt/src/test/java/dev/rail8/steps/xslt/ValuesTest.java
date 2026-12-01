@@ -192,6 +192,23 @@ class ValuesTest {
             messageFails("xsl:for-each-group computed in xsl:try " + collation, template("g.xsl", "<xsl:try xml:base='http://www.w3.org/2013/collation/'>"
                     + "<xsl:for-each-group select=\"('b', 'a')\" group-by='.' collation='{/V/Value}'><xsl:value-of select='.'/></xsl:for-each-group>"
                     + "<xsl:catch>caught</xsl:catch></xsl:try>"), collation, COLLATION, wrong);
+            buildFails("xsl:merge-key under a base " + collation, FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='text'/><xsl:template match='/'>"
+                    + "<xsl:merge xml:base='http://www.w3.org/2013/collation/'><xsl:merge-source select=\"('a', 'b')\"><xsl:merge-key select='.' collation='" + c + "'/>"
+                    + "</xsl:merge-source><xsl:merge-action><xsl:value-of select='current-merge-group()'/></xsl:merge-action></xsl:merge></xsl:template>"),
+                    COLLATION, collation, wrong);
+            messageFails("xsl:merge-key computed in xsl:try " + collation, template("mk.xsl", "<xsl:variable name='c' select='string(/V/Value)'/><xsl:try xml:base='http://www.w3.org/2013/collation/'>"
+                    + "<xsl:merge><xsl:merge-source select=\"('a', 'b')\"><xsl:merge-key select='.' collation='{$c}'/></xsl:merge-source>"
+                    + "<xsl:merge-action><xsl:value-of select='current-merge-group()'/></xsl:merge-action></xsl:merge><xsl:catch>caught</xsl:catch></xsl:try>"),
+                    collation, COLLATION, wrong);
+            buildFails("xsl:for-each-group under a base " + collation, FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='text'/><xsl:template match='/'>"
+                    + "<xsl:for-each-group select=\"('b', 'a')\" group-by='.' collation='" + c + "' xml:base='http://www.w3.org/2013/collation/'>"
+                    + "<xsl:value-of select='.'/></xsl:for-each-group></xsl:template>"), COLLATION, collation, wrong);
+            buildFails("default-collation under a base " + collation, "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0' default-collation='" + c
+                    + "' xml:base='http://www.w3.org/2013/collation/'><xsl:output method='text'/><xsl:template match='/'><xsl:value-of select=\"compare('a', 'b')\"/>"
+                    + "</xsl:template></xsl:stylesheet>", COLLATION, collation, wrong);
+            buildFails("xsl:default-collation under a base " + collation, FunctionsNotThereTest.stylesheet("3.0", "<xsl:template match='/'>"
+                    + "<out xsl:default-collation='" + c + "' xml:base='http://www.w3.org/2013/collation/'><xsl:value-of select=\"compare('a', 'b')\"/></out>"
+                    + "</xsl:template>"), COLLATION, collation, wrong);
             buildFails("xsl:key " + collation, FunctionsNotThereTest.stylesheet("3.0", "<xsl:key name='k' match='V' use='.' collation='" + c
                     + "' xml:base='http://www.w3.org/2013/collation/'/><xsl:output method='text'/><xsl:template match='/'>"
                     + "<xsl:value-of select=\"count(key('k', 'a'))\"/></xsl:template>"), COLLATION, collation, wrong);
