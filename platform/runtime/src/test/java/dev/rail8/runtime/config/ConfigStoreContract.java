@@ -160,11 +160,26 @@ abstract class ConfigStoreContract {
     /** Writes {@code text} as the stored text of the kept version {@code version} of {@code ref}, leaving its format and binding. */
     abstract void storeKeptBody(Ref ref, int version, String text);
 
+    /** Writes {@code format} as the stored format of the body in force of {@code ref}, leaving its text and binding. */
+    abstract void bodyFormat(Ref ref, int format);
+
+    /** Writes {@code format} as the stored format of the kept version {@code version} of {@code ref}, leaving its text and binding. */
+    abstract void keptFormat(Ref ref, int version, int format);
+
     /** The draft of {@code ref} as the store holds it: {@code {text, id, format}}, each null when no draft is stored. */
     abstract JsonObject storedDraft(Ref ref);
 
     /** Whether the store returns a stored text as it was written: false when it keeps one of two equal names or respells a number. */
     abstract boolean storesTextAsWritten();
+
+    /** The body in force of {@code ref} as the store holds it: {@code {text, format}}, each null for SQL NULL. */
+    abstract JsonObject storedBody(Ref ref);
+
+    /** The kept version {@code version} of {@code ref} as the store holds it: {@code {text, format}}, each null for SQL NULL. */
+    abstract JsonObject storedKeptBody(Ref ref, int version);
+
+    /** Writes SQL NULL as both the body and the format of the kept version {@code version} of {@code ref}, leaving its binding. */
+    abstract void dropKeptBody(Ref ref, int version);
 
     // ------------------------------------------------------------------------------------------------- nodes
 
@@ -841,10 +856,11 @@ abstract class ConfigStoreContract {
 
     @ParameterizedTest
     @EnumSource(Ref.Kind.class)
-    @Tag("1.2") @Tag("R1.4")
+    @Tag("1.2") @Tag("R1.4") @Tag("5.4") @Tag("R1.13") @Tag("R3.11")
     void aDraftChangedBetweenTheReadAndTheWriteIsChangedForEveryVerbAndGoesInForceOnceReadAgain(Ref.Kind kind) {
         Node a = node("a");
         Fixture f = fixture(kind);
+        assertTrue(f.verbs().stream().map(Verb::name).toList().containsAll(activating(f)), "every verb that activates is run: " + activating(f));
         prepare(a, f);
         JsonObject first = read(a, f.ref()).json();
         String stale = first.getString("etag");
@@ -2880,23 +2896,56 @@ abstract class ConfigStoreContract {
         return writes;
     }
 
+    /**
+     * The change of the write {@code name} of {@link #writes} on {@code f}'s object, stating what {@code now}, a read of it, shows;
+     * empty for the import, which is no {@link Change}.
+     */
+    static Optional<Change> changeOf(Fixture f, String name, JsonObject now) {
+        return switch (name) {
+            case "STOP" -> Optional.of(new Change.Stop(now.getString("run")));
+            case "START" -> Optional.of(new Change.Start(now.getString("run")));
+            case "MOCKS" -> Optional.of(new Change.Mocks(false, true, Optional.empty()));
+            case "IMPORT" -> Optional.empty();
+            default -> Optional.of(change(f.ref(), Verb.valueOf(name), now.getString("etag"), f.other(), 1, consentDigest(now)));
+        };
+    }
+
+    /** Whether {@code change} puts a draft in force: every permitted subclass of {@link Change} is classed here. */
+    static boolean activates(Change change) {
+        return switch (change) {
+            case Change.Activate a -> true;
+            case Change.Save s -> false;
+            case Change.SaveSystem s -> false;
+            case Change.Remove r -> false;
+            case Change.GoBack g -> false;
+            case Change.Discard d -> false;
+            case Change.Consent c -> false;
+            case Change.Stop s -> false;
+            case Change.Start s -> false;
+            case Change.Mocks m -> false;
+        };
+    }
+
+    /** The writes of {@link #writes} of {@code f} that put a draft in force. */
+    static List<String> activating(Fixture f) {
+        JsonObject now = new JsonObject().put("etag", "e").put("run", "r");
+        return writes(f).stream().filter(name -> changeOf(f, name, now).map(ConfigStoreContract::activates).orElse(false)).toList();
+    }
+
     /** The write {@code name} of {@link #writes} on {@code f}'s object by one who holds both roles, stating what a read shows now. */
     Executable write(Node n, Fixture f, String name) {
-        JsonObject now = read(n, f.ref()).json();
-        String etag = now.getString("etag");
-        return switch (name) {
-            case "STOP" -> () -> write(n, BOTH, f.ref(), new Change.Stop(now.getString("run")));
-            case "START" -> () -> write(n, BOTH, f.ref(), new Change.Start(now.getString("run")));
-            case "MOCKS" -> () -> n.store.writeMocks(BOTH, new Change.Mocks(false, true, Optional.empty()));
-            case "IMPORT" -> () -> captured.add(n.store.importWrite(BOTH, EVERY_KIND, EVERYTHING, List.of(f.file()),
+        Optional<Change> change = changeOf(f, name, read(n, f.ref()).json());
+        return switch (change.orElse(null)) {
+            case null -> () -> captured.add(n.store.importWrite(BOTH, EVERY_KIND, EVERYTHING, List.of(f.file()),
                     dryRunExpect(n, EVERYTHING, List.of(f.file())), Optional.empty()).json().encode());
-            default -> () -> write(n, BOTH, f.ref(), change(f.ref(), Verb.valueOf(name), etag, f.other(), 1, consentDigest(now)));
+            case Change.Mocks m -> () -> n.store.writeMocks(BOTH, m);
+            case Change c -> () -> write(n, BOTH, f.ref(), c);
         };
     }
 
     @ParameterizedTest
     @EnumSource(Ref.Kind.class)
-    @Tag("4.1") @Tag("R1.2") @Tag("R1.5") @Tag("R1.8") @Tag("R1.11") @Tag("R2.9") @Tag("R2.15")
+    @Tag("4.1") @Tag("R1.2") @Tag("R1.5") @Tag("R1.8") @Tag("R1.11") @Tag("R2.9") @Tag("R2.15") @Tag("5.4") @Tag("R1.13") @Tag("R3.11")
     void anActivationRefusesWhatASaveRefusesAndEveryWriteAnswersAsTheDocumentGivesOverARefusedDraft(Ref.Kind kind) {
         assertEquals(List.of("importWrite", "write", "writeMocks"), writesWithAnActor(), "every write of the store that takes an actor is below");
         Node a = node("a");
@@ -2934,12 +2983,13 @@ abstract class ConfigStoreContract {
                 String at = s.name() + ", " + name;
                 List<Object> before = sideEffects(a, f.ref());
                 Executable call = write(a, f, name);
+                if (name.equals("CONSENT") || activating(f).contains(name)) {
+                    ConfigRefusal r = refused(call);
+                    assertEquals(s.refusal(), r.status() + " " + r.code() + " " + r.values().getString("field"), at + ": " + r.getMessage());
+                    assertEquals(before, sideEffects(a, f.ref()), at + " left everything as it was");
+                    continue;
+                }
                 switch (name) {
-                    case "CONSENT", "ACTIVATE" -> {
-                        ConfigRefusal r = refused(call);
-                        assertEquals(s.refusal(), r.status() + " " + r.code() + " " + r.values().getString("field"), at + ": " + r.getMessage());
-                        assertEquals(before, sideEffects(a, f.ref()), at + " left everything as it was");
-                    }
                     case "IMPORT" -> {
                         ConfigRefusal r = refused(call);
                         assertEquals("422 problems", r.status() + " " + r.code(), at + ": " + r.getMessage());
@@ -3102,5 +3152,190 @@ abstract class ConfigStoreContract {
         assertEquals(List.of("draft-waits"), codes(plan), plan.encode());
         assertNull(object(plan, API).getValue("draft"), plan.encode());
         assertFalse(plan.encode().contains(MARKER), plan.encode());
+    }
+
+    // ------------------------------------------------------------------------------------------------- going back and the activation
+
+    /** A fault of a kept version that keeps its binding from verifying. */
+    enum Unverified { BODY_CHANGED, FORMAT_CHANGED, TAG_CLEARED, NOT_READ, BODY_NULL }
+
+    @ParameterizedTest
+    @EnumSource(Ref.Kind.class)
+    @Tag("5.1") @Tag("R1.1")
+    void goingBackCopiesOnlyAKeptVersionWhoseBindingVerifiesAndRefusesInItsOrder(Ref.Kind kind) {
+        Node a = node("a");
+        Fixture f = fixture(kind);
+        prepare(a, f);
+        write(a, BOTH, f.ref(), new Change.Activate(etag(a, f.ref()), Optional.empty(), Optional.empty()));
+        Object prepared = snapshot();
+        ConfigStore.ObjectView copied = write(a, BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1));
+        assertEquals(shown(f.first()), shown(copied.json().getJsonObject("draft")), "the control: version 1 verifies and is copied");
+        for (Unverified fault : Unverified.values()) {
+            setBack(prepared);
+            switch (fault) {
+                case BODY_CHANGED -> storeKeptBody(f.ref(), 1, text(f.other()));
+                case FORMAT_CHANGED -> keptFormat(f.ref(), 1, 2);
+                case TAG_CLEARED -> clearTag(f.ref(), 1);
+                case NOT_READ -> storeKeptBody(f.ref(), 1, member(text(f.first()), "\"" + MARKER + "\":7.5"));
+                case BODY_NULL -> dropKeptBody(f.ref(), 1);
+            }
+            List<Object> before = sideEffects(a, f.ref());
+            ConfigRefusal r = refused(() -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
+            assertEquals("409 binding-fails", r.status() + " " + r.code(), fault + ": " + r.getMessage());
+            assertEquals(new JsonObject().put("kind", kind.id()).put("key", f.ref().key()).put("version", 1), r.values(), fault.name());
+            assertEquals(before, sideEffects(a, f.ref()), fault + ": nothing is written");
+        }
+
+        setBack(prepared);
+        String stale = etag(a, f.ref());
+        write(a, BOTH, f.ref(), saveOf(f.ref(), stale, f.other()));
+        clearTag(f.ref(), 1);
+        clearTag(f.ref(), 2);
+        refused(412, "changed", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(stale, 9)));
+        refused(404, "not-found", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 9)));
+        refused(404, "not-found", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 0)));
+        setBack(prepared);
+        storeKeptBody(f.ref(), 1, f.refused().getFirst().text());
+        refused(409, "binding-fails", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
+        if (kind != Ref.Kind.CONNECTION) return;
+
+        setBack(prepared);
+        Node b = node("b", Map.of("web", SFTP, "sftp", SFTP, "tls", TLS));
+        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "tls"))));
+        Object deployed = snapshot();
+        refused(422, "invalid", () -> b.store.write(BOTH, f.ref(), new Change.GoBack(etag(b, f.ref()), 1)));
+        refused(409, "adapter-differs", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
+        setBack(deployed);
+        clearTag(f.ref(), 1);
+        refused(409, "binding-fails", () -> b.store.write(BOTH, f.ref(), new Change.GoBack(etag(b, f.ref()), 1)));
+        refused(409, "binding-fails", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
+    }
+
+    /** Whether the snapshot of {@code n}'s environment holds {@code ref}. */
+    static boolean inSnapshot(Node n, Ref ref) {
+        return switch (ref.kind()) {
+            case CONNECTION -> n.env.current().connection(ref.key()).isPresent();
+            case SYSTEM -> n.env.current().instanceName(ref.key()).isPresent();
+        };
+    }
+
+    @ParameterizedTest
+    @EnumSource(Ref.Kind.class)
+    @Tag("5.2") @Tag("R1.1") @Tag("R2.7")
+    void aRemovalInForceIsABodyAndAFormatOfSqlNullAndGoingBackToItGivesARemovalDraft(Ref.Kind kind) {
+        Node a = node("a");
+        Fixture f = fixture(kind);
+        prepare(a, f);
+        environment(a);
+        assertTrue(inSnapshot(a, f.ref()), "version 1 is in the snapshot");
+        write(a, BOTH, f.ref(), new Change.Remove(etag(a, f.ref())));
+        JsonObject removed = write(a, BOTH, f.ref(), new Change.Activate(etag(a, f.ref()), Optional.empty(), Optional.empty())).json();
+        assertEquals(2, removed.getInteger("version"));
+        assertEquals(true, removed.getJsonObject("inForce").getBoolean("removed"));
+        assertEquals("ok", removed.getJsonObject("inForce").getString("binding"), "the binding is over the body and the format of SQL NULL");
+        JsonObject none = new JsonObject().put("text", null).put("format", null);
+        assertEquals(none, storedBody(f.ref()), "the row holds a body and a format of SQL NULL");
+        assertEquals(none, storedKeptBody(f.ref(), 2), "and so does its history row");
+        envTick(a);
+        assertFalse(inSnapshot(a, f.ref()), "a removal is in no snapshot");
+        assertFalse(a.store.state(ConfigStore.Held.nothing()).changed().stream().anyMatch(c -> c.ref().equals(f.ref())), "nor in any node's state");
+
+        write(a, BOTH, f.ref(), saveOf(f.ref(), etag(a, f.ref()), f.other()));
+        write(a, BOTH, f.ref(), new Change.Activate(etag(a, f.ref()), Optional.empty(), Optional.empty()));
+        Object later = snapshot();
+        JsonObject toRemoval = write(a, BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 2)).json().getJsonObject("draft");
+        assertEquals(true, toRemoval.getBoolean("removed"), "going back to the removal gives a removal draft: " + toRemoval);
+        assertEquals(new JsonObject().put("removed", true), new JsonObject(storedDraft(f.ref()).getString("text")));
+        setBack(later);
+        JsonObject toFirst = write(a, BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)).json().getJsonObject("draft");
+        assertEquals(false, toFirst.getBoolean("removed"));
+        assertEquals(shown(f.first()), shown(toFirst), "going back to the version before it gives that version's body");
+    }
+
+    /** What the seam writes between an activation's first read of its row and its locks: the draft's text, or its format alone. */
+    enum Between { TEXT, FORMAT }
+
+    @ParameterizedTest
+    @EnumSource(Ref.Kind.class)
+    @Tag("5.3") @Tag("R1.5") @Tag("R1.7") @Tag("R2.14")
+    void aDraftChangedBetweenTheActivationsFirstReadAndItsLocksIsChangedAndTheUsesStayAsTheyWere(Ref.Kind kind) {
+        Node a = node("a");
+        Fixture f = fixture(kind);
+        prepare(a, f);
+        Object prepared = snapshot();
+        assertEquals(List.of(), secretUses(f.ref()), "the version in force names no secret");
+        write(a, BOTH, f.ref(), new Change.Activate(etag(a, f.ref()), Optional.empty(), Optional.empty()));
+        AtomicBoolean armed = new AtomicBoolean();
+        for (Between change : Between.values()) {
+            setBack(prepared);
+            switch (change) {
+                case TEXT -> storeDraft(f.ref(), text(f.other()));
+                case FORMAT -> draftFormat(f.ref(), 2);
+            }
+            String locked = etag(a, f.ref());
+            setBack(prepared);
+            List<Object> before = sideEffects(a, f.ref());
+            a.store.beforeLocks(tx -> {
+                if (!armed.get()) return;
+                ConfigRows.ObjectRow r = tx.row(f.ref(), false).orElseThrow().copy();
+                switch (change) {
+                    case TEXT -> r.draft = text(f.other());
+                    case FORMAT -> r.draftFormat = 2;
+                }
+                tx.put(r);
+            });
+            armed.set(true);
+            ConfigRefusal r = refused(() -> a.store.write(BOTH, f.ref(), new Change.Activate(locked, Optional.empty(), Optional.empty())));
+            armed.set(false);
+            assertEquals("412 changed", r.status() + " " + r.code(), change + ": " + r.getMessage());
+            assertEquals(locked, r.object().orElseThrow().etag(), change + ": expect is the etag of the locked row");
+            assertEquals(before, sideEffects(a, f.ref()), change + ": the uses of secrets, and all else, are as before the call");
+        }
+    }
+
+    @Test
+    @Tag("5.4") @Tag("R1.13") @Tag("R3.11")
+    void theFixturesWritesAreEveryChangeAndEachIsClassedAsActivatingOrNot() {
+        Set<Class<?>> written = new java.util.HashSet<>();
+        JsonObject now = new JsonObject().put("etag", "e").put("run", "r");
+        for (Ref.Kind kind : Ref.Kind.values()) {
+            Fixture f = fixture(kind);
+            for (String name : writes(f)) changeOf(f, name, now).ifPresent(c -> written.add(c.getClass()));
+            assertEquals(List.of("ACTIVATE"), activating(f), kind + ": the writes classed as activating");
+        }
+        assertEquals(Set.of(Change.class.getPermittedSubclasses()), written, "the fixture writes every permitted subclass of Change");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Ref.Kind.class)
+    @Tag("5.5") @Tag("R1.10") @Tag("R3.4")
+    void aVersionInForceThatDoesNotVerifyIsEqualToNoSaveGoingBackOrFile(Ref.Kind kind) {
+        Node a = node("a");
+        Fixture f = fixture(kind);
+        prepare(a, f);
+        List<ConfigStore.File> files = exported(a, EVERYTHING).files();
+        Object prepared = snapshot();
+        List<Function<String, Change>> equal = List.of(e -> saveOf(f.ref(), e, f.first()), e -> new Change.GoBack(e, 1));
+        for (Function<String, Change> write : equal) {
+            setBack(prepared);
+            assertNull(write(a, BOTH, f.ref(), write.apply(etag(a, f.ref()))).json().getValue("draft"),
+                    "the control: equal to the version in force, which verifies, the draft is dropped");
+            for (Consumer<Ref> fault : List.<Consumer<Ref>>of(this::clearTag, r -> bodyFormat(r, 2))) {
+                setBack(prepared);
+                fault.accept(f.ref());
+                JsonObject draft = write(a, BOTH, f.ref(), write.apply(etag(a, f.ref()))).json().getJsonObject("draft");
+                assertNotNull(draft, "equal to a version in force that does not verify, it writes a draft");
+                assertEquals(shown(f.first()), shown(draft));
+            }
+        }
+        setBack(prepared);
+        write(a, BOTH, f.ref(), new Change.Discard(etag(a, f.ref())));
+        Object discarded = snapshot();
+        JsonObject verified = object(dryRun(a, EVERYTHING, files), f.ref());
+        assertEquals(List.of(true, "unchanged"), List.of(verified.getBoolean("inForce"), verified.getString("change")), "the control: " + verified);
+        setBack(discarded);
+        clearTag(f.ref());
+        JsonObject unverified = object(dryRun(a, EVERYTHING, files), f.ref());
+        assertEquals(List.of(false, "changed"), List.of(unverified.getBoolean("inForce"), unverified.getString("change")), unverified.encode());
     }
 }

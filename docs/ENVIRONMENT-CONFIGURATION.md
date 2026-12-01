@@ -215,7 +215,7 @@ alter table nodes add column config_generation bigint, add column config_stamp b
   of that design that brings systems and flows by name fills them at a deploy; until then nothing names a connection,
   and the tests of this store write their rows themselves.
 - **The versions kept** are the activation rows of the history, each bound as the version in force was. Going back
-  copies one of them into a draft.
+  copies one of them whose binding verifies into a draft.
 - **Retention.** The node's retention job deletes history rows older than `RAIL8_AUDIT_MAX_AGE` (P30D to P3660D, P365D by
   default), in its batches, except each object's 100 newest activations. A write that would give an object more than
   1,000 history rows deletes its oldest rows that are not among those 100, so saves, stops and starts never push out
@@ -373,11 +373,24 @@ stopped, missing, or a draft waiting.
   never echoing a value); no `rail8.` name (422 `reserved`).
 
 A save that creates a row counts the rows under `config_store`'s lock, drafts and removed objects included (409
-`config-full`). A draft may be incomplete. `fromVersion` copies that version's body from the history into the draft,
-checked as any save; a version the history does not keep is 404 `not-found`. A save equal to the version in force drops the draft. A save over a draft replaces it, keeps its
-`draft_id`, and drops its consent when what it sends changes.
+`config-full`). A draft may be incomplete. A save, a removal and going back treat a body as the one in force only when
+the version in force verifies: a save equal to a version in force that verifies drops the draft, and one equal to a
+version in force that does not verify writes a draft. A save over a draft replaces it, keeps its `draft_id`, and drops
+its consent when what it sends changes.
 
-**Activate** checks against the state of its own transaction:
+**Going back**, `{expect, fromVersion}`, copies that version's body from the history into the draft. In this order,
+after the 412: a version the history does not keep, and a `fromVersion` below 1, is 404 `not-found`; a kept version
+whose binding does not verify is 409 `binding-fails`, with `{kind, key, version}`, and nothing is written: a body
+changed in the database, a tag cleared, a body the reader does not read, or a body and format set to SQL NULL; then the
+checks of a save on the kept body; then 409 `adapter-differs` and 409 `config-full`. A kept removal gives a removal
+draft and skips the checks of a save. A kept version that verifies in a format newer than the node reads answers the
+422 `format` an imported file of that format answers. The draft written is in the format the node writes.
+
+**Activate** reads the row before its locks and writes the uses of secrets of a good draft, or takes a removed
+connection's uses away. Under the locks, after the 412 and the 409 `no-draft`, the row it read must be the locked one:
+the same incarnation, draft id, draft format and stored draft text, else 412 `changed`, and the uses go back with the
+transaction. Then the reading of the locked draft answers its refusal, and the activation checks against the state of
+its own transaction:
 - **the adapter**: the adapter the deployed system definition names for the key now, in `deployment_systems`, when one
   does (409 `adapter-differs`), so a system deployed after the save is checked;
 - **complete**: the values pass the connection form for at least one direction its adapter connects, and every secret it
@@ -396,8 +409,9 @@ checked as any save; a version the history does not keep is 404 `not-found`. A s
 - **for a system**: a removal of an instance name in use is 409 `name-in-use`, naming the flows;
 - **the key**: every live node holds the key it binds under (409 `keys-differ`, the secret store's rule).
 
-It then binds the body, writes `version + 1` and a new `activation`, writes the history row of the activation with the
-same binding, clears the draft and its consent, clears the stop and raises `run` on a removal, and replaces the
+It then binds the body, the locked draft's stored text and format, or for a removal a body and a format that are both
+SQL NULL, writes `version + 1` and a new `activation`, writes the history row of the activation with the same body and
+binding, clears the draft and its consent, clears the stop and raises `run` on a removal, and replaces the
 object's rows of `secret_uses` through the store's one method: its secret names, none for a mocked or removed
 connection.
 
@@ -654,7 +668,8 @@ instanceName: ACME-ERP-TEST
   locks are not had in time. It answers its document, `{expect, objects: [{kind, key, change, fields, inForce, before,
   draft}], blockers, notes, unnamed, problems}`:
   - `change` is `created`, `changed` or `unchanged`, against the draft, else the version in force; `inForce` says
-    whether the file equals the version in force;
+    whether the file equals the version in force. A version in force that does not verify equals no file: its object
+    is `changed` and `inForce` is false;
   - `before` is a fingerprint of the object's `etag` before the import, the hex SHA-256 of the RFC 8785 JSON of
     `["rail8 import before v1", etag]`. It is no `etag` and no write accepts it: the document issues no token;
   - `draft` is the object's draft as the import leaves it, as a read shows it but without its `id`, `savedAt` and
@@ -877,6 +892,7 @@ This is a loop of activations, not a change list.
 | --- | --- | --- |
 | 400 | `bad-request` | a path or a body not of the route's form, a key the parser refuses among them, naming the rule it breaks, or without `expect`; after the caller's authorisation, before any read of the store, with no audit row. A well-formed key that no row holds is 404; in an import file a refused key is a problem of that file |
 | 404 | `not-found` | a read of a key no row holds and no deployed system names, answering the object; a `fromVersion` whose history row is gone |
+| 409 | `binding-fails` | going back to a kept version whose binding does not verify; `{kind, key, version}` |
 | 409 | `no-draft`, `nothing-to-consent` | a discard or activation without a draft; a consent with no draft, or to one that needs none |
 | 409 | `not-set` | a stop or start of a connection with nothing in force |
 | 409 | `consent-needed` | an activation or a test of a draft whose consent is missing or does not verify, by a caller who does not consent by the same act; names the pairs |

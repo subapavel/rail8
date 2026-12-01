@@ -10,6 +10,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
 import com.fasterxml.jackson.dataformat.yaml.YAMLParser;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.schemas.Schemas;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -43,6 +44,7 @@ final class ConfigFiles {
     static final long MAX_FILE_BYTES = 128L * 1024;
 
     private static final String ALLOWED_HOSTS = "allowedHosts";
+    private static final String NEWER = "its schemaVersion is newer than this node reads";
     /** The members of a file around its body. */
     private static final Set<String> ENVELOPE = Set.of("schemaVersion", "kind", "key", "secrets");
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -141,9 +143,8 @@ final class ConfigFiles {
         FileKind kind = doc.getValue("kind") instanceof String name ? byName.get(name) : null;
         Object version = doc.getValue("schemaVersion");
         if (kind == null || version instanceof Integer v && v > kind.newest()) {
-            JsonObject newest = new JsonObject();
-            byName.values().forEach(k -> newest.put(k.name(), k.newest()));
-            String what = kind == null ? "its kind is none this node reads" : "its schemaVersion is newer than this node reads";
+            JsonObject newest = newest();
+            String what = kind == null ? "its kind is none this node reads" : NEWER;
             problems.add(problem(path, "format", what + ": it reads " + readable(newest)).put("newest", newest));
             return new Read(path, Optional.empty(), Optional.empty(), problems);
         }
@@ -292,6 +293,22 @@ final class ConfigFiles {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> castMap(Map<?, ?> m) {
         return (Map<String, Object>) m;
+    }
+
+    /**
+     * 422 {@code format} for a body in a format this node does not read, with the text and the {@code newest} format of each kind
+     * that a file whose schemaVersion is newer than this node reads is answered with.
+     */
+    ConfigRefusal newerFormat() {
+        JsonObject newest = newest();
+        return new ConfigRefusal(422, RefusalCode.FORMAT, NEWER + ": it reads " + readable(newest), new JsonObject().put("newest", newest));
+    }
+
+    /** The newest format this node reads of each kind of file, by the kind's name. */
+    private JsonObject newest() {
+        JsonObject newest = new JsonObject();
+        byName.values().forEach(k -> newest.put(k.name(), k.newest()));
+        return newest;
     }
 
     private static String readable(JsonObject newest) {

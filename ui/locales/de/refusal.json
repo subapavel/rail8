@@ -6,6 +6,7 @@
   "refusal.bad-path": "Der Pfad ist nicht korrekt kodiert.",
   "refusal.bad-token-name": "{name} ist kein gültiger Name für einen Token.",
   "refusal.bad-user-name": "{name} ist kein gültiger Name für einen Benutzer.",
+  "refusal.binding-fails": "Version {version} von {key} ist aufbewahrt, aber ihre Bindung lässt sich nicht verifizieren, daher wurde sie nicht kopiert. Speichern Sie stattdessen ihre Werte.",
   "refusal.block-self": "Niemand kann sich selbst sperren.",
   "refusal.blocked": "Das Konto ist gesperrt.",
   "refusal.body-lost": "Der Inhalt von Schritt {step} der Nachricht {id} ist endgültig verloren.",

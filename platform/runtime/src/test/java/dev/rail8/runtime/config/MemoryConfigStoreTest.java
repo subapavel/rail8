@@ -112,10 +112,13 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
     JsonObject consentOf(Ref ref) {
         synchronized (db) {
             ConfigRows.ObjectRow r = row(ref);
-            Base64.Encoder b64 = Base64.getEncoder();
-            return new JsonObject().put("consent", b64.encodeToString(r.consent)).put("keyId", b64.encodeToString(r.consentKeyId))
-                    .put("tag", r.consentTag == null ? null : b64.encodeToString(r.consentTag)).put("at", r.consentAt.toString()).put("by", r.consentBy);
+            return new JsonObject().put("consent", base64(r.consent)).put("keyId", base64(r.consentKeyId)).put("tag", base64(r.consentTag))
+                    .put("at", r.consentAt == null ? null : r.consentAt.toString()).put("by", r.consentBy);
         }
+    }
+
+    private static String base64(byte[] bytes) {
+        return bytes == null ? null : Base64.getEncoder().encodeToString(bytes);
     }
 
     @Override
@@ -278,6 +281,20 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
     }
 
     @Override
+    void bodyFormat(Ref ref, int format) {
+        synchronized (db) {
+            row(ref).format = format;
+        }
+    }
+
+    @Override
+    void keptFormat(Ref ref, int version, int format) {
+        synchronized (db) {
+            activation(ref, version).format = format;
+        }
+    }
+
+    @Override
     JsonObject storedDraft(Ref ref) {
         synchronized (db) {
             ConfigRows.ObjectRow r = row(ref);
@@ -288,6 +305,30 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
     @Override
     boolean storesTextAsWritten() {
         return true;
+    }
+
+    @Override
+    JsonObject storedBody(Ref ref) {
+        synchronized (db) {
+            return new JsonObject().put("text", row(ref).body).put("format", row(ref).format);
+        }
+    }
+
+    @Override
+    JsonObject storedKeptBody(Ref ref, int version) {
+        synchronized (db) {
+            ConfigRows.History h = activation(ref, version);
+            return new JsonObject().put("text", h.body).put("format", h.format);
+        }
+    }
+
+    @Override
+    void dropKeptBody(Ref ref, int version) {
+        synchronized (db) {
+            ConfigRows.History h = activation(ref, version);
+            h.body = null;
+            h.format = null;
+        }
     }
 
     @Test
