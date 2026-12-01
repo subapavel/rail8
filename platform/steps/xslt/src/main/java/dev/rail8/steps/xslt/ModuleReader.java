@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  *       no attribute of {@link Allowed#REFUSED_ATTRIBUTES}, also as a shadow attribute; no element or attribute of a
  *       namespace of the vendor. An attribute of {@code xsl:output} in a namespace is a serialization parameter off the
  *       list, and its {@code method} and {@code encoding}, written there, are checked against their lists.</li>
- *   <li>An element that carries {@code use-when}, and everything inside it, is read as text: every attribute of an XSLT
+ *   <li>An element that carries {@code use-when} (on an XSLT element, also its shadow {@code _use-when}), and everything inside it, is read as text: every attribute of an XSLT
  *       element, and what stands in curly brackets in any other attribute and in text. There a name followed by
  *       {@code (} or by {@code #} and a number is refused when it names a function in a namespace of the standard's
  *       functions that the stylesheet's list does not name, a name of a namespace of the vendor, or a prefix that is not
@@ -198,8 +198,9 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
             }
         }
         if (textFrom == 0) {
-            int useWhen = xslt ? atts.getIndex("", "use-when") : atts.getIndex(Allowed.XSLT, "use-when");
-            if (useWhen >= 0) textFrom = depth;
+            boolean useWhen = xslt ? atts.getIndex("", "use-when") >= 0 || atts.getIndex("", "_use-when") >= 0
+                    : atts.getIndex(Allowed.XSLT, "use-when") >= 0;
+            if (useWhen) textFrom = depth;
         }
         if (textFrom > 0) {
             for (int i = 0; i < atts.getLength(); i++) scan(atts.getValue(i), !xslt);

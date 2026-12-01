@@ -143,7 +143,7 @@ class BuildReadsTest {
     }
 
     @Test
-    void anIncludeAnImportAndAnEntityReadAndAreRecordedAsBefore() {
+    void anIncludeAnImportAndAnEntityAreReadAndRecorded() {
         flow.module("lib/inc.xsl", "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0'><xsl:template name='inc'>inc</xsl:template></xsl:stylesheet>");
         flow.module("lib/imp.xsl", "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0'><xsl:template name='imp'>imp</xsl:template></xsl:stylesheet>");
         flow.module("lib/text.ent", "ent");
