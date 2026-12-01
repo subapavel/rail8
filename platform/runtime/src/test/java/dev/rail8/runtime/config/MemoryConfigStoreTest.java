@@ -5,6 +5,8 @@ import dev.rail8.runtime.secret.SecretStore;
 import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeTimer;
 import io.vertx.core.json.JsonObject;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.util.Base64;
@@ -14,6 +16,9 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.random.RandomGenerator;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 
 /** The in-memory store passes the {@link ConfigStoreContract}: the nodes' stores share one {@link MemoryConfigRows.Db}. */
@@ -76,7 +81,7 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
     @Override
     void tamperBody(Ref ref, JsonObject body) {
         synchronized (db) {
-            row(ref).body = body.copy();
+            row(ref).body = body.encode();
         }
     }
 
@@ -91,7 +96,7 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
     @Override
     void tamperDraft(Ref ref, JsonObject draft) {
         synchronized (db) {
-            row(ref).draft = draft.copy();
+            row(ref).draft = draft.encode();
         }
     }
 
@@ -99,7 +104,7 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
     void tamperHistoryBody(Ref ref, int version, JsonObject body) {
         synchronized (db) {
             db.history.stream().filter(h -> h.ref.equals(ref) && h.change.equals("activate") && h.version == version).findFirst()
-                    .orElseThrow().body = body.copy();
+                    .orElseThrow().body = body.encode();
         }
     }
 
@@ -242,5 +247,69 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
             return new java.util.TreeMap<>(db.secretUses.getOrDefault(ref.key(), Map.of())).entrySet().stream()
                     .map(e -> e.getKey() + " " + e.getValue()).toList();
         }
+    }
+
+    @Override
+    void storeDraft(Ref ref, String text) {
+        synchronized (db) {
+            row(ref).draft = text;
+        }
+    }
+
+    @Override
+    void draftFormat(Ref ref, int format) {
+        synchronized (db) {
+            row(ref).draftFormat = format;
+        }
+    }
+
+    @Override
+    void storeBody(Ref ref, String text) {
+        synchronized (db) {
+            row(ref).body = text;
+        }
+    }
+
+    @Override
+    void storeKeptBody(Ref ref, int version, String text) {
+        synchronized (db) {
+            activation(ref, version).body = text;
+        }
+    }
+
+    @Override
+    JsonObject storedDraft(Ref ref) {
+        synchronized (db) {
+            ConfigRows.ObjectRow r = row(ref);
+            return new JsonObject().put("text", r.draft).put("id", r.draftId == null ? null : Long.toString(r.draftId)).put("format", r.draftFormat);
+        }
+    }
+
+    @Override
+    boolean storesTextAsWritten() {
+        return true;
+    }
+
+    @Test
+    @Tag("4.6") @Tag("R2.12")
+    void theReaderIsGivenTheTextAsWrittenAndReadsNoneButAnObjectAsASaveWritesIt() {
+        Node a = node("a");
+        save(a, API, PLAIN);
+        String deep = "[".repeat(2_000) + "]".repeat(2_000);
+        List<String> unread = List.of(
+                "{\"adapter\":\"web\",\"values\":{\"inbox\":\"/old\",\"inbox\":\"/in\",\"url\":\"https://plain.example/api\"}}",
+                "{\"adapter\":\"web\",\"values\":{\"inbox\":\"/in\",\"timeoutMs\":3.0E+4,\"url\":\"https://plain.example/api\"}}",
+                "{\"adapter\":\"web\",\"values\":{\"inbox\":\"/in\",\"timeoutMs\":30000.0,\"url\":\"https://plain.example/api\"}}",
+                "{\"adapter\":\"web\",\"values\":{\"inbox\":\"/in\",\"timeoutMs\":9007199254740993,\"url\":\"https://plain.example/api\"}}",
+                "{\"adapter\":\"web\",\"values\":{\"inbox\":\"/in\",\"path\":\"/\\ud800\",\"url\":\"https://plain.example/api\"}}",
+                "{\"adapter\":\"web\",\"values\":{\"inbox\":\"/in\",\"path\":\"" + "x".repeat(131_072) + "\",\"url\":\"https://plain.example/api\"}}",
+                "{\"adapter\":\"web\",\"values\":{\"inbox\":\"/in\",\"url\":\"https://plain.example/api\"},\"deep\":" + deep + "}",
+                "[1]", "\"x\"", "{} {}", "{\"adapter\":\"web\"", "");
+        for (String text : unread) {
+            storeDraft(API, text);
+            assertEquals("invalid draft", refusal(read(a, API).json()), text.length() > 200 ? text.substring(0, 200) : text);
+        }
+        storeDraft(API, "{\"adapter\":\"web\",\"values\":{\"inbox\":\"/in\",\"timeoutMs\":30000,\"url\":\"https://plain.example/api\"}}");
+        assertNull(refusal(read(a, API).json()), "the same body written as a save writes it is read");
     }
 }

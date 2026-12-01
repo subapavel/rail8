@@ -136,11 +136,11 @@ final class Servers {
         return Optional.of(new Needed(needed, digest(needed)));
     }
 
-    /** One value of a marked field as the server's text writes it. */
+    /** One value of a marked field as the server's text writes it: a number as the canonical form writes it, or refused. */
     private static String part(String field, Object value) {
         if (value == null) return "";
-        if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte) {
-            return Long.toString(((Number) value).longValue());
+        if (value instanceof Number n) {
+            return Long.toString(Jcs.whole(n).orElseThrow(() -> new Invalid(field, "a number is a whole number within ±2^53")));
         }
         if (!(value instanceof String text)) return String.valueOf(value);
         Optional<String> url = hostAndPort(field, text);

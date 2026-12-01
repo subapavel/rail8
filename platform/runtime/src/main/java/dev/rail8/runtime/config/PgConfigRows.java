@@ -45,31 +45,33 @@ final class PgConfigRows implements ConfigRows {
     private static final String COLUMNS = "kind, key, incarnation, revision, version, activation, format, body, key_id, tag, activated_at,"
             + " activated_by, draft_id, draft_format, draft, draft_at, draft_by, consent, consent_key_id, consent_tag, consent_at, consent_by,"
             + " run, stopped_at, stopped_by";
+    /** The columns of {@link #COLUMNS} as a row is read: each body as the JSON text the table holds. */
+    private static final String READ = COLUMNS.replace(" body,", " body::text as body,").replace(" draft,", " draft::text as draft,");
     private static final String HEAD = "select generation, stamp, mocks_allowed from config_store";
     private static final String SET_HEAD = "update config_store set generation = $1, stamp = $2, mocks_allowed = $3";
     private static final String NOTIFY = "select pg_notify('" + ConfigObjects.CHANNEL + "', $1)";
-    private static final String ROW = "select " + COLUMNS + " from config_objects where kind = $1 and key = $2";
-    private static final String PUT = "insert into config_objects (" + COLUMNS + ") values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,"
-            + " $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25) on conflict (kind, key) do update set"
+    private static final String ROW = "select " + READ + " from config_objects where kind = $1 and key = $2";
+    private static final String PUT = "insert into config_objects (" + COLUMNS + ") values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11,"
+            + " $12, $13, $14, $15::text::jsonb, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25) on conflict (kind, key) do update set"
             + " incarnation = excluded.incarnation, revision = excluded.revision, version = excluded.version, activation = excluded.activation,"
             + " format = excluded.format, body = excluded.body, key_id = excluded.key_id, tag = excluded.tag, activated_at = excluded.activated_at,"
             + " activated_by = excluded.activated_by, draft_id = excluded.draft_id, draft_format = excluded.draft_format, draft = excluded.draft,"
             + " draft_at = excluded.draft_at, draft_by = excluded.draft_by, consent = excluded.consent, consent_key_id = excluded.consent_key_id,"
             + " consent_tag = excluded.consent_tag, consent_at = excluded.consent_at, consent_by = excluded.consent_by, run = excluded.run,"
-            + " stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by returning " + COLUMNS;
-    private static final String ROWS = "select " + COLUMNS + " from config_objects where kind = $1 and starts_with(key, $2) and key collate \"C\" > $3"
+            + " stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by returning " + READ;
+    private static final String ROWS = "select " + READ + " from config_objects where kind = $1 and starts_with(key, $2) and key collate \"C\" > $3"
             + " order by key collate \"C\" limit $4";
-    private static final String IN_FORCE = "select " + COLUMNS + " from config_objects where body is not null order by kind, key";
+    private static final String IN_FORCE = "select " + READ + " from config_objects where body is not null order by kind, key";
     private static final String COUNT = "select count(*) from config_objects where kind = $1";
     private static final String BODY_BYTES = "select coalesce(sum(octet_length(body::text)), 0) from config_objects"
             + " where body is not null and not (kind = $1 and key = $2)";
     private static final String USED = "select exists (select 1 from config_objects where incarnation = $1 or activation = $1 or draft_id = $1)"
             + " or exists (select 1 from config_history where incarnation = $1 or activation = $1)";
     private static final String HISTORY_COLUMNS = "id, kind, key, at, actor, user_id, via, credential, change, revision, generation, version,"
-            + " format, body, incarnation, activation, key_id, tag, diff, note";
+            + " format, body::text as body, incarnation, activation, key_id, tag, diff, note";
     private static final String ADD = "insert into config_history (kind, key, at, actor, user_id, via, credential, change, revision, generation,"
             + " version, format, body, incarnation, activation, key_id, tag, diff, note) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,"
-            + " $12, $13, $14, $15, $16, $17, $18, $19) returning id";
+            + " $12, $13::text::jsonb, $14, $15, $16, $17, $18, $19) returning id";
     private static final String ACTIVATIONS = "select " + HISTORY_COLUMNS + " from config_history where kind = $1 and key = $2"
             + " and change = 'activate' order by id desc";
     private static final String HISTORY = "select " + HISTORY_COLUMNS + " from config_history where kind = $1 and key = $2 and id < $3"
@@ -95,7 +97,7 @@ final class PgConfigRows implements ConfigRows {
                      where case when $1 = 'connection' then connection = $2
                                 else starts_with(connection, $2 || '/') and position('/' in substr(connection, length($2) + 2)) = 0 end) as uses,
                    (select coalesce(json_agg(json_build_object('id', id, 'generation', generation, 'version', version, 'format', format,
-                                'body', body, 'incarnation', incarnation, 'activation', activation, 'keyId', encode(key_id, 'hex'),
+                                'body', body::text, 'incarnation', incarnation, 'activation', activation, 'keyId', encode(key_id, 'hex'),
                                 'tag', encode(tag, 'hex')) order by id desc), '[]'::json)
                       from config_history where kind = $1 and key = $2 and change = 'activate') as kept
               from config_store s""";
@@ -106,7 +108,7 @@ final class PgConfigRows implements ConfigRows {
     private static final String SECRET_ACTS = "select at, actor, action, subject from audit where action in ('secret.overwrite', 'secret.delete')"
             + " and subject = any($1::text[]) and ($2::timestamptz is null or at >= $2) and ($3::timestamptz is null or at < $3)"
             + " order by at desc, id desc";
-    private static final String BOUND_ELSEWHERE = "select " + COLUMNS + " from config_objects"
+    private static final String BOUND_ELSEWHERE = "select " + READ + " from config_objects"
             + " where (tag is not null and key_id <> $1) or (consent_tag is not null and consent_key_id <> $1)"
             + " order by kind, key limit $2 for update skip locked";
     private static final String HISTORY_BOUND_ELSEWHERE = "select " + HISTORY_COLUMNS + " from config_history"
@@ -362,7 +364,7 @@ final class PgConfigRows implements ConfigRows {
                 h.generation = k.getLong("generation");
                 h.version = k.getInteger("version");
                 h.format = k.getInteger("format");
-                h.body = json(k.getValue("body"));
+                h.body = k.getString("body");
                 h.incarnation = k.getLong("incarnation");
                 h.activation = k.getLong("activation");
                 h.keyId = hex(k.getString("keyId"));
@@ -443,14 +445,14 @@ final class PgConfigRows implements ConfigRows {
         o.version = r.getInteger("version");
         o.activation = r.getLong("activation");
         o.format = r.getInteger("format");
-        o.body = json(r.getValue("body"));
+        o.body = r.getString("body");
         o.keyId = bytes(r.getBuffer("key_id"));
         o.tag = bytes(r.getBuffer("tag"));
         o.activatedAt = instant(r.getOffsetDateTime("activated_at"));
         o.activatedBy = r.getString("activated_by");
         o.draftId = r.getLong("draft_id");
         o.draftFormat = r.getInteger("draft_format");
-        o.draft = json(r.getValue("draft"));
+        o.draft = r.getString("draft");
         o.draftAt = instant(r.getOffsetDateTime("draft_at"));
         o.draftBy = r.getString("draft_by");
         o.consent = bytes(r.getBuffer("consent"));
@@ -480,7 +482,7 @@ final class PgConfigRows implements ConfigRows {
             h.generation = r.getLong("generation");
             h.version = r.getInteger("version");
             h.format = r.getInteger("format");
-            h.body = json(r.getValue("body"));
+            h.body = r.getString("body");
             h.incarnation = r.getLong("incarnation");
             h.activation = r.getLong("activation");
             h.keyId = bytes(r.getBuffer("key_id"));
@@ -491,11 +493,6 @@ final class PgConfigRows implements ConfigRows {
             list.add(h);
         }
         return list;
-    }
-
-    /** A jsonb value as an object: null for SQL null, JSON null or another kind of value. */
-    private static JsonObject json(Object value) {
-        return value instanceof JsonObject o ? o : null;
     }
 
     private static OptionalLong optional(Long value) {

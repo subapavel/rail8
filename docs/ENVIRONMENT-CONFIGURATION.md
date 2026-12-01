@@ -80,8 +80,24 @@ connection key `eshop/rest` or `acme/erp/rest`.
   mocked connection out of its snapshot, so their sends fail as through a connection not set, naming the connection and
   that mocks are not allowed, and are retried by their flow's retry: turning it off while a used connection is mocked
   is a change that leaves that connection unusable, and needs the one confirmation (below). Turning it on needs none.
-- A **removal** is a draft too: `{removed: true}`, activated like any other change.
+- A **removal** is a draft too: `{removed: true}`, activated like any other change. A removal in force or kept is a body
+  and a format that are both SQL NULL; a removal draft is exactly `{"removed": true}`.
 - Each stored body carries its kind's format number, as a file does, and is read through the same chain of upgrades.
+- A stored body is SQL NULL or a JSON object, and the store hands its text over as stored. One reader reads it: it reads
+  a text of at most 131,072 characters that is one JSON object and nothing after it, holds no member name twice, writes
+  every number as an integer with no fraction and no exponent within ±2^53, and holds no unpaired surrogate. A member of
+  another type than the body's shape gives is a member the body does not have. A save writes a whole number as an
+  integer, and refuses a string or a member name with an unpaired surrogate (422 `invalid`, naming the member).
+- **The reading of a draft**, the same for every read and every write, in this order: SQL NULL is no draft; a format
+  other than the one the node writes for the kind, or a text the reader does not read, is refused with 422 `invalid`,
+  field `draft`; exactly `{"removed": true}` is a removal; a draft the checks of a save refuse is refused with that
+  save's status and code; a draft that a save would write otherwise is refused with 422 `invalid`, field `draft`; any
+  other draft is good. A draft is good exactly when saving it again would store the same draft. A refusal names a
+  member of the kind's body or a field of the adapter's form, and `draft` for any other, and quotes nothing of the
+  draft.
+- A body in force or kept whose text the reader does not read, or whose format is not 1 to the node's newest, has no
+  member: a read shows its `binding` alone, it holds no mock and names no secret, a diff with it is empty, and the
+  export refuses it.
 - Whether a connection is **stopped** is not part of its body. It is never drafted and never exported. An operator or
   a connection administrator stops and starts it at once. A removal clears it.
 - A connection may be set before its system is deployed: configuring before the first deploy is the normal order. The
@@ -155,6 +171,8 @@ create table config_objects (
     check (kind = 'connection' and key ~ '^(?!(rail8|subscribers|by-agreement)/)[a-z][a-z0-9-]{0,63}(/[a-z][a-z0-9-]{0,63}){1,2}$'
         or kind = 'system' and key ~ '^(?!(rail8|subscribers|by-agreement)(/|$))[a-z][a-z0-9-]{0,63}(/[a-z][a-z0-9-]{0,63})?$'),
     check ((body is null) = (format is null)),
+    check (body is null or jsonb_typeof(body) = 'object'),
+    check (draft is null or jsonb_typeof(draft) = 'object'),
     check ((version = 0) = (activation is null)),
     check (tag is null or key_id is not null),
     check ((draft is null) = (draft_format is null) and (draft is null) = (draft_id is null)),
@@ -179,7 +197,9 @@ create table config_history (
     key_id     bytea check (length(key_id) = 8),   -- an activation: its binding, as the version in force has it
     tag        bytea check (length(tag) = 32),
     diff       jsonb not null,                     -- [{field, from, to}]; a secret field by its reference only
-    note       text check (length(note) <= 200)    -- an activation or an import: its author's note, such as a commit
+    note       text check (length(note) <= 200),   -- an activation or an import: its author's note, such as a commit
+    check (body is null or jsonb_typeof(body) = 'object'),
+    check ((body is null) = (format is null))      -- a removal kept, or a row of another change, holds neither
 );
 create index config_history_object on config_history (kind, key, id);
 
@@ -297,9 +317,16 @@ stopped, missing, or a draft waiting.
   form shows what an activation would refuse before anyone presses it. `consent` is null when the draft needs none; its
   `sends` are the pairs that need it. `canWithdraw` says whether the draft holds a consent that a withdrawal would drop,
   whether or not that consent is `given`; a withdrawal of a draft that holds none is 409 `nothing-to-consent`.
+  `refused` is null.
+- A **refused draft** shows `{"id", "removed": false, "savedAt", "savedBy", "refused": {code, field}}`, and a
+  connection's `canWithdraw`: no adapter, values, mock or instance name, and no `changes`, `problems`, `sends` or
+  `consent`. No value of it is in a read, a list, a 412, a refusal or a dry run, and a history row written over it has
+  an empty `diff`. `needs=activation` lists it; `needs=consent` does not. A save, a removal and going back over it write
+  a draft with a new `draft_id` and drop its consent; a discard and a withdrawal go through; a consent and an activation
+  answer its refusal; a stop and a start leave it as stored; the import answers `draft-waits` for its object.
 - What the answer takes from the adapter's form keeps the form's order: a secret's `kinds` are in the order its field
   names them, and each direction's `problems` follow the order the form declares its fields in. What the answer says of a draft (`problems`, `sends`, `consent`, and `secrets`) is computed for the draft's
-  own adapter; `adapter` and `form` at the top are those of the version in force.
+  own adapter; `adapter` and `form` at the top are those of the version in force, else of a draft that is not refused.
 - `incarnation`, `revision`, `activation`, `draft.id` and `inForce.generation` are decimal strings, so a counter or an
   id beyond 2^53 is read exactly.
 - `binding` is `ok` or `fails`.
