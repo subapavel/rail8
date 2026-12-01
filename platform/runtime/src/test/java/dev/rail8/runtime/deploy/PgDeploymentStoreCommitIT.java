@@ -274,7 +274,7 @@ class PgDeploymentStoreCommitIT {
 
     // --- unknown: the COMMIT may have been sent
 
-    /** [r1.4, r2.6, r2.7] The connection closes while the COMMIT is in flight; the server gets it after all, and the write lands. */
+    /** The connection closes while the COMMIT is in flight; the server gets it after all, and the write lands. */
     @ParameterizedTest
     @EnumSource(Write.class)
     void aConnectionClosedWhileTheCommitIsInFlightIsUnknown(Write write) throws Exception {
@@ -295,7 +295,7 @@ class PgDeploymentStoreCommitIT {
         }
     }
 
-    /** [r1.4, r2.6, r2.7] The COMMIT is answered FATAL, as when the server ends the session; it committed meanwhile. */
+    /** The COMMIT is answered FATAL, as when the server ends the session; it committed meanwhile. */
     @ParameterizedTest
     @EnumSource(Write.class)
     void aFatalReplyToTheCommitIsUnknown(Write write) throws Exception {
@@ -314,7 +314,7 @@ class PgDeploymentStoreCommitIT {
         }
     }
 
-    /** [r1.4, r2.6, r2.7] The bound passes once the COMMIT was sent, before its reply. */
+    /** The bound passes once the COMMIT was sent, before its reply. */
     @ParameterizedTest
     @EnumSource(Write.class)
     void theBoundPassingAfterTheCommitWasSentIsUnknown(Write write) throws Exception {
@@ -336,7 +336,7 @@ class PgDeploymentStoreCommitIT {
 
     // --- known: the COMMIT was refused or never sent
 
-    /** [r1.4, r2.6, r2.7] The server refuses the COMMIT with an ERROR (a deferred trigger raises at the commit) and rolls back. */
+    /** The server refuses the COMMIT with an ERROR (a deferred trigger raises at the commit) and rolls back. */
     @ParameterizedTest
     @EnumSource(Write.class)
     void anErrorReplyToTheCommitIsKnownAndWritesNothing(Write write) throws Exception {
@@ -364,7 +364,7 @@ class PgDeploymentStoreCommitIT {
         }
     }
 
-    /** [r1.4, r2.6, r2.7] A statement before the COMMIT fails (the audit row is refused): the COMMIT is never sent. */
+    /** A statement before the COMMIT fails (the audit row is refused): the COMMIT is never sent. */
     @ParameterizedTest
     @EnumSource(Write.class)
     void aFailureOnAnEarlierStatementIsKnownAndWritesNothing(Write write) throws Exception {
@@ -387,7 +387,7 @@ class PgDeploymentStoreCommitIT {
     }
 
     /**
-     * [r1.4, r2.6, r2.7] The bound passes while the last statement's success is on its way back: the statement ran, its reply is
+     * The bound passes while the last statement's success is on its way back: the statement ran, its reply is
      * held, and the bound closes the connection, which takes effect only later. The success then reaches the store, which never
      * sends the COMMIT: the server rolls back once the session ends.
      */
@@ -418,7 +418,7 @@ class PgDeploymentStoreCommitIT {
         }
     }
 
-    /** [r2.7] The bound cannot be armed (the timer throws at the registration): nothing is sent and the write fails, known. */
+    /** The bound cannot be armed (the timer throws at the registration): nothing is sent and the write fails, known. */
     @ParameterizedTest
     @EnumSource(Write.class)
     void aTimerWhoseRegistrationThrowsSendsNothingAndIsKnown(Write write) throws Exception {
