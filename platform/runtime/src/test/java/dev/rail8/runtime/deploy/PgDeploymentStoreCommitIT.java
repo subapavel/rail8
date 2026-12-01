@@ -227,6 +227,8 @@ class PgDeploymentStoreCommitIT {
         volatile boolean closeRequested;
         /** Set: a COMMIT call hands the COMMIT on, then throws before it returns. */
         volatile boolean throwAfterCommit;
+        /** Set: a {@code SELECT 1} call throws before it sends anything. */
+        volatile boolean throwOnProbe;
 
         private static Promise<Void> completed() {
             Promise<Void> p = Promise.promise();
@@ -246,6 +248,9 @@ class PgDeploymentStoreCommitIT {
                     yield gate.future().compose(go -> real.close());
                 }
                 case "query" -> {
+                    if (throwOnProbe && "SELECT 1".equalsIgnoreCase((String) args[0])) {
+                        throw new IllegalStateException("the SELECT 1 call threw before it sent anything (test)");
+                    }
                     Object query = invoke(method, real, args);
                     if (!"COMMIT".equalsIgnoreCase((String) args[0])) yield query;
                     yield proxy(io.vertx.sqlclient.Query.class, query, (m, a) -> m.getName().equals("execute") ? committed(invoke(m, query, a)) : invoke(m, query, a));
@@ -392,6 +397,26 @@ class PgDeploymentStoreCommitIT {
             assertUnknown(write.on(lock), "a COMMIT call that threw after the COMMIT went");
             c.close(lock);
             write.assertLandedOn(before, now(c));
+        }
+    }
+
+    /** The COMMIT is answered FATAL, and the call that would send the probe after it throws: the write may have landed. */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void aProbeCallThatThrowsAfterAFatalReplyIsUnknown(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            Stored before = now(c);
+            DeploymentStore.PoolLock lock = c.lock();
+            c.watched.throwOnProbe = true;
+            PgWire.FatalReply fatal = wire.fatalReplyTo(commit());
+            Future<Long> writing = write.on(lock);
+            fatal.awaitDone();
+
+            assertUnknown(writing, "a FATAL reply, then a probe call that threw");
+            c.close(lock);
+            write.assertLandedOn(before, now(c));   // the relay handed the COMMIT on: it committed
         }
     }
 
