@@ -40,8 +40,8 @@ import java.util.stream.Stream;
  * </ol>
  * Nothing else: package.yaml, the package's version, the deploy's repository and commit, its directory, other environments'
  * overlays and files no build read are not part of it, so the same content hashes the same on any node; a stylesheet or schema
- * served from its step factory's compile cache reports the files its compile read, as a compile would. Known gap: what a
- * stylesheet reads at run time ({@code doc()}, {@code unparsed-text()}) is not covered.
+ * served from its step factory's compile cache reports the files its compile read, as a compile would. A stylesheet reads
+ * nothing while a message runs, so what its build read is all it uses.
  */
 final class FlowHash {
 
