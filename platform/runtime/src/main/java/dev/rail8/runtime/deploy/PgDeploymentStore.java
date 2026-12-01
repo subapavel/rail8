@@ -33,6 +33,7 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -82,6 +83,8 @@ public final class PgDeploymentStore implements DeploymentStore {
             + "from deploy_pool p left join deployments d on true";
     private static final String TRY_LOCK = "select pg_try_advisory_lock(294, 0)";
     private static final String UNLOCK = "select pg_advisory_unlock(294, 0)";
+    /** Refused by every session with severity ERROR (SQLSTATE 22012): its reply spells ERROR in the session's language. */
+    private static final String SPELL_ERROR = "select 1 / 0";
     private static final String RAISE = "update deploy_pool set generation = generation + 1 where generation = $1 returning generation";
     private static final String SAVE = "insert into deployments (package, version, repository, commit, content, deployed_at, dependencies, at_least_once) "
             + "values ($1, $2, $3, $4, $5, $6, $7, $8) "
@@ -321,7 +324,12 @@ public final class PgDeploymentStore implements DeploymentStore {
     public Future<Optional<PoolLock>> lock() {
         return opened().compose(conn -> bounded(conn, "taking the lock and reading the records", conn.query(TRY_LOCK).execute().compose(taken -> {
             if (!taken.iterator().next().getBoolean(0)) return conn.close().map(Optional.<PoolLock>empty());
-            return conn.query(READ).execute().map(rows -> Optional.<PoolLock>of(new Held(conn, snapshot(rows))));
+            return conn.query(READ).execute().compose(rows -> conn.query(SPELL_ERROR).execute().transform(spelled -> {
+                if (!(spelled.cause() instanceof PgException reply) || !"22012".equals(reply.getSqlState())) {
+                    return Future.<Optional<PoolLock>>failedFuture(new IllegalStateException("the deploy connection did not refuse a division by zero", spelled.cause()));
+                }
+                return Future.succeededFuture(Optional.<PoolLock>of(new Held(conn, snapshot(rows), reply.getSeverity())));
+            }));
         })).recover(failed -> closedAfter(conn, Future.<Optional<PoolLock>>failedFuture(failed))));
     }
 
@@ -407,11 +415,16 @@ public final class PgDeploymentStore implements DeploymentStore {
         private volatile long generation;
         /** Set when a step on the connection did not answer within the bound and closed it: no later step is sent. */
         private volatile boolean lost;
+        /** Set while a write is in flight: a second one sends nothing. */
+        private final AtomicBoolean writing = new AtomicBoolean();
+        /** How the connection's session spells the severity ERROR, in the language of its messages. */
+        private final String error;
 
-        Held(SqlConnection conn, Snapshot snapshot) {
+        Held(SqlConnection conn, Snapshot snapshot, String error) {
             this.conn = conn;
             this.snapshot = snapshot;
             this.generation = snapshot.generation();
+            this.error = error;
         }
 
         @Override
@@ -437,10 +450,17 @@ public final class PgDeploymentStore implements DeploymentStore {
         private <T> Future<T> step(String what, Supplier<Future<T>> call) {
             if (lost) return Future.failedFuture(new IllegalStateException(what + " was not sent: an earlier step timed out and closed the deploy connection"));
             if (timer == null) return call.get();
-            return Deadlines.within(timer, bound, call.get(), what + " on the deploy connection", () -> {
+            Future<T> sent = call.get();
+            try {
+                return Deadlines.within(timer, bound, sent, what + " on the deploy connection", () -> {
+                    lost = true;
+                    conn.close();
+                });
+            } catch (RuntimeException refused) {   // no bound to wait within: the connection is closed now
                 lost = true;
                 conn.close();
-            });
+                return Future.failedFuture(refused);
+            }
         }
 
         @Override
@@ -536,10 +556,14 @@ public final class PgDeploymentStore implements DeploymentStore {
          * nothing was written. The bound passing while it is pending closes the connection, and the {@code COMMIT} is never sent,
          * so the server rolls back. Once the {@code COMMIT} is sent, an error reply of severity ERROR is a known refusal; a reply
          * of FATAL or PANIC, no reply, a call that throws, or the bound passing is {@link RecordUnknown}. The client reads only
-         * the severity written in the server's language, so an error reply is told apart by what follows it ({@link #commitFailed}).
+         * the severity written in the session's language, so it is compared with the session's own spelling of ERROR, learnt when
+         * the lock was taken. One write runs at a time on a lock: a second one while the first is in flight sends nothing.
          */
         private Future<Long> write(List<Map.Entry<String, Tuple>> statements, Function<SqlConnection, Future<Void>> last) {
             if (lost) return Future.failedFuture(new IllegalStateException("the write was not sent: an earlier step timed out and closed the deploy connection"));
+            if (!writing.compareAndSet(false, true)) {
+                return Future.failedFuture(new IllegalStateException("the write was not sent: another write on this lock is in flight"));
+            }
             long expected = generation;
             AtomicReference<Stand> stand = new AtomicReference<>(Stand.PENDING);
             Promise<Long> answer = Promise.promise();
@@ -547,6 +571,7 @@ public final class PgDeploymentStore implements DeploymentStore {
             try {
                 deadline = timer == null ? () -> false : timer.schedule(bound, () -> expire(stand, answer));
             } catch (RuntimeException refused) {
+                writing.set(false);
                 return Future.failedFuture(new IllegalStateException("the write was not sent: its bound could not be armed on the node's timer", refused));
             }
             Future.<Void>succeededFuture().compose(start -> conn.query("BEGIN").execute()).compose(begun -> conn.preparedQuery(RAISE).execute(Tuple.of(expected))).compose(raised -> {
@@ -566,11 +591,14 @@ public final class PgDeploymentStore implements DeploymentStore {
                 Future<RowSet<Row>> commit;
                 try {
                     commit = conn.query("COMMIT").execute();
-                } catch (RuntimeException thrown) {   // it may have been handed on before the throw
+                } catch (Throwable thrown) {   // it may have been handed on before the throw
                     return Future.<Long>failedFuture(new RecordUnknown("the call that sends the COMMIT of the write threw: whether the write landed is unknown", thrown));
                 }
-                return commit.transform(committed -> committed.succeeded() ? Future.succeededFuture(done.result()) : commitFailed(committed.cause()));
+                return commit.transform(committed -> committed.succeeded() ? Future.succeededFuture(done.result())
+                        : Future.<Long>failedFuture(refused(committed.cause()) ? committed.cause()
+                                : new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", committed.cause())));
             }).onComplete(result -> {
+                writing.set(false);
                 deadline.cancel();
                 if (stand.getAndUpdate(was -> was == Stand.EXPIRED ? was : Stand.ANSWERED) == Stand.EXPIRED) return;   // the bound answered it
                 if (result.succeeded()) {
@@ -584,16 +612,11 @@ public final class PgDeploymentStore implements DeploymentStore {
         }
 
         /**
-         * The answer of a write whose {@code COMMIT} failed with {@code failure}: {@code failure} itself, a known refusal, when it is
-         * an error reply and the session answers a probe after it — a reply of severity ERROR rolls the transaction back and the
-         * session goes on, while FATAL and PANIC end it; {@link RecordUnknown} otherwise. The probe runs within the write's bound.
+         * A reply that refuses for sure: severity ERROR as this session spells it, after which the session goes on and its
+         * transaction is rolled back.
          */
-        private Future<Long> commitFailed(Throwable failure) {
-            RecordUnknown unknown = new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", failure);
-            if (!(failure instanceof PgException)) return Future.failedFuture(unknown);
-            // a probe call that throws is a probe that failed
-            return Future.<Void>succeededFuture().compose(start -> conn.query("SELECT 1").execute())
-                    .transform(probe -> Future.<Long>failedFuture(probe.succeeded() ? failure : unknown));
+        private boolean refused(Throwable failure) {
+            return failure instanceof PgException reply && error.equals(reply.getSeverity());
         }
 
         /**

@@ -22,7 +22,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -36,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import static dev.rail8.runtime.deploy.DeploymentStoreContract.AT;
 import static dev.rail8.runtime.deploy.DeploymentStoreContract.BY;
@@ -225,10 +228,8 @@ class PgDeploymentStoreCommitIT {
         volatile CountDownLatch auditAnswered = new CountDownLatch(1);
         /** Set once a close of a lock connection was asked for. */
         volatile boolean closeRequested;
-        /** Set: a COMMIT call hands the COMMIT on, then throws before it returns. */
-        volatile boolean throwAfterCommit;
-        /** Set: a {@code SELECT 1} call throws before it sends anything. */
-        volatile boolean throwOnProbe;
+        /** Set: a COMMIT call hands the COMMIT on, then throws it before it returns. */
+        volatile Throwable throwAfterCommit;
 
         private static Promise<Void> completed() {
             Promise<Void> p = Promise.promise();
@@ -248,9 +249,6 @@ class PgDeploymentStoreCommitIT {
                     yield gate.future().compose(go -> real.close());
                 }
                 case "query" -> {
-                    if (throwOnProbe && "SELECT 1".equalsIgnoreCase((String) args[0])) {
-                        throw new IllegalStateException("the SELECT 1 call threw before it sent anything (test)");
-                    }
                     Object query = invoke(method, real, args);
                     if (!"COMMIT".equalsIgnoreCase((String) args[0])) yield query;
                     yield proxy(io.vertx.sqlclient.Query.class, query, (m, a) -> m.getName().equals("execute") ? committed(invoke(m, query, a)) : invoke(m, query, a));
@@ -275,9 +273,10 @@ class PgDeploymentStoreCommitIT {
         }
 
         /** {@code sent}, the answer of a COMMIT handed on: counted, and thrown past when {@link #throwAfterCommit} is set. */
-        private Object committed(Object sent) {
+        private Object committed(Object sent) throws Throwable {
             commits.incrementAndGet();
-            if (throwAfterCommit) throw new IllegalStateException("the COMMIT call threw after it handed the COMMIT on (test)");
+            Throwable thrown = throwAfterCommit;
+            if (thrown != null) throw thrown;
             return sent;
         }
     }
@@ -392,7 +391,7 @@ class PgDeploymentStoreCommitIT {
             c.seed();
             Stored before = now(c);
             DeploymentStore.PoolLock lock = c.lock();
-            c.watched.throwAfterCommit = true;
+            c.watched.throwAfterCommit = new IllegalStateException("the COMMIT call threw after it handed the COMMIT on (test)");
 
             assertUnknown(write.on(lock), "a COMMIT call that threw after the COMMIT went");
             c.close(lock);
@@ -400,23 +399,49 @@ class PgDeploymentStoreCommitIT {
         }
     }
 
-    /** The COMMIT is answered FATAL, and the call that would send the probe after it throws: the write may have landed. */
+    /** As above, with an {@link Error} thrown past the COMMIT that was handed on. */
     @ParameterizedTest
     @EnumSource(Write.class)
-    void aProbeCallThatThrowsAfterAFatalReplyIsUnknown(Write write) throws Exception {
+    void aCommitCallThatThrowsAnErrorAfterHandingTheCommitOnIsUnknown(Write write) throws Exception {
         try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
             Case c = new Case(wire);
             c.seed();
             Stored before = now(c);
             DeploymentStore.PoolLock lock = c.lock();
-            c.watched.throwOnProbe = true;
-            PgWire.FatalReply fatal = wire.fatalReplyTo(commit());
-            Future<Long> writing = write.on(lock);
-            fatal.awaitDone();
+            c.watched.throwAfterCommit = new AssertionError("the COMMIT call threw an Error after it handed the COMMIT on (test)");
 
-            assertUnknown(writing, "a FATAL reply, then a probe call that threw");
+            assertUnknown(write.on(lock), "a COMMIT call that threw an Error after the COMMIT went");
             c.close(lock);
-            write.assertLandedOn(before, now(c));   // the relay handed the COMMIT on: it committed
+            write.assertLandedOn(before, now(c));
+        }
+    }
+
+    /**
+     * A second write on a lock while its first is in flight (the reply to its BEGIN held) fails at once and sends nothing; the
+     * first lands whole, and the generation it answers is the one the pool holds.
+     */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void aSecondWriteOnALockWhileTheFirstIsInFlightSendsNothing(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            Stored before = now(c);
+            DeploymentStore.PoolLock lock = c.lock();
+            PgWire.HeldReply begun = wire.holdReplyTo(PgWire.query("BEGIN"));
+            Future<Long> first = write.on(lock);
+            begun.awaitReached();
+            Future<Long> second = (write == Write.SAVE ? Write.DELETE : Write.SAVE).on(lock);
+            begun.release();
+
+            waitUntil(() -> first.isComplete() && second.isComplete(), "both writes ended");
+            assertTrue(second.failed(), "the second write fails");
+            assertFalse(second.cause() instanceof DeploymentStore.RecordUnknown, "the second write is known to have written nothing: " + second.cause());
+            assertTrue(first.succeeded(), "the first write lands: " + first.cause());
+            c.close(lock);
+            Stored after = now(c);
+            write.assertLandedOn(before, after);
+            assertEquals(after.snapshot().generation(), first.result(), "the generation the first write answers is the pool's");
         }
     }
 
@@ -471,33 +496,68 @@ class PgDeploymentStoreCommitIT {
     }
 
     /**
-     * The server refuses the COMMIT with an ERROR in another language: its severity field (S) says FEHLER, as a German server
-     * sends it. The refusal is known all the same, and nothing was written.
+     * The server refuses the COMMIT with an ERROR, its severity field (S) in the session's language: {@code ERROR}, or
+     * {@code FEHLER} as a German server sends every error. The refusal is known as soon as it is received: a connection lost
+     * right after it (a statement that follows it is cut) changes nothing, and nothing was written.
      */
     @ParameterizedTest
-    @EnumSource(Write.class)
-    void anErrorReplyInAnotherLanguageIsKnownAndWritesNothing(Write write) throws Exception {
+    @MethodSource("writesAndSpellings")
+    void anErrorReplyInTheSessionsLanguageIsKnownEvenWhenTheConnectionIsLostAfterIt(Write write, String severity) throws Exception {
         try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
             Case c = new Case(wire);
             c.seed();
             Stored before = now(c);
+            // the store learns how the lock's session spells ERROR from a division by zero it sends when it takes the lock
+            if (!severity.equals("ERROR")) wire.localizeErrorReplyTo(PgWire.query("select 1 / 0"), severity);
             DeploymentStore.PoolLock lock = c.lock();
             pool.query("create function refuse_at_commit() returns trigger language plpgsql as $$ begin raise exception 'commit refused by the test'; end $$")
                     .execute().await();
+            PgWire.Held after = wire.holdNextAfter(commit(), s -> true);   // whatever follows the refused COMMIT is cut
             try {
                 pool.query("create constraint trigger refuse_at_commit after update on deploy_pool deferrable initially deferred "
                         + "for each row execute function refuse_at_commit()").execute().await();
-                wire.localizeErrorReplyTo(commit(), "FEHLER");
+                if (!severity.equals("ERROR")) wire.localizeErrorReplyTo(commit(), severity);
                 Future<Long> writing = write.on(lock);
+                waitUntil(() -> writing.isComplete() || after.isReached(), "the write ended, or sent something after the COMMIT");
+                if (after.isReached()) after.cut();
 
-                Throwable refused = assertKnown(writing, "an ERROR reply to the COMMIT whose severity is in German");
-                assertEquals("FEHLER", assertInstanceOf(PgException.class, refused, "the server's refusal").getSeverity(), "fixture: the severity is localized");
+                Throwable refused = assertKnown(writing, "an ERROR reply to the COMMIT, severity " + severity);
+                assertEquals(severity, assertInstanceOf(PgException.class, refused, "the server's refusal").getSeverity(), "fixture: the severity as sent");
             } finally {
+                after.releaseQuietly();
                 pool.query("drop trigger if exists refuse_at_commit on deploy_pool").execute().await();
                 pool.query("drop function if exists refuse_at_commit()").execute().await();
             }
             c.close(lock);
             assertEquals(before, now(c), "nothing written: the record, the generation and the audit as they were");
+        }
+    }
+
+    static Stream<Arguments> writesAndSpellings() {
+        return Stream.of(Write.values()).flatMap(w -> Stream.of(Arguments.of(w, "ERROR"), Arguments.of(w, "FEHLER")));
+    }
+
+    /**
+     * Freeing the lock when its bound cannot be armed on the timer never throws: the lock's connection is closed at once, and
+     * another session takes the lock.
+     */
+    @org.junit.jupiter.api.Test
+    void freeingTheLockWhoseBoundCannotBeArmedClosesItsConnection() throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            DeploymentStore.PoolLock lock = c.lock();
+            c.refusing = true;
+            Future<Void> closing;
+            try {
+                closing = lock.close();
+            } finally {
+                c.refusing = false;
+            }
+            assertTrue(c.watched.closeRequested, "the lock's connection was asked to close");
+            waitUntil(closing::isComplete, "the close ended");
+            waitUntil(() -> pool.query(SESSIONS).execute().await().iterator().next().getInteger(0) == 0, "the lock's session ended on the server");
+            c.close(c.lock());   // another lock is taken: the first one is free
         }
     }
 

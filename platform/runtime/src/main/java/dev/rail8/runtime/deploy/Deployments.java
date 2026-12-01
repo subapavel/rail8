@@ -1351,11 +1351,19 @@ public final class Deployments {
         return d != null && d.pkg().state() != DeployedPackage.State.FAILED;
     }
 
-    /** Frees the pool's lock this node holds, if it holds it; never fails. */
+    /**
+     * Frees the pool's lock this node holds, if it holds it, waiting at most the stop deadline; never fails. A close whose bound
+     * the timer refuses to arm, or that throws, is a WARNING: the close is asked for and not waited for.
+     */
     private void releasePool() {
         PoolLock held = poolLock;
         poolLock = null;
-        if (held != null) bounded(held.close(), "freeing the pool's lock").otherwiseEmpty().await();
+        if (held == null) return;
+        try {
+            bounded(held.close(), "freeing the pool's lock").otherwiseEmpty().await();
+        } catch (RuntimeException failed) {
+            log(System.Logger.Level.WARNING, "the pool's lock is freed without waiting for it: " + reason(failed), failed);
+        }
     }
 
     /**

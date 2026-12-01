@@ -606,6 +606,28 @@ class DeploymentsRecordTest {
     }
 
     /**
+     * As above, and the timer refuses to arm the bound of freeing the pool's lock too: the caller is still answered
+     * {@code deploy-record-unknown}, the pool's lock is freed all the same, and the node follows the record.
+     */
+    @Test
+    void aReleaseBoundTheTimerRefusesKeepsTheUnknownAnswerAndFreesThePoolLock() throws Exception {
+        deploy(shop("1.0.0", "v1"));
+        records.loseNextDeleteReply();
+        Ledger.Hold held = records.holdNextDelete();
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", TestActors.named("test")));
+        reachedWhile(undeploying, held.reached(), "the undeploy calls the delete of shop's record");
+        // the next two tasks the node arms with the stop deadline are the audit row's bound and the bound of freeing the pool's lock
+        timer.refuseNext(STOP_DEADLINE, "Deployments", 2);
+        held.release();
+
+        DeployRefusedException unknown = joinRefused(undeploying, "the delete's reply was lost");
+        assertEquals(RefusalCode.DEPLOY_RECORD_UNKNOWN, unknown.code(), unknown.getMessage());
+        DeploymentStore.PoolLock free = within(records.lock(), "the pool's lock").orElseThrow(() -> new AssertionError("the pool's lock is still held"));
+        within(free.close(), "the pool's lock freed again");
+        until(() -> deployments.packages().isEmpty(), "the node follows the pool's record: shop is no longer listed");
+    }
+
+    /**
      * With a stop deadline of zero the store's bound falls due at once; the undeploy's own wait for its delete is still longer, two
      * timer ticks of a millisecond: at the store's bound it is still armed, and it answers {@code deploy-record-unknown} only once
      * those have passed.
