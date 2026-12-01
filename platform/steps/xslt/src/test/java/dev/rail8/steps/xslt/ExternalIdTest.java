@@ -98,11 +98,19 @@ class ExternalIdTest {
     @Test
     void aPublicIdAndBothKindsOfQuoteAreSetAside() throws SAXException, IOException {
         for (String id : List.of("PUBLIC \"-//x//y\" \"" + DTD + "\"", "PUBLIC '-//x//y' '" + DTD + "'", "SYSTEM \"" + DTD + "\"",
-                "PUBLIC\n\t'-//x\"y//z'\r\n\"" + DTD + "'\"")) {
+                "PUBLIC\n\t'-//x y//z'\r\n\"" + DTD + "'\"")) {
             Seen seen = parse("<!DOCTYPE a " + id + "><a b='ok'/>", StandardCharsets.UTF_8);
             assertEquals("ok", seen.b, id);
             assertEquals(List.of("a null null"), seen.dtd, "the handler learns of no external ID: " + id);
             assertThrows(SAXException.class, () -> parse("<!DOCTYPE a " + id + "><a b='&ent;'/>", StandardCharsets.UTF_8), id);
+        }
+    }
+
+    @Test
+    void anExternalIdThatIsNotWellFormedIsNotSetAsideAndFailsTheParse() {
+        for (String id : List.of("SYSTEM'" + DTD + "'", "PUBLIC '-//x//y''" + DTD + "'", "PUBLIC '-//x{y' '" + DTD + "'",
+                "PUBLIC '-//x\"y' '" + DTD + "'", "PUBLIC'-//x//y' '" + DTD + "'", "SYSTEM '" + DTD + "'x")) {
+            assertThrows(SAXException.class, () -> parse("<!DOCTYPE a " + id + "><a b='ok'/>", StandardCharsets.UTF_8), id);
         }
     }
 
