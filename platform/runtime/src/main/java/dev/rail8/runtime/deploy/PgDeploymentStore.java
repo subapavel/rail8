@@ -399,11 +399,6 @@ public final class PgDeploymentStore implements DeploymentStore {
     /** Where a write stands: its COMMIT not sent yet, sent, past its bound before an answer, or answered. */
     private enum Stand { PENDING, COMMITTING, EXPIRED, ANSWERED }
 
-    /** A reply that refuses for sure: severity ERROR, after which the session goes on and its transaction is rolled back. */
-    private static boolean refused(Throwable failure) {
-        return failure instanceof PgException reply && "ERROR".equals(reply.getSeverity());
-    }
-
     /** The pool's lock on its own connection: each write one transaction on it. */
     private final class Held implements PoolLock {
         private final SqlConnection conn;
@@ -535,10 +530,13 @@ public final class PgDeploymentStore implements DeploymentStore {
          * throw is the write's failure; nor does a {@code last} that fails.
          *
          * <p>The answer is decided by where the write stood, never by the type of a failure. The bound is armed before anything is
-         * sent: one that cannot be armed fails the write, nothing sent. Until the {@code COMMIT} is sent the write is pending,
-         * and every failure is known: nothing was written. The bound passing while it is pending closes the connection, and the
-         * {@code COMMIT} is never sent, so the server rolls back. Once the {@code COMMIT} is sent, an error reply of severity ERROR
-         * is a known refusal; a reply of FATAL or PANIC, no reply, or the bound passing is {@link RecordUnknown}.
+         * sent: one that cannot be armed fails the write, nothing sent. The transaction is opened and ended by SQL on the
+         * connection, so closing the connection never ends it there and then: a statement still answering when the bound passes
+         * is never followed by one outside it. Until the {@code COMMIT} is sent the write is pending, and every failure is known:
+         * nothing was written. The bound passing while it is pending closes the connection, and the {@code COMMIT} is never sent,
+         * so the server rolls back. Once the {@code COMMIT} is sent, an error reply of severity ERROR is a known refusal; a reply
+         * of FATAL or PANIC, no reply, a call that throws, or the bound passing is {@link RecordUnknown}. The client reads only
+         * the severity written in the server's language, so an error reply is told apart by what follows it ({@link #commitFailed}).
          */
         private Future<Long> write(List<Map.Entry<String, Tuple>> statements, Function<SqlConnection, Future<Void>> last) {
             if (lost) return Future.failedFuture(new IllegalStateException("the write was not sent: an earlier step timed out and closed the deploy connection"));
@@ -551,7 +549,7 @@ public final class PgDeploymentStore implements DeploymentStore {
             } catch (RuntimeException refused) {
                 return Future.failedFuture(new IllegalStateException("the write was not sent: its bound could not be armed on the node's timer", refused));
             }
-            Future.<Void>succeededFuture().compose(start -> conn.begin()).compose(tx -> conn.preparedQuery(RAISE).execute(Tuple.of(expected)).compose(raised -> {
+            Future.<Void>succeededFuture().compose(start -> conn.query("BEGIN").execute()).compose(begun -> conn.preparedQuery(RAISE).execute(Tuple.of(expected))).compose(raised -> {
                 if (raised.rowCount() == 0) {
                     return Future.<Long>failedFuture(new IllegalStateException("the pool's generation is no longer " + expected));
                 }
@@ -561,14 +559,18 @@ public final class PgDeploymentStore implements DeploymentStore {
                 if (last != null) done = done.compose(previous -> last.apply(conn));
                 return done.map(next);
             }).transform(done -> {
-                if (done.failed()) return tx.rollback().transform(rolledBack -> Future.<Long>failedFuture(done.cause()));
+                if (done.failed()) return conn.query("ROLLBACK").execute().transform(rolledBack -> Future.<Long>failedFuture(done.cause()));
                 if (!stand.compareAndSet(Stand.PENDING, Stand.COMMITTING)) {   // the bound passed first: the connection closes, the server rolls back
                     return Future.<Long>failedFuture(new IllegalStateException("the COMMIT was not sent: the bound passed before it"));
                 }
-                return tx.commit().transform(committed -> committed.succeeded() ? Future.succeededFuture(done.result())
-                        : Future.<Long>failedFuture(refused(committed.cause()) ? committed.cause()
-                                : new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", committed.cause())));
-            })).onComplete(result -> {
+                Future<RowSet<Row>> commit;
+                try {
+                    commit = conn.query("COMMIT").execute();
+                } catch (RuntimeException thrown) {   // it may have been handed on before the throw
+                    return Future.<Long>failedFuture(new RecordUnknown("the call that sends the COMMIT of the write threw: whether the write landed is unknown", thrown));
+                }
+                return commit.transform(committed -> committed.succeeded() ? Future.succeededFuture(done.result()) : commitFailed(committed.cause()));
+            }).onComplete(result -> {
                 deadline.cancel();
                 if (stand.getAndUpdate(was -> was == Stand.EXPIRED ? was : Stand.ANSWERED) == Stand.EXPIRED) return;   // the bound answered it
                 if (result.succeeded()) {
@@ -579,6 +581,17 @@ public final class PgDeploymentStore implements DeploymentStore {
                 }
             });
             return answer.future();
+        }
+
+        /**
+         * The answer of a write whose {@code COMMIT} failed with {@code failure}: {@code failure} itself, a known refusal, when it is
+         * an error reply and the session answers a probe after it — a reply of severity ERROR rolls the transaction back and the
+         * session goes on, while FATAL and PANIC end it; {@link RecordUnknown} otherwise. The probe runs within the write's bound.
+         */
+        private Future<Long> commitFailed(Throwable failure) {
+            RecordUnknown unknown = new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", failure);
+            if (!(failure instanceof PgException)) return Future.failedFuture(unknown);
+            return conn.query("SELECT 1").execute().transform(probe -> Future.<Long>failedFuture(probe.succeeded() ? failure : unknown));
         }
 
         /**
