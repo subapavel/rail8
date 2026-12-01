@@ -73,7 +73,7 @@ interface ConfigRows {
         /** Every row of {@code kind} whose key starts with {@code prefix} and sorts after {@code after}, by key, at most {@code limit}. */
         List<ObjectRow> rows(Ref.Kind kind, String prefix, String after, int limit);
 
-        /** Every row with a body in force. */
+        /** Every row with a body in force, read without its draft and consent: each of their fields is null. */
         List<ObjectRow> inForce();
 
         /** The rows of {@code kind}, drafts and removed objects included. */

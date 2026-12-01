@@ -712,7 +712,7 @@ public final class ConfigObjects implements ConfigStore {
             if (head.mocksAllowed() && !change.allowed()) {
                 List<Unserved> unserved = new ArrayList<>();
                 for (ConfigRows.ObjectRow r : tx.inForce()) {
-                    if (r.ref.kind() != Ref.Kind.CONNECTION || member(bodyOf(r), "mock", JsonObject.class) == null) continue;
+                    if (r.ref.kind() != Ref.Kind.CONNECTION || !verifies(r) || member(bodyOf(r), "mock", JsonObject.class) == null) continue;
                     for (ConfigRows.Use u : tx.uses(r.ref.key())) unserved.add(new Unserved(u, List.of(new JsonObject().put("lacks", "mocked"))));
                 }
                 if (!unserved.isEmpty()) {
