@@ -61,7 +61,12 @@ final class PgConfigRows implements ConfigRows {
             + " stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by returning " + READ;
     private static final String ROWS = "select " + READ + " from config_objects where kind = $1 and starts_with(key, $2) and key collate \"C\" > $3"
             + " order by key collate \"C\" limit $4";
-    private static final String IN_FORCE = "select " + READ + " from config_objects where body is not null order by kind, key";
+    /** The rows in force, each read as {@link #READ} reads it but for its draft and consent, which are SQL NULL. */
+    private static final String IN_FORCE = "select kind, key, incarnation, revision, version, activation, format, body::text as body, key_id, tag,"
+            + " activated_at, activated_by, null::bigint as draft_id, null::smallint as draft_format, null::text as draft,"
+            + " null::timestamptz as draft_at, null::text as draft_by, null::bytea as consent, null::bytea as consent_key_id,"
+            + " null::bytea as consent_tag, null::timestamptz as consent_at, null::text as consent_by, run, stopped_at, stopped_by"
+            + " from config_objects where body is not null order by kind, key";
     private static final String COUNT = "select count(*) from config_objects where kind = $1";
     private static final String BODY_BYTES = "select coalesce(sum(octet_length(body::text)), 0) from config_objects"
             + " where body is not null and not (kind = $1 and key = $2)";

@@ -79,7 +79,9 @@ connection key `eshop/rest` or `acme/erp/rest`.
   generation. It is never exported, so a file from test never makes production mock. Turned off, a node leaves every
   mocked connection out of its snapshot, so their sends fail as through a connection not set, naming the connection and
   that mocks are not allowed, and are retried by their flow's retry: turning it off while a used connection is mocked
-  is a change that leaves that connection unusable, and needs the one confirmation (below). Turning it on needs none.
+  is a change that leaves that connection unusable, and needs the one confirmation (below). A connection counts as
+  mocked there only when its body in force is mocked and its binding verifies, as a node's snapshot holds it. Turning
+  it on needs none.
 - A **removal** is a draft too: `{removed: true}`, activated like any other change. A removal in force or kept is a body
   and a format that are both SQL NULL; a removal draft is exactly `{"removed": true}`.
 - Each stored body carries its kind's format number, as a file does, and is read through the same chain of upgrades.
@@ -87,7 +89,11 @@ connection key `eshop/rest` or `acme/erp/rest`.
   a text of at most 131,072 characters that is one JSON object and nothing after it, holds no member name twice, writes
   every number as an integer with no fraction and no exponent within ±2^53, and holds no unpaired surrogate. A member of
   another type than the body's shape gives is a member the body does not have. A save writes a whole number as an
-  integer, and refuses a string or a member name with an unpaired surrogate (422 `invalid`, naming the member).
+  integer, and refuses a string or a member name with an unpaired surrogate (422 `invalid`, naming the member). The
+  tables hold each stored body to at most 131,072 bytes as Postgres renders it, so to a text the reader reads: a save
+  writes at most 65,536 bytes of canonical JSON, which Postgres renders with one space after each colon and comma, in
+  fewer than twice as many bytes. They hold a draft to the time it was saved, a version in force to the time it was
+  activated and a consent to the time it was given.
 - **The reading of a draft**, the same for every read and every write, in this order: SQL NULL is no draft; a format
   other than the one the node writes for the kind, or a text the reader does not read, is refused with 422 `invalid`,
   field `draft`; exactly `{"removed": true}` is a removal; a draft the checks of a save refuse is refused with that
@@ -173,6 +179,11 @@ create table config_objects (
     check ((body is null) = (format is null)),
     check (body is null or jsonb_typeof(body) = 'object'),
     check (draft is null or jsonb_typeof(draft) = 'object'),
+    check (octet_length(body::text) <= 131072),
+    check (octet_length(draft::text) <= 131072),
+    check (draft is null or draft_at is not null),
+    check (version = 0 or activated_at is not null),
+    check (consent is null or consent_at is not null),
     check ((version = 0) = (activation is null)),
     check (tag is null or key_id is not null),
     check ((draft is null) = (draft_format is null) and (draft is null) = (draft_id is null)),
@@ -199,6 +210,7 @@ create table config_history (
     diff       jsonb not null,                     -- [{field, from, to}]; a secret field by its reference only
     note       text check (length(note) <= 200),   -- an activation or an import: its author's note, such as a commit
     check (body is null or jsonb_typeof(body) = 'object'),
+    check (octet_length(body::text) <= 131072),
     check ((body is null) = (format is null))      -- a removal kept, or a row of another change, holds neither
 );
 create index config_history_object on config_history (kind, key, id);

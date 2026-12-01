@@ -530,6 +530,58 @@ class PgConfigStoreIT extends ConfigStoreContract {
     }
 
     @Test
+    void theTablesHoldNoBodyLongerThanTheStoreReads() {
+        Node a = node("a");
+        inForce(a, API, PLAIN);
+        save(a, API, with(PLAIN, "path", "/v2"));
+        String api = "where kind = 'connection' and key = 'acme/api'";
+        int most = ConfigObjects.MAX_STORED_TEXT;
+        String rendered = "select octet_length(jsonb_build_object('p', repeat('x', $1))::text)";
+        assertEquals(most, sql(rendered, most - 9).getFirst().getInteger(0), "{\"p\": \"x...\"} renders in 9 bytes more than its x");
+        for (String column : List.of("body", "draft")) {
+            String set = "update config_objects set " + column + " = jsonb_build_object('p', repeat('x', $1)) " + api;
+            assertNull(state(set, most - 9), column + " of " + most + " bytes");
+            assertEquals("23514", state(set, most - 8), column + " of one byte more");
+        }
+        String kept = "update config_history set body = jsonb_build_object('p', repeat('x', $1)) " + api + " and change = 'activate'";
+        assertNull(state(kept, most - 9), "a kept body of " + most + " bytes");
+        assertEquals("23514", state(kept, most - 8), "a kept body of one byte more");
+    }
+
+    @Test
+    void theTablesHoldNoDraftVersionOrConsentWithoutItsTime() {
+        Node a = node("a");
+        partnerSecrets(a);
+        inForce(a, API, PARTNER);
+        save(a, API, with(PARTNER, "allowedHosts", List.of("other.example")));
+        consent(a, SECRETS, API);
+        String api = "where kind = 'connection' and key = 'acme/api'";
+        assertEquals(1, sql("select 1 from config_objects " + api + " and version = 1 and draft is not null and consent is not null").size());
+        assertEquals("23514", state("update config_objects set draft_at = null " + api), "a draft has the time it was saved");
+        assertEquals("23514", state("update config_objects set activated_at = null " + api), "a version in force has the time it was activated");
+        assertEquals("23514", state("update config_objects set consent_at = null " + api), "a consent has the time it was given");
+        assertNull(state("update config_objects set draft_at = null, draft = null, draft_format = null, draft_id = null, consent = null,"
+                + " consent_key_id = null, consent_tag = null, consent_at = null " + api), "no draft and no consent, no times");
+    }
+
+    @Test
+    void theRowsInForceAreReadWithoutTheirDraftsAndConsents() {
+        Node a = node("a");
+        partnerSecrets(a);
+        inForce(a, API, PARTNER);
+        save(a, API, with(PARTNER, "allowedHosts", List.of("other.example")));
+        consent(a, SECRETS, API);
+        List<ConfigRows.ObjectRow> rows = new PgConfigRows(pool, a.secrets, PgConfigRows.LOCK_WAIT).read(ConfigRows.Tx::inForce);
+        assertEquals(1, rows.size());
+        ConfigRows.ObjectRow r = rows.getFirst();
+        assertEquals(API, r.ref);
+        assertEquals(1, r.version);
+        assertTrue(r.body != null && r.activatedAt != null && r.tag != null, "the version in force is read");
+        assertEquals(List.of(), java.util.Arrays.asList(r.draftId, r.draftFormat, r.draft, r.draftAt, r.draftBy, r.consent, r.consentKeyId,
+                r.consentTag, r.consentAt, r.consentBy).stream().filter(java.util.Objects::nonNull).toList(), "nothing of the draft is read");
+    }
+
+    @Test
     void theTablesCheckRefusesTheKeysTheParserRefuses() {
         List<String> keys = List.of("eshop", "acme/erp", "eshop/rest", "acme/erp/rest", "a/b/c/d", "", "Eshop", "1shop", "-shop", "e_shop", "e shop",
                 "eshop/", "/eshop", "e//rest", "é", "eshop\n", "a".repeat(64), "a".repeat(65), "acme/" + "a".repeat(65), "rail8", "rail8/erp",
