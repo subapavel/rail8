@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
@@ -17,6 +18,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import java.util.logging.StreamHandler;
 import java.util.stream.Stream;
 
 import static dev.rail8.cli.CliRuns.DEMO;
@@ -807,6 +813,36 @@ class TestCommandTest {
             if (ran.exit() != 0 || !ran.outLines().equals(FLOWTEST_REPORT)) differing.add("run " + i + ": " + ran);
         }
         assertEquals(List.of(), differing, "every run prints " + FLOWTEST_REPORT);
+    }
+
+    /**
+     * What the node logs during a case — a WARNING per failed attempt of the partner-down cases — reaches a stream handler of the
+     * root logger through the runner's watch, which keeps the clock still while a write waits: as each record is published, the
+     * handler is off the root logger, its watching stand-in on it; after the run it is back.
+     */
+    @Test
+    @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theNodesLogRecordsReachAStreamHandlerThroughTheWatch() {
+        Logger root = Logger.getLogger("");
+        List<String> direct = new CopyOnWriteArrayList<>();
+        List<String> watched = new CopyOnWriteArrayList<>();
+        StreamHandler probe = new StreamHandler(OutputStream.nullOutputStream(), new SimpleFormatter()) {
+            @Override
+            public void publish(LogRecord record) {
+                (List.of(root.getHandlers()).contains(this) ? direct : watched).add(record.getLoggerName() + ": " + record.getMessage());
+            }
+        };
+        root.addHandler(probe);
+        try {
+            Ran ran = run("test", FLOWTEST.toString());
+
+            assertEquals(FLOWTEST_REPORT, ran.outLines(), ran.toString());
+            assertFalse(watched.isEmpty(), "the node logged during its cases");
+            assertEquals(List.of(), direct, "no record reached the handler on the root logger directly");
+            assertTrue(List.of(root.getHandlers()).contains(probe), "the handler is back on the root logger after the run");
+        } finally {
+            root.removeHandler(probe);
+        }
     }
 
     // --- dependencies read off-node from the repositories and commits the lock pins (DepsFixture), deployed into each case's node
