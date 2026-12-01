@@ -448,8 +448,8 @@ class DeploymentsRecordTest {
         DeployRefusedException unknown = joinRefused(undeploying, "the delete did not answer in time");
         assertEquals(RefusalCode.DEPLOY_RECORD_UNKNOWN, unknown.code(), unknown.getMessage());
         assertEquals(Kind.FAILED, unknown.kind());
-        assertTrue(unknown.getMessage().startsWith("whether the deploy record of package 'shop' was deleted is unknown: "), unknown.getMessage());
-        assertTrue(unknown.getMessage().endsWith("; this node runs what it ran before and follows the pool's record"), unknown.getMessage());
+        assertTrue(unknown.error().startsWith("whether the deploy record of package 'shop' was deleted is unknown: "), unknown.error());
+        assertTrue(unknown.error().endsWith("; this node runs what it ran before and follows the pool's record"), unknown.error());
         assertEquals("test undeploy package/shop unknown", lastAudit(), "the audit row says the outcome is unknown");
         assertEquals(packagesBefore, deployments.packages(), "shop is listed as before");
         assertEquals(flowsBefore, deployments.flows(), "its flows too");
