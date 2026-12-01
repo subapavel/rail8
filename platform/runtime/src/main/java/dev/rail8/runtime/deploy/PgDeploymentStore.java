@@ -33,7 +33,6 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -415,8 +414,11 @@ public final class PgDeploymentStore implements DeploymentStore {
         private volatile long generation;
         /** Set when a step on the connection did not answer within the bound and closed it: no later step is sent. */
         private volatile boolean lost;
-        /** Set while a write is in flight: a second one sends nothing. */
-        private final AtomicBoolean writing = new AtomicBoolean();
+        /**
+         * The answer of the last write on this lock. A write is admitted only once it is complete, so at most one write runs per
+         * lock from before anything of it is sent until its answer is given; the generation is published before the answer.
+         */
+        private final AtomicReference<Future<Long>> lastAnswer = new AtomicReference<>(Future.succeededFuture());
         /** How the connection's session spells the severity ERROR, in the language of its messages. */
         private final String error;
 
@@ -557,22 +559,27 @@ public final class PgDeploymentStore implements DeploymentStore {
          * so the server rolls back. Once the {@code COMMIT} is sent, an error reply of severity ERROR is a known refusal; a reply
          * of FATAL or PANIC, no reply, a call that throws, or the bound passing is {@link RecordUnknown}. The client reads only
          * the severity written in the session's language, so it is compared with the session's own spelling of ERROR, learnt when
-         * the lock was taken. One write runs at a time on a lock: a second one while the first is in flight sends nothing.
+         * the lock was taken. One write runs at a time on a lock: one called before the last has answered sends nothing and fails.
          */
         private Future<Long> write(List<Map.Entry<String, Tuple>> statements, Function<SqlConnection, Future<Void>> last) {
-            if (lost) return Future.failedFuture(new IllegalStateException("the write was not sent: an earlier step timed out and closed the deploy connection"));
-            if (!writing.compareAndSet(false, true)) {
-                return Future.failedFuture(new IllegalStateException("the write was not sent: another write on this lock is in flight"));
+            Promise<Long> answer = Promise.promise();
+            Future<Long> lastOne = lastAnswer.get();
+            if (!lastOne.isComplete() || !lastAnswer.compareAndSet(lastOne, answer.future())) {
+                return Future.failedFuture(new IllegalStateException("the write was not sent: another write on this lock has not answered"));
+            }
+            // admitted: every way out below gives this write's answer, which admits the next one
+            if (lost) {
+                answer.fail(new IllegalStateException("the write was not sent: an earlier step timed out and closed the deploy connection"));
+                return answer.future();
             }
             long expected = generation;
             AtomicReference<Stand> stand = new AtomicReference<>(Stand.PENDING);
-            Promise<Long> answer = Promise.promise();
             Timer.Cancellable deadline;
             try {
                 deadline = timer == null ? () -> false : timer.schedule(bound, () -> expire(stand, answer));
             } catch (RuntimeException refused) {
-                writing.set(false);
-                return Future.failedFuture(new IllegalStateException("the write was not sent: its bound could not be armed on the node's timer", refused));
+                answer.fail(new IllegalStateException("the write was not sent: its bound could not be armed on the node's timer", refused));
+                return answer.future();
             }
             Future.<Void>succeededFuture().compose(start -> conn.query("BEGIN").execute()).compose(begun -> conn.preparedQuery(RAISE).execute(Tuple.of(expected))).compose(raised -> {
                 if (raised.rowCount() == 0) {
@@ -598,7 +605,6 @@ public final class PgDeploymentStore implements DeploymentStore {
                         : Future.<Long>failedFuture(refused(committed.cause()) ? committed.cause()
                                 : new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", committed.cause())));
             }).onComplete(result -> {
-                writing.set(false);
                 deadline.cancel();
                 if (stand.getAndUpdate(was -> was == Stand.EXPIRED ? was : Stand.ANSWERED) == Stand.EXPIRED) return;   // the bound answered it
                 if (result.succeeded()) {
