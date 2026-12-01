@@ -291,14 +291,28 @@ class FunctionsNotThereTest {
         assertEquals(List.of("UTC same|falsefalsefalse", "Asia/Tokyo same|falsefalsefalse", "America/Los_Angeles same|falsefalsefalse"), answers);
     }
 
-    /** The processor's clock for static expressions is a field Rail8 fixes: where it cannot, the build fails and says why. */
+    /**
+     * The processor's clock for static expressions is a field Rail8 fixes: where a module's parse feeds no filter whose
+     * clock can be fixed, the parse fails and the build records why, in that module.
+     */
     @Test
-    void whereTheStaticClockCannotBeFixedTheBuildFails() {
-        try {
-            ModuleReader.fixStaticClock(new Object());
-            throw new AssertionError("a filter without the processor's clock was taken");
-        } catch (org.xml.sax.SAXException refused) {
-            assertEquals(ModuleReader.NO_STATIC_CLOCK, refused.getMessage());
+    void whereTheStaticClockCannotBeFixedTheBuildFails() throws Exception {
+        Flow f = flow();
+        String module = stylesheet("3.0", "<xsl:template match='/'>ok</xsl:template>");
+        f.module("clock.xsl", module);
+        byte[] bytes = module.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        try (BuildScope scope = new BuildScope(f.resources(), f.dir.resolve("clock.xsl"), bytes)) {
+            ModuleReader reader = new ModuleReader();
+            reader.setContentHandler(new org.xml.sax.helpers.DefaultHandler());
+            org.xml.sax.InputSource source = new org.xml.sax.InputSource(new java.io.ByteArrayInputStream(bytes));
+            source.setSystemId(scope.principal());
+            try {
+                reader.parse(source);
+                throw new AssertionError("a module was parsed with a clock that is not fixed");
+            } catch (org.xml.sax.SAXException refused) {
+                assertEquals(ModuleReader.NO_STATIC_CLOCK, refused.getMessage());
+            }
+            assertEquals(new Refusals.Refusal("rail8:///clock.xsl", ModuleReader.NO_STATIC_CLOCK), scope.first());
         }
     }
 

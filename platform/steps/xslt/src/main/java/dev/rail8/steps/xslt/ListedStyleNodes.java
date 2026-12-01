@@ -34,6 +34,8 @@ import net.sf.saxon.value.StringValue;
  * refused in the module that holds it and left out of the element, so the processor never acts on it.
  * <ul>
  *   <li>Every {@code xsl:output}, named or not: its {@code method} and {@code encoding} are checked against their lists.</li>
+ *   <li>Each collation a {@code default-collation} or {@code xsl:default-collation} attribute names is checked as
+ *       written, before the processor resolves it against a base.</li>
  *   <li>A collation written on {@code xsl:sort}, {@code xsl:merge-key}, {@code xsl:for-each-group} or {@code xsl:key}
  *       is checked as written, before the processor resolves it against a base. One that {@code xsl:sort} or
  *       {@code xsl:merge-key} computes is checked as computed, when the message runs, before the processor resolves it.</li>
@@ -49,10 +51,11 @@ final class ListedStyleNodes extends StyleNodeFactory {
     public ElementImpl makeElementNode(NodeInfo parent, NodeName elemName, SchemaType elemType, boolean isNilled, AttributeMap attlist,
                                        NamespaceMap namespaces, PipelineConfiguration pipe, Location location, int sequence) {
         AttributeMap checked = attlist;
-        if (elemName.getNamespaceUri().equals(NamespaceUri.XSLT) && !(parent instanceof DataElement)) {
+        if (!(parent instanceof DataElement)) {
+            boolean xslt = elemName.getNamespaceUri().equals(NamespaceUri.XSLT);
             String module = location.getSystemId();
             for (AttributeInfo attribute : attlist) {
-                Refusals.Kind refused = refused(elemName.getLocalPart(), attribute);
+                Refusals.Kind refused = xslt ? refused(elemName.getLocalPart(), attribute) : refusedOnLiteral(attribute);
                 if (refused != null) {
                     Refusals.record(module, refused.sentence);
                     checked = checked.remove(attribute.getNodeName());
@@ -67,6 +70,7 @@ final class ListedStyleNodes extends StyleNodeFactory {
         NodeName name = attribute.getNodeName();
         String value = attribute.getValue();
         if (!name.getNamespaceUri().isEmpty()) return null;
+        if (name.getLocalPart().equals("default-collation")) return defaultCollation(value);
         if (element.equals("output")) {
             if (name.getLocalPart().equals("method") && !Allowed.METHODS.contains(value.strip())) return Refusals.Kind.METHOD;
             if (name.getLocalPart().equals("encoding") && Allowed.encoding(value) == null) return Refusals.Kind.ENCODING;
@@ -75,6 +79,21 @@ final class ListedStyleNodes extends StyleNodeFactory {
         boolean collation = name.getLocalPart().equals("collation")
                 && (element.equals("key") || element.equals("for-each-group") && value.indexOf('{') < 0);
         return collation && !Allowed.collation(value.strip()) ? Refusals.Kind.COLLATION : null;
+    }
+
+    /** The kind of refusal of {@code attribute} of an element outside the XSLT namespace; {@code null} when it is not refused. */
+    private static Refusals.Kind refusedOnLiteral(AttributeInfo attribute) {
+        NodeName name = attribute.getNodeName();
+        return name.getNamespaceUri().equals(NamespaceUri.XSLT) && name.getLocalPart().equals("default-collation")
+                ? defaultCollation(attribute.getValue()) : null;
+    }
+
+    /** {@link Refusals.Kind#COLLATION} unless every collation the list {@code value} names, as written, is on the list. */
+    private static Refusals.Kind defaultCollation(String value) {
+        for (String token : value.strip().split("\\s+")) {
+            if (!token.isEmpty() && !Allowed.collation(token)) return Refusals.Kind.COLLATION;
+        }
+        return null;
     }
 
     @Override

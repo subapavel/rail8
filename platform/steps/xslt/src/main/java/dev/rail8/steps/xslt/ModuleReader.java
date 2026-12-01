@@ -309,8 +309,8 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
     }
 
     /**
-     * {@code atts} with {@code href} and {@code _href} behind a prefix of their own; refused when {@code base} is not a
-     * module or entity the compilation open on the thread read.
+     * {@code atts} with {@code href} and {@code _href} behind a prefix of their own; refused when {@code base} is not the
+     * module or entity that writes them, as the compilation open on the thread read it.
      */
     private Attributes references(Attributes atts, String base) throws SAXException {
         int shadow = atts.getIndex("", "_href");
@@ -318,7 +318,7 @@ final class ModuleReader extends XMLFilterImpl implements EntityResolver2 {
         if (href < 0) return atts;
         if (Refusals.current() instanceof BuildScope scope) {
             try {
-                scope.under(base, atts.getValue(href));
+                scope.under(here(), base, atts.getValue(href));
             } catch (XPathException refused) {
                 throw new SAXException(refused.getMessage());
             }

@@ -99,11 +99,14 @@ final class BuildScope extends Refusals.Scope {
     }
 
     /**
-     * Refuses the module reference {@code reference}, as written, under {@code base} when {@code base} is not the
-     * spelling of a file this compilation read (a base that {@code xml:base} changed, say); does nothing otherwise.
+     * Refuses the module reference {@code reference} that the module or entity {@code asking} writes, under
+     * {@code base}, when {@code base} is not the spelling of {@code asking} itself as this compilation read it (a base
+     * that {@code xml:base} changed, also to the spelling of another module, say); does nothing otherwise.
      */
-    void under(String base, String reference) throws XPathException {
-        if (base == null || !files.containsKey(base)) throw refused(base, reference, "its base is not a module this build read");
+    void under(String asking, String base, String reference) throws XPathException {
+        if (base == null || !base.equals(asking) || !files.containsKey(base)) {
+            throw refused(asking, reference, "its base is not a module this build read");
+        }
     }
 
     /** A reference with a scheme (a drive letter included), or a leading {@code /} or {@code \}. */
