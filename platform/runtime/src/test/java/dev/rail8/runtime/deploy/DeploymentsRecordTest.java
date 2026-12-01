@@ -628,6 +628,46 @@ class DeploymentsRecordTest {
     }
 
     /**
+     * As above, on a node whose last write of what it runs failed, so the undeploy writes it again once its locks are free; the
+     * timer refuses every task the node arms with the stop deadline until the undeploy has answered: the audit row's bound,
+     * freeing the pool's lock, and that write's bound. The caller is still answered {@code deploy-record-unknown}; once the timer
+     * arms again, the pool's lock is free and the node follows the record.
+     */
+    @Test
+    void aListingBoundTheTimerRefusesKeepsTheUnknownAnswer() throws Exception {
+        records.failNextListing();
+        deploy(shop("1.0.0", "v1"));
+        records.loseNextDeleteReply();
+        Ledger.Hold held = records.holdNextDelete();
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", TestActors.named("test")));
+        reachedWhile(undeploying, held.reached(), "the undeploy calls the delete of shop's record");
+        // the follow the node asks for runs beside the listing's write, so every such task is refused, not a count of them
+        timer.refuseNext(STOP_DEADLINE, "Deployments", Integer.MAX_VALUE);
+        held.release();
+
+        DeployRefusedException unknown = joinRefused(undeploying, "the delete's reply was lost");
+        assertEquals(RefusalCode.DEPLOY_RECORD_UNKNOWN, unknown.code(), unknown.getMessage());
+        timer.stopRefusing();
+        // the tick the node asked for may have failed on the refused timer, or still run: a tick asked for while it runs does nothing
+        until(() -> {
+            try {
+                OnVirtualThread.call(() -> {
+                    deployments.follow();
+                    return null;
+                });
+            } catch (Exception failed) {
+                throw new AssertionError("a tick of follow failed", failed);
+            }
+            return deployments.packages().isEmpty();
+        }, "the node follows the pool's record: shop is no longer listed");
+        until(() -> {
+            Optional<DeploymentStore.PoolLock> free = records.lock().await();
+            free.ifPresent(lock -> lock.close().await());
+            return free.isPresent();
+        }, "the pool's lock is free");
+    }
+
+    /**
      * With a stop deadline of zero the store's bound falls due at once; the undeploy's own wait for its delete is still longer, two
      * timer ticks of a millisecond: at the store's bound it is still armed, and it answers {@code deploy-record-unknown} only once
      * those have passed.

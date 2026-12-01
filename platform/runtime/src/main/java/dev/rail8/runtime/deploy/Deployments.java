@@ -1931,8 +1931,8 @@ public final class Deployments {
      * holds {@link #listing}, so a later write carries a later listing. A write that did not answer within the stop deadline may
      * still run in the store: no other starts until it ended, so it never lands after a later one. A write that fails, is refused
      * (the node's lease ended or a newer incarnation of it joined), does not answer within the stop deadline or waits for one that
-     * did not is a WARNING once per reason, and the next one writes again. Called once the node's lock and the pool's are free:
-     * after a restore, a deploy, an undeploy and a tick. Never throws.
+     * did not, or whose bound the node's timer refuses to arm, is a WARNING once per reason, and the next one writes again. Called
+     * once the node's lock and the pool's are free: after a restore, a deploy, an undeploy and a tick. Never throws.
      */
     private void writeListing() {
         if (closing) return;
@@ -1947,7 +1947,12 @@ public final class Deployments {
                 why = "the write before it, which did not answer within the stop deadline, has not ended";
             } else {
                 writing = records.writeListing(config.nodeId(), epoch, rows);
-                Future<Boolean> written = bounded(writing, "the write of what this node runs");
+                Future<Boolean> written;
+                try {
+                    written = bounded(writing, "the write of what this node runs");
+                } catch (RuntimeException refused) {   // its bound could not be armed: not waited for
+                    written = Future.failedFuture(refused);
+                }
                 written.otherwiseEmpty().await();
                 cause = written.cause();
                 why = written.failed() ? reason(cause)
