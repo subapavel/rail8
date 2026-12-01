@@ -61,9 +61,9 @@ import java.util.function.Supplier;
  * {@code false} for a type of the vendor's namespace for Java types without asking for the class,
  * {@code element-available()} answers {@code false} for an element the module's check refuses, {@code serialize()}
  * refuses a serialization parameter off the list before the processor acts on it, {@code resolve-uri()} keeps a
- * spelling of the package whole, and {@code stream-available()} is a request to read, refused. A call on {@code serialize()} whose
- * operands depend on nothing a message brings is evaluated once when it is bound, so that what it would refuse at every
- * message fails the build instead.
+ * spelling of the package whole, and {@code stream-available()} is a request to read, refused. The parameters of a call on
+ * {@code serialize()}, when they are written in the code, are checked once when it is bound, by serializing nothing with
+ * them, whatever is to be serialized: what they would refuse at every message fails the build instead.
  */
 final class ListedLibrary implements FunctionLibrary {
 
