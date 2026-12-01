@@ -95,9 +95,11 @@ class XsltStepFactoryTest {
                 + "<xsl:output method=\"text\"/><xsl:template match=\"/\"><xsl:value-of select=\"/Invoice/Id\"/></xsl:template></xsl:stylesheet>");
         factory.create(step("invoice-to-partner.xsl"), resources(DEMO_FLOWS, 65536));
         factory.create(step("copy.xsl"), resources(dir, 65536));
-        assertEquals(1, factory.compiledStylesheets(), "same bytes, one compilation");
+        assertEquals(2, factory.compiledStylesheets(), "the same bytes under another spelling: compiled on its own");
+        factory.create(step("copy.xsl"), resources(dir, 65536));
+        assertEquals(2, factory.compiledStylesheets(), "the same spelling and bytes: one compilation");
         Stage text = factory.create(step("text.xsl"), resources(dir, 65536));
-        assertEquals(2, factory.compiledStylesheets());
+        assertEquals(3, factory.compiledStylesheets());
         Envelope out = text.apply(rt.ingress("f", Headers.empty(), Buffer.buffer(INVOICE)), e -> e);
         assertEquals("4711", out.body().whole().toString());
         assertEquals("text/plain", out.header(Envelope.H_CONTENT_TYPE).orElseThrow());
@@ -181,13 +183,17 @@ class XsltStepFactoryTest {
         return Files.createDirectories(dir.resolve("flow"));
     }
 
-    /** Refused; the error names the step and {@code reference} as the stylesheet wrote it, not Saxon's absolute form. */
+    /**
+     * Refused; the error names the step and says what was refused, never the reference ({@code reference}) or a folder:
+     * the fixed sentence of a refused read in the module the step names, or that the step names no file of the package.
+     */
     void refused(StepConfig step, Path flow, String reference) {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(flow, 65536)),
                 "a stylesheet reaching outside the flow's directory must not compile");
         String m = e.getMessage();
-        assertTrue(m.contains(step.toString()) && m.contains(reference + " leaves the flow's directory"),
-                "the build error names the step and the offending reference as written (" + reference + "): " + m);
+        assertTrue(m.contains(step.toString()) && (m.contains(Flow.READ_REFUSED) || m.contains("is not a file of the flow's package")),
+                "the build error names the step and what was refused: " + m);
+        assertFalse(m.contains(reference) || m.contains(flow.getParent().toString()), "neither the reference nor a folder: " + m);
         assertEquals(0, factory.compiledStylesheets(), "a refused stylesheet is not cached");
     }
 
@@ -256,8 +262,8 @@ class XsltStepFactoryTest {
             StepConfig step = step("remote.xsl");
             IllegalArgumentException remote = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(flow, 65536)));
             String m = remote.getMessage();
-            assertTrue(m.contains(step.toString()) && m.contains("does not compile") && m.contains(url),
-                    "a module over the network is refused and the error names the step and the whole URL: " + m);
+            assertTrue(m.contains(step.toString()) && m.contains("does not compile") && m.contains(Flow.READ_REFUSED) && !m.contains(url),
+                    "a module over the network is refused and the error names the step and the fixed sentence, not the URL: " + m);
             assertEquals(0, factory.compiledStylesheets(), "a refused stylesheet is not cached");
             assertEquals(0, requests.get(), "the module over the network was never requested, not merely refused after the fetch");
         } finally {
@@ -279,25 +285,24 @@ class XsltStepFactoryTest {
         assertEquals(0, factory.compiledStylesheets(), "a stylesheet that does not compile is not cached");
     }
 
-    // FIX-6 (D-052): a stylesheet reads files at compile time beyond xsl:include / xsl:import — an external entity, a
-    // static variable, a use-when condition. Each is a read at build time and stays inside the flow's directory.
+    // Beyond xsl:include and xsl:import a stylesheet reads at the build only an entity, inside the package; a function that
+    // reads is not there, in a static variable or a use-when condition as anywhere else.
     // <tmp>/outside.txt is readable; a build that succeeds shows in its transform what it read.
 
     static final String SECRET = "SECRET-OUTSIDE";
 
     /**
      * The stylesheet must not compile; if it does, the transform's output shows what was read outside. The error names
-     * {@code reference}: as written where Saxon hands it over (an entity, {@code doc()}); its file name where Saxon hands
-     * over only the absolute URI (a static {@code unparsed-text()}, {@code use-when}).
+     * the step and {@code refused}: the fixed sentence of a refused read, or the function that is not there.
      */
-    void refusedWithoutReading(StepConfig step, Path flow, String reference) {
+    void refusedWithoutReading(StepConfig step, Path flow, String refused) {
         Stage stage;
         try {
             stage = factory.create(step, resources(flow, 65536));
         } catch (IllegalArgumentException e) {
             String m = e.getMessage();
-            assertTrue(m.contains(step.toString()) && m.contains(reference), "the build error names the step and the file (" + reference + "): " + m);
-            assertTrue(!m.contains(SECRET), "the build error carries nothing read from the file: " + m);
+            assertTrue(m.contains(step.toString()) && m.contains(refused), "the build error names the step and what was refused (" + refused + "): " + m);
+            assertTrue(!m.contains(SECRET) && !m.contains("outside.txt"), "the build error carries nothing read from the file and not its name: " + m);
             assertEquals(0, factory.compiledStylesheets(), "a refused stylesheet is not cached");
             return;
         }
@@ -306,43 +311,43 @@ class XsltStepFactoryTest {
     }
 
     @Test
-    void anExternalEntityOutsideTheFlowsDirectoryIsABuildErrorNamingTheStepAndTheFile(@TempDir Path dir) throws IOException {
+    void anExternalEntityOutsideTheFlowsDirectoryIsABuildErrorNamingTheStep(@TempDir Path dir) throws IOException {
         Path flow = flowWithOutside(dir);
         Files.writeString(flow.resolve("entity.xsl"), "<!DOCTYPE xsl:stylesheet [<!ENTITY e SYSTEM \"../outside.txt\">]>" + XSL
                 + "<xsl:output method=\"text\"/><xsl:template match=\"/\">&e;</xsl:template></xsl:stylesheet>");
         Files.writeString(dir.resolve("outside.txt"), SECRET);
-        refusedWithoutReading(step("entity.xsl"), flow, "../outside.txt");
+        refusedWithoutReading(step("entity.xsl"), flow, "rail8:///entity.xsl " + Flow.READ_REFUSED);
     }
 
     @Test
-    void aStaticVariableReadingTextOutsideTheFlowsDirectoryIsABuildErrorNamingTheStepAndTheFile(@TempDir Path dir) throws IOException {
+    void aStaticVariableReadingTextIsABuildErrorNamingTheStepAndTheFunction(@TempDir Path dir) throws IOException {
         Path flow = flowWithOutside(dir);
         Files.writeString(flow.resolve("static.xsl"), XSL + "<xsl:variable name=\"x\" static=\"yes\" select=\"unparsed-text('../outside.txt')\"/>"
                 + "<xsl:output method=\"text\"/><xsl:template match=\"/\"><xsl:value-of select=\"$x\"/></xsl:template></xsl:stylesheet>");
         Files.writeString(dir.resolve("outside.txt"), SECRET);
-        refusedWithoutReading(step("static.xsl"), flow, "outside.txt");
+        refusedWithoutReading(step("static.xsl"), flow, Flow.function("unparsed-text", 1));
     }
 
     @Test
-    void aUseWhenProbingTextOutsideTheFlowsDirectoryIsABuildErrorNamingTheStepAndTheFile(@TempDir Path dir) throws IOException {
+    void aUseWhenProbingTextIsABuildErrorNamingTheStepAndTheFunction(@TempDir Path dir) throws IOException {
         Path flow = flowWithOutside(dir);
         Files.writeString(flow.resolve("usewhen.xsl"), XSL + "<xsl:output method=\"text\"/>"
                 + "<xsl:template match=\"/\" use-when=\"unparsed-text-available('../outside.txt')\">outside.txt was read</xsl:template>"
                 + "<xsl:template match=\"/\" use-when=\"not(unparsed-text-available('../outside.txt'))\">outside.txt was probed</xsl:template></xsl:stylesheet>");
         Files.writeString(dir.resolve("outside.txt"), SECRET);
-        refusedWithoutReading(step("usewhen.xsl"), flow, "outside.txt");
+        refusedWithoutReading(step("usewhen.xsl"), flow, Flow.function("unparsed-text-available", 1));
     }
 
     @Test
-    void aStaticVariableReadingADocumentOutsideTheFlowsDirectoryIsABuildErrorNamingTheStepAndTheFile(@TempDir Path dir) throws IOException {
+    void aStaticVariableReadingADocumentIsABuildErrorNamingTheStepAndTheFunction(@TempDir Path dir) throws IOException {
         Path flow = flowWithOutside(dir);
         Files.writeString(dir.resolve("outside.txt"), "<secret>" + SECRET + "</secret>");
         Files.writeString(flow.resolve("staticdoc.xsl"), XSL + "<xsl:variable name=\"x\" static=\"yes\" select=\"string(doc('../outside.txt'))\"/>"
                 + "<xsl:output method=\"text\"/><xsl:template match=\"/\"><xsl:value-of select=\"$x\"/></xsl:template></xsl:stylesheet>");
-        refusedWithoutReading(step("staticdoc.xsl"), flow, "../outside.txt");
+        refusedWithoutReading(step("staticdoc.xsl"), flow, Flow.function("doc", 1));
     }
 
-    // FIX-6 (D-052): a static collection() / uri-collection() reads the flow's surroundings at compile time too.
+    // A static collection() or uri-collection() is not there either.
     // <tmp> holds outside.txt (the secret), other.txt and outside.xsl; '..' from <tmp>/flow/x.xsl is <tmp>/.
 
     /** The stylesheet must not compile; if it does, the transform's output shows the listing of {@code <tmp>/}. */
@@ -352,10 +357,8 @@ class XsltStepFactoryTest {
             stage = factory.create(step, resources(flow, 65536));
         } catch (IllegalArgumentException e) {
             String m = e.getMessage();
-            // the reference as written ('..') or as Saxon hands it to a collection finder: <tmp>'s file: URI (not <tmp>/flow's)
-            boolean namesReference = m.contains("..") || Pattern.compile("file:(//)?" + Pattern.quote(dir.toString()) + "/?(?![/\\w])").matcher(m).find();
-            assertTrue(m.contains(step.toString()) && namesReference, "the build error names the step and the directory '..': " + m);
-            assertFalse(m.contains("other.txt") || m.contains(SECRET), "the build error carries nothing listed or read: " + m);
+            assertTrue(m.contains(step.toString()) && m.contains(Flow.function("uri-collection", 1)), "the build error names the step and the function: " + m);
+            assertFalse(m.contains("other.txt") || m.contains(SECRET) || m.contains(dir.toString()), "the build error carries nothing listed or read, and no folder: " + m);
             assertEquals(0, factory.compiledStylesheets(), "a refused stylesheet is not cached");
             return;
         }
@@ -390,7 +393,7 @@ class XsltStepFactoryTest {
     }
 
     @Test
-    void aStaticVariableListingAUriCollectionOutsideTheFlowsDirectoryIsABuildErrorNamingTheStepAndTheReference(@TempDir Path dir) throws IOException {
+    void aStaticVariableListingAUriCollectionIsABuildErrorNamingTheStepAndTheFunction(@TempDir Path dir) throws IOException {
         Path flow = flowWithSurroundings(dir);
         Files.writeString(flow.resolve("uris.xsl"), XSL + "<xsl:variable name=\"x\" static=\"yes\" select=\"string-join(uri-collection('..'), ' ')\"/>"
                 + "<xsl:output method=\"text\"/><xsl:template match=\"/\"><xsl:value-of select=\"$x\"/></xsl:template></xsl:stylesheet>");
@@ -398,7 +401,7 @@ class XsltStepFactoryTest {
     }
 
     @Test
-    void aUseWhenListingAUriCollectionOutsideTheFlowsDirectoryIsABuildErrorNamingTheStepAndTheReference(@TempDir Path dir) throws IOException {
+    void aUseWhenListingAUriCollectionIsABuildErrorNamingTheStepAndTheFunction(@TempDir Path dir) throws IOException {
         Path flow = flowWithSurroundings(dir);
         Files.writeString(flow.resolve("uriswhen.xsl"), XSL + "<xsl:output method=\"text\"/>"
                 + "<xsl:template match=\"/\" use-when=\"exists(uri-collection('..')[ends-with(., 'outside.txt')])\">outside.txt was listed</xsl:template>"
@@ -426,27 +429,21 @@ class XsltStepFactoryTest {
     }
 
     @Test
-    void ofTwoStaticReadsOutsideTheFlowsDirectoryTheFirstIsReported(@TempDir Path dir) throws IOException {
+    void ofTwoRefusalsInAStylesheetTheFirstIsReported(@TempDir Path dir) throws IOException {
         Path flow = flowWithSurroundings(dir);
-        // unparsed-text() fails its variable; unparsed-text-available() answers false and the compilation goes on to the next
-        Files.writeString(flow.resolve("texts.xsl"), XSL + "<xsl:variable name=\"a\" static=\"yes\" select=\"unparsed-text('../outside.txt')\"/>"
-                + "<xsl:variable name=\"b\" static=\"yes\" select=\"unparsed-text('../other.txt')\"/>"
+        Files.writeString(flow.resolve("two.xsl"), XSL + "<xsl:variable name=\"a\" static=\"yes\" select=\"unparsed-text('../outside.txt')\"/>"
+                + "<xsl:variable name=\"b\" static=\"yes\" select=\"doc('../other.txt')\"/>"
                 + "<xsl:output method=\"text\"/><xsl:template match=\"/\"><xsl:value-of select=\"$a, $b\"/></xsl:template></xsl:stylesheet>");
-        Files.writeString(flow.resolve("probes.xsl"), XSL + "<xsl:variable name=\"a\" static=\"yes\" select=\"unparsed-text-available('../outside.txt')\"/>"
-                + "<xsl:variable name=\"b\" static=\"yes\" select=\"unparsed-text-available('../other.txt')\"/>"
-                + "<xsl:output method=\"text\"/><xsl:template match=\"/\"><xsl:value-of select=\"$a, $b\"/></xsl:template></xsl:stylesheet>");
-        for (String stylesheet : new String[] {"texts.xsl", "probes.xsl"}) {
-            StepConfig step = step(stylesheet);
-            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(flow, 65536)), stylesheet);
-            String m = e.getMessage();
-            assertTrue(m.contains(step.toString()) && m.contains("outside.txt") && !m.contains("other.txt"),
-                    stylesheet + ": the build error names the first read outside the directory (outside.txt), not a later one: " + m);
-        }
+        StepConfig step = step("two.xsl");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(flow, 65536)));
+        String m = e.getMessage();
+        assertTrue(m.contains(step.toString()) && m.contains(Flow.function("unparsed-text", 1)) && !m.contains("doc#1"),
+                "the build error names the first refusal, not a later one: " + m);
         assertEquals(0, factory.compiledStylesheets(), "a refused stylesheet is not cached");
     }
 
     @Test
-    void aStaticUriCollectionWithAQueryInsideTheFlowsDirectoryListsItsFiles(@TempDir Path dir) throws IOException {
+    void aStaticUriCollectionInsideTheFlowsDirectoryIsABuildErrorToo(@TempDir Path dir) throws IOException {
         Path flow = flowWithSurroundings(dir);
         Files.createDirectory(flow.resolve("sub"));
         Files.writeString(flow.resolve("sub/base.xsl"), XSL + "</xsl:stylesheet>");
@@ -455,10 +452,9 @@ class XsltStepFactoryTest {
         Files.writeString(flow.resolve("listing.xsl"), XSL
                 + "<xsl:variable name=\"x\" static=\"yes\" select=\"string-join(uri-collection('sub?select=*.xsl') ! tokenize(., '/')[last()], ' ')\"/>"
                 + "<xsl:output method=\"text\"/><xsl:template match=\"/\"><xsl:value-of select=\"$x\"/></xsl:template></xsl:stylesheet>");
-        Stage stage = factory.create(step("listing.xsl"), resources(flow, 65536));
-        String out = stage.apply(rt.ingress("f", Headers.empty(), Buffer.buffer(INVOICE)), e -> e).body().whole().toString();
-        assertEquals(java.util.Set.of("base.xsl", "deep.xsl"), java.util.Set.of(out.split(" ")),
-                "a directory collection inside the flow's directory, with Saxon's ?select= query, lists its matching files: " + out);
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step("listing.xsl"), resources(flow, 65536)));
+        assertTrue(e.getMessage().contains(Flow.function("uri-collection", 1)) && !e.getMessage().contains("base.xsl"),
+                "a listing inside the package is not there either: " + e.getMessage());
     }
 
     @Test
@@ -469,8 +465,8 @@ class XsltStepFactoryTest {
         StepConfig step = step("default.xsl");
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(flow, 65536)));
         String m = e.getMessage();
-        assertTrue(m.contains(step.toString()) && m.contains("does not compile") && m.contains("No default collection has been defined"),
-                "the build error names the step and Saxon's reason (no default collection): " + m);
+        assertTrue(m.contains(step.toString()) && m.contains("does not compile") && m.contains(Flow.function("collection", 0)),
+                "the build error names the step and the function: " + m);
         assertFalse(m.contains("NullPointerException"), "the default collection's null URI is not reported as a null pointer: " + m);
         assertEquals(0, factory.compiledStylesheets(), "a stylesheet that does not compile is not cached");
     }
@@ -488,9 +484,9 @@ class XsltStepFactoryTest {
         Files.writeString(flow.resolve("common.xsl"), XSL + "<xsl:template name=\"common\">common:<xsl:value-of select=\"count(//Line)\"/></xsl:template></xsl:stylesheet>");
         Files.writeString(flow.resolve("data/codes.txt"), "A,B");
         Files.writeString(flow.resolve("unused.xsl"), XSL + "<xsl:template name=\"unused\">unused</xsl:template></xsl:stylesheet>");
-        Files.writeString(flow.resolve("main.xsl"), XSL + "<xsl:import href=\"sub/base.xsl\"/><xsl:include href=\"lib.xsl\"/><xsl:output method=\"text\"/>"
-                + "<xsl:variable name=\"codes\" static=\"yes\" select=\"unparsed-text('data/codes.txt')\"/>"
-                + "<xsl:template match=\"/\"><xsl:call-template name=\"lib\"/>|<xsl:call-template name=\"base\"/>|codes:<xsl:value-of select=\"$codes\"/></xsl:template></xsl:stylesheet>");
+        Files.writeString(flow.resolve("main.xsl"), "<!DOCTYPE xsl:stylesheet [<!ENTITY codes SYSTEM \"data/codes.txt\">]>" + XSL
+                + "<xsl:import href=\"sub/base.xsl\"/><xsl:include href=\"lib.xsl\"/><xsl:output method=\"text\"/>"
+                + "<xsl:template match=\"/\"><xsl:call-template name=\"lib\"/>|<xsl:call-template name=\"base\"/>|codes:&codes;</xsl:template></xsl:stylesheet>");
         List<Path> reads = new ArrayList<>();
         StepResources resources = new StepResources(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), 65536, flow, reads::add);
 
@@ -498,12 +494,12 @@ class XsltStepFactoryTest {
 
         Envelope out = stage.apply(rt.ingress("f", Headers.empty(), Buffer.buffer(INVOICE)), e -> e);
         assertEquals("lib:4711|base:CZK|common:2|codes:A,B", out.body().whole().toString(),
-                "fixture: the include, the import, the import's own include and the static text all took part in the compile");
+                "fixture: the include, the import, the import's own include and the entity all took part in the compile");
         Path root = flow.toAbsolutePath().normalize();
         Set<Path> expected = Set.of(root.resolve("main.xsl"), root.resolve("lib.xsl"), root.resolve("sub/base.xsl"), root.resolve("common.xsl"),
                 root.resolve("data/codes.txt"));
         assertEquals(expected, new HashSet<>(reads),
-                "the stylesheet the flow names, its xsl:include, its xsl:import, that module's own include and the static unparsed-text() are"
+                "the stylesheet the flow names, its xsl:include, its xsl:import, that module's own include and the entity are"
                         + " reported, as absolute paths in the flow's directory; the unused module beside them is not: " + reads);
     }
 }

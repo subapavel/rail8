@@ -4,11 +4,9 @@ import dev.rail8.api.Body;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Expressions;
 import dev.rail8.api.StepFactory;
-import net.sf.saxon.Configuration;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XdmNode;
-import org.xml.sax.XMLReader;
 
 import javax.xml.transform.stream.StreamSource;
 import java.io.ByteArrayInputStream;
@@ -27,7 +25,7 @@ import java.util.List;
  */
 public final class SaxonXml {
 
-    private final Processor processor = new Processor(new SelfContainedSources());
+    private final Processor processor = new Processor(new ClosedConfiguration());
 
     public Processor processor() { return processor; }
 
@@ -40,19 +38,6 @@ public final class SaxonXml {
     /** The envelope's body as a document, parsed once per body. */
     public XdmNode document(Envelope e) {
         return e.view(XdmNode.class, body -> parse(e.id(), body));
-    }
-
-    /**
-     * Saxon-HE's configuration whose parser of every source document — a body, the text of {@code parse-xml()} and
-     * {@code parse-xml-fragment()} — is a {@link SelfContainedXmlReader}, which opens nothing a document names. A
-     * stylesheet keeps Saxon's own parser.
-     */
-    private static final class SelfContainedSources extends Configuration {
-
-        @Override public XMLReader getSourceParser() { return new SelfContainedXmlReader(); }
-
-        /** Does nothing: each reader returns its JDK parser to its own pool when its parse ends. */
-        @Override public void reuseSourceParser(XMLReader parser) { }
     }
 
     private XdmNode parse(String messageId, Body body) {

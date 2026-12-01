@@ -35,7 +35,9 @@ import java.util.concurrent.BlockingQueue;
  * It is the JDK's own SAX parser with its features for external DTDs and external entities switched off, which a
  * caller cannot switch back on; the parser's limits on entity expansion stay as they are. Its entity resolver refuses
  * every request and cannot be replaced: with those features off the parser makes none. No validation and no XInclude
- * unless the caller asks for them, as with the JDK's parser.
+ * unless the caller asks for them, as with the JDK's parser. The system identifier of an unparsed entity or a notation
+ * is reported as the document writes it, never made absolute against a base. It parses only the bytes or characters
+ * it is handed: a source that only names a file or an address is refused, at both entry points.
  *
  * <p>One instance serves one parse. On the first call that needs one it borrows a JDK parser from a pool of at most
  * {@value #POOL_SIZE} the class holds, or makes one from the class's factory when the pool is empty, so no parser
@@ -54,7 +56,8 @@ final class SelfContainedXmlReader implements XMLReader {
             "http://apache.org/xml/features/nonvalidating/load-external-dtd", false,
             "http://xml.org/sax/features/external-general-entities", false,
             "http://xml.org/sax/features/external-parameter-entities", false,
-            "http://xml.org/sax/features/use-entity-resolver2", false);
+            "http://xml.org/sax/features/use-entity-resolver2", false,
+            "http://xml.org/sax/features/resolve-dtd-uris", false);
 
     private static final SAXParserFactory FACTORY = factory();
     private static final BlockingQueue<XMLReader> POOL = new ArrayBlockingQueue<>(POOL_SIZE);
@@ -171,8 +174,14 @@ final class SelfContainedXmlReader implements XMLReader {
 
     @Override public ErrorHandler getErrorHandler() { return parser().getErrorHandler(); }
 
+    /** Refuses a source that brings neither bytes nor characters, which the parser would open by its name. */
     @Override
     public void parse(InputSource input) throws IOException, SAXException {
+        if (input == null || input.getByteStream() == null && input.getCharacterStream() == null) {
+            open();
+            done = true;
+            throw new SAXException("a source to parse brings neither bytes nor characters, and is not opened");
+        }
         XMLReader parser = jdk();
         jdk = null;
         done = true;
@@ -180,7 +189,13 @@ final class SelfContainedXmlReader implements XMLReader {
         giveBack(parser);
     }
 
-    @Override public void parse(String systemId) throws IOException, SAXException { parse(new InputSource(systemId)); }
+    /** Refuses: a system identifier only names a file or an address, which is not opened. */
+    @Override
+    public void parse(String systemId) throws SAXException {
+        open();
+        done = true;
+        throw new SAXException("a source to parse brings neither bytes nor characters, and is not opened");
+    }
 
     /** {@code parser} back in the pool, as this instance found it; dropped when it cannot be restored or the pool is full. */
     private void giveBack(XMLReader parser) {

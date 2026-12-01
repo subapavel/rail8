@@ -25,6 +25,13 @@ public final class XmlException extends RuntimeException implements Fault {
         this.kind = Objects.requireNonNull(kind, "kind");
     }
 
+    /** A failure whose text is {@code what} alone, with the message id: no text of a cause is added. */
+    public XmlException(String messageId, Kind kind, String what) {
+        super(what + " (message " + messageId + ")");
+        this.messageId = Objects.requireNonNull(messageId, "messageId");
+        this.kind = Objects.requireNonNull(kind, "kind");
+    }
+
     public String messageId() { return messageId; }
 
     /** {@link Fault.Kind#MALFORMED} when the input could not be parsed, {@link Fault.Kind#INTERNAL} otherwise. */

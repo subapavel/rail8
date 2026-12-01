@@ -33,6 +33,11 @@ import java.util.function.Predicate;
  * {@code split-<i>}, through {@link Envelope#nextKey(String)}, so suffixed with the run's attempt from the
  * second on — within the flow's body limit. An atomic item cannot be a part: the message fails.
  *
+ * <p>An expression is compiled under the module's configuration ({@link ClosedConfiguration}) and reads nothing, at the
+ * build or at a message. A function off the module's list does not build: the error names the function and never the
+ * text of the expression. A request or a value the module refuses while a message is evaluated fails the message with
+ * the fixed sentence of its kind, whatever the processor did with it.
+ *
  * @since 0.1
  */
 public final class XPathExpressions implements Expressions {
@@ -51,64 +56,87 @@ public final class XPathExpressions implements Expressions {
 
     @Override
     public Predicate<Envelope> predicate(String expression, StepResources resources) {
-        XPathExecutable compiled = compile(expression);
-        return e -> {
-            try {
-                return selector(compiled, e).effectiveBooleanValue();
-            } catch (SaxonApiException x) {
-                throw new XmlException(e.id(), dev.rail8.api.Fault.Kind.INTERNAL, "xpath '" + expression + "' failed", x);
-            }
-        };
+        XPathExecutable compiled = compile(expression, resources);
+        return e -> evaluate(e, expression, () -> selector(compiled, e).effectiveBooleanValue());
     }
 
     @Override
     public Function<Envelope, Optional<String>> value(String expression, StepResources resources) {
-        XPathExecutable compiled = compile(expression);
-        return e -> {
-            try {
-                XdmValue v = selector(compiled, e).evaluate();
-                return v.size() == 0 ? Optional.empty() : Optional.of(v.itemAt(0).getStringValue());
-            } catch (SaxonApiException x) {
-                throw new XmlException(e.id(), dev.rail8.api.Fault.Kind.INTERNAL, "xpath '" + expression + "' failed", x);
-            }
-        };
+        XPathExecutable compiled = compile(expression, resources);
+        return e -> evaluate(e, expression, () -> {
+            XdmValue v = selector(compiled, e).evaluate();
+            return v.size() == 0 ? Optional.<String>empty() : Optional.of(v.itemAt(0).getStringValue());
+        });
     }
 
     @Override
     public Function<Envelope, List<Body>> parts(String expression, StepResources resources) {
-        XPathExecutable compiled = compile(expression);
+        XPathExecutable compiled = compile(expression, resources);
         long maxBodyBytes = resources.maxBodyBytes();
-        return e -> {
+        return e -> evaluate(e, expression, () -> {
             List<Body> parts = new ArrayList<>();
-            try {
-                int i = 0;
-                for (XdmItem item : selector(compiled, e).evaluate()) {
-                    if (!(item instanceof XdmNode node)) {
-                        throw new XmlException(e.id(), dev.rail8.api.Fault.Kind.INTERNAL, "xpath '" + expression + "' selected an item that is not a node", new SaxonApiException(String.valueOf(item)));
-                    }
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    Serializer serializer = xml.processor().newSerializer(out);
-                    serializer.setOutputProperty(Serializer.Property.OMIT_XML_DECLARATION, "yes");
-                    serializer.serializeNode(node);
-                    BlobKey key = e.nextKey("split-" + i++);
-                    parts.add(resources.blobs().write(key, Buffer.buffer(out.toByteArray()), maxBodyBytes).await());
+            int i = 0;
+            for (XdmItem item : selector(compiled, e).evaluate()) {
+                if (!(item instanceof XdmNode node)) {
+                    throw new XmlException(e.id(), dev.rail8.api.Fault.Kind.INTERNAL, "xpath '" + expression + "' selected an item that is not a node", new SaxonApiException(String.valueOf(item)));
                 }
-            } catch (SaxonApiException x) {
-                throw new XmlException(e.id(), dev.rail8.api.Fault.Kind.INTERNAL, "xpath '" + expression + "' failed", x);
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                Serializer serializer = xml.processor().newSerializer(out);
+                serializer.setOutputProperty(Serializer.Property.OMIT_XML_DECLARATION, "yes");
+                serializer.serializeNode(node);
+                BlobKey key = e.nextKey("split-" + i++);
+                parts.add(resources.blobs().write(key, Buffer.buffer(out.toByteArray()), maxBodyBytes).await());
             }
             return List.copyOf(parts);
-        };
+        });
     }
 
-    private XPathExecutable compile(String expression) {
-        Objects.requireNonNull(expression, "expression");
-        try {
-            XPathCompiler compiler = xml.processor().newXPathCompiler();
-            compiler.setBaseURI(BASE_URI);
-            return compiler.compile(expression);
-        } catch (SaxonApiException e) {
-            throw new IllegalArgumentException("not a valid xpath '" + expression + "': " + e.getMessage(), e);
+    /** One evaluation for {@code e}, which the processor's errors and the module's refusals fail. */
+    private interface Evaluation<T> {
+        T run() throws SaxonApiException;
+    }
+
+    private static <T> T evaluate(Envelope e, String expression, Evaluation<T> evaluation) {
+        try (Refusals.Run run = new Refusals.Run()) {
+            T result;
+            try {
+                result = evaluation.run();
+            } catch (SaxonApiException | XmlException x) {
+                if (run.first() != null) throw refused(e, run);
+                if (x instanceof XmlException failed) throw failed;
+                throw new XmlException(e.id(), dev.rail8.api.Fault.Kind.INTERNAL, "xpath '" + expression + "' failed", x);
+            }
+            if (run.first() != null) throw refused(e, run);
+            return result;
         }
+    }
+
+    /** The failure of a message in which the module refused a request or a value: the fixed sentence of its kind. */
+    private static XmlException refused(Envelope e, Refusals.Run run) {
+        return new XmlException(e.id(), dev.rail8.api.Fault.Kind.INTERNAL, "an xpath expression failed: " + run.first().what());
+    }
+
+    private XPathExecutable compile(String expression, StepResources resources) {
+        Objects.requireNonNull(expression, "expression");
+        try (BuildScope scope = new BuildScope(resources)) {
+            XPathExecutable compiled;
+            try {
+                XPathCompiler compiler = xml.processor().newXPathCompiler();
+                compiler.setBaseURI(BASE_URI);
+                compiled = compiler.compile(expression);
+            } catch (SaxonApiException e) {
+                if (scope.first() != null) throw doesNotBuild(scope);
+                throw new IllegalArgumentException("not a valid xpath '" + expression + "': " + e.getMessage(), e);
+            }
+            if (scope.first() != null) throw doesNotBuild(scope);
+            return compiled;
+        }
+    }
+
+    /** The build error of an expression the module refused something in: what was refused, never the expression's text. */
+    private static IllegalArgumentException doesNotBuild(BuildScope scope) {
+        String what = scope.first().what();
+        return new IllegalArgumentException(what.startsWith("uses ") ? "an xpath expression " + what : "an xpath expression does not build: " + what);
     }
 
     private XPathSelector selector(XPathExecutable compiled, Envelope e) throws SaxonApiException {
