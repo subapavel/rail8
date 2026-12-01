@@ -20,7 +20,7 @@ import java.util.TreeMap;
  * One compilation of a flow's code on the calling thread: a stylesheet with every module it includes or imports and
  * every entity they name, or an expression, which reads nothing. It is the only place a module or an entity is read:
  * {@link #read} turns a request into a file of the flow's package or of a dependency, confined by
- * {@link StepResources#resolve} as the build always confined it, reads its bytes and hands them on under the file's
+ * {@link StepResources#resolve}, reads its bytes and hands them on under the file's
  * spelling. The processor is told no path of the node.
  *
  * <p>A file's spelling is its place in its holder, in a URI of Rail8's own: {@code rail8:///flows/enrich.xsl} for a

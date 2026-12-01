@@ -12,7 +12,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-/** What a flow's code does today with the allowed functions, elements and modules builds and answers as before. */
+/** A flow's code made of the allowed functions, elements and modules builds and answers. */
 class StillBuildsTest {
 
     static final Path EXAMPLES = Path.of("../../../examples");
@@ -20,7 +20,7 @@ class StillBuildsTest {
     @TempDir Path tmp;
 
     @Test
-    void aStylesheetOfTheOrdinaryFeaturesBuildsAndAnswersAsBefore() throws IOException {
+    void aStylesheetOfTheOrdinaryFeaturesBuildsAndAnswers() throws IOException {
         try (Flow flow = new Flow(tmp)) {
             flow.module("lib/inc.xsl", "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0'><xsl:template name='inc'>inc</xsl:template></xsl:stylesheet>");
             flow.module("lib/imp.xsl", "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0'><xsl:template name='imp'>imp</xsl:template></xsl:stylesheet>");

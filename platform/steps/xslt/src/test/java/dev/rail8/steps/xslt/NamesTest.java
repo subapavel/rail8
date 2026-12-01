@@ -138,7 +138,7 @@ class NamesTest {
     }
 
     @Test
-    void aReferenceReachesTheFileItReachedBefore(@TempDir Path root) {
+    void aReferenceReachesTheFileOfItsPackageOrDependency(@TempDir Path root) {
         Path pkg = root.resolve("pkg");
         write(pkg.resolve("a/b/c.xsl"), module("<xsl:template name='c'>c</xsl:template>"));
         write(pkg.resolve("a/b.xsl"), module("<xsl:include href='b/c.xsl'/><xsl:template name='b'>b</xsl:template>"));

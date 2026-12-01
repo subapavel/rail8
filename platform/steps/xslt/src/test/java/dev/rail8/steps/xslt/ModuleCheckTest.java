@@ -160,8 +160,10 @@ class ModuleCheckTest {
                 "<xsl:template match='/' use-when='false()'><xsl:sequence select=\"fn:doc#1\" xmlns:fn='" + FunctionsNotThereTest.FN + "'/></xsl:template>",
                 "<xsl:template match='/' use-when='false()'><xsl:sequence select=\"Q{" + FunctionsNotThereTest.FN + "}document('x')\"/></xsl:template>",
                 "<xsl:template match='/' use-when='false()'><xsl:sequence select=\"v:eval('1')\" xmlns:v='http://saxon.sf.net/'/></xsl:template>",
-                "<xsl:template match='/'><out xsl:use-when='false()'><xsl:value-of select=\"json-doc('inside.json')\"/></out></xsl:template>"};
-        String[] named = {"doc", "doc", "unparsed-text", "environment-variable", "fn:doc#1", "Q{" + FunctionsNotThereTest.FN + "}document", "v:eval", "json-doc"};
+                "<xsl:template match='/'><out xsl:use-when='false()'><xsl:value-of select=\"json-doc('inside.json')\"/></out></xsl:template>",
+                "<xsl:template match='/' _use-when=\"{'false()'}\"><xsl:value-of select=\"doc('inside.xml')\"/></xsl:template>"};
+        String[] named = {"doc", "doc", "unparsed-text", "environment-variable", "fn:doc#1", "Q{" + FunctionsNotThereTest.FN + "}document", "v:eval", "json-doc",
+                "doc"};
         for (int i = 0; i < branches.length; i++) {
             flow.module("b" + i + ".xsl", "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0' expand-text='yes'>" + branches[i] + "</xsl:stylesheet>");
             expect("b" + i + ".xsl", "rail8:///b" + i + ".xsl", "uses the function " + named[i] + NOT_AVAILABLE);
