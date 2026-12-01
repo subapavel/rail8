@@ -784,7 +784,8 @@ its list at a message fails that message with a fixed sentence that names neithe
 expression. The build reads the stylesheet the step names, every module it includes or imports and
 every entity they declare, from the package and its dependencies only, and hands them to Saxon under
 names of the form `rail8:///path` (the package) and `rail8://dependency/path`: no folder of the node
-reaches Saxon, a result or an error text. A compiled stylesheet serves another build only when that
+reaches Saxon, a result or an error text. A build refused for a reference names the module and the
+reference as written when it is relative, and an absolute reference by its kind only. A compiled stylesheet serves another build only when that
 build reads files of the same names and the same bytes.
 
 ### Plugins

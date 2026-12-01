@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 /**
  * One compilation of a flow's code on the calling thread: a stylesheet with every module it includes or imports and
@@ -68,21 +69,22 @@ final class BuildScope extends Refusals.Scope {
      * The file {@code reference}, as written, names from the module or entity {@code asking}, read. Refused when
      * {@code asking} is not the spelling of a file this compilation read (a base that {@code xml:base} changed, say),
      * when the reference is written in Rail8's own scheme, and when {@link StepResources#resolve} refuses it; a refused
-     * request is recorded, never reported as read.
+     * request is recorded, never reported as read. The refusal of a relative reference names it as written
+     * ({@link #written}) and why; that of an absolute one (a scheme, or a leading {@code /} or {@code \}) names its kind only.
      *
-     * @throws XPathException the refusal, in its fixed sentence; or, for a file of the package that cannot be read, a text
-     *                        naming it by its spelling
+     * @throws XPathException the refusal; or, for a file of the package that cannot be read, a text naming it by its
+     *                        spelling
      */
     Read read(String asking, String reference) throws XPathException {
+        if (reference == null) throw Refusals.refuse(Refusals.Kind.READ);
         Path base = asking == null ? null : files.get(asking);
-        if (base == null || reference == null || reference.strip().toLowerCase(Locale.ROOT).startsWith(SCHEME + ":")) {
-            throw Refusals.refuse(Refusals.Kind.READ);
-        }
+        if (base == null) throw refused(asking, reference, "its base is not a module this build read");
+        if (reference.strip().toLowerCase(Locale.ROOT).startsWith(SCHEME + ":")) throw refused(asking, reference, "it is written in Rail8's own scheme");
         Path file;
         try {
             file = resources.resolve(base.toUri().toString(), reference);
         } catch (IllegalArgumentException outside) {
-            throw Refusals.refuse(Refusals.Kind.READ);
+            throw refused(asking, reference, uri(reference) ? "it leaves " + holder(asking) : "it is not a URI");
         }
         String spelling = spelling(file, resources);
         byte[] bytes;
@@ -94,6 +96,50 @@ final class BuildScope extends Refusals.Scope {
         files.put(spelling, file);
         reads.read(asking, reference, spelling, resources.hasher().hashOf(Buffer.buffer(bytes)));
         return new Read(spelling, bytes);
+    }
+
+    /** A reference with a scheme (a drive letter included), or a leading {@code /} or {@code \}. */
+    private static final Pattern ABSOLUTE = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*:|[/\\\\]");
+
+    /** The most characters of a reference a refusal names. */
+    static final int WRITTEN = 200;
+
+    /**
+     * {@code reference} as a refusal names it: in quotes, its first {@value #WRITTEN} characters followed by {@code …}
+     * when it is longer, every control character as {@code ?}.
+     */
+    static String written(String reference) {
+        int cut = reference.codePointCount(0, reference.length()) > WRITTEN ? reference.offsetByCodePoints(0, WRITTEN) : reference.length();
+        StringBuilder text = new StringBuilder("'");
+        reference.substring(0, cut).codePoints().forEach(c -> text.appendCodePoint(Character.isISOControl(c) ? '?' : c));
+        return text.append(cut < reference.length() ? "\u2026'" : "'").toString();
+    }
+
+    /**
+     * Records the refusal of {@code reference}, asked from the module {@code asking} names, and answers the exception that
+     * carries it: a relative reference as written and {@code why}, an absolute one by its kind.
+     */
+    private static XPathException refused(String asking, String reference, String why) {
+        String what = ABSOLUTE.matcher(reference.strip()).lookingAt() ? "an absolute reference was refused"
+                : "the reference " + written(reference) + " was refused: " + why;
+        Refusals.record(asking, what);
+        return new XPathException(what);
+    }
+
+    private static boolean uri(String reference) {
+        try {
+            new URI(reference);
+            return true;
+        } catch (URISyntaxException x) {
+            return false;
+        }
+    }
+
+    /** The holder of the module {@code spelling}, in words: the package, or the dependency by its name. */
+    private static String holder(String spelling) {
+        int from = (SCHEME + "://").length();
+        String name = spelling.substring(from, spelling.indexOf('/', from));
+        return name.isEmpty() ? "the package" : "the dependency " + name;
     }
 
     /** The module {@code spelling} is being parsed on this thread until {@link #parsed}. */

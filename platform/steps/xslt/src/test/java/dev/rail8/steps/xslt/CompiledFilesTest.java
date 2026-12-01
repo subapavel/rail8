@@ -53,7 +53,7 @@ class CompiledFilesTest {
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, cache.resources(second)),
                 "an include written as an absolute path stays where it is: the next flow's build reads it there and is refused");
-        assertTrue(e.getMessage().contains("rail8:///main.xsl " + Flow.READ_REFUSED), e.getMessage());
+        assertTrue(e.getMessage().contains("rail8:///main.xsl " + Flow.ABSOLUTE_REFUSED), e.getMessage());
         assertFalse(e.getMessage().contains(a.toString()) || e.getMessage().contains(b.toString()), "no folder: " + e.getMessage());
         assertEquals(1, factory.compiledStylesheets());
     }
