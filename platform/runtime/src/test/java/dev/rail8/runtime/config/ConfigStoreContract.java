@@ -3509,4 +3509,243 @@ abstract class ConfigStoreContract {
         JsonObject unverified = object(dryRun(a, EVERYTHING, files), f.ref());
         assertEquals(List.of(false, "changed"), List.of(unverified.getBoolean("inForce"), unverified.getString("change")), unverified.encode());
     }
+
+    // ------------------------------------------------------------------------------------------------- every verb
+
+    /**
+     * The writes of one object by one node, each stating the token the write before it answered, its {@code etag} or, for a
+     * stop and a start, its {@code run}; never one a read gives. A refused write leaves the answer carried as it was.
+     */
+    final class Carried {
+        private final Node n;
+        private final Ref ref;
+        private ConfigStore.ObjectView last;
+
+        /** Starts from the object as {@code n} reads it, that of a key no row holds included. */
+        Carried(Node n, Ref ref) {
+            this.n = n;
+            this.ref = ref;
+            last = answer(n, ref);
+        }
+
+        /** The answer of the last write that went through, or the first read. */
+        JsonObject last() {
+            return last.json();
+        }
+
+        /** Writes {@code change} by {@code actor}; its answer is carried from now on. */
+        ConfigStore.ObjectView write(Actor actor, Change change) {
+            last = ConfigStoreContract.this.write(n, actor, ref, change);
+            return last;
+        }
+    }
+
+    /** What the answer of a write shows of its object. */
+    enum Answer { REFUSED, DRAFT, REMOVAL_DRAFT, NO_DRAFT, CONSENTED, WITHDRAWN, IN_FORCE, STOPPED, STARTED }
+
+    /** The secrets' uses of the object after a write: as they were, or those its body in force names. */
+    enum Uses { AS_THEY_WERE, OF_THE_BODY_IN_FORCE }
+
+    /**
+     * What a write answers and leaves: what its answer shows, the status and code of its refusal or null, by how much it raises
+     * the version, the change of the history row it adds or null for none, the action of the audit row it adds or null for
+     * none, and the secrets' uses.
+     */
+    record Outcome(Answer answer, String refusal, int raises, String history, String audit, Uses uses) {
+        static Outcome refused(String refusal) {
+            return new Outcome(Answer.REFUSED, refusal, 0, null, null, Uses.AS_THEY_WERE);
+        }
+
+        static Outcome written(Answer answer, String history, String audit) {
+            return new Outcome(answer, null, 0, history, audit, Uses.AS_THEY_WERE);
+        }
+    }
+
+    /** Every action of the audit a write of {@link ConfigStore} writes. */
+    static final List<String> ACTIONS = List.of("config.activate", "config.consent", "config.stop", "config.start", "config.mocks",
+            "config.import");
+
+    /**
+     * The table of verbs: what {@code change} of an object of {@code kind} answers and leaves, when the object is in the state the
+     * verb works on (a draft to consent to, to discard or to activate, a version in force to stop, start or go back from).
+     */
+    static Outcome outcome(Ref.Kind kind, Change change) {
+        return switch (change) {
+            case Change.Save s -> switch (kind) {
+                case CONNECTION -> Outcome.written(Answer.DRAFT, "save", null);
+                case SYSTEM -> Outcome.refused("400 bad-request");
+            };
+            case Change.SaveSystem s -> switch (kind) {
+                case CONNECTION -> Outcome.refused("400 bad-request");
+                case SYSTEM -> Outcome.written(Answer.DRAFT, "save", null);
+            };
+            case Change.Remove r -> switch (kind) {
+                case CONNECTION, SYSTEM -> Outcome.written(Answer.REMOVAL_DRAFT, "save", null);
+            };
+            case Change.GoBack g -> switch (kind) {
+                case CONNECTION, SYSTEM -> Outcome.written(Answer.DRAFT, "save", null);
+            };
+            case Change.Discard d -> switch (kind) {
+                case CONNECTION, SYSTEM -> Outcome.written(Answer.NO_DRAFT, "discard", null);
+            };
+            case Change.Consent c -> switch (kind) {
+                case CONNECTION -> Outcome.written(c.digest().isPresent() ? Answer.CONSENTED : Answer.WITHDRAWN, null, "config.consent");
+                case SYSTEM -> Outcome.refused("409 nothing-to-consent");
+            };
+            case Change.Activate a -> switch (kind) {
+                case CONNECTION -> new Outcome(Answer.IN_FORCE, null, 1, "activate", "config.activate", Uses.OF_THE_BODY_IN_FORCE);
+                case SYSTEM -> new Outcome(Answer.IN_FORCE, null, 1, "activate", "config.activate", Uses.AS_THEY_WERE);
+            };
+            case Change.Stop s -> switch (kind) {
+                case CONNECTION -> Outcome.written(Answer.STOPPED, "stop", "config.stop");
+                case SYSTEM -> Outcome.refused("400 bad-request");
+            };
+            case Change.Start s -> switch (kind) {
+                case CONNECTION -> Outcome.written(Answer.STARTED, "start", "config.start");
+                case SYSTEM -> Outcome.refused("400 bad-request");
+            };
+            case Change.Mocks m -> switch (kind) {
+                case CONNECTION, SYSTEM -> Outcome.refused("400 bad-request");
+            };
+        };
+    }
+
+    /**
+     * The writes the table is checked with, in order, each made from the answer of the last write that went through: every
+     * change, each verb over an object it works on, with versions 1 to 4 put in force, the third by going back to the first and
+     * the fourth a removal.
+     */
+    static List<Function<JsonObject, Change>> script(Ref.Kind kind) {
+        Function<JsonObject, Change> activate = e -> new Change.Activate(e.getString("etag"), Optional.empty(), Optional.empty());
+        Function<JsonObject, Change> discard = e -> new Change.Discard(e.getString("etag"));
+        Function<JsonObject, Change> goBack = e -> new Change.GoBack(e.getString("etag"), 1);
+        Function<JsonObject, Change> remove = e -> new Change.Remove(e.getString("etag"));
+        Function<JsonObject, Change> stop = e -> new Change.Stop(e.getString("run"));
+        Function<JsonObject, Change> start = e -> new Change.Start(e.getString("run"));
+        Function<JsonObject, Change> mocks = e -> new Change.Mocks(false, true, Optional.empty());
+        return switch (kind) {
+            case CONNECTION -> {
+                Function<JsonObject, Change> partner = e -> new Change.Save(e.getString("etag"), "web", PARTNER, Optional.empty());
+                Function<JsonObject, Change> plain = e -> new Change.Save(e.getString("etag"), "web", PLAIN, Optional.empty());
+                Function<JsonObject, Change> consent = e -> new Change.Consent(e.getString("etag"), Optional.of(consentDigest(e)));
+                Function<JsonObject, Change> withdraw = e -> new Change.Consent(e.getString("etag"), Optional.empty());
+                yield List.of(partner, e -> new Change.SaveSystem(e.getString("etag"), "ACME"), mocks, consent, withdraw, consent, activate,
+                        stop, start, plain, discard, plain, activate, goBack, activate, remove, activate);
+            }
+            case SYSTEM -> {
+                Function<JsonObject, Change> acme = e -> new Change.SaveSystem(e.getString("etag"), "ACME");
+                Function<JsonObject, Change> test = e -> new Change.SaveSystem(e.getString("etag"), "ACME test");
+                yield List.of(acme, e -> new Change.Save(e.getString("etag"), "web", PLAIN, Optional.empty()), stop, start,
+                        e -> new Change.Consent(e.getString("etag"), Optional.of("00")), e -> new Change.Consent(e.getString("etag"), Optional.empty()),
+                        mocks, activate, test, discard, test, activate, goBack, activate, remove, activate);
+            }
+        };
+    }
+
+    /** The object {@code ref} as {@code n} reads it, that of a key no row holds included. */
+    ConfigStore.ObjectView answer(Node n, Ref ref) {
+        try {
+            return read(n, ref);
+        } catch (ConfigRefusal notFound) {
+            return seen(notFound.object().orElseThrow());
+        }
+    }
+
+    /** The count of the audit rows of each action of {@link #ACTIONS}, in that order. */
+    List<Integer> auditCounts() {
+        return ACTIONS.stream().map(action -> audited(action).size()).toList();
+    }
+
+    /** The names of the secrets the version in force of {@code answer} names, in name order; none for a removal. */
+    static List<String> secretsInForce(JsonObject answer) {
+        JsonObject values = answer.getJsonObject("inForce").getJsonObject("values");
+        TreeSet<String> names = new TreeSet<>();
+        if (values != null) {
+            for (Object v : values.getMap().values()) {
+                if (v instanceof String s && s.startsWith("secret://")) names.add(s.substring("secret://".length()));
+            }
+        }
+        return List.copyOf(names);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Ref.Kind.class)
+    void everyVerbAnswersAndLeavesTheVersionTheHistoryTheAuditAndTheUsesAsTheTableSays(Ref.Kind kind) {
+        Node a = node("a");
+        partnerSecrets(a);
+        Ref ref = fixture(kind).ref();
+        Carried carried = new Carried(a, ref);
+        Set<Class<?>> written = new java.util.HashSet<>();
+        int step = 0;
+        for (Function<JsonObject, Change> next : script(kind)) {
+            Change change = next.apply(carried.last());
+            written.add(change.getClass());
+            Outcome expected = outcome(kind, change);
+            String at = kind + " step " + ++step + ", " + change.getClass().getSimpleName();
+            JsonObject before = answer(a, ref).json();
+            List<JsonObject> history = history(a, ref);
+            List<Integer> audit = auditCounts();
+            List<String> uses = secretUses(ref);
+
+            if (expected.answer() == Answer.REFUSED) {
+                ConfigRefusal r = refused(() -> a.store.write(BOTH, ref, change));
+                assertEquals(expected.refusal(), r.status() + " " + r.code(), at + ": " + r.getMessage());
+                assertEquals(before, answer(a, ref).json(), at + " left the object as it was");
+            } else {
+                JsonObject answer = carried.write(BOTH, change).json();
+                assertEquals(read(a, ref).json(), answer, at + " answers the object as a read gives it, so its token is carried");
+            }
+            JsonObject after = answer(a, ref).json();
+            JsonObject draft = after.getJsonObject("draft");
+            assertEquals(before.getInteger("version") + expected.raises(), after.getInteger("version"), at + ": the version");
+            switch (expected.answer()) {
+                case REFUSED -> { }
+                case DRAFT -> {
+                    assertNotNull(draft, at);
+                    assertEquals(false, draft.getBoolean("removed"), at);
+                    assertNull(draft.getValue("refused"), at);
+                }
+                case REMOVAL_DRAFT -> assertEquals(true, draft.getBoolean("removed"), at);
+                case NO_DRAFT -> assertNull(draft, at);
+                case CONSENTED -> {
+                    assertEquals(true, draft.getBoolean("canWithdraw"), at);
+                    assertNotNull(draft.getJsonObject("consent").getValue("given"), at);
+                }
+                case WITHDRAWN -> {
+                    assertEquals(false, draft.getBoolean("canWithdraw"), at);
+                    assertNull(draft.getJsonObject("consent").getValue("given"), at);
+                }
+                case IN_FORCE -> {
+                    assertNull(draft, at);
+                    JsonObject inForce = after.getJsonObject("inForce");
+                    JsonObject was = before.getJsonObject("draft");
+                    assertEquals(after.getInteger("version"), inForce.getInteger("version"), at);
+                    assertEquals(was.getBoolean("removed"), inForce.getBoolean("removed"), at + ": the draft is in force");
+                    if (!was.getBoolean("removed")) assertEquals(shown(was), shown(inForce), at + ": the draft is in force");
+                }
+                case STOPPED -> assertEquals("both", after.getJsonObject("stopped").getString("by"), at);
+                case STARTED -> assertNull(after.getValue("stopped"), at);
+            }
+            List<JsonObject> rows = history(a, ref);
+            if (expected.history() == null) {
+                assertEquals(history, rows, at + " adds no history row");
+            } else {
+                assertEquals(history.size() + 1, rows.size(), at + " adds one history row");
+                assertEquals(expected.history(), rows.getFirst().getString("change"), at + ": the change of its history row");
+                assertEquals(history, rows.subList(1, rows.size()), at + " leaves the rows before it");
+            }
+            List<Integer> counts = auditCounts();
+            for (int i = 0; i < ACTIONS.size(); i++) {
+                int added = ACTIONS.get(i).equals(expected.audit()) ? 1 : 0;
+                assertEquals(audit.get(i) + added, counts.get(i), at + ": the audit rows of " + ACTIONS.get(i));
+            }
+            switch (expected.uses()) {
+                case AS_THEY_WERE -> assertEquals(uses, secretUses(ref), at + " leaves the secrets' uses");
+                case OF_THE_BODY_IN_FORCE -> assertEquals(secretsInForce(after), secretUses(ref).stream().map(u -> u.substring(0, u.indexOf(' '))).toList(),
+                        at + ": the secrets' uses are those of the body in force");
+            }
+        }
+        assertEquals(Set.of(Change.class.getPermittedSubclasses()), written, kind + ": the script writes every change");
+        assertEquals(4, carried.last().getInteger("version"), kind + ": versions 1 to 4 went in force");
+    }
 }
