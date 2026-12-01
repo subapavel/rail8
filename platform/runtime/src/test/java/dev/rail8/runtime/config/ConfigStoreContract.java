@@ -118,6 +118,12 @@ abstract class ConfigStoreContract {
     /** Sets the configuration's tables back to {@code snapshot}, as a restore of the database does. */
     abstract void setBack(Object snapshot);
 
+    /**
+     * Sets the configuration's objects and its head back to {@code snapshot} and keeps the history as it is, as a restore of
+     * those tables alone does.
+     */
+    abstract void setBackKeepingHistory(Object snapshot);
+
     /** The number of history rows of {@code ref}. */
     abstract int historyRows(Ref ref);
 
@@ -1979,7 +1985,7 @@ abstract class ConfigStoreContract {
 
     @Test
     @Tag("1.7") @Tag("R1.14")
-    void aConfirmationStatesTheDigestOfTheUsesInTheOrderOfTheAnswer() {
+    void aRefusalAnswersTheUsesInTheOrderOfTheAnswerAndOneDigestWhateverOrderTheyWereDeployedIn() {
         Node a = node("a");
         inForceBound(a, API, body(PLAIN).put("mock", new JsonObject().put("reply", "echo")));
         inForceBound(a, FILES, body(PLAIN).put("mock", new JsonObject().put("reply", "echo")));
@@ -1990,14 +1996,77 @@ abstract class ConfigStoreContract {
         save(a, API, with(PLAIN, "inbox", null));
         ConfigRefusal activation = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty())));
         assertEquals("in-use", activation.code(), activation.getMessage());
-        assertEquals(read(a, API).json().getJsonObject("usedBy").getString("digest"), activation.detail().getString("digest"),
-                "an activation that leaves every use of the connection unserved");
+        assertEquals(flows(read(a, API).json().getJsonObject("usedBy").getJsonArray("flows")), flows(activation.detail().getJsonArray("uses")),
+                "an activation that leaves every use of the connection unserved answers them in the answer's order");
+        unuse(API.key());
+        use("pkg/y", "receive", API.key(), "web", "in", false);
+        use("pkg/z", "receive", API.key(), "web", "in", false);
+        ConfigRefusal again = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty())));
+        assertEquals(activation.detail(), again.detail(), "the same uses deployed in another order");
         write(a, CONNECTIONS, API, new Change.Discard(etag(a, API)));
         a.store.writeMocks(CONNECTIONS, new Change.Mocks(false, true, Optional.empty()));
         ConfigRefusal mocks = refused(() -> a.store.writeMocks(CONNECTIONS, new Change.Mocks(true, false, Optional.empty())));
         assertEquals("in-use", mocks.code(), mocks.getMessage());
-        assertEquals(read(a, ACME).json().getJsonObject("usedBy").getString("digest"), mocks.detail().getString("digest"),
-                "mocks turned off under every use of the system's two mocked connections");
+        JsonArray system = read(a, ACME).json().getJsonObject("usedBy").getJsonArray("flows");
+        assertEquals(flows(system), flows(mocks.detail().getJsonArray("uses")), "mocks turned off under every use of the system's two mocked connections");
+        assertEquals(connections(system), connections(mocks.detail().getJsonArray("uses")));
+        unuse(FILES.key());
+        unuse(API.key());
+        use("pkg/a", "send", FILES.key(), "web", "out", true);
+        use("pkg/z", "receive", API.key(), "web", "in", false);
+        use("pkg/y", "receive", API.key(), "web", "in", false);
+        ConfigRefusal mocksAgain = refused(() -> a.store.writeMocks(CONNECTIONS, new Change.Mocks(true, false, Optional.empty())));
+        assertEquals(mocks.detail(), mocksAgain.detail(), "the same uses deployed in another order");
+    }
+
+    /** Each use's flow, step and direction, in the order given. */
+    private static List<String> flows(JsonArray uses) {
+        return uses.stream().map(u -> (JsonObject) u).map(u -> u.getString("flow") + " " + u.getString("step") + " " + u.getString("direction")).toList();
+    }
+
+    /** Each use's connection, in the order given. */
+    private static List<String> connections(JsonArray uses) {
+        return uses.stream().map(u -> ((JsonObject) u).getString("connection")).toList();
+    }
+
+    @Test
+    void aConfirmationOfOneConnectionIsRefusedForAnotherWhoseUsesTieOnFlowStepDirectionAndAddress() {
+        Node a = node("a");
+        Ref other = Ref.connection("acme/second");
+        inForce(a, API, PLAIN);
+        inForce(a, other, PLAIN);
+        use("pkg/inbound", "receive", API.key(), "web", "in", false);
+        use("pkg/inbound", "receive", other.key(), "web", "in", false);
+        save(a, API, with(PLAIN, "inbox", null));
+        save(a, other, with(PLAIN, "inbox", null));
+        ConfigRefusal forA = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty())));
+        assertEquals("in-use", forA.code(), forA.getMessage());
+        ConfigRefusal forB = refused(() -> a.store.write(CONNECTIONS, other, new Change.Activate(etag(a, other),
+                Optional.of(forA.detail().getString("digest")), Optional.empty())));
+        assertEquals(409, forB.status(), forB.getMessage());
+        assertEquals("in-use", forB.code());
+        assertEquals(forA.detail().getJsonArray("uses"), forB.detail().getJsonArray("uses"), "the uses each refusal shows are alike");
+        assertNotEquals(forA.detail().getString("digest"), forB.detail().getString("digest"), "each digest is bound to its object");
+        write(a, CONNECTIONS, other, new Change.Activate(etag(a, other), Optional.of(forB.detail().getString("digest")), Optional.empty()));
+        write(a, CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.of(forA.detail().getString("digest")), Optional.empty()));
+    }
+
+    @Test
+    void aConfirmationIsRefusedWhenWhatAUseWouldLackChanged() {
+        Node a = node("a");
+        inForce(a, API, with(PLAIN, "allowedHosts", List.of("cdn.example")));
+        use("pkg/inbound", "receive", API.key(), "web", "in", true);
+        save(a, API, with(with(PLAIN, "allowedHosts", List.of("cdn.example")), "inbox", null));
+        ConfigRefusal incomplete = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty())));
+        assertEquals("in-use", incomplete.code(), incomplete.getMessage());
+        assertEquals("incomplete", incomplete.detail().getJsonArray("uses").getJsonObject(0).getJsonArray("lacks").getJsonObject(0).getString("lacks"));
+        save(a, API, with(PLAIN, "allowedHosts", List.of()));
+        ConfigRefusal hosts = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API),
+                Optional.of(incomplete.detail().getString("digest")), Optional.empty())));
+        assertEquals("in-use", hosts.code(), "the same use now lacks something else");
+        assertEquals("allowedHosts", hosts.detail().getJsonArray("uses").getJsonObject(0).getJsonArray("lacks").getJsonObject(0).getString("lacks"));
+        assertNotEquals(incomplete.detail().getString("digest"), hosts.detail().getString("digest"));
+        write(a, CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.of(hosts.detail().getString("digest")), Optional.empty()));
     }
 
     @Test
@@ -2120,6 +2189,27 @@ abstract class ConfigStoreContract {
     }
 
     @Test
+    void aNoteHoldingUPlus0000IsRefusedNamingTheNoteAtAnActivationAndAnImport() {
+        Node a = node("a");
+        save(a, API, PLAIN);
+        ConfigRefusal activation = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(),
+                Optional.of("commit\0 1a2b3c"))));
+        assertEquals(422, activation.status(), activation.getMessage());
+        assertEquals("invalid", activation.code());
+        assertEquals("note", activation.values().getString("field"));
+        assertEquals(0, a.store.read(API).json().getInteger("version"), "nothing went in force");
+        Ref created = Ref.connection("acme/new2");
+        List<ConfigStore.File> files = List.of(plainFile(created));
+        ConfigRefusal imported = refused(() -> a.store.importWrite(CONNECTIONS, EVERY_KIND, EVERYTHING, files, dryRunExpect(a, EVERYTHING, files),
+                Optional.of("from\0 staging")));
+        assertEquals(422, imported.status(), imported.getMessage());
+        assertEquals("invalid", imported.code());
+        assertEquals("note", imported.values().getString("field"));
+        refused(404, "not-found", () -> a.store.read(created));
+        assertTrue(audited("config.activate").isEmpty() && audited("config.import").isEmpty(), "no audit row");
+    }
+
+    @Test
     void theHistoryNamesASecretFieldByItsReferenceAndPagesNewestFirst() {
         Node a = node("a");
         partnerSecrets(a);
@@ -2154,6 +2244,26 @@ abstract class ConfigStoreContract {
     }
 
     // ------------------------------------------------------------------------------------------------- the database set back
+
+    @Test
+    void goingBackToAVersionThatTwoKeptActivationsCarryIsRefusedAndWritesNothing() {
+        Node a = node("a");
+        inForce(a, API, PLAIN);
+        Object before = snapshot();
+        ConfigStore.ObjectView lost = inForce(a, API, with(PLAIN, "path", "/v2"));
+        setBackKeepingHistory(before);
+        ConfigStore.ObjectView again = inForce(a, API, with(PLAIN, "path", "/v3"));
+        assertEquals(2, again.json().getJsonObject("inForce").getInteger("version"));
+        assertNotEquals(lost.json().getString("activation"), again.json().getString("activation"));
+        assertEquals(List.of(2, 2, 1), history(a, API).stream().filter(h -> h.getString("change").equals("activate"))
+                .map(h -> h.getInteger("version")).toList(), "two kept activations of version 2, each bound as it was activated");
+        save(a, API, with(PLAIN, "path", "/draft"));
+        refusedAsItWas(a, API, 409, "binding-fails", () -> a.store.write(CONNECTIONS, API, new Change.GoBack(etag(a, API), 2)));
+        ConfigRefusal r = refused(() -> a.store.write(CONNECTIONS, API, new Change.GoBack(etag(a, API), 2)));
+        assertEquals(new JsonObject().put("kind", "connection").put("key", API.key()).put("version", 2), r.values(), r.getMessage());
+        ConfigStore.ObjectView back = write(a, CONNECTIONS, API, new Change.GoBack(etag(a, API), 1));
+        assertNull(back.json().getJsonObject("draft").getJsonObject("values").getValue("path"), "version 1 is kept once and is copied");
+    }
 
     @Test
     void aDatabaseSetBackIsSeenByEveryNodeAndAnActivationToTheSameVersionNumberIsANewActivation() {

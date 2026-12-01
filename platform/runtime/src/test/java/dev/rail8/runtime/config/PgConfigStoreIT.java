@@ -220,6 +220,14 @@ class PgConfigStoreIT extends ConfigStoreContract {
     }
 
     @Override
+    void setBackKeepingHistory(Object snapshot) {
+        String s = (String) snapshot;
+        sql("delete from config_objects");
+        sql("insert into config_objects select * from " + s + "_objects");
+        sql("update config_store c set generation = s.generation, stamp = s.stamp, mocks_allowed = s.mocks_allowed from " + s + "_store s");
+    }
+
+    @Override
     int historyRows(Ref ref) {
         return sql("select count(*) from config_history where kind = $1 and key = $2", ref.kind().id(), ref.key()).getFirst().getInteger(0);
     }

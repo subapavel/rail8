@@ -402,13 +402,21 @@ public final class ConfigObjects implements ConfigStore {
 
     /**
      * The body going back to version {@code version} gives, checked as a save checks it: null for a kept removal. In this order: a
-     * version the evaluation does not hold among the kept ones is 404 {@code not-found}; one whose binding does not verify is 409
-     * {@code binding-fails}; one in a format this node does not read is the 422 {@code format} of an imported file of that format.
+     * version the evaluation does not hold among the kept ones is 404 {@code not-found}; one that more than one kept activation
+     * carries, as after a database was set back, names no one of them and is 409 {@code binding-fails}, as is one whose binding
+     * does not verify; one in a format this node does not read is the 422 {@code format} of an imported file of that format.
      */
     private JsonObject goneBackTo(Ref ref, Evaluation e, int version) {
-        ConfigRows.History kept = e.kept().stream().filter(h -> h.version != null && h.version == version).findFirst()
-                .orElseThrow(() -> new ConfigRefusal(404, RefusalCode.NOT_FOUND, "version " + version + " of " + ref + " is not kept in its history",
-                        values(ref).put("version", version)));
+        List<ConfigRows.History> carrying = e.kept().stream().filter(h -> h.version != null && h.version == version).toList();
+        if (carrying.isEmpty()) {
+            throw new ConfigRefusal(404, RefusalCode.NOT_FOUND, "version " + version + " of " + ref + " is not kept in its history",
+                    values(ref).put("version", version));
+        }
+        if (carrying.size() > 1) {
+            throw new ConfigRefusal(409, RefusalCode.BINDING_FAILS, carrying.size() + " kept activations of " + ref + " carry version " + version
+                    + ", so the version names no one of them and none is copied: save its values instead", values(ref).put("version", version));
+        }
+        ConfigRows.History kept = carrying.getFirst();
         if (!verifies(kept)) {
             throw new ConfigRefusal(409, RefusalCode.BINDING_FAILS, "version " + version + " of " + ref + " is kept, but its binding does not"
                     + " verify, so it is not copied: save its values instead", values(ref).put("version", version));
@@ -525,10 +533,7 @@ public final class ConfigObjects implements ConfigStore {
         if (!reading.good()) throw reading.refused();
         boolean removal = reading.removal();
         if (ref.kind() == Ref.Kind.CONNECTION && !removal) adapterDiffers(e, ref, Body.of(reading.body()).adapter());
-        if (a.note().isPresent() && a.note().get().length() > MAX_NOTE) {
-            throw new ConfigRefusal(422, RefusalCode.INVALID, "a note holds at most " + MAX_NOTE + " characters",
-                    values(ref).put("field", "note").put("max", MAX_NOTE));
-        }
+        refuseNote(a.note(), values(ref));
         JsonObject detail = new JsonObject().put("kind", ref.kind().id()).put("key", ref.key());
         if (ref.kind() == Ref.Kind.CONNECTION) {
             checkConnection(e, r, removal, head, problems, actor, a.confirm(), detail);
@@ -640,13 +645,17 @@ public final class ConfigObjects implements ConfigStore {
     /** A use the change would leave unserved, and what it would lack. */
     private record Unserved(ConfigRows.Use use, List<JsonObject> lacks) { }
 
-    /** Refuses with 409 {@code in-use} when some use would be unserved and {@code confirm} is not the digest of those uses. */
+    /**
+     * Refuses with 409 {@code in-use} when some use would be unserved and {@code confirm} is not the digest {@code confirmDigest}
+     * gives for the object and those uses; the refusal answers the uses in the order of {@code USE_ORDER} and that digest.
+     */
     private static void confirm(Ref ref, List<Unserved> unserved, Optional<String> confirm) {
         if (unserved.isEmpty()) return;
-        String digest = usesDigest(unserved.stream().map(Unserved::use).sorted(USE_ORDER).toList());
+        List<Unserved> sorted = sorted(unserved);
+        String digest = confirmDigest(ref.subject(), sorted);
         if (confirm.isPresent() && confirm.get().equals(digest)) return;
         JsonArray uses = new JsonArray();
-        for (Unserved u : unserved) {
+        for (Unserved u : sorted) {
             uses.add(new JsonObject().put("flow", u.use().flow()).put("step", u.use().step()).put("direction", u.use().direction())
                     .put("address", u.use().address()).put("lacks", new JsonArray(new ArrayList<>(u.lacks()))));
         }
@@ -657,6 +666,26 @@ public final class ConfigObjects implements ConfigStore {
     /** The order of uses in an answer and in their digest: by flow, step, direction, then connection, then address (false first). */
     private static final Comparator<ConfigRows.Use> USE_ORDER = Comparator.comparing(ConfigRows.Use::flow).thenComparing(ConfigRows.Use::step)
             .thenComparing(ConfigRows.Use::direction).thenComparing(ConfigRows.Use::connection).thenComparing(ConfigRows.Use::address);
+
+    /** {@code unserved} in the order of {@code USE_ORDER}; uses that tie keep their order. */
+    private static List<Unserved> sorted(List<Unserved> unserved) {
+        return unserved.stream().sorted(Comparator.comparing(Unserved::use, USE_ORDER)).toList();
+    }
+
+    /**
+     * The digest a confirmation states: the hex SHA-256 of the RFC 8785 array {@code ["rail8 confirm v1", subject, uses]}, where
+     * {@code subject} is the audit's subject of the change ({@code config/connection/<key>}, {@code config/mocks}) and each use is
+     * {@code {connection, flow, step, direction, address, lacks}}, {@code lacks} what the refusal says it would lack, in the order
+     * given; a caller gives them in the order of {@code USE_ORDER}.
+     */
+    private static String confirmDigest(String subject, List<Unserved> unserved) {
+        List<Map<String, Object>> uses = new ArrayList<>();
+        for (Unserved u : unserved) {
+            uses.add(Map.of("connection", u.use().connection(), "flow", u.use().flow(), "step", u.use().step(), "direction", u.use().direction(),
+                    "address", u.use().address(), "lacks", List.copyOf(u.lacks())));
+        }
+        return HEX.formatHex(Jcs.sha256(List.of("rail8 confirm v1", subject, uses)));
+    }
 
     /**
      * The hex SHA-256 of the RFC 8785 array of the uses {@code {flow, step, direction, address}}, in the order given; a caller
@@ -716,10 +745,11 @@ public final class ConfigObjects implements ConfigStore {
                     for (ConfigRows.Use u : tx.uses(r.ref.key())) unserved.add(new Unserved(u, List.of(new JsonObject().put("lacks", "mocked"))));
                 }
                 if (!unserved.isEmpty()) {
-                    String digest = usesDigest(unserved.stream().map(Unserved::use).sorted(USE_ORDER).toList());
+                    List<Unserved> sorted = sorted(unserved);
+                    String digest = confirmDigest("config/mocks", sorted);
                     if (change.confirm().isEmpty() || !change.confirm().get().equals(digest)) {
                         JsonArray uses = new JsonArray();
-                        for (Unserved u : unserved) {
+                        for (Unserved u : sorted) {
                             uses.add(new JsonObject().put("connection", u.use().connection()).put("flow", u.use().flow())
                                     .put("step", u.use().step()).put("direction", u.use().direction()).put("lacks", new JsonArray(new ArrayList<>(u.lacks()))));
                         }
@@ -797,10 +827,7 @@ public final class ConfigObjects implements ConfigStore {
                             + " objects of kind " + kind.id() + ", the most it holds", new JsonObject().put("kind", kind.id()).put("most", most));
                 }
             }
-            if (note.isPresent() && note.get().length() > MAX_NOTE) {
-                throw new ConfigRefusal(422, RefusalCode.INVALID, "a note holds at most " + MAX_NOTE + " characters",
-                        new JsonObject().put("field", "note").put("max", MAX_NOTE));
-            }
+            refuseNote(note, new JsonObject());
             note.ifPresent(text -> imported.staged().forEach(id -> tx.note(id, text)));
             JsonArray answered = new JsonArray();
             JsonArray audited = new JsonArray();
@@ -2116,6 +2143,19 @@ public final class ConfigObjects implements ConfigStore {
 
     private static ConfigRefusal badRequest(String text) {
         return new ConfigRefusal(400, RefusalCode.BAD_REQUEST, text, new JsonObject());
+    }
+
+    /**
+     * Refuses a note of an activation or an import with 422 {@code invalid}, naming the field {@code note} in {@code values}: one
+     * over {@value #MAX_NOTE} characters, with the most it holds, or one holding U+0000, which no text column takes.
+     */
+    private static void refuseNote(Optional<String> note, JsonObject values) {
+        if (note.isEmpty()) return;
+        if (note.get().length() > MAX_NOTE) {
+            throw new ConfigRefusal(422, RefusalCode.INVALID, "a note holds at most " + MAX_NOTE + " characters",
+                    values.put("field", "note").put("max", MAX_NOTE));
+        }
+        if (note.get().indexOf('\0') >= 0) throw new ConfigRefusal(422, RefusalCode.INVALID, "a note holds no U+0000", values.put("field", "note"));
     }
 
     private static ConfigRefusal invalid(String field, String text) {
