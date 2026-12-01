@@ -21,6 +21,10 @@ public final class TracingTimer implements Timer {
     private final FakeTimer inner;
     private final List<Task> tasks = new CopyOnWriteArrayList<>();
     private volatile java.util.function.Consumer<String> trace = e -> {};
+    /** Set: the next schedule of a task {@code delay} long, made by the class {@code owner}, throws instead of scheduling. */
+    private volatile Refusal refusal;
+
+    private record Refusal(Duration delay, String owner) { }
 
     public TracingTimer(FakeTimer inner) {
         this.inner = Objects.requireNonNull(inner, "inner");
@@ -56,8 +60,21 @@ public final class TracingTimer implements Timer {
         return this;
     }
 
+    /**
+     * The next schedule of a task {@code delay} long whose class is {@code owner} ({@link Task#owner()}) throws an
+     * {@link IllegalStateException} and schedules nothing, as a timer that refuses a registration does; later ones go through.
+     */
+    public void refuseNext(Duration delay, String owner) {
+        refusal = new Refusal(Objects.requireNonNull(delay, "delay"), Objects.requireNonNull(owner, "owner"));
+    }
+
     @Override
     public Cancellable schedule(Duration delay, Runnable task) {
+        Refusal refused = refusal;
+        if (refused != null && refused.delay().equals(delay) && refused.owner().equals(owner(task))) {
+            refusal = null;
+            throw new IllegalStateException("the timer refuses the registration of a task after " + delay + " (test)");
+        }
         Task t = new Task(delay, owner(task));
         Cancellable c = inner.schedule(delay, () -> {
             t.fired = true;

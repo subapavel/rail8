@@ -18,7 +18,6 @@ import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
 import io.vertx.sqlclient.PreparedQuery;
 import io.vertx.sqlclient.SqlConnection;
-import io.vertx.sqlclient.Transaction;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,14 +46,15 @@ import static dev.rail8.runtime.deploy.DeploymentStoreContract.SHA_2;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The answer of a save and of a delete through the pool's lock, decided by where the write stood and never by the type of a
- * failure: once its {@code COMMIT} may have been sent, a lost reply, a FATAL reply and the bound passing are
- * {@link DeploymentStore.RecordUnknown}; an ERROR reply to the {@code COMMIT}, a failure before it, a bound that passes before it
- * and a bound that cannot be armed are known, and each of those leaves the record, the generation and the audit as they were.
+ * failure: once its {@code COMMIT} may have been sent, a lost reply, a FATAL reply, a {@code COMMIT} call that throws and the
+ * bound passing are {@link DeploymentStore.RecordUnknown}, and each of the first three is seen to have landed whole; an ERROR reply
+ * to the {@code COMMIT} (its severity in English or in another language), a failure before it, a bound that passes before it or
+ * before the record changes, and a bound that cannot be armed are known, and each of those leaves the record, the generation and
+ * the audit as they were.
  *
  * <p>A relay in front of Postgres ({@link PgWire}) holds, cuts or replaces what the store's lock connection sends and receives,
  * so the server either never answers or answers something else. Each lock connection is also wrapped: its close can be held,
@@ -73,20 +73,62 @@ class PgDeploymentStoreCommitIT {
 
     /** A save that replaces shop's record, or the delete of shop's record. */
     enum Write {
-        SAVE {
+        SAVE("delete from retiring") {
             @Override
             Future<Long> on(DeploymentStore.PoolLock lock) {
                 return lock.save(DeploymentStoreContract.record("shop", "2.0.0", C_2, SHA_2, AT), BY, new JsonObject().put("outcome", "deployed"));
             }
+
+            @Override
+            Future<Long> warm(DeploymentStore.PoolLock lock) {
+                return lock.save(DeploymentStoreContract.record("shop", "1.0.0", C_1, SHA_1, AT), BY, new JsonObject().put("outcome", "deployed"));
+            }
+
+            @Override
+            void assertLanded(DeploymentStore.Snapshot after) {
+                assertEquals(List.of("shop 2.0.0"), after.records().stream().map(r -> r.name() + " " + r.version()).toList(), "shop's record is 2.0.0");
+            }
         },
-        DELETE {
+        DELETE("update deployment_connection_uses") {
             @Override
             Future<Long> on(DeploymentStore.PoolLock lock) {
                 return lock.delete("shop", BY, new JsonObject().put("version", "1.0.0"));
             }
+
+            @Override
+            Future<Long> warm(DeploymentStore.PoolLock lock) {
+                return lock.delete("ghost", BY, new JsonObject().put("version", "0.1.0"));
+            }
+
+            @Override
+            void assertLanded(DeploymentStore.Snapshot after) {
+                assertEquals(List.of(), after.records(), "shop's record is deleted");
+            }
         };
 
+        /** The start of the statement the write sends just before the one that changes the record. */
+        final String beforeRecord;
+
+        Write(String beforeRecord) {
+            this.beforeRecord = beforeRecord;
+        }
+
         abstract Future<Long> on(DeploymentStore.PoolLock lock);
+
+        /** A write of the same kind on {@code lock} that changes nothing this case compares: the lock's statements are then cached. */
+        abstract Future<Long> warm(DeploymentStore.PoolLock lock);
+
+        /** Asserts {@code after} holds what this write writes, beside the generation and the audit row. */
+        abstract void assertLanded(DeploymentStore.Snapshot after);
+
+        /** Asserts the write landed whole: the generation one higher, its record, and its audit row after the ones before. */
+        void assertLandedOn(Stored before, Stored after) {
+            assertEquals(before.snapshot().generation() + 1, after.snapshot().generation(), "the generation moved once");
+            assertLanded(after.snapshot());
+            assertEquals(before.audit().size() + 1, after.audit().size(), "one audit row more: " + after.audit());
+            assertEquals(before.audit(), after.audit().subList(0, before.audit().size()), "the audit rows before stay");
+            assertTrue(after.audit().getLast().startsWith(this == SAVE ? "deploy repository/shop " : "undeploy package/shop "), after.audit().getLast());
+        }
     }
 
     @BeforeAll
@@ -142,7 +184,9 @@ class PgDeploymentStoreCommitIT {
             waitUntil(saved::isComplete, "fixture: shop 1.0.0 is saved");
             assertTrue(saved.succeeded(), "fixture: shop 1.0.0 is saved: " + saved.cause());
             close(lock);
-            watched.commits.set(0);   // the case counts its own COMMITs, not the seed's
+            watched.commits.set(0);   // the case counts its own COMMITs and audit answers, not the seed's
+            watched.auditAnswered = new CountDownLatch(1);
+            watched.closeRequested = false;
         }
 
         DeploymentStore.PoolLock lock() {
@@ -178,7 +222,11 @@ class PgDeploymentStoreCommitIT {
         /** Completed: a close goes through. A case that holds closes replaces it with a pending one. */
         volatile Promise<Void> closing = completed();
         final AtomicInteger commits = new AtomicInteger();
-        final CountDownLatch auditAnswered = new CountDownLatch(1);
+        volatile CountDownLatch auditAnswered = new CountDownLatch(1);
+        /** Set once a close of a lock connection was asked for. */
+        volatile boolean closeRequested;
+        /** Set: a COMMIT call hands the COMMIT on, then throws before it returns. */
+        volatile boolean throwAfterCommit;
 
         private static Promise<Void> completed() {
             Promise<Void> p = Promise.promise();
@@ -193,13 +241,15 @@ class PgDeploymentStoreCommitIT {
         SqlConnection wrap(PgConnection real) {
             return proxy(SqlConnection.class, real, (method, args) -> switch (method.getName()) {
                 case "close" -> {
+                    closeRequested = true;
                     Promise<Void> gate = closing;
                     yield gate.future().compose(go -> real.close());
                 }
-                case "begin" -> real.begin().map(tx -> proxy(Transaction.class, tx, (m, a) -> {
-                    if (m.getName().equals("commit")) commits.incrementAndGet();
-                    return invoke(m, tx, a);
-                }));
+                case "query" -> {
+                    Object query = invoke(method, real, args);
+                    if (!"COMMIT".equalsIgnoreCase((String) args[0])) yield query;
+                    yield proxy(io.vertx.sqlclient.Query.class, query, (m, a) -> m.getName().equals("execute") ? committed(invoke(m, query, a)) : invoke(m, query, a));
+                }
                 case "preparedQuery" -> {
                     Object query = invoke(method, real, args);
                     if (!((String) args[0]).startsWith("insert into audit")) yield query;
@@ -217,6 +267,13 @@ class PgDeploymentStoreCommitIT {
                 }
                 default -> invoke(method, real, args);
             });
+        }
+
+        /** {@code sent}, the answer of a COMMIT handed on: counted, and thrown past when {@link #throwAfterCommit} is set. */
+        private Object committed(Object sent) {
+            commits.incrementAndGet();
+            if (throwAfterCommit) throw new IllegalStateException("the COMMIT call threw after it handed the COMMIT on (test)");
+            return sent;
         }
     }
 
@@ -272,6 +329,11 @@ class PgDeploymentStoreCommitIT {
         return PgWire.query("COMMIT");
     }
 
+    /** The Execute of a statement whose SQL starts with {@code prefix}: one prepared before, whose Parse is not sent again. */
+    private static Predicate<PgWire.Sent> executing(String prefix) {
+        return s -> s.type() == 'E' && s.sql() != null && s.sql().startsWith(prefix);
+    }
+
     // --- unknown: the COMMIT may have been sent
 
     /** The connection closes while the COMMIT is in flight; the server gets it after all, and the write lands. */
@@ -291,7 +353,7 @@ class PgDeploymentStoreCommitIT {
             assertUnknown(writing, "a reply lost with the connection");
             held.commitAfterCut();   // the server receives the COMMIT now
             c.close(lock);
-            assertNotEquals(before, now(c), "the write landed: calling its failure known would have been false");
+            write.assertLandedOn(before, now(c));   // calling its failure known would have been false
         }
     }
 
@@ -302,6 +364,7 @@ class PgDeploymentStoreCommitIT {
         try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
             Case c = new Case(wire);
             c.seed();
+            Stored before = now(c);
             DeploymentStore.PoolLock lock = c.lock();
             PgWire.FatalReply fatal = wire.fatalReplyTo(commit());
             Future<Long> writing = write.on(lock);
@@ -311,6 +374,24 @@ class PgDeploymentStoreCommitIT {
             PgException reply = assertInstanceOf(PgException.class, writing.cause().getCause(), "fixture: the cause is the reply");
             assertEquals("FATAL", reply.getSeverity(), "fixture: the reply is FATAL");
             c.close(lock);
+            write.assertLandedOn(before, now(c));   // the relay handed the COMMIT on: it committed
+        }
+    }
+
+    /** The call that sends the COMMIT hands it on and then throws before it returns: the server commits. */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void aCommitCallThatThrowsAfterHandingTheCommitOnIsUnknown(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            Stored before = now(c);
+            DeploymentStore.PoolLock lock = c.lock();
+            c.watched.throwAfterCommit = true;
+
+            assertUnknown(write.on(lock), "a COMMIT call that threw after the COMMIT went");
+            c.close(lock);
+            write.assertLandedOn(before, now(c));
         }
     }
 
@@ -364,6 +445,69 @@ class PgDeploymentStoreCommitIT {
         }
     }
 
+    /**
+     * The server refuses the COMMIT with an ERROR in another language: its severity field (S) says FEHLER, as a German server
+     * sends it. The refusal is known all the same, and nothing was written.
+     */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void anErrorReplyInAnotherLanguageIsKnownAndWritesNothing(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            Stored before = now(c);
+            DeploymentStore.PoolLock lock = c.lock();
+            pool.query("create function refuse_at_commit() returns trigger language plpgsql as $$ begin raise exception 'commit refused by the test'; end $$")
+                    .execute().await();
+            try {
+                pool.query("create constraint trigger refuse_at_commit after update on deploy_pool deferrable initially deferred "
+                        + "for each row execute function refuse_at_commit()").execute().await();
+                wire.localizeErrorReplyTo(commit(), "FEHLER");
+                Future<Long> writing = write.on(lock);
+
+                Throwable refused = assertKnown(writing, "an ERROR reply to the COMMIT whose severity is in German");
+                assertEquals("FEHLER", assertInstanceOf(PgException.class, refused, "the server's refusal").getSeverity(), "fixture: the severity is localized");
+            } finally {
+                pool.query("drop trigger if exists refuse_at_commit on deploy_pool").execute().await();
+                pool.query("drop function if exists refuse_at_commit()").execute().await();
+            }
+            c.close(lock);
+            assertEquals(before, now(c), "nothing written: the record, the generation and the audit as they were");
+        }
+    }
+
+    /**
+     * The bound passes while the reply to the statement before the record's change is on its way back, on a lock whose
+     * statements are cached: the store closes the connection. The reply then reaches the store, which sends nothing more that
+     * could land: the record, the generation and the audit stay as they were.
+     */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void aBoundThatPassesBeforeTheRecordChangesLeavesItAsItWas(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            DeploymentStore.PoolLock lock = c.lock();
+            Future<Long> warmed = write.warm(lock);
+            waitUntil(warmed::isComplete, "fixture: the warm-up write ended");
+            assertTrue(warmed.succeeded(), "fixture: the warm-up write succeeded: " + warmed.cause());
+            Stored before = now(c);
+            int mark = wire.mark();
+            PgWire.HeldReply reply = wire.holdReplyTo(executing(write.beforeRecord));
+            Future<Long> writing = write.on(lock);
+            reply.awaitReached();
+            waitUntil(() -> c.fake.pending() == 1, "fixture: the write's bound is armed");
+
+            c.clock.advance(BOUND);
+            assertKnown(writing, "the bound passed before the record changed");
+            reply.release();   // the reply arrives after the bound: the store's next steps run now
+            // the store's own close ends the connection: whatever it sends after the reply is sent before its Terminate
+            waitUntil(() -> wire.since(mark).stream().anyMatch(s -> s.type() == 'X'), "the store's close of the connection reached the relay");
+            c.close(lock);
+            assertEquals(before, now(c), "nothing written: the record, the generation and the audit as they were");
+        }
+    }
+
     /** A statement before the COMMIT fails (the audit row is refused): the COMMIT is never sent. */
     @ParameterizedTest
     @EnumSource(Write.class)
@@ -411,6 +555,7 @@ class PgDeploymentStoreCommitIT {
             reply.release();   // the last statement's success arrives after the bound
             if (!c.watched.auditAnswered.await(DEADLINE_SECONDS, TimeUnit.SECONDS)) throw new AssertionError("fixture: the audit row's answer never reached the store");
 
+            assertTrue(c.watched.closeRequested, "the bound asked for the close before the case's own teardown");
             assertEquals(0, c.watched.commits.get(), "the COMMIT is never sent once the bound passed");
             assertFalse(wire.since(mark).stream().anyMatch(commit()), "no COMMIT on the wire: " + wire.since(mark));
             c.close(lock);

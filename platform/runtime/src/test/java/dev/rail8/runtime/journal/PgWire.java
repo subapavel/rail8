@@ -261,16 +261,24 @@ public final class PgWire implements AutoCloseable {
         private final Predicate<Sent> matches;
         private final String sqlState;
         private final String message;
+        /** Set: the server's own answer goes through, the severity (S) of each of its ErrorResponses replaced by this word. */
+        private final String localized;
         private final CountDownLatch done = new CountDownLatch(1);
 
-        private ErrorReply(Predicate<Sent> matches, String sqlState, String message) {
+        private ErrorReply(Predicate<Sent> matches, String sqlState, String message, String localized) {
             this.matches = matches;
             this.sqlState = sqlState;
             this.message = message;
+            this.localized = localized;
         }
 
         public void awaitDone() throws InterruptedException {
             if (!done.await(20, TimeUnit.SECONDS)) throw new AssertionError("no reply to a matching message was replaced within 20 s");
+        }
+
+        /** What the client gets in place of {@code answer}, the server's answer up to and including its ReadyForQuery. */
+        byte[] instead(byte[] answer, int end) {
+            return localized == null ? bytes() : localized(answer, end, localized);
         }
 
         /** ErrorResponse (severity ERROR, {@code sqlState}, {@code message}), then ReadyForQuery idle. */
@@ -293,9 +301,56 @@ public final class PgWire implements AutoCloseable {
 
     /** Replaces the reply to the next frontend message {@code matches} accepts by a plain ERROR ({@link ErrorReply}). */
     public ErrorReply errorReplyTo(Predicate<Sent> matches, String sqlState, String message) {
-        ErrorReply e = new ErrorReply(matches, sqlState, message);
+        ErrorReply e = new ErrorReply(matches, sqlState, message, null);
         errorReplies.add(e);
         return e;
+    }
+
+    /**
+     * The server's own answer to the next frontend message {@code matches} accepts, up to and including its ReadyForQuery, with
+     * the severity field (S) of each ErrorResponse in it replaced by {@code severity}, as a server whose messages are in another
+     * language sends it: the field V keeps the word in English. Everything else goes through unchanged.
+     */
+    public ErrorReply localizeErrorReplyTo(Predicate<Sent> matches, String severity) {
+        ErrorReply e = new ErrorReply(matches, null, null, severity);
+        errorReplies.add(e);
+        return e;
+    }
+
+    /** {@code b}'s messages up to {@code end}, each ErrorResponse's S field replaced by {@code severity}. */
+    private static byte[] localized(byte[] b, int end, String severity) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        int i = 0;
+        while (i < end) {
+            int length = ((b[i + 1] & 0xff) << 24) | ((b[i + 2] & 0xff) << 16) | ((b[i + 3] & 0xff) << 8) | (b[i + 4] & 0xff);
+            int next = i + 1 + length;
+            if (b[i] != 'E') {
+                out.write(b, i, next - i);
+                i = next;
+                continue;
+            }
+            java.io.ByteArrayOutputStream fields = new java.io.ByteArrayOutputStream();
+            int f = i + 5;
+            while (b[f] != 0) {
+                int zero = f + 1;
+                while (b[zero] != 0) zero++;
+                if (b[f] == 'S') {
+                    fields.write('S');
+                    fields.writeBytes(severity.getBytes(StandardCharsets.UTF_8));
+                } else {
+                    fields.write(b, f, zero - f);
+                }
+                fields.write(0);
+                f = zero + 1;
+            }
+            fields.write(0);
+            byte[] body = fields.toByteArray();
+            out.write('E');
+            out.writeBytes(java.nio.ByteBuffer.allocate(4).putInt(4 + body.length).array());
+            out.writeBytes(body);
+            i = next;
+        }
+        return out.toByteArray();
     }
 
     /** The end of the first complete ReadyForQuery in {@code b} (messages from offset 0), -1 while none is complete yet. */
@@ -617,7 +672,7 @@ public final class PgWire implements AutoCloseable {
                     conn.errorReply = null;
                     swallowed.reset();
                     java.io.ByteArrayOutputStream instead = new java.io.ByteArrayOutputStream();
-                    instead.writeBytes(error.bytes());
+                    instead.writeBytes(error.instead(got, end));
                     instead.write(got, end, got.length - end);
                     chunk = instead.toByteArray();
                     n = chunk.length;

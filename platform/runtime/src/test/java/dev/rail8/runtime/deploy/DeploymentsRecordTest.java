@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.stream.Collectors;
 
 import static dev.rail8.runtime.deploy.DeploymentsRedeployTest.byId;
@@ -73,6 +74,7 @@ class DeploymentsRecordTest {
     /** The Doors events and the record store's trace, in the order they were made. */
     final List<String> log = new CopyOnWriteArrayList<>();
     Ledger records;
+    TracingTimer timer;
     Deployments deployments;
 
     @BeforeEach
@@ -81,15 +83,20 @@ class DeploymentsRecordTest {
         repos = new GitRepos(tmp.resolve("repos"));
         doors.trace(log::add);
         records = new Ledger(log::add);
+        deployments = deployments(STOP_DEADLINE);
+    }
+
+    /** The node under test, with {@code stopDeadline} as its {@code RAIL8_STOP_DEADLINE}, on {@link #timer}. */
+    Deployments deployments(Duration stopDeadline) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
         env.put("RAIL8_NODE_ID", NODE);
         env.put("RAIL8_DATA_DIR", data.toString());
-        env.put("RAIL8_STOP_DEADLINE", STOP_DEADLINE.toString());
+        env.put("RAIL8_STOP_DEADLINE", stopDeadline.toString());
         env.put("RAIL8_MAX_PACKAGE_BYTES", Long.toString(2L * 1024 * 1024));
-        TracingTimer timer = new TracingTimer(rt.timer());
+        timer = new TracingTimer(rt.timer());
         Runtime runtime = new Runtime(rt.clock(), timer, rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
-        deployments = new Deployments(NodeConfig.from(repos.env(env)), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), timer, List.of(), List.of(), messages, dlq,
+        return new Deployments(NodeConfig.from(repos.env(env)), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), timer, List.of(), List.of(), messages, dlq,
                 new CountingQueue(rt.clock()), () -> 0L, records);
     }
 
@@ -509,6 +516,118 @@ class DeploymentsRecordTest {
         assertEquals("2.0.0", records.rows().getFirst().version(), "fixture: the record names v2");
         until(() -> deployments.packages().getFirst().version().equals("2.0.0"), "the node follows the record: v2 runs");
         assertEquals(clock, rt.clock().instant(), "the clock did not move");
+    }
+
+    /**
+     * A scheduled tick that finds the node's lock held by a redeploy skips, and stays paused there while the redeploy's save loses
+     * its reply, the caller is answered {@code deploy-record-unknown} and the node asks for a follow: that follow runs all the
+     * same, and installs v2, the version the record names, with no advance of the clock.
+     */
+    @Test
+    void aTickThatSkipsWhileTheLockIsHeldDoesNotSwallowTheFollowAskedForAfterAnUnknownOutcome() throws Exception {
+        deploy(shop("1.0.0", "v1"));
+        records.loseNextSaveReply();
+        Ledger.Hold audit = records.holdNextAudit();
+        OnVirtualThread.Call<DeployResult> d = deploying(shop("2.0.0", "v2"));
+        reachedWhile(d, audit.reached(), "the redeploy writes the audit row of its unknown outcome, its locks held");
+        CountDownLatch skipped = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        deployments.skippedTick = () -> {
+            skipped.countDown();
+            try {
+                go.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        OnVirtualThread.Call<Void> tick = OnVirtualThread.start(deployments::follow);
+        try {
+            until(() -> skipped.getCount() == 0 || tick.isDone(), "the scheduled tick finds the node's lock held");
+            assertEquals(0, skipped.getCount(), "the tick skipped, and is paused there");
+
+            audit.release();
+            DeployRefusedException unknown = joinRefused(d, "the redeploy's outcome is unknown");
+            assertEquals(RefusalCode.DEPLOY_RECORD_UNKNOWN, unknown.code(), unknown.getMessage());
+            assertEquals("2.0.0", records.rows().getFirst().version(), "fixture: the record names v2");
+            until(() -> deployments.packages().getFirst().version().equals("2.0.0"),
+                    "the follow asked for once the locks were free runs while the skipped tick is paused: v2 runs");
+        } finally {
+            go.countDown();
+        }
+        OnVirtualThread.join(tick);
+    }
+
+    /**
+     * The timer refuses to arm the redeploy's wait for its record's write: the save is never called, so the failure is known, and
+     * the redeploy rolls back {@code rolled-back-unrecorded} with the timer's refusal as its cause. v1 stays recorded and runs.
+     */
+    @Test
+    void aRecordWaitTheTimerRefusesToArmNeverCallsTheSaveAndIsKnown() throws Exception {
+        deploy(shop("1.0.0", "v1"));
+        List<DeploymentRecord> rowsBefore = records.rows();
+        timer.refuseNext(STOP_DEADLINE.multipliedBy(2), "Deployments");
+
+        DeployRefusedException second = refused(shop("2.0.0", "v2"));
+
+        assertEquals(RefusalCode.ROLLED_BACK_UNRECORDED, second.code(), second.getMessage());
+        assertProblem(second, "the deploy record was not written: ", "the timer refuses the registration");
+        assertEquals(1, records.saves().size(), "v2's save is never called: " + records.saves());
+        assertEquals(rowsBefore, records.rows(), "the row is v1's");
+        assertEquals("ops deploy repository/shop refused", lastAudit(), "the audit row says refused");
+        assertEquals("1.0.0", deployments.packages().getFirst().version(), "v1 runs");
+    }
+
+    /**
+     * An undeploy's delete commits and loses its reply, and the timer refuses to arm the bound of the audit row that follows: the
+     * caller is still answered {@code deploy-record-unknown}, no audit row is written, the pool's lock is free, and the node
+     * follows the record: shop is no longer listed.
+     */
+    @Test
+    void anAuditBoundTheTimerRefusesKeepsTheUnknownAnswer() throws Exception {
+        deploy(shop("1.0.0", "v1"));
+        int audits = records.audited().size();
+        records.loseNextDeleteReply();
+        Ledger.Hold held = records.holdNextDelete();
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", TestActors.named("test")));
+        reachedWhile(undeploying, held.reached(), "the undeploy calls the delete of shop's record");
+        // the next task the node arms with the stop deadline is the audit row's bound
+        timer.refuseNext(STOP_DEADLINE, "Deployments");
+        held.release();
+
+        DeployRefusedException unknown = joinRefused(undeploying, "the delete's reply was lost");
+        assertEquals(RefusalCode.DEPLOY_RECORD_UNKNOWN, unknown.code(), unknown.getMessage());
+        assertEquals(audits + 1, records.audited().size(), "only the delete's own row, written with it: " + audited());
+        assertTrue(records.audited().stream().noneMatch(row -> "unknown".equals(row.detail().getString("outcome"))),
+                "no row of the unknown outcome: its bound could not be armed, so it was never written: " + audited());
+        assertEquals(List.of(), records.rows(), "fixture: the delete committed before its reply was lost");
+        DeploymentStore.PoolLock free = within(records.lock(), "the pool's lock").orElseThrow(() -> new AssertionError("the pool's lock is still held"));
+        within(free.close(), "the pool's lock freed again");
+        until(() -> deployments.packages().isEmpty(), "the node follows the pool's record: shop is no longer listed");
+    }
+
+    /**
+     * With a stop deadline of zero the store's bound falls due at once; the undeploy's own wait for its delete is still longer, two
+     * timer ticks of a millisecond: at the store's bound it is still armed, and it answers {@code deploy-record-unknown} only once
+     * those have passed.
+     */
+    @Test
+    void theRecordWaitStaysLongerThanAStopDeadlineOfZero() throws Exception {
+        deployments = deployments(Duration.ZERO);
+        deploy(shop("1.0.0", "v1"));
+        Ledger.Hold held = records.holdNextDelete();
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", TestActors.named("test")));
+        reachedWhile(undeploying, held.reached(), "the undeploy calls the delete of shop's record");
+        Duration wait = Duration.ofMillis(2);
+        untilWhile(undeploying, () -> timer.live().stream().anyMatch(t -> t.owner().equals("Deployments") && t.delay().equals(wait)),
+                "the node waits two milliseconds for the delete: " + timer.all());
+
+        rt.clock().advance(Duration.ZERO);
+        assertTrue(timer.live().stream().anyMatch(t -> t.owner().equals("Deployments") && t.delay().equals(wait)),
+                "at the store's bound the node's wait is still armed: " + timer.all());
+        assertFalse(undeploying.isDone(), "the undeploy still waits");
+        rt.clock().advance(wait);
+        DeployRefusedException unknown = joinRefused(undeploying, "the delete did not answer in time");
+        assertEquals(RefusalCode.DEPLOY_RECORD_UNKNOWN, unknown.code(), unknown.getMessage());
     }
 
     @Test
