@@ -167,7 +167,10 @@ interface ConfigRows {
     /** One act of the secret store on a name: {@code secret.overwrite} or {@code secret.delete}, by whom and when. */
     record SecretAct(Instant at, String actor, String action, String name) { }
 
-    /** One row of {@code config_objects}, as a mutable copy a write changes and puts back. */
+    /**
+     * One row of {@code config_objects}, as a mutable copy a write changes and puts back. A body crosses here as the JSON text
+     * the store holds, so a row read and put back holds what it held.
+     */
     final class ObjectRow {
         Ref ref;
         long incarnation;
@@ -175,14 +178,16 @@ interface ConfigRows {
         int version;
         Long activation;
         Integer format;
-        JsonObject body;
+        /** The body in force as its stored JSON text; null for SQL NULL. */
+        String body;
         byte[] keyId;
         byte[] tag;
         Instant activatedAt;
         String activatedBy;
         Long draftId;
         Integer draftFormat;
-        JsonObject draft;
+        /** The draft as its stored JSON text; null for SQL NULL. */
+        String draft;
         Instant draftAt;
         String draftBy;
         byte[] consent;
@@ -194,7 +199,7 @@ interface ConfigRows {
         Instant stoppedAt;
         String stoppedBy;
 
-        /** A copy, with copies of its bodies and bytes. */
+        /** A copy, with copies of its bytes. */
         ObjectRow copy() {
             ObjectRow r = new ObjectRow();
             r.ref = ref;
@@ -203,14 +208,14 @@ interface ConfigRows {
             r.version = version;
             r.activation = activation;
             r.format = format;
-            r.body = body == null ? null : body.copy();
+            r.body = body;
             r.keyId = keyId == null ? null : keyId.clone();
             r.tag = tag == null ? null : tag.clone();
             r.activatedAt = activatedAt;
             r.activatedBy = activatedBy;
             r.draftId = draftId;
             r.draftFormat = draftFormat;
-            r.draft = draft == null ? null : draft.copy();
+            r.draft = draft;
             r.draftAt = draftAt;
             r.draftBy = draftBy;
             r.consent = consent == null ? null : consent.clone();
@@ -263,7 +268,8 @@ interface ConfigRows {
         Long generation;
         Integer version;
         Integer format;
-        JsonObject body;
+        /** An activation's body as its stored JSON text; null for SQL NULL. */
+        String body;
         Long incarnation;
         Long activation;
         byte[] keyId;
