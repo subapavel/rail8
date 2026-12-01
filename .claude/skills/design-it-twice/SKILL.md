@@ -82,7 +82,8 @@ cloud environment over this repository, read-only.
    when the session's own cost passes 60 USD (`get_session` with no id,
    `external_metadata.usage.cost_usd`), stop: post nothing new, send the control session what is
    agreed, what is open and what the next round would change, and wait for its word; it asks the
-   owner. The parent states these limits (60 USD, the second `Revise`) in the session's prompt.
+   owner. The parent states these limits (60 USD, a second `Revise` that cannot be taken in) in the session's
+   prompt.
 6. A design is agreed when an answer opens with `No blocking objections`, or as step 5 says after
    the second round. No deadline ends the wait for an answer. While you wait, an agent on a
    different Claude model than yours may argue against the recommendation, so that the design is
@@ -92,7 +93,8 @@ cloud environment over this repository, read-only.
    before it is fixed: not in an issue, a comment or a pull request. The review's prompt ends with
    `Do not post your review anywhere; give it as your answer.` in place of the line about the
    comment, and has no sentence that allows one. The owner hands the answer to the control session,
-   which keeps it outside this repository and sends the text to the building session in its prompt.
+   which keeps it outside this repository and sends it to you. The text of a weakness in security code
+   goes to the building session in its prompt.
    On the issue, write for each finding only its number, a neutral title and what the design now
    says; never the review's text, and never a weakness of today's code. The pull request says what
    the change does.
