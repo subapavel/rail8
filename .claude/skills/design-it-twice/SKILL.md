@@ -14,7 +14,9 @@ Required for every `class:C` issue before its implementation.
 
 Write a brief of at most 40 lines that every designer gets unchanged:
 
-- what the contract is for, and who calls it;
+- what the contract is for, and who calls it; the design is narrow from the start, one contract, and
+  whatever else it touches goes into one closing list, "designed later", each item with the owner's
+  decision or the owner-proxy's assumption as its brief;
 - the constraints any design must meet: the `AGENTS.md` technical rules it touches, and the
   sections of `docs/ARCHITECTURE.md` that govern it, quoted;
 - what sits behind the contract and what it depends on;
@@ -46,8 +48,7 @@ locality (where a future change lands) and how a mock and the contract suite wou
 Recommend one, or a hybrid with the parts named.
 
 A second model then argues against the recommendation. It names the weak points, the failure
-scenarios and what the other drafts do better. Codex does this, and only this: it writes no draft
-and reviews no pull request. Sessions cannot run Codex; the owner runs it by hand in his Codex
+scenarios and what the other drafts do better. Codex does this and reviews the pull request (section 5); it writes no draft. Sessions cannot run Codex; the owner runs it by hand in his Codex
 cloud environment over this repository, read-only.
 
 1. Post one comment on the issue with the complete prompt for Codex in a single code block, ready
@@ -64,31 +65,37 @@ cloud environment over this repository, read-only.
 3. The owner pastes the prompt into Codex. Codex posts its answer as a comment on the issue; when
    it does not, the owner pastes the answer instead.
 4. Read the answer. Take each objection, or turn it down with a reason in the issue.
-5. Every prompt asks Codex to mark each finding as blocking or as a note, and to open its answer
-   with `No blocking objections` or `Revise`. A finding is blocking when the design would show a
-   wrong result as right, lose data or a message, open a security fault, or do harm at an upgrade
-   that cannot be undone or that stops the platform. Everything else is a note.
-   When the answer opens with `Revise`, revise the design, let the owner-proxy judge the revision,
-   and post a new prompt as in step 1, as short as a complete prompt can be: it says what the
-   earlier reviews confirmed, what changed, and asks for blocking findings in that. Repeat until
-   an answer opens with `No blocking objections`. Take each note in or file it as an issue,
-   without another round; then remove the label and go on.
-   When two rounds in a row go on the same part of the design, take that part out or make it
-   simpler before the next prompt, and say so to the control session.
-   After the second answer that opens with `Revise`, or when the session's own cost passes
-   60 USD (`get_session` with no id, `external_metadata.usage.cost_usd`), stop: post nothing
-   new, send the control session what is agreed, what is open and what the next round would
-   change, and wait for its word.
-6. A design is agreed, merged and built only after an answer from Codex without blocking
-   objections. No deadline ends the wait. While you wait, an agent on a different Claude model
-   than yours may argue against the recommendation, so that the design is ready sooner; the
-   label stays, and the daily overview lists the issue until the owner has run the prompt.
-7. The review of a design of security is not published. Its prompt ends with `Do not post your
-   review anywhere; give it as your answer.` in place of the line about the comment, and has no
-   sentence that allows one. The owner hands the answer to the control session, which keeps it
-   outside this repository and sends it to you. On the issue, write for each finding only its
-   number, a neutral title and what the design now says; never the review's text, and never a
-   weakness of today's code.
+5. The text of a design gets at most two rounds of review. Every prompt asks Codex to mark each
+   finding as blocking or as a note, to say whether any finding attacks the core of the design (its
+   central choice, not a part of it), and to open its answer with `No blocking objections` or
+   `Revise`. A finding is blocking when the design would show a wrong result as right, lose data or
+   a message, open a security fault, or do harm at an upgrade that cannot be undone or that stops
+   the platform. Everything else is a note.
+   When the first answer opens with `Revise`, a fresh session given the design, the review and the
+   owner's rules revises the design (not a large old session woken again); let the owner-proxy judge
+   the revision, and post a new prompt as in step 1, as short as a complete prompt can be: it says
+   what the earlier reviews confirmed, what changed, and asks for blocking findings in that.
+   Take each note in or file it as an issue, without another round.
+   After the second answer: when only concrete findings with a clear fix remain and the review did
+   not attack the core, take them in and write in the `Agreed design` that it was agreed this way,
+   by taking in the findings of the second round; go on to section 4. When it attacks the core, or
+   when the session's own cost passes 60 USD (`get_session` with no id,
+   `external_metadata.usage.cost_usd`), stop: post nothing new, send the control session what is
+   agreed, what is open and what the next round would change, and wait for its word; it asks the
+   owner. The parent states these limits (60 USD, the second `Revise`) in the session's prompt.
+6. A design is agreed when an answer opens with `No blocking objections`, or as step 5 says after
+   the second round. No deadline ends the wait for an answer. While you wait, an agent on a
+   different Claude model than yours may argue against the recommendation, so that the design is
+   ready sooner; the label stays, and the daily overview lists the issue until the owner has run the
+   prompt.
+7. The review of a design of security is not published, and neither is a weakness of security code
+   before it is fixed: not in an issue, a comment or a pull request. The review's prompt ends with
+   `Do not post your review anywhere; give it as your answer.` in place of the line about the
+   comment, and has no sentence that allows one. The owner hands the answer to the control session,
+   which keeps it outside this repository and sends the text to the building session in its prompt.
+   On the issue, write for each finding only its number, a neutral title and what the design now
+   says; never the review's text, and never a weakness of today's code. The pull request says what
+   the change does.
 
 Give the brief, the drafts, the recommendation and the objections to the `owner-proxy` agent; it
 chooses.
@@ -109,3 +116,10 @@ A session that starts on an issue labelled `design-agreed` skips sections 1 to 3
 and the reason in the pull request that introduces it. When the design turns out wrong while
 building, it says why in the issue, removes `design-agreed` and `in-progress`, and stops; the next
 session designs again.
+
+## 5. Review the pull request
+
+After the build session opens the pull request, the second model reviews it: post the prompt as in
+section 3 step 1, naming the pull request and its files. For a step where a message can be lost or
+that is one of security, the pull request does not merge while that review has a blocking
+objection; the session posts the prompt and waits for its parent.

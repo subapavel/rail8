@@ -30,7 +30,8 @@ change touches. Everything in the repository is in English, except the UI's tran
 1. One task = one GitHub issue = one fresh session, branched from `main`.
 2. The session writes the test and the code. Before it merges, it runs `ci/check` for every row the
    paths of its change match: the commands the workflows run (`ci/check help`). The pull request lists
-   each command with its result, or why it could not run.
+   each command with its result, or why it could not run; a run counts only when it was seen to reach
+   its end.
 
    | The change touches | Before the merge | On `main` after it |
    | --- | --- | --- |
@@ -56,10 +57,15 @@ change touches. Everything in the repository is in English, except the UI's tran
 The dispatcher (`.claude/routines/dispatcher.md`) picks the tasks and starts their sessions; a
 session removes the label `in-progress` from its issue once its pull request is merged.
 
-Design first only for `class:C` work (skill `design-it-twice`). The owner-proxy judges the design
-and a second model argues against it. A `class:C` issue takes two sessions: the first designs, writes
-the agreed contract into the issue, labels it `design-agreed` and stops; the second builds from that
-contract and opens the pull request. No records beyond the issue, the pull request and the commits.
+Design first only for `class:C` work (skill `design-it-twice`). A hard design is narrow: one
+contract, with everything else it touches in one closing list, "designed later". The owner-proxy
+judges the design and a second model argues against its text in at most two rounds; when the second
+round leaves only concrete findings with a clear fix and does not attack the core, the design is
+agreed by taking them in, and when it attacks the core the session stops and its parent asks the
+owner. A `class:C` issue takes two sessions: the first designs, writes the agreed contract into the
+issue, labels it `design-agreed` and stops; the second builds from that contract and opens the pull
+request, which the second model then reviews. No records beyond the issue, the pull request and the
+commits.
 
 ## Task class
 
