@@ -82,8 +82,13 @@ public final class PgDeploymentStore implements DeploymentStore {
             + "from deploy_pool p left join deployments d on true";
     private static final String TRY_LOCK = "select pg_try_advisory_lock(294, 0)";
     private static final String UNLOCK = "select pg_advisory_unlock(294, 0)";
-    /** Refused by every session with severity ERROR (SQLSTATE 22012): its reply spells ERROR in the session's language. */
-    private static final String SPELL_ERROR = "select 1 / 0";
+    /**
+     * The SQLSTATE classes a COMMIT is refused with as an ERROR, after which the transaction is rolled back and the session goes
+     * on: a data exception (22), an integrity constraint violation (23), a transaction rollback (40), a syntax error or access rule
+     * violation (42) and a PL/pgSQL error (P0), as a deferred constraint or trigger raises them. A reply of any other class is
+     * not read as a refusal: those that end the session (FATAL, PANIC) come with others, such as 57P01 or XX000.
+     */
+    private static final Set<String> REFUSING_CLASSES = Set.of("22", "23", "40", "42", "P0");
     private static final String RAISE = "update deploy_pool set generation = generation + 1 where generation = $1 returning generation";
     private static final String SAVE = "insert into deployments (package, version, repository, commit, content, deployed_at, dependencies, at_least_once) "
             + "values ($1, $2, $3, $4, $5, $6, $7, $8) "
@@ -323,12 +328,7 @@ public final class PgDeploymentStore implements DeploymentStore {
     public Future<Optional<PoolLock>> lock() {
         return opened().compose(conn -> bounded(conn, "taking the lock and reading the records", conn.query(TRY_LOCK).execute().compose(taken -> {
             if (!taken.iterator().next().getBoolean(0)) return conn.close().map(Optional.<PoolLock>empty());
-            return conn.query(READ).execute().compose(rows -> conn.query(SPELL_ERROR).execute().transform(spelled -> {
-                if (!(spelled.cause() instanceof PgException reply) || !"22012".equals(reply.getSqlState())) {
-                    return Future.<Optional<PoolLock>>failedFuture(new IllegalStateException("the deploy connection did not refuse a division by zero", spelled.cause()));
-                }
-                return Future.succeededFuture(Optional.<PoolLock>of(new Held(conn, snapshot(rows), reply.getSeverity())));
-            }));
+            return conn.query(READ).execute().map(rows -> Optional.<PoolLock>of(new Held(conn, snapshot(rows))));
         })).recover(failed -> closedAfter(conn, Future.<Optional<PoolLock>>failedFuture(failed))));
     }
 
@@ -419,14 +419,11 @@ public final class PgDeploymentStore implements DeploymentStore {
          * lock from before anything of it is sent until its answer is given; the generation is published before the answer.
          */
         private final AtomicReference<Future<Long>> lastAnswer = new AtomicReference<>(Future.succeededFuture());
-        /** How the connection's session spells the severity ERROR, in the language of its messages. */
-        private final String error;
 
-        Held(SqlConnection conn, Snapshot snapshot, String error) {
+        Held(SqlConnection conn, Snapshot snapshot) {
             this.conn = conn;
             this.snapshot = snapshot;
             this.generation = snapshot.generation();
-            this.error = error;
         }
 
         @Override
@@ -556,10 +553,10 @@ public final class PgDeploymentStore implements DeploymentStore {
          * connection, so closing the connection never ends it there and then: a statement still answering when the bound passes
          * is never followed by one outside it. Until the {@code COMMIT} is sent the write is pending, and every failure is known:
          * nothing was written. The bound passing while it is pending closes the connection, and the {@code COMMIT} is never sent,
-         * so the server rolls back. Once the {@code COMMIT} is sent, an error reply of severity ERROR is a known refusal; a reply
-         * of FATAL or PANIC, no reply, a call that throws, or the bound passing is {@link RecordUnknown}. The client reads only
-         * the severity written in the session's language, so it is compared with the session's own spelling of ERROR, learnt when
-         * the lock was taken. One write runs at a time on a lock: one called before the last has answered sends nothing and fails.
+         * so the server rolls back. Once the {@code COMMIT} is sent, an error reply whose SQLSTATE is of a refusing class is a
+         * known refusal; any other reply, among them FATAL and PANIC, no reply, a call that throws, or the bound passing is
+         * {@link RecordUnknown}. The client reads the severity only as the server's language writes it, so the SQLSTATE decides,
+         * which the protocol never translates. One write runs at a time on a lock: one called before the last has answered sends nothing and fails.
          */
         private Future<Long> write(List<Map.Entry<String, Tuple>> statements, Function<SqlConnection, Future<Void>> last) {
             Promise<Long> answer = Promise.promise();
@@ -617,12 +614,10 @@ public final class PgDeploymentStore implements DeploymentStore {
             return answer.future();
         }
 
-        /**
-         * A reply that refuses for sure: severity ERROR as this session spells it, after which the session goes on and its
-         * transaction is rolled back.
-         */
-        private boolean refused(Throwable failure) {
-            return failure instanceof PgException reply && error.equals(reply.getSeverity());
+        /** A reply that refuses for sure: its SQLSTATE, which no server language changes, is of a refusing class. */
+        private static boolean refused(Throwable failure) {
+            return failure instanceof PgException reply && reply.getSqlState() != null && reply.getSqlState().length() == 5
+                    && REFUSING_CLASSES.contains(reply.getSqlState().substring(0, 2));
         }
 
         /**
