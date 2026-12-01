@@ -143,9 +143,11 @@ class NodeTest {
                 + "<xsl:try><xsl:value-of select='1 div (count(/*) - 1)'/><xsl:catch " + err + "><xsl:value-of select='$err:module, $err:description'/>"
                 + "</xsl:catch></xsl:try>|"
                 + "<xsl:try><xsl:value-of select=\"parse-xml('&lt;r&gt;')\"/><xsl:catch " + err + "><xsl:value-of select='$err:module, $err:description'/>"
-                + "</xsl:catch></xsl:try>|"
-                + "<xsl:try><xsl:value-of select=\"parse-xml('&lt;!DOCTYPE r [&lt;!ENTITY e SYSTEM &quot;e.txt&quot;&gt;]&gt;&lt;r&gt;&amp;e;&lt;/r&gt;')\"/>"
-                + "<xsl:catch " + err + "><xsl:value-of select='$err:description'/></xsl:catch></xsl:try></xsl:template>");
+                + "</xsl:catch></xsl:try></xsl:template>");
+        flow.module("entity.xsl", FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='text'/><xsl:template match='/'>"
+                + "<xsl:try><xsl:value-of select=\"parse-xml('&lt;!DOCTYPE r [&lt;!ENTITY e SYSTEM &quot;e.txt&quot;&gt;]&gt;&lt;r&gt;&amp;e;&lt;/r&gt;' || /*/@absent)\"/>"
+                + "<xsl:catch " + err + "><xsl:value-of select='$err:description'/></xsl:catch></xsl:try></xsl:template>"));
+        texts.add(flow.failure(flow.build("entity.xsl")).getMessage());
         flow.module("fails.xsl", FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='text'/><xsl:template match='/'>"
                 + "<xsl:value-of select='1 div (count(/*) - 1)'/></xsl:template>"));
         Stage fails = flow.build("fails.xsl");

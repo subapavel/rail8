@@ -9,6 +9,7 @@ import org.xml.sax.SAXException;
 import org.xml.sax.SAXNotRecognizedException;
 import org.xml.sax.SAXNotSupportedException;
 import org.xml.sax.XMLReader;
+import org.xml.sax.ext.DeclHandler;
 import org.xml.sax.ext.LexicalHandler;
 import org.xml.sax.helpers.XMLFilterImpl;
 
@@ -16,7 +17,9 @@ import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.parsers.SAXParserFactory;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 
@@ -30,10 +33,12 @@ import java.util.concurrent.BlockingQueue;
  *       when the external ID cannot be set aside the parse fails;</li>
  *   <li>an external parameter entity is not read: the internal subset is parsed as if it were empty;</li>
  *   <li>a reference to an external general entity, or to an entity the document does not declare itself, fails the
- *       parse, in an attribute value as in text; nothing is left out silently.</li>
+ *       parse, in an attribute value as in text; nothing is left out silently. In text, a reference to an external
+ *       general entity the document declares is a request to read, refused as such ({@link Refusals}).</li>
  * </ul>
- * It is the JDK's own SAX parser with its features for external DTDs and external entities switched off, which a
- * caller cannot switch back on; the parser's limits on entity expansion stay as they are. Its entity resolver refuses
+ * It is the JDK's own SAX parser with its features for external DTDs and external entities switched off, and an
+ * encoding a document declares looked up only by the standard name the parser itself maps to the JDK's, never as a
+ * Java name the search for providers of charsets would be asked for; a caller cannot switch these back; the parser's limits on entity expansion stay as they are. Its entity resolver refuses
  * every request and cannot be replaced: with those features off the parser makes none. No validation and no XInclude
  * unless the caller asks for them, as with the JDK's parser. The system identifier of an unparsed entity or a notation
  * is reported as the document writes it, never made absolute against a base. It parses only the bytes or characters
@@ -57,11 +62,13 @@ final class SelfContainedXmlReader implements XMLReader {
             "http://xml.org/sax/features/external-general-entities", false,
             "http://xml.org/sax/features/external-parameter-entities", false,
             "http://xml.org/sax/features/use-entity-resolver2", false,
-            "http://xml.org/sax/features/resolve-dtd-uris", false);
+            "http://xml.org/sax/features/resolve-dtd-uris", false,
+            "http://apache.org/xml/features/allow-java-encodings", false);
 
     private static final SAXParserFactory FACTORY = factory();
     private static final BlockingQueue<XMLReader> POOL = new ArrayBlockingQueue<>(POOL_SIZE);
     private static final String LEXICAL_HANDLER = "http://xml.org/sax/properties/lexical-handler";
+    private static final String DECLARATION_HANDLER = "http://xml.org/sax/properties/declaration-handler";
 
     /** The borrowed JDK parser; {@code null} before the first call that needs it and once the parse is over. */
     private XMLReader jdk;
@@ -70,6 +77,8 @@ final class SelfContainedXmlReader implements XMLReader {
     /** The value each feature and property had before this instance first set it. */
     private final Map<String, Boolean> features = new HashMap<>();
     private final Map<String, Object> properties = new HashMap<>();
+    /** The general entities the document declares external, by name. */
+    private final Set<String> external = new HashSet<>();
 
     SelfContainedXmlReader() { }
 
@@ -103,8 +112,9 @@ final class SelfContainedXmlReader implements XMLReader {
             XMLReader pooled = POOL.poll();
             XMLReader parser = pooled != null ? pooled : fresh();
             parser.setEntityResolver(NothingOpened.RESOLVER);
-            parser.setContentHandler(new NoSkippedEntity(null));   // a skipped entity fails also when no handler is set
+            parser.setContentHandler(new NoSkippedEntity(null, external));   // a skipped entity fails also when no handler is set
             parser.setProperty(LEXICAL_HANDLER, new NoExternalId(null));   // as must an external ID left in place
+            parser.setProperty(DECLARATION_HANDLER, new ExternalNames(null, external));
             jdk = parser;
         }
         return jdk;
@@ -145,6 +155,11 @@ final class SelfContainedXmlReader implements XMLReader {
             parser.setProperty(name, new NoExternalId((LexicalHandler) value));
             return;
         }
+        if (DECLARATION_HANDLER.equals(name)) {
+            if (value != null && !(value instanceof DeclHandler)) throw new SAXNotSupportedException(name + " takes a DeclHandler");
+            parser.setProperty(name, new ExternalNames((DeclHandler) value, external));
+            return;
+        }
         if (!properties.containsKey(name)) properties.put(name, parser.getProperty(name));
         parser.setProperty(name, value);
     }
@@ -152,13 +167,14 @@ final class SelfContainedXmlReader implements XMLReader {
     @Override
     public Object getProperty(String name) throws SAXNotRecognizedException, SAXNotSupportedException {
         Object value = jdk().getProperty(name);
+        if (value instanceof ExternalNames names) return names.handler;
         return value instanceof NoExternalId wrapped ? wrapped.handler : value;
     }
 
     /** The handler, or none, gets every event of the document; an entity the parser skipped fails the parse instead. */
     @Override
     public void setContentHandler(ContentHandler handler) {
-        parser().setContentHandler(new NoSkippedEntity(handler));
+        parser().setContentHandler(new NoSkippedEntity(handler, external));
     }
 
     @Override
@@ -204,6 +220,7 @@ final class SelfContainedXmlReader implements XMLReader {
             parser.setDTDHandler(null);
             parser.setErrorHandler(null);
             parser.setProperty(LEXICAL_HANDLER, null);
+            parser.setProperty(DECLARATION_HANDLER, null);
             for (Map.Entry<String, Object> p : properties.entrySet()) parser.setProperty(p.getKey(), p.getValue());
             for (Map.Entry<String, Boolean> f : features.entrySet()) parser.setFeature(f.getKey(), f.getValue());
         } catch (SAXException | RuntimeException x) {
@@ -254,15 +271,46 @@ final class SelfContainedXmlReader implements XMLReader {
     }
 
     /**
+     * Passes every declaration on to {@code handler}, if any, and keeps in {@code external} the name of each general
+     * entity declared external.
+     */
+    private record ExternalNames(DeclHandler handler, Set<String> external) implements DeclHandler {
+
+        @Override
+        public void externalEntityDecl(String name, String publicId, String systemId) throws SAXException {
+            if (!name.startsWith("%")) external.add(name);
+            if (handler != null) handler.externalEntityDecl(name, publicId, systemId);
+        }
+
+        @Override
+        public void elementDecl(String name, String model) throws SAXException { if (handler != null) handler.elementDecl(name, model); }
+
+        @Override
+        public void attributeDecl(String eName, String aName, String type, String mode, String value) throws SAXException {
+            if (handler != null) handler.attributeDecl(eName, aName, type, mode, value);
+        }
+
+        @Override
+        public void internalEntityDecl(String name, String value) throws SAXException { if (handler != null) handler.internalEntityDecl(name, value); }
+    }
+
+    /**
      * Passes every event on, except an entity the parser skipped — an external general entity, or one the document
-     * does not declare — which fails the parse.
+     * does not declare — which fails the parse: one of {@code external}, the general entities the document declares
+     * external, as a refused request to read.
      */
     private static final class NoSkippedEntity extends XMLFilterImpl {
 
-        NoSkippedEntity(ContentHandler handler) { setContentHandler(handler); }
+        private final Set<String> external;
+
+        NoSkippedEntity(ContentHandler handler, Set<String> external) {
+            this.external = external;
+            setContentHandler(handler);
+        }
 
         @Override
         public void skippedEntity(String name) throws SAXException {
+            if (external.contains(name)) throw new SAXException(Refusals.refuse(Refusals.Kind.READ).getMessage());
             throw new SAXException("the entity '" + name + "' is external or not declared in the document, and is not read");
         }
     }

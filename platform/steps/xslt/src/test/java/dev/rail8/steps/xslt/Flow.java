@@ -11,6 +11,7 @@ import io.vertx.core.buffer.Buffer;
 import net.sf.saxon.Configuration;
 import net.sf.saxon.lib.IDynamicLoader;
 import net.sf.saxon.lib.Logger;
+import net.sf.saxon.lib.ResourceResolver;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,8 +37,8 @@ import static org.junit.jupiter.api.Assertions.fail;
  * A flow's package in a folder of its own, with what a stylesheet or an expression could reach around it: the outside
  * files (in the folder that holds the package, outside every folder of the flow), the inside files (files of the
  * package that no module includes) and the socket (a listening socket on the loopback address that counts every
- * connection made to it). Every file read through the flow's {@link StepResources} is recorded, and every request that
- * reaches the configuration's loader of classes.
+ * connection made to it). Every file read through the flow's {@link StepResources} is recorded, every request that
+ * reaches the configuration's loader of classes, and the absolute URI of every request that reaches its resolver.
  */
 final class Flow implements AutoCloseable {
 
@@ -58,6 +59,8 @@ final class Flow implements AutoCloseable {
     final Path dir;
     final List<Path> reads = Collections.synchronizedList(new ArrayList<>());
     final List<String> loads = Collections.synchronizedList(new ArrayList<>());
+    /** The absolute URI of each request that reached the resolver: the key the processor made of it before asking. */
+    final List<String> keys = Collections.synchronizedList(new ArrayList<>());
     private final ServerSocket socket;
     private final AtomicInteger connections = new AtomicInteger();
 
@@ -81,6 +84,19 @@ final class Flow implements AutoCloseable {
         }
         Thread.ofVirtual().start(this::accept);
         config.setDynamicLoader(new Recording(config.getDynamicLoader(), loads));
+        ResourceResolver resolver = config.getResourceResolver();
+        config.setResourceResolver(request -> {
+            keys.add(String.valueOf(request.uri));
+            return resolver.resolve(request);
+        });
+    }
+
+    /**
+     * Asserts that the processor made no key of a file before asking the resolver: no key in the {@code file} scheme,
+     * which it makes canonical against the node's file system.
+     */
+    void noFileKey(String context) {
+        for (String key : List.copyOf(keys)) assertFalse(key.regionMatches(true, 0, "file:", 0, 5), context + ": the processor made the key " + key);
     }
 
     /** Every connection is counted and closed at once, so that nothing that connects waits for an answer. */

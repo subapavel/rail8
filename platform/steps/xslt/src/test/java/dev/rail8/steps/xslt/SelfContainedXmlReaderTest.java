@@ -63,7 +63,7 @@ class SelfContainedXmlReaderTest {
         reader.setContentHandler(seen);
         SAXException x = assertThrows(SAXException.class,
                 () -> reader.parse(text("<!DOCTYPE a [<!ENTITY e SYSTEM \"" + secret.toUri() + "\">]><a>&e;</a>")));
-        assertTrue(x.getMessage().contains("'e'"), x.getMessage());
+        assertEquals(Refusals.Kind.READ.sentence, x.getMessage(), "a declared external entity is a refused request to read");
     }
 
     @Test

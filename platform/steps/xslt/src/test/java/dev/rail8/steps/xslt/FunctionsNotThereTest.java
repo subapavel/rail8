@@ -14,6 +14,7 @@ import java.io.StringWriter;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -209,15 +210,23 @@ class FunctionsNotThereTest {
         f.nothingOpened("every function off the list of an expression");
     }
 
-    /** The clock, its time zone and the default language are not in a static expression; in a template they answer. */
+    /**
+     * The clock, its time zone and the default language are not in a static expression, nor a function that takes one
+     * of them when it is given no value for it; in a template they answer.
+     */
     @Test
     void theClockTheTimeZoneAndTheDefaultLanguageDoNotBuildInAStaticExpression() {
         Flow f = flow();
-        String[] clock = {"current-dateTime", "current-date", "current-time", "implicit-timezone", "default-language"};
+        Map<String, String> clock = new java.util.TreeMap<>(Map.of("current-dateTime", "current-dateTime()", "current-date", "current-date()",
+                "current-time", "current-time()", "implicit-timezone", "implicit-timezone()", "default-language", "default-language()",
+                "adjust-dateTime-to-timezone", "adjust-dateTime-to-timezone(())", "adjust-date-to-timezone", "adjust-date-to-timezone(())",
+                "adjust-time-to-timezone", "adjust-time-to-timezone(())", "random-number-generator", "random-number-generator()"));
         List<String> wrong = new ArrayList<>();
-        for (String name : clock) {
+        for (String name : clock.keySet()) {
+            String call = clock.get(name);
+            int arity = call.endsWith("()") && !call.endsWith("(())") ? 0 : 1;
             for (int p = 4; p <= 6; p++) {
-                f.module("x.xsl", stylesheet("3.0", PLACES.get(p).apply(name + "()")));
+                f.module("x.xsl", stylesheet("3.0", PLACES.get(p).apply(call)));
                 String m;
                 try {
                     m = f.buildError("x.xsl");
@@ -225,9 +234,12 @@ class FunctionsNotThereTest {
                     wrong.add(name + " in place " + p + " built");
                     continue;
                 }
-                if (!m.contains("rail8:///x.xsl " + Flow.function(name, 0))) wrong.add(name + " in place " + p + ": " + m);
+                if (!m.contains("rail8:///x.xsl " + Flow.function(name, arity))) wrong.add(name + "#" + arity + " in place " + p + ": " + m);
             }
         }
+        f.module("x.xsl", stylesheet("3.0", "<xsl:template match='/' use-when=\"exists(random-number-generator(()))\"/>"));
+        String seed = f.buildError("x.xsl");
+        if (!seed.contains(Flow.function("random-number-generator", 1))) wrong.add("random-number-generator#1 in use-when: " + seed);
         f.module("x.xsl", stylesheet("3.0", "<xsl:variable name='s' static='yes' select=\"string(current-date#0())\"/>"
                 + "<xsl:template match='/'><xsl:value-of select='$s'/></xsl:template>"));
         String m = f.buildError("x.xsl");
@@ -239,6 +251,55 @@ class FunctionsNotThereTest {
                 + " current-time() instance of xs:time, implicit-timezone() instance of xs:dayTimeDuration, default-language() instance of xs:language\""
                 + " xmlns:xs='http://www.w3.org/2001/XMLSchema'/></xsl:template>"));
         assertEquals("true true true true true", f.run(f.build("t.xsl")), "in a template the five answer at the message");
+    }
+
+    /** A key whose {@code use} reads a document does not build, naming the function. */
+    @Test
+    void aKeyThatReadsDoesNotBuild() {
+        Flow f = flow();
+        f.module("k.xsl", stylesheet("3.0", "<xsl:key name='k' match='*' use=\"doc('inside.xml')\"/><xsl:template match='/'>"
+                + "<xsl:value-of select=\"count(key('k', 'a'))\"/></xsl:template>"));
+        String m = f.buildError("k.xsl");
+        assertTrue(m.contains("rail8:///k.xsl " + Flow.function("doc", 1)), m);
+    }
+
+    /**
+     * A static expression is evaluated at one fixed instant in UTC, whatever the node's time zone: a comparison of a
+     * date and time without a zone with one that has a zone answers the same in {@code use-when}, in a static variable
+     * and in a shadow attribute under two time zones of the JVM.
+     */
+    @Test
+    void aStaticExpressionAnswersTheSameUnderEveryTimeZoneOfTheNode() {
+        Flow f = flow();
+        String compare = "xs:dateTime('2020-01-01T00:00:00') lt xs:dateTime('2020-01-01T00:00:00Z')";
+        String module = "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' xmlns:xs='http://www.w3.org/2001/XMLSchema' version='3.0'>"
+                + "<xsl:variable name='v' static='yes' select=\"" + compare + "\"/><xsl:output method='text'/>"
+                + "<xsl:template match='/' use-when=\"" + compare + "\">before|<xsl:value-of select='$v' _separator=\"{" + compare + "}\"/></xsl:template>"
+                + "<xsl:template match='/' use-when=\"not(" + compare + ")\">same|<xsl:value-of select='$v, $v' _separator=\"{" + compare + "}\"/></xsl:template>"
+                + "</xsl:stylesheet>";
+        java.util.TimeZone node = java.util.TimeZone.getDefault();
+        List<String> answers = new ArrayList<>();
+        try {
+            for (String zone : List.of("UTC", "Asia/Tokyo", "America/Los_Angeles")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone));
+                f.module(zone.replace('/', '-') + ".xsl", module);
+                answers.add(zone + " " + f.run(f.build(zone.replace('/', '-') + ".xsl")));
+            }
+        } finally {
+            java.util.TimeZone.setDefault(node);
+        }
+        assertEquals(List.of("UTC same|falsefalsefalse", "Asia/Tokyo same|falsefalsefalse", "America/Los_Angeles same|falsefalsefalse"), answers);
+    }
+
+    /** The processor's clock for static expressions is a field Rail8 fixes: where it cannot, the build fails and says why. */
+    @Test
+    void whereTheStaticClockCannotBeFixedTheBuildFails() {
+        try {
+            ModuleReader.fixStaticClock(new Object());
+            throw new AssertionError("a filter without the processor's clock was taken");
+        } catch (org.xml.sax.SAXException refused) {
+            assertEquals(ModuleReader.NO_STATIC_CLOCK, refused.getMessage());
+        }
     }
 
     @Test

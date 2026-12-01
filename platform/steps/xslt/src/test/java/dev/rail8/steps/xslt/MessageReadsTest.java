@@ -173,4 +173,31 @@ class MessageReadsTest {
         assertEquals("4711", step.get(10, TimeUnit.SECONDS), "the step that ran meanwhile is not touched by refusals on another thread");
         flow.nothingOpened("requests straight to the resolver and the finder");
     }
+
+    /**
+     * {@code parse-xml()} of a text that declares an external entity and refers to it fails the message with the fixed
+     * sentence, also when the stylesheet catches it; a text that is not well-formed is an error the stylesheet catches.
+     */
+    @Test
+    void anExternalEntityInTheTextOfParseXmlIsARequestToReadThatACatchDoesNotEnd() {
+        String outside = flow.root.resolve("outside.xml").toUri().toString();
+        flow.module("entity.xsl", FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='text'/><xsl:template match='/'><xsl:try>"
+                + "<xsl:value-of select='parse-xml(string(/Invoice/Target))'/><xsl:catch>caught</xsl:catch></xsl:try></xsl:template>"));
+        Stage stage = flow.build("entity.xsl");
+        List<String> wrong = new ArrayList<>();
+        for (String text : List.of("<!DOCTYPE a [<!ENTITY e SYSTEM '" + outside + "'>]><a>&e;</a>",
+                "<!DOCTYPE a [<!ENTITY e PUBLIC 'p' '" + flow.socketUrl("e") + "'>]><a>x&e;</a>")) {
+            Envelope e = flow.rt.ingress("f", Headers.empty(), Buffer.buffer("<Invoice><Target>" + text.replace("&", "&amp;").replace("<", "&lt;")
+                    + "</Target></Invoice>"));
+            try {
+                wrong.add(text + " -> a result was delivered: " + stage.apply(e, x -> x).body().whole());
+            } catch (XmlException failed) {
+                refused(failed, outside, text, wrong, text);
+            }
+        }
+        Envelope malformed = flow.rt.ingress("f", Headers.empty(), Buffer.buffer("<Invoice><Target>&lt;a></Target></Invoice>"));
+        assertEquals("caught", stage.apply(malformed, x -> x).body().whole().toString(), "a text that is not well-formed is caught");
+        assertTrue(wrong.isEmpty(), wrong.size() + " cases:\n" + String.join("\n", wrong));
+        flow.nothingOpened("an external entity of parse-xml()");
+    }
 }

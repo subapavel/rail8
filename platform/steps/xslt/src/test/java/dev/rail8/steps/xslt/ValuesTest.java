@@ -51,7 +51,8 @@ class ValuesTest {
 
     /** The collation URIs off the list. */
     static final List<String> COLLATIONS = List.of("http://saxon.sf.net/collation?class=dev.rail8.steps.xslt.ValuesTest",
-            UCA + "?lang=en;rail8=yes;fallback=yes", "http://saxon.sf.net/collation?lang=en", "relative-collation");
+            UCA + "?lang=en;rail8=yes;fallback=yes", UCA + "?lang=en%3Brail8%3Dyes", "http://saxon.sf.net/collation?lang=en", "relative-collation",
+            "UCA?lang=en", "not a uri");
 
     Envelope message(String value) {
         return flow.rt.ingress("f", Headers.empty(), Buffer.buffer("<V><Value>" + value.replace("&", "&amp;") + "</Value></V>"));
@@ -111,8 +112,25 @@ class ValuesTest {
         for (String encoding : ENCODINGS) {
             buildFails("xsl:output " + encoding, FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='xml' encoding='" + encoding + "'/>"
                     + "<xsl:template match='/'><b/></xsl:template>"), ENCODING, encoding, wrong);
+            for (String output : List.of("name='fmt' encoding='" + encoding + "'", "name='fmt' _encoding=\"{'" + encoding + "'}\"",
+                    "_encoding=\"{'" + encoding + "'}\"")) {
+                buildFails("xsl:output " + output, FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='xml' " + output + "/>"
+                        + "<xsl:template match='/'><b/></xsl:template>"), ENCODING, encoding, wrong);
+            }
+            buildFails("serialize() written " + encoding, FunctionsNotThereTest.stylesheet("3.0", "<xsl:template match='/'>"
+                    + "<xsl:value-of select=\"serialize(/V/Value, map{'encoding': '" + encoding + "'})\"/></xsl:template>"), ENCODING, encoding, wrong);
+            try {
+                flow.xpath.value("serialize(/V/Value, map{'encoding': '" + encoding + "'})", flow.resources());
+                wrong.add("serialize() written in an expression " + encoding + " -> built");
+            } catch (IllegalArgumentException refused) {
+                if (!refused.getMessage().contains(ENCODING) || refused.getMessage().contains(encoding)) {
+                    wrong.add("serialize() written in an expression " + encoding + " -> " + refused.getMessage());
+                }
+            }
             Stage computed = template("e.xsl", "<xsl:value-of select=\"serialize(/V, map{'method': 'xml', 'encoding': string(/V/Value)})\"/>");
             messageFails("serialize() " + encoding, computed, encoding, ENCODING, wrong);
+            messageFails("serialize() in xsl:try " + encoding, template("et.xsl", "<xsl:try><xsl:value-of select=\"serialize(/V, map{'method': 'xml', "
+                    + "'encoding': string(/V/Value)})\"/><xsl:catch>caught</xsl:catch></xsl:try>"), encoding, ENCODING, wrong);
             expressionFails("an expression " + encoding, "serialize(/V, map{'method': 'xml', 'encoding': string(/V/Value)})", encoding, ENCODING, wrong);
         }
         assertTrue(wrong.isEmpty(), wrong.size() + " cases:\n" + String.join("\n", wrong));
@@ -128,6 +146,8 @@ class ValuesTest {
                 + "<xsl:template match='/'><b/></xsl:template>"), METHOD, "urn:rail8:method", wrong);
         buildFails("the vendor's", FunctionsNotThereTest.stylesheet("3.0", "<xsl:output xmlns:saxon='http://saxon.sf.net/' method='saxon:base64Binary'/>"
                 + "<xsl:template match='/'><b/></xsl:template>"), METHOD, "base64Binary", wrong);
+        buildFails("a named output, a shadow attribute", FunctionsNotThereTest.stylesheet("3.0", "<xsl:output name='fmt' _method=\"{'Q{urn:rail8:method}own'}\"/>"
+                + "<xsl:template match='/'><b/></xsl:template>"), METHOD, "urn:rail8:method", wrong);
         assertTrue(wrong.isEmpty(), wrong.size() + " cases:\n" + String.join("\n", wrong));
         askedNothing();
     }
@@ -160,6 +180,24 @@ class ValuesTest {
             messageFails("sort() " + collation, template("s.xsl", "<xsl:value-of select=\"sort(('b', 'a'), string(/V/Value))\"/>"),
                     collation, COLLATION, wrong);
             expressionFails("compare() in an expression " + collation, "string(compare('a', 'b', string(/V/Value)))", collation, COLLATION, wrong);
+            buildFails("compare() written " + collation, FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='text'/><xsl:template match='/'>"
+                    + "<xsl:value-of xml:base='http://www.w3.org/2013/collation/' select=\"compare('a', 'b', '" + c + "')\"/></xsl:template>"),
+                    COLLATION, collation, wrong);
+            buildFails("xsl:sort under a base " + collation, FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='text'/><xsl:template match='/'>"
+                    + "<xsl:for-each select=\"('b', 'a')\" xml:base='http://www.w3.org/2013/collation/'><xsl:sort select='.' collation='" + c + "'/>"
+                    + "<xsl:value-of select='.'/></xsl:for-each></xsl:template>"), COLLATION, collation, wrong);
+            messageFails("xsl:sort computed in xsl:try " + collation, template("u.xsl", "<xsl:try xml:base='http://www.w3.org/2013/collation/'>"
+                    + "<xsl:for-each select=\"('b', 'a')\"><xsl:sort select='.' collation='{/V/Value}'/><xsl:value-of select='.'/></xsl:for-each>"
+                    + "<xsl:catch>caught</xsl:catch></xsl:try>"), collation, COLLATION, wrong);
+            messageFails("xsl:for-each-group computed in xsl:try " + collation, template("g.xsl", "<xsl:try xml:base='http://www.w3.org/2013/collation/'>"
+                    + "<xsl:for-each-group select=\"('b', 'a')\" group-by='.' collation='{/V/Value}'><xsl:value-of select='.'/></xsl:for-each-group>"
+                    + "<xsl:catch>caught</xsl:catch></xsl:try>"), collation, COLLATION, wrong);
+            buildFails("xsl:key " + collation, FunctionsNotThereTest.stylesheet("3.0", "<xsl:key name='k' match='V' use='.' collation='" + c
+                    + "' xml:base='http://www.w3.org/2013/collation/'/><xsl:output method='text'/><xsl:template match='/'>"
+                    + "<xsl:value-of select=\"count(key('k', 'a'))\"/></xsl:template>"), COLLATION, collation, wrong);
+            messageFails("compare() in xsl:try " + collation, template("t.xsl", "<xsl:try xml:base='http://www.w3.org/2013/collation/'>"
+                    + "<xsl:value-of select=\"compare('a', 'b', string(/V/Value))\"/><xsl:catch>caught</xsl:catch></xsl:try>"),
+                    collation, COLLATION, wrong);
         }
         assertTrue(wrong.isEmpty(), wrong.size() + " cases:\n" + String.join("\n", wrong));
         askedNothing();
@@ -207,6 +245,7 @@ class ValuesTest {
         flow.module("xml.xsl", FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='xml' encoding='UTF-8' omit-xml-declaration='yes'/>"
                 + "<xsl:template match='/'><b/></xsl:template>"));
         assertEquals("<b/>", flow.run(flow.build("xml.xsl")));
+        assertEquals(Optional.of("4711"), flow.xpath.value("serialize(/V/Value, map{'method': 'text'})", flow.resources()).apply(message("4711")));
         askedNothing();
     }
 }
