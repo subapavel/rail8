@@ -62,6 +62,10 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.StreamHandler;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -362,8 +366,18 @@ final class FlowTests {
      * @throws IOException the data directory cannot be made, written or deleted, or the send's fixture read: the tool's failure
      */
     private Verdict play(Doc doc, JsonObject c) throws IOException {
-        FakeRuntime rt = FakeRuntime.create();
         Watched watched = new Watched();
+        Runnable unwatch = watched.logs();   // for the whole case, its node's close included
+        try {
+            return play(doc, c, watched);
+        } finally {
+            unwatch.run();
+        }
+    }
+
+    /** {@link #play(Doc, JsonObject)} with the case's calls watched by {@code watched}. */
+    private Verdict play(Doc doc, JsonObject c, Watched watched) throws IOException {
+        FakeRuntime rt = FakeRuntime.create();
         Timer timer = watched.timer(rt.timer());
         Map<String, MockComponent> mocks = new TreeMap<>();
         for (String s : schemes) {
@@ -505,9 +519,10 @@ final class FlowTests {
     }
 
     /**
-     * The calls into a case's timer: each schedule and each cancel counted as it returns (a fingerprint of the case's world), and
-     * the threads inside one. The timer's monitor is the clock thread's while it fires due tasks, so a virtual thread a task woke
-     * may block on it and leave its carrier: inside a call, it is busy all the same.
+     * The calls into a case's timer and, while they are {@linkplain #logs() watched}, into the root logger's stream handlers:
+     * each counted as it returns (a fingerprint of the case's world), and the threads inside one. The timer's monitor is the
+     * clock thread's while it fires due tasks, so a virtual thread a task woke may block on it and leave its carrier: inside a
+     * call, it is busy all the same.
      */
     static final class Watched {
         private final AtomicLong calls = new AtomicLong();
@@ -518,6 +533,50 @@ final class FlowTests {
                 Timer.Cancellable scheduled = call(() -> timer.schedule(delay, task));
                 return () -> call(scheduled::cancel);
             };
+        }
+
+        /**
+         * Watches the stream handlers of the root logger of {@code java.util.logging} — each {@link StreamHandler}: the console's,
+         * a file's — until the returned undo puts them back: each is replaced by one that publishes and flushes through it as a
+         * call. The node's threads log there, and a write may wait on another thread that holds the stream — a test JVM's
+         * flusher holds the one behind {@code System.err} — parked, neither mounted nor queued: inside a call, it is busy all
+         * the same. The root logger's other handlers stay as they are.
+         */
+        Runnable logs() {
+            Logger root = Logger.getLogger("");
+            Map<Handler, Handler> watching = new LinkedHashMap<>();
+            for (Handler own : root.getHandlers()) {
+                if (!(own instanceof StreamHandler)) continue;
+                Handler watched = new Handler() {
+                    @Override
+                    public void publish(LogRecord record) {
+                        call(() -> {
+                            own.publish(record);
+                            return null;
+                        });
+                    }
+
+                    @Override
+                    public void flush() {
+                        call(() -> {
+                            own.flush();
+                            return null;
+                        });
+                    }
+
+                    @Override
+                    public void close() {
+                        own.close();
+                    }
+                };
+                root.addHandler(watched);   // added before the own one leaves: a record logged meanwhile may be written twice, never lost
+                root.removeHandler(own);
+                watching.put(own, watched);
+            }
+            return () -> watching.forEach((own, watched) -> {
+                root.addHandler(own);
+                root.removeHandler(watched);
+            });
         }
 
         long calls() { return calls.get(); }

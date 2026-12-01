@@ -9,13 +9,20 @@ import io.vertx.core.Promise;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.io.OutputStream;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import java.util.logging.StreamHandler;
 
 import static dev.rail8.cli.QuiescenceTest.until;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -174,5 +181,67 @@ class FlowTestsWorldTest {
 
         assertTrue(done.getAsBoolean(), "completed: done");
         assertNotEquals(before, answered.get(), "the answer's completion moved the fingerprint");
+    }
+
+    /**
+     * A virtual thread whose log record waits in a stream handler of the root logger of {@code java.util.logging} — its stream
+     * held by another thread, as a test JVM's flusher holds the stream behind {@code System.err} — is parked: neither mounted nor
+     * queued. While the handlers are watched ({@code logs()}) it is inside a call all the same, and its call is counted as it
+     * returns. Once the watch is undone, the root logger has its own handlers again.
+     */
+    @Test
+    void aThreadWaitingInALogWriteIsInsideACallUntilItReturns() throws InterruptedException {
+        CountDownLatch writing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        OutputStream held = new OutputStream() {
+            @Override
+            public void write(int b) {
+                write(new byte[] {(byte) b}, 0, 1);
+            }
+
+            @Override
+            public void write(byte[] bytes, int offset, int length) {
+                writing.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        StreamHandler stream = new StreamHandler(held, new SimpleFormatter()) {
+            @Override
+            public void publish(LogRecord record) {
+                super.publish(record);
+                flush();   // as the console's handler does: the record reaches the stream now
+            }
+        };
+        Logger root = Logger.getLogger("");
+        root.addHandler(stream);
+        Set<Handler> own = Set.of(root.getHandlers());
+        Runnable undo = watched.logs();
+        Thread logging = null;
+        try {
+            logging = Thread.ofVirtual().name("logging").start(() -> Logger.getLogger(FlowTestsWorldTest.class.getName()).warning("its retry waits"));
+            writing.await();
+            Thread waiting = logging;
+            until(() -> waiting.getState() == Thread.State.WAITING, "the virtual thread waits in the stream's write");
+
+            assertEquals(1, watched.inside(), "waiting inside the log call: busy");
+            List<Object> waitingIn = world.get();
+            assertEquals(waitingIn, world.get(), "its call is counted as it returns, not before");
+
+            release.countDown();
+            logging.join();
+
+            assertEquals(0, watched.inside(), "returned: no longer inside");
+            assertNotEquals(waitingIn, world.get(), "the returned call changed the fingerprint");
+        } finally {
+            release.countDown();
+            if (logging != null) logging.join();
+            undo.run();
+            assertEquals(own, Set.of(root.getHandlers()), "the root logger's own handlers, and only they, once the watch is undone");
+            root.removeHandler(stream);
+        }
     }
 }
