@@ -24,7 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * For the processor a module is named by its spelling in its holder: {@code rail8:///<path>} in the flow's package,
  * {@code rail8://<dependency>/<path>} in a dependency. Every answer that names a module names it so, the compile
- * cache is keyed by spelling and bytes, and a reference reaches the file it reached before.
+ * cache is keyed by spelling and bytes, and a reference reaches the file of its package or dependency. A refused
+ * relative reference is named as its module writes it; an absolute one by its kind.
  */
 class NamesTest {
 
@@ -183,7 +184,9 @@ class NamesTest {
                 continue;
             } catch (IllegalArgumentException refused) {
                 String text = refused.getMessage();
-                if (!text.contains("rail8:///" + m.getKey() + " " + Flow.READ_REFUSED)) wrong.add(m.getKey() + " -> " + text);
+                String said = m.getKey().startsWith("scheme") ? Flow.ABSOLUTE_REFUSED
+                        : Flow.referenceRefused(m.getKey().equals("base-outside.xsl") ? "outside.xsl" : "inc.xsl", "its base is not a module this build read");
+                if (!text.contains("rail8:///" + m.getKey() + " " + said)) wrong.add(m.getKey() + " -> " + text);
                 if (text.contains(root.toString())) wrong.add(m.getKey() + " -> names a folder: " + text);
             }
             if (!read.equals(Set.of(pkg.resolve(m.getKey()).toAbsolutePath().normalize()))) wrong.add(m.getKey() + " -> read " + read);
@@ -192,5 +195,52 @@ class NamesTest {
         assertFalse(wrong.stream().anyMatch(w -> w.contains("outside")), "the outside module was not reached");
         assertThrows(IllegalArgumentException.class, () -> xslt.create(Flow.step("scheme.xsl"), resources(pkg, Map.of(), new HashSet<>())),
                 "a refused stylesheet stays refused");
+    }
+
+    /**
+     * A build refused for a reference names the module and the reference as written, with why, when the reference is
+     * relative: cut at 200 characters, control characters as {@code ?}. An absolute reference is named by its kind only.
+     */
+    @Test
+    void aRefusedRelativeReferenceIsNamedAsWrittenAndAnAbsoluteOneByItsKind(@TempDir Path root) {
+        Path pkg = root.resolve("pkg");
+        Path common = root.resolve("common");
+        write(root.resolve("escape.xsl"), module("<xsl:template name='inc'>outside</xsl:template>"));
+        write(pkg.resolve("lib/inc.xsl"), module("<xsl:template name='inc'>inc</xsl:template>"));
+        String call = "<xsl:output method='text'/><xsl:template match='/'><xsl:call-template name='inc'/></xsl:template>";
+        String longer = "a/".repeat(150) + "x.xsl";
+        write(common.resolve("xslt/dep.xsl"), module("<xsl:include href='../../escape.xsl'/>" + call));
+        Map<String, String> expected = new java.util.TreeMap<>(Map.of(
+                "up.xsl", "rail8:///up.xsl the reference '../escape.xsl' was refused: it leaves the package",
+                "entity.xsl", "rail8:///entity.xsl the reference '../escape.ent' was refused: it leaves the package",
+                "shadow.xsl", "rail8:///shadow.xsl the reference '../escape.xsl' was refused: it leaves the package",
+                "control.xsl", "rail8:///control.xsl the reference '../es?cape.xsl' was refused: it is not a URI",
+                "long.xsl", "rail8:///long.xsl the reference '" + longer.substring(0, 200) + "…' was refused: it is not a URI",
+                "base.xsl", "rail8:///base.xsl the reference 'inc.xsl' was refused: its base is not a module this build read",
+                "common:xslt/dep.xsl", "rail8://common/xslt/dep.xsl the reference '../../escape.xsl' was refused: it leaves the dependency common"));
+        write(pkg.resolve("up.xsl"), module("<xsl:include href='../escape.xsl'/>" + call));
+        write(pkg.resolve("entity.xsl"), "<!DOCTYPE xsl:stylesheet [<!ENTITY e SYSTEM '../escape.ent'>]>"
+                + module("<xsl:template name='inc'>&e;</xsl:template>" + call));
+        write(pkg.resolve("shadow.xsl"), module("<xsl:include _href=\"{'..' || '/escape.xsl'}\"/>" + call));
+        write(pkg.resolve("control.xsl"), module("<xsl:include href='../es&#127;cape.xsl'/>" + call));
+        write(pkg.resolve("long.xsl"), module("<xsl:include href='" + longer.replace("x.xsl", "x y.xsl") + "'/>" + call));
+        write(pkg.resolve("base.xsl"), module("<xsl:include xml:base='lib/' href='inc.xsl'/>" + call));
+        String[] absolute = {root.resolve("escape.xsl").toString(), root.resolve("escape.xsl").toUri().toString(), "C:\\escape.xsl", "\\\\host\\escape.xsl",
+                "rail8:///lib/inc.xsl", "http://example.com/escape.xsl"};
+        for (int i = 0; i < absolute.length; i++) {
+            write(pkg.resolve("abs" + i + ".xsl"), module("<xsl:include href='" + absolute[i] + "'/>" + call));
+            expected.put("abs" + i + ".xsl", "rail8:///abs" + i + ".xsl an absolute reference was refused");
+        }
+        List<String> wrong = new ArrayList<>();
+        for (Map.Entry<String, String> m : expected.entrySet()) {
+            try {
+                wrong.add(m.getKey() + " -> built, gives " + run(xslt.create(Flow.step(m.getKey()), resources(pkg, Map.of("common", common), new HashSet<>()))));
+            } catch (IllegalArgumentException refused) {
+                String text = refused.getMessage();
+                if (!text.contains(m.getValue())) wrong.add(m.getKey() + " -> " + text);
+                if (text.contains(root.toString()) || text.contains("example.com")) wrong.add(m.getKey() + " -> names more than the module wrote: " + text);
+            }
+        }
+        assertTrue(wrong.isEmpty(), wrong.size() + " cases:\n" + String.join("\n", wrong));
     }
 }

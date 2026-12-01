@@ -128,8 +128,8 @@ class XsltCompileCacheTest {
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(second)),
                 "the same text in another flow includes a file in the first flow's directory: refused (D-052), not served from the cache");
-        assertTrue(e.getMessage().contains(step.toString()) && e.getMessage().contains("rail8:///main.xsl " + Flow.READ_REFUSED),
-                "the build error names the step, the module and the fixed sentence: " + e.getMessage());
+        assertTrue(e.getMessage().contains(step.toString()) && e.getMessage().contains("rail8:///main.xsl " + Flow.ABSOLUTE_REFUSED),
+                "the build error names the step, the module and the kind of reference: " + e.getMessage());
         assertFalse(e.getMessage().contains(a.toString()) || e.getMessage().contains(b.toString()), "no folder: " + e.getMessage());
         assertEquals(1, factory.compiledStylesheets(), "the refused build is not cached");
     }
@@ -233,7 +233,7 @@ class XsltCompileCacheTest {
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(second)),
                 "in the second flow ../flows/t.xsl leaves its directory (other/): refused (D-052), not served from the cache");
-        assertTrue(e.getMessage().contains(step.toString()) && e.getMessage().contains("rail8:///main.xsl " + Flow.READ_REFUSED), e.getMessage());
+        assertTrue(e.getMessage().contains(step.toString()) && e.getMessage().contains("rail8:///main.xsl " + Flow.referenceRefused("../flows/t.xsl", "it leaves the package")), e.getMessage());
         assertEquals(1, factory.compiledStylesheets(), "the refused build is not cached");
     }
 

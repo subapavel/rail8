@@ -428,7 +428,9 @@ class DeploymentsDependenciesTest {
 
         DeployRefusedException escape = node.refused(user("invoice", "1.0.0", "common:xslt/escape.xsl", common.draft()));
 
-        assertTrue(escape.problems().stream().anyMatch(l -> l.contains("to-ubl") && l.contains("../../escape.xsl")), escape.problems().toString());
+        assertTrue(escape.problems().stream().anyMatch(l -> l.contains("to-ubl")
+                && l.contains("rail8://common/xslt/escape.xsl the reference '../../escape.xsl' was refused: it leaves the dependency common")),
+                escape.problems().toString());
         for (String l : escape.problems()) assertFalse(l.contains(common.hex()), "no package directory in '" + l + "'");
         assertEquals(Optional.empty(), node.listed("invoice"));
     }
