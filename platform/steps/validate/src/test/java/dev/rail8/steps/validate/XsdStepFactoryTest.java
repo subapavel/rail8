@@ -17,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,6 +30,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -117,6 +119,34 @@ class XsdStepFactoryTest {
         Stage tight = factory.create(step("invoice.xsd"), new StepResources(small.clock(), small.timer(), small.ids(), small.blobs(), small.hasher(), 65536, DEMO_FLOWS));
         Envelope big = Envelope.ingress("m-big", "f", Headers.empty(), small.blobs().write(BlobKey.body("m-big", 0), Buffer.buffer(INVOICE), 65536).await());
         assertThrows(BodyTooLargeException.class, () -> tight.apply(big, x -> x), "validation reads the whole body: under the tree limit only");
+    }
+
+    @Test
+    void aBodyNamingAFileOrAUrlAsAnExternalEntityOrDtdOpensNothing(@TempDir Path dir) throws IOException {
+        Stage stage = factory.create(step("invoice.xsd"), resources(DEMO_FLOWS, 65536));
+        Path secret = Files.writeString(dir.resolve("secret.txt"), "SECRET-OF-THE-NODE");
+        AtomicInteger requests = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+            for (String doctype : List.of("<!DOCTYPE Invoice [<!ENTITY e SYSTEM \"" + secret.toUri() + "\">]>",
+                    "<!DOCTYPE Invoice [<!ENTITY e SYSTEM \"" + url + "e\">]>",
+                    "<!DOCTYPE Invoice SYSTEM \"" + url + "a.dtd\">",
+                    "<!DOCTYPE Invoice [<!ENTITY % p SYSTEM \"" + url + "p.dtd\"> %p;]>")) {
+                Envelope in = invoice(doctype + INVOICE.replace("<Sku>A-1</Sku>", "<Sku>&e;</Sku>"));
+                XsdValidationException x = assertThrows(XsdValidationException.class, () -> stage.apply(in, m -> m), doctype);
+                assertFalse(x.getMessage().contains("SECRET-OF-THE-NODE"), x.getMessage());
+            }
+            assertEquals(0, requests.get(), "no request reached the server");
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
