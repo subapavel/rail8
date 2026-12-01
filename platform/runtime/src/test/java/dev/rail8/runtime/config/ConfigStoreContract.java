@@ -476,6 +476,38 @@ abstract class ConfigStoreContract {
         return activate(n, ref);
     }
 
+    /**
+     * Puts {@code body}, which no activation writes, such as a mocked connection's, in force of the connection {@code ref}:
+     * {@code n} activates a plain draft, and the evaluation after the activation's writes stores {@code body} in its place, in
+     * the activation's transaction, bound as an activation binds.
+     */
+    void inForceBound(Node n, Ref ref, JsonObject body) {
+        save(n, ref, with(PLAIN, "path", "/bound"));
+        AtomicBoolean done = new AtomicBoolean();
+        n.store.evaluated((tx, view) -> {
+            ConfigRows.ObjectRow r = tx.row(ref, true).orElseThrow().copy();
+            if (r.draft != null || r.version == 0 || done.getAndSet(true)) return;
+            r.body = Jcs.write(body);
+            SecretStore.Binding binding;
+            try {
+                binding = n.secrets.binder(tx.connection()).await()
+                        .bind(Jcs.bytes(ConfigObjects.bodyArray(ref, r.incarnation, r.version, r.activation, r.format, body)));
+            } catch (dev.rail8.runtime.secret.SecretRefused refused) {
+                throw new AssertionError("the node binds under its own key", refused);
+            }
+            r.keyId = binding.keyId();
+            r.tag = binding.tag();
+            tx.put(r);
+        });
+        try {
+            activate(n, ref);
+        } finally {
+            n.store.evaluated((tx, view) -> { });
+        }
+        assertTrue(done.get(), "the activation evaluated its row after its writes");
+        assertEquals("ok", read(n, ref).json().getJsonObject("inForce").getString("binding"), "the body put in force is bound");
+    }
+
     /** The refusal of {@code call}, captured: no etag in its values, and the etag of the object it answers is that object's digest. */
     ConfigRefusal refused(Executable call) {
         ConfigRefusal r = assertThrows(ConfigRefusal.class, call);
@@ -1949,8 +1981,8 @@ abstract class ConfigStoreContract {
     @Tag("1.7") @Tag("R1.14")
     void aConfirmationStatesTheDigestOfTheUsesInTheOrderOfTheAnswer() {
         Node a = node("a");
-        inForce(a, API, PLAIN);
-        inForce(a, FILES, PLAIN);
+        inForceBound(a, API, body(PLAIN).put("mock", new JsonObject().put("reply", "echo")));
+        inForceBound(a, FILES, body(PLAIN).put("mock", new JsonObject().put("reply", "echo")));
         write(a, CONNECTIONS, ACME, new Change.SaveSystem(etag(a, ACME), "ACME"));
         use("pkg/z", "receive", API.key(), "web", "in", false);
         use("pkg/y", "receive", API.key(), "web", "in", false);
@@ -1962,8 +1994,6 @@ abstract class ConfigStoreContract {
                 "an activation that leaves every use of the connection unserved");
         write(a, CONNECTIONS, API, new Change.Discard(etag(a, API)));
         a.store.writeMocks(CONNECTIONS, new Change.Mocks(false, true, Optional.empty()));
-        tamperBody(API, body(PLAIN).put("mock", new JsonObject().put("reply", "echo")));
-        tamperBody(FILES, body(PLAIN).put("mock", new JsonObject().put("reply", "echo")));
         ConfigRefusal mocks = refused(() -> a.store.writeMocks(CONNECTIONS, new Change.Mocks(true, false, Optional.empty())));
         assertEquals("in-use", mocks.code(), mocks.getMessage());
         assertEquals(read(a, ACME).json().getJsonObject("usedBy").getString("digest"), mocks.detail().getString("digest"),
@@ -2024,16 +2054,21 @@ abstract class ConfigStoreContract {
         assertTrue(b.store.state(held).mocksAllowed());
         assertFalse(b.store.state(held).generation() == held.generation(), "the switch is a change every node reads");
         refused(412, "changed", () -> b.store.writeMocks(CONNECTIONS, new Change.Mocks(false, true, Optional.empty())));
-        inForce(a, API, PLAIN);
-        tamperBody(API, body(PLAIN).put("mock", new JsonObject().put("reply", "echo")));
+        inForceBound(a, API, body(PLAIN).put("mock", new JsonObject().put("reply", "echo")));
         use("pkg/outbound", "send", "acme/api", "web", "out", false);
+        Object bound = snapshot();
+        tamperBody(API, body(PLAIN).put("mock", new JsonObject().put("reply", "empty")));
+        a.store.writeMocks(CONNECTIONS, new Change.Mocks(true, false, Optional.empty()));
+        assertFalse(b.store.state(held).mocksAllowed(), "a mocked body whose binding does not verify is in no snapshot, so it counts for nothing");
+        setBack(bound);
+        assertTrue(b.store.state(held).mocksAllowed());
         ConfigRefusal r = refused(() -> a.store.writeMocks(CONNECTIONS, new Change.Mocks(true, false, Optional.empty())));
         assertEquals("in-use", r.code());
         assertEquals("acme/api", r.detail().getJsonArray("uses").getJsonObject(0).getString("connection"));
         a.store.writeMocks(CONNECTIONS, new Change.Mocks(true, false, Optional.of(r.detail().getString("digest"))));
         assertFalse(b.store.state(held).mocksAllowed());
         List<JsonObject> audit = audited("config.mocks");
-        assertEquals(List.of(true, false), audit.stream().map(x -> x.getJsonObject("detail").getBoolean("allowed")).toList());
+        assertEquals(List.of(true, false, false), audit.stream().map(x -> x.getJsonObject("detail").getBoolean("allowed")).toList());
         assertEquals("config/mocks", audit.getFirst().getString("subject"));
     }
 

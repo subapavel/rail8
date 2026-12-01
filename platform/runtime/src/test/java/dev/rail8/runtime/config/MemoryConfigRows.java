@@ -196,7 +196,11 @@ final class MemoryConfigRows implements ConfigRows {
         }
 
         @Override public List<ObjectRow> inForce() {
-            return d.objects.values().stream().filter(r -> r.body != null).map(ObjectRow::copy).toList();
+            return d.objects.values().stream().filter(r -> r.body != null).map(r -> {
+                ObjectRow inForce = r.copy();
+                inForce.dropDraft();
+                return inForce;
+            }).toList();
         }
 
         @Override public long count(Ref.Kind kind) {
