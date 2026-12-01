@@ -591,7 +591,9 @@ public final class PgDeploymentStore implements DeploymentStore {
         private Future<Long> commitFailed(Throwable failure) {
             RecordUnknown unknown = new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", failure);
             if (!(failure instanceof PgException)) return Future.failedFuture(unknown);
-            return conn.query("SELECT 1").execute().transform(probe -> Future.<Long>failedFuture(probe.succeeded() ? failure : unknown));
+            // a probe call that throws is a probe that failed
+            return Future.<Void>succeededFuture().compose(start -> conn.query("SELECT 1").execute())
+                    .transform(probe -> Future.<Long>failedFuture(probe.succeeded() ? failure : unknown));
         }
 
         /**
