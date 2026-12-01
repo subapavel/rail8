@@ -87,7 +87,8 @@ public final class PgWire implements AutoCloseable {
             if (!reached.await(20, TimeUnit.SECONDS)) throw new AssertionError("no matching message reached the relay within 20 s");
         }
 
-        boolean isReached() { return reached.getCount() == 0; }
+        /** Whether the held message arrived at the relay. */
+        public boolean isReached() { return reached.getCount() == 0; }
 
         /** The SQL of the held message. */
         String sql() { return sql; }
