@@ -1,8 +1,9 @@
 package dev.rail8.steps.xslt;
 
-import dev.rail8.api.Stage;
+import dev.rail8.api.Hash;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepResources;
+import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -52,7 +53,8 @@ class CompiledFilesTest {
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, cache.resources(second)),
                 "an include written as an absolute path stays where it is: the next flow's build reads it there and is refused");
-        assertTrue(e.getMessage().contains(reference + " leaves the flow's directory"), e.getMessage());
+        assertTrue(e.getMessage().contains("rail8:///main.xsl " + Flow.READ_REFUSED), e.getMessage());
+        assertFalse(e.getMessage().contains(a.toString()) || e.getMessage().contains(b.toString()), "no folder: " + e.getMessage());
         assertEquals(1, factory.compiledStylesheets());
     }
 
@@ -73,40 +75,44 @@ class CompiledFilesTest {
         String out = cache.transform(factory.create(step("main.xsl"), cache.resources(root, hit)));
 
         assertEquals("inner y", out);
-        assertEquals(1, factory.compiledStylesheets(),
-                "the second flow's compile reads the same files, inner/sub/x.xsl and the y.xsl next to it: served from the cache");
-        assertEquals(fresh, hit, "the hit reports inner/sub/y.xsl, as the compile does, not sub/y.xsl");
-    }
-
-    @Test
-    void aFileThatCannotBeReadIsNeverTheSame(@TempDir Path dir) throws IOException {
-        Path flow = probing(dir);
-        assertEquals("false", cache.transform(factory.create(step("main.xsl"), cache.resources(flow))),
-                "fixture: Saxon cannot read data/x.txt, the probe says false");
-
-        Stage rebuilt = factory.create(step("main.xsl"), cache.resources(flow));
-
         assertEquals(2, factory.compiledStylesheets(),
-                "a file that cannot be read matches nothing, not even itself: a rebuild of the same flow over the same files compiles again");
-        assertEquals("false", cache.transform(rebuilt));
+                "the second flow reads the same files, inner/sub/x.xsl and the y.xsl next to it, under other spellings: compiled on its own");
+        assertEquals(fresh, hit, "it reads inner/sub/y.xsl, as the first does, not sub/y.xsl");
     }
 
     @Test
-    void aReadWithoutABaseStaysWhereItWasRead(@TempDir Path a, @TempDir Path b) throws IOException {
+    void aModuleThatCannotBeReadDoesNotBuildAndIsNotKept(@TempDir Path dir) throws IOException {
+        Path flow = unreadable(dir);
+        for (int build = 0; build < 2; build++) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step("main.xsl"), cache.resources(flow)));
+            assertTrue(e.getMessage().contains(": stylesheet rail8:///main.xsl does not compile: "), e.getMessage());
+            assertFalse(e.getMessage().contains(dir.toString()), "no folder: " + e.getMessage());
+        }
+        assertEquals(0, factory.compiledStylesheets(), "a build that fails keeps nothing");
+    }
+
+    @Test
+    void aReadFromAModuleThatWasNotReadIsNeverTheSame(@TempDir Path a, @TempDir Path b) throws IOException {
         Path first = a.resolve("flow").toAbsolutePath().normalize();
         Path second = b.resolve("flow").toAbsolutePath().normalize();
-        write(first.resolve("data/x.txt"), "x");
-        write(second.resolve("data/x.txt"), "x");
-        CompiledFiles.Recorder reads = new CompiledFiles.Recorder(first.resolve("main.xsl"));
-        reads.read(null, "data/x.txt", first.resolve("data/x.txt"));   // relative, and no base it was resolved against
-        CompiledFiles files = reads.held(cache.rt.hasher());
+        write(first.resolve("data/x.xsl"), "x");
+        write(second.resolve("data/x.xsl"), "x");
+        Hash x = cache.rt.hasher().hashOf(Buffer.buffer("x"));
+        CompiledFiles.Recorder fromMain = new CompiledFiles.Recorder("rail8:///main.xsl", x);
+        fromMain.read("rail8:///main.xsl", "data/x.xsl", "rail8:///data/x.xsl", x);
+        CompiledFiles.Recorder fromNone = new CompiledFiles.Recorder("rail8:///main.xsl", x);
+        fromNone.read("rail8:///none.xsl", "data/x.xsl", "rail8:///data/x.xsl", x);
         Set<Path> reported = new HashSet<>();
 
-        assertFalse(files.sameIn(second.resolve("main.xsl"), cache.resources(second, reported)),
-                "a read without a base is kept where it was read: in another flow's directory it is outside, not the same");
+        assertFalse(fromNone.files().sameIn("rail8:///main.xsl", second.resolve("main.xsl"), cache.resources(second, reported)),
+                "a read is replayed only from a module the build read: from any other it is not the same");
         assertEquals(Set.of(), reported, "nothing reported on a miss");
-        assertTrue(files.sameIn(first.resolve("main.xsl"), cache.resources(first, reported)), "fixture: the same flow, the same file");
-        assertEquals(Set.of(first.resolve("data/x.txt")), reported);
+        assertTrue(fromMain.files().sameIn("rail8:///main.xsl", second.resolve("main.xsl"), cache.resources(second, reported)),
+                "fixture: the same reference from the same module reaches a file of the same spelling and bytes");
+        assertEquals(Set.of(second.resolve("data/x.xsl")), reported);
+        write(first.resolve("data/x.xsl"), "y");
+        assertFalse(fromMain.files().sameIn("rail8:///main.xsl", first.resolve("main.xsl"), cache.resources(first, new HashSet<>())),
+                "other bytes under the same spelling: not the same");
     }
 
     /** {@code pkg}'s resources with {@code common} its one dependency (P2-02b), every read reported to {@code reads}. */
@@ -143,14 +149,12 @@ class CompiledFilesTest {
         assertEquals(compiled, hit, "the hit reports common's files, as the compile did");
     }
 
-    /** {@code <dir>/flow/main.xsl} writing whether {@code data/x.txt} — a link to {@code /proc/self/mem}, a file whose read fails — is available. */
-    static Path probing(Path dir) throws IOException {
+    /** {@code <dir>/flow/main.xsl} including {@code data/x.xsl}, a link to {@code /proc/self/mem}, a file whose read fails. */
+    static Path unreadable(Path dir) throws IOException {
         Path flow = dir.resolve("flow");
-        write(flow.resolve("main.xsl"), XSL + "<xsl:output method=\"text\"/>"
-                + "<xsl:variable name=\"probed\" static=\"yes\" select=\"unparsed-text-available('data/x.txt')\"/>"
-                + "<xsl:template match=\"/\"><xsl:value-of select=\"$probed\"/></xsl:template></xsl:stylesheet>");
+        write(flow.resolve("main.xsl"), including("data/x.xsl"));
         Files.createDirectories(flow.resolve("data"));
-        Files.createSymbolicLink(flow.resolve("data/x.txt"), Path.of("/proc/self/mem"));
+        Files.createSymbolicLink(flow.resolve("data/x.xsl"), Path.of("/proc/self/mem"));
         return flow;
     }
 }

@@ -149,12 +149,13 @@ class ExternalIdTest {
     }
 
     @Test
-    void aDocumentGivenOnlyByItsSystemIdFailsWhenItsDoctypeNamesAnExternalDtd(@TempDir Path dir) throws IOException, SAXException {
+    void aDocumentGivenOnlyByItsSystemIdIsRefusedUnopened(@TempDir Path dir) throws IOException {
         Path named = Files.writeString(dir.resolve("named.xml"), "<!DOCTYPE a SYSTEM '" + DTD + "'><a b='ok'/>");
-        SAXException x = assertThrows(SAXException.class, () -> parse(new InputSource(named.toUri().toString())));
-        assertTrue(x.getMessage().contains("could not be set aside"), x.getMessage());
         Path plain = Files.writeString(dir.resolve("plain.xml"), "<a b='ok'/>");
-        assertEquals("ok", parse(new InputSource(plain.toUri().toString())).b);
+        for (Path file : List.of(named, plain)) {
+            SAXException x = assertThrows(SAXException.class, () -> parse(new InputSource(file.toUri().toString())));
+            assertTrue(x.getMessage().contains("neither bytes nor characters"), x.getMessage());
+        }
     }
 
     @Test

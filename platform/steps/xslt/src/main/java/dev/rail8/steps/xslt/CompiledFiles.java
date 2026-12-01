@@ -1,120 +1,84 @@
 package dev.rail8.steps.xslt;
 
-import dev.rail8.api.Hasher;
+import dev.rail8.api.Hash;
 import dev.rail8.api.StepResources;
 import io.vertx.core.buffer.Buffer;
 
 import java.io.IOException;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Stream;
 
 /**
- * What one compilation read besides its main file — a module it includes or imports, nested ones, an external entity,
- * a static {@code doc()} or {@code unparsed-text()}, a file {@code unparsed-text-available()} probed as absent, a
- * directory {@code uri-collection()} listed — each with what it held then: the bytes' hash, the absence, the entry
- * names. The compile cache serves the compiled stylesheet only to a flow whose files are {@link #sameIn the same}.
- *
- * <p>A read lies where a compile in another flow would read it: a relative reference from the main file or from a
- * module that moves lies at its path relative to the main file's directory, {@code ..} kept, and is confined there as
- * the compile would confine it. One reached through an absolute reference, relative to a module that was, or handed
- * by Saxon already absolute and without a base (a static {@code unparsed-text()}, a collection) stays where it was, so
- * another flow reaches it only if it lies inside that flow's directory too, and is otherwise refused there.
+ * What one compilation read: its principal module by spelling and bytes, and each module it includes or imports and
+ * each entity they name, as the module or entity that asked (by spelling), the reference as written, and the file it
+ * resolved to (by spelling) with its bytes' hash. The compile cache serves the compiled stylesheet only to a build whose
+ * principal module has the same spelling and bytes and in which every one of these reads resolves again to a file of the
+ * same spelling and the same bytes.
  */
 final class CompiledFiles {
 
-    /** What a path that is neither a directory nor a regular file holds. */
-    private static final Object ABSENT = new Object();
+    /** One read: from the module or entity {@code asking}, {@code reference} as written, resolved to {@code spelling} holding {@code hash}. */
+    record Read(String asking, String reference, String spelling, Hash hash) { }
 
-    /** Where each read lies (relative to the main file's directory, or absolute when it does not move) and what it held. */
-    private final Map<Path, Object> held;
+    private final List<Read> reads;
 
-    private CompiledFiles(Map<Path, Object> held) {
-        this.held = held;
+    private CompiledFiles(List<Read> reads) {
+        this.reads = reads;
     }
 
     /**
-     * Whether {@code resources}' flow, compiling the main file {@code main}, would read the same: every read located
-     * against {@code main}'s directory lies inside the flow's directory or the dependency's that holds it (one
-     * outside means the compile there is refused) and holds what it held. When it does, every located read is reported to the flow's {@code reads} sink, as
-     * the compile there would report it; when it does not, none is.
+     * Whether a build in {@code resources} whose principal module is the file {@code principal}, spelled
+     * {@code spelling}, would read the same: every read resolves again, from the file the asking spelling names there,
+     * through {@link StepResources#resolve}, to a file of the same spelling and the same bytes. When it does, every file
+     * resolved is reported to {@code resources}' reads sink, as the compilation there would report it; when it does not,
+     * none is.
      */
-    boolean sameIn(Path main, StepResources resources) {
+    boolean sameIn(String spelling, Path principal, StepResources resources) {
         StepResources unreported = new StepResources(resources.clock(), resources.timer(), resources.ids(), resources.blobs(),
                 resources.hasher(), resources.maxBodyBytes(), resources.baseDir(), path -> { }, resources.dependencies());
-        List<Path> located = new ArrayList<>(held.size());
-        for (Map.Entry<Path, Object> read : held.entrySet()) {
+        Map<String, Path> files = new HashMap<>();
+        files.put(spelling, principal);
+        List<Path> located = new ArrayList<>(reads.size());
+        for (Read read : reads) {
+            Path base = files.get(read.asking());
+            if (base == null) return false;
             Path file;
             try {
-                file = unreported.file(main.getParent().resolve(read.getKey()).toString());
-            } catch (IllegalArgumentException outside) {
+                file = unreported.resolve(base.toUri().toString(), read.reference());
+                if (!BuildScope.spelling(file, resources).equals(read.spelling())) return false;
+                if (!resources.hasher().hashOf(Buffer.buffer(Files.readAllBytes(file))).equals(read.hash())) return false;
+            } catch (IllegalArgumentException | IOException differs) {
                 return false;
             }
-            if (!read.getValue().equals(held(file, resources.hasher()))) return false;
+            files.put(read.spelling(), file);
             located.add(file);
         }
         located.forEach(resources.reads());
         return true;
     }
 
-    /**
-     * What {@code path} holds now: a directory its entry names, sorted; a regular file its bytes' hash; anything else
-     * (nothing there) absent; one that cannot be read a value equal to no other, so it is never the same.
-     */
-    static Object held(Path path, Hasher hasher) {
-        try {
-            if (Files.isDirectory(path)) {
-                try (Stream<Path> entries = Files.list(path)) {
-                    return entries.map(entry -> entry.getFileName().toString()).sorted().toList();
-                }
-            }
-            return Files.isRegularFile(path) ? hasher.hashOf(Buffer.buffer(Files.readAllBytes(path))) : ABSENT;
-        } catch (IOException unreadable) {
-            return new Object();
-        }
-    }
+    /** The key of the compile cache: the principal module's spelling and its bytes' hash. */
+    record Key(String spelling, Hash hash) { }
 
     /** Records one compilation's reads, on the thread that compiles. */
     static final class Recorder {
-        /** Where a read lies → the path read. */
-        private final Map<Path, Path> reads = new LinkedHashMap<>();
-        /**
-         * The URI each read (and the main file) hands as the base of what it reads → where its directory lies: relative
-         * to the main file's directory when it moves with it, absolute when it does not.
-         */
-        private final Map<String, Path> dirs = new HashMap<>();
+        private final Key key;
+        private final List<Read> reads = new ArrayList<>();
 
-        /** @param main the main file, absolute and normalised */
-        Recorder(Path main) {
-            dirs.put(main.toUri().toString(), Path.of(""));
+        Recorder(String spelling, Hash hash) {
+            this.key = new Key(spelling, hash);
         }
 
-        /**
-         * {@code path} was read, {@code reference} resolved against {@code baseUri} ({@code null}: Saxon made the reference
-         * absolute itself); a reference that
-         * resolved is a URI reference. It lies at the reference's path against where its base's directory lies,
-         * {@code ..} kept, so another flow resolves and confines it in its own directory as its compile would: a relative
-         * reference from a module that moves moves, an absolute one (a path is absolute) stays. A read with no base, or
-         * one the recorder did not see, stays at {@code path}.
-         */
-        void read(String baseUri, String reference, Path path) {
-            Path at = Optional.ofNullable(dirs.get(baseUri)).map(dir -> dir.resolve(URI.create(reference).getPath())).orElse(path);
-            dirs.put(path.toUri().toString(), at.resolveSibling(""));
-            reads.putIfAbsent(at, path);
+        Key key() { return key; }
+
+        void read(String asking, String reference, String spelling, Hash hash) {
+            reads.add(new Read(asking, reference, spelling, hash));
         }
 
-        /** The reads recorded and what each holds now. */
-        CompiledFiles held(Hasher hasher) {
-            Map<Path, Object> held = new LinkedHashMap<>();
-            reads.forEach((at, path) -> held.put(at, CompiledFiles.held(path, hasher)));
-            return new CompiledFiles(held);
-        }
+        CompiledFiles files() { return new CompiledFiles(List.copyOf(reads)); }
     }
 }
