@@ -285,7 +285,7 @@ public enum RefusalCode {
     FLOW_DID_NOT_START("flow-did-not-start"),
     /** 500: the deploy record was not written; nothing of the package runs. */
     DEPLOY_UNRECORDED("deploy-unrecorded"),
-    /** 500: whether the deploy record was written is unknown; nothing of the package runs. */
+    /** 500: whether the deploy record was written or deleted is unknown; this node runs what it ran before and follows the pool's record. */
     DEPLOY_RECORD_UNKNOWN("deploy-record-unknown"),
     /** 500 or 503: version {@code version} did not start; {@code running} runs again. */
     ROLLED_BACK_UNSTARTED("rolled-back-unstarted"),

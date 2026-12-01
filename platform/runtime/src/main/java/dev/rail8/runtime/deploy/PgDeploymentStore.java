@@ -7,10 +7,12 @@ import dev.rail8.runtime.db.Deadlines;
 import dev.rail8.runtime.db.PgConnect;
 import dev.rail8.runtime.secret.SecretStore;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.pgclient.PgConnectOptions;
+import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
@@ -31,6 +33,7 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -57,7 +60,8 @@ import java.util.function.Supplier;
  * with a timer and a bound ({@link #PgDeploymentStore(Pool, Supplier, SecretStore, Timer, Duration)}) bounds each step on that
  * connection — the connect, the lock, each read and write, the unlock: one not answered within the bound fails with a {@link
  * java.util.concurrent.TimeoutException} and closes the connection, which frees the lock once the server sees it gone; each later
- * step of that holder fails at once, without being sent.
+ * step of that holder fails at once, without being sent. A write whose {@code COMMIT} was sent fails instead with {@link
+ * DeploymentStore.RecordUnknown} when its answer is lost: no reply, a FATAL or PANIC reply, or its bound passing.
  *
  * <p>What each node runs are rows of {@code node_packages}, written on {@code pool}. A node's write is one transaction: its row of
  * {@code nodes} locked {@code for key share} — a join of the node, which locks that row {@code for update}, waits for the write,
@@ -345,6 +349,11 @@ public final class PgDeploymentStore implements DeploymentStore {
         return pool.preparedQuery(AUDIT).execute(audit(by, "deploy", "repository/" + repository, detail)).mapEmpty();
     }
 
+    @Override
+    public Future<Void> auditUndeploy(Actor by, String name, JsonObject detail) {
+        return pool.preparedQuery(AUDIT).execute(audit(by, "undeploy", "package/" + name, detail)).mapEmpty();
+    }
+
     /** The parameters of {@link #AUDIT}: who acted, the action, its subject and its detail. */
     private static Tuple audit(Actor by, String action, String subject, JsonObject detail) {
         return Tuple.of(by.name(), action, subject, detail, by.userOrNull(), by.via(), by.credential().orElse(null));
@@ -385,6 +394,14 @@ public final class PgDeploymentStore implements DeploymentStore {
                     p.getString("commit")));
         }
         return pins;
+    }
+
+    /** Where a write stands: its COMMIT not sent yet, sent, past its bound before an answer, or answered. */
+    private enum Stand { PENDING, COMMITTING, EXPIRED, ANSWERED }
+
+    /** A reply that refuses for sure: severity ERROR, after which the session goes on and its transaction is rolled back. */
+    private static boolean refused(Throwable failure) {
+        return failure instanceof PgException reply && "ERROR".equals(reply.getSeverity());
     }
 
     /** The pool's lock on its own connection: each write one transaction on it. */
@@ -516,10 +533,25 @@ public final class PgDeploymentStore implements DeploymentStore {
          * Each of {@code statements}, in order, then {@code last} when given, with the generation raised, in one transaction; a
          * generation that moved writes nothing, and neither does a lock that was freed: its connection is closed, and the client's
          * throw is the write's failure; nor does a {@code last} that fails.
+         *
+         * <p>The answer is decided by where the write stood, never by the type of a failure. The bound is armed before anything is
+         * sent: one that cannot be armed fails the write, nothing sent. Until the {@code COMMIT} is sent the write is pending,
+         * and every failure is known: nothing was written. The bound passing while it is pending closes the connection, and the
+         * {@code COMMIT} is never sent, so the server rolls back. Once the {@code COMMIT} is sent, an error reply of severity ERROR
+         * is a known refusal; a reply of FATAL or PANIC, no reply, or the bound passing is {@link RecordUnknown}.
          */
         private Future<Long> write(List<Map.Entry<String, Tuple>> statements, Function<SqlConnection, Future<Void>> last) {
+            if (lost) return Future.failedFuture(new IllegalStateException("the write was not sent: an earlier step timed out and closed the deploy connection"));
             long expected = generation;
-            return step("the write", () -> Future.<Void>succeededFuture().compose(start -> conn.begin()).compose(tx -> conn.preparedQuery(RAISE).execute(Tuple.of(expected)).compose(raised -> {
+            AtomicReference<Stand> stand = new AtomicReference<>(Stand.PENDING);
+            Promise<Long> answer = Promise.promise();
+            Timer.Cancellable deadline;
+            try {
+                deadline = timer == null ? () -> false : timer.schedule(bound, () -> expire(stand, answer));
+            } catch (RuntimeException refused) {
+                return Future.failedFuture(new IllegalStateException("the write was not sent: its bound could not be armed on the node's timer", refused));
+            }
+            Future.<Void>succeededFuture().compose(start -> conn.begin()).compose(tx -> conn.preparedQuery(RAISE).execute(Tuple.of(expected)).compose(raised -> {
                 if (raised.rowCount() == 0) {
                     return Future.<Long>failedFuture(new IllegalStateException("the pool's generation is no longer " + expected));
                 }
@@ -528,8 +560,42 @@ public final class PgDeploymentStore implements DeploymentStore {
                 for (Map.Entry<String, Tuple> st : statements) done = done.compose(previous -> conn.preparedQuery(st.getKey()).execute(st.getValue()).mapEmpty());
                 if (last != null) done = done.compose(previous -> last.apply(conn));
                 return done.map(next);
-            }).compose(next -> tx.commit().map(next), failed -> tx.rollback().transform(rolledBack -> Future.<Long>failedFuture(failed))))
-                    .onSuccess(next -> generation = next));
+            }).transform(done -> {
+                if (done.failed()) return tx.rollback().transform(rolledBack -> Future.<Long>failedFuture(done.cause()));
+                if (!stand.compareAndSet(Stand.PENDING, Stand.COMMITTING)) {   // the bound passed first: the connection closes, the server rolls back
+                    return Future.<Long>failedFuture(new IllegalStateException("the COMMIT was not sent: the bound passed before it"));
+                }
+                return tx.commit().transform(committed -> committed.succeeded() ? Future.succeededFuture(done.result())
+                        : Future.<Long>failedFuture(refused(committed.cause()) ? committed.cause()
+                                : new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", committed.cause())));
+            })).onComplete(result -> {
+                deadline.cancel();
+                if (stand.getAndUpdate(was -> was == Stand.EXPIRED ? was : Stand.ANSWERED) == Stand.EXPIRED) return;   // the bound answered it
+                if (result.succeeded()) {
+                    generation = result.result();
+                    answer.complete(result.result());
+                } else {
+                    answer.fail(result.cause());
+                }
+            });
+            return answer.future();
+        }
+
+        /**
+         * The write's bound passed: unless it was answered, the connection is closed — a pending write's {@code COMMIT} is then
+         * never sent — and the write fails, known while pending, {@link RecordUnknown} once its {@code COMMIT} was sent.
+         */
+        private void expire(AtomicReference<Stand> stand, Promise<Long> answer) {
+            Stand was = stand.getAndUpdate(now -> now == Stand.ANSWERED ? now : Stand.EXPIRED);
+            if (was == Stand.ANSWERED) return;
+            lost = true;
+            try {
+                conn.close();
+            } finally {
+                answer.fail(was == Stand.COMMITTING
+                        ? new RecordUnknown("the COMMIT of the write was sent and not answered within " + bound + ": whether the write landed is unknown", null)
+                        : new TimeoutException("the write did not answer within " + bound + " on the deploy connection; its COMMIT was not sent: nothing of it was written"));
+            }
         }
 
         @Override

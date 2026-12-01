@@ -21,7 +21,7 @@
   "refusal.consent-needed": "Koncept {key} posílá tajemství na nové servery: nejprve musí souhlasit správce tajemství.",
   "refusal.content-mismatch": "Repozitář {repository} na commitu {commit} obsahuje jiné soubory, než uvádí jeho záznam.",
   "refusal.counts-ended": "Žádné počty: databáze počítání ukončila. Časový limit příkazu, který počítá, je {seconds} s.",
-  "refusal.deploy-record-unknown": "Není známo, zda se nasazení zaznamenalo; nic z balíčku neběží. Než to zkusíte znovu, zjistěte, co běží v poolu.",
+  "refusal.deploy-record-unknown": "Není známo, zda se záznam nasazení zapsal nebo smazal; tento uzel spouští to, co běželo předtím, a řídí se záznamem poolu. Než to zkusíte znovu, zjistěte, co běží v poolu.",
   "refusal.deploy-running": "Na tomto uzlu už běží jiné nasazení nebo zrušení nasazení.",
   "refusal.deploy-stale": "Pool má pro balíček {package} zaznamenáno {records}, ale toto nasazení očekává {expect}. Zkontrolujte to znovu a pak nasaďte.",
   "refusal.deploy-unrecorded": "Nasazení se nezaznamenalo; nic z balíčku neběží.",

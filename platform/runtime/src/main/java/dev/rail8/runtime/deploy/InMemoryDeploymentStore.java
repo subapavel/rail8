@@ -142,6 +142,12 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
         return Future.succeededFuture();
     }
 
+    @Override
+    public Future<Void> auditUndeploy(Actor by, String name, JsonObject detail) {
+        audited.add(new Audited(by.name(), "undeploy", "package/" + name, detail.copy()));
+        return Future.succeededFuture();
+    }
+
     /** The audit rows written so far, oldest first. */
     public List<Audited> audited() {
         return List.copyOf(audited);

@@ -237,6 +237,17 @@ The order:
    the record's transaction: when the row cannot be written, neither is the record, and the deploy
    rolls back as after any other failed save. A refused deploy writes its row after the refusal.
 
+**When the outcome is unknown.** The record's write can be lost after its `COMMIT` may have been sent:
+the `COMMIT` was sent and its reply never came, came as a `FATAL` or `PANIC` error, or did not come within
+the store's bound (the stop deadline). The node's own wait for the write, twice the stop deadline, can
+pass too. Then nobody knows whether the record was written. Any other failed write is known to have
+written nothing: an error on an earlier statement, an `ERROR` reply to the `COMMIT`, or the bound
+passing before the `COMMIT` was sent (the store then closes the connection and never sends it). A first
+deploy, a redeploy and an undeploy whose outcome is unknown each answer 500 `deploy-record-unknown`,
+whose text ends "this node runs what it ran before and follows the pool's record". The audit row says
+`outcome: unknown`; its write waits at most the stop deadline, and the locks are released either way.
+Once they are, the node follows the pool's record at once; the five-second tick is the fallback.
+
 The answer is today's deploy answer, with the repository and the commit in place of the revision and
 the archive, and `replaces`: the commit of the record the deploy replaced, or `none`. The check's answer
 names `replaces` too.
@@ -246,7 +257,8 @@ the one that removes it, then the one that adds it.
 
 **Undeploy** stays `DELETE /admin/packages/{name}`. Its audit row, `undeploy` with the subject
 `package/<name>` and the package's version, repository and commit, is written in the transaction that
-deletes the record: when the row cannot be written, nothing is undeployed. A package whose at-least-once flows hold items is
+deletes the record: when the row cannot be written, nothing is undeployed. A delete whose outcome is unknown
+answers as a deploy does above, with an audit row of its own. A package whose at-least-once flows hold items is
 undeployed all the same: its items run on the flows' drains ("Retiring" below). Today's refusal of a package another record pins goes: a pin brings
 its own files from its own commit, so a dependent runs on after its dependency is undeployed. **Rollback** is a
 deploy of an earlier commit of the same repository.

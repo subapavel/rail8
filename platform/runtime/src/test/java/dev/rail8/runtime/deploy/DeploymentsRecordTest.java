@@ -8,6 +8,7 @@ import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.deploy.DeployRefusedException.Kind;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
+import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.AfterEach;
@@ -15,7 +16,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -424,9 +424,10 @@ class DeploymentsRecordTest {
     }
 
     /**
-     * An undeploy whose record delete does not answer within the stop deadline is the node's {@link IOException}: whether the
-     * record was deleted is unknown, and nothing else changed — shop and its flows stay listed and no flow is stopped. The node's
-     * next tick follows whatever the pool's records hold.
+     * An undeploy whose record delete does not answer is refused {@code deploy-record-unknown} once the undeploy's own wait has
+     * passed, which is longer than the store's bound, the stop deadline: whether the record was deleted is unknown. The audit row
+     * says {@code unknown}, and nothing else changed: shop and its flows stay listed, no flow is stopped, and the follow the node
+     * asks for finds shop still recorded.
      */
     @Test
     void anUndeployWhoseDeleteDoesNotAnswerInTimeSaysItsOutcomeIsUnknown() throws Exception {
@@ -442,11 +443,70 @@ class DeploymentsRecordTest {
         untilWhile(undeploying, () -> rt.timer().pending() > pending, "the delete is bounded on the node's timer");
 
         rt.clock().advance(STOP_DEADLINE);
-        IOException unknown = assertThrows(IOException.class, () -> OnVirtualThread.join(undeploying), "the delete did not answer in time");
+        assertFalse(undeploying.isDone(), "at the stop deadline the store's own bound answers first: the undeploy waits longer");
+        rt.clock().advance(STOP_DEADLINE);
+        DeployRefusedException unknown = joinRefused(undeploying, "the delete did not answer in time");
+        assertEquals(RefusalCode.DEPLOY_RECORD_UNKNOWN, unknown.code(), unknown.getMessage());
+        assertEquals(Kind.FAILED, unknown.kind());
         assertTrue(unknown.getMessage().startsWith("whether the deploy record of package 'shop' was deleted is unknown: "), unknown.getMessage());
+        assertTrue(unknown.getMessage().endsWith("; this node runs what it ran before and follows the pool's record"), unknown.getMessage());
+        assertEquals("test undeploy package/shop unknown", lastAudit(), "the audit row says the outcome is unknown");
         assertEquals(packagesBefore, deployments.packages(), "shop is listed as before");
         assertEquals(flowsBefore, deployments.flows(), "its flows too");
         assertFalse(a.stopped(), "no flow was stopped: " + a.history());
+    }
+
+    /** The last audit row as {@code <actor> <action> <subject> <outcome>}. */
+    String lastAudit() {
+        InMemoryDeploymentStore.Audited last = records.audited().getLast();
+        return last.actor() + " " + last.action() + " " + last.subject() + " " + last.detail().getString("outcome");
+    }
+
+    /**
+     * [r2.12] The save of a first deploy commits and loses its reply, and the audit row of that unknown outcome never answers: the
+     * caller is answered {@code deploy-record-unknown} at the audit's bound, the stop deadline; the pool's lock is free; and the
+     * follow the node asks for installs the record the lost reply wrote, with no further advance of the clock.
+     */
+    @Test
+    void anUnknownOutcomeWhoseAuditNeverAnswersIsAnsweredWithinTheBoundAndTheNodeFollows() throws Exception {
+        records.loseNextSaveReply();
+        Ledger.Hold audit = records.holdNextAudit();   // never released by the case
+        int pending = rt.timer().pending();
+        OnVirtualThread.Call<DeployResult> d = deploying(shop("1.0.0", "v1"));
+        reachedWhile(d, audit.reached(), "the deploy writes the audit row of its unknown outcome");
+        untilWhile(d, () -> rt.timer().pending() > pending, "the audit row's write is bounded on the node's timer");
+
+        rt.clock().advance(STOP_DEADLINE);
+        DeployRefusedException unknown = joinRefused(d, "the deploy is answered at the audit's bound");
+        assertEquals(RefusalCode.DEPLOY_RECORD_UNKNOWN, unknown.code(), unknown.getMessage());
+        assertEquals(List.of("shop"), records.rows().stream().map(DeploymentRecord::name).toList(), "fixture: the save committed before its reply was lost");
+        DeploymentStore.PoolLock free = within(records.lock(), "the pool's lock").orElseThrow(() -> new AssertionError("the pool's lock is still held"));
+        within(free.close(), "the pool's lock freed again");
+
+        until(() -> deployments.packages().stream().anyMatch(p -> p.name().equals("shop") && p.state() == DeployedPackage.State.RUNNING),
+                "the node follows the pool's record: shop runs, with no further advance of the clock");
+    }
+
+    /**
+     * [r1.4] The save of a redeploy commits v2 and loses its reply: the caller gets {@code deploy-record-unknown}, the audit row
+     * says {@code unknown}, and this node runs v1 again. Once the node's locks are free it asks for a follow, which installs v2,
+     * the version the record names, with no advance of the clock.
+     */
+    @Test
+    void afterAnUnknownAnswerTheNodeFollowsAtOnceOnceItsLocksAreFree() throws Exception {
+        deploy(shop("1.0.0", "v1"));
+        records.loseNextSaveReply();
+        Instant clock = rt.clock().instant();
+
+        DeployRefusedException unknown = refused(shop("2.0.0", "v2"));
+
+        assertEquals(RefusalCode.DEPLOY_RECORD_UNKNOWN, unknown.code(), unknown.getMessage());
+        assertEquals(Kind.FAILED, unknown.kind());
+        assertProblem(unknown, "whether the deploy record was written is unknown: ", "this node runs what it ran before and follows the pool's record");
+        assertEquals("ops deploy repository/shop unknown", lastAudit(), "the audit row says the outcome is unknown");
+        assertEquals("2.0.0", records.rows().getFirst().version(), "fixture: the record names v2");
+        until(() -> deployments.packages().getFirst().version().equals("2.0.0"), "the node follows the record: v2 runs");
+        assertEquals(clock, rt.clock().instant(), "the clock did not move");
     }
 
     @Test
