@@ -177,6 +177,19 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
     }
 
     @Override
+    void setBackKeepingHistory(Object snapshot) {
+        synchronized (db) {
+            MemoryConfigRows.Db back = ((MemoryConfigRows.Db) snapshot).copy();
+            back.history = db.history;
+            back.nextId = db.nextId;
+            back.audit = db.audit;
+            back.nodes = db.nodes;
+            back.lapsed = db.lapsed;
+            db.take(back);
+        }
+    }
+
+    @Override
     int historyRows(Ref ref) {
         synchronized (db) {
             return (int) db.history.stream().filter(h -> h.ref.equals(ref)).count();
