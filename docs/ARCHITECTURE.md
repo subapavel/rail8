@@ -770,6 +770,16 @@ reads the whole body or streams it. It is built once at deploy time from the ste
 resources it may keep (clock, timer, ids, blob store, files of its own package). An expression
 language (XPath today) is registered the same way.
 
+A stylesheet of the `xslt` step and an XPath expression read nothing while a message runs. Every
+function, element, attribute, output method, encoding, serialization parameter and collation they
+may use is on a list the module holds; whatever is off it does not build, and a value computed off
+its list at a message fails that message with a fixed sentence that names neither the value nor the
+expression. The build reads the stylesheet the step names, every module it includes or imports and
+every entity they declare, from the package and its dependencies only, and hands them to Saxon under
+names of the form `rail8:///path` (the package) and `rail8://dependency/path`: no folder of the node
+reaches Saxon, a result or an error text. A compiled stylesheet serves another build only when that
+build reads files of the same names and the same bytes.
+
 ### Plugins
 
 A plugin adds components, step factories and expression languages to the node's built-in steps;
