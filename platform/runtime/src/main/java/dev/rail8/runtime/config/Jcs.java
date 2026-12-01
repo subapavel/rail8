@@ -3,6 +3,8 @@ package dev.rail8.runtime.config;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -11,11 +13,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalLong;
 
 /**
  * The RFC 8785 canonical JSON of the values a body, a binding and a token hold: strings, whole numbers within ±2^53, booleans,
  * null, lists and maps, a map's keys sorted by their UTF-16 code units. A whole number is written in decimal, as RFC 8785 writes
- * a double that holds it exactly; a number with a fraction or beyond ±2^53 is refused, so the canonical form is exact.
+ * a double that holds it exactly; a number with a fraction or beyond ±2^53 is refused, so the canonical form is exact. A string
+ * or a key with an unpaired surrogate is refused too: it has no UTF-8 form.
  */
 final class Jcs {
 
@@ -47,13 +51,60 @@ final class Jcs {
 
     /** Whether {@code value} is a number this form refuses: a fraction, or beyond ±2^53. */
     static boolean inexact(Object value) {
-        if (value instanceof Integer || value instanceof Short || value instanceof Byte) return false;
-        if (value instanceof Long l) return l > MAX_EXACT || l < -MAX_EXACT;
-        if (value instanceof Number n) {
-            double d = n.doubleValue();
-            return d != Math.rint(d) || Math.abs(d) > MAX_EXACT;
+        return value instanceof Number n && whole(n).isEmpty();
+    }
+
+    /**
+     * The whole number {@code n} is, the one exact conversion: an integer type as it is, a {@link BigDecimal} or a
+     * {@link BigInteger} tested as itself, a double or a float only when it is finite and whole. Empty for a fraction, a value
+     * beyond ±2^53 and any other type of number.
+     */
+    static OptionalLong whole(Number n) {
+        long value;
+        switch (n) {
+            case Integer i -> value = i;
+            case Short s -> value = s;
+            case Byte b -> value = b;
+            case Long l -> value = l;
+            case BigInteger b -> {
+                if (b.bitLength() > Long.SIZE - 1) return OptionalLong.empty();
+                value = b.longValue();
+            }
+            case BigDecimal d -> {
+                if (d.signum() == 0) return OptionalLong.of(0);
+                if (d.precision() - d.scale() > 16) return OptionalLong.empty();   // more digits before the point than 2^53 has
+                try {
+                    value = d.longValueExact();
+                } catch (ArithmeticException fraction) {
+                    return OptionalLong.empty();
+                }
+            }
+            case Double d -> {
+                if (!Double.isFinite(d) || d != Math.rint(d) || Math.abs(d) > MAX_EXACT) return OptionalLong.empty();
+                value = (long) d.doubleValue();
+            }
+            case Float f -> {
+                if (!Float.isFinite(f) || f != Math.rint(f) || Math.abs(f) > MAX_EXACT) return OptionalLong.empty();
+                value = (long) f.floatValue();
+            }
+            default -> {
+                return OptionalLong.empty();
+            }
         }
-        return false;
+        return value > MAX_EXACT || value < -MAX_EXACT ? OptionalLong.empty() : OptionalLong.of(value);
+    }
+
+    /** Whether {@code s} is well-formed UTF-16: every high surrogate followed by a low one, and no low one alone. */
+    static boolean wellFormed(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                i++;
+            } else if (Character.isSurrogate(c)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void write(StringBuilder out, Object value) {
@@ -61,11 +112,7 @@ final class Jcs {
             case null -> out.append("null");
             case Boolean b -> out.append(b);
             case String s -> string(out, s);
-            case Number n -> {
-                if (inexact(n)) throw new IllegalArgumentException("a number is a whole number within ±2^53");
-                out.append(n instanceof Double || n instanceof Float || n instanceof java.math.BigDecimal ? Long.toString((long) n.doubleValue())
-                        : n.toString());
-            }
+            case Number n -> out.append(whole(n).orElseThrow(() -> new IllegalArgumentException("a number is a whole number within ±2^53")));
             case JsonObject o -> map(out, o.getMap());
             case Map<?, ?> m -> map(out, m);
             case JsonArray a -> list(out, a.getList());
@@ -103,6 +150,7 @@ final class Jcs {
 
     /** {@code s} as an RFC 8785 string: quoted, {@code "} and {@code \} escaped, a control character as its short or \\u form. */
     private static void string(StringBuilder out, String s) {
+        if (!wellFormed(s)) throw new IllegalArgumentException("a text holds an unpaired surrogate");
         out.append('"');
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);

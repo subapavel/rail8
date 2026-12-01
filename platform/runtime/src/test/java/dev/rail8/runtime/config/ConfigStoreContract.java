@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -46,6 +47,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -146,6 +148,24 @@ abstract class ConfigStoreContract {
     /** The secrets the connection {@code ref} uses as the secret store holds them, each as its name and kinds, in name order. */
     abstract List<String> secretUses(Ref ref);
 
+    /** Writes {@code text} as the stored text of the draft of {@code ref}, leaving its id and format. */
+    abstract void storeDraft(Ref ref, String text);
+
+    /** Writes {@code format} as the stored format of the draft of {@code ref}, leaving its text and id. */
+    abstract void draftFormat(Ref ref, int format);
+
+    /** Writes {@code text} as the stored text of the body in force of {@code ref}, leaving its format and binding. */
+    abstract void storeBody(Ref ref, String text);
+
+    /** Writes {@code text} as the stored text of the kept version {@code version} of {@code ref}, leaving its format and binding. */
+    abstract void storeKeptBody(Ref ref, int version, String text);
+
+    /** The draft of {@code ref} as the store holds it: {@code {text, id, format}}, each null when no draft is stored. */
+    abstract JsonObject storedDraft(Ref ref);
+
+    /** Whether the store returns a stored text as it was written: false when it keeps one of two equal names or respells a number. */
+    abstract boolean storesTextAsWritten();
+
     // ------------------------------------------------------------------------------------------------- nodes
 
     static final Instant START = Instant.parse("2026-11-26T10:00:00Z");
@@ -207,7 +227,15 @@ abstract class ConfigStoreContract {
     static final ConfigObjects.Adapter COUNT = new ConfigObjects.Adapter(new Forms(COUNT_FORM, Settings.NONE,
             Map.of(Direction.OUT, Forms.Reach.CONNECTION)), Set.of());
 
-    static final Map<String, ConfigObjects.Adapter> ADAPTERS = Map.of("web", WEB, "sftp", SFTP, "tls", TLS, "login", LOGIN, "count", COUNT);
+    /** A form, out only, whose port names the server with no range of its own. */
+    static final Settings NUMBER_FORM = Settings.of(
+            Field.text("host", "Host", "The server.").required().server().out(),
+            Field.integer("port", "Port", "The server's port.").server().out());
+    static final ConfigObjects.Adapter NUMBER = new ConfigObjects.Adapter(new Forms(NUMBER_FORM, Settings.NONE,
+            Map.of(Direction.OUT, Forms.Reach.CONNECTION)), Set.of());
+
+    static final Map<String, ConfigObjects.Adapter> ADAPTERS = Map.of("web", WEB, "sftp", SFTP, "tls", TLS, "login", LOGIN, "count", COUNT,
+            "number", NUMBER);
 
     static final Ref API = Ref.connection("acme/api");
     static final Ref FILES = Ref.connection("acme/files");
@@ -228,6 +256,8 @@ abstract class ConfigStoreContract {
         final List<String> warnings = new CopyOnWriteArrayList<>();
         /** The kinds and formats of the files this node reads and writes. */
         ConfigFiles files = ConfigFiles.STANDARD;
+        /** The adapters this node holds, by name. */
+        Map<String, ConfigObjects.Adapter> adapters = ADAPTERS;
         SecretStore secrets;
         ConfigObjects store;
         StoredEnvironment env;
@@ -284,12 +314,21 @@ abstract class ConfigStoreContract {
         return n;
     }
 
+    /** A node that holds only the adapters {@code adapters}. */
+    Node node(String id, Map<String, ConfigObjects.Adapter> adapters) {
+        Node n = new Node(id, id.hashCode() * 7919L + nodes.size());
+        n.adapters = adapters;
+        start(n, K1, null);
+        nodes.add(n);
+        return n;
+    }
+
     void start(Node n, byte[] key, byte[] previous) {
         Map<String, String> env = new HashMap<>();
         env.put(StoreKey.VARIABLE, Base64.getEncoder().encodeToString(key));
         if (previous != null) env.put(StoreKey.PREVIOUS, Base64.getEncoder().encodeToString(previous));
         n.secrets = secretStore(n.id, env, n.clock, n.timer);
-        n.store = configStore(n.secrets, name -> Optional.ofNullable(ADAPTERS.get(name)), n.clock, n.random, text -> {
+        n.store = configStore(n.secrets, name -> Optional.ofNullable(n.adapters.get(name)), n.clock, n.random, text -> {
             n.warnings.add(text);
             captured.add(text);
         }, n.files);
@@ -637,17 +676,81 @@ abstract class ConfigStoreContract {
 
     /**
      * What the suite writes of one kind: its object, the body of a first version put in force, a draft, another draft that sends
-     * the same pairs, and the verbs of the kind that state an etag.
+     * the same pairs, the verbs of the kind that state an etag, the stored drafts a save would not write, and the file of the
+     * draft.
      */
-    record Fixture(Ref ref, JsonObject first, JsonObject draft, JsonObject other, List<Verb> verbs) { }
+    record Fixture(Ref ref, JsonObject first, JsonObject draft, JsonObject other, List<Verb> verbs, List<Stored> refused, ConfigStore.File file) { }
+
+    /** A text no answer, refusal, dry run or history row may hold: the value or the name of a member of a refused draft. */
+    static final String MARKER = "zq-marker-7731";
+
+    /**
+     * A stored draft a save would not write: its stored text, or null for the fixture's draft as it is stored; its stored format,
+     * or null for the one the node writes; whether the store must keep its text as written for it to stay what it is; and the
+     * refusal its reading answers, {@code "<status> <code> <field>"}.
+     */
+    record Stored(String name, String text, Integer format, boolean asWritten, String refusal) {
+        static Stored of(String name, String text, String refusal) {
+            return new Stored(name, text, null, false, refusal);
+        }
+    }
 
     static Fixture fixture(Ref.Kind kind) {
         return switch (kind) {
-            case CONNECTION -> new Fixture(API, body(PLAIN), body(with(PARTNER, "path", "/v1")), body(with(PARTNER, "path", "/v2")),
-                    List.of(Verb.SAVE, Verb.REMOVE, Verb.GO_BACK, Verb.DISCARD, Verb.CONSENT, Verb.WITHDRAW, Verb.ACTIVATE));
-            case SYSTEM -> new Fixture(ACME, instanceName("ACME"), instanceName("ACME production"), instanceName("ACME test"),
-                    List.of(Verb.SAVE, Verb.REMOVE, Verb.GO_BACK, Verb.DISCARD, Verb.ACTIVATE));
+            case CONNECTION -> {
+                JsonObject draft = body(with(PARTNER, "path", "/v1"));
+                Map<String, Object> many = new LinkedHashMap<>(PARTNER);
+                for (int i = 0; many.size() <= ConfigObjects.MAX_FIELDS; i++) many.put(MARKER + i, "x");
+                List<Stored> refused = new ArrayList<>(List.of(
+                        Stored.of("a secret field that names no secret", text(body(with(PARTNER, "path", "/v1", "token", MARKER))), "422 invalid values.token"),
+                        Stored.of("a field the adapter does not have", text(body(with(PARTNER, "path", "/v1", MARKER, MARKER))), "422 invalid draft"),
+                        Stored.of("a body over the size limit", text(body(with(PARTNER, "path", MARKER + "x".repeat(70_000)))), "413 too-large draft"),
+                        Stored.of("too many fields", text(body(many)), "413 too-large draft"),
+                        Stored.of("an adapter the node does not hold", text(draft.copy().put("adapter", "gopher")), "422 invalid adapter"),
+                        Stored.of("a reserved secret", text(body(with(PARTNER, "path", "/v1", "token", "secret://rail8." + MARKER))), "422 reserved values.token"),
+                        Stored.of("a null value", text(draft).replace("\"path\":\"/v1\"", "\"path\":null"), "422 invalid draft")));
+                refused.addAll(everyKind(text(draft)));
+                yield new Fixture(API, body(PLAIN), draft, body(with(PARTNER, "path", "/v2")),
+                        List.of(Verb.SAVE, Verb.REMOVE, Verb.GO_BACK, Verb.DISCARD, Verb.CONSENT, Verb.WITHDRAW, Verb.ACTIVATE), List.copyOf(refused),
+                        file(API, "adapter: web\nvalues:\n  url: https://partner.example/api\n  token: secret://partner.token\n"
+                                + "  pin: secret://partner.pin\n  inbox: /in\n  path: /v1\n"));
+            }
+            case SYSTEM -> {
+                JsonObject draft = instanceName("ACME production");
+                List<Stored> refused = new ArrayList<>(List.of(
+                        Stored.of("a blank instance name", text(instanceName(" ")), "422 invalid instanceName"),
+                        Stored.of("an instance name too long", text(instanceName(MARKER + "x".repeat(ConfigObjects.MAX_INSTANCE_NAME + 1 - MARKER.length()))),
+                                "422 invalid instanceName"),
+                        Stored.of("a control character", text(instanceName(MARKER + "\u0007")), "422 invalid instanceName"),
+                        Stored.of("a null value", "{\"instanceName\":null}", "400 bad-request draft")));
+                refused.addAll(everyKind(text(draft)));
+                yield new Fixture(ACME, instanceName("ACME"), draft, instanceName("ACME test"),
+                        List.of(Verb.SAVE, Verb.REMOVE, Verb.GO_BACK, Verb.DISCARD, Verb.ACTIVATE), List.copyOf(refused),
+                        new ConfigStore.File("system/acme.yaml", "schemaVersion: 1\nkind: environment.system\nkey: acme\ninstanceName: ACME production\n"));
+            }
         };
+    }
+
+    /** The stored drafts of either kind a save would not write, made from {@code draft}, the text of a draft a save writes. */
+    static List<Stored> everyKind(String draft) {
+        String first = draft.substring(1, draft.indexOf(',') > 0 ? draft.indexOf(',') : draft.length() - 1);
+        return List.of(
+                new Stored("format 0", null, 0, false, "422 invalid draft"),
+                new Stored("a format newer than the node writes", null, 2, false, "422 invalid draft"),
+                Stored.of("a fraction", member(draft, "\"" + MARKER + "\":7.5"), "422 invalid draft"),
+                new Stored("a member twice", "{" + first + "," + draft.substring(1), null, true, "422 invalid draft"),
+                Stored.of("another member", member(draft, "\"" + MARKER + "\":\"" + MARKER + "\""), "422 invalid draft"),
+                Stored.of("a removal with more", "{\"removed\":true,\"" + MARKER + "\":true}", "400 bad-request draft"));
+    }
+
+    /** The canonical JSON of {@code body}, as a save stores it. */
+    static String text(JsonObject body) {
+        return Jcs.write(body);
+    }
+
+    /** {@code text}, the text of an object, with {@code member} as its first member. */
+    static String member(String text, String member) {
+        return "{" + member + (text.equals("{}") ? "" : ",") + text.substring(1);
     }
 
     static JsonObject instanceName(String name) {
@@ -672,7 +775,7 @@ abstract class ConfigStoreContract {
             case REMOVE -> new Change.Remove(expect);
             case GO_BACK -> new Change.GoBack(expect, version);
             case DISCARD -> new Change.Discard(expect);
-            case CONSENT -> new Change.Consent(expect, Optional.of(digest));
+            case CONSENT -> new Change.Consent(expect, Optional.of(digest == null ? "00" : digest));
             case WITHDRAW -> new Change.Consent(expect, Optional.empty());
             case ACTIVATE -> new Change.Activate(expect, Optional.empty(), Optional.empty());
         };
@@ -757,7 +860,7 @@ abstract class ConfigStoreContract {
     }
 
     /** One change, made alone, of what an answer shows. */
-    enum Stale { VALUE, ORDER, SECRET, GIVER, TAG_IN_FORCE, KEPT_TAG, KEPT_ROW, USES, ADAPTER }
+    enum Stale { VALUE, ORDER, SECRET, GIVER, TAG_IN_FORCE, KEPT_TAG, KEPT_ROW, USES, ADAPTER, FORMAT, REFUSED }
 
     /** A draft that names a secret not set yet and lists two allowed hosts. */
     static final Map<String, Object> WAITING = with(PARTNER, "pin", "secret://partner.later", "path", "/d", "allowedHosts",
@@ -766,12 +869,15 @@ abstract class ConfigStoreContract {
     /** What {@code verb} answers once stated with the etag read after {@code change}: empty when it goes through, else its status and code. */
     static Optional<String> after(Stale change, Verb verb) {
         Optional<String> adapterDiffers = change == Stale.ADAPTER ? Optional.of("409 adapter-differs") : Optional.empty();
+        boolean refused = change == Stale.FORMAT || change == Stale.REFUSED;
         return switch (verb) {
             case SAVE, GO_BACK -> adapterDiffers;
-            case REMOVE, DISCARD, CONSENT, WITHDRAW -> Optional.empty();
+            case REMOVE, DISCARD, WITHDRAW -> Optional.empty();
+            case CONSENT -> refused ? Optional.of("422 invalid") : Optional.empty();
             case ACTIVATE -> switch (change) {
                 case SECRET -> Optional.empty();
                 case ADAPTER -> adapterDiffers;
+                case FORMAT, REFUSED -> Optional.of("422 invalid");
                 case VALUE, ORDER, GIVER, TAG_IN_FORCE, KEPT_TAG, KEPT_ROW, USES -> Optional.of("422 incomplete");
             };
         };
@@ -779,7 +885,7 @@ abstract class ConfigStoreContract {
 
     @ParameterizedTest
     @EnumSource(Stale.class)
-    @Tag("1.3") @Tag("R1.6") @Tag("R3.4") @Tag("R3.5") @Tag("R4.1") @Tag("R4.13")
+    @Tag("1.3") @Tag("R1.6") @Tag("R3.4") @Tag("R3.5") @Tag("R4.1") @Tag("R4.13") @Tag("4.2") @Tag("R1.4") @Tag("R2.16")
     void whatTheAnswerShowsChangedAloneMakesTheTokenStaleForEveryVerb(Stale change) {
         Node a = node("a");
         partnerSecrets(a);
@@ -800,6 +906,8 @@ abstract class ConfigStoreContract {
             case KEPT_ROW -> removeVersion(API, 1);
             case USES -> use("orders/send", "partner", API.key(), "web", "out", true);
             case ADAPTER -> deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "sftp"))));
+            case FORMAT -> draftFormat(API, 2);
+            case REFUSED -> storeDraft(API, text(body(with(WAITING, "token", "partner.token"))));
         }
         Object changed = snapshot();
         for (Verb verb : fixture(Ref.Kind.CONNECTION).verbs()) {
@@ -2726,5 +2834,273 @@ abstract class ConfigStoreContract {
         JsonObject plan = dryRun(a, EVERYTHING, files);
         assertEquals("created", object(plan, counted).getString("change"), plan.encode());
         assertEquals(5L, ((Number) object(plan, counted).getJsonObject("draft").getJsonObject("values").getValue("count")).longValue(), plan.encode());
+    }
+
+    // ------------------------------------------------------------------------------------------------- a stored body
+
+    /** Stores the fault {@code s} in the draft of {@code ref}: its text, its format, or both. */
+    void store(Ref ref, Stored s) {
+        if (s.text() != null) storeDraft(ref, s.text());
+        if (s.format() != null) draftFormat(ref, s.format());
+    }
+
+    /** What the answer {@code answer} says its draft's reading refuses: {@code "<code> <field>"}, or null for no refusal. */
+    static String refusal(JsonObject answer) {
+        JsonObject refused = answer.getJsonObject("draft").getJsonObject("refused");
+        return refused == null ? null : refused.getString("code") + " " + refused.getString("field");
+    }
+
+    /** The names of the writes of {@link ConfigStore} that take an actor. */
+    static List<String> writesWithAnActor() {
+        return java.util.Arrays.stream(ConfigStore.class.getMethods())
+                .filter(m -> java.util.Arrays.asList(m.getParameterTypes()).contains(Actor.class))
+                .map(java.lang.reflect.Method::getName).sorted().toList();
+    }
+
+    /** What a write that is refused leaves as it was: the version, the history, the audit, the consent, the uses and the draft. */
+    List<Object> sideEffects(Node n, Ref ref) {
+        List<Object> state = new ArrayList<>();
+        state.add(read(n, ref).json().getInteger("version"));
+        state.add(history(n, ref));
+        state.add(audited());
+        state.add(audited("config.stop"));
+        state.add(audited("config.mocks"));
+        state.add(audited("config.import"));
+        state.add(ref.kind() == Ref.Kind.CONNECTION ? consentOf(ref) : null);
+        state.add(secretUses(ref));
+        state.add(storedDraft(ref));
+        return state;
+    }
+
+    /** Every write of {@code f}'s kind: its verbs that state an etag, then a stop and a start, the switch of mocks and the import. */
+    static List<String> writes(Fixture f) {
+        List<String> writes = new ArrayList<>(f.verbs().stream().map(Verb::name).toList());
+        if (f.ref().kind() == Ref.Kind.CONNECTION) writes.addAll(List.of("STOP", "START"));
+        writes.addAll(List.of("MOCKS", "IMPORT"));
+        return writes;
+    }
+
+    /** The write {@code name} of {@link #writes} on {@code f}'s object by one who holds both roles, stating what a read shows now. */
+    Executable write(Node n, Fixture f, String name) {
+        JsonObject now = read(n, f.ref()).json();
+        String etag = now.getString("etag");
+        return switch (name) {
+            case "STOP" -> () -> write(n, BOTH, f.ref(), new Change.Stop(now.getString("run")));
+            case "START" -> () -> write(n, BOTH, f.ref(), new Change.Start(now.getString("run")));
+            case "MOCKS" -> () -> n.store.writeMocks(BOTH, new Change.Mocks(false, true, Optional.empty()));
+            case "IMPORT" -> () -> captured.add(n.store.importWrite(BOTH, EVERY_KIND, EVERYTHING, List.of(f.file()),
+                    dryRunExpect(n, EVERYTHING, List.of(f.file())), Optional.empty()).json().encode());
+            default -> () -> write(n, BOTH, f.ref(), change(f.ref(), Verb.valueOf(name), etag, f.other(), 1, consentDigest(now)));
+        };
+    }
+
+    @ParameterizedTest
+    @EnumSource(Ref.Kind.class)
+    @Tag("4.1") @Tag("R1.2") @Tag("R1.5") @Tag("R1.8") @Tag("R1.11") @Tag("R2.9") @Tag("R2.15")
+    void anActivationRefusesWhatASaveRefusesAndEveryWriteAnswersAsTheDocumentGivesOverARefusedDraft(Ref.Kind kind) {
+        assertEquals(List.of("importWrite", "write", "writeMocks"), writesWithAnActor(), "every write of the store that takes an actor is below");
+        Node a = node("a");
+        Fixture f = fixture(kind);
+        prepare(a, f);
+        if (f.verbs().contains(Verb.CONSENT)) consent(a, SECRETS, f.ref());
+        Object prepared = snapshot();
+        for (String name : writes(f)) {
+            setBack(prepared);
+            assertNull(refusal(read(a, f.ref()).json()), "the fixture's draft is one a save writes");
+            assertDoesNotThrow(write(a, f, name), "the control: " + name + " over the fixture's draft");
+        }
+        for (Stored s : f.refused()) {
+            if (s.asWritten() && !storesTextAsWritten()) continue;
+            setBack(prepared);
+            store(f.ref(), s);
+            Object faulted = snapshot();
+            JsonObject stored = storedDraft(f.ref());
+            JsonObject draft = read(a, f.ref()).json().getJsonObject("draft");
+            Set<String> shown = kind == Ref.Kind.CONNECTION ? Set.of("removed", "id", "savedAt", "savedBy", "refused", "canWithdraw")
+                    : Set.of("removed", "id", "savedAt", "savedBy", "refused");
+            assertEquals(shown, draft.fieldNames(), s.name() + ": a refused draft shows no value: " + draft.encode());
+            assertEquals(false, draft.getBoolean("removed"), s.name());
+            assertEquals(Set.of("code", "field"), draft.getJsonObject("refused").fieldNames(), s.name());
+            String[] expected = s.refusal().split(" ");
+            assertEquals(expected[1] + " " + expected[2], refusal(read(a, f.ref()).json()), s.name());
+            List<String> waiting = a.store.list(new ConfigStore.Query(kind, Optional.empty(), Optional.empty(), 10, Optional.of(ConfigStore.Needs.ACTIVATION)))
+                    .items().stream().map(v -> seen(v).json().getString("key")).toList();
+            assertEquals(List.of(f.ref().key()), waiting, s.name() + ": a refused draft waits for its activation");
+            List<String> consenting = a.store.list(new ConfigStore.Query(kind, Optional.empty(), Optional.empty(), 10, Optional.of(ConfigStore.Needs.CONSENT)))
+                    .items().stream().map(v -> seen(v).json().getString("key")).toList();
+            assertEquals(List.of(), consenting, s.name() + ": a refused draft does not wait for consent");
+            for (String name : writes(f)) {
+                setBack(faulted);
+                String at = s.name() + ", " + name;
+                List<Object> before = sideEffects(a, f.ref());
+                Executable call = write(a, f, name);
+                switch (name) {
+                    case "CONSENT", "ACTIVATE" -> {
+                        ConfigRefusal r = refused(call);
+                        assertEquals(s.refusal(), r.status() + " " + r.code() + " " + r.values().getString("field"), at + ": " + r.getMessage());
+                        assertEquals(before, sideEffects(a, f.ref()), at + " left everything as it was");
+                    }
+                    case "IMPORT" -> {
+                        ConfigRefusal r = refused(call);
+                        assertEquals("422 problems", r.status() + " " + r.code(), at + ": " + r.getMessage());
+                        assertEquals(List.of("draft-waits"), codes(r.detail()), at);
+                        assertEquals(before, sideEffects(a, f.ref()), at + " left everything as it was");
+                    }
+                    case "STOP", "START", "MOCKS" -> {
+                        assertDoesNotThrow(call, at);
+                        assertEquals(stored, storedDraft(f.ref()), at + " left the draft's text, id and format as stored");
+                    }
+                    case "WITHDRAW" -> {
+                        assertDoesNotThrow(call, at);
+                        JsonObject after = read(a, f.ref()).json();
+                        assertEquals(false, after.getJsonObject("draft").getBoolean("canWithdraw"), at);
+                        assertEquals(expected[1] + " " + expected[2], refusal(after), at);
+                    }
+                    case "DISCARD" -> {
+                        assertDoesNotThrow(call, at);
+                        assertNull(read(a, f.ref()).json().getValue("draft"), at);
+                        assertEquals(new JsonArray(), history(a, f.ref()).getFirst().getJsonArray("diff"), at + ": no comparison with a refused draft");
+                    }
+                    case "GO_BACK" -> {
+                        assertDoesNotThrow(call, at);
+                        assertNull(read(a, f.ref()).json().getValue("draft"), at + ": version 1 is the one in force, so its draft is dropped");
+                        assertEquals(new JsonObject().put("text", null).put("id", null).put("format", null), storedDraft(f.ref()), at + ": the row holds no draft");
+                        assertEquals(new JsonArray(), history(a, f.ref()).getFirst().getJsonArray("diff"), at + ": no comparison with a refused draft");
+                    }
+                    default -> {
+                        assertDoesNotThrow(call, at);
+                        JsonObject after = read(a, f.ref()).json().getJsonObject("draft");
+                        assertNotEquals(stored.getString("id"), after.getString("id"), at + " writes its draft with a new id");
+                        assertNull(after.getValue("refused"), at);
+                        if (kind == Ref.Kind.CONNECTION) assertEquals(false, after.getBoolean("canWithdraw"), at + " drops the consent");
+                        assertEquals(new JsonArray(), history(a, f.ref()).getFirst().getJsonArray("diff"), at + ": no comparison with a refused draft");
+                    }
+                }
+            }
+            document(a, EVERYTHING, List.of(f.file()));
+        }
+        for (String text : captured) assertFalse(text.contains(MARKER), "a captured text holds a value of a refused draft: " + text);
+    }
+
+    @Test
+    @Tag("4.2") @Tag("R1.4") @Tag("R2.16")
+    void aDraftRefusedAtAFieldOfItsAdaptersFormHasAnotherTokenOnANodeWithoutTheAdapter() {
+        Node a = node("a");
+        Map<String, ConfigObjects.Adapter> noWeb = new HashMap<>(ADAPTERS);
+        noWeb.remove("web");
+        Node b = node("b", noWeb);
+        save(a, API, PLAIN);
+        storeDraft(API, text(body(with(PLAIN, "token", MARKER))));
+        JsonObject holds = read(a, API).json();
+        JsonObject lacks = read(b, API).json();
+        assertEquals("invalid values.token", refusal(holds));
+        assertEquals("invalid adapter", refusal(lacks));
+        assertNotEquals(holds.getString("etag"), lacks.getString("etag"));
+        refused(412, "changed", () -> b.store.write(CONNECTIONS, API, new Change.Discard(holds.getString("etag"))));
+        write(b, CONNECTIONS, API, new Change.Discard(lacks.getString("etag")));
+    }
+
+    /** A value of a whole number, and the text each place that writes it writes, or null when each refuses it. */
+    record Whole(String name, Object value, String written) { }
+
+    @Test
+    @Tag("4.3") @Tag("R1.3")
+    void aNumberIsWrittenAlikeByTheCanonicalFormTheServersNameAndASaveOrRefusedByEach() {
+        Node a = node("a");
+        Ref ref = Ref.connection("acme/number");
+        long most = 1L << 53;
+        List<Whole> table = List.of(
+                new Whole("a byte", (byte) 7, "7"), new Whole("a short", (short) 7, "7"), new Whole("an int", 7, "7"), new Whole("a long", 7L, "7"),
+                new Whole("a big integer", java.math.BigInteger.valueOf(7), "7"),
+                new Whole("443.0 as a double", 443.0, "443"), new Whole("443.0 as a float", 443.0f, "443"),
+                new Whole("443.0 as a decimal", new BigDecimal("443.0"), "443"), new Whole("443 with an exponent", new BigDecimal("4.43E+2"), "443"),
+                new Whole("zero with a vast scale", new BigDecimal("0E-16384"), "0"),
+                new Whole("a decimal a little above 443", new BigDecimal("443.0000000000000001"), null), new Whole("a fraction", 443.5, null),
+                new Whole("2^53", most, "9007199254740992"), new Whole("-2^53", -most, "-9007199254740992"),
+                new Whole("2^53 + 1", most + 1, null), new Whole("2^53 + 1 as a decimal", BigDecimal.valueOf(most + 1), null),
+                new Whole("2^53 + 1 as a big integer", java.math.BigInteger.valueOf(most + 1), null),
+                new Whole("a double beyond a long", 1e300, null), new Whole("a decimal beyond a double", new BigDecimal("1E+400"), null),
+                new Whole("a decimal of a vast exponent", new BigDecimal("1E+999999999"), null),
+                new Whole("not a number", Double.NaN, null), new Whole("infinity", Double.POSITIVE_INFINITY, null));
+        for (Whole n : table) {
+            String canonical;
+            try {
+                canonical = Jcs.write(n.value());
+            } catch (IllegalArgumentException refused) {
+                canonical = null;
+            }
+            String server;
+            try {
+                String name = Servers.of(NUMBER_FORM, values("host", "n.example", "port", n.value()), List.of(), Set.of()).servers().first();
+                server = name.substring(name.indexOf(':') + 1);
+            } catch (Servers.Invalid refused) {
+                server = null;
+            }
+            String saved;
+            try {
+                write(a, CONNECTIONS, ref, new Change.Save(etag(a, ref), "number", values("host", "n.example", "port", n.value()), Optional.empty()));
+                saved = storedDraft(ref).getString("text").replaceAll(".*\"port\": ?(-?[0-9]+).*", "$1");
+            } catch (ConfigRefusal refused) {
+                assertEquals("422 invalid values.port", refused.status() + " " + refused.code() + " " + refused.values().getString("field"), n.name());
+                saved = null;
+            }
+            assertEquals(Arrays.asList(n.written(), n.written(), n.written()), Arrays.asList(canonical, server, saved),
+                    n.name() + ": the canonical form, the server's name and a save");
+        }
+
+        storeDraft(ref, "{\"adapter\":\"number\",\"values\":{\"host\":\"n.example\",\"port\":443.0}}");
+        assertEquals("invalid draft", refusal(read(a, ref).json()), "a stored 443.0 is not read");
+        Object start = snapshot();
+        write(a, CONNECTIONS, ref, new Change.Save(etag(a, ref), "number", values("host", "n.example", "port", 443.0), Optional.empty()));
+        String fromDouble = storedDraft(ref).getString("text");
+        setBack(start);
+        write(a, CONNECTIONS, ref, new Change.Save(etag(a, ref), "number", values("host", "n.example", "port", 443), Optional.empty()));
+        assertEquals(storedDraft(ref).getString("text"), fromDouble, "a save of 443.0 and one of 443 store one text");
+
+        for (Map.Entry<Map<String, Object>, String> unpaired : Map.of(with(PLAIN, "path", "/\uD800"), "values.path",
+                with(PLAIN, "\uDC00", "x"), "values").entrySet()) {
+            ConfigRefusal r = refused(() -> a.store.write(CONNECTIONS, API, new Change.Save(etag(a, API), "web", unpaired.getKey(), Optional.empty())));
+            assertEquals("422 invalid " + unpaired.getValue(), r.status() + " " + r.code() + " " + r.values().getString("field"), r.getMessage());
+        }
+        ConfigRefusal system = refused(() -> a.store.write(CONNECTIONS, ACME, new Change.SaveSystem(etag(a, ACME), "ACME \uD800")));
+        assertEquals("422 invalid instanceName", system.status() + " " + system.code() + " " + system.values().getString("field"), system.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> Jcs.write("a\uDC00b"), "a string with an unpaired surrogate has no canonical form");
+        assertThrows(IllegalArgumentException.class, () -> Jcs.write(Map.of("\uD800", 1)), "a name with an unpaired surrogate has no canonical form");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Ref.Kind.class)
+    @Tag("4.4") @Tag("R3.7")
+    void aStoredMemberOfAnotherTypeIsAMemberTheBodyDoesNotHaveAndNothingThrows(Ref.Kind kind) {
+        Node a = node("a");
+        Fixture f = fixture(kind);
+        prepare(a, f);
+        write(a, BOTH, f.ref(), new Change.Activate(etag(a, f.ref()), Optional.empty(), Optional.empty()));
+        write(a, BOTH, f.ref(), saveOf(f.ref(), etag(a, f.ref()), f.other()));
+        String other = kind == Ref.Kind.CONNECTION ? "{\"adapter\":\"web\",\"removed\":[1],\"values\":\"x\"}" : "{\"instanceName\":[\"x\"],\"removed\":[1]}";
+        storeDraft(f.ref(), other);
+        storeBody(f.ref(), other);
+        storeKeptBody(f.ref(), 1, other);
+        assertEquals("bad-request draft", refusal(read(a, f.ref()).json()));
+        a.store.list(new ConfigStore.Query(kind, Optional.empty(), Optional.empty(), 10, Optional.empty())).items().forEach(this::seen);
+        history(a, f.ref());
+        a.store.state(ConfigStore.Held.nothing());
+        exported(a, EVERYTHING);
+        document(a, EVERYTHING, List.of(f.file()));
+        write(a, BOTH, f.ref(), saveOf(f.ref(), etag(a, f.ref()), f.draft()));
+        assertNull(refusal(read(a, f.ref()).json()), "a save over it writes a draft a save writes");
+    }
+
+    @Test
+    @Tag("4.5") @Tag("R1.2")
+    void theImportOverARefusedDraftAnswersDraftWaitsAndShowsNoDraft() {
+        Node a = node("a");
+        Fixture f = fixture(Ref.Kind.CONNECTION);
+        prepare(a, f);
+        storeDraft(API, member(text(f.draft()), "\"" + MARKER + "\":1"));
+        JsonObject plan = problems(a, EVERYTHING, List.of(f.file()), "problems");
+        assertEquals(List.of("draft-waits"), codes(plan), plan.encode());
+        assertNull(object(plan, API).getValue("draft"), plan.encode());
+        assertFalse(plan.encode().contains(MARKER), plan.encode());
     }
 }

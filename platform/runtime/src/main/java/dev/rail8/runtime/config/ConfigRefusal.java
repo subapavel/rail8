@@ -35,6 +35,11 @@ public final class ConfigRefusal extends RuntimeException {
         this(status, code, text, values, new JsonObject(), null);
     }
 
+    /** A refusal of the same status and code, with {@code text} and {@code values}. */
+    ConfigRefusal as(String text, JsonObject values) {
+        return new ConfigRefusal(status, code, text, values);
+    }
+
     /** The HTTP status of the answer. */
     public int status() {
         return status;

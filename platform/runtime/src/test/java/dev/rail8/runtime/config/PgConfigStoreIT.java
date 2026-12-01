@@ -46,6 +46,7 @@ import java.util.random.RandomGenerator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -393,6 +394,74 @@ class PgConfigStoreIT extends ConfigStoreContract {
     List<String> secretUses(Ref ref) {
         return sql("select name || ' ' || kinds::text from secret_uses where user_kind = 'connection' and user_id = $1 order by name", ref.key())
                 .stream().map(r -> r.getString(0)).toList();
+    }
+
+    @Override
+    void storeDraft(Ref ref, String text) {
+        assertEquals(1, sql("update config_objects set draft = $1::text::jsonb where kind = $2 and key = $3 returning 1", text, ref.kind().id(), ref.key()).size());
+    }
+
+    @Override
+    void draftFormat(Ref ref, int format) {
+        assertEquals(1, sql("update config_objects set draft_format = $1 where kind = $2 and key = $3 returning 1", (short) format, ref.kind().id(), ref.key()).size());
+    }
+
+    @Override
+    void storeBody(Ref ref, String text) {
+        assertEquals(1, sql("update config_objects set body = $1::text::jsonb where kind = $2 and key = $3 returning 1", text, ref.kind().id(), ref.key()).size());
+    }
+
+    @Override
+    void storeKeptBody(Ref ref, int version, String text) {
+        assertEquals(1, sql("update config_history set body = $1::text::jsonb where kind = $2 and key = $3 and change = 'activate' and version = $4 returning 1",
+                text, ref.kind().id(), ref.key(), version).size());
+    }
+
+    @Override
+    JsonObject storedDraft(Ref ref) {
+        Row r = sql("select draft::text, draft_id, draft_format from config_objects where kind = $1 and key = $2", ref.kind().id(), ref.key()).getFirst();
+        return new JsonObject().put("text", r.getString(0)).put("id", r.getLong(1) == null ? null : Long.toString(r.getLong(1)))
+                .put("format", r.getValue(2) == null ? null : r.getInteger(2));
+    }
+
+    @Override
+    boolean storesTextAsWritten() {
+        return false;
+    }
+
+    /** The SQL state of {@code sql}'s refusal, null when it goes through. */
+    static String state(String sql, Object... args) {
+        try {
+            sql(sql, args);
+            return null;
+        } catch (PgException e) {
+            return e.getSqlState();
+        }
+    }
+
+    @Test
+    @Tag("4.6") @Tag("R2.12")
+    void theStoreReturnsOneOfTwoEqualNamesAndItsOwnSpellingOfANumberAndHoldsNoBodyButAnObject() {
+        Node a = node("a");
+        inForce(a, API, PLAIN);
+        save(a, API, with(PLAIN, "path", "/v2"));
+        storeDraft(API, "{\"adapter\":\"web\",\"values\":{\"inbox\":\"/old\",\"inbox\":\"/in\",\"timeoutMs\":3.0E+4,\"url\":\"https://plain.example/api\"}}");
+        assertEquals("{\"values\": {\"url\": \"https://plain.example/api\", \"inbox\": \"/in\", \"timeoutMs\": 30000}, \"adapter\": \"web\"}",
+                storedDraft(API).getString("text"));
+        assertNull(refusal(read(a, API).json()), "the text the store returns is the one a save of these values writes");
+
+        String api = "where kind = 'connection' and key = 'acme/api'";
+        for (String column : List.of("body", "draft")) {
+            for (String text : List.of("[1]", "\"x\"", "1", "null")) {
+                assertEquals("23514", state("update config_objects set " + column + " = $1::text::jsonb " + api, text), column + " = " + text);
+            }
+        }
+        for (String text : List.of("[1]", "\"x\"", "1", "null")) {
+            assertEquals("23514", state("update config_history set body = $1::text::jsonb " + api + " and change = 'activate'", text), text);
+        }
+        assertEquals("23514", state("update config_history set format = null " + api + " and change = 'activate'"), "a kept body has its format");
+        assertEquals("23514", state("update config_history set body = null " + api + " and change = 'activate'"), "a kept format has its body");
+        assertEquals(null, state("update config_history set body = null, format = null " + api + " and change = 'activate'"), "a kept removal holds neither");
     }
 
     @Test

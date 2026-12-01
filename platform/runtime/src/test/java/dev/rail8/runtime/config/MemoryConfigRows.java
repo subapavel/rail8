@@ -99,7 +99,7 @@ final class MemoryConfigRows implements ConfigRows {
         c.generation = h.generation;
         c.version = h.version;
         c.format = h.format;
-        c.body = h.body == null ? null : h.body.copy();
+        c.body = h.body;
         c.incarnation = h.incarnation;
         c.activation = h.activation;
         c.keyId = h.keyId == null ? null : h.keyId.clone();
@@ -204,7 +204,7 @@ final class MemoryConfigRows implements ConfigRows {
         }
 
         @Override public long bodyBytes(Ref except) {
-            return d.objects.values().stream().filter(r -> r.body != null && !r.ref.equals(except)).mapToLong(r -> r.body.encode().length()).sum();
+            return d.objects.values().stream().filter(r -> r.body != null && !r.ref.equals(except)).mapToLong(r -> r.body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).sum();
         }
 
         @Override public boolean used(long id) {
