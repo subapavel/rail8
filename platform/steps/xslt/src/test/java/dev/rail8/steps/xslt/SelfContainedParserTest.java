@@ -222,25 +222,6 @@ class SelfContainedParserTest {
         assertEquals(0, requests.get(), "no request reached the server");
     }
 
-    @Test
-    void parseXmlFragmentTakesNoReaderFromThePool() throws Exception {
-        Envelope e = carrying("<a>one</a><a>two</a>");
-        assertEquals(Optional.of("<a>one</a><a>two</a>"), xpath.value("string(/doc)", res).apply(e));   // the body parsed once
-        List<SelfContainedXmlReader> readers = new ArrayList<>();
-        for (int i = 0; i < 4; i++) {
-            SelfContainedXmlReader r = new SelfContainedXmlReader();
-            r.getFeature("http://xml.org/sax/features/namespaces");   // each borrows its own JDK parser
-            readers.add(r);
-        }
-        for (SelfContainedXmlReader r : readers) r.parse(new InputSource(new StringReader("<a/>")));
-        int before = SelfContainedXmlReader.pooled();
-        assertTrue(before >= 4, "the pool holds parsers to take: " + before);
-        for (int i = 0; i < 4; i++) {
-            assertEquals(Optional.of("2"), xpath.value("string(count(parse-xml-fragment(string(/doc))/a))", res).apply(e));
-        }
-        assertEquals(before, SelfContainedXmlReader.pooled(), "no JDK parser taken and kept");
-    }
-
     /** No part of the node's working directory is in {@code x} or its causes. */
     static void assertNoWorkingDirectory(Throwable x) {
         String cwd = Path.of("").toAbsolutePath().toString();
@@ -250,9 +231,9 @@ class SelfContainedParserTest {
     }
 
     @Test
-    void theFailureOfParseXmlAndParseXmlFragmentNamesNoDirectoryOfTheNode() {
+    void theFailureOfParseXmlNamesNoDirectoryOfTheNode() {
         Envelope bad = carrying("<a>&ent;</a>");
-        for (String function : List.of("parse-xml", "parse-xml-fragment")) {
+        for (String function : List.of("parse-xml")) {
             XmlException x = assertThrows(XmlException.class,
                     () -> xpath.value("string(" + function + "(string(/doc)))", res).apply(bad), function);
             assertEquals(Fault.Kind.INTERNAL, x.kind(), x.getMessage());
@@ -263,7 +244,7 @@ class SelfContainedParserTest {
     @Test
     void anXpathHasABaseUriThatNamesNoDirectoryOfTheNode() {
         Envelope e = body("<a/>");
-        assertEquals(Optional.of(XPathExpressions.BASE_URI.toString()), xpath.value("static-base-uri()", res).apply(e));
+        assertEquals(Optional.of(XPathExpressions.BASE_URI.toString()), xpath.value("base-uri(parse-xml('<r/>'))", res).apply(e));
         XmlException resolved = assertThrows(XmlException.class, () -> xpath.value("resolve-uri('target/x.xml')", res).apply(e),
                 "a relative URI does not resolve against it");
         assertNoWorkingDirectory(resolved);

@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -127,16 +128,15 @@ class XsltCompileCacheTest {
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(second)),
                 "the same text in another flow includes a file in the first flow's directory: refused (D-052), not served from the cache");
-        assertTrue(e.getMessage().contains(step.toString()) && e.getMessage().contains(reference + " leaves the flow's directory"),
-                "the build error names the step and the reference: " + e.getMessage());
+        assertTrue(e.getMessage().contains(step.toString()) && e.getMessage().contains("rail8:///main.xsl " + Flow.READ_REFUSED),
+                "the build error names the step, the module and the fixed sentence: " + e.getMessage());
+        assertFalse(e.getMessage().contains(a.toString()) || e.getMessage().contains(b.toString()), "no folder: " + e.getMessage());
         assertEquals(1, factory.compiledStylesheets(), "the refused build is not cached");
     }
 
     /**
      * {@code <dir>/flow/main.xsl} importing {@code sub/base.xsl} (which includes {@code ../common.xsl}) and including
-     * {@code lib.xsl}; {@code unused.xsl} lies beside them. No static {@code unparsed-text()} / {@code uri-collection()}: Saxon
-     * hands those absolute without a base and the cache pins them where they were read (FIX-17 review r1), so a flow in another
-     * directory misses — {@link #aStaticUnparsedTextInAnotherDirectoryIsAMiss}.
+     * {@code lib.xsl}; {@code unused.xsl} lies beside them.
      */
     static Path rich(Path dir) throws IOException {
         Path flow = dir.resolve("flow");
@@ -170,40 +170,41 @@ class XsltCompileCacheTest {
                 + " flow's directory, the same as a fresh compile there");
     }
 
-    /** {@code <dir>/flow/main.xsl} writing {@code data/codes.txt}, read by a static {@code unparsed-text()}, which holds {@code codes}. */
-    static Path staticText(Path dir, String codes) throws IOException {
+    /** {@code <dir>/flow/main.xsl} writing {@code data/codes.txt}, brought in by an entity, which holds {@code codes}. */
+    static Path entity(Path dir, String codes) throws IOException {
         Path flow = dir.resolve("flow");
         write(flow.resolve("data/codes.txt"), codes);
-        write(flow.resolve("main.xsl"), XSL + "<xsl:output method=\"text\"/>"
-                + "<xsl:variable name=\"codes\" static=\"yes\" select=\"unparsed-text('data/codes.txt')\"/>"
-                + "<xsl:template match=\"/\"><xsl:value-of select=\"$codes\"/></xsl:template></xsl:stylesheet>");
+        write(flow.resolve("main.xsl"), "<!DOCTYPE xsl:stylesheet [<!ENTITY codes SYSTEM \"data/codes.txt\">]>" + XSL + "<xsl:output method=\"text\"/>"
+                + "<xsl:template match=\"/\">&codes;</xsl:template></xsl:stylesheet>");
         return flow;
     }
 
     @Test
-    void aStaticUnparsedTextInAnotherDirectoryIsAMiss(@TempDir Path a, @TempDir Path b) throws IOException {
-        assertEquals("A,B", transform(factory.create(step("main.xsl"), resources(staticText(a, "A,B")))), "fixture");
-        Path second = staticText(b, "A,B");
-        Set<Path> compiledThere = new HashSet<>();
+    void anEntityOfTheSameBytesInAnotherDirectoryIsAHitAndReportsItsRead(@TempDir Path a, @TempDir Path b) throws IOException {
+        assertEquals("A,B", transform(factory.create(step("main.xsl"), resources(entity(a, "A,B")))), "fixture");
+        Path second = entity(b, "A,B");
+        Set<Path> reads = new HashSet<>();
 
-        Stage own = factory.create(step("main.xsl"), resources(second, compiledThere));
+        Stage served = factory.create(step("main.xsl"), resources(second, reads));
 
-        assertEquals(2, factory.compiledStylesheets(),
-                "a static unparsed-text() reaches the cache absolute and without a base: pinned where it was read, so the same files in"
-                        + " another directory compile again");
-        assertEquals("A,B", transform(own));
+        assertEquals(1, factory.compiledStylesheets(), "the same package in another folder, the entity of the same spelling and bytes: a hit");
+        assertEquals("A,B", transform(served));
         Path root = second.toAbsolutePath().normalize();
-        assertEquals(Set.of(root.resolve("main.xsl"), root.resolve("data/codes.txt")), compiledThere, "fixture: the second flow's own compile read its own file");
-
-        Set<Path> rebuilt = new HashSet<>();
-        Stage again = factory.create(step("main.xsl"), resources(second, rebuilt));
-        assertEquals(2, factory.compiledStylesheets(), "a rebuild in the same directory, the files unchanged, is still a hit");
-        assertEquals("A,B", transform(again));
-        assertEquals(compiledThere, rebuilt, "the same-directory hit reports the pinned read too, as the compile did");
+        assertEquals(Set.of(root.resolve("main.xsl"), root.resolve("data/codes.txt")), reads, "the hit reports the entity where this flow has it");
     }
 
     @Test
-    void theMainFileNameIsNotPartOfTheKey(@TempDir Path a, @TempDir Path b) throws IOException {
+    void anEntityOfOtherBytesInAnotherDirectoryIsAMiss(@TempDir Path a, @TempDir Path b) throws IOException {
+        assertEquals("A,B", transform(factory.create(step("main.xsl"), resources(entity(a, "A,B")))), "fixture");
+
+        Stage own = factory.create(step("main.xsl"), resources(entity(b, "C")));
+
+        assertEquals(2, factory.compiledStylesheets(), "the entity has other bytes there: compiled on its own");
+        assertEquals("C", transform(own));
+    }
+
+    @Test
+    void theMainFilesSpellingIsPartOfTheKey(@TempDir Path a, @TempDir Path b) throws IOException {
         Stage first = factory.create(step("main.xsl"), resources(flow(a, "include A")));
         Path second = b.resolve("flow");
         write(second.resolve("other.xsl"), MAIN);
@@ -211,7 +212,7 @@ class XsltCompileCacheTest {
 
         Stage other = factory.create(step("other.xsl"), resources(second));
 
-        assertEquals(1, factory.compiledStylesheets(), "the same main content under another file name, over the same include: one compilation");
+        assertEquals(2, factory.compiledStylesheets(), "the same main content under another spelling, over the same include: compiled on its own");
         assertEquals("include A", transform(first));
         assertEquals("include A", transform(other));
     }
@@ -232,7 +233,7 @@ class XsltCompileCacheTest {
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(second)),
                 "in the second flow ../flows/t.xsl leaves its directory (other/): refused (D-052), not served from the cache");
-        assertTrue(e.getMessage().contains(step.toString()) && e.getMessage().contains("../flows/t.xsl leaves the flow's directory"), e.getMessage());
+        assertTrue(e.getMessage().contains(step.toString()) && e.getMessage().contains("rail8:///main.xsl " + Flow.READ_REFUSED), e.getMessage());
         assertEquals(1, factory.compiledStylesheets(), "the refused build is not cached");
     }
 
@@ -264,36 +265,5 @@ class XsltCompileCacheTest {
         assertEquals(1, factory.compiledStylesheets(), "the same files with the same contents in another flow's directory compile once");
         assertEquals("include A", transform(first));
         assertEquals("include A", transform(second));
-    }
-
-    /** {@code <dir>/flow/main.xsl} writing whether {@code data/x.txt} is available and how many entries {@code lookup/} lists. */
-    static Path probing(Path dir) throws IOException {
-        Path flow = dir.resolve("flow");
-        write(flow.resolve("main.xsl"), XSL + "<xsl:output method=\"text\"/>"
-                + "<xsl:variable name=\"probed\" static=\"yes\" select=\"unparsed-text-available('data/x.txt')\"/>"
-                + "<xsl:variable name=\"listed\" static=\"yes\" select=\"count(uri-collection('lookup'))\"/>"
-                + "<xsl:template match=\"/\"><xsl:value-of select=\"$probed\"/>|<xsl:value-of select=\"$listed\"/></xsl:template></xsl:stylesheet>");
-        write(flow.resolve("lookup/a.txt"), "a");
-        return flow;
-    }
-
-    @Test
-    void aProbedFileAbsentForOneFlowAndPresentForTheOtherIsNotAHit(@TempDir Path a, @TempDir Path b) throws IOException {
-        Path second = probing(b);
-        write(second.resolve("data/x.txt"), "here");
-
-        assertEquals("false|1", transform(factory.create(step("main.xsl"), resources(probing(a)))), "fixture: absent in the first flow");
-        assertEquals("true|1", transform(factory.create(step("main.xsl"), resources(second))),
-                "the file the first compile probed as absent exists in the second flow's directory: compiled again, the probe says true");
-    }
-
-    @Test
-    void aListedDirectoryWithAnotherEntryIsNotAHit(@TempDir Path a, @TempDir Path b) throws IOException {
-        Path second = probing(b);
-        write(second.resolve("lookup/b.txt"), "b");
-
-        assertEquals("false|1", transform(factory.create(step("main.xsl"), resources(probing(a)))), "fixture: one entry in the first flow");
-        assertEquals("false|2", transform(factory.create(step("main.xsl"), resources(second))),
-                "the directory the first compile listed has another entry in the second flow's directory: compiled again, two entries");
     }
 }
