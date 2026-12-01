@@ -34,6 +34,8 @@ class SelfContainedXmlReaderTest {
         @Override public void startElement(String uri, String local, String qName, Attributes attributes) { seen.add(local); }
     }
 
+    static final String NAMESPACES = "http://xml.org/sax/features/namespaces";
+
     static InputSource text(String xml) { return new InputSource(new StringReader(xml)); }
 
     @Test
@@ -65,12 +67,24 @@ class SelfContainedXmlReaderTest {
     }
 
     @Test
+    void aReaderThatNeverParsesTakesNothingFromThePool() throws SAXException, IOException {
+        new SelfContainedXmlReader().parse(text("<a/>"));   // at least one parser in the pool
+        int before = SelfContainedXmlReader.pooled();
+        SelfContainedXmlReader discarded = new SelfContainedXmlReader();
+        assertSame(SelfContainedXmlReader.NothingOpened.RESOLVER, discarded.getEntityResolver());
+        discarded.setEntityResolver(null);
+        assertEquals(before, SelfContainedXmlReader.pooled(), "built, asked for its resolver and dropped: nothing borrowed");
+    }
+
+    @Test
     void aCleanParseReturnsItsParserAndAFailedOneDropsIt() throws SAXException, IOException {
         SelfContainedXmlReader clean = new SelfContainedXmlReader();
+        clean.getFeature(NAMESPACES);   // the first call that needs a JDK parser borrows one
         int during = SelfContainedXmlReader.pooled();
         clean.parse(text("<a/>"));
         assertEquals(during + 1, SelfContainedXmlReader.pooled(), "back in the pool");
         SelfContainedXmlReader failing = new SelfContainedXmlReader();
+        failing.getFeature(NAMESPACES);
         int borrowed = SelfContainedXmlReader.pooled();
         assertEquals(during, borrowed, "the next reader borrows it");
         assertThrows(SAXException.class, () -> failing.parse(text("<a>&undeclared;</a>")));
@@ -91,6 +105,7 @@ class SelfContainedXmlReaderTest {
         int pooled = SelfContainedXmlReader.pooled();
 
         SelfContainedXmlReader second = new SelfContainedXmlReader();
+        second.getFeature(NAMESPACES);
         assertEquals(pooled - 1, SelfContainedXmlReader.pooled(), "the second reader reuses the first one's parser");
         assertFalse(second.getFeature("http://xml.org/sax/features/namespace-prefixes"), "a feature the first set is as it was");
         assertNull(second.getContentHandler(), "no handler of the first");

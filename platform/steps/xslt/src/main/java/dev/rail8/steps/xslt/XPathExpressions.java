@@ -8,6 +8,7 @@ import dev.rail8.api.StepResources;
 import io.vertx.core.buffer.Buffer;
 import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.Serializer;
+import net.sf.saxon.s9api.XPathCompiler;
 import net.sf.saxon.s9api.XPathExecutable;
 import net.sf.saxon.s9api.XPathSelector;
 import net.sf.saxon.s9api.XdmItem;
@@ -15,6 +16,7 @@ import net.sf.saxon.s9api.XdmNode;
 import net.sf.saxon.s9api.XdmValue;
 
 import java.io.ByteArrayOutputStream;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -34,6 +36,12 @@ import java.util.function.Predicate;
  * @since 0.1
  */
 public final class XPathExpressions implements Expressions {
+
+    /**
+     * The static base URI of every expression: it names no file, so nothing relative resolves against the node's
+     * working directory and no failure text shows it.
+     */
+    static final URI BASE_URI = URI.create("urn:rail8:xpath");
 
     private final SaxonXml xml;
 
@@ -95,7 +103,9 @@ public final class XPathExpressions implements Expressions {
     private XPathExecutable compile(String expression) {
         Objects.requireNonNull(expression, "expression");
         try {
-            return xml.processor().newXPathCompiler().compile(expression);
+            XPathCompiler compiler = xml.processor().newXPathCompiler();
+            compiler.setBaseURI(BASE_URI);
+            return compiler.compile(expression);
         } catch (SaxonApiException e) {
             throw new IllegalArgumentException("not a valid xpath '" + expression + "': " + e.getMessage(), e);
         }
