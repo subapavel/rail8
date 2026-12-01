@@ -13,8 +13,10 @@ import java.util.Set;
  * what is allowed: whatever it does not name is not.
  *
  * <p>The lists were written against Saxon-HE 12.4. Another version of the processor needs an inventory check of every
- * library a function can be bound from, of every attribute of an allowed element that names a resource and of every
- * place where an allowed operation reads, loads or interprets a value that selects something.
+ * library a function can be bound from, of every attribute of an allowed element that names a resource, of every
+ * place where an allowed operation reads, loads or interprets a value that selects something, and of the private field
+ * {@code currentDateTime} of the processor's {@code UseWhenFilter}, which {@link ModuleReader} sets to fix the clock of
+ * static expressions.
  */
 final class Allowed {
 
@@ -96,22 +98,27 @@ final class Allowed {
             short 1; byte 1; nonNegativeInteger 1; unsignedLong 1; unsignedInt 1; unsignedShort 1; unsignedByte 1;
             positiveInteger 1; yearMonthDuration 1; dayTimeDuration 1; untypedAtomic 1; dateTimeStamp 1; numeric 1""";
 
-    /** Not in a static expression: the clock, its time zone and the default language answer at a message only. */
-    private static final Set<String> NOT_STATIC = Set.of("current-dateTime", "current-date", "current-time", "implicit-timezone", "default-language");
+    /**
+     * Not in a static expression: the clock, its time zone and the default language answer at a message only, and so do
+     * the functions that take the time zone or the clock when they are given none.
+     */
+    private static final String NOT_STATIC = """
+            current-dateTime 0; current-date 0; current-time 0; implicit-timezone 0; default-language 0;
+            adjust-date-to-timezone 1; adjust-dateTime-to-timezone 1; adjust-time-to-timezone 1; random-number-generator 0 1""";
 
     /** By kind: each namespace to each local name to the numbers of arguments it takes. */
     private static final Map<Kind, Map<String, Map<String, Set<Integer>>>> FUNCTIONS = new HashMap<>();
 
     static {
         Map<String, Map<String, Set<Integer>>> expression = Map.of(
-                FN, without(parse(XPATH), Set.of("static-base-uri")),
+                FN, without(parse(XPATH), parse("static-base-uri 0")),
                 MATH, parse(MATH_FUNCTIONS), MAP, parse(MAP_FUNCTIONS), ARRAY, parse(ARRAY_FUNCTIONS), XS, parse(CONSTRUCTORS));
         Map<String, Set<Integer>> fn = new HashMap<>(parse(XPATH));
         fn.putAll(parse(XSLT_FUNCTIONS));
         Map<String, Map<String, Set<Integer>>> stylesheet = new HashMap<>(expression);
         stylesheet.put(FN, Map.copyOf(fn));
         Map<String, Map<String, Set<Integer>>> statics = new HashMap<>(stylesheet);
-        statics.put(FN, without(fn, NOT_STATIC));
+        statics.put(FN, without(fn, parse(NOT_STATIC)));
         FUNCTIONS.put(Kind.EXPRESSION, expression);
         FUNCTIONS.put(Kind.STYLESHEET, Map.copyOf(stylesheet));
         FUNCTIONS.put(Kind.STATIC, Map.copyOf(statics));
@@ -129,9 +136,15 @@ final class Allowed {
         return Map.copyOf(parsed);
     }
 
-    private static Map<String, Set<Integer>> without(Map<String, Set<Integer>> names, Set<String> left) {
+    /** {@code names} without the numbers of arguments {@code left} names for each name; a name left with none is gone. */
+    private static Map<String, Set<Integer>> without(Map<String, Set<Integer>> names, Map<String, Set<Integer>> left) {
         Map<String, Set<Integer>> kept = new HashMap<>(names);
-        kept.keySet().removeAll(left);
+        left.forEach((name, arities) -> {
+            Set<Integer> rest = new java.util.HashSet<>(kept.getOrDefault(name, Set.of()));
+            rest.removeAll(arities);
+            if (rest.isEmpty()) kept.remove(name);
+            else kept.put(name, Set.copyOf(rest));
+        });
         return Map.copyOf(kept);
     }
 
@@ -165,25 +178,73 @@ final class Allowed {
                 || n.startsWith("clitype:");
     }
 
+    /**
+     * The elements of XSLT 3.0 a module may hold, each with the attributes XSLT 3.0 gives it besides the standard ones,
+     * less those that read: {@code for-each-source} of {@code merge-source} and {@code parameter-document} of {@code output}.
+     */
+    private static final String ELEMENTS_AND_ATTRIBUTES = """
+            accept component names visibility; accumulator name initial-value as streamable; accumulator-rule match phase select;
+            analyze-string select regex flags; apply-imports; apply-templates select mode; assert test select error-code;
+            attribute name namespace select separator type validation; attribute-set name use-attribute-sets visibility streamable;
+            break select; call-template name; catch errors select; character-map name use-character-maps; choose; comment select;
+            context-item as use; copy select copy-namespaces inherit-namespaces use-attribute-sets type validation;
+            copy-of select copy-accumulators copy-namespaces type validation;
+            decimal-format name decimal-separator grouping-separator infinity minus-sign exponent-separator NaN percent per-mille
+            zero-digit digit pattern-separator;
+            document validation type; element name namespace inherit-namespaces use-attribute-sets type validation;
+            expose component names visibility; fallback; for-each select;
+            for-each-group select group-by group-adjacent group-starting-with group-ending-with composite collation; fork;
+            function name as visibility streamability override-extension-function override new-each-time cache;
+            global-context-item as use; if test; import href; include href; iterate select; key name match use composite collation;
+            map; map-entry key select; matching-substring; merge; merge-action; merge-key select lang order collation case-order data-type;
+            merge-source name for-each-item select streamable use-accumulators sort-before-merge validation type;
+            message select terminate error-code;
+            mode name streamable use-accumulators on-no-match on-multiple-match warning-on-no-match warning-on-multiple-match typed visibility;
+            namespace name select; namespace-alias stylesheet-prefix result-prefix; next-iteration; next-match; non-matching-substring;
+            number value select level count from format lang letter-value ordinal start-at grouping-separator grouping-size;
+            on-completion select; on-empty select; on-non-empty select; otherwise;
+            output name method allow-duplicate-names build-tree byte-order-mark cdata-section-elements doctype-public doctype-system
+            encoding escape-uri-attributes html-version include-content-type indent item-separator json-node-output-method media-type
+            normalization-form omit-xml-declaration standalone suppress-indentation undeclare-prefixes use-character-maps version;
+            output-character character string; override; package id name package-version input-type-annotations declared-modes;
+            param name select as required tunnel static; perform-sort select; preserve-space elements; processing-instruction name select;
+            sequence select; sort select lang order collation stable case-order data-type; strip-space elements;
+            stylesheet id input-type-annotations; template match name priority mode as visibility; text disable-output-escaping;
+            transform id input-type-annotations; try select rollback-output; value-of select separator disable-output-escaping;
+            variable name select as static visibility; when test; where-populated; with-param name select as tunnel
+            """;
+
+    /** Every element of {@link #ELEMENTS_AND_ATTRIBUTES} with its attributes. */
+    private static final Map<String, Set<String>> ATTRIBUTES = new HashMap<>();
+    static {
+        for (String element : ELEMENTS_AND_ATTRIBUTES.strip().split("\\s*;\\s*")) {
+            String[] names = element.split("\\s+");
+            ATTRIBUTES.put(names[0], Set.of(names).stream().filter(n -> !n.equals(names[0])).collect(java.util.stream.Collectors.toUnmodifiableSet()));
+        }
+    }
+
     /** The elements of XSLT 3.0 a module may hold. */
-    static final Set<String> ELEMENTS = Set.of("accept", "accumulator", "accumulator-rule", "analyze-string", "apply-imports",
-            "apply-templates", "assert", "attribute", "attribute-set", "break", "call-template", "catch", "character-map", "choose",
-            "comment", "context-item", "copy", "copy-of", "decimal-format", "document", "element", "expose", "fallback", "for-each",
-            "for-each-group", "fork", "function", "global-context-item", "if", "import", "include", "iterate", "key", "map",
-            "map-entry", "matching-substring", "merge", "merge-action", "merge-key", "merge-source", "message", "mode", "namespace",
-            "namespace-alias", "next-iteration", "next-match", "non-matching-substring", "number", "on-completion", "on-empty",
-            "on-non-empty", "otherwise", "output", "output-character", "override", "package", "param", "perform-sort",
-            "preserve-space", "processing-instruction", "sequence", "sort", "strip-space", "stylesheet", "template", "text",
-            "transform", "try", "value-of", "variable", "when", "where-populated", "with-param");
+    static final Set<String> ELEMENTS = Set.copyOf(ATTRIBUTES.keySet());
 
-    /** The attributes of XSLT elements a module may not hold, as {@code element attribute}, also written as shadow attributes. */
-    static final Set<String> REFUSED_ATTRIBUTES = Set.of("merge-source for-each-source", "output parameter-document");
+    /** The standard attributes of XSLT 3.0, which every XSLT element may hold. */
+    private static final Set<String> STANDARD_ATTRIBUTES = Set.of("default-collation", "default-mode", "default-validation",
+            "exclude-result-prefixes", "expand-text", "extension-element-prefixes", "use-when", "version", "xpath-default-namespace");
 
-    /** The encodings a serializer may write: names of encodings the JDK has built in, compared without case. */
-    static final Set<String> ENCODINGS = Set.of("utf-8", "utf-16", "utf-16le", "utf-16be", "us-ascii", "iso-8859-1", "iso-8859-2",
-            "windows-1250", "windows-1252");
+    /** Whether the XSLT element {@code element}, one of {@link #ELEMENTS}, may hold the attribute {@code attribute} of no namespace. */
+    static boolean attribute(String element, String attribute) {
+        return STANDARD_ATTRIBUTES.contains(attribute) || ATTRIBUTES.getOrDefault(element, Set.of()).contains(attribute);
+    }
 
-    static boolean encoding(String name) { return name != null && ENCODINGS.contains(name.trim().toLowerCase(Locale.ROOT)); }
+    /** The encodings a serializer may write, by their names in lower case: names of encodings the JDK has built in. */
+    private static final Map<String, String> ENCODINGS = Map.of("utf-8", "UTF-8", "utf-16", "UTF-16", "utf-16le", "UTF-16LE",
+            "utf-16be", "UTF-16BE", "us-ascii", "US-ASCII", "iso-8859-1", "ISO-8859-1", "iso-8859-2", "ISO-8859-2",
+            "windows-1250", "windows-1250", "windows-1252", "windows-1252");
+
+    /**
+     * The JDK's name of the encoding {@code name} selects when it is on the list, compared without case and without the
+     * spaces around it; {@code null} when it is not.
+     */
+    static String encoding(String name) { return name == null ? null : ENCODINGS.get(name.strip().toLowerCase(Locale.ROOT)); }
 
     /** The output methods. */
     static final Set<String> METHODS = Set.of("xml", "html", "xhtml", "text", "json", "adaptive");
@@ -203,14 +264,15 @@ final class Allowed {
 
     /**
      * Whether {@code uri} is a collation on the list: the codepoint collation, the HTML ASCII case-insensitive one, or a
-     * UCA collation whose keywords are all the standard's, each written once as {@code keyword=value}.
+     * UCA collation whose keywords are all the standard's, each written once as {@code keyword=value} and with no escape
+     * ({@code %}), so that the keywords checked are those the processor reads.
      */
     static boolean collation(String uri) {
         if (uri == null) return false;
         if (uri.equals(CODEPOINT) || uri.equals(HTML_ASCII_CASE_INSENSITIVE) || uri.equals(UCA)) return true;
         if (!uri.startsWith(UCA + "?")) return false;
         String query = uri.substring(UCA.length() + 1);
-        if (query.isEmpty() || query.contains("#")) return false;
+        if (query.isEmpty() || query.contains("#") || query.contains("%")) return false;
         Set<String> seen = new java.util.HashSet<>();
         for (String pair : query.split(";", -1)) {
             int eq = pair.indexOf('=');

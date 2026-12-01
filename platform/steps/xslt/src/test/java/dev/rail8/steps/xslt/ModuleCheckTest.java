@@ -116,6 +116,31 @@ class ModuleCheckTest {
         done();
     }
 
+    /**
+     * A module of a version above 3.0, where the processor passes over an attribute it does not know, holds no attribute
+     * its XSLT element does not have either, written or as a shadow attribute, in the module or in one it includes.
+     */
+    @Test
+    void aModuleOfAVersionAboveThreeHoldsNoAttributeItsElementDoesNotHave() throws Exception {
+        String xsl = XSL.replace("'3.0'", "'4.0'");
+        String written = xsl + "<xsl:template match='/' review-unused='yes'>ok</xsl:template></xsl:stylesheet>";
+        String shadow = xsl + "<xsl:template match='/' _review-unused=\"{'yes'}\">ok</xsl:template></xsl:stylesheet>";
+        Processor plain = new Processor(false);
+        for (String module : List.of(written, shadow)) {
+            plain.newXsltCompiler().compile(new StreamSource(new StringReader(module), flow.dir.resolve("x.xsl").toUri().toString()));
+        }
+        flow.module("v4.xsl", written);
+        expect("v4.xsl", "rail8:///v4.xsl", "uses the attribute review-unused of xsl:template" + NOT_AVAILABLE);
+        flow.module("v4s.xsl", shadow);
+        expect("v4s.xsl", "rail8:///v4s.xsl", "uses the attribute _review-unused of xsl:template" + NOT_AVAILABLE);
+        flow.module("v4i.xsl", xsl + "<xsl:include href='v4s.xsl'/></xsl:stylesheet>");
+        expect("v4i.xsl", "rail8:///v4s.xsl", "uses the attribute _review-unused of xsl:template" + NOT_AVAILABLE);
+        flow.module("v4ok.xsl", xsl + "<xsl:output method='text'/><xsl:template match='/' _mode=\"{'#default'}\" expand-text='yes'>{1 + 1}</xsl:template>"
+                + "</xsl:stylesheet>");
+        assertEquals("2", flow.run(flow.build("v4ok.xsl")));
+        done();
+    }
+
     @Test
     void aModuleWhoseOutermostElementIsNotAnXsltElementDoesNotBuild() {
         String outermost = "has an outermost element that is not an XSLT element";
@@ -161,9 +186,11 @@ class ModuleCheckTest {
                 "<xsl:template match='/' use-when='false()'><xsl:sequence select=\"Q{" + FunctionsNotThereTest.FN + "}document('x')\"/></xsl:template>",
                 "<xsl:template match='/' use-when='false()'><xsl:sequence select=\"v:eval('1')\" xmlns:v='http://saxon.sf.net/'/></xsl:template>",
                 "<xsl:template match='/'><out xsl:use-when='false()'><xsl:value-of select=\"json-doc('inside.json')\"/></out></xsl:template>",
-                "<xsl:template match='/' _use-when=\"{'false()'}\"><xsl:value-of select=\"doc('inside.xml')\"/></xsl:template>"};
+                "<xsl:template match='/' _use-when=\"{'false()'}\"><xsl:value-of select=\"doc('inside.xml')\"/></xsl:template>",
+                "<xsl:template match='/'><xsl:sequence use-when='false()' select='concat#1'/>ok</xsl:template>",
+                "<xsl:template match='/' use-when='false()'><xsl:sequence select='current-dateTime#1'/></xsl:template>"};
         String[] named = {"doc", "doc", "unparsed-text", "environment-variable", "fn:doc#1", "Q{" + FunctionsNotThereTest.FN + "}document", "v:eval", "json-doc",
-                "doc"};
+                "doc", "concat#1", "current-dateTime#1"};
         for (int i = 0; i < branches.length; i++) {
             flow.module("b" + i + ".xsl", "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0' expand-text='yes'>" + branches[i] + "</xsl:stylesheet>");
             expect("b" + i + ".xsl", "rail8:///b" + i + ".xsl", "uses the function " + named[i] + NOT_AVAILABLE);

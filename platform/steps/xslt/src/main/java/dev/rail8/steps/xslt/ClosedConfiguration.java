@@ -16,6 +16,8 @@ import net.sf.saxon.lib.SaxonOutputKeys;
 import net.sf.saxon.lib.SerializerFactory;
 import net.sf.saxon.lib.StringCollator;
 import net.sf.saxon.serialize.SerializationProperties;
+import net.sf.saxon.style.Compilation;
+import net.sf.saxon.style.StyleNodeFactory;
 import net.sf.saxon.trans.XPathException;
 import org.xml.sax.XMLReader;
 
@@ -32,7 +34,7 @@ import java.util.Properties;
  * <ul>
  *   <li>Every list of functions the processor makes for a flow's code answers by {@link Allowed} ({@link ListedLibrary}).</li>
  *   <li>The parser of a stylesheet module is a {@link ModuleReader}; that of every other document a
- *       {@link SelfContainedXmlReader}.</li>
+ *       {@link SelfContainedXmlReader}. The elements of a stylesheet's tree are made by {@link ListedStyleNodes}.</li>
  *   <li>The resolver of resources hands a module that a compilation includes or imports, read by the compilation
  *       ({@link BuildScope#read}) and named by its spelling, and refuses every other request; the finder of
  *       collections refuses every request. Neither answers {@code null} nor asks the processor's own.</li>
@@ -62,6 +64,9 @@ final class ClosedConfiguration extends Configuration {
     @Override public void reuseSourceParser(XMLReader parser) { }
 
     @Override public XMLReader getStyleParser() { return new ModuleReader(); }
+
+    @Override
+    public StyleNodeFactory makeStyleNodeFactory(Compilation compilation) { return new ListedStyleNodes(this, compilation); }
 
     /** Does nothing: a module reader serves one parse. */
     @Override public void reuseStyleParser(XMLReader parser) { }
@@ -102,11 +107,15 @@ final class ClosedConfiguration extends Configuration {
     /** The resolver of resources and the finder of collections. */
     private static final class Refusing implements ResourceResolver, CollectionFinder {
 
-        /** A module a compilation open on this thread includes or imports, from a module it read; every other request is refused. */
+        /**
+         * A module a compilation open on this thread includes or imports, from a module it read, by the reference as the
+         * module wrote it ({@link ModuleReader#reference}); every other request is refused.
+         */
         @Override
         public Source resolve(ResourceRequest request) throws XPathException {
-            if (Refusals.current() instanceof BuildScope scope && ResourceRequest.XSLT_NATURE.equals(request.nature)) {
-                BuildScope.Read read = scope.read(request.baseUri, request.relativeUri);
+            String reference = ModuleReader.reference(request.relativeUri);
+            if (Refusals.current() instanceof BuildScope scope && ResourceRequest.XSLT_NATURE.equals(request.nature) && reference != null) {
+                BuildScope.Read read = scope.read(request.baseUri, reference);
                 return new StreamSource(new ByteArrayInputStream(read.bytes()), read.spelling());
             }
             throw Refusals.refuse(Refusals.Kind.READ);
@@ -160,14 +169,19 @@ final class ClosedConfiguration extends Configuration {
 
     /**
      * Refuses serialization properties whose method or encoding is off its list, or that name a parameter document or a
-     * next stylesheet, which would be read.
+     * next stylesheet, which would be read; an encoding on the list is set to the JDK's name of it, which the processor
+     * then looks up.
      */
     static void checkSerialization(Properties properties) throws XPathException {
         for (String method : new String[] {properties.getProperty("method"), properties.getProperty("json-node-output-method")}) {
             if (method != null && !Allowed.METHODS.contains(method.strip())) throw Refusals.refuse(Refusals.Kind.METHOD);
         }
         String encoding = properties.getProperty("encoding");
-        if (encoding != null && !Allowed.encoding(encoding)) throw Refusals.refuse(Refusals.Kind.ENCODING);
+        if (encoding != null) {
+            String jdks = Allowed.encoding(encoding);
+            if (jdks == null) throw Refusals.refuse(Refusals.Kind.ENCODING);
+            properties.setProperty("encoding", jdks);
+        }
         for (String read : new String[] {SaxonOutputKeys.PARAMETER_DOCUMENT, SaxonOutputKeys.NEXT_IN_CHAIN}) {
             String named = properties.getProperty(read);
             if (named != null && !named.isEmpty()) throw Refusals.refuse(Refusals.Kind.READ);

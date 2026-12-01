@@ -104,6 +104,14 @@ final class Refusals {
         }
     }
 
+    /**
+     * The parse of a message's body, also inside an evaluation: what it refuses makes the body malformed, as its failure
+     * says, and is not the flow's code's refusal.
+     */
+    static final class Body extends Scope {
+        @Override String module(String named) { return null; }
+    }
+
     /** An evaluation of a flow's code for one message: a transformation, or an expression. */
     static final class Run extends Scope {
         @Override String module(String named) { return null; }
