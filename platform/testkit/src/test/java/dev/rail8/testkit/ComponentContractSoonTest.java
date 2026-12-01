@@ -34,11 +34,11 @@ class ComponentContractSoonTest {
 
     @Test
     void returnsTrueOnceTheConditionHoldsAndFalseWhenThePatienceIsSpent() {
-        Impatient suite = new Impatient();
+        Patient patient = new Patient();
         AtomicInteger polls = new AtomicInteger();
-        assertTrue(suite.soon(() -> polls.incrementAndGet() >= 3), "held on the third poll");
+        assertTrue(patient.soon(() -> polls.incrementAndGet() >= 3), "held on the third poll");
         assertEquals(3, polls.get());
-        assertFalse(suite.soon(() -> false), "20 ms of patience spent without the condition");
+        assertFalse(new Impatient().soon(() -> false), "20 ms of patience spent without the condition");
         ComponentContract defaults = new ComponentContract() {
             @Override protected Component component() { throw new UnsupportedOperationException(); }
             @Override protected Inbound inbound() { throw new UnsupportedOperationException(); }

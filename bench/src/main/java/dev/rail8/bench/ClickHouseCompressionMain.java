@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.CRC32C;
 
@@ -24,7 +25,7 @@ import java.util.zip.CRC32C;
  * run: compression ratio from {@code system.parts_columns} (payload column and whole part), insert duration and peak memory
  * from {@code system.query_log}, merge peak memory, duration and fan-in (parts merged: {@code length(merged_from)}, the largest,
  * the one of the merge with the peak memory and the one of the final merge) from {@code system.part_log} and the OPTIMIZE query's own
- * entry, the server's {@code MemoryTracking} sampled every 100 ms, failed inserts and a failed OPTIMIZE as ClickHouse reported
+ * entry, the server's {@code MemoryTracking} sampled every 100 ms and at least once, failed inserts and a failed OPTIMIZE as ClickHouse reported
  * them (a result of the cell, not an abort), and single-payload reads by id ({@code FORMAT RawBLOB}, client-side, after a
  * warm-up), each checked against the inserted length and CRC32C. A cell runs {@code --runs} times when its first run took less
  * than {@code --max-run-minutes}, else once. Each run uses a fresh table, dropped after it. Exit 3 when any read failed or
@@ -196,8 +197,9 @@ public final class ClickHouseCompressionMain {
         Inserter ins = new Inserter(ch, t, qid, batchBytes);
         AtomicLong serverPeak = new AtomicLong();
         AtomicLong samples = new AtomicLong();
+        CountDownLatch sampled = new CountDownLatch(1);
         long idle = memoryTracking(ch);
-        Thread sampler = Thread.ofVirtual().start(() -> sample(ch, serverPeak, samples));
+        Thread sampler = Thread.ofVirtual().start(() -> sample(ch, serverPeak, samples, sampled));
         try {
             for (int i = 0; i < count; i++) {
                 long g = System.nanoTime();
@@ -216,6 +218,7 @@ public final class ClickHouseCompressionMain {
                 optimizeFailure = e.getMessage();
             }
             long optimizeNanos = System.nanoTime() - o;
+            sampled.await();   // a run that ends before the sampler's first answer still gets that sample
             sampler.interrupt();
             sampler.join();
             LatencyStats readStats = new LatencyStats(Math.max(1, reads));
@@ -322,16 +325,22 @@ public final class ClickHouseCompressionMain {
         return mismatches;
     }
 
-    /** Samples until interrupted (sleep or the HTTP call throws); a failed sample ends sampling, visible as fewer samples. */
-    private static void sample(ClickHouseHttp ch, AtomicLong peak, AtomicLong samples) {
+    /**
+     * Samples until interrupted (sleep or the HTTP call throws); a failed sample ends sampling, visible as fewer samples.
+     * {@code sampled} opens once the first sample is counted, or once sampling ended without one.
+     */
+    private static void sample(ClickHouseHttp ch, AtomicLong peak, AtomicLong samples, CountDownLatch sampled) {
         try {
             for (;;) {
                 peak.accumulateAndGet(memoryTracking(ch), Math::max);
                 samples.incrementAndGet();
+                sampled.countDown();
                 Thread.sleep(100);
             }
         } catch (InterruptedException | IOException e) {
             // interrupted at the end of the cell, or a failed sample: serverMemorySamples shows how far it got
+        } finally {
+            sampled.countDown();
         }
     }
 
