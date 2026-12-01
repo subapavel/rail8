@@ -175,6 +175,19 @@ public interface DeploymentStore {
     record Reached(long version, boolean stopped) { }
 
     /**
+     * The answer of a save or a delete through the pool's lock was lost once its {@code COMMIT} may have been sent: the commit
+     * was sent and its reply never came, came as a FATAL or PANIC error, or did not come within the store's bound. Whether the
+     * write landed is unknown; every other failure of a write means nothing of it was written.
+     *
+     * @since 0.5
+     */
+    final class RecordUnknown extends RuntimeException {
+        public RecordUnknown(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /**
      * The configuration changed between a deploy's check and its record's write so that a connection or a system its flows reach
      * is no longer what the check read; nothing is written. Each line names the connection or the system, never a value.
      *
@@ -245,6 +258,13 @@ public interface DeploymentStore {
     Future<Void> audit(Actor by, String repository, JsonObject detail);
 
     /**
+     * Appends the audit row of one undeploy whose delete's answer was lost ({@link RecordUnknown}): as {@link #audit} does, with
+     * the action {@code undeploy}, the subject {@code package/<name>} and {@code detail}, which names the package's version and the
+     * outcome.
+     */
+    Future<Void> auditUndeploy(Actor by, String name, JsonObject detail);
+
+    /**
      * Writes the record of the secrets used by the flows of package {@code name}'s record, whose content is {@code content}, unless
      * it is known already, and marks the record as one whose uses are known; under the pool's lock taken without waiting. Answers
      * false, writing nothing, while another holds that lock, and true once the uses are known, or no such record is left. A store
@@ -280,7 +300,8 @@ public interface DeploymentStore {
          * Writes {@code record} as its package's one row (a row the package had is replaced whole); answers the new generation. In
          * the same transaction each flow the replaced row runs at-least-once and {@code record} does not is marked, with a copy of
          * that row, the mark of each flow {@code record} runs at-least-once ends, and the deploy's audit row is appended: as
-         * {@link #audit} appends one, with the subject {@code repository/<record's repository>}.
+         * {@link #audit} appends one, with the subject {@code repository/<record's repository>}. A failure is
+         * {@link RecordUnknown} when the write may have landed; any other failure wrote nothing.
          *
          * @param by who deployed
          * @param detail the commit, its author and the outcome
@@ -317,7 +338,7 @@ public interface DeploymentStore {
          * Deletes the row of the package {@code name}, and no other, marking each flow it ran at-least-once with a copy of it, in one
          * transaction with the undeploy's audit row: who undeployed ({@code by}, as {@link #audit} records it), the action
          * {@code undeploy}, the subject {@code package/<name>} and {@code detail}; answers the new generation, raised whether a row
-         * was there or not.
+         * was there or not. A failure is {@link RecordUnknown} when the delete may have landed; any other failure deleted nothing.
          *
          * @param by who undeployed
          * @param detail the version, the repository and the commit the package ran

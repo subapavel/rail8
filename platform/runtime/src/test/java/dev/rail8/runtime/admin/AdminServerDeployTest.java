@@ -579,6 +579,7 @@ class AdminServerDeployTest {
             @Override public Future<Snapshot> read() { return rows.read(); }
             @Override public Future<Optional<PoolLock>> lock() { return rows.lock(); }
             @Override public Future<Void> audit(dev.rail8.core.audit.Actor by, String repository, JsonObject detail) { return rows.audit(by, repository, detail); }
+            @Override public Future<Void> auditUndeploy(dev.rail8.core.audit.Actor by, String name, JsonObject detail) { return rows.auditUndeploy(by, name, detail); }
             @Override public Future<Void> endMarks() { return rows.endMarks(); }
             @Override public Future<Boolean> writeListing(String node, long epoch, List<NodePackage> packages) { return rows.writeListing(node, epoch, packages); }
             @Override public Future<Listings> listings() { return Future.failedFuture(new IllegalStateException("connection reset by peer")); }
@@ -1077,6 +1078,93 @@ class AdminServerDeployTest {
                 "the shared token without a declared name acts as unknown");
     }
 
+    /**
+     * An in-memory store whose next save or delete through its lock writes, then answers {@link DeploymentStore.RecordUnknown}: a
+     * commit whose reply was lost.
+     */
+    static final class LosingReplies implements DeploymentStore {
+        final InMemoryDeploymentStore rows = new InMemoryDeploymentStore();
+        volatile boolean loseSave;
+        volatile boolean loseDelete;
+
+        private static Future<Long> lost(Future<Long> written) {
+            return written.compose(generation -> Future.failedFuture(new RecordUnknown("the reply of the commit was lost (test)", null)));
+        }
+
+        @Override public Future<Snapshot> read() { return rows.read(); }
+        @Override public Future<Optional<PoolLock>> lock() {
+            return rows.lock().map(held -> held.map(lock -> new PoolLock() {
+                @Override public Snapshot snapshot() { return lock.snapshot(); }
+                @Override public Future<Long> save(DeploymentRecord record, dev.rail8.core.audit.Actor by, JsonObject detail) {
+                    Future<Long> saved = lock.save(record, by, detail);
+                    if (!loseSave) return saved;
+                    loseSave = false;
+                    return lost(saved);
+                }
+                @Override public Future<Long> delete(String name, dev.rail8.core.audit.Actor by, JsonObject detail) {
+                    Future<Long> deleted = lock.delete(name, by, detail);
+                    if (!loseDelete) return deleted;
+                    loseDelete = false;
+                    return lost(deleted);
+                }
+                @Override public Future<Void> close() { return lock.close(); }
+            }));
+        }
+        @Override public Future<Void> audit(dev.rail8.core.audit.Actor by, String repository, JsonObject detail) { return rows.audit(by, repository, detail); }
+        @Override public Future<Void> auditUndeploy(dev.rail8.core.audit.Actor by, String name, JsonObject detail) { return rows.auditUndeploy(by, name, detail); }
+        @Override public Future<Void> endMarks() { return rows.endMarks(); }
+        @Override public Future<Boolean> writeListing(String node, long epoch, List<NodePackage> packages) { return rows.writeListing(node, epoch, packages); }
+        @Override public Future<Listings> listings() { return rows.listings(); }
+
+        /** The last audit row as {@code <action> <subject> <outcome>}. */
+        String lastAudit() {
+            InMemoryDeploymentStore.Audited last = rows.audited().getLast();
+            return last.action() + " " + last.subject() + " " + last.detail().getString("outcome");
+        }
+    }
+
+    /**
+     * [r1.4] A store that commits and then loses its reply: a first deploy, a redeploy and an undeploy each answer 500
+     * {@code deploy-record-unknown}, and the audit row of each says its outcome is unknown. Each time the node then follows the
+     * pool's record, which the lost reply wrote.
+     */
+    @Test
+    void aWriteWhoseReplyIsLostIsDeployRecordUnknownAndAuditedSo() throws Exception {
+        LosingReplies rows = new LosingReplies();
+        int at = serve(Optional.of(deployments(tmp.resolve("node-lost"), rows, true)));
+        Supplier<List<String>> versions = () -> {
+            try {
+                return request(at, HttpMethod.GET, "/admin/packages", AUTH, null).json().getJsonArray("items").stream()
+                        .map(i -> ((JsonObject) i).getString("name") + " " + ((JsonObject) i).getString("version")).toList();
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        };
+
+        rows.loseSave = true;
+        Answer first = deploy(at, shop());
+        assertError(500, first, "a first deploy whose reply was lost");
+        assertEquals("deploy-record-unknown", first.json().getString("code"), first.body().toString());
+        assertEquals("deploy repository/shop unknown", rows.lastAudit(), "the audit row of the first deploy");
+        until(() -> versions.get().equals(List.of("shop 1.0.0")), "the node follows the record: shop 1.0.0 runs");
+
+        rows.loseSave = true;
+        Answer second = deploy(at, pkg("shop", "2.0.0", Map.of("orders", "sync")));
+        assertJson(500, second, "a redeploy whose reply was lost");   // rolled back: the answer lists its problems
+        assertEquals("deploy-record-unknown", second.json().getString("code"), second.body().toString());
+        assertTrue(second.json().getJsonArray("problems").getString(0).endsWith("; this node runs what it ran before and follows the pool's record"),
+                second.body().toString());
+        assertEquals("deploy repository/shop unknown", rows.lastAudit(), "the audit row of the redeploy");
+        until(() -> versions.get().equals(List.of("shop 2.0.0")), "the node follows the record: shop 2.0.0 runs");
+
+        rows.loseDelete = true;
+        Answer third = delete(at, "/admin/packages/shop", AUTH);
+        assertError(500, third, "an undeploy whose reply was lost");
+        assertEquals("deploy-record-unknown", third.json().getString("code"), third.body().toString());
+        assertEquals("undeploy package/shop unknown", rows.lastAudit(), "the audit row of the undeploy");
+        until(() -> versions.get().equals(List.of()), "the node follows the pool: no record, nothing runs");
+    }
+
     /** DELETE of a package the node does not have — never deployed, or undeployed already — is 404 {error}. */
     @Test
     void deleteOfAPackageNotDeployedIs404() throws Exception {
@@ -1188,6 +1276,7 @@ class AdminServerDeployTest {
                 }));
             }
             @Override public Future<Void> audit(dev.rail8.core.audit.Actor by, String repository, JsonObject detail) { return rows.audit(by, repository, detail); }
+            @Override public Future<Void> auditUndeploy(dev.rail8.core.audit.Actor by, String name, JsonObject detail) { return rows.auditUndeploy(by, name, detail); }
             @Override public Future<Void> endMarks() { return rows.endMarks(); }
             @Override public Future<Boolean> writeListing(String node, long epoch, List<NodePackage> packages) { return rows.writeListing(node, epoch, packages); }
             @Override public Future<Listings> listings() { return rows.listings(); }
