@@ -21,7 +21,8 @@ import java.util.function.Consumer;
  * deletes nothing) or held ({@link #holdNextDelete}, deletes once released).
  *
  * <p>A save or a delete can also write and then lose its reply ({@link #loseNextSaveReply}, {@link #loseNextDeleteReply}), and
- * the next audit row written outside them can be held ({@link #holdNextAudit}).
+ * the next audit row written outside them can be held ({@link #holdNextAudit}). The next write of what a node runs can fail,
+ * writing nothing ({@link #failNextListing}).
  */
 final class Ledger implements DeploymentStore {
 
@@ -37,6 +38,7 @@ final class Ledger implements DeploymentStore {
     private volatile boolean loseNextSave;
     private volatile boolean loseNextDelete;
     private volatile Hold holdNextAudit;
+    private volatile boolean failNextListing;
 
     Ledger(Consumer<String> trace) {
         this.trace = Objects.requireNonNull(trace, "trace");
@@ -100,6 +102,11 @@ final class Ledger implements DeploymentStore {
         loseNextDelete = true;
     }
 
+    /** The next write of what a node runs fails and writes nothing. */
+    void failNextListing() {
+        failNextListing = true;
+    }
+
     /** The next audit row written outside a save or a delete waits for the hold; released, it is written. */
     Hold holdNextAudit() {
         Hold h = new Hold();
@@ -158,6 +165,10 @@ final class Ledger implements DeploymentStore {
 
     @Override
     public Future<Boolean> writeListing(String node, long epoch, List<NodePackage> packages) {
+        if (failNextListing) {
+            failNextListing = false;
+            return Future.failedFuture(new IllegalStateException("the write of what node " + node + " runs failed (test)"));
+        }
         return rows.writeListing(node, epoch, packages);
     }
 
