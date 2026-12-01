@@ -129,6 +129,7 @@ class ClickHouseCompressionMainIT {
         assertEquals(0.0, run.getDouble("partRatio"), "no part, no ratio");
         assertTrue(run.getLong("queryExceptions") >= 4, "the refused inserts and OPTIMIZE in system.query_log: " + run.encode());
         assertEquals(1, run.getInteger("readsLoggedLooks"), "no read timed: zero expected, whole at the first look: " + run.encode());
+        assertTrue(run.getLong("serverMemorySamples") >= 1, "a run of a few milliseconds still samples the server's memory once: " + run.encode());
     }
 
     @Test

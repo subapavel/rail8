@@ -393,6 +393,13 @@ class CpuSamplerIT {
         return cpu;
     }
 
+    /** The CPU nanos each carrier ({@link #carrierCpu}) took since {@code before}, by id; a carrier started since counts from zero. */
+    static Map<Long, Long> carrierCpuSince(Map<Long, Long> before) {
+        Map<Long, Long> since = new HashMap<>();
+        carrierCpu().forEach((id, nanos) -> since.put(id, nanos - before.getOrDefault(id, 0L)));
+        return since;
+    }
+
     /** Reads by hand until a drain asked now completes (at most five), each as {@link #fire}. */
     static void drainByHand(FakeClock clock, FakeTimer manual, CpuSampler sampler) throws Exception {
         Future<Void> drained = sampler.drained();
@@ -512,18 +519,6 @@ class CpuSamplerIT {
         assertEquals(0, after.unattributed() - before.unattributed(), "no sample is unattributed — none lost its thread (F-22): " + before + " → " + after);
     }
 
-    /** One platform thread alone, the caller: the CPU nanos of {@link #work}{@code (iterations)}, five runs, one reading each. */
-    static long[] calibrationAlone(long iterations) {
-        assertTrue(!Thread.currentThread().isVirtual(), "fixture: ThreadMXBean reads this platform thread's CPU");
-        long[] spent = new long[5];
-        for (int r = 0; r < spent.length; r++) {
-            long t0 = THREADS.getCurrentThreadCpuTime();
-            sink += work(iterations);
-            spent[r] = THREADS.getCurrentThreadCpuTime() - t0;
-        }
-        return spent;
-    }
-
     /**
      * A step that runs across several read cycles — half its work, then it waits while two drains complete (each at least two cycles),
      * then the other half — gets the samples taken before it ended, those read in the cycles before its own included: its CPU is both
@@ -531,14 +526,15 @@ class CpuSamplerIT {
      * with samples fed again from a later dump (the recording keeps the chunks since the last dump) about double. Each half is ≈600 ms,
      * ≈300 samples at the 4 ms effective period: even counted as Poisson (an upper bound: a CPU-time timer fires every period of the
      * thread's CPU, so the count is nearly exact) σ ≈ 1/√300 ≈ 5.8 %, so ±20 % is ≈3.5 σ (the stated ±10 % holds from 1 000). The
-     * calibration, on one platform thread alone as the step runs alone, is taken before and after the step and its median is the
-     * reference (as the busy step's): a drift of the machine between them is halved (FIX-108 r6: a calibration after the step alone
-     * read 213 ms a half where the probe before it read 300 ms, and the step +23 %).
+     * reference is the CPU of the carrier each half ran on ({@link ThreadMXBean}), read before and after the half: a virtual thread
+     * that only computes stays mounted on one carrier, so the busiest carrier over a half took that half's CPU, the CPU the sampler
+     * samples, on the same thread at the same time, while the sampler's reads run on the other carriers. A calibration on another
+     * thread before and after the step is no reference: a machine can run the same work slower at one moment than at another (once a
+     * calibration read 213 ms a half where the probe before it read 300 ms, and the step +23 %).
      */
     @Test
     void aStepSpanningSeveralReadsGetsTheSamplesTakenBeforeItEnded() throws Exception {
         long half = iterationsFor(Duration.ofMillis(600));
-        long[] calibratedBefore = calibrationAlone(half);
         CountDownLatch halfway = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         StepFactory spanning = factory("spanning", s -> Stage.of(e -> {
@@ -556,9 +552,12 @@ class CpuSamplerIT {
                 .build(flow("cpu-spanning", List.of(Map.of("type", "spanning", "name", "long"))), NO_FILES);
         StepCpu cpu = new StepCpu(StepCpu.Limits.DEFAULT);
         int readsWhileOpen;
+        Map<Long, Long> firstHalf;
+        Map<Long, Long> secondHalf;
         try (CpuSampler sampler = sampler(cpu)) {
             Envelope in = rt.ingress("cpu-spanning", Headers.empty(), Buffer.buffer("<x/>"));
             AtomicReference<Object> outcome = new AtomicReference<>();
+            Map<Long, Long> atStart = carrierCpu();
             Thread message = Thread.ofVirtual().name("cpu-it-spanning").start(() -> {
                 try {
                     outcome.set(p.apply(in));
@@ -567,22 +566,24 @@ class CpuSamplerIT {
                 }
             });
             if (!halfway.await(BOUND.toSeconds(), TimeUnit.SECONDS)) fail("fixture: the step's first half did not end within " + BOUND);
+            firstHalf = carrierCpuSince(atStart);
             int firedAtHalf = timer.fired();
             drain(sampler);
             drain(sampler);
             // the second drain can complete one cycle after the first: the step stays open until four cycles ran (counted, never timed)
             until(() -> timer.fired() - firedAtHalf >= 4, "fixture: four read cycles while the step is open (fired " + (timer.fired() - firedAtHalf) + " at the drains)");
             readsWhileOpen = timer.fired() - firedAtHalf;
+            Map<Long, Long> atRelease = carrierCpu();
             release.countDown();
             if (!message.join(BOUND)) fail("the message did not end within " + BOUND + ", at " + Arrays.toString(message.getStackTrace()));
+            secondHalf = carrierCpuSince(atRelease);
             assertInstanceOf(Envelope.class, outcome.get(), "fixture: the message went through");
             drain(sampler);
         }
-        long[] calibratedAfter = calibrationAlone(half);
-        double expected = 2 * median(calibratedBefore, calibratedAfter);
+        double expected = Collections.max(firstHalf.values()) + Collections.max(secondHalf.values());
         List<StepCpu.Row> rows = cpu.rows("cpu-spanning");
-        String seen = "rows " + rows + ", expected " + Math.round(expected) + " ns (both halves; a half's median calibration before " + Math.round(median(calibratedBefore))
-                + " ns, after " + Math.round(median(calibratedAfter)) + " ns), totals " + cpu.totals() + ", read cycles while the step was open " + readsWhileOpen;
+        String seen = "rows " + rows + ", expected " + Math.round(expected) + " ns (both halves: the busiest carrier over each; every carrier's CPU over the first half "
+                + firstHalf + ", over the second " + secondHalf + "), totals " + cpu.totals() + ", read cycles while the step was open " + readsWhileOpen;
         System.out.printf("FIX-108 spanning step: estimate/expected %.3f, %s%n", rows.isEmpty() ? Double.NaN : rows.get(0).cpuNanos() / expected, seen);
         assertEquals(1, rows.size(), seen);
         StepCpu.Row step = rows.get(0);
