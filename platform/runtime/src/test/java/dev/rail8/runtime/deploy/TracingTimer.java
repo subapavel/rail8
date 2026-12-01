@@ -68,6 +68,11 @@ public final class TracingTimer implements Timer {
         refuseNext(delay, owner, 1);
     }
 
+    /** Ends a refusal set by {@link #refuseNext}: every schedule after this one is made. */
+    public void stopRefusing() {
+        refusal = null;
+    }
+
     /** As {@link #refuseNext(Duration, String)}, for the next {@code times} such schedules. */
     public void refuseNext(Duration delay, String owner, int times) {
         refusal = new Refusal(Objects.requireNonNull(delay, "delay"), Objects.requireNonNull(owner, "owner"), new java.util.concurrent.atomic.AtomicInteger(times));
