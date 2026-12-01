@@ -21,10 +21,10 @@ public final class TracingTimer implements Timer {
     private final FakeTimer inner;
     private final List<Task> tasks = new CopyOnWriteArrayList<>();
     private volatile java.util.function.Consumer<String> trace = e -> {};
-    /** Set: the next schedule of a task {@code delay} long, made by the class {@code owner}, throws instead of scheduling. */
+    /** Set: the next schedules of a task {@code delay} long, made by the class {@code owner}, throw instead of scheduling. */
     private volatile Refusal refusal;
 
-    private record Refusal(Duration delay, String owner) { }
+    private record Refusal(Duration delay, String owner, java.util.concurrent.atomic.AtomicInteger left) { }
 
     public TracingTimer(FakeTimer inner) {
         this.inner = Objects.requireNonNull(inner, "inner");
@@ -65,14 +65,18 @@ public final class TracingTimer implements Timer {
      * {@link IllegalStateException} and schedules nothing, as a timer that refuses a registration does; later ones go through.
      */
     public void refuseNext(Duration delay, String owner) {
-        refusal = new Refusal(Objects.requireNonNull(delay, "delay"), Objects.requireNonNull(owner, "owner"));
+        refuseNext(delay, owner, 1);
+    }
+
+    /** As {@link #refuseNext(Duration, String)}, for the next {@code times} such schedules. */
+    public void refuseNext(Duration delay, String owner, int times) {
+        refusal = new Refusal(Objects.requireNonNull(delay, "delay"), Objects.requireNonNull(owner, "owner"), new java.util.concurrent.atomic.AtomicInteger(times));
     }
 
     @Override
     public Cancellable schedule(Duration delay, Runnable task) {
         Refusal refused = refusal;
-        if (refused != null && refused.delay().equals(delay) && refused.owner().equals(owner(task))) {
-            refusal = null;
+        if (refused != null && refused.delay().equals(delay) && refused.owner().equals(owner(task)) && refused.left().getAndDecrement() > 0) {
             throw new IllegalStateException("the timer refuses the registration of a task after " + delay + " (test)");
         }
         Task t = new Task(delay, owner(task));
