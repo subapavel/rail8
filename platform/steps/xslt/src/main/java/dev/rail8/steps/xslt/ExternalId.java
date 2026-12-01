@@ -154,20 +154,30 @@ final class ExternalId {
             return -1;
         }
 
-        /** The index just past the quoted literal at {@code i}, or {@code -1} when there is none. */
-        int literal(int i) {
+        /**
+         * The index just past the quoted literal at {@code i}, or {@code -1} when there is none; a public literal holds
+         * only the characters XML allows in a public id.
+         */
+        int literal(int i, boolean pub) {
             int quote = at(i);
             if (quote != '"' && quote != '\'') return -1;
             for (int k = i + 1; ; k++) {
                 int c = at(k);
                 if (c == -1) return -1;
                 if (c == quote) return k + 1;
+                if (pub && !pubid(c)) return -1;
             }
         }
 
+        static boolean pubid(int c) {
+            return c == ' ' || c == '\r' || c == '\n' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+                    || "-'()+,./:=?;!*#@$_%".indexOf(c) >= 0;
+        }
+
         /**
-         * The units {start, end} of the DOCTYPE's external ID; {@code null} when there is none or the prolog is not
-         * one this class reads; {@link #MORE} when it may go on past what was read.
+         * The units {start, end} of the DOCTYPE's external ID; {@code null} when there is none, or the prolog or the ID
+         * is not well-formed or not one this class reads, so the parser reads the input as it is; {@link #MORE} when it
+         * may go on past what was read.
          */
         int[] find() {
             try {
@@ -184,11 +194,11 @@ final class ExternalId {
                 while (at(i) != -1 && !space(i) && at(i) != '[' && at(i) != '>') i++;
                 i = spaces(i);
                 int from = i;
-                if (startsWith(i, "SYSTEM")) {
-                    i = literal(spaces(i + 6));
-                } else if (startsWith(i, "PUBLIC")) {
-                    i = literal(spaces(i + 6));
-                    if (i >= 0) i = literal(spaces(i));
+                if (startsWith(i, "SYSTEM") && space(i + 6)) {
+                    i = literal(spaces(i + 6), false);
+                } else if (startsWith(i, "PUBLIC") && space(i + 6)) {
+                    i = literal(spaces(i + 6), true);
+                    if (i >= 0) i = space(i) ? literal(spaces(i), false) : -1;
                 } else {
                     return null;
                 }
