@@ -6,6 +6,7 @@
   "refusal.bad-path": "Cesta není správně zakódovaná.",
   "refusal.bad-token-name": "{name} není platný název tokenu.",
   "refusal.bad-user-name": "{name} není platné jméno uživatele.",
+  "refusal.binding-fails": "Verze {version} objektu {key} je uchovaná, ale její vazba se neověřila, proto nebyla zkopírována. Uložte místo toho její hodnoty.",
   "refusal.block-self": "Sami sebe zablokovat nelze.",
   "refusal.blocked": "Účet je zablokovaný.",
   "refusal.body-lost": "Obsah kroku {step} zprávy {id} je nenávratně ztracen.",

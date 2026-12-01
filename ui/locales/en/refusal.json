@@ -6,6 +6,7 @@
   "refusal.bad-path": "The path is not well encoded.",
   "refusal.bad-token-name": "{name} is no token's name.",
   "refusal.bad-user-name": "{name} is no user's name.",
+  "refusal.binding-fails": "Version {version} of {key} is kept, but its binding does not verify, so it was not copied. Save its values instead.",
   "refusal.block-self": "Nobody blocks themselves.",
   "refusal.blocked": "The account is blocked.",
   "refusal.body-lost": "The body of step {step} of message {id} is gone for good.",
