@@ -1,7 +1,10 @@
 package dev.rail8.steps.xslt;
 
 import net.sf.saxon.Controller;
+import net.sf.saxon.expr.DynamicFunctionCall;
 import net.sf.saxon.expr.Expression;
+import net.sf.saxon.expr.instruct.Block;
+import net.sf.saxon.expr.Operand;
 import net.sf.saxon.expr.FunctionCall;
 import net.sf.saxon.expr.Literal;
 import net.sf.saxon.expr.StaticContext;
@@ -23,6 +26,8 @@ import net.sf.saxon.functions.TypeAvailable;
 import net.sf.saxon.functions.registry.BuiltInFunctionSet;
 import net.sf.saxon.functions.registry.UseWhen30FunctionSet;
 import net.sf.saxon.functions.registry.XSLT30FunctionSet;
+import net.sf.saxon.functions.hof.FunctionLiteral;
+import net.sf.saxon.functions.hof.PartialApply;
 import net.sf.saxon.ma.map.MapItem;
 import net.sf.saxon.value.AtomicValue;
 import net.sf.saxon.om.FunctionItem;
@@ -45,6 +50,7 @@ import net.sf.saxon.value.QNameValue;
 import net.sf.saxon.value.StringValue;
 import net.sf.saxon.tree.iter.AtomicIterator;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -153,7 +159,20 @@ final class ListedLibrary implements FunctionLibrary {
             unavailable(env, q, name.getArity());
             return null;
         }
+        int collation = collationArgument(namespace, q.getLocalPart());
+        if (bound != null && collation >= 0 && collation < staticArgs.length && staticArgs[collation] instanceof StringLiteral written) {
+            ListedStyleNodes.listed(written.stringify());
+        }
         return bound;
+    }
+
+    /**
+     * The place of the collation among the arguments of a function on the list that takes one and is the processor's
+     * own; -1 for every other. Each of them checks a collation it is given as computed when the message runs.
+     */
+    private static int collationArgument(String namespace, String local) {
+        if (local.equals("sort") && (Allowed.FN.equals(namespace) || Allowed.ARRAY.equals(namespace))) return 1;
+        return local.equals("deep-equal") && Allowed.FN.equals(namespace) ? 2 : -1;
     }
 
     @Override
@@ -212,14 +231,58 @@ final class ListedLibrary implements FunctionLibrary {
     /**
      * Serializes nothing with the parameters {@code options} once, in the compilation, when they are written in the code:
      * made of literals and of documents {@code parse-xml()} makes of them, with no other call, no variable and no focus,
-     * whatever is to be serialized. A refusal it makes is recorded there; any other error is left to the message, which
-     * raises it. Parameters computed in any other way are checked when the message runs.
+     * whatever is to be serialized. When the parameters are a map constructor some of whose entries are computed, each
+     * entry written as literals is checked so on its own. A refusal it makes is recorded there; any other error is left
+     * to the message, which raises it. Parameters computed in any other way are checked when the message runs.
      */
     private static void checkIfConstant(SystemFunction serialize, Expression options, RetainedStaticContext rsc, StaticContext env) {
-        if (ExpressionTool.dependsOnFocus(options) || ExpressionTool.refersToVariableOrFunction(options)
-                || ExpressionTool.contains(options, false, e -> e instanceof FunctionCall f && !isParseXml(f))) {
+        if (written(options)) {
+            serializeNothing(serialize, options, rsc, env);
             return;
         }
+        if (options instanceof FunctionCall merge && isFunction(merge, NamespaceUri.MAP_FUNCTIONS, "merge") && merge.getArguments().length > 0) {
+            Expression entries = merge.getArg(0);
+            List<Expression> each = new ArrayList<>();
+            if (entries instanceof Block block) {
+                for (Operand entry : block.getOperanda()) each.add(entry.getChildExpression());
+            } else {
+                each.add(entries);
+            }
+            for (Expression entry : each) {
+                if (entry instanceof Literal && written(entry)) serializeNothing(serialize, entry, rsc, env);
+            }
+        }
+    }
+
+    /** Whether {@code options} are written in the code, as {@link #checkIfConstant} reads it. */
+    private static boolean written(Expression options) {
+        return !ExpressionTool.dependsOnFocus(options) && !ExpressionTool.refersToVariableOrFunction(options)
+                && !ExpressionTool.contains(options, false, e -> e instanceof FunctionCall f && !isParseXml(f));
+    }
+
+    /**
+     * Checks, as {@link #checkIfConstant} does, every call on {@code serialize#2} in {@code parsed} through the function
+     * item itself, whether all its arguments are given or it is partly applied, when its parameters are given.
+     */
+    static void checkSerializeItems(Expression parsed, StaticContext env) {
+        Expression target = null;
+        Expression options = null;
+        if (parsed instanceof DynamicFunctionCall) {
+            List<Operand> operands = new java.util.ArrayList<>();
+            parsed.operands().forEach(operands::add);
+            target = operands.get(0).getChildExpression();
+            options = operands.size() > 2 ? operands.get(2).getChildExpression() : null;
+        } else if (parsed instanceof PartialApply partly) {
+            target = partly.getBaseExpression();
+            options = partly.getNumberOfArguments() > 1 ? partly.getArgument(1) : null;
+        }
+        if (target instanceof FunctionLiteral item && item.getGroundedValue() instanceof ListedSerialize serialize && options != null) {
+            checkIfConstant(serialize, options, serialize.getRetainedStaticContext(), env);
+        }
+        for (Operand operand : parsed.operands()) checkSerializeItems(operand.getChildExpression(), env);
+    }
+
+    private static void serializeNothing(SystemFunction serialize, Expression options, RetainedStaticContext rsc, StaticContext env) {
         Expression nothing = serialize.makeFunctionCall(Literal.makeEmptySequence(), options.copy(new RebindingMap()));
         nothing.setRetainedStaticContext(rsc);
         try {
@@ -230,8 +293,12 @@ final class ListedLibrary implements FunctionLibrary {
     }
 
     private static boolean isParseXml(FunctionCall f) {
+        return isFunction(f, NamespaceUri.FN, "parse-xml");
+    }
+
+    private static boolean isFunction(FunctionCall f, NamespaceUri namespace, String local) {
         StructuredQName name = f.getFunctionName();
-        return name != null && NamespaceUri.FN.equals(name.getNamespaceUri()) && "parse-xml".equals(name.getLocalPart());
+        return name != null && namespace.equals(name.getNamespaceUri()) && local.equals(name.getLocalPart());
     }
 
     /** The name {@code lexical} names as a type or an element, or {@code null} when it names none. */

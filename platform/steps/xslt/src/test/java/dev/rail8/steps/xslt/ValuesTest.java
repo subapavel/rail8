@@ -127,6 +127,22 @@ class ValuesTest {
                     wrong.add("serialize() written in an expression " + encoding + " -> " + refused.getMessage());
                 }
             }
+            for (String call : List.of("serialize#2(/V/Value, map{'encoding': '" + encoding + "'})",
+                    "serialize(/V/Value, map{'encoding': '" + encoding + "', 'indent': /V/Value = 'x'})",
+                    "serialize(/V/Value, map{'indent': /V/Value = 'x', 'encoding': ' " + encoding + "'})",
+                    "serialize(?, map{'encoding': '" + encoding + "'})(/V/Value)",
+                    "serialize#2(/V/Value, map{'encoding': '" + encoding + "', 'indent': /V/Value = 'x'})")) {
+                buildFails(call + " in a stylesheet", FunctionsNotThereTest.stylesheet("3.0", "<xsl:template match='/'><xsl:value-of select=\"" + call + "\"/>"
+                        + "</xsl:template>"), ENCODING, encoding, wrong);
+                try {
+                    flow.xpath.value(call, flow.resources());
+                    wrong.add(call + " in an expression -> built");
+                } catch (IllegalArgumentException refused) {
+                    if (!refused.getMessage().contains(ENCODING)) wrong.add(call + " in an expression -> " + refused.getMessage());
+                }
+            }
+            messageFails("serialize#2 bound to a variable " + encoding, template("ev.xsl", "<xsl:try><xsl:value-of select=\"let $s := serialize#2 return "
+                    + "$s(/V/Value, map{'encoding': '" + encoding + "'})\"/><xsl:catch>caught</xsl:catch></xsl:try>"), encoding, ENCODING, wrong);
             Stage computed = template("e.xsl", "<xsl:value-of select=\"serialize(/V, map{'method': 'xml', 'encoding': string(/V/Value)})\"/>");
             messageFails("serialize() " + encoding, computed, encoding, ENCODING, wrong);
             messageFails("serialize() in xsl:try " + encoding, template("et.xsl", "<xsl:try><xsl:value-of select=\"serialize(/V, map{'method': 'xml', "
@@ -203,6 +219,30 @@ class ValuesTest {
             buildFails("xsl:for-each-group under a base " + collation, FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='text'/><xsl:template match='/'>"
                     + "<xsl:for-each-group select=\"('b', 'a')\" group-by='.' collation='" + c + "' xml:base='http://www.w3.org/2013/collation/'>"
                     + "<xsl:value-of select='.'/></xsl:for-each-group></xsl:template>"), COLLATION, collation, wrong);
+            for (String avt : List.of("{'" + c + "'}", "{''}" + c, " {'" + c + "'} ", "{concat('', '" + c + "')}")) {
+                String what = "xsl:for-each-group computed as " + avt + " under a base";
+                try {
+                    messageFails(what, template("fg.xsl", "<xsl:try xml:base='http://www.w3.org/2013/collation/'>"
+                            + "<xsl:for-each-group select=\"('A', 'a')\" group-by='.' collation=\"" + avt + "\"><xsl:value-of select='.'/></xsl:for-each-group>"
+                            + "<xsl:catch>caught</xsl:catch></xsl:try>"), collation, COLLATION, wrong);
+                } catch (IllegalArgumentException built) {
+                    wrong.add(what + " -> refused at the build, though it is computed: " + built.getMessage());
+                }
+            }
+            for (String sort : List.of("sort(/V/*, '" + c + "')", "sort(/V/*, '" + c + "', function($n) {string($n)})", "array:sort([string(/V)], '" + c + "')",
+                    "array:sort([string(/V)], '" + c + "', function($n) {$n})", "sort(/V/*, ' " + c + " ')", "deep-equal(/V/*, /V/*, '" + c + "')")) {
+                buildFails(sort + " under a base", FunctionsNotThereTest.stylesheet("3.0", "<xsl:output method='text'/><xsl:template match='/'>"
+                        + "<xsl:value-of xml:base='http://www.w3.org/2013/collation/' select=\"" + sort + "\" xmlns:array='http://www.w3.org/2005/xpath-functions/array'/>"
+                        + "</xsl:template>"), COLLATION, collation, wrong);
+            }
+            messageFails("sort#2 as an item in xsl:try " + collation, template("si.xsl", "<xsl:try xml:base='http://www.w3.org/2013/collation/'>"
+                    + "<xsl:value-of select=\"let $s := sort#2 return $s(('b', 'a'), string(/V/Value))\"/><xsl:catch>caught</xsl:catch></xsl:try>"),
+                    collation, COLLATION, wrong);
+            messageFails("deep-equal() computed in xsl:try " + collation, template("de.xsl", "<xsl:try xml:base='http://www.w3.org/2013/collation/'>"
+                    + "<xsl:value-of select=\"deep-equal('a', 'a', string(/V/Value))\"/><xsl:catch>caught</xsl:catch></xsl:try>"), collation, COLLATION, wrong);
+            messageFails("array:sort partly applied in xsl:try " + collation, template("sp.xsl", "<xsl:try xml:base='http://www.w3.org/2013/collation/'>"
+                    + "<xsl:value-of select=\"array:sort(?, string(/V/Value))(['b', 'a'])?*\" xmlns:array='http://www.w3.org/2005/xpath-functions/array'/>"
+                    + "<xsl:catch>caught</xsl:catch></xsl:try>"), collation, COLLATION, wrong);
             buildFails("default-collation under a base " + collation, "<xsl:stylesheet xmlns:xsl='" + Flow.XSLT + "' version='3.0' default-collation='" + c
                     + "' xml:base='http://www.w3.org/2013/collation/'><xsl:output method='text'/><xsl:template match='/'><xsl:value-of select=\"compare('a', 'b')\"/>"
                     + "</xsl:template></xsl:stylesheet>", COLLATION, collation, wrong);

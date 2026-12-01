@@ -235,6 +235,16 @@ final class Allowed {
         return STANDARD_ATTRIBUTES.contains(attribute) || ATTRIBUTES.getOrDefault(element, Set.of()).contains(attribute);
     }
 
+    /** The attributes of the XSLT namespace that XSLT 3.0 gives an element outside it, by their local names. */
+    private static final Set<String> LITERAL_ATTRIBUTES = Set.of("default-collation", "default-mode", "default-validation",
+            "exclude-result-prefixes", "expand-text", "extension-element-prefixes", "inherit-namespaces", "type", "use-attribute-sets",
+            "use-when", "validation", "version", "xpath-default-namespace");
+
+    /** Whether an element outside the XSLT namespace may hold the attribute {@code attribute} of the XSLT namespace. */
+    static boolean literalAttribute(String attribute) {
+        return LITERAL_ATTRIBUTES.contains(attribute);
+    }
+
     /** The encodings a serializer may write, by their names in lower case: names of encodings the JDK has built in. */
     private static final Map<String, String> ENCODINGS = Map.of("utf-8", "UTF-8", "utf-16", "UTF-16", "utf-16le", "UTF-16LE",
             "utf-16be", "UTF-16BE", "us-ascii", "US-ASCII", "iso-8859-1", "ISO-8859-1", "iso-8859-2", "ISO-8859-2",
