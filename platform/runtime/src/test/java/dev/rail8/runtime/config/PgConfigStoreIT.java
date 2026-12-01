@@ -279,6 +279,31 @@ class PgConfigStoreIT extends ConfigStoreContract {
         assertEquals(2, read(a, API).json().getInteger("version"), "the object itself stays");
     }
 
+    @Test
+    void bindingAgainClearsAHistoryRowThatNamesNoObjectAndGoesOnToTheRowsAfterIt() {
+        Node a = node("a");
+        inForce(a, API, PLAIN);
+        for (String[] named : List.of(new String[]{"connection", "acme"}, new String[]{"pipe", "acme/api"})) {
+            assertEquals(1, sql("insert into config_history (kind, key, at, actor, user_id, via, credential, change, revision, generation, version,"
+                    + " format, body, incarnation, activation, key_id, tag, diff, note) select $1, $2, at, actor, user_id, via, credential, change,"
+                    + " revision, generation, version, format, body, incarnation, activation, key_id, tag, diff, note from config_history"
+                    + " where kind = 'connection' and key = 'acme/api' and change = 'activate' returning 1", named[0], named[1]).size());
+        }
+        inForce(a, FILES, PLAIN);
+        restart(a, K2, K1);
+        for (int i = 0; i < 4; i++) a.tick();
+        JsonObject key = await(a.secrets.list()).getJsonObject("key");
+        assertEquals(0L, key.getLong("rowsUnderAnotherKey"), "no row is left under the previous key");
+        assertFalse(key.getBoolean("previousSet"), "the previous key is retired");
+        assertEquals(2L, a.warnings.stream().filter(w -> w.contains("names no object") && w.contains("cleared")).count(), a.warnings.toString());
+        Row cleared = sql("select count(*) filter (where tag is null), count(*) filter (where key_id <> (select key_id from config_objects"
+                + " where kind = 'connection' and key = 'acme/api')) from config_history where not (kind = 'connection' and key in ('acme/api', 'acme/files'))")
+                .getFirst();
+        assertEquals(2L, cleared.getLong(0), "each tag is cleared");
+        assertEquals(2L, cleared.getLong(1), "each key id is kept: the previous key's");
+        assertEquals("ok", read(a, FILES).json().getJsonObject("inForce").getString("binding"), "the rows after them are bound again");
+    }
+
     /**
      * {@code rows}, whose transactions run {@code then} once {@code armed}, after their first read of the deployment's tables,
      * and disarm.
@@ -459,6 +484,14 @@ class PgConfigStoreIT extends ConfigStoreContract {
     void dropKeptBody(Ref ref, int version) {
         assertEquals(1, sql("update config_history set body = null, format = null where kind = $1 and key = $2 and change = 'activate' and version = $3"
                 + " returning 1", ref.kind().id(), ref.key(), version).size());
+    }
+
+    @Override
+    void bindChange(Ref ref, String change) {
+        assertEquals(1, sql("update config_history h set key_id = v.key_id, tag = v.tag from config_history v"
+                + " where v.kind = $1 and v.key = $2 and v.change = 'activate' and v.version = 1"
+                + " and h.id = (select min(id) from config_history where kind = $1 and key = $2 and change = $3) returning 1",
+                ref.kind().id(), ref.key(), change).size());
     }
 
     /** The SQL state of {@code sql}'s refusal, null when it goes through. */

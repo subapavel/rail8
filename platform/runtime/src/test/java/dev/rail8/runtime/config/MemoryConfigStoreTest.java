@@ -331,6 +331,16 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
         }
     }
 
+    @Override
+    void bindChange(Ref ref, String change) {
+        synchronized (db) {
+            ConfigRows.History version1 = activation(ref, 1);
+            ConfigRows.History h = db.history.stream().filter(r -> r.ref.equals(ref) && r.change.equals(change)).findFirst().orElseThrow();
+            h.keyId = version1.keyId.clone();
+            h.tag = version1.tag.clone();
+        }
+    }
+
     @Test
     @Tag("4.6") @Tag("R2.12")
     void theReaderIsGivenTheTextAsWrittenAndReadsNoneButAnObjectAsASaveWritesIt() {

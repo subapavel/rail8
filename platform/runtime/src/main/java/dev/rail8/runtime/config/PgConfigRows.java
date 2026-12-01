@@ -112,7 +112,7 @@ final class PgConfigRows implements ConfigRows {
             + " where (tag is not null and key_id <> $1) or (consent_tag is not null and consent_key_id <> $1)"
             + " order by kind, key limit $2 for update skip locked";
     private static final String HISTORY_BOUND_ELSEWHERE = "select " + HISTORY_COLUMNS + " from config_history"
-            + " where change = 'activate' and tag is not null and key_id <> $1 order by id limit $2 for update skip locked";
+            + " where tag is not null and key_id <> $1 order by id limit $2 for update skip locked";
     private static final String HOLDS = "update nodes set config_generation = $3, config_stamp = $4, config_epoch = $2, config_read_at = now(),"
             + " config_refused = $5, config_refused_count = $6 where node = $1 and epoch = $2";
     private static final String NODES = "select node, epoch, config_epoch, config_generation, config_stamp, config_read_at, config_refused,"
@@ -471,7 +471,7 @@ final class PgConfigRows implements ConfigRows {
         for (Row r : rows) {
             History h = new History();
             h.id = r.getLong("id");
-            h.ref = new Ref(Ref.Kind.of(r.getString("kind")), r.getString("key"));
+            h.ref = reference(r.getString("kind"), r.getString("key"));
             h.at = instant(r.getOffsetDateTime("at"));
             h.actor = r.getString("actor");
             h.userId = r.getLong("user_id");
@@ -493,6 +493,15 @@ final class PgConfigRows implements ConfigRows {
             list.add(h);
         }
         return list;
+    }
+
+    /** The object a history row names; null when its kind and key name none, as only a row written past the store can. */
+    private static Ref reference(String kind, String key) {
+        try {
+            return new Ref(Ref.Kind.of(kind), key);
+        } catch (IllegalArgumentException none) {
+            return null;
+        }
     }
 
     private static OptionalLong optional(Long value) {

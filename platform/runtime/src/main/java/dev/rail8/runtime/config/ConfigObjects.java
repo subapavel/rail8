@@ -1337,7 +1337,8 @@ public final class ConfigObjects implements ConfigStore {
 
     /**
      * Each tag under another key is verified under the key it names: one that verifies is bound under the current key, one that
-     * does not is cleared, its key id kept, and stays refused with a WARNING. A batch that changed a row raises the generation.
+     * does not is cleared, its key id kept, and stays refused with a WARNING. A tag on a history row that is no activation of an
+     * object is cleared the same way, unread. A batch that changed a row raises the generation.
      */
     private int bindAgain(ConfigRows.Tx tx, int batch) {
         SecretStore.Binder binder = binder(tx);
@@ -1374,6 +1375,12 @@ public final class ConfigObjects implements ConfigStore {
         }
         if (objects.size() < batch) {
             for (ConfigRows.History h : tx.historyBoundElsewhere(current, batch - objects.size())) {
+                if (h.ref == null || !"activate".equals(h.change)) {
+                    cleared(h);
+                    tx.bindHistory(h.id, h.keyId, null);
+                    changed++;
+                    continue;
+                }
                 Optional<byte[]> bytes = boundBytes(h.ref, h.incarnation, h.version, h.activation, h.format, h.body);
                 if (bytes.isPresent() && secrets.verify(new SecretStore.Binding(h.keyId, h.tag), bytes.get())) {
                     SecretStore.Binding b = bind(binder, bytes.get());
@@ -1387,6 +1394,14 @@ public final class ConfigObjects implements ConfigStore {
         }
         if (changed > 0) tx.notifyGeneration(raise(tx, head, head.mocksAllowed(), new HashSet<>()));
         return changed;
+    }
+
+    /** The WARNING of a history row bound that is no activation of an object: its tag is cleared, its key id kept. */
+    private void cleared(ConfigRows.History h) {
+        String row = h.ref == null ? "row " + h.id + " of the history, which names no object," : "row " + h.id + " of the history of " + h.ref
+                + ", a " + h.change + ",";
+        warn.accept("the " + row + " holds a binding under the key " + HEX.formatHex(h.keyId) + ", which only an activation of an object holds:"
+                + " its tag is cleared");
     }
 
     private void failed(Ref ref, String what, byte[] keyId) {

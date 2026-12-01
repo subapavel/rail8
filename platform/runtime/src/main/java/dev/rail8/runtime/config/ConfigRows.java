@@ -131,7 +131,10 @@ interface ConfigRows {
         /** Up to {@code max} rows bound, or with a consent bound, under another key than {@code keyId}, {@code for update skip locked}. */
         List<ObjectRow> boundElsewhere(byte[] keyId, int max);
 
-        /** Up to {@code max} activation rows of the history bound under another key than {@code keyId}, {@code for update skip locked}. */
+        /**
+         * Up to {@code max} rows of the history, of any change, whose tag is bound under another key than {@code keyId},
+         * {@code for update skip locked}: those {@link #countUnder} counts. A row whose kind and key name no object has a null ref.
+         */
         List<History> historyBoundElsewhere(byte[] keyId, int max);
 
         /** Writes the binding of the history's row {@code id}. */
