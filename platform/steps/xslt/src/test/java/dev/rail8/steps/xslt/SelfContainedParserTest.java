@@ -13,13 +13,17 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.xml.sax.InputSource;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -122,6 +126,51 @@ class SelfContainedParserTest {
         assertEquals(0, requests.get(), "no request reached the server");
     }
 
+    /** The value of the root's attribute {@code b}. */
+    Optional<String> attribute(Envelope e) { return xpath.value("string(/a/@b)", res).apply(e); }
+
+    @Test
+    void anUndeclaredEntityInAnAttributeOfABodyNamingAnExternalDtdFailsTheParse() {
+        XmlException x = assertThrows(XmlException.class,
+                () -> attribute(body("<!DOCTYPE a SYSTEM \"" + url("a.dtd") + "\"><a b='x&ent;y'/>")));
+        assertEquals(Fault.Kind.MALFORMED, x.kind(), x.getMessage());
+        malformed(body("<!DOCTYPE a PUBLIC \"-//x//y\" \"" + url("a.dtd") + "\"><a b='x&fromDtd;y'>ok</a>"));
+        malformed(body("<!DOCTYPE a SYSTEM \"" + url("a.dtd") + "\" [<!ENTITY i \"inner\">]><a b='&i;&ent;'>ok</a>"));
+        malformed(body("<!DOCTYPE a SYSTEM \"" + url("a.dtd") + "\"><a><c b='&ent;'/>ok</a>"));
+        assertEquals(0, requests.get(), "no request reached the server");
+    }
+
+    @Test
+    void anEntityOfTheInternalSubsetThatRefersToAnUndeclaredOneFailsTheParse() {
+        String dtd = "<!DOCTYPE a SYSTEM \"" + url("a.dtd") + "\" [<!ENTITY i \"in&ent;ner\">]>";
+        malformed(body(dtd + "<a>&i;</a>"));
+        malformed(body(dtd + "<a b='&i;'>ok</a>"));
+        assertEquals(0, requests.get(), "no request reached the server");
+    }
+
+    @Test
+    void aBodyNamingAnExternalDtdThatUsesOnlyWhatItDeclaresItselfIsParsed() {
+        String dtd = "<!DOCTYPE a SYSTEM \"" + url("a.dtd") + "\" [<!ENTITY i \"inner\"><!ATTLIST a d CDATA 'given'>]>";
+        Envelope e = body(dtd + "<a b='&lt;&amp;&gt;&quot;&apos;&#65;&#x42;&i;'>&i;&amp;&#67;</a>");
+        assertEquals(Optional.of("<&>\"'ABinner"), attribute(e));
+        assertEquals(Optional.of("inner&C"), text(e));
+        assertEquals(Optional.of("given"), xpath.value("string(/a/@d)", res).apply(e), "a default of the internal subset");
+        assertEquals(Optional.of(""), xpath.value("string(/a/@fromDtd)", res).apply(
+                body("<!DOCTYPE a SYSTEM \"" + url("a.dtd") + "\"><a>ok</a>")),
+                "a default only the skipped external subset could give is absent");
+        assertEquals(Optional.of("&ent;ok"), text(body("<!DOCTYPE a SYSTEM \"" + url("a.dtd") + "\"><a><![CDATA[&ent;]]><!-- &ent; -->ok</a>")),
+                "text that only looks like a reference is no reference");
+        assertEquals(0, requests.get(), "no request reached the server");
+    }
+
+    @Test
+    void anUndeclaredEntityAfterAParameterEntityReferenceInTheInternalSubsetFailsTheParse() {
+        String dtd = "<!DOCTYPE a [<!ENTITY % p SYSTEM \"" + url("p.dtd") + "\"> %p;]>";
+        malformed(body(dtd + "<a b='x&fromDtd;y'>ok</a>"));
+        malformed(body(dtd + "<a>&fromDtd;</a>"));
+        assertEquals(0, requests.get(), "no request reached the server");
+    }
+
     @Test
     void aBodyWithAnEntityOfItsOwnInternalSubsetIsParsed() {
         assertEquals(Optional.of("inner"), text(body("<!DOCTYPE a [<!ENTITY i \"inner\">]><a>&i;</a>")));
@@ -163,6 +212,61 @@ class SelfContainedParserTest {
         assertEquals(Optional.of("ok"), parsed(carrying("<!DOCTYPE a SYSTEM \"" + url("a.dtd") + "\"><a>ok</a>")));
         assertEquals(Optional.of("inner"), parsed(carrying("<!DOCTYPE a [<!ENTITY i \"inner\">]><a>&i;</a>")));
         assertEquals(0, requests.get(), "no request reached the server");
+    }
+
+    @Test
+    void parseXmlFailsOnAnUndeclaredEntityInAnAttributeOfATextNamingAnExternalDtd() {
+        Envelope e = carrying("<!DOCTYPE a SYSTEM \"" + url("a.dtd") + "\"><a b='x&ent;y'/>");
+        XmlException x = assertThrows(XmlException.class, () -> xpath.value("string(parse-xml(string(/doc))/a/@b)", res).apply(e));
+        assertEquals(Fault.Kind.INTERNAL, x.kind(), x.getMessage());
+        assertEquals(0, requests.get(), "no request reached the server");
+    }
+
+    @Test
+    void parseXmlFragmentTakesNoReaderFromThePool() throws Exception {
+        Envelope e = carrying("<a>one</a><a>two</a>");
+        assertEquals(Optional.of("<a>one</a><a>two</a>"), xpath.value("string(/doc)", res).apply(e));   // the body parsed once
+        List<SelfContainedXmlReader> readers = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            SelfContainedXmlReader r = new SelfContainedXmlReader();
+            r.getFeature("http://xml.org/sax/features/namespaces");   // each borrows its own JDK parser
+            readers.add(r);
+        }
+        for (SelfContainedXmlReader r : readers) r.parse(new InputSource(new StringReader("<a/>")));
+        int before = SelfContainedXmlReader.pooled();
+        assertTrue(before >= 4, "the pool holds parsers to take: " + before);
+        for (int i = 0; i < 4; i++) {
+            assertEquals(Optional.of("2"), xpath.value("string(count(parse-xml-fragment(string(/doc))/a))", res).apply(e));
+        }
+        assertEquals(before, SelfContainedXmlReader.pooled(), "no JDK parser taken and kept");
+    }
+
+    /** No part of the node's working directory is in {@code x} or its causes. */
+    static void assertNoWorkingDirectory(Throwable x) {
+        String cwd = Path.of("").toAbsolutePath().toString();
+        for (Throwable t = x; t != null; t = t.getCause()) {
+            assertFalse(String.valueOf(t.getMessage()).contains(cwd), "no directory of the node in: " + t.getMessage());
+        }
+    }
+
+    @Test
+    void theFailureOfParseXmlAndParseXmlFragmentNamesNoDirectoryOfTheNode() {
+        Envelope bad = carrying("<a>&ent;</a>");
+        for (String function : List.of("parse-xml", "parse-xml-fragment")) {
+            XmlException x = assertThrows(XmlException.class,
+                    () -> xpath.value("string(" + function + "(string(/doc)))", res).apply(bad), function);
+            assertEquals(Fault.Kind.INTERNAL, x.kind(), x.getMessage());
+            assertNoWorkingDirectory(x);
+        }
+    }
+
+    @Test
+    void anXpathHasABaseUriThatNamesNoDirectoryOfTheNode() {
+        Envelope e = body("<a/>");
+        assertEquals(Optional.of(XPathExpressions.BASE_URI.toString()), xpath.value("static-base-uri()", res).apply(e));
+        XmlException resolved = assertThrows(XmlException.class, () -> xpath.value("resolve-uri('target/x.xml')", res).apply(e),
+                "a relative URI does not resolve against it");
+        assertNoWorkingDirectory(resolved);
     }
 
     @Test
