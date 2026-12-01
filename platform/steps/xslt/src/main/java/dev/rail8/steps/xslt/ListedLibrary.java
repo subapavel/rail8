@@ -249,7 +249,7 @@ final class ListedLibrary implements FunctionLibrary {
                 each.add(entries);
             }
             for (Expression entry : each) {
-                if (entry instanceof Literal && written(entry)) serializeNothing(serialize, entry, rsc, env);
+                if (entry instanceof Literal) serializeNothing(serialize, entry, rsc, env);
             }
         }
     }

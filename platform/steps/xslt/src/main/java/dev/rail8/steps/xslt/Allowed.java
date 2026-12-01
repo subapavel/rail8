@@ -16,7 +16,8 @@ import java.util.Set;
  * library a function can be bound from, of every attribute of an allowed element that names a resource, of every
  * place where an allowed operation reads, loads or interprets a value that selects something, and of the private field
  * {@code currentDateTime} of the processor's {@code UseWhenFilter}, which {@link ModuleReader} sets to fix the clock of
- * static expressions.
+ * static expressions. {@link Unfolded} keeps a call from being folded through its {@code preEvaluate} alone, which
+ * holds while constant folding is off in the processor's configuration.
  */
 final class Allowed {
 

@@ -13,8 +13,8 @@ import net.sf.saxon.value.AtomicValue;
 import net.sf.saxon.value.StringValue;
 
 /**
- * A call on one argument that the processor never evaluates while it compiles: it gives {@code then} applied to the
- * string value of its argument, each time it is evaluated.
+ * A call on one argument that the processor never folds into a constant at the build: it is evaluated only when the
+ * expression around it is, and then gives {@code then} applied to the string value of its argument.
  */
 final class Unfolded extends ScalarSystemFunction {
     private final UnaryOperator<String> then;
