@@ -312,8 +312,9 @@ class DeploymentsFoldersTest {
         DeployRefusedException include = refused(byInclude);
 
         assertEquals(Kind.INVALID, include.kind(), include.getMessage());
-        assertTrue(include.problems().stream().anyMatch(l -> l.contains("orders-a") && l.contains("../../escape.xsl")),
-                "a line names the flow and the include: " + include.problems());
+        assertTrue(include.problems().stream().anyMatch(l -> l.contains("orders-a")
+                        && l.contains("rail8:///urn-a/order.xsl the reference '../../escape.xsl' was refused: it leaves the package")),
+                "a line names the flow, the module and the include as written: " + include.problems());
         assertNoAbsolutePath(include);
         assertEquals(List.of(), deployments.packages(), "nothing is listed");
     }
@@ -334,8 +335,9 @@ class DeploymentsFoldersTest {
                 () -> OnVirtualThread.call(() -> odd.deploy("shop", folder)), "the deploy is refused");
 
         assertEquals(Kind.INVALID, include.kind(), include.getMessage());
-        assertTrue(include.problems().stream().anyMatch(l -> l.contains("orders-a") && l.contains("../../escape.xsl")),
-                "a line names the flow and the include: " + include.problems());
+        assertTrue(include.problems().stream().anyMatch(l -> l.contains("orders-a")
+                        && l.contains("rail8:///urn-a/order.xsl the reference '../../escape.xsl' was refused: it leaves the package")),
+                "a line names the flow, the module and the include as written: " + include.problems());
         assertNoAbsolutePath(include);
     }
 }

@@ -170,6 +170,14 @@ final class Flow implements AutoCloseable {
     /** The fixed sentence of a refused request to read. */
     static final String READ_REFUSED = "a request to read was refused";
 
+    /** The build error's text for a refused reference written absolute. */
+    static final String ABSOLUTE_REFUSED = "an absolute reference was refused";
+
+    /** The build error's text for the refused relative reference {@code reference}, as written, and {@code why}. */
+    static String referenceRefused(String reference, String why) {
+        return "the reference '" + reference + "' was refused: " + why;
+    }
+
     /** Asserts that nothing outside or unread was opened: no connection, no outside or inside file reported read. */
     void nothingOpened(String context) {
         assertEquals(0, connections(), context + ": a connection was made to the socket");

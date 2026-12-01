@@ -184,16 +184,18 @@ class XsltStepFactoryTest {
     }
 
     /**
-     * Refused; the error names the step and says what was refused, never the reference ({@code reference}) or a folder:
-     * the fixed sentence of a refused read in the module the step names, or that the step names no file of the package.
+     * Refused; the error names the step and what was refused, never a folder: a relative reference ({@code reference}) as
+     * written and that it leaves the package, an absolute one by its kind only, or that the step names no file of the package.
      */
     void refused(StepConfig step, Path flow, String reference) {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(flow, 65536)),
                 "a stylesheet reaching outside the flow's directory must not compile");
         String m = e.getMessage();
-        assertTrue(m.contains(step.toString()) && (m.contains(Flow.READ_REFUSED) || m.contains("is not a file of the flow's package")),
-                "the build error names the step and what was refused: " + m);
-        assertFalse(m.contains(reference) || m.contains(flow.getParent().toString()), "neither the reference nor a folder: " + m);
+        boolean absolute = reference.contains(":") || reference.startsWith("/");
+        String said = m.contains("is not a file of the flow's package") ? "is not a file of the flow's package"
+                : absolute ? Flow.ABSOLUTE_REFUSED : Flow.referenceRefused(reference, "it leaves the package");
+        assertTrue(m.contains(step.toString()) && m.contains(said), "the build error names the step and what was refused (" + said + "): " + m);
+        assertFalse(absolute && m.contains(reference) || m.contains(flow.getParent().toString()), "no absolute reference and no folder: " + m);
         assertEquals(0, factory.compiledStylesheets(), "a refused stylesheet is not cached");
     }
 
@@ -262,8 +264,8 @@ class XsltStepFactoryTest {
             StepConfig step = step("remote.xsl");
             IllegalArgumentException remote = assertThrows(IllegalArgumentException.class, () -> factory.create(step, resources(flow, 65536)));
             String m = remote.getMessage();
-            assertTrue(m.contains(step.toString()) && m.contains("does not compile") && m.contains(Flow.READ_REFUSED) && !m.contains(url),
-                    "a module over the network is refused and the error names the step and the fixed sentence, not the URL: " + m);
+            assertTrue(m.contains(step.toString()) && m.contains("does not compile") && m.contains(Flow.ABSOLUTE_REFUSED) && !m.contains(url),
+                    "a module over the network is refused and the error names the step and the kind of reference, not the URL: " + m);
             assertEquals(0, factory.compiledStylesheets(), "a refused stylesheet is not cached");
             assertEquals(0, requests.get(), "the module over the network was never requested, not merely refused after the fetch");
         } finally {
@@ -302,7 +304,7 @@ class XsltStepFactoryTest {
         } catch (IllegalArgumentException e) {
             String m = e.getMessage();
             assertTrue(m.contains(step.toString()) && m.contains(refused), "the build error names the step and what was refused (" + refused + "): " + m);
-            assertTrue(!m.contains(SECRET) && !m.contains("outside.txt"), "the build error carries nothing read from the file and not its name: " + m);
+            assertTrue(!m.contains(SECRET), "the build error carries nothing read from the file: " + m);
             assertEquals(0, factory.compiledStylesheets(), "a refused stylesheet is not cached");
             return;
         }
@@ -316,7 +318,7 @@ class XsltStepFactoryTest {
         Files.writeString(flow.resolve("entity.xsl"), "<!DOCTYPE xsl:stylesheet [<!ENTITY e SYSTEM \"../outside.txt\">]>" + XSL
                 + "<xsl:output method=\"text\"/><xsl:template match=\"/\">&e;</xsl:template></xsl:stylesheet>");
         Files.writeString(dir.resolve("outside.txt"), SECRET);
-        refusedWithoutReading(step("entity.xsl"), flow, "rail8:///entity.xsl " + Flow.READ_REFUSED);
+        refusedWithoutReading(step("entity.xsl"), flow, "rail8:///entity.xsl " + Flow.referenceRefused("../outside.txt", "it leaves the package"));
     }
 
     @Test
