@@ -3159,6 +3159,13 @@ abstract class ConfigStoreContract {
     /** A fault of a kept version that keeps its binding from verifying. */
     enum Unverified { BODY_CHANGED, FORMAT_CHANGED, TAG_CLEARED, NOT_READ, BODY_NULL }
 
+    /** Asserts that {@code call} through {@code n} is refused with {@code status} and {@code code} and leaves {@code ref} as it was. */
+    void refusedAsItWas(Node n, Ref ref, int status, String code, Executable call) {
+        List<Object> before = sideEffects(n, ref);
+        refused(status, code, call);
+        assertEquals(before, sideEffects(n, ref), status + " " + code + " left everything as it was");
+    }
+
     @ParameterizedTest
     @EnumSource(Ref.Kind.class)
     @Tag("5.1") @Tag("R1.1")
@@ -3191,24 +3198,24 @@ abstract class ConfigStoreContract {
         write(a, BOTH, f.ref(), saveOf(f.ref(), stale, f.other()));
         clearTag(f.ref(), 1);
         clearTag(f.ref(), 2);
-        refused(412, "changed", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(stale, 9)));
-        refused(404, "not-found", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 9)));
-        refused(404, "not-found", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 0)));
+        refusedAsItWas(a, f.ref(), 412, "changed", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(stale, 9)));
+        refusedAsItWas(a, f.ref(), 404, "not-found", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 9)));
+        refusedAsItWas(a, f.ref(), 404, "not-found", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 0)));
         setBack(prepared);
         storeKeptBody(f.ref(), 1, f.refused().getFirst().text());
-        refused(409, "binding-fails", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
+        refusedAsItWas(a, f.ref(), 409, "binding-fails", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
         if (kind != Ref.Kind.CONNECTION) return;
 
         setBack(prepared);
         Node b = node("b", Map.of("web", SFTP, "sftp", SFTP, "tls", TLS));
         deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "tls"))));
         Object deployed = snapshot();
-        refused(422, "invalid", () -> b.store.write(BOTH, f.ref(), new Change.GoBack(etag(b, f.ref()), 1)));
-        refused(409, "adapter-differs", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
+        refusedAsItWas(b, f.ref(), 422, "invalid", () -> b.store.write(BOTH, f.ref(), new Change.GoBack(etag(b, f.ref()), 1)));
+        refusedAsItWas(a, f.ref(), 409, "adapter-differs", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
         setBack(deployed);
         clearTag(f.ref(), 1);
-        refused(409, "binding-fails", () -> b.store.write(BOTH, f.ref(), new Change.GoBack(etag(b, f.ref()), 1)));
-        refused(409, "binding-fails", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
+        refusedAsItWas(b, f.ref(), 409, "binding-fails", () -> b.store.write(BOTH, f.ref(), new Change.GoBack(etag(b, f.ref()), 1)));
+        refusedAsItWas(a, f.ref(), 409, "binding-fails", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
     }
 
     /** Whether the snapshot of {@code n}'s environment holds {@code ref}. */
@@ -3264,7 +3271,9 @@ abstract class ConfigStoreContract {
         prepare(a, f);
         Object prepared = snapshot();
         assertEquals(List.of(), secretUses(f.ref()), "the version in force names no secret");
-        write(a, BOTH, f.ref(), new Change.Activate(etag(a, f.ref()), Optional.empty(), Optional.empty()));
+        ConfigStore.ObjectView control = write(a, BOTH, f.ref(), new Change.Activate(etag(a, f.ref()), Optional.empty(), Optional.empty()));
+        assertEquals(2, control.json().getInteger("version"), "the control: with the etag a read gives, the draft goes in force");
+        if (kind == Ref.Kind.CONNECTION) assertNotEquals(List.of(), secretUses(f.ref()), "the control: the activation writes the uses of its secrets");
         AtomicBoolean armed = new AtomicBoolean();
         for (Between change : Between.values()) {
             setBack(prepared);
