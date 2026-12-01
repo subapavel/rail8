@@ -307,7 +307,7 @@ final class MemoryConfigRows implements ConfigRows {
         }
 
         @Override public List<History> historyBoundElsewhere(byte[] keyId, int max) {
-            return d.history.stream().filter(h -> h.change.equals("activate") && h.tag != null && !java.util.Arrays.equals(h.keyId, keyId))
+            return d.history.stream().filter(h -> h.tag != null && h.keyId != null && !java.util.Arrays.equals(h.keyId, keyId))
                     .limit(max).map(MemoryConfigRows::copyOf).toList();
         }
 

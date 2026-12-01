@@ -181,6 +181,9 @@ abstract class ConfigStoreContract {
     /** Writes SQL NULL as both the body and the format of the kept version {@code version} of {@code ref}, leaving its binding. */
     abstract void dropKeptBody(Ref ref, int version);
 
+    /** Copies the binding of version 1 of {@code ref}'s history onto its first history row of {@code change}, which holds none. */
+    abstract void bindChange(Ref ref, String change);
+
     // ------------------------------------------------------------------------------------------------- nodes
 
     static final Instant START = Instant.parse("2026-11-26T10:00:00Z");
@@ -1841,6 +1844,20 @@ abstract class ConfigStoreContract {
         refused(409, "consent-needed", () -> a.store.write(CONNECTIONS, forged, new Change.Activate(etag(a, forged), Optional.empty(), Optional.empty())));
         assertNotNull(save(a, kept, with(PARTNER, "url", "https://forged.example/api")).json().getJsonObject("draft").getValue("consent"),
                 "an activation of the history that did not verify sent nothing, under any key");
+    }
+
+    @Test
+    void bindingAgainClearsATagOnAHistoryRowOfAnotherChangeAndThePreviousKeyIsRetired() {
+        Node a = node("a");
+        inForce(a, API, PLAIN);
+        bindChange(API, "save");
+        restart(a, K2, K1);
+        for (int i = 0; i < 4; i++) a.tick();
+        JsonObject key = await(a.secrets.list()).getJsonObject("key");
+        assertEquals(0L, key.getLong("rowsUnderAnotherKey"), "no row is left under the previous key");
+        assertFalse(key.getBoolean("previousSet"), "the previous key is retired");
+        assertTrue(a.warnings.stream().anyMatch(w -> w.contains("acme/api") && w.contains("a save") && w.contains("cleared")), a.warnings.toString());
+        assertEquals("ok", read(a, API).json().getJsonObject("inForce").getString("binding"), "the body in force is bound again");
     }
 
     @Test
