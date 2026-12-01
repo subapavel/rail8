@@ -42,7 +42,7 @@ public final class SaxonXml {
 
     private XdmNode parse(String messageId, Body body) {
         byte[] bytes = body.whole().getBytes();
-        try {
+        try (Refusals.Body parse = new Refusals.Body()) {
             return processor.newDocumentBuilder().build(new StreamSource(new ByteArrayInputStream(bytes)));
         } catch (SaxonApiException e) {
             throw new XmlException(messageId, dev.rail8.api.Fault.Kind.MALFORMED, "body is not well-formed XML", e);

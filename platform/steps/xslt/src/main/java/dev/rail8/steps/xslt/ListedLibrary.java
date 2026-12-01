@@ -7,12 +7,17 @@ import net.sf.saxon.expr.Literal;
 import net.sf.saxon.expr.StaticContext;
 import net.sf.saxon.expr.StringLiteral;
 import net.sf.saxon.expr.XPathContext;
+import net.sf.saxon.expr.parser.ContextItemStaticInfo;
 import net.sf.saxon.expr.parser.ExpressionTool;
+import net.sf.saxon.expr.parser.ExpressionVisitor;
+import net.sf.saxon.expr.parser.RebindingMap;
 import net.sf.saxon.expr.parser.RetainedStaticContext;
+import net.sf.saxon.functions.CollatingFunctionFree;
 import net.sf.saxon.functions.ElementAvailable;
 import net.sf.saxon.functions.FunctionLibrary;
 import net.sf.saxon.functions.FunctionLibraryList;
 import net.sf.saxon.functions.Serialize;
+import net.sf.saxon.functions.StreamAvailable;
 import net.sf.saxon.functions.SystemFunction;
 import net.sf.saxon.functions.TypeAvailable;
 import net.sf.saxon.functions.registry.BuiltInFunctionSet;
@@ -52,10 +57,11 @@ import java.util.function.Supplier;
  * libraries bind in any namespace other than the standard's is refused too.
  *
  * <p>{@link #install} wraps every library of a list the processor makes for a flow's code but the stylesheet's own
- * functions. Three functions of the list are bound to the module's own versions: {@code type-available()} answers
+ * functions. Five functions of the list are bound to the module's own versions: {@code type-available()} answers
  * {@code false} for a type of the vendor's namespace for Java types without asking for the class,
- * {@code element-available()} answers {@code false} for an element the module's check refuses, and {@code serialize()}
- * refuses a serialization parameter off the list before the processor acts on it. A call on {@code serialize()} whose
+ * {@code element-available()} answers {@code false} for an element the module's check refuses, {@code serialize()}
+ * refuses a serialization parameter off the list before the processor acts on it, {@code resolve-uri()} keeps a
+ * spelling of the package whole, and {@code stream-available()} is a request to read, refused. A call on {@code serialize()} whose
  * operands depend on nothing a message brings is evaluated once when it is bound, so that what it would refuse at every
  * message fails the build instead.
  */
@@ -139,7 +145,7 @@ final class ListedLibrary implements FunctionLibrary {
             own.setRetainedStaticContext(rsc);
             Expression call = own.makeFunctionCall(staticArgs);
             call.setRetainedStaticContext(rsc);
-            if (own instanceof ListedSerialize) evaluateIfConstant(call, staticArgs, env);
+            if (own instanceof ListedSerialize && staticArgs.length > 1) checkIfConstant(own, staticArgs[1], rsc, env);
             return call;
         }
         Expression bound = delegate.bind(name, staticArgs, keywords, env, reasons);
@@ -179,18 +185,24 @@ final class ListedLibrary implements FunctionLibrary {
             "type-available", ListedTypeAvailable::new,
             "element-available", ListedElementAvailable::new,
             "serialize", ListedSerialize::new,
-            "resolve-uri", SpelledResolveUri::new);
+            "resolve-uri", SpelledResolveUri::new,
+            "stream-available", RefusedStreamAvailable::new);
 
-    /** The module's own version of {@code fn:local#arity} when the delegate is the set that holds it; {@code null} otherwise. */
+    /**
+     * The module's own version of {@code fn:local#arity} when the delegate is the set that holds it, also of every
+     * function that takes a collation as an argument; {@code null} otherwise.
+     */
     private SystemFunction own(StructuredQName name, int arity) {
-        Supplier<SystemFunction> made = OWN.get(name.getLocalPart());
-        if (made == null || !name.getNamespaceUri().toString().equals(Allowed.FN) || !(delegate instanceof BuiltInFunctionSet set)
+        if (!name.getNamespaceUri().toString().equals(Allowed.FN) || !(delegate instanceof BuiltInFunctionSet set)
                 || !set.getNamespace().toString().equals(Allowed.FN)) {
             return null;
         }
         BuiltInFunctionSet.Entry entry = set.getFunctionDetails(name.getLocalPart(), arity);
         if (entry == null) return null;
         entry.ensurePopulated();
+        Supplier<SystemFunction> made = OWN.get(name.getLocalPart());
+        if (made == null && entry.implementationFactory.get() instanceof CollatingFunctionFree) made = ListedCollating::new;
+        if (made == null) return null;
         SystemFunction function = made.get();
         function.setDetails(entry);
         function.setArity(arity);
@@ -198,20 +210,20 @@ final class ListedLibrary implements FunctionLibrary {
     }
 
     /**
-     * Evaluates {@code call} once, in the compilation, when its operands are written in the code: made of literals and
-     * of documents {@code parse-xml()} makes of them, with no other call, no variable and no focus. A refusal it makes
-     * is recorded there; any other error is left to the message, which raises it. Operands computed in any
-     * other way are checked when the message runs.
+     * Serializes nothing with the parameters {@code options} once, in the compilation, when they are written in the code:
+     * made of literals and of documents {@code parse-xml()} makes of them, with no other call, no variable and no focus,
+     * whatever is to be serialized. A refusal it makes is recorded there; any other error is left to the message, which
+     * raises it. Parameters computed in any other way are checked when the message runs.
      */
-    private static void evaluateIfConstant(Expression call, Expression[] operands, StaticContext env) {
-        for (Expression operand : operands) {
-            if (ExpressionTool.dependsOnFocus(operand) || ExpressionTool.refersToVariableOrFunction(operand)
-                    || ExpressionTool.contains(operand, false, e -> e instanceof FunctionCall f && !isParseXml(f))) {
-                return;
-            }
+    private static void checkIfConstant(SystemFunction serialize, Expression options, RetainedStaticContext rsc, StaticContext env) {
+        if (ExpressionTool.dependsOnFocus(options) || ExpressionTool.refersToVariableOrFunction(options)
+                || ExpressionTool.contains(options, false, e -> e instanceof FunctionCall f && !isParseXml(f))) {
+            return;
         }
+        Expression nothing = serialize.makeFunctionCall(Literal.makeEmptySequence(), options.copy(new RebindingMap()));
+        nothing.setRetainedStaticContext(rsc);
         try {
-            call.evaluateItem(new Controller(env.getConfiguration()).newXPathContext());   // parse-xml() needs a controller
+            nothing.evaluateItem(new Controller(env.getConfiguration()).newXPathContext());   // parse-xml() needs a controller
         } catch (XPathException | RuntimeException atAMessage) {
             // a dynamic error raised at a message all the same; a refusal is already recorded
         }
@@ -230,6 +242,30 @@ final class ListedLibrary implements FunctionLibrary {
             return StructuredQName.fromLexicalQName(s, false, true, rsc);
         } catch (XPathException | RuntimeException invalid) {
             return null;
+        }
+    }
+
+    /**
+     * A function that takes a collation as an argument, which checks the collation as written or as computed before the
+     * processor resolves it against a base: one off the list, or one that is not a URI, is refused.
+     */
+    static final class ListedCollating extends CollatingFunctionFree {
+
+        @Override
+        public Expression makeOptimizedFunctionCall(ExpressionVisitor visitor, ContextItemStaticInfo contextInfo, Expression... arguments)
+                throws XPathException {
+            if (arguments[getCollationArgument()] instanceof StringLiteral written) ListedStyleNodes.listed(written.stringify());
+            return super.makeOptimizedFunctionCall(visitor, contextInfo, arguments);
+        }
+
+        @Override
+        public Sequence call(XPathContext context, Sequence[] arguments) throws XPathException {
+            Sequence[] args = arguments.clone();
+            int c = getCollationArgument();
+            args[c] = arguments[c].materialize();
+            Item collation = args[c].head();
+            if (collation != null) ListedStyleNodes.listed(collation.getStringValue());
+            return super.call(context, args);
         }
     }
 
@@ -258,18 +294,34 @@ final class ListedLibrary implements FunctionLibrary {
 
     /**
      * {@code resolve-uri()} that keeps a spelling of the package whole: resolved against {@code rail8:///p}, a reference
-     * answers {@code rail8:///…}, where the processor's own drops the empty authority ({@code rail8:/…}).
+     * answers {@code rail8:///…}, where the processor's own drops the empty authority ({@code rail8:/…}). A base in the
+     * {@code jar} scheme, which the processor would hand to the JVM's URLs, is an error {@code FORG0002}.
      */
     static final class SpelledResolveUri extends ResolveURI {
         @Override
         public Sequence call(XPathContext context, Sequence[] arguments) throws XPathException {
-            Sequence resolved = super.call(context, arguments);
+            Sequence[] args = arguments.clone();
+            for (int i = 0; i < args.length; i++) args[i] = arguments[i].materialize();
+            Item base = args.length == 2 ? args[1].head() : null;
+            String against = base != null ? base.getStringValue() : getStaticBaseUriString();
+            if (args[0].head() != null && against != null && against.startsWith("jar:")) {
+                throw new XPathException("a base in the jar scheme is not resolved", "FORG0002", context);
+            }
+            Sequence resolved = super.call(context, args);
             Item item = resolved.head();
             if (item == null) return resolved;
             String uri = item.getStringValue();
             String scheme = BuildScope.SCHEME + ":/";
             if (uri.startsWith(scheme) && !uri.startsWith(scheme + "/")) return new AnyURIValue(scheme + "//" + uri.substring(scheme.length()));
             return resolved;
+        }
+    }
+
+    /** {@code stream-available()}: a request to read, refused before the processor looks the name up. */
+    static final class RefusedStreamAvailable extends StreamAvailable {
+        @Override
+        public BooleanValue call(XPathContext context, Sequence[] arguments) throws XPathException {
+            throw Refusals.refuse(Refusals.Kind.READ);
         }
     }
 

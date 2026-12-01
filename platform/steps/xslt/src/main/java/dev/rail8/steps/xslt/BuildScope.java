@@ -98,6 +98,14 @@ final class BuildScope extends Refusals.Scope {
         return new Read(spelling, bytes);
     }
 
+    /**
+     * Refuses the module reference {@code reference}, as written, under {@code base} when {@code base} is not the
+     * spelling of a file this compilation read (a base that {@code xml:base} changed, say); does nothing otherwise.
+     */
+    void under(String base, String reference) throws XPathException {
+        if (base == null || !files.containsKey(base)) throw refused(base, reference, "its base is not a module this build read");
+    }
+
     /** A reference with a scheme (a drive letter included), or a leading {@code /} or {@code \}. */
     private static final Pattern ABSOLUTE = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*:|[/\\\\]");
 
