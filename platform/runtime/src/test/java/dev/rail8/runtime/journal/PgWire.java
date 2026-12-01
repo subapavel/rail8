@@ -102,14 +102,14 @@ public final class PgWire implements AutoCloseable {
         }
 
         /** After {@link #cut()}: closes the server's session without the message (its transaction rolls back); returns once closed. */
-        void abort() throws InterruptedException {
+        public void abort() throws InterruptedException {
             how = "abort";
             afterCut.countDown();
             if (!upstreamGone.await(20, TimeUnit.SECONDS)) throw new AssertionError("the relay did not close the session within 20 s");
         }
 
         /** After {@link #cut()}: forwards the held message, then closes the server's session; returns once closed. */
-        void commitAfterCut() throws InterruptedException {
+        public void commitAfterCut() throws InterruptedException {
             how = "commit";
             afterCut.countDown();
             if (!upstreamGone.await(20, TimeUnit.SECONDS)) throw new AssertionError("the relay did not close the session within 20 s");
@@ -195,7 +195,7 @@ public final class PgWire implements AutoCloseable {
      * {@code matches} accepts is forwarded, the next bytes the server sends on that connection — its answer and what follows — wait
      * until {@link #release()}. The statement has run; only its reply is late.
      */
-    static final class HeldReply {
+    public static final class HeldReply {
         private final Predicate<Sent> matches;
         private final CountDownLatch reached = new CountDownLatch(1);
         private final CountDownLatch go = new CountDownLatch(1);
@@ -203,11 +203,11 @@ public final class PgWire implements AutoCloseable {
         private HeldReply(Predicate<Sent> matches) { this.matches = matches; }
 
         /** Waits (bounded) until the reply arrived at the relay and is held. */
-        void awaitReached() throws InterruptedException {
+        public void awaitReached() throws InterruptedException {
             if (!reached.await(20, TimeUnit.SECONDS)) throw new AssertionError("no reply to a matching message reached the relay within 20 s");
         }
 
-        void release() { go.countDown(); }
+        public void release() { go.countDown(); }
     }
 
     /**
@@ -312,7 +312,7 @@ public final class PgWire implements AutoCloseable {
     }
 
     /** Holds the reply to the next frontend message {@code matches} accepts ({@link HeldReply}). */
-    HeldReply holdReplyTo(Predicate<Sent> matches) {
+    public HeldReply holdReplyTo(Predicate<Sent> matches) {
         HeldReply r = new HeldReply(matches);
         everyReplyHold.add(r);
         replyHolds.add(r);

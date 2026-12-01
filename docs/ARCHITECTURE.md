@@ -577,7 +577,14 @@ hash over its file, every file it read and its endpoints' options. Every problem
 answer (422), and nothing has stopped; with `?check=true` the node answers there and changes nothing
 but its cache. Then the flows whose hash changed are stopped and started again; the others keep
 running. The commit point is a row in `deployments`: the repository, the commit, the content digest
-and the pins. A failed start rolls back. A consumer that does not start again in the rollback, or
+and the pins. A failed start rolls back. The store decides a failed write of that row, or of its
+delete by an undeploy, by where the write stood, never by the type of the error: a failure before the
+`COMMIT` was sent, an `ERROR` reply to the `COMMIT`, or the store's bound passing first (it closes the
+connection and never sends the `COMMIT`) wrote nothing. A `COMMIT` whose reply was lost, came as `FATAL`
+or `PANIC`, or did not come within the bound, and the node's own longer wait passing, leave the outcome
+unknown: 500 `deploy-record-unknown` ("this node runs what it ran before and follows the pool's
+record"), an audit row with `outcome: unknown` written within the stop deadline, and, once the locks are
+released, a tick of the node's follow at once rather than at the next five-second tick. A consumer that does not start again in the rollback, or
 when a node starts and picks up the deployed packages, is tried again by the node on its own (part 5);
 its flow is listed `FAILED` only when its consumer cannot be built at all, until the next deploy.
 Undeploy is `DELETE /admin/packages/{name}`; a package that pins it runs on from its pin's own commit.

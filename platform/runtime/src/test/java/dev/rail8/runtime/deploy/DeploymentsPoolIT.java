@@ -342,6 +342,11 @@ class DeploymentsPoolIT {
         }
 
         @Override
+        public Future<Void> auditUndeploy(Actor actor, String name, JsonObject detail) {
+            return records.auditUndeploy(actor, name, detail);
+        }
+
+        @Override
         public Future<Void> endMarks() {
             return records.endMarks();
         }

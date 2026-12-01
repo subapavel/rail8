@@ -121,6 +121,7 @@ class DeploymentsSecretStoreTest {
         @Override public Future<Listings> listings() { return inner.listings(); }
         @Override public Future<Void> endMarks() { return inner.endMarks(); }
         @Override public Future<Void> audit(Actor by, String repository, JsonObject detail) { return inner.audit(by, repository, detail); }
+        @Override public Future<Void> auditUndeploy(Actor by, String name, JsonObject detail) { return inner.auditUndeploy(by, name, detail); }
 
         @Override
         public Future<java.util.Optional<PoolLock>> lock() {

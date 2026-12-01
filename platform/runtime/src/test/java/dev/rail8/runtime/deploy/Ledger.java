@@ -19,6 +19,9 @@ import java.util.function.Consumer;
  *
  * <p>P2-02c: deletes likewise — traced {@code "delete <name>"} at the call, recorded, the next one failed ({@link #failNextDelete},
  * deletes nothing) or held ({@link #holdNextDelete}, deletes once released).
+ *
+ * <p>A save or a delete can also write and then lose its reply ({@link #loseNextSaveReply}, {@link #loseNextDeleteReply}), and
+ * the next audit row written outside them can be held ({@link #holdNextAudit}).
  */
 final class Ledger implements DeploymentStore {
 
@@ -31,6 +34,9 @@ final class Ledger implements DeploymentStore {
     private final List<String> deletes = new CopyOnWriteArrayList<>();
     private volatile Throwable failNextDelete;
     private volatile Hold holdNextDelete;
+    private volatile boolean loseNextSave;
+    private volatile boolean loseNextDelete;
+    private volatile Hold holdNextAudit;
 
     Ledger(Consumer<String> trace) {
         this.trace = Objects.requireNonNull(trace, "trace");
@@ -81,6 +87,24 @@ final class Ledger implements DeploymentStore {
         Hold h = new Hold();
         holds.add(h);
         holdNextDelete = h;
+        return h;
+    }
+
+    /** The next save writes, then fails with {@link RecordUnknown}: a commit whose reply was lost. */
+    void loseNextSaveReply() {
+        loseNextSave = true;
+    }
+
+    /** The next delete deletes, then fails with {@link RecordUnknown}: a commit whose reply was lost. */
+    void loseNextDeleteReply() {
+        loseNextDelete = true;
+    }
+
+    /** The next audit row written outside a save or a delete waits for the hold; released, it is written. */
+    Hold holdNextAudit() {
+        Hold h = new Hold();
+        holds.add(h);
+        holdNextAudit = h;
         return h;
     }
 
@@ -154,7 +178,26 @@ final class Ledger implements DeploymentStore {
 
     @Override
     public Future<Void> audit(Actor by, String repository, JsonObject detail) {
-        return rows.audit(by, repository, detail);
+        return held(() -> rows.audit(by, repository, detail));
+    }
+
+    @Override
+    public Future<Void> auditUndeploy(Actor by, String name, JsonObject detail) {
+        return held(() -> rows.auditUndeploy(by, name, detail));
+    }
+
+    /** {@code write} once the hold of the next audit row, if one is set, is released. */
+    private Future<Void> held(java.util.function.Supplier<Future<Void>> write) {
+        Hold held = holdNextAudit;
+        holdNextAudit = null;
+        if (held == null) return write.get();
+        held.reached.countDown();
+        return held.gate.future().compose(v -> write.get());
+    }
+
+    /** {@code written}, its answer replaced by {@link RecordUnknown} when {@code lost}: what it wrote stays. */
+    private static Future<Long> answered(Future<Long> written, boolean lost) {
+        return lost ? written.compose(generation -> Future.failedFuture(new RecordUnknown("the reply of the commit was lost (test)", null))) : written;
     }
 
     @Override
@@ -182,11 +225,13 @@ final class Ledger implements DeploymentStore {
             Throwable failure = failNext;
             failNext = null;
             if (failure != null) return Future.failedFuture(failure);
+            boolean lost = loseNextSave;
+            loseNextSave = false;
             Hold held = holdNext;
             holdNext = null;
-            if (held == null) return lock.save(record, by, detail);
+            if (held == null) return answered(lock.save(record, by, detail), lost);
             held.reached.countDown();
-            return held.gate.future().compose(v -> lock.save(record, by, detail));
+            return answered(held.gate.future().compose(v -> lock.save(record, by, detail)), lost);
         }
 
         @Override
@@ -196,11 +241,13 @@ final class Ledger implements DeploymentStore {
             Throwable failure = failNextDelete;
             failNextDelete = null;
             if (failure != null) return Future.failedFuture(failure);
+            boolean lost = loseNextDelete;
+            loseNextDelete = false;
             Hold held = holdNextDelete;
             holdNextDelete = null;
-            if (held == null) return lock.delete(name, by, detail);
+            if (held == null) return answered(lock.delete(name, by, detail), lost);
             held.reached.countDown();
-            return held.gate.future().compose(v -> lock.delete(name, by, detail));
+            return answered(held.gate.future().compose(v -> lock.delete(name, by, detail)), lost);
         }
 
         @Override

@@ -246,6 +246,11 @@ class DeploymentsRestoreTest {
         }
 
         @Override
+        public Future<Void> auditUndeploy(Actor by, String name, JsonObject detail) {
+            return fail("a restore writes no audit row: " + detail);
+        }
+
+        @Override
         public Future<Void> endMarks() {
             return fail("a restore ends no mark");
         }

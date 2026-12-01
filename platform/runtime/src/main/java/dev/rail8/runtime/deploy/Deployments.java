@@ -181,11 +181,14 @@ import java.util.stream.Stream;
  * deploy saves its {@link DeploymentRecord} (name, version,
  * repository, commit, content digest, the package's {@code deployedAt}, the pins of its dependencies and its at-least-once flows)
  * under the pool's lock, in one transaction that raises the pool's generation and fails when the generation is no longer the one
- * read under the lock, and waits for it within the stop deadline: the commit point. A save that fails
- * refuses a first deploy ({@link Kind#FAILED} "the deploy record was not written: &lt;cause&gt;", or "whether the deploy record was
- * written is unknown: ..." when it did not answer in time; the cleanup below) and rolls a
- * redeploy back as a failed start does (below), with that line as its first problem. Either way the generation this node applied
- * stays behind, so its next tick installs whatever the pool's records hold. Only once the record is written is the
+ * read under the lock, and waits for it within twice the stop deadline, longer than the store's own bound: the commit point. A
+ * save known to have written nothing refuses a first deploy ({@link Kind#FAILED} "the deploy record was not written: &lt;cause&gt;";
+ * the cleanup below) and rolls a redeploy back as a failed start does (below), with that line as its first problem. A save whose
+ * answer was lost ({@link DeploymentStore.RecordUnknown}), or that did not answer within that wait, refuses a first deploy, a
+ * redeploy and an undeploy alike with {@link RefusalCode#DEPLOY_RECORD_UNKNOWN} ("whether the deploy record was written is
+ * unknown: ...; this node runs what it ran before and follows the pool's record"), a redeploy rolled back as above; its audit
+ * row says {@code unknown}, and once the node's locks are free the node asks for a tick of {@link #follow} at once. Either way the
+ * generation this node applied stays behind, so its next tick installs whatever the pool's records hold. Only once the record is written is the
  * listing replaced, and {@code packages/<name>/} is pruned to the current directory, the previous one (the last other content the
  * package ran: a deploy of the running content keeps it), every one a running flow was built from — the directories this node
  * keeps — and every one a record pins (a
@@ -235,7 +238,8 @@ import java.util.stream.Stream;
  * the commit (its id once read, else as the deploy named it), the commit's author once the commit is read, and the outcome. A
  * deploy that writes its record writes its row in the same transaction ({@link PoolLock#save}): a row that cannot be written
  * fails the save, and the deploy is refused as after any other failed save. A refused deploy writes its row after the refusal
- * ({@link DeploymentStore#audit}); one that is not written is a WARNING and changes nothing more.
+ * ({@link DeploymentStore#audit}), waited for within the stop deadline; one that is not written then is a WARNING and changes
+ * nothing more.
  *
  * <p>Whatever refuses the deploy after the write began stops every flow it built and did not close yet (zero deadline), then
  * closes their deliveries' producers and asks their workers to close theirs, a worker's once the items it still runs finished
@@ -267,9 +271,11 @@ import java.util.stream.Stream;
  * ({@link Kind#CONFLICT}, or {@link Kind#STOPPING} while closing), or by a tick, waited for as a deploy waits; a closing node
  * ({@link Kind#STOPPING}); the pool's lock, taken and caught up with as a deploy takes it; a package the node does
  * not list ({@link Kind#NOT_FOUND}). Then, under the pool's lock, its record is deleted in one transaction that raises the pool's generation, as a save does, and writes
- * the undeploy's audit row (who undeployed, the package's version, repository and commit): the commit point. A delete
- * that fails is the node's {@link IOException} ("whether the deploy record ... was deleted is unknown: ..." when it did not answer in
- * time), and changes nothing else; the node's next tick follows whatever the pool's records hold.
+ * the undeploy's audit row (who undeployed, the package's version, repository and commit): the commit point, waited for as a
+ * save is. A delete known to have deleted nothing is the node's {@link IOException}, and changes nothing else; the node's next
+ * tick follows whatever the pool's records hold. A delete whose answer was lost, or that did not answer in time, changes
+ * nothing else either and is {@link RefusalCode#DEPLOY_RECORD_UNKNOWN} as a save is, with its own audit row saying
+ * {@code unknown} ({@link DeploymentStore#auditUndeploy}), and the node asks for a tick of {@link #follow} at once.
  * Then every flow of it that runs stops and closes as phase A stops a flow (a stop that fails is a WARNING and counts as settled),
  * the listing drops it, each at-least-once flow of it starts its drain (above), and {@code packages/<name>/} is pruned of every
  * directory no remaining record pins and no remaining flow or drain reads (a failure is a WARNING, the undeploy stands). A package that pins it runs on: its pin's directory stays while a record
@@ -310,6 +316,8 @@ public final class Deployments {
 
     private static final System.Logger LOG = System.getLogger(Deployments.class.getName());
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,63}");
+    /** How the refusal of a record's write whose outcome is unknown ends: what the node does next. */
+    private static final String RUNS_BEFORE = "; this node runs what it ran before and follows the pool's record";
     /** The most packages one deploy's dependency closure holds. */
     static final int MAX_CLOSURE = 100;
     /** How often a node follows the pool's records ({@link #startFollowing}). */
@@ -433,9 +441,9 @@ public final class Deployments {
      * the work queue admits their messages before a record names them ({@link #unrecorded}).
      */
     private volatile Set<String> unsaved = Set.of();
-    /** The end of the tick of {@link #follow} in flight; null while none runs. */
+    /** The end of the tick of {@link #follow} in flight; null while none runs. Set under {@link #follower}. */
     private volatile Future<Void> ticking;
-    /** Guards {@link #nextTick}. */
+    /** Guards {@link #nextTick}, and the start of a tick of {@link #follow}: one at a time. */
     private final Object follower = new Object();
     /** The next tick {@link #startFollowing} scheduled; null before the first. */
     private Timer.Cancellable nextTick;
@@ -949,6 +957,7 @@ public final class Deployments {
         // closing is read where the lock decides: a close that holds the lock (stopping) or took it before this deploy (closed)
         // has set it first, so no deploy starts a flow after close stopped them all
         lockForChange();
+        boolean unknown = false;   // the record's answer was lost: the node follows the pool's record once its locks are free
         try {
             if (closing) throw stopping();
             // the commit's id and its author once it is read: what the audit row names
@@ -960,8 +969,9 @@ public final class Deployments {
                 }
             } catch (DeployRefusedException refused) {
                 DeployRefusedException shown = scrubbed(refused);
+                unknown = refused.code() == RefusalCode.DEPLOY_RECORD_UNKNOWN;
                 if (actor != null) {
-                    audit(actor, repository, read, new JsonObject().put("expect", expect).put("outcome", "refused").put("error", shown.error()));
+                    audit(actor, repository, read, new JsonObject().put("expect", expect).put("outcome", unknown ? "unknown" : "refused").put("error", shown.error()));
                 }
                 throw shown;
             } catch (IOException | RuntimeException failed) {
@@ -974,6 +984,7 @@ public final class Deployments {
             }
         } finally {
             unlock();
+            if (unknown) followNow();
             if (actor != null) writeListing();
         }
     }
@@ -1119,12 +1130,12 @@ public final class Deployments {
     }
 
     /**
-     * Writes the audit row of a deploy that wrote no record; one that is not written is a WARNING. {@code read} is the commit as
-     * the deploy read it, and its author, null until the commit was read.
+     * Writes the audit row of a deploy that wrote no record, waited for within the stop deadline; one that is not written then is
+     * a WARNING. {@code read} is the commit as the deploy read it, and its author, null until the commit was read.
      */
     private void audit(Actor actor, String repository, String[] read, JsonObject outcome) {
         JsonObject detail = detail(repository, read[0], read[1], outcome);
-        Future<Void> written = Future.future(done -> records.audit(actor, repository, detail).onComplete(done));
+        Future<Void> written = bounded(Future.future(done -> records.audit(actor, repository, detail).onComplete(done)), "the write of the audit row");
         written.otherwiseEmpty().await();
         if (written.failed()) log(System.Logger.Level.WARNING, "the audit row of a deploy of " + repository + " at " + read[0] + " was not written: "
                 + reason(written.cause()), written.cause());
@@ -1205,6 +1216,7 @@ public final class Deployments {
         Objects.requireNonNull(by, "by");
         if (!NAME.matcher(name).matches()) throw badName(name);
         lockForChange();   // closing read where the lock decides, as a deploy reads it
+        boolean unknown = false;   // the delete's answer was lost: the node follows the pool's record once its locks are free
         try {
             if (closing) throw stopping();
             try {
@@ -1224,12 +1236,17 @@ public final class Deployments {
                     PoolLock pool = poolLock;
                     DeploymentRecord record = listed.record();
                     JsonObject audited = new JsonObject().put("version", record.version()).put("repository", record.repository()).put("commit", record.commit());
-                    Future<Long> deleted = bounded(Future.future(done -> pool.delete(name, by, audited).onComplete(done)), "the delete of the deploy record");
+                    Future<Long> deleting = Future.future(done -> pool.delete(name, by, audited).onComplete(done));
+                    Future<Long> deleted = bounded(deleting, recordWait(), "the delete of the deploy record did not complete within");
                     deleted.otherwiseEmpty().await();
+                    if (deleted.failed() && unknown(deleting, deleted)) {   // nothing else changed; the node follows whatever the pool holds
+                        unknown = true;
+                        String why = "whether the deploy record of package '" + name + "' was deleted is unknown: " + reason(deleted.cause()) + RUNS_BEFORE;
+                        auditUndeploy(by, name, audited.copy().put("outcome", "unknown").put("error", scrubber().text(why)));
+                        throw refused(Kind.FAILED, RefusalCode.DEPLOY_RECORD_UNKNOWN, why, Map.of("package", name));
+                    }
                     if (deleted.failed()) {   // nothing else changed; the node's next tick follows whatever the pool holds
-                        String undeleted = (deleted.cause() instanceof TimeoutException ? "whether the deploy record of package '" + name + "' was deleted is unknown: "
-                                : "the deploy record of package '" + name + "' was not deleted: ") + reason(deleted.cause());
-                        throw new IOException(undeleted, deleted.cause());
+                        throw new IOException("the deploy record of package '" + name + "' was not deleted: " + reason(deleted.cause()), deleted.cause());
                     }
                     applied = deleted.result();
                 }
@@ -1240,8 +1257,20 @@ public final class Deployments {
             }
         } finally {
             unlock();
+            if (unknown) followNow();
             writeListing();
         }
+    }
+
+    /**
+     * Writes the audit row of an undeploy whose delete's answer was lost, waited for within the stop deadline; one that is not
+     * written then is a WARNING.
+     */
+    private void auditUndeploy(Actor by, String name, JsonObject detail) {
+        Future<Void> written = bounded(Future.future(done -> records.auditUndeploy(by, name, detail).onComplete(done)), "the write of the audit row");
+        written.otherwiseEmpty().await();
+        if (written.failed()) log(System.Logger.Level.WARNING, "the audit row of an undeploy of package '" + name + "' was not written: "
+                + reason(written.cause()), written.cause());
     }
 
     /**
@@ -1475,6 +1504,21 @@ public final class Deployments {
         }
     }
 
+    /**
+     * Asks for a tick of {@link #follow} now, on a virtual thread of its own, beside the scheduled ones: after a record's write
+     * whose answer was lost, once the node's locks are free, so the node runs what the pool records without waiting for the next
+     * tick. A tick that runs already makes this one do nothing; a tick that fails is a WARNING.
+     */
+    private void followNow() {
+        Thread.ofVirtual().name("rail8-follow").start(() -> {
+            try {
+                follow();
+            } catch (IOException | RuntimeException failed) {
+                log(System.Logger.Level.WARNING, "a tick that follows the pool's records failed; the next one tries again: " + reason(failed), failed);
+            }
+        });
+    }
+
     /** One scheduled tick, then the next one scheduled; a tick that fails is a WARNING. */
     private void tick() {
         try {
@@ -1489,7 +1533,8 @@ public final class Deployments {
      * One tick: brings this node to the pool's records ({@link #reconcile}) — reads the pool's generation and records and, when the
      * generation moved since this node last applied one or a package is behind, installs and undeploys here what they name. It
      * writes no record and no audit row. A deploy, an undeploy or a restore holding the node's lock skips the tick, and one that
-     * comes while the tick runs waits for it ({@link #lockForChange}). A read that fails or does not answer within the stop
+     * comes while the tick runs waits for it ({@link #lockForChange}). One tick runs at a time: one asked for while another runs
+     * returns at once. A read that fails or does not answer within the stop
      * deadline changes nothing and turns {@link #health} DEGRADED until a tick reads the records; so does a tick that fails, until a
      * tick brings the node to them. {@link #close} aborts a git fetch the tick runs. A tick that took the node's lock writes what
      * this node runs ({@link #writeListing}) once it has ended, so a deploy waiting for it never waits for that write. Blocking: on
@@ -1499,7 +1544,10 @@ public final class Deployments {
      */
     public void follow() throws IOException {
         Promise<Void> ended = Promise.promise();
-        ticking = ended.future();
+        synchronized (follower) {
+            if (ticking != null) return;   // a tick runs: one at a time, and the next one follows
+            ticking = ended.future();
+        }
         boolean locked = false;
         try {
             if (!deploying.tryLock()) return;
@@ -2132,8 +2180,8 @@ public final class Deployments {
                                 .put("replaces", from.replaces()));
                 Map<String, Map<String, Set<Secret.Kind>>> uses = uses(now);
                 DeploymentStore.Configuration configuration = checked.configuration();
-                Future<Long> saved = bounded(Future.future(done -> pool.save(saving, uses, configuration, from.by(), audited).onComplete(done)),
-                        "the write of the deploy record");
+                Future<Long> writing = Future.future(done -> pool.save(saving, uses, configuration, from.by(), audited).onComplete(done));
+                Future<Long> saved = bounded(writing, recordWait(), "the write of the deploy record did not complete within");
                 saved.otherwiseEmpty().await();
                 List<String> changed = saved.failed() && saved.cause() instanceof SecretUsesRefused refused ? refused.problems()
                         : saved.failed() && saved.cause() instanceof DeploymentStore.ConfigurationChanged moved ? moved.problems() : null;
@@ -2143,11 +2191,15 @@ public final class Deployments {
                 }
                 if (saved.failed()) {
                     // the generation this node applied stays behind: its next tick installs whatever the pool holds
-                    boolean unknown = saved.cause() instanceof TimeoutException;
-                    String unrecorded = (unknown ? "whether the deploy record was written is unknown: " : "the deploy record was not written: ")
-                            + reason(saved.cause());
+                    if (unknown(writing, saved)) {
+                        String why = "whether the deploy record was written is unknown: " + reason(saved.cause()) + RUNS_BEFORE;
+                        if (running == null) throw refused(Kind.FAILED, RefusalCode.DEPLOY_RECORD_UNKNOWN, why, Map.of());   // the cleanup stops what started
+                        throw rollBack(Kind.FAILED, RefusalCode.DEPLOY_RECORD_UNKNOWN, version, "may or may not be recorded", List.of(why), running, retiring, started,
+                                packageDir, built, again);
+                    }
+                    String unrecorded = "the deploy record was not written: " + reason(saved.cause());
                     if (running == null) {   // a first deploy: the cleanup stops the flows that started
-                        throw refused(Kind.FAILED, unknown ? RefusalCode.DEPLOY_RECORD_UNKNOWN : RefusalCode.DEPLOY_UNRECORDED, unrecorded, Map.of());
+                        throw refused(Kind.FAILED, RefusalCode.DEPLOY_UNRECORDED, unrecorded, Map.of());
                     }
                     throw rollBack(Kind.FAILED, RefusalCode.ROLLED_BACK_UNRECORDED, version, "was not recorded", List.of(unrecorded), running, retiring, started, packageDir, built, again);
                 }
@@ -3604,15 +3656,39 @@ public final class Deployments {
      * {@link TimeoutException} ("{@code what} did not complete within the stop deadline ...") when the deadline comes first.
      */
     private <T> Future<T> bounded(Future<T> call, String what) {
+        return bounded(call, config.stopDeadline(), what + " did not complete within the stop deadline");
+    }
+
+    /**
+     * {@code call} bounded by {@code deadline} on the node's timer: completes as {@code call} does, or fails with a
+     * {@link TimeoutException} ("{@code timedOut} &lt;deadline&gt;") when the deadline comes first.
+     */
+    private <T> Future<T> bounded(Future<T> call, Duration deadline, String timedOut) {
         Promise<T> bounded = Promise.promise();
-        Duration deadline = config.stopDeadline();
-        Timer.Cancellable bound = timer.schedule(deadline, () -> bounded.tryFail(new TimeoutException(what + " did not complete within the stop deadline " + deadline)));
+        Timer.Cancellable bound = timer.schedule(deadline, () -> bounded.tryFail(new TimeoutException(timedOut + " " + deadline)));
         call.onComplete(done -> {
             bound.cancel();
             if (done.succeeded()) bounded.tryComplete(done.result());
             else bounded.tryFail(done.cause());
         });
         return bounded.future();
+    }
+
+    /**
+     * How long a deploy waits for its record's write and an undeploy for its delete: twice the stop deadline, longer than the
+     * store's own bound, the stop deadline, so a write the store answers as known at its bound is known here too.
+     */
+    private Duration recordWait() {
+        return config.stopDeadline().multipliedBy(2);
+    }
+
+    /**
+     * Whether a record's write that failed, {@code bounded} its answer within {@link #recordWait} and {@code call} the store's
+     * own, may have landed: the store said so ({@link DeploymentStore.RecordUnknown}), or the wait passed before the store
+     * answered — then the store's answer, whatever it is later, is not this one.
+     */
+    private static boolean unknown(Future<?> call, Future<?> bounded) {
+        return bounded.cause() instanceof DeploymentStore.RecordUnknown || bounded.cause() != call.cause();
     }
 
     /**
