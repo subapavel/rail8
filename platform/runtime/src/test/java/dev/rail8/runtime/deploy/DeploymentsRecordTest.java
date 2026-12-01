@@ -443,7 +443,9 @@ class DeploymentsRecordTest {
         untilWhile(undeploying, () -> rt.timer().pending() > pending, "the delete is bounded on the node's timer");
 
         rt.clock().advance(STOP_DEADLINE);
-        assertFalse(undeploying.isDone(), "at the stop deadline the store's own bound answers first: the undeploy waits longer");
+        // the fake timer fires what falls due inside advance(): a wait still armed now is longer than the stop deadline
+        assertEquals(pending + 1, rt.timer().pending(), "at the stop deadline the store's own bound answers first: the undeploy waits longer");
+        assertFalse(undeploying.isDone(), "the undeploy still waits");
         rt.clock().advance(STOP_DEADLINE);
         DeployRefusedException unknown = joinRefused(undeploying, "the delete did not answer in time");
         assertEquals(RefusalCode.DEPLOY_RECORD_UNKNOWN, unknown.code(), unknown.getMessage());
