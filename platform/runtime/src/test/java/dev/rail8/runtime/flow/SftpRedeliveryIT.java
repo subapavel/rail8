@@ -127,7 +127,8 @@ class SftpRedeliveryIT {
         def = FlowDefinition.from(doc);
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), blobs, rt.hasher(), Map.of(partner.scheme(), partner));
         builder = new FlowBuilder(runtime, List.of(), List.of(), Map.of("partner", new EndpointConfig("partner", URI.create("mock://partner"), Map.of())))
-                .recording(messages, Meter.system()).queue(queue).dlq(new PgDlq(pool)).intake(new PgIntake(pool, blobs, messages, queue));
+                .recording(messages, Meter.system()).queue(queue).dlq(new PgDlq(pool)).intake(new PgIntake(pool, PgIntake.connecting(vertx, new PgConnectOptions().setHost(pg.getHost()).setPort(pg.getMappedPort(5432))
+                .setDatabase(pg.getDatabaseName()).setUser(pg.getUsername()).setPassword(pg.getPassword()), new VertxTimer(vertx), Duration.ofSeconds(5)), blobs, messages, queue));
         SftpComponent component = new SftpComponent(blobs, new FakeIds("sd"), rt.timer(), rt.clock());
         Inbound in = sftp.endpoint("sftp-in", "/inbox", Map.of("intervalMs", 1000, "flow", def.id(), "maxBodyBytes", def.maxBodyBytes()));
         delivery = builder.delivery(def, DEMO);

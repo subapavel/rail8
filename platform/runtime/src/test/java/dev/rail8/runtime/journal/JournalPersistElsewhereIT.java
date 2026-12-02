@@ -62,7 +62,7 @@ class JournalPersistElsewhereIT {
 
     JournalWorld world(String node) throws Exception {
         JournalWorld w = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve(node)), node, s -> { },
-                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX));
+                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX)).connecting(db.options());
         worlds.add(w);
         return w;
     }

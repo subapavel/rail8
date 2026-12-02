@@ -69,7 +69,7 @@ class PgBodyRefsIT {
         db = CaseDatabase.create(pg, vertx, "body_refs_").migrated();
         a = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a",
                 s -> s.segmentRecords(1),   // a segment per record: sweeping one message's segment sweeps nothing else
-                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX));
+                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX)).connecting(db.options());
     }
 
     @AfterEach

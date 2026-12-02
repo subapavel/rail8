@@ -413,8 +413,18 @@ public final class Node implements AutoCloseable {
             };
             // the looks of the first LISTEN ended before the restore: its read does not find the work pool's queue full of them
             signals.start().await();
-            // grouped saves on the intake pool; the wake and the announce after a commit are fire-and-forget on the work pool
-            PgIntake intake = new PgIntake(intakePool, blobs, messages, work, workers, timer, config.intakeGroup(), signals);
+            // the wake and the announce after a commit are fire-and-forget on the work pool
+            // grouped saves on connections of the intake's own, at most one per group in flight; their status lookups on the intake pool
+            PgIntake intake = new PgIntake(intakePool, PgIntake.connecting(vertx, connectOptions(pg, "intake", config.nodeId()), timer, pg.poolWait()),
+                    blobs, messages, work, workers, timer, config.intakeGroup(), signals);
+            Runnable beforeIntake = closeSignals;
+            closeSignals = () -> {   // the intake's commit connections, after the flows and ingress that save
+                try {
+                    intake.close();
+                } finally {
+                    beforeIntake.run();
+                }
+            };
             Deployments restored = new Deployments(withStore, runtime, byScheme, clock, timer, stepFactories, expressions, messages, dlq, work,
                     Meter.system(), PgDeploymentStore.connecting(pool, vertx, connectOptions(pg, "deploy", config.nodeId()), store, timer, config.stopDeadline()),
                     intake, leases,

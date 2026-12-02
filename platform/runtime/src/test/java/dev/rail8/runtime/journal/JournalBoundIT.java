@@ -86,7 +86,7 @@ class JournalBoundIT {
         db = CaseDatabase.create(pg, vertx, "bound_").migrated();
         a = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a",
                 s -> s.maxBytes(MAX).segmentBytes(MAX).pendingBytes(512L << 10),
-                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX));
+                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX)).connecting(db.options());
         logs = new JournalFixture.LogCapture();
     }
 

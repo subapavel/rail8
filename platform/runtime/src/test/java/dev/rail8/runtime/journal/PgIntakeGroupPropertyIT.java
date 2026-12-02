@@ -79,7 +79,7 @@ class PgIntakeGroupPropertyIT {
                 .connectingTo(Node.connectOptions(new NodeConfig.Pg(pg.getHost(), pg.getMappedPort(5432), db.name(), pg.getUsername(), pg.getPassword(), 3)))
                 .with(new PoolOptions().setMaxSize(3)).using(vertx).build();
         dir = Files.createTempDirectory("intake-group-prop");
-        a = JournalWorld.open(vertx, pool, db.pool(), Files.createDirectories(dir.resolve("journal")), "node-a");
+        a = JournalWorld.open(vertx, pool, db.pool(), Files.createDirectories(dir.resolve("journal")), "node-a").connecting(db.options());
         sql("create function refuse_poison() returns trigger language plpgsql as $$ begin "
                 + "if new.id like '%-poison' then raise exception 'poison refused by the test'; end if; return new; end $$");
         sql("create trigger refuse_poison before insert on work for each row execute function refuse_poison()");
@@ -131,7 +131,7 @@ class PgIntakeGroupPropertyIT {
         String prefix = "t" + t + "-";
         int poison = poisonAt % calls.size();
         FakeTimer timer = new FakeTimer(FakeClock.at(Instant.parse("2026-11-04T10:00:00Z")));
-        PgIntake intake = new PgIntake(pool, a.blobs, a.messages, a.queue, timer, new NodeConfig.IntakeGroup(max, 1L << 20, Duration.ZERO, concurrency));
+        PgIntake intake = new PgIntake(pool, JournalWorld.committing(vertx, db.options()), a.blobs, a.messages, a.queue, timer, new NodeConfig.IntakeGroup(max, 1L << 20, Duration.ZERO, concurrency));
 
         List<String> ids = new ArrayList<>();
         List<Future<String>> saves = new ArrayList<>();

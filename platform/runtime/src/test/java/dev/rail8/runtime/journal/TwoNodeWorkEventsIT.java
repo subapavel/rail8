@@ -159,10 +159,10 @@ class TwoNodeWorkEventsIT {
             wire = new PgWire(pg.getHost(), pg.getMappedPort(5432));
             pool = PgBuilder.pool().connectingTo(db.options().setHost("127.0.0.1").setPort(wire.port()))
                     .with(new PoolOptions().setMaxSize(4)).using(vertx).build();
-            world = JournalWorld.open(vertx, pool, db.pool(), Files.createDirectories(tmp.resolve(id)), id);
+            world = JournalWorld.open(vertx, pool, db.pool(), Files.createDirectories(tmp.resolve(id)), id).connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
             signals = new PgWorkSignals(vertx, db.options(), pool, id, workers, rt.timer());
             signals.start().await(20, TimeUnit.SECONDS);
-            intake = new PgIntake(pool, world.blobs, world.messages, world.queue, workers, signals);
+            intake = new PgIntake(pool, JournalWorld.committing(vertx, db.options().setHost("127.0.0.1").setPort(wire.port())), world.blobs, world.messages, world.queue, workers, signals);
             claims = new PgIntakeHandoffIT.Claims(world.queue);
             Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), world.blobs, rt.hasher(), Map.of());
             worker = new FlowBuilder(runtime, List.of(hold), List.of(), Map.of()).recording(world.messages, Meter.system()).queue(claims)
@@ -384,7 +384,7 @@ class TwoNodeWorkEventsIT {
     }
 
     void savedDespiteTheThrow(EventNode a, EventNode b, dev.rail8.core.flow.WorkSignals refusing, java.util.concurrent.atomic.AtomicInteger tried) throws Exception {
-        PgIntake intake = new PgIntake(a.pool, a.world.blobs, a.world.messages, a.world.queue, a.workers, refusing);
+        PgIntake intake = new PgIntake(a.pool, JournalWorld.committing(vertx, db.options().setHost("127.0.0.1").setPort(a.wire.port())), a.world.blobs, a.world.messages, a.world.queue, a.workers, refusing);
         for (String id : List.of("m-far-1", "m-far-2")) {
             Envelope onB = b.world.arrive(id, bytes(2_000, id.hashCode()));
             BlobKey key = onB.body().key();

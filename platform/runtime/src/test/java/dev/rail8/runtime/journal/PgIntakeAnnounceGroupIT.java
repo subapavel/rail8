@@ -98,10 +98,10 @@ class PgIntakeAnnounceGroupIT {
         relayed = PgBuilder.pool().connectingTo(db.options().setHost("127.0.0.1").setPort(wire.port()))
                 .with(new PoolOptions().setMaxSize(2)).using(vertx).build();
         bPool = PgBuilder.pool().connectingTo(db.options()).with(new PoolOptions().setMaxSize(2)).using(vertx).build();
-        a = JournalWorld.open(vertx, relayed, db.pool(), Files.createDirectories(tmp.resolve("node-a")), "node-a");
-        b = JournalWorld.open(vertx, bPool, db.pool(), Files.createDirectories(tmp.resolve("node-b")), "node-b");
+        a = JournalWorld.open(vertx, relayed, db.pool(), Files.createDirectories(tmp.resolve("node-a")), "node-a").connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
+        b = JournalWorld.open(vertx, bPool, db.pool(), Files.createDirectories(tmp.resolve("node-b")), "node-b").connecting(db.options());
         FakeTimer window = new FakeTimer(FakeClock.at(Instant.parse("2026-11-11T10:00:00Z")));
-        intake = new PgIntake(a.pool, a.blobs, a.messages, a.queue, new Workers(), window,
+        intake = new PgIntake(a.pool, JournalWorld.committing(vertx, db.options().setHost("127.0.0.1").setPort(wire.port())), a.blobs, a.messages, a.queue, new Workers(), window,
                 new NodeConfig.IntakeGroup(64, 1L << 20, Duration.ofMillis(50), 1), firstThrows);
         relayed.query("select 1").execute().await();
     }

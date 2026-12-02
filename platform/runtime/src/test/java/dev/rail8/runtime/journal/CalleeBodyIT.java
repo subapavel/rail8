@@ -113,7 +113,7 @@ class CalleeBodyIT {
     }
 
     JournalWorld world() throws Exception {
-        return JournalWorld.open(vertx, relayed, db.pool(), Files.createDirectories(tmp.resolve("node-a")), "node-a");
+        return JournalWorld.open(vertx, relayed, db.pool(), Files.createDirectories(tmp.resolve("node-a")), "node-a").connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
     }
 
     // --- the caller and the callee

@@ -81,7 +81,7 @@ class JournalReadIT {
         db = CaseDatabase.create(pg, vertx, "journal_read_").migrated();
         a = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a",
                 s -> s.segmentRecords(1),   // a segment per record: a case sweeps one message's segment only
-                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX));
+                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX)).connecting(db.options());
     }
 
     @AfterEach
@@ -298,7 +298,7 @@ class JournalReadIT {
         a.close();   // this case's node has a bound of 4 entries, a segment per record
         a = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("journal-bound")), "node-c",
                 s -> s.segmentRecords(1),
-                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX, 4));
+                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX, 4)).connecting(db.options());
         List<Buffer> bodies = new java.util.ArrayList<>();
         List<BlobKey> keys = new java.util.ArrayList<>();
         for (int i = 1; i <= 5; i++) {
