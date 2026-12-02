@@ -28,6 +28,7 @@ import static dev.rail8.runtime.deploy.DeploymentsTest.within;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A consumer that breaks while its flow runs — its connection dropped, its listener closed — is stopped and, after a delay that
@@ -141,5 +142,37 @@ class DeploymentsBreakTest {
             rt.clock().advance(Duration.ZERO);   // fires what the tick armed once it did, time unmoved
             return live("shop/a").size() == 1 && deployments.restarting().isEmpty();
         }, "a fresh consumer of a runs: " + doors.events());
+    }
+
+    /**
+     * The node's timer refuses the next tick (its queue full): the node is DEGRADED and says so, and the next read of its health
+     * arms the tick again, so the node follows the pool's records and arms its consumers' attempts once the timer takes tasks again.
+     */
+    @Test
+    void aNextTickTheTimerRefusesIsArmedAgainByTheNextHealthRead() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean refuse = new java.util.concurrent.atomic.AtomicBoolean();
+        dev.rail8.api.Timer refusing = (delay, task) -> {
+            if (delay.equals(Deployments.FOLLOW_EVERY) && refuse.getAndSet(false)) throw new IllegalStateException("the event loop's queue is full");
+            return rt.timer().schedule(delay, task);
+        };
+        OnVirtualThread.call(() -> { deployments.close(); return null; });
+        Map<String, String> e = Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-2").toString());
+        Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
+        deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), refusing, List.of(), List.of(),
+                new InMemoryMessageStore(), new InMemoryDlq(), new InMemoryWorkQueue(rt.clock()), () -> 0L, new InMemoryDeploymentStore());
+        deployments.startFollowing();
+        assertEquals(1, rt.timer().pending(), "fixture: the first tick is armed");
+
+        refuse.set(true);   // the tick's next one, not the deadlines the tick arms
+        rt.clock().advance(Deployments.FOLLOW_EVERY);
+        until(() -> !refuse.get(), "the tick ran and asked for its next one");
+        Health[] seen = new Health[1];
+        until(() -> (seen[0] = deployments.health()).status() == Health.Status.DEGRADED, "the node whose next tick was refused is DEGRADED");
+        assertTrue(seen[0].detail().contains("the node's timer refused its next tick"), "and says why: " + seen[0]);
+        assertEquals(1, rt.timer().pending(), "the health read armed the tick again");
+        assertEquals(Health.up(), deployments.health(), "and the node is UP again");
+
+        rt.clock().advance(Deployments.FOLLOW_EVERY);
+        until(() -> rt.timer().pending() == 1, "the tick armed again ran and armed its next one");
     }
 }

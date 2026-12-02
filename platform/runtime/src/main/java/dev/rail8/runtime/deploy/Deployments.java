@@ -449,6 +449,8 @@ public final class Deployments {
     volatile Runnable skippedTick = () -> {};
     /** The next tick {@link #startFollowing} scheduled; null before the first. */
     private Timer.Cancellable nextTick;
+    /** Why the node's timer refused the next tick, which then waits for {@link #health} to arm it; null while one is armed. */
+    private volatile String unfollowed;
     /** The configuration of the environment this node holds: a deploy checks its flows' connections against it. */
     private final Environment environment;
     /** The producers of the connections the flows of {@code schemaVersion: 2} send through, over {@link #environment}. */
@@ -1507,10 +1509,24 @@ public final class Deployments {
     /**
      * Follows the pool's records from now on: a tick ({@link #follow}) every {@link #FOLLOW_EVERY} on the node's timer, each on a
      * virtual thread of its own and the next scheduled once the one before ended — at most one in flight — until {@link #close}.
+     * Never throws: a timer that refuses the tick (its queue full) is an ERROR, {@link #health} is DEGRADED, and the next read of
+     * the health arms the tick again.
      */
     public void startFollowing() {
+        String refused = null;
         synchronized (follower) {
-            if (!closing) nextTick = timer.schedule(FOLLOW_EVERY, () -> Thread.ofVirtual().name("rail8-follow").start(this::tick));
+            if (closing) return;
+            try {
+                nextTick = timer.schedule(FOLLOW_EVERY, () -> Thread.ofVirtual().name("rail8-follow").start(this::tick));
+                unfollowed = null;
+            } catch (RuntimeException timerRefused) {
+                refused = unfollowed == null ? reason(timerRefused) : null;
+                unfollowed = reason(timerRefused);
+                if (refused != null) {
+                    log(System.Logger.Level.ERROR, "the node's timer refused its next tick: this node follows the pool's records and arms its "
+                            + "consumers' next attempts again once a read of its health arms it: " + refused, timerRefused);
+                }
+            }
         }
     }
 
@@ -1887,18 +1903,22 @@ public final class Deployments {
 
     /**
      * The {@code deployments} check of the node's {@code /health}: DEGRADED while a package or a flow is listed FAILED or a
-     * flow's consumer waits for its next attempt, UP otherwise. It is never DOWN: what one package cannot run is that
+     * flow's consumer waits for its next attempt, or when the node's timer refused its next tick — which this read arms again —,
+     * UP otherwise. It is never DOWN: what one package cannot run is that
      * package's problem, and the node and its other packages keep running. The detail names each FAILED package and flow,
      * then each RESTARTING flow with its failures in a row and when the next attempt is due, never the cause; the wire
      * shows the status only.
      */
     public Health health() {
+        String timerRefused = unfollowed;
+        if (timerRefused != null) startFollowing();   // the tick the timer refused, armed again
         List<String> failed = new ArrayList<>();
         packages().stream().filter(p -> p.state() == DeployedPackage.State.FAILED).forEach(p -> failed.add("package " + p.name()));
         flows().stream().filter(f -> f.state() == DeployedFlow.State.FAILED).forEach(f -> failed.add("flow " + f.id()));
         List<String> waiting = restarting().entrySet().stream()
                 .map(e -> "flow " + e.getKey() + " (failure " + e.getValue().failures() + ", next attempt at " + e.getValue().next() + ")").toList();
         List<String> lagging = new ArrayList<>();
+        if (timerRefused != null) lagging.add("the node's timer refused its next tick: " + timerRefused);
         String notRead = unread;
         if (notRead != null) lagging.add("the pool's records could not be read: " + notRead);
         String notReconciled = unreconciled;

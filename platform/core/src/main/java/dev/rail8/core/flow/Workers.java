@@ -33,7 +33,10 @@ public final class Workers {
      * A slot of the worker holding {@code flow}'s place, reserved until it is run or cancelled: empty when no started worker of
      * {@code flow} here has its fence open, or the one holding the place is stopped, has no room left ({@code max − running −
      * reserved}, less what a claim in flight asked for) or knows of rows waiting for a claim (a new arrival never overtakes a
-     * spilled row).
+     * spilled row). The fences open and close outside this call: a reserve that overlaps the opening of a later worker's fence
+     * may still take a slot of the earlier worker it found open, one per reserve in flight at that moment. Such a slot is within
+     * that worker's room, which it checks under its own lock, and runs as any other: the item is written leased to the node and
+     * run by it, so nothing is lost.
      */
     public Optional<FlowWorker.Slot> reserve(String flow) {
         List<FlowWorker> workers = started.getOrDefault(Objects.requireNonNull(flow, "flow"), List.of());

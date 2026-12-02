@@ -841,22 +841,118 @@ class RestartingConsumerTest {
         assertEquals("the timer is closing", start.cause().getMessage());
     }
 
-    /** An attempt whose wait for the previous stop the timer refuses to bound waits for that stop, then runs. */
+    /** An attempt whose wait for the previous stop the timer refuses to bound fails: the next one waits for that stop, then runs. */
     @Test
-    void anAttemptWhoseWaitForThePreviousStopCannotBeBoundedWaitsForIt() {
+    void anAttemptWhoseWaitForThePreviousStopCannotBeBoundedIsTriedAgain() {
         Inner c1 = inner().holdStop();
-        Refusing refusing = new Refusing(3);   // bound, retry, the wait's bound
-        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, refusing, clock, UnaryOperator.identity());
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(3), clock, UnaryOperator.identity());   // bound, retry, the wait's bound
         assertTrue(restarting.start().await() == null);
         c1.breakNow("the session dropped");
         waitsFor(Duration.ofSeconds(1), 1);
 
         clock.advance(Duration.ofSeconds(1));
-        until(() -> refusing.calls.get() == 3, "the attempt asked for the wait's bound; log " + log);
+        waitsFor(Duration.ofSeconds(2), 2);
         assertEquals(1, built.size(), "nothing is built while c1's stop runs: " + log);
         c1.heldStop.complete();
+        clock.advance(Duration.ofSeconds(2));
         runs(2);
         restarting.stop().await();
+    }
+
+    /** A timer whose cancel of a task armed with a delay {@code throwing} accepts takes effect and then throws. */
+    final class CancelThrows implements dev.rail8.api.Timer {
+        final java.util.function.Predicate<Duration> throwing;
+
+        CancelThrows(java.util.function.Predicate<Duration> throwing) { this.throwing = throwing; }
+
+        @Override public Cancellable schedule(Duration delay, Runnable task) {
+            Cancellable c = timer.schedule(delay, task);
+            if (!throwing.test(delay)) return c;
+            return () -> {
+                c.cancel();
+                throw new IllegalStateException("the timer is closing");
+            };
+        }
+    }
+
+    /** A start bound whose cancel throws: the consumer that started runs all the same, and the stop stops it. */
+    @Test
+    void aStartBoundWhoseCancelThrowsLeavesTheConsumerRunning() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new CancelThrows(BOUND::equals), clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        restarting.stop().await();
+        assertEquals(1, c1.stops.get(), "the consumer that ran is stopped: " + log);
+    }
+
+    /** A restart whose cancel of the armed retry throws arms its own attempt all the same. */
+    @Test
+    void aRestartWhoseCancelOfTheRetryThrowsArmsItsAttempt() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new CancelThrows(RestartingConsumer.FIRST::equals), clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        waitsFor(Duration.ofSeconds(1), 1);
+
+        assertDoesNotThrow(restarting::restart);
+        assertEquals(1, timer.pending(), "the restart's attempt is armed: " + log);
+        clock.advance(Duration.ZERO);
+        runs(2);
+    }
+
+    /** A start that completes after its bound, before the stop: the stop waits for that consumer's stop. */
+    @Test
+    void aStopWaitsForAConsumerWhoseLateStartCompletedBeforeIt() {
+        Inner c1 = inner().holdStart().holdStop();
+        Future<Void> start = restarting(c1, false).start();
+        clock.advance(BOUND);
+        until(start::isComplete, "the start fails at its bound");
+        c1.heldStart.complete();
+        until(() -> c1.stops.get() == 1, "the late consumer is told to stop; log " + log);
+
+        Future<Void> stop = restarting.stop();
+        assertFalse(stop.isComplete(), "the stop waits for c1's stop");
+        c1.heldStop.complete();
+        stop.await();
+    }
+
+    /** A restart whose wait for the consumer before cannot be bounded: the attempt fails, the consumer waits, then runs. */
+    @Test
+    void aRestartWhoseWaitBoundIsRefusedWaitsForItsNextAttempt() {
+        Inner c1 = inner().holdStop();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(3), clock, UnaryOperator.identity());   // bound, restart, the wait's bound
+        assertTrue(restarting.start().await() == null);
+
+        restarting.restart();
+        clock.advance(Duration.ZERO);
+        until(() -> restarting.waiting().isPresent(), "listed waiting for its next attempt; log " + log);
+        c1.heldStop.complete();
+        clock.advance(Duration.ofSeconds(1));
+        runs(2);
+        restarting.stop().await();
+    }
+
+    /** A first start whose bound the timer refuses stops the consumer it was given. */
+    @Test
+    void aFirstStartWhoseBoundIsRefusedStopsItsConsumer() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(1), clock, UnaryOperator.identity());
+        until(restarting.start()::isComplete, "the start fails");
+        restarting.stop().await();
+        assertEquals(1, c1.stops.get(), "the consumer given is stopped: " + log);
+    }
+
+    /** A restart that replaces a waiting retry and whose arming the timer refuses lists the attempt due now. */
+    @Test
+    void aRefusedRestartListsItsAttemptDueNow() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(3), clock, UnaryOperator.identity());   // bound, retry, restart
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        waitsFor(Duration.ofSeconds(1), 1);
+
+        restarting.restart();
+        assertEquals(clock.instant(), restarting.waiting().orElseThrow().next(), "due now");
     }
 
     /** An inner consumer whose intake waits for the opening, counting its enables. */
