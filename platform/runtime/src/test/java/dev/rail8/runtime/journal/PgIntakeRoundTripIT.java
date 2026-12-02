@@ -85,7 +85,7 @@ class PgIntakeRoundTripIT {
                 .connectingTo(Node.connectOptions(new NodeConfig.Pg("127.0.0.1", wire.port(), db.name(), pg.getUsername(), pg.getPassword(), 1)))
                 .with(new PoolOptions().setMaxSize(1)).using(vertx).build();
         closing.add(() -> counted.close().await());
-        a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a");
+        a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a").connecting(Node.connectOptions(new NodeConfig.Pg("127.0.0.1", wire.port(), db.name(), pg.getUsername(), pg.getPassword(), 1)));
         closing.add(a);
         counted.query("select 1").execute().await();   // the one connection is open before any count starts
     }

@@ -127,7 +127,7 @@ class PgIntakeJournalIT {
     }
 
     JournalWorld world() throws Exception {
-        JournalWorld w = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a");
+        JournalWorld w = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a").connecting(db.options());
         closing.add(w);
         return w;
     }
@@ -153,7 +153,7 @@ class PgIntakeJournalIT {
                 .with(new PoolOptions().setMaxSize(1)).using(vertx).build();
         closing.add(() -> counted.close().await());
         // the journal's own rows on the case pool: only the intake's statements cross the counted wire
-        JournalWorld a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a");
+        JournalWorld a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a").connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
         closing.add(a);
         counted.query("select 1").execute().await();   // the one connection is open before the count starts
         Buffer bytes = bytes(3_000, 1);
@@ -219,7 +219,7 @@ class PgIntakeJournalIT {
                     .with(new PoolOptions().setMaxSize(1)).using(vertx).build();
             closing.add(() -> counted.close().await());
             // the journal's own rows on the case pool: only the intake's statements cross the counted wire
-            JournalWorld a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a");
+            JournalWorld a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a").connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
             closing.add(a);
             counted.query("select 1").execute().await();   // the one connection is open before the count starts
             Buffer bytes = bytes(3_000, 3);

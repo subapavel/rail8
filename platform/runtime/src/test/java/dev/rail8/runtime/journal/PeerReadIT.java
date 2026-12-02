@@ -104,8 +104,8 @@ class PeerReadIT {
     @BeforeEach
     void open() throws Exception {
         db = CaseDatabase.create(pg, vertx, "peer_read_").migrated();
-        a = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("node-a")), "node-a");
-        b = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("node-b")), "node-b");
+        a = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("node-a")), "node-a").connecting(db.options());
+        b = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("node-b")), "node-b").connecting(db.options());
         vertxB = Vertx.vertx(new VertxOptions().setEventLoopPoolSize(1));
         server = PeerServer.listen(vertx, config(16), identity("node-a"), a.journal, timerA).await(20, TimeUnit.SECONDS);
         wire = new FrameRelay("127.0.0.1", server.port());

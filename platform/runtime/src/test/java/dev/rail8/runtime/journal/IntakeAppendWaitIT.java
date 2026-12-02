@@ -68,7 +68,7 @@ class IntakeAppendWaitIT {
         db = CaseDatabase.create(pg, vertx, "append_wait_").migrated();
         a = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a",
                 s -> s.recordMax(4096).pendingBytes(8192).appendWait(APPEND_WAIT).segmentAge(Duration.ofHours(1)),
-                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX));
+                new TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX)).connecting(db.options());
     }
 
     @AfterEach

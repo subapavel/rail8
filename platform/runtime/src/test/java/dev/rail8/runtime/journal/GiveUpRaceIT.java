@@ -60,7 +60,7 @@ class GiveUpRaceIT {
     @BeforeEach
     void open() throws Exception {
         db = CaseDatabase.create(pg, vertx, "give_up_").migrated();
-        a = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a");
+        a = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a").connecting(db.options());
     }
 
     @AfterEach

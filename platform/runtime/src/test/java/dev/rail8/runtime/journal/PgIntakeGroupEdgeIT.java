@@ -89,11 +89,11 @@ class PgIntakeGroupEdgeIT {
         wire = new PgWire(pg.getHost(), pg.getMappedPort(5432));
         closing.add(wire);
         counted = pool(wire.port(), 4);
-        a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a");
+        a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a").connecting(Node.connectOptions(new NodeConfig.Pg("127.0.0.1", wire.port(), db.name(), pg.getUsername(), pg.getPassword(), 1)));
         closing.add(a);
         clock = FakeClock.at(Instant.parse("2026-11-04T10:00:00Z"));
         timer = new FakeTimer(clock);
-        intake = new PgIntake(counted, a.blobs, a.messages, a.queue, timer, ONE_SLOT);
+        intake = new PgIntake(counted, JournalWorld.committing(vertx, Node.connectOptions(new NodeConfig.Pg("127.0.0.1", wire.port(), db.name(), pg.getUsername(), pg.getPassword(), 1))), a.blobs, a.messages, a.queue, timer, ONE_SLOT);
     }
 
     @AfterEach
@@ -251,7 +251,7 @@ class PgIntakeGroupEdgeIT {
                 accepted.completeExceptionally(e);
             }
         });
-        PgIntake dead = new PgIntake(pool(mute.getLocalPort(), 1), a.blobs, a.messages, a.queue, timer, ONE_SLOT);
+        PgIntake dead = new PgIntake(pool(mute.getLocalPort(), 1), JournalWorld.committing(vertx, db.options().setHost("127.0.0.1").setPort(mute.getLocalPort())), a.blobs, a.messages, a.queue, timer, ONE_SLOT);
         Future<String> first = call(dead, a.arrive("m-0", bytes(500, 10)), FLOW);
         Socket held = accepted.get(20, TimeUnit.SECONDS);
         Future<String> m1 = call(dead, a.arrive("m-1", bytes(500, 11)), FLOW);
@@ -277,7 +277,7 @@ class PgIntakeGroupEdgeIT {
      */
     @Test
     void aGroupWhollyDecidedWhileItWaitsForItsConnectionSendsNothing() throws Exception {
-        PgIntake two = new PgIntake(counted, a.blobs, a.messages, a.queue, timer, new NodeConfig.IntakeGroup(64, 1L << 20, Duration.ofMillis(50), 2));
+        PgIntake two = new PgIntake(counted, JournalWorld.committing(vertx, Node.connectOptions(new NodeConfig.Pg("127.0.0.1", wire.port(), db.name(), pg.getUsername(), pg.getPassword(), 1))), a.blobs, a.messages, a.queue, timer, new NodeConfig.IntakeGroup(64, 1L << 20, Duration.ofMillis(50), 2));
         PgWire.Held commit = wire.holdNext(PgWire.query("COMMIT"));
         Future<String> plugged = call(two, a.arrive("m-plug", bytes(500, 20)), FLOW);
         commit.awaitReached();

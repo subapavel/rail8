@@ -21,6 +21,9 @@ import dev.rail8.runtime.time.VertxTimer;
 import dev.rail8.testkit.InMemoryBlobStore;
 import dev.rail8.testkit.PostgresImage;
 import io.vertx.core.Future;
+import io.vertx.sqlclient.SqlConnection;
+import java.time.Duration;
+import java.util.function.Supplier;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
@@ -153,6 +156,12 @@ class PgIntakeIT {
     /** A connection wait above this fails the statement: well inside {@code settled}'s 20 s. */
     static final int POOL_WAIT_SECONDS = 5;
 
+    /** Commit connections of their own to the case's database, as the node gives its intake. */
+    static Supplier<Future<SqlConnection>> committing(Vertx vertx, PostgreSQLContainer container, String database) {
+        return PgIntake.connecting(vertx, new PgConnectOptions().setHost(container.getHost()).setPort(container.getMappedPort(5432)).setDatabase(database)
+                .setUser(container.getUsername()).setPassword(container.getPassword()), new VertxTimer(vertx), Duration.ofSeconds(POOL_WAIT_SECONDS));
+    }
+
     static Pool pool(Vertx vertx, PostgreSQLContainer container, String database, int maxSize) {
         return PgBuilder.pool().connectingTo(new PgConnectOptions().setHost(container.getHost()).setPort(container.getMappedPort(5432)).setDatabase(database)
                 .setUser(container.getUsername()).setPassword(container.getPassword()))
@@ -179,7 +188,7 @@ class PgIntakeIT {
         journal = TestJournals.open(other, java.nio.file.Files.createDirectories(spool.resolve("node-1")), "node-1");
         blobs = blobs(journal, pool);
         messages = new PgMessageStore(pool, new VertxTimer(vertx), BatchingWriter.Options.defaults());
-        intake = new PgIntake(pool, blobs, messages, new PgWorkQueue(pool, "node-1"));
+        intake = new PgIntake(pool, committing(vertx, pg, database), blobs, messages, new PgWorkQueue(pool, "node-1"));
         // only the retention job deletes from bodies (P2-07): a save path that deletes fails its case
         sql("create function bodies_never_deleted() returns trigger language plpgsql as "
                 + "$$ begin raise exception 'a DELETE on bodies: only the retention job deletes (P2-07)'; end $$");
@@ -309,7 +318,7 @@ class PgIntakeIT {
      */
     @Test
     void aSaveIsKeptOnlyForAFlowThePoolRunsRetiresOrTheNodeNames() {
-        PgIntake admitting = new PgIntake(pool, blobs, messages, new PgWorkQueue(pool, "node-1", null, new VertxTimer(vertx), () -> Set.of("shop/named")));
+        PgIntake admitting = new PgIntake(pool, committing(vertx, pg, database), blobs, messages, new PgWorkQueue(pool, "node-1", null, new VertxTimer(vertx), () -> Set.of("shop/named")));
         sql("insert into deployments (package, version, repository, commit, content, deployed_at, dependencies, at_least_once) values "
                 + "('shop', '1.0.0', 'shop', repeat('1', 40), 'sha256:' || repeat('1', 64), now(), '[]'::jsonb, '{shop/recorded}')");
         mark(other, "shop/retired");

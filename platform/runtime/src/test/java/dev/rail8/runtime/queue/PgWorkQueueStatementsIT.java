@@ -186,7 +186,8 @@ class PgWorkQueueStatementsIT {
                     journal.journal(), journal.tenant(), pool);
             PgWorkQueue queue = new PgWorkQueue(pool, node);
             dev.rail8.core.flow.Workers workers = new dev.rail8.core.flow.Workers();
-            dev.rail8.runtime.store.PgIntake intake = new dev.rail8.runtime.store.PgIntake(pool, blobs, messages, queue, workers);
+            dev.rail8.runtime.store.PgIntake intake = new dev.rail8.runtime.store.PgIntake(pool,
+                    dev.rail8.runtime.store.PgIntake.connecting(vertx, through(queueWire), new dev.rail8.runtime.time.VertxTimer(vertx), java.time.Duration.ofSeconds(5)), blobs, messages, queue, workers);
             dev.rail8.testkit.FakeRuntime rt = dev.rail8.testkit.FakeRuntime.create();
             dev.rail8.api.Runtime runtime = new dev.rail8.api.Runtime(rt.clock(), rt.timer(), rt.ids(), blobs, rt.hasher(), java.util.Map.of());
             dev.rail8.api.StepFactory pass = new dev.rail8.api.StepFactory() {
