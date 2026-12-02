@@ -273,8 +273,8 @@ public final class FlowWorker {
             if (stopped || tick != null) return;
             long every = Math.max(1, policy.pollInterval().toMillis());
             tick = timer.schedule(policy.pollInterval().plusMillis(Math.floorMod(flow.hashCode(), every)), this::tick);
+            workers.register(flow, this);   // under the lock: a stop never runs between the start and the register
         }
-        workers.register(flow, this);
         pollFor("at the start");
     }
 
@@ -285,8 +285,8 @@ public final class FlowWorker {
      * reserved run to their end and keep their lease renewed; a finished item takes no next one and polls no more.
      */
     public void stop() {
-        try {
-            synchronized (lock) {
+        synchronized (lock) {
+            try {
                 stopped = true;
                 dues.clear();   // the rows wait in the queue for whichever worker claims them at their due
                 Timer.Cancellable[] armed = {tick, leaseEnd, retryWake};
@@ -305,9 +305,9 @@ public final class FlowWorker {
                     }
                 }
                 if (thrown != null) throw thrown;
+            } finally {
+                workers.deregister(flow, this);   // whatever a cancel threw, this worker takes no hand-off and no wake from now on
             }
-        } finally {
-            workers.deregister(flow, this);   // whatever a cancel threw, this worker takes no hand-off and no wake from now on
         }
     }
 

@@ -37,8 +37,12 @@ import java.util.function.UnaryOperator;
  * runs: one that completes before its start succeeded counts right after it, and one of an inner that no longer runs is
  * ignored.
  *
- * <p>A next attempt the timer refuses to arm leaves the consumer waiting — listed RESTARTING — with nothing armed, and logs a
- * WARNING; {@link #rearm()}, which the node's tick calls, arms it, due when it was due or at once if that passed.
+ * <p>Every arming of the next attempt — a retry, a break's, a restart's — replaces the one armed before: of the timer's tasks,
+ * only the latest arming's starts an attempt, so two attempts never follow one another unasked. A next attempt the timer
+ * refuses to arm leaves the consumer waiting — listed RESTARTING — with nothing armed, and logs a WARNING; {@link #rearm()},
+ * which the node's tick calls, arms it, due when it was due or at once if that passed. An attempt whose start bound the timer
+ * refuses fails as a start that failed, its consumer's start never called; one whose wait for the consumer before it cannot
+ * be bounded waits for that stop.
  *
  * <p>{@link #enable()} opens the intake of the inner consumer whose start is in flight and of the one that runs, when it is
  * {@link Deferred}; a consumer built later reads its flow's opening itself.
@@ -92,8 +96,11 @@ final class RestartingConsumer implements Consumer {
     /** A WARNING was logged and the consumer has not run since: further failures are DEBUG. */
     private boolean warned;
     private Waiting waiting;
-    /** The next attempt waits and the timer refused to arm it: {@link #rearm()} arms it. */
+    /** The next attempt waits and the timer refused to arm it: {@link #rearm()} arms it, due at {@link #due}. */
     private boolean unarmed;
+    private Instant due;
+    /** The arming that owns the next attempt: a timer task of an earlier one, replaced since, starts nothing. */
+    private long armed;
     /** The inner consumer whose start an attempt called and that does not run yet: {@link #enable()} reaches it too. */
     private Consumer starting;
     private Timer.Cancellable next = () -> false;
@@ -169,8 +176,8 @@ final class RestartingConsumer implements Consumer {
      */
     void rearm() {
         synchronized (this) {
-            if (!unarmed || stopping || waiting == null) return;
-            Duration left = Duration.between(clock.instant(), waiting.next());
+            if (!unarmed || stopping) return;
+            Duration left = Duration.between(clock.instant(), due);
             arm(left.isNegative() ? Duration.ZERO : left);
         }
     }
@@ -195,13 +202,21 @@ final class RestartingConsumer implements Consumer {
         }
     }
 
-    /** Schedules the next attempt after {@code delay}; a timer that refuses leaves it unarmed, a WARNING. Called under the lock. */
+    /**
+     * Schedules the next attempt after {@code delay}, in place of any armed before: the one arming that owns the next attempt.
+     * A timer that refuses leaves it unarmed and listed waiting, a WARNING. Called under the lock.
+     */
     private void arm(Duration delay) {
+        next.cancel();
+        long owner = ++armed;
+        due = clock.instant().plus(delay);
         try {
-            next = timer.schedule(delay, this::fire);
+            next = timer.schedule(delay, () -> fire(owner));
             unarmed = false;
         } catch (RuntimeException refused) {
+            next = () -> false;
             unarmed = true;
+            if (waiting == null) waiting = new Waiting(failures, due, refused);
             LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': the timer refused its consumer's next attempt; the node's tick arms it again: " + refused, refused);
         }
     }
@@ -267,19 +282,17 @@ final class RestartingConsumer implements Consumer {
             } else if (waiting == null) {
                 return;   // a failed start not tried again, or a restart's attempt already due: nothing runs, nothing waits
             }
-            next.cancel();
-            next = timer.schedule(Duration.ZERO, this::fire);
-            unarmed = false;   // the attempt is armed now: the node's tick arms no second one
+            arm(Duration.ZERO);
         }
         if (inner != null) giveUp(inner, Future.succeededFuture(), down);
         LOG.log(System.Logger.Level.INFO, "flow '" + flow + "': its consumer starts again: the configuration of its connection changed");
     }
 
-    /** The timer's task: the next attempt on a virtual thread of its own, never on the timer's thread. */
-    private void fire() {
+    /** The timer's task of the arming {@code owner}: the next attempt on a virtual thread of its own, never on the timer's thread. */
+    private void fire(long owner) {
         Promise<Void> ended = Promise.promise();
         synchronized (this) {
-            if (stopping) return;   // fired as stop() cancelled it
+            if (stopping || owner != armed) return;   // fired as stop() cancelled it, or a later arming replaced it
             attempt = ended.future();
         }
         Thread.ofVirtual().name("rail8-consumer-" + flow).start(() -> {
@@ -296,7 +309,15 @@ final class RestartingConsumer implements Consumer {
         }
         if (before.isComplete()) return;
         Promise<Void> late = Promise.promise();
-        Timer.Cancellable limit = timer.schedule(bound, () -> late.tryComplete());
+        Timer.Cancellable limit;
+        try {
+            limit = timer.schedule(bound, () -> late.tryComplete());
+        } catch (RuntimeException refused) {   // no bound: it waits for that stop, as for a polling consumer
+            LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': the timer refused the bound of the wait for its consumer before; the next one "
+                    + "starts once it stopped: " + refused, refused);
+            Future.any(before, stopRequested.future()).otherwiseEmpty().await();
+            return;
+        }
         Future.any(before, stopRequested.future(), late.future()).otherwiseEmpty().await();
         limit.cancel();
         if (before.isComplete() || stopRequested.future().isComplete()) return;
@@ -336,11 +357,20 @@ final class RestartingConsumer implements Consumer {
             }
         }
         Consumer inner = c;
+        Promise<Void> bounded = Promise.promise();
+        Timer.Cancellable limit;
+        try {
+            limit = timer.schedule(bound, () -> bounded.tryFail(new TimeoutException("its start did not complete within " + bound)));
+        } catch (RuntimeException refused) {   // its start cannot be bounded: it is not called, and the attempt fails as a failed start
+            boolean retried = retrying();
+            outcome.fail(refused);
+            if (retried) failed(refused, "could not be bounded");
+            ended.complete();
+            return;
+        }
         synchronized (this) {
             starting = inner;
         }
-        Promise<Void> bounded = Promise.promise();
-        Timer.Cancellable limit = timer.schedule(bound, () -> bounded.tryFail(new TimeoutException("its start did not complete within " + bound)));
         Future<Void> call = call(inner::start);
         call.onComplete(r -> {
             if (r.succeeded()) bounded.tryComplete();

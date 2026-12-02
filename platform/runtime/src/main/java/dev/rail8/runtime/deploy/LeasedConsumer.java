@@ -19,7 +19,8 @@ import java.util.function.Supplier;
  *
  * <p>{@link #start} completes at once and, when its intake is open, schedules tick 0 on the timer. A shut intake — a flow
  * whose deploy is not recorded yet — asks no lease and starts nothing until {@link #enable}, which schedules tick 0 at once;
- * a timer that refuses tick 0 breaks the instance with its refusal (neither call throws). Each tick runs on a virtual thread of its own, the next
+ * a timer that refuses tick 0 breaks the instance with its refusal (neither call throws), and so does one that refuses a later
+ * tick or a hold's bound, which first stops the inner consumer at once. Each tick runs on a virtual thread of its own, the next
  * one scheduled when it ended (fixed delay): it reads t0; stops the inner consumer if its validity ran out (no hold confirmed in
  * time); asks the lease store to hold the key, the wait bounded on the timer by the renew period — while a consumer runs, by the
  * validity left at t0 if that is shorter — the bound cancelled once the answer came. True: valid until t0 + ttl, and an inner
@@ -37,11 +38,12 @@ import java.util.function.Supplier;
  * inner and releases the lease, and later starts a fresh one, with an owner of its own. A lease lost to another owner is no
  * break: the instance waits on standby and asks again at its next tick.
  *
- * <p>{@link #stop} cancels the next tick and tells the inner consumer that runs to stop at once (it takes no new file; its
- * stop awaits the file in flight); from then on no inner consumer starts, whatever a tick in flight is answered — one whose
- * start was in flight is stopped as soon as it started. Once that stop settled and the tick in flight ended, it releases the
- * lease — a failed release is a WARNING, the lease lapses after its ttl — and completes as the inner stop did. An instance
- * that holds no lease (never held, lost, lapsed) releases nothing.
+ * <p>{@link #stop} tells the inner consumer that runs to stop at once (it takes no new file; its stop awaits the file in flight);
+ * from then on no inner consumer starts, whatever a tick is answered — one whose start was in flight is stopped as soon as it
+ * started — and the ticks go on renewing the lease while that stop runs. Once it settled, it cancels the next tick and, once the
+ * tick in flight ended, releases the lease — a failed release is a WARNING, the lease lapses after its ttl — and completes as
+ * the inner stop did. It releases whenever a hold was asked and not refused since, an unanswered one included; an instance
+ * whose last answer was a refusal, or that never asked, releases nothing.
  */
 final class LeasedConsumer implements Consumer, Deferred {
 
@@ -71,9 +73,13 @@ final class LeasedConsumer implements Consumer, Deferred {
     private volatile Instant validUntil = NONE;
     /** The last hold failed or found no answer in time: a failure again is no change of state. */
     private volatile boolean failing;
+    /** A hold was asked and not refused since, nor released: the lease may be this owner's. */
+    private volatile boolean mayHold;
 
     // guarded by this
     private boolean stopping;
+    /** The stop of the inner consumer that ran at {@link #stop} settled: no further tick. */
+    private boolean drained;
     /** Started with its intake shut, or its tick 0 refused by the timer: {@link #enable} schedules tick 0. */
     private boolean deferred;
     /** {@link #broken} failed: no further tick. */
@@ -153,19 +159,25 @@ final class LeasedConsumer implements Consumer, Deferred {
 
     @Override
     public Future<Void> stop() {
-        Future<Void> tick;
         Consumer running;
         synchronized (this) {
             stopping = true;
-            next.cancel();
-            tick = ticking;
             running = inner;
             inner = null;
         }
-        // the running consumer takes no new file from now on; the tick in flight starts none and stops one it started meanwhile
+        // the running consumer takes no new file from now on, and the ticks go on renewing the lease while its file is in flight;
+        // a tick starts no consumer, and stops one it started meanwhile
         Future<Void> innerStopped = running == null ? Future.succeededFuture() : call(running::stop);
-        return Future.join(innerStopped.otherwiseEmpty(), tick).transform(both -> {
-            if (running == null && !validUntil.isAfter(NONE)) return Future.succeededFuture();   // it holds nothing: another node's lease stays
+        return innerStopped.otherwiseEmpty().transform(settled -> {
+            Future<Void> tick;
+            synchronized (this) {
+                drained = true;
+                next.cancel();
+                tick = ticking;
+            }
+            return tick;
+        }).transform(ended -> {
+            if (!mayHold) return Future.succeededFuture();   // it holds nothing: another node's lease stays
             return release().transform(released -> innerStopped);
         });
     }
@@ -174,7 +186,7 @@ final class LeasedConsumer implements Consumer, Deferred {
     private void fire() {
         Promise<Void> ended = Promise.promise();
         synchronized (this) {
-            if (stopping) return;   // fired as stop() cancelled it
+            if (drained || broke) return;   // fired as stop() or a break cancelled it
             ticking = ended.future();
         }
         Thread.ofVirtual().name("rail8-lease-" + owner).start(() -> tick(ended));
@@ -182,11 +194,18 @@ final class LeasedConsumer implements Consumer, Deferred {
 
     private void tick(Promise<Void> ended) {
         Duration delay = renewEvery;
+        RuntimeException refused = null;
         try {
             try {
                 Instant t0 = clock.instant();
                 if (!t0.isBefore(validUntil)) lapse();   // its validity ran out while no hold was confirmed
-                Outcome answer = hold(upTo(t0));
+                Outcome answer;
+                try {
+                    answer = hold(upTo(t0));
+                } catch (RuntimeException timerRefused) {   // the timer refused the hold's bound: nothing was asked
+                    refused = timerRefused;
+                    return;
+                }
                 failing = answer == Outcome.UNKNOWN;
                 if (answer == Outcome.HELD) validUntil = t0.plus(ttl);
                 else if (answer == Outcome.REFUSED) validUntil = NONE;   // lost: another owner holds it
@@ -199,12 +218,27 @@ final class LeasedConsumer implements Consumer, Deferred {
                 delay = upTo(now);
             } finally {
                 synchronized (this) {
-                    if (!stopping && !broke) next = timer.schedule(delay, this::fire);
+                    if (refused == null && !drained && !broke) {
+                        try {
+                            next = timer.schedule(delay, this::fire);
+                        } catch (RuntimeException timerRefused) {
+                            refused = timerRefused;
+                        }
+                    }
                 }
+                if (refused != null) refused(refused);
             }
         } finally {
             ended.complete();   // whatever the scheduling did: a stop() waiting on this tick never waits for ever
         }
+    }
+
+    /** The timer refused a tick or a hold's bound: the inner consumer stops at once and the instance breaks with the refusal. */
+    private void refused(RuntimeException refused) {
+        LOG.log(System.Logger.Level.WARNING, "the poller lease " + key + " of " + owner + ": the timer refused its next schedule; its consumer stops "
+                + "and a fresh instance starts after its delay: " + refused, refused);
+        lapse();
+        end(refused);
     }
 
     /** The renew period, cut to the validity left at {@code at} while a consumer runs: no wait outlasts that validity. */
@@ -218,10 +252,13 @@ final class LeasedConsumer implements Consumer, Deferred {
     private Outcome hold(Duration bound) {
         Promise<Boolean> answered = Promise.promise();
         Timer.Cancellable limit = timer.schedule(bound, () -> answered.tryFail(new TimeoutException("no answer within " + bound)));
+        mayHold = true;
         Future.<Boolean>future(asked -> leases.hold(key, owner, ttl).onComplete(asked)).onComplete(answered::tryComplete, answered::tryFail);
-        return answered.future().andThen(settled -> limit.cancel())
+        Outcome outcome = answered.future().andThen(settled -> limit.cancel())
                 .map(held -> held ? Outcome.HELD : Outcome.REFUSED)
                 .otherwise(this::unanswered).await();
+        if (outcome == Outcome.REFUSED) mayHold = false;   // another owner holds it
+        return outcome;
     }
 
     /**
@@ -272,6 +309,7 @@ final class LeasedConsumer implements Consumer, Deferred {
         taken.compose(c -> settled(call(c::stop), "the consumer under the poller lease " + key + " of " + owner + " that did not start "
                 + "did not stop cleanly")).otherwiseEmpty().await();
         release().await();
+        mayHold = false;
         validUntil = NONE;
         end(started.cause());
     }

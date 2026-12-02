@@ -600,6 +600,86 @@ class LeasedConsumerTest {
         assertEquals(List.of(KEY + " " + OWNER), leases.releases().stream().map(r -> r.key() + " " + r.owner()).toList(), "released after: " + log);
     }
 
+    /** A stop keeps renewing the lease while the consumer's file is in flight, past the ttl of the last hold before the stop. */
+    @Test
+    void aStopKeepsRenewingTheLeaseUntilTheConsumersStopSettled() throws Exception {
+        leases.otherwise(Answer.TRUE);
+        Promise<Void> c1Stops = pollers.holdStop(1);
+        leased.start();
+        settledTickAt(T0, 1);
+
+        OnVirtualThread.Call<Void> stopping = stopping();
+        until(() -> log.contains("stop c1"), "the stop reaches the running consumer: " + log);
+        settledTickAt(t(10), 2);
+        settledTickAt(t(20), 3);
+        settledTickAt(t(30), 4);   // past the ttl of the hold before the stop: the lease is still this owner's
+        assertEquals(List.of(), leases.releases(), "no release while the file is in flight: " + log);
+
+        c1Stops.complete();
+        OnVirtualThread.join(stopping);
+        assertEquals(List.of(KEY + " " + OWNER), leases.releases().stream().map(r -> r.key() + " " + r.owner()).toList(), "released after: " + log);
+        assertEquals(0, timer.pending(), "no tick after the stop: " + log);
+    }
+
+    /** A renewal answered false after the stop: another owner holds the lease, and the stop releases nothing. */
+    @Test
+    void aStopWhoseRenewalIsRefusedReleasesNothing() throws Exception {
+        leases.next(Answer.TRUE).next(Answer.HANG);
+        leased.start();
+        settledTickAt(T0, 1);
+        Hold renewal = tickAt(t(10), 2);
+        quiet(renewal.thread(), "the renewal waits for its hold");
+
+        OnVirtualThread.Call<Void> stopping = stopping();
+        until(() -> log.contains("stopped c1"), "the running consumer stopped: " + log);
+        renewal.answer().complete(false);
+        OnVirtualThread.join(stopping);
+        assertEquals(List.of(), leases.releases(), "the lease is another owner's: " + log);
+    }
+
+    /** A first hold whose answer did not come in time may have been granted: the stop releases it. */
+    @Test
+    void aFirstHoldWithNoAnswerInTimeIsReleasedAtTheStop() throws Exception {
+        leases.next(Answer.HANG);
+        leased.start();
+        Hold first = tickAt(T0, 1);
+        quiet(first.thread(), "tick 0 waits for its hold");
+
+        OnVirtualThread.Call<Void> stopping = stopping();
+        clock.advance(RENEW);   // the hold's bound: no answer in time
+        OnVirtualThread.join(stopping);
+        assertEquals(List.of(KEY + " " + OWNER), leases.releases().stream().map(r -> r.key() + " " + r.owner()).toList(),
+                "a hold that may have been granted is released: " + log);
+    }
+
+    /** The timer refuses the next tick: the instance breaks with the refusal and the consumer that polled stops at once. */
+    @Test
+    void aNextTickTheTimerRefusesBreaksTheInstanceAndStopsItsConsumer() {
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, new FailingTimer(timer, 3), clock, pollers.c(1), fresh);   // tick 0, its bound, then the next tick
+        leases.otherwise(Answer.TRUE);
+        leased.start();
+
+        clock.advance(Duration.ZERO);
+        until(() -> leased.broken().isComplete() && log.contains("stop c1"), "the refused next tick breaks the instance and stops c1: " + log);
+        assertEquals("the timer is closing", leased.broken().cause().getMessage());
+        leased.stop().await();
+    }
+
+    /** The timer refuses a renewal's bound: the instance breaks with the refusal and the consumer that polled stops at once. */
+    @Test
+    void aHoldBoundTheTimerRefusesBreaksTheInstanceAndStopsItsConsumer() {
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, new FailingTimer(timer, 4), clock, pollers.c(1), fresh);   // tick 0, its bound, tick 1, then its bound
+        leases.otherwise(Answer.TRUE);
+        leased.start();
+        clock.advance(Duration.ZERO);
+        until(() -> log.contains("start c1") && timer.pending() == 1, "c1 polls and tick 1 is armed: " + log);
+
+        clock.advance(RENEW);
+        until(() -> leased.broken().isComplete() && log.contains("stop c1"), "the refused bound breaks the instance and stops c1: " + log);
+        assertEquals("the timer is closing", leased.broken().cause().getMessage());
+        leased.stop().await();
+    }
+
     // --- intake waiting for the opening
 
     /** A shut intake asks no lease and starts nothing; enabled, it ticks at once and polls once held. */
