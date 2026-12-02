@@ -145,14 +145,17 @@ class DeploymentsBreakTest {
     }
 
     /**
-     * The node's timer refuses the next tick (its queue full): the node is DEGRADED and says so, and the next read of its health
-     * arms the tick again, so the node follows the pool's records and arms its consumers' attempts once the timer takes tasks again.
+     * The node's timer refuses the next tick (its queue full), twice: the node is DEGRADED and says so, with no reader needed, a
+     * timer of its own tries to arm the tick again after 1 s, then after 2 s, and once the node's timer takes it the node is UP and
+     * follows the pool's records again.
      */
     @Test
-    void aNextTickTheTimerRefusesIsArmedAgainByTheNextHealthRead() throws Exception {
-        java.util.concurrent.atomic.AtomicBoolean refuse = new java.util.concurrent.atomic.AtomicBoolean();
+    void aNextTickTheTimerRefusesIsArmedAgainOnTheFallbackTimerWithABackoff() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger refusals = new java.util.concurrent.atomic.AtomicInteger();
         dev.rail8.api.Timer refusing = (delay, task) -> {
-            if (delay.equals(Deployments.FOLLOW_EVERY) && refuse.getAndSet(false)) throw new IllegalStateException("the event loop's queue is full");
+            if (delay.equals(Deployments.FOLLOW_EVERY) && refusals.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+                throw new IllegalStateException("the event loop's queue is full");
+            }
             return rt.timer().schedule(delay, task);
         };
         OnVirtualThread.call(() -> { deployments.close(); return null; });
@@ -160,19 +163,25 @@ class DeploymentsBreakTest {
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
         deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), refusing, List.of(), List.of(),
                 new InMemoryMessageStore(), new InMemoryDlq(), new InMemoryWorkQueue(rt.clock()), () -> 0L, new InMemoryDeploymentStore());
-        deployments.startFollowing();
+        deployments.startFollowing(rt.timer());   // the fallback: the fake timer itself, which never refuses
         assertEquals(1, rt.timer().pending(), "fixture: the first tick is armed");
 
-        refuse.set(true);   // the tick's next one, not the deadlines the tick arms
+        refusals.set(2);   // the tick's next one, and the first retry; not the deadlines the tick arms
         rt.clock().advance(Deployments.FOLLOW_EVERY);
-        until(() -> !refuse.get(), "the tick ran and asked for its next one");
-        Health[] seen = new Health[1];
-        until(() -> (seen[0] = deployments.health()).status() == Health.Status.DEGRADED, "the node whose next tick was refused is DEGRADED");
-        assertTrue(seen[0].detail().contains("the node's timer refused its next tick"), "and says why: " + seen[0]);
-        assertEquals(1, rt.timer().pending(), "the health read armed the tick again");
-        assertEquals(Health.up(), deployments.health(), "and the node is UP again");
+        until(() -> deployments.health().status() == Health.Status.DEGRADED, "the node whose next tick was refused is DEGRADED");
+        assertTrue(deployments.health().detail().contains("the node's timer refused its next tick"), "and says why: " + deployments.health());
+        until(() -> rt.timer().pending() == 1, "the retry is armed on the fallback timer");
+        assertEquals(Duration.ofSeconds(1), rt.timer().nextDelay(), "the first retry after 1 s");
 
+        rt.clock().advance(Duration.ofSeconds(1));   // refused again
+        assertEquals(0, refusals.get(), "fixture: the retry was refused");
+        assertEquals(Health.Status.DEGRADED, deployments.health().status(), "still DEGRADED: no tick is armed");
+        assertEquals(Duration.ofSeconds(2), rt.timer().nextDelay(), "the next retry after 2 s");
+
+        rt.clock().advance(Duration.ofSeconds(2));   // taken
+        assertEquals(Health.up(), deployments.health(), "UP once the tick is armed again");
+        assertEquals(Deployments.FOLLOW_EVERY, rt.timer().nextDelay(), "the tick is armed");
         rt.clock().advance(Deployments.FOLLOW_EVERY);
-        until(() -> rt.timer().pending() == 1, "the tick armed again ran and armed its next one");
+        until(() -> rt.timer().pending() == 1 && rt.timer().nextDelay().equals(Deployments.FOLLOW_EVERY), "the tick ran and armed its next one");
     }
 }

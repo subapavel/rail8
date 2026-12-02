@@ -322,6 +322,10 @@ public final class Deployments {
     static final int MAX_CLOSURE = 100;
     /** How often a node follows the pool's records ({@link #startFollowing}). */
     static final Duration FOLLOW_EVERY = Duration.ofSeconds(5);
+    /** The wait before the first try to arm a tick the node's timer refused; it doubles at each refusal in a row. */
+    static final Duration RETRY_FIRST = Duration.ofSeconds(1);
+    /** The longest wait between two tries to arm a refused tick. */
+    static final Duration RETRY_MOST = Duration.ofSeconds(30);
     private static final String AT_LEAST_ONCE = "at-least-once";
     /** The state a deploy expects when the pool records no package of its name: the package's first deploy. */
     public static final String NONE = "none";
@@ -449,8 +453,14 @@ public final class Deployments {
     volatile Runnable skippedTick = () -> {};
     /** The next tick {@link #startFollowing} scheduled; null before the first. */
     private Timer.Cancellable nextTick;
-    /** Why the node's timer refused the next tick, which then waits for {@link #health} to arm it; null while one is armed. */
+    /** Why the node's timer refused the next tick, which {@link #retry} then tries to arm; null while one is armed. */
     private volatile String unfollowed;
+    /** The timer that retries a tick the node's timer refused, independent of it; set by {@link #startFollowing(Timer)}. */
+    private Timer retry;
+    /** The tries in a row the node's timer refused; guarded by {@link #follower}. */
+    private int refusals;
+    /** The next try of a refused tick; null before the first. Guarded by {@link #follower}. */
+    private Timer.Cancellable nextRetry;
     /** The configuration of the environment this node holds: a deploy checks its flows' connections against it. */
     private final Environment environment;
     /** The producers of the connections the flows of {@code schemaVersion: 2} send through, over {@link #environment}. */
@@ -1450,6 +1460,7 @@ public final class Deployments {
         credentials.ifPresent(CredentialsCheck::close);
         synchronized (follower) {
             if (nextTick != null) nextTick.cancel();   // a tick in flight ends before the lock is taken below
+            if (nextRetry != null) nextRetry.cancel();
         }
         PackageRepositories fetch = tickFetch;
         if (fetch != null) fetch.abort();   // a tick's git fetch stops now, not at RAIL8_GIT_TIMEOUT; one it opens later is aborted at its open
@@ -1506,25 +1517,49 @@ public final class Deployments {
         writeListing();
     }
 
+    /** {@link #startFollowing(Timer)} with the node's own timer as the one that retries a refused tick. */
+    public void startFollowing() {
+        startFollowing(timer);
+    }
+
     /**
      * Follows the pool's records from now on: a tick ({@link #follow}) every {@link #FOLLOW_EVERY} on the node's timer, each on a
      * virtual thread of its own and the next scheduled once the one before ended — at most one in flight — until {@link #close}.
-     * Never throws: a timer that refuses the tick (its queue full) is an ERROR, {@link #health} is DEGRADED, and the next read of
-     * the health arms the tick again.
+     * Never throws: a node's timer that refuses the tick (its queue full) is an ERROR and {@link #health} is DEGRADED until the
+     * tick is armed again, which {@code retry}, a timer independent of the node's, tries after {@link #RETRY_FIRST}, then after
+     * twice as long each time, up to {@link #RETRY_MOST}.
      */
-    public void startFollowing() {
-        String refused = null;
+    public void startFollowing(Timer retry) {
+        synchronized (follower) {
+            this.retry = Objects.requireNonNull(retry, "retry");
+        }
+        armTick();
+    }
+
+    /** Arms the next tick on the node's timer, or, refused, its next try on {@link #retry}. */
+    private void armTick() {
         synchronized (follower) {
             if (closing) return;
             try {
                 nextTick = timer.schedule(FOLLOW_EVERY, () -> Thread.ofVirtual().name("rail8-follow").start(this::tick));
                 unfollowed = null;
-            } catch (RuntimeException timerRefused) {
-                refused = unfollowed == null ? reason(timerRefused) : null;
-                unfollowed = reason(timerRefused);
-                if (refused != null) {
-                    log(System.Logger.Level.ERROR, "the node's timer refused its next tick: this node follows the pool's records and arms its "
-                            + "consumers' next attempts again once a read of its health arms it: " + refused, timerRefused);
+                refusals = 0;
+                return;
+            } catch (RuntimeException refused) {
+                Duration wait = RETRY_FIRST.multipliedBy(1L << Math.min(refusals, 5));
+                wait = wait.compareTo(RETRY_MOST) < 0 ? wait : RETRY_MOST;
+                if (unfollowed == null) {
+                    log(System.Logger.Level.ERROR, "the node's timer refused its next tick: this node neither follows the pool's records nor arms its "
+                            + "consumers' next attempts until it is armed again, tried after " + wait + ", then ever later up to " + RETRY_MOST + ": "
+                            + reason(refused), refused);
+                }
+                unfollowed = reason(refused);
+                refusals++;
+                try {
+                    nextRetry = retry.schedule(wait, this::armTick);
+                } catch (RuntimeException alsoRefused) {
+                    log(System.Logger.Level.ERROR, "the timer that retries the node's tick refused too: this node follows the pool's records no more "
+                            + "until it restarts: " + reason(alsoRefused), alsoRefused);
                 }
             }
         }
@@ -1558,7 +1593,7 @@ public final class Deployments {
         } catch (IOException | RuntimeException failed) {
             log(System.Logger.Level.WARNING, "a tick that follows the pool's records failed; the next one tries again: " + reason(failed), failed);
         }
-        startFollowing();
+        armTick();
     }
 
     /**
@@ -1903,15 +1938,13 @@ public final class Deployments {
 
     /**
      * The {@code deployments} check of the node's {@code /health}: DEGRADED while a package or a flow is listed FAILED or a
-     * flow's consumer waits for its next attempt, or when the node's timer refused its next tick — which this read arms again —,
-     * UP otherwise. It is never DOWN: what one package cannot run is that
+     * flow's consumer waits for its next attempt, or while the node's timer refused its next tick, UP otherwise. It is never DOWN: what one package cannot run is that
      * package's problem, and the node and its other packages keep running. The detail names each FAILED package and flow,
      * then each RESTARTING flow with its failures in a row and when the next attempt is due, never the cause; the wire
      * shows the status only.
      */
     public Health health() {
         String timerRefused = unfollowed;
-        if (timerRefused != null) startFollowing();   // the tick the timer refused, armed again
         List<String> failed = new ArrayList<>();
         packages().stream().filter(p -> p.state() == DeployedPackage.State.FAILED).forEach(p -> failed.add("package " + p.name()));
         flows().stream().filter(f -> f.state() == DeployedFlow.State.FAILED).forEach(f -> failed.add("flow " + f.id()));
