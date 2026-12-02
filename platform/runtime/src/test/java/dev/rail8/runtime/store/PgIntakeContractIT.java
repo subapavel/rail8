@@ -89,7 +89,7 @@ class PgIntakeContractIT extends IntakeContract {
         messages = new PgMessageStore(pool, new VertxTimer(vertx), BatchingWriter.Options.defaults());
         Workers workers = new Workers();
         PgWorkQueue queue = new PgWorkQueue(pool, "node-1");
-        PgIntake intake = new PgIntake(pool, PgIntakeIT.committing(vertx, pg, database), blobs, messages, queue, workers);   // P2-16a: the node's registry; hand-offs leased to the queue's node
+        PgIntake intake = new PgIntake(pool, PgIntakeIT.committing(vertx, pg, database), blobs, messages, queue, workers);   // the node's registry; hand-offs leased to the queue's node
         dev.rail8.runtime.journal.Journal opened = journal.journal();
         Pool reader = pool;
         PgMessageStore store = messages;
