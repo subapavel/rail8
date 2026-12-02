@@ -368,6 +368,9 @@ class PgIntakeHandoffIT {
         WorkRow w = row("m-doubt");
         assertEquals(NODE, w.lockedBy(), "the commit landed: the row is leased to the node as written");
         assertEquals(1, w.attempts());
+        // the save fails before its slot is given back, and the give-back arms the lease-end wake at now + lease: the clock moves
+        // only once that wake is armed, or the wake would be armed a lease after a later now and never fire in this case
+        until(() -> rt.timer().nextDelay().equals(LEASE), () -> "the lease-end wake armed at now + lease; next due in " + rt.timer().nextDelay());
 
         rt.clock().advance(LEASE.minusMillis(1));
         assertEquals(1, claims.calls.get(), "nothing claims it before its lease end");
