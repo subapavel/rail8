@@ -558,12 +558,13 @@ class PgIntakeGroupIT {
     /**
      * The call that sends the COMMIT throws a server's error of a class a COMMIT is refused with (23505), before or after handing
      * the COMMIT on: a throw is no reply of the server, so the save fails as a commit in doubt and stays open — never read as a
-     * refusal while the transaction may still commit. Handed on, the COMMIT lands, and {@code pg_xact_status} then saves it.
+     * refusal while the transaction may still commit. Handed on, the COMMIT lands, and {@code pg_xact_status} then saves it. Not
+     * handed on, the transaction is ended before the pool's one connection takes the next save, which commits alone.
      */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void aServerErrorThrownByTheCommitCallIsNeverARefusal(boolean handOn) throws Exception {
-        open(group(64, 1), 2);
+        open(group(64, 1), 1);
         AtomicReference<Future<Void>> handedOn = handOn ? new AtomicReference<>() : null;
         intake = new PgIntake(throwingAtCommit(counted, handedOn, new PgException("thrown by the test", "ERROR", "23505", null)), a.blobs,
                 a.messages, a.queue, timer, group(64, 1));
@@ -572,11 +573,38 @@ class PgIntakeGroupIT {
         failedWith(save, "m-1", "thrown by the test");
         assertTrue(causes(save.cause()).stream().anyMatch(c -> c.contains("pg_xact_status")), "as a commit in doubt: " + causes(save.cause()));
         assertEquals(1, List.copyOf(a.blobs.openSaves()).size(), "the transaction may still commit: the save stays open");
-        if (!handOn) return;
+        if (!handOn) {
+            saved(call("m-2", undecided()), "m-2");
+            savedWhole("m-2");
+            nothingOf("m-1");
+            assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked by pg_xact_status: m-1 aborted, none left open");
+            return;
+        }
 
         assertTrue(settled(handedOn.get()).succeeded(), "fixture: the COMMIT handed on before the throw committed: " + handedOn.get().cause());
         assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked by pg_xact_status: committed, none left open");
         savedWhole("m-1");
+    }
+
+    /**
+     * The relay answers the COMMIT with an error of a refusing class (40003) and never sends it, so the server's transaction stays
+     * open: the session's transaction is ended before its connection — the pool's only one — goes back, so the outcome is
+     * known aborted (a refusal: nothing open) and the next save commits alone, never the first one's rows with it.
+     */
+    @Test
+    void aCommitAnsweredButNeverSentIsEndedBeforeItsConnectionGoesBack() throws Exception {
+        open(group(64, 1), 1);
+        PgWire.ErrorReply instead = wire.errorInsteadOf(PgWire.query("COMMIT"), "40003", "answered by the test, never sent");
+
+        Future<String> first = call("m-1", undecided());
+        instead.awaitDone();
+        failedWith(first, "m-1", "answered by the test, never sent");
+        assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "ended and asked: aborted, a refusal, nothing open");
+        stillLocal("m-1");
+
+        saved(call("m-2", undecided()), "m-2");
+        savedWhole("m-2");
+        nothingOf("m-1");
     }
 
     /**
@@ -899,11 +927,12 @@ class PgIntakeGroupIT {
     }
 
     /**
-     * {@code real}, each of whose transactions' {@code commit()} throws {@code thrown}: after handing the COMMIT on — its future
-     * into {@code handedOn} — when {@code handedOn} is given, else without sending it.
+     * {@code real}, whose first transaction's {@code commit()} throws {@code thrown}: after handing the COMMIT on — its future into
+     * {@code handedOn} — when {@code handedOn} is given, else without sending it. Later commits go through.
      */
     @SuppressWarnings("unchecked")
     static Pool throwingAtCommit(Pool real, AtomicReference<Future<Void>> handedOn, RuntimeException thrown) {
+        java.util.concurrent.atomic.AtomicBoolean first = new java.util.concurrent.atomic.AtomicBoolean(true);
         return proxy(Pool.class, (method, args) -> {
             Object result = invoke(method, real, args);
             if (!method.getName().equals("getConnection") || args != null) return result;
@@ -911,7 +940,7 @@ class PgIntakeGroupIT {
                 Object began = invoke(connMethod, conn, connArgs);
                 if (!connMethod.getName().equals("begin") || connArgs != null) return began;
                 return ((Future<Transaction>) began).map(tx -> proxy(Transaction.class, (txMethod, txArgs) -> {
-                    if (!txMethod.getName().equals("commit")) return invoke(txMethod, tx, txArgs);
+                    if (!txMethod.getName().equals("commit") || !first.getAndSet(false)) return invoke(txMethod, tx, txArgs);
                     if (handedOn != null) handedOn.set((Future<Void>) invoke(txMethod, tx, txArgs));
                     throw thrown;
                 }));
