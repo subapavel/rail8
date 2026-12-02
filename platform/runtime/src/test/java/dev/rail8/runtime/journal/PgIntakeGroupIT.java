@@ -16,10 +16,12 @@ import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.pgclient.PgBuilder;
+import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.SqlConnection;
+import io.vertx.sqlclient.Transaction;
 import io.vertx.sqlclient.Tuple;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -28,7 +30,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,6 +49,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static dev.rail8.runtime.journal.JournalWorld.bytes;
 import static dev.rail8.runtime.journal.JournalWorld.causes;
@@ -448,6 +457,86 @@ class PgIntakeGroupIT {
     }
 
     /**
+     * The server writes its messages in another language ({@code lc_messages}), so the severity of its error reply reads
+     * {@code FEHLER} or {@code ERREUR}: a COMMIT it refuses (a deferred trigger raises, SQLSTATE P0001) is still a known abort. The
+     * save fails with that refusal itself, nothing of it is in Postgres, it is out of the open saves at once (the store's, which
+     * settle nothing) and its body stays local for the sender's retry.
+     */
+    @ParameterizedTest
+    @CsvSource({"de_DE, FEHLER", "fr_FR, ERREUR"})
+    void aCommitRefusedByAServerWritingAnotherLanguageIsAKnownAbort(String language, String severity) throws Exception {
+        speak(language);
+        open(group(64, 1), 2);
+        sql("create function refuse_at_commit() returns trigger language plpgsql as $$ begin raise exception 'commit refused by the test'; end $$");
+        sql("create constraint trigger refuse_at_commit after insert on work deferrable initially deferred for each row execute function refuse_at_commit()");
+
+        Future<String> save = call("m-1", undecided());
+        failedWith(save, "m-1", "commit refused by the test");
+        PgException reply = assertInstanceOf(PgException.class, save.cause(), "the save fails with the server's refusal itself, never as a commit in doubt");
+        assertEquals(severity, reply.getSeverity(), "fixture: the server writes its severity in " + language);
+        assertEquals("P0001", reply.getSqlState(), "the SQLSTATE, which no language changes");
+        assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "a known abort: out of the open saves at once, nothing to settle");
+        nothingOf("m-1");
+        stillLocal("m-1");
+    }
+
+    /**
+     * An error reply to the COMMIT whose SQLSTATE is of no class a COMMIT is refused with (XX000, raised by a deferred trigger)
+     * is not read as a refusal, whatever language the server writes: the save fails as a commit in doubt and stays open until
+     * {@code pg_xact_status} answers — here aborted, so then it is out of the open saves, nothing of it in Postgres, its body local.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"en_US", "de_DE"})
+    void anErrorReplyOfAnotherClassLeavesTheSaveInDoubtUntilItsXactStatusIsKnown(String language) throws Exception {
+        speak(language);
+        open(group(64, 1), 2);
+        sql("create function fail_at_commit() returns trigger language plpgsql as $$ begin "
+                + "raise exception 'commit failed by the test' using errcode = 'XX000'; end $$");
+        sql("create constraint trigger fail_at_commit after insert on work deferrable initially deferred for each row execute function fail_at_commit()");
+
+        Future<String> save = call("m-1", undecided());
+        failedWith(save, "m-1", "commit failed by the test");
+        assertTrue(causes(save.cause()).stream().anyMatch(c -> c.contains("pg_xact_status")), "as a commit in doubt: " + causes(save.cause()));
+        assertEquals(1, List.copyOf(a.blobs.openSaves()).size(), "its outcome unknown: the save stays open");
+        stillLocal("m-1");
+
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked by pg_xact_status: aborted, none left open");
+        nothingOf("m-1");
+        stillLocal("m-1");
+    }
+
+    /** On a server writing German, a COMMIT that lands answers the save's own id: its rows are in, its local copy gone. */
+    @Test
+    void aCommitOnAServerWritingAnotherLanguageSaves() throws Exception {
+        speak("de_DE");
+        open(group(64, 1), 2);
+
+        saved(call("m-1", undecided()), "m-1");
+        savedWhole("m-1");
+        assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "committed: nothing open");
+    }
+
+    /**
+     * The call that sends the COMMIT hands it on, then throws: the COMMIT may have landed, so the save fails as a commit in doubt and
+     * stays open until {@code pg_xact_status} answers — here committed, so then its rows are in and its local copy gone.
+     */
+    @Test
+    void aCommitCallThatThrowsAfterHandingTheCommitOnLeavesTheSaveInDoubt() throws Exception {
+        open(group(64, 1), 2);
+        AtomicReference<Future<Void>> handedOn = new AtomicReference<>();
+        intake = new PgIntake(throwingAfterCommit(counted, handedOn), a.blobs, a.messages, a.queue, timer, group(64, 1));
+
+        Future<String> save = call("m-1", undecided());
+        failedWith(save, "m-1", "thrown by the test");
+        assertTrue(causes(save.cause()).stream().anyMatch(c -> c.contains("pg_xact_status")), "as a commit in doubt: " + causes(save.cause()));
+        assertEquals(1, List.copyOf(a.blobs.openSaves()).size(), "the COMMIT may have landed: the save stays open");
+        assertTrue(settled(handedOn.get()).succeeded(), "fixture: the COMMIT handed on before the throw committed: " + handedOn.get().cause());
+
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked by pg_xact_status: committed, none left open");
+        savedWhole("m-1");
+    }
+
+    /**
      * Review r1 (a): the survivors of a failed group re-run one after the other — with the first re-run's COMMIT held, the next
      * survivor's BEGIN is not sent; released, each saves in a transaction of its own and the poison fails alone.
      */
@@ -721,6 +810,50 @@ class PgIntakeGroupIT {
         assertNotEquals(txOf("m-p2"), txOf("m-p3"), "two padded members never share a group");
         assertEquals(txOf("m-p3"), txOf("m-s1"), "small members join the last padded one within the limit");
         assertEquals(txOf("m-p3"), txOf("m-s2"), "small members join the last padded one within the limit");
+    }
+
+    /** The case database's sessions write their messages in {@code language} ({@code lc_messages}), from the next connection on. */
+    void speak(String language) {
+        if (!language.equals("en_US")) pg.addLocale(language);
+        sql("alter database \"" + db.name() + "\" set lc_messages = '" + language + ".UTF-8'");
+    }
+
+    /**
+     * {@code real}, each of whose transactions' {@code commit()} hands the COMMIT on — its future into {@code handedOn} — then throws.
+     */
+    @SuppressWarnings("unchecked")
+    static Pool throwingAfterCommit(Pool real, AtomicReference<Future<Void>> handedOn) {
+        return proxy(Pool.class, (method, args) -> {
+            Object result = invoke(method, real, args);
+            if (!method.getName().equals("getConnection") || args != null) return result;
+            return ((Future<SqlConnection>) result).map(conn -> proxy(SqlConnection.class, (connMethod, connArgs) -> {
+                Object began = invoke(connMethod, conn, connArgs);
+                if (!connMethod.getName().equals("begin") || connArgs != null) return began;
+                return ((Future<Transaction>) began).map(tx -> proxy(Transaction.class, (txMethod, txArgs) -> {
+                    Object answered = invoke(txMethod, tx, txArgs);
+                    if (!txMethod.getName().equals("commit")) return answered;
+                    handedOn.set((Future<Void>) answered);
+                    throw new IllegalStateException("thrown by the test after the COMMIT was handed on");
+                }));
+            }));
+        });
+    }
+
+    interface Call {
+        Object call(Method method, Object[] args) throws Throwable;
+    }
+
+    @SuppressWarnings("unchecked")
+    static <T> T proxy(Class<T> type, Call call) {
+        return (T) Proxy.newProxyInstance(PgIntakeGroupIT.class.getClassLoader(), new Class<?>[]{type}, (self, method, args) -> call.call(method, args));
+    }
+
+    static Object invoke(Method method, Object target, Object[] args) throws Throwable {
+        try {
+            return method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
     }
 
     static <T> List<T> concat(java.util.Collection<T> first, java.util.Collection<T> second) {
