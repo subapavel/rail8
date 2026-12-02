@@ -530,9 +530,8 @@ class PgIntakeGroupIT {
         failedWith(save, "m-1", "thrown by the test");
         assertTrue(causes(save.cause()).stream().anyMatch(c -> c.contains("pg_xact_status")), "as a commit in doubt: " + causes(save.cause()));
         assertEquals(1, List.copyOf(a.blobs.openSaves()).size(), "the COMMIT may have landed: the save stays open");
-        assertTrue(settled(handedOn.get()).succeeded(), "fixture: the COMMIT handed on before the throw committed: " + handedOn.get().cause());
-
-        assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked by pg_xact_status: committed, none left open");
+        settled(handedOn.get());   // its reply may never be read: the session is closed after the throw, the COMMIT sent before that
+        SegmentSweepIT.until(() -> List.copyOf(intake.openSaves()).isEmpty(), () -> "asked by pg_xact_status: committed, none left open");
         savedWhole("m-1");
     }
 
@@ -581,29 +580,53 @@ class PgIntakeGroupIT {
             return;
         }
 
-        assertTrue(settled(handedOn.get()).succeeded(), "fixture: the COMMIT handed on before the throw committed: " + handedOn.get().cause());
-        assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked by pg_xact_status: committed, none left open");
+        settled(handedOn.get());   // its reply may never be read: the session is closed after the throw, the COMMIT sent before that
+        SegmentSweepIT.until(() -> List.copyOf(intake.openSaves()).isEmpty(), () -> "asked by pg_xact_status: committed, none left open");
         savedWhole("m-1");
     }
 
     /**
-     * The relay answers the COMMIT with an error of a refusing class (40003) and never sends it, so the server's transaction stays
-     * open: the session's transaction is ended before its connection — the pool's only one — goes back, so the outcome is
-     * known aborted (a refusal: nothing open) and the next save commits alone, never the first one's rows with it.
+     * The relay answers the COMMIT with an error of a refusing class (40003) and never sends it, and does the same to any
+     * ROLLBACK, so the server's transaction stays open: the connection — the pool's only one — is closed, never lent again with
+     * that transaction, so the next save commits alone, never the first one's rows with it; the first, whatever its status read
+     * while the server ended that session, settles aborted with nothing open.
      */
     @Test
-    void aCommitAnsweredButNeverSentIsEndedBeforeItsConnectionGoesBack() throws Exception {
+    void aCommitAnsweredButNeverSentIsNeverCommittedByTheNextBorrower() throws Exception {
         open(group(64, 1), 1);
-        PgWire.ErrorReply instead = wire.errorInsteadOf(PgWire.query("COMMIT"), "40003", "answered by the test, never sent");
+        wire.errorInsteadOf(PgWire.query("COMMIT"), "40003", "answered by the test, never sent");
+        wire.errorInsteadOf(PgWire.query("ROLLBACK"), "40003", "answered by the test, never sent");
 
         Future<String> first = call("m-1", undecided());
-        instead.awaitDone();
         failedWith(first, "m-1", "answered by the test, never sent");
-        assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "ended and asked: aborted, a refusal, nothing open");
         stillLocal("m-1");
 
         saved(call("m-2", undecided()), "m-2");
         savedWhole("m-2");
+        nothingOf("m-1");
+        SegmentSweepIT.until(() -> List.copyOf(intake.openSaves()).isEmpty(), () -> "m-1 settled aborted: nothing open");
+        nothingOf("m-1");
+    }
+
+    /**
+     * The call that sends the COMMIT hands it on, then throws, and the relay answers that COMMIT with an error (40003) without
+     * sending it: the session, which the client no longer knows to be in a transaction, is closed — never lent again — so the
+     * pool's next borrower commits alone; the first settles aborted with nothing open.
+     */
+    @Test
+    void aCommitCallThatThrowsLeavesNoTransactionToTheNextBorrower() throws Exception {
+        open(group(64, 1), 1);
+        AtomicReference<Future<Void>> handedOn = new AtomicReference<>();
+        intake = new PgIntake(throwingAfterCommit(counted, handedOn), a.blobs, a.messages, a.queue, timer, group(64, 1));
+        wire.errorInsteadOf(PgWire.query("COMMIT"), "40003", "answered by the test, never sent");
+
+        Future<String> first = call("m-1", undecided());
+        failedWith(first, "m-1", "thrown by the test after the COMMIT was handed on");
+
+        saved(call("m-2", undecided()), "m-2");
+        savedWhole("m-2");
+        nothingOf("m-1");
+        SegmentSweepIT.until(() -> List.copyOf(intake.openSaves()).isEmpty(), () -> "m-1 settled aborted: nothing open");
         nothingOf("m-1");
     }
 
@@ -963,7 +986,7 @@ class PgIntakeGroupIT {
         return proxy(Pool.class, (method, args) -> {
             Object result = invoke(method, real, args);
             if (!method.getName().equals("getConnection") || args != null) return result;
-            return ((Future<SqlConnection>) result).map(conn -> proxy(SqlConnection.class, (connMethod, connArgs) -> {
+            return ((Future<SqlConnection>) result).map(conn -> proxy(io.vertx.sqlclient.internal.SqlConnectionInternal.class, (connMethod, connArgs) -> {
                 Object began = invoke(connMethod, conn, connArgs);
                 if (!connMethod.getName().equals("begin") || connArgs != null) return began;
                 return ((Future<Transaction>) began).map(tx -> proxy(Transaction.class, (txMethod, txArgs) -> {
