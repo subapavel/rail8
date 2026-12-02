@@ -631,6 +631,33 @@ class PgIntakeGroupIT {
         assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "committed: nothing open");
     }
 
+    /**
+     * A group of two whose commit landed but was answered with an error of another class (XX000), so both stay open in doubt;
+     * then the body store throws while each takes its commit, as {@code pg_xact_status} settles them: the throw is logged, the
+     * lookup answers, and neither save is left open — the second never stranded by the first's throw.
+     */
+    @Test
+    void aThrowWhileAnInDoubtSaveSettlesLeavesNoOtherOpen() throws Exception {
+        open(group(64, 1), 2);
+        Plug plug = plug("m-plug");
+        Map<String, Future<String>> members = new LinkedHashMap<>();
+        for (String id : List.of("m-1", "m-2")) members.put(id, call(id, undecided()));
+        PgWire.ErrorReply after = wire.errorReplyTo(PgWire.query("COMMIT"), "XX000", "an error after the commit, by the test");
+        unplug(plug);
+        after.awaitDone();
+        members.forEach((id, save) -> failedWith(save, id, "an error after the commit, by the test"));
+        assertEquals(2, List.copyOf(a.blobs.openSaves()).size(), "fixture: both in doubt, open");
+        Object budget = field(a.blobs, "budget");
+        java.lang.reflect.Field inUse = budget.getClass().getDeclaredField("inUse");
+        inUse.setAccessible(true);
+        synchronized (budget) {
+            inUse.setLong(budget, 0);   // every release of a local copy now throws
+        }
+
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked by pg_xact_status: committed, none left open");
+        for (String id : List.of("m-1", "m-2")) savedWhole(id);
+    }
+
     static Object field(Object owner, String name) throws ReflectiveOperationException {
         java.lang.reflect.Field f = owner.getClass().getDeclaredField(name);
         f.setAccessible(true);
