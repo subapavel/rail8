@@ -371,26 +371,25 @@ class NodePoolWaitIT {
     }
 
     /**
-     * A2 (P3 intake): the intake pool's one connection held by a spill's segment row waiting on the locked
-     * {@code journal_segments}; three POSTs sent together under {@code RAIL8_PG_POOL_WAIT} PT0.2S each answer 503 well
-     * before the flow's 5 s save timeout (a refused wait, not the timeout's Nack), while the connection is still held; none of
-     * them is saved, then or after the release; after the release a POST is 202 again with its row committed. The group window
-     * at its PT0.05S bound lets the three share a group (no member of a refused group is answered otherwise).
+     * A2 (P3 intake): the intake's one commit connection held by a group waiting on the locked {@code journal_segments}; three
+     * POSTs sent together under {@code RAIL8_PG_POOL_WAIT} PT0.2S each answer 503 well before the flow's 5 s save timeout (a
+     * refused wait for a commit connection, not the timeout's Nack), while the connection is still held; none of them is saved,
+     * then or after the release; after the release a POST is 202 again with its row committed. Every commit connection of the
+     * intake (one: an intake share of 2 keeps one for its pool) is stuck on the database lock, as the one pooled connection the
+     * intake committed on was before it owned its commit connections.
      */
     @Test
     void aRefusedWaitForTheIntakePoolAnswers503WellBeforeTheSaveTimeoutAndSavesNothing() throws Exception {
         try (HttpClient client = NodeIT.http()) {
-            Node node = startDeployed(client, env("RAIL8_PG_POOL_SIZE", "2", "RAIL8_PG_POOL_WAIT", "PT0.2S", "RAIL8_BLOB_MEMORY_TIER", "4096",
+            Node node = startDeployed(client, env("RAIL8_PG_POOL_SIZE", "3", "RAIL8_PG_POOL_WAIT", "PT0.2S", "RAIL8_BLOB_MEMORY_TIER", "4096",
                     "RAIL8_INTAKE_GROUP_WINDOW", "PT0.05S"));
             int httpPort = node.httpPort();
             HttpResponse<String> warm = client.send(post(httpPort, NO_XML, "warm"), HttpResponse.BodyHandlers.ofString());
             assertEquals(202, warm.statusCode(), "fixture: a save while the intake pool is free: " + warm.body());
 
             PgConnection locker = lock("journal_segments");
-            byte[] spill = new byte[8192];
-            Arrays.fill(spill, (byte) 'x');
-            CompletableFuture<HttpResponse<String>> holder = client.sendAsync(post(httpPort, spill, "holder"), HttpResponse.BodyHandlers.ofString());
-            NodeIT.until(() -> waitingOnALock(INTAKE) == 1, "fixture: the spill's segment row holds the intake pool's one connection, waiting on the lock");
+            CompletableFuture<HttpResponse<String>> holder = client.sendAsync(post(httpPort, NO_XML, "holder"), HttpResponse.BodyHandlers.ofString());
+            NodeIT.until(() -> waitingOnALock(INTAKE) == 1, "fixture: the holder's group holds the intake's one commit connection, waiting on the lock");
 
             List<CompletableFuture<long[]>> refused = new ArrayList<>();
             for (int i = 1; i <= 3; i++) {
@@ -400,15 +399,15 @@ class NodePoolWaitIT {
             }
             for (int i = 0; i < refused.size(); i++) {
                 long[] answer = refused.get(i).get(30, TimeUnit.SECONDS);
-                assertEquals(503, answer[0], "refused-" + (i + 1) + ": a refused wait for the intake pool is retryable backpressure, 503");
+                assertEquals(503, answer[0], "refused-" + (i + 1) + ": a refused wait for a commit connection is retryable backpressure, 503");
                 assertTrue(answer[1] < 2_500, "refused-" + (i + 1) + " answered after " + answer[1]
-                        + " ms: the wait for a pooled connection (PT0.2S) refuses it well before the 5 s save timeout");
+                        + " ms: the wait for a commit connection (PT0.2S) refuses it well before the 5 s save timeout");
             }
             assertEquals(1, waitingOnALock(INTAKE), "the refusals came while the intake connection was still held");
             assertEquals(0, count("select count(*) from messages where headers->>'x-request-id' like 'refused-%'"), "no refused POST is saved");
 
             locker.query("rollback").execute().await();
-            holder.get(30, TimeUnit.SECONDS);   // its answer, whichever: it waited on the lock, not on the pool
+            holder.get(30, TimeUnit.SECONDS);   // its answer, whichever: it waited on the lock, not for a connection
             HttpResponse<String> probe = client.send(post(httpPort, NO_XML, "probe"), HttpResponse.BodyHandlers.ofString());
             assertEquals(202, probe.statusCode(), "after the release a save is accepted again: " + probe.body());
             assertEquals(1, count("select count(*) from messages where id = $1 and step = 0", id(probe)), "its ingress row is committed at the 202");
@@ -735,7 +734,7 @@ class NodePoolWaitIT {
     @Test
     void aFullIntakeWaitQueueRefusesTheNextWaitingSaveAtOnce() throws Exception {
         try (HttpClient client = NodeIT.http()) {
-            Node node = startDeployed(client, env("RAIL8_PG_POOL_SIZE", "2", "RAIL8_PG_POOL_WAIT", "PT1M", "RAIL8_PG_POOL_QUEUE", "1",
+            Node node = startDeployed(client, env("RAIL8_PG_POOL_SIZE", "3", "RAIL8_PG_POOL_WAIT", "PT1M", "RAIL8_PG_POOL_QUEUE", "1",
                     "RAIL8_BLOB_MEMORY_TIER", "4096"));
             int httpPort = node.httpPort();
             HttpResponse<String> warm = client.send(post(httpPort, NO_XML, "warm"), HttpResponse.BodyHandlers.ofString());
@@ -818,7 +817,7 @@ class NodePoolWaitIT {
 
             Migrations.migrate(jdbcUrl(), pg.getUsername(), pg.getPassword());   // the tables exist before the node: the test's lock takes one
             PgConnection locker = lock("messages");
-            Node node = startNode(env("RAIL8_PG_POOL_SIZE", "2", "RAIL8_PG_POOL_WAIT", "PT1M", "RAIL8_PG_POOL_QUEUE", "1"));
+            Node node = startNode(env("RAIL8_PG_POOL_SIZE", "3", "RAIL8_PG_POOL_WAIT", "PT1M", "RAIL8_PG_POOL_QUEUE", "1"));
             NodeIT.until(() -> waitingOnALock(WORK) == 1, "fixture: the retention's first batch holds the work pool's one connection, waiting on the locked messages");
             String holder = waitingStatements(WORK);
             assertTrue(holder.contains("delete from messages"), "the holder is the retention's messages batch: " + holder);

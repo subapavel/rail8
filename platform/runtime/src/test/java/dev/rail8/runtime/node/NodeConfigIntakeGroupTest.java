@@ -72,7 +72,9 @@ class NodeConfigIntakeGroupTest {
     @Test
     void anUnsetConcurrencyDefaultsBelowTheIntakePool() {
         assertEquals(3, read(INTAKE, "4").concurrency(), "intake 4 (of 21), concurrency unset: min(4, 3)");
-        assertEquals(1, read(INTAKE, "1").concurrency(), "intake 1, concurrency unset: max(1, 0)");
+        IllegalArgumentException one = assertThrows(IllegalArgumentException.class, () -> read(INTAKE, "1"),
+                "intake 1 is refused: the intake commits on one connection and keeps one for its other statements");
+        assertTrue(one.getMessage().contains(INTAKE) && one.getMessage().contains(POOL), "naming both keys: " + one.getMessage());
         assertEquals(1, read(INTAKE, "2").concurrency(), "intake 2, concurrency unset: min(4, 1)");
         assertEquals(4, read(POOL, "32", INTAKE, "16").concurrency(), "intake 16 (of 32), concurrency unset: min(4, 15)");
         assertEquals(1, read(POOL, "4").concurrency(), "pool 4, intake unset (2): min(4, 1) — no longer min(4, 3) over the pool");
@@ -101,9 +103,9 @@ class NodeConfigIntakeGroupTest {
         }
         assertEquals(3, read(CONCURRENCY, "3", INTAKE, "4").concurrency(), "one below the intake pool is accepted");
         assertEquals(4, read(INTAKE, "5").concurrency(), "the default 4 below an intake pool of 5");
-        assertEquals(1, read(CONCURRENCY, "1", INTAKE, "1").concurrency(), "the bound is max(1, intake - 1): one over an intake pool of one");
-        IllegalArgumentException two = assertThrows(IllegalArgumentException.class, () -> read(CONCURRENCY, "2", INTAKE, "1"),
-                "two over an intake pool of one is above max(1, intake - 1)");
+        assertEquals(1, read(CONCURRENCY, "1", INTAKE, "2").concurrency(), "the bound is intake - 1: one over the least intake share, two");
+        IllegalArgumentException two = assertThrows(IllegalArgumentException.class, () -> read(CONCURRENCY, "2", INTAKE, "2"),
+                "two over an intake share of two is above intake - 1");
         assertTrue(two.getMessage().contains(CONCURRENCY) && two.getMessage().contains(INTAKE), "naming both keys: " + two.getMessage());
         IllegalArgumentException overIntake = assertThrows(IllegalArgumentException.class, () -> read(CONCURRENCY, "8", POOL, "9", INTAKE, "8"),
                 "8 is below the total 9 (the old bound) but above max(1, 8 - 1) of the intake pool");

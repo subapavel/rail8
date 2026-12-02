@@ -599,6 +599,50 @@ class PgIntakeGroupIT {
         stillLocal("m-1");
     }
 
+    /**
+     * Every commit connection busy (one, held by a plug's COMMIT): a save that no group takes within the intake's wait is refused
+     * at once, nothing of it sent; once the plug is through, the group that takes it later leaves it out, and the next save commits.
+     */
+    @Test
+    void aSaveNoGroupTookWithinTheWaitIsRefused() throws Exception {
+        open(group(64, 1), 2);
+        intake = new PgIntake(counted, committing(), a.blobs, a.messages, a.queue, null, timer, group(64, 1),
+                dev.rail8.core.flow.WorkSignals.NONE, Duration.ofMillis(200));
+        Plug plug = plug("m-plug");
+
+        Future<String> save = call("m-1", undecided());
+        clock.advance(Duration.ofMillis(199));
+        assertFalse(save.isComplete(), "not before the wait ran out");
+        clock.advance(Duration.ofMillis(1));
+        failedWith(save, "m-1", "no commit connection of the intake was free within PT0.2S");
+        unplug(plug);
+        saved(call("m-2", undecided()), "m-2");
+        nothingOf("m-1");
+        stillLocal("m-1");
+        assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "refused: nothing open");
+    }
+
+    /** A commit connection whose connect gets no answer: the connect's bound fails the save well before any save timeout. */
+    @Test
+    void aCommitConnectionThatCannotBeOpenedWithinItsBoundFailsTheSave() throws Exception {
+        open(group(64, 1), 2);
+        intake = new PgIntake(counted, PgIntake.connecting(vertx, Node.connectOptions(new NodeConfig.Pg("127.0.0.1", wire.port(), db.name(),
+                pg.getUsername(), pg.getPassword(), 3)), new dev.rail8.runtime.time.VertxTimer(vertx), Duration.ofMillis(200)),
+                a.blobs, a.messages, a.queue, timer, group(64, 1));
+        PgWire.Held connect = wire.holdNextConnection();
+        try {
+            long sent = System.nanoTime();
+            Future<String> save = call("m-1", undecided());
+            assertTrue(settled(save).failed(), "the connect never answered: fails " + save);
+            long took = (System.nanoTime() - sent) / 1_000_000;
+            assertTrue(took < 2_500, "failed by the connect's bound (PT0.2S) well before a save timeout, after " + took + " ms");
+        } finally {
+            connect.release();
+        }
+        nothingOf("m-1");
+        stillLocal("m-1");
+    }
+
     /** The intake commits on connections of its own: with every connection of its pool taken, a save still commits. */
     @Test
     void aSaveCommitsWithItsPoolExhausted() throws Exception {
