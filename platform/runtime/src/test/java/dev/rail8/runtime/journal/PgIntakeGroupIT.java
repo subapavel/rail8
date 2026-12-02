@@ -538,20 +538,18 @@ class PgIntakeGroupIT {
     }
 
     /**
-     * The call that sends the COMMIT hands it on, then throws, and the server's answer to that COMMIT never comes: the session is
-     * dropped without waiting for its close, which waits behind the unanswered COMMIT, so the save fails in doubt at once.
+     * The call that sends the COMMIT hands it on, then throws, and the close of that session never completes (a silent peer): the
+     * session is dropped without waiting for its close, so the save fails in doubt at once and then settles committed.
      */
     @Test
     void aSessionDroppedAfterAThrowNeverHoldsTheSaveUp() throws Exception {
         open(group(64, 1), 2);
         AtomicReference<Future<Void>> handedOn = new AtomicReference<>();
-        intake = new PgIntake(counted, throwingAfterCommit(committing(), handedOn), a.blobs, a.messages, a.queue, timer, group(64, 1));
-        PgWire.HeldReply silent = wire.holdReplyTo(PgWire.query("COMMIT"));
+        intake = new PgIntake(counted, throwingAfterCommit(closingSilently(committing()), handedOn), a.blobs, a.messages, a.queue, timer,
+                group(64, 1));
 
         Future<String> save = call("m-1", undecided());
         failedWith(save, "m-1", "thrown by the test");
-        assertFalse(handedOn.get().isComplete(), "fixture: the COMMIT is still unanswered");
-        silent.release();
         settled(handedOn.get());
         SegmentSweepIT.until(() -> List.copyOf(intake.openSaves()).isEmpty(), () -> "asked by pg_xact_status: committed, none left open");
         savedWhole("m-1");
@@ -1053,6 +1051,14 @@ class PgIntakeGroupIT {
      */
     static Supplier<Future<SqlConnection>> throwingAfterCommit(Supplier<Future<SqlConnection>> real, AtomicReference<Future<Void>> handedOn) {
         return throwingAtCommit(real, handedOn, new IllegalStateException("thrown by the test after the COMMIT was handed on"));
+    }
+
+    /** Connections from {@code real} whose {@code close()} closes the session but never completes, as with a silent peer. */
+    static Supplier<Future<SqlConnection>> closingSilently(Supplier<Future<SqlConnection>> real) {
+        return () -> real.get().map(conn -> proxy(SqlConnection.class, (method, args) -> {
+            Object result = invoke(method, conn, args);
+            return method.getName().equals("close") && args == null ? Promise.<Void>promise().future() : result;
+        }));
     }
 
     /** Commit connections of the intake's own, through the relay. */

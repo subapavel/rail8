@@ -641,10 +641,6 @@ public final class PgIntake implements Intake {
     }
 
     /**
-     * {@code call} on {@code m}'s slot, after the bookkeeping it sits beside: a throw is logged at WARNING and changes no answer nor
-     * skips another slot; an item written leased stays to its lease, claimed at its end.
-     */
-    /**
      * The hand-off of {@code item}, written leased for {@code slot} by a commit learnt from its status: never run from that late
      * knowledge. Its hand-out is taken back uncounted ({@link PgWorkQueue#uncount}) and the slot given back; the flow's worker
      * woken, the normal claim hands the row out as its first attempt; taken by another hand-out since, that one runs it. Accepted:
@@ -658,6 +654,10 @@ public final class PgIntake implements Intake {
         });
     }
 
+    /**
+     * {@code call} on {@code m}'s slot, after the bookkeeping it sits beside: a throw is logged at WARNING and changes no answer nor
+     * skips another slot; an item written leased stays to its lease, claimed at its end.
+     */
     private static void isolated(Member m, String what, Runnable call) {
         try {
             call.run();
