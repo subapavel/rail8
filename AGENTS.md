@@ -109,6 +109,8 @@ mutation tests, a second Postgres, Windows and performance are switched off for 
 - Sizes are `long`. Every limit is finite.
 - Dependency licences: Apache 2.0, MIT, BSD, MPL 2.0, EPL only. SAP JCo is `provided` scope.
 - Never weaken or skip a test to go green; never put a secret in the repository.
+- A security weakness goes to the parent session by message, and to no issue, pull request, commit
+  or comment until its fix is merged; the fix's own text names what it changes, never the attack.
 
 <!-- antd-cli setup start -->
 ## Ant Design CLI Skill
