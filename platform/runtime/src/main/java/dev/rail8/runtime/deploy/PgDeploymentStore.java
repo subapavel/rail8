@@ -5,6 +5,7 @@ import dev.rail8.api.Timer;
 import dev.rail8.core.audit.Actor;
 import dev.rail8.runtime.db.Deadlines;
 import dev.rail8.runtime.db.PgConnect;
+import dev.rail8.runtime.pg.PgTx;
 import dev.rail8.runtime.secret.SecretStore;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -12,7 +13,6 @@ import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.pgclient.PgConnectOptions;
-import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
@@ -82,13 +82,6 @@ public final class PgDeploymentStore implements DeploymentStore {
             + "from deploy_pool p left join deployments d on true";
     private static final String TRY_LOCK = "select pg_try_advisory_lock(294, 0)";
     private static final String UNLOCK = "select pg_advisory_unlock(294, 0)";
-    /**
-     * The SQLSTATE classes a COMMIT is refused with as an ERROR, after which the transaction is rolled back and the session goes
-     * on: a data exception (22), an integrity constraint violation (23), a transaction rollback (40), a syntax error or access rule
-     * violation (42) and a PL/pgSQL error (P0), as a deferred constraint or trigger raises them. A reply of any other class is
-     * not read as a refusal: those that end the session (FATAL, PANIC) come with others, such as 57P01 or XX000.
-     */
-    private static final Set<String> REFUSING_CLASSES = Set.of("22", "23", "40", "42", "P0");
     private static final String RAISE = "update deploy_pool set generation = generation + 1 where generation = $1 returning generation";
     private static final String SAVE = "insert into deployments (package, version, repository, commit, content, deployed_at, dependencies, at_least_once) "
             + "values ($1, $2, $3, $4, $5, $6, $7, $8) "
@@ -599,7 +592,7 @@ public final class PgDeploymentStore implements DeploymentStore {
                     return Future.<Long>failedFuture(new RecordUnknown("the call that sends the COMMIT of the write threw: whether the write landed is unknown", thrown));
                 }
                 return commit.transform(committed -> committed.succeeded() ? Future.succeededFuture(done.result())
-                        : Future.<Long>failedFuture(refused(committed.cause()) ? committed.cause()
+                        : Future.<Long>failedFuture(PgTx.commitRefused(committed.cause()) ? committed.cause()
                                 : new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", committed.cause())));
             }).onComplete(result -> {
                 deadline.cancel();
@@ -612,12 +605,6 @@ public final class PgDeploymentStore implements DeploymentStore {
                 }
             });
             return answer.future();
-        }
-
-        /** A reply that refuses for sure: its SQLSTATE, which no server language changes, is of a refusing class. */
-        private static boolean refused(Throwable failure) {
-            return failure instanceof PgException reply && reply.getSqlState() != null && reply.getSqlState().length() == 5
-                    && REFUSING_CLASSES.contains(reply.getSqlState().substring(0, 2));
         }
 
         /**

@@ -19,7 +19,6 @@ import dev.rail8.runtime.queue.PgWorkQueue;
 import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
-import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
@@ -83,11 +82,12 @@ import java.util.concurrent.locks.ReentrantLock;
  * succeeds with its own id. A group that fails before its commit (a statement, a kept ref's check, a member abandoned at the
  * check) answers nothing from its transaction: a group of one fails with the cause; in a larger one each member whose
  * answer is decided fails as abandoned and every other member runs again alone, in a transaction of its own ({@link
- * GroupStats#reruns}), so a poison member never fails its neighbours. A commit the server refuses with an error reply of
- * severity ERROR fails every member with its refusal, each out of the open saves. A commit sent whose reply never came (the
- * connection lost) or came as FATAL or PANIC (the session ended, the commit may have landed) fails every member but leaves them
- * open, by the transaction id their items' inserts answered, until {@code pg_xact_status} of that id is known — asked at each {@link #openSaves} — or the node
- * restarts. A save is an open save ({@link #openSaves}) from its record's reservation until its group's commit or rollback is
+ * GroupStats#reruns}), so a poison member never fails its neighbours. A commit the server refuses for sure — an error reply
+ * whose SQLSTATE is of a class a commit is refused with ({@link PgTx#commitRefused}), whatever language the server writes its
+ * messages in — fails every member with its refusal, each out of the open saves. Any other outcome of a commit sent may have
+ * landed: its reply never came (the connection lost), came as another error (FATAL or PANIC among them: the session ended), or
+ * the call sending it threw. It fails every member but leaves them open, by the transaction id their items' inserts answered,
+ * until {@code pg_xact_status} of that id is known — asked at each {@link #openSaves} — or the node restarts. A save is an open save ({@link #openSaves}) from its record's reservation until its group's commit or rollback is
  * acknowledged, or its force failed. Any failure — of the force, a statement, the commit or the body's own store — fails the
  * save; nothing here throws.
  *
@@ -358,9 +358,9 @@ public final class PgIntake implements Intake {
     /**
      * {@code g} in one transaction on {@code conn}: committed when no member is abandoned at the check; else (a failed
      * statement or a member found abandoned) rolled back and failed {@link RolledBack} with the cause. A commit the
-     * server refused with an error reply of severity ERROR (a known abort: the session survives it) fails with its own cause; one
-     * whose reply never came, or answered FATAL or PANIC (the session ends; the commit may have landed), fails with {@link InDoubt}
-     * once the transaction id is known (a member naming a record), else with its own failure.
+     * server refused for sure ({@link PgTx#commitRefused}: a known abort) fails with its own cause; any other failure of the commit
+     * — its reply lost, another error reply, the call that sends it throwing — may have landed and fails with {@link InDoubt} once
+     * the transaction id is known (a member naming a record), else with its own failure.
      */
     private Future<Void> transaction(SqlConnection conn, Group g) {
         return conn.begin().transform(began -> {
@@ -368,7 +368,13 @@ public final class PgIntake implements Intake {
             return Future.<Void>succeededFuture().compose(start -> writes(conn, g))
                     .transform(done -> {
                         if (done.failed()) return began.result().rollback().transform(rolled -> Future.<Void>failedFuture(new RolledBack(done.cause())));
-                        return began.result().commit().recover(lost -> Future.failedFuture(refused(lost) || g.xid.get() == null ? lost   // refused: a known abort
+                        Future<Void> commit;
+                        try {
+                            commit = began.result().commit();
+                        } catch (RuntimeException | Error thrown) {   // it may have been handed on before the throw
+                            commit = Future.failedFuture(thrown);
+                        }
+                        return commit.recover(lost -> Future.failedFuture(PgTx.commitRefused(lost) || g.xid.get() == null ? lost   // refused: a known abort
                                 : new InDoubt(g.xid.get(), lost)));
                     });
         });
@@ -540,16 +546,11 @@ public final class PgIntake implements Intake {
             if (!open.contains(m)) rolledBack(m);
             m.answer().tryFail(cause);
         }
-        boolean mayHaveLanded = !refused(cause);   // the doubt registered and every member answered: then the slots
+        boolean mayHaveLanded = !PgTx.commitRefused(cause);   // the doubt registered and every member answered: then the slots
         cancelSlots(g, mayHaveLanded);   // in doubt: each slot's worker claims the row at its lease end, if it landed
         if (mayHaveLanded && workers != null) {
             for (Member m : g.members) if (!g.slots.containsKey(m)) workers.wake(m.flow());   // a plain row that may have landed
         }
-    }
-
-    /** A commit refused for sure: an error reply of severity ERROR, after which the session goes on — never FATAL or PANIC. */
-    private static boolean refused(Throwable failure) {
-        return failure instanceof PgException reply && "ERROR".equals(reply.getSeverity());
     }
 
     /** {@code m} out of the open saves, then failed with {@code cause}. */

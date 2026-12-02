@@ -8,6 +8,7 @@ import io.vertx.core.net.NetServer;
 import io.vertx.core.net.NetSocket;
 import io.vertx.pgclient.PgBuilder;
 import io.vertx.pgclient.PgConnectOptions;
+import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
 import io.vertx.sqlclient.SqlConnection;
@@ -28,6 +29,7 @@ import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -249,5 +251,24 @@ class PgTxTest {
         Throwable failed = failure(result);
         assertSame(inside, failed, "fn's failure is the result's, not the rollback's: " + failed);
         assertEquals(List.of("getConnection", "begin", "rollback", "close"), calls, "begun, rolled back (failing), never committed, closed");
+    }
+
+    /**
+     * A COMMIT's failure is a refusal for sure only as a server's reply whose SQLSTATE is of a class a COMMIT is refused with as an
+     * ERROR — read whatever the severity says, which the server writes in its own language; another class, a malformed or missing
+     * SQLSTATE, or a failure that is no server reply is not.
+     */
+    @Test
+    void aCommitIsRefusedForSureOnlyByTheClassOfItsSqlState() {
+        for (String refusing : List.of("22012", "23505", "40001", "40P01", "42501", "P0001")) {
+            assertTrue(PgTx.commitRefused(new PgException("refused", "FEHLER", refusing, null)), refusing + " refuses, whatever the severity's language");
+        }
+        for (String other : List.of("57P01", "XX000", "53100", "08006", "25P02", "0A000")) {
+            assertFalse(PgTx.commitRefused(new PgException("failed", "ERROR", other, null)), other + " is of no refusing class, even as an ERROR");
+        }
+        assertFalse(PgTx.commitRefused(new PgException("failed", "ERROR", null, null)), "no SQLSTATE");
+        assertFalse(PgTx.commitRefused(new PgException("failed", "ERROR", "23", null)), "a class alone is no SQLSTATE");
+        assertFalse(PgTx.commitRefused(new VertxException("the connection is closed")), "no server reply");
+        assertFalse(PgTx.commitRefused(new IllegalStateException("thrown")), "a throw");
     }
 }

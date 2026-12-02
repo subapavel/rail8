@@ -3,19 +3,31 @@ package dev.rail8.runtime.pg;
 import io.vertx.core.Future;
 import io.vertx.core.VertxException;
 import io.vertx.core.http.ConnectionPoolTooBusyException;
+import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.SqlConnection;
 
+import java.util.Set;
 import java.util.function.Function;
 
 /**
- * A transaction on a pooled connection, and the pool's refusal told apart from everything after it. The acquire is
+ * A transaction on a pooled connection, the pool's refusal told apart from everything after it, and a refused {@code COMMIT}
+ * told apart from one whose outcome is not known. The acquire is
  * {@code pool.getConnection()}; whatever fails it — before any statement ran — fails the result with a
  * {@link PoolRefusedException}, its cause kept, by where it failed, never by its type or message.
  *
  * @since 0.1
  */
 public final class PgTx {
+
+    /**
+     * The SQLSTATE classes a {@code COMMIT} is refused with as an ERROR, after which the transaction is rolled back and the session
+     * goes on: a data exception (22), an integrity constraint violation (23), a transaction rollback (40), a syntax error or access
+     * rule violation (42) and a PL/pgSQL error (P0), as a deferred constraint or trigger, or a serialization check, raises them
+     * before the commit is written. A reply of any other class is not read as a refusal: those that end the session (FATAL,
+     * PANIC) come with others, such as 57P01 or XX000.
+     */
+    private static final Set<String> REFUSING_CLASSES = Set.of("22", "23", "40", "42", "P0");
 
     private PgTx() {
     }
@@ -49,5 +61,17 @@ public final class PgTx {
      */
     public static boolean refusedByThePool(Throwable failed) {
         return failed instanceof PoolRefusedException || failed instanceof ConnectionPoolTooBusyException || failed.getClass() == VertxException.class;
+    }
+
+    /**
+     * Whether {@code failure}, the failure of a {@code COMMIT}, is a refusal for sure: a server's error reply whose SQLSTATE is of a
+     * class a {@code COMMIT} is refused with as an ERROR, so nothing of the transaction was written. Anything else — another class,
+     * no SQLSTATE, a failure that is no server reply (the connection lost, a throw) — is not: the commit may have landed. The
+     * SQLSTATE decides because the client reads the severity of a reply only as the server's language writes it ({@code FEHLER},
+     * {@code ERREUR}), never the field the protocol keeps untranslated.
+     */
+    public static boolean commitRefused(Throwable failure) {
+        return failure instanceof PgException reply && reply.getSqlState() != null && reply.getSqlState().length() == 5
+                && REFUSING_CLASSES.contains(reply.getSqlState().substring(0, 2));
     }
 }
