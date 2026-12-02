@@ -11,6 +11,9 @@ change touches. Everything in the repository is in English, except the UI's tran
 - Think first. State your assumptions; when a requirement is unclear, ask before you code.
 - Simplicity: the least code that solves the task. No speculative features, options or layers.
 - Surgical changes: touch only what the task needs; leave unrelated code, comments and style alone.
+- No decision is final. When the task can be built only by patching around an earlier decision,
+  design or contract, stop: tell your parent which one forces the patch and what changing it would
+  mean, so the owner can reopen it. A reopened decision keeps throughput and latency at least as good.
 - Verifiable goals: turn the task into a test that fails first, then make it pass. Before the review,
   break the code each new test covers (delete a line, flip a condition), see that test go red, restore
   the code, and name each break in the pull request.
