@@ -269,6 +269,7 @@ final class RestartingConsumer implements Consumer {
             }
             next.cancel();
             next = timer.schedule(Duration.ZERO, this::fire);
+            unarmed = false;   // the attempt is armed now: the node's tick arms no second one
         }
         if (inner != null) giveUp(inner, Future.succeededFuture(), down);
         LOG.log(System.Logger.Level.INFO, "flow '" + flow + "': its consumer starts again: the configuration of its connection changed");

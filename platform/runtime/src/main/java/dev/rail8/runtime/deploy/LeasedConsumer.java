@@ -19,7 +19,7 @@ import java.util.function.Supplier;
  *
  * <p>{@link #start} completes at once and, when its intake is open, schedules tick 0 on the timer. A shut intake — a flow
  * whose deploy is not recorded yet — asks no lease and starts nothing until {@link #enable}, which schedules tick 0 at once;
- * a timer that refuses tick 0 leaves the intake to the next {@link #enable}, which never throws. Each tick runs on a virtual thread of its own, the next
+ * a timer that refuses tick 0 breaks the instance with its refusal (neither call throws). Each tick runs on a virtual thread of its own, the next
  * one scheduled when it ended (fixed delay): it reads t0; stops the inner consumer if its validity ran out (no hold confirmed in
  * time); asks the lease store to hold the key, the wait bounded on the timer by the renew period — while a consumer runs, by the
  * validity left at t0 if that is shorter — the bound cancelled once the answer came. True: valid until t0 + ttl, and an inner
@@ -31,7 +31,7 @@ import java.util.function.Supplier;
  * consumer at once. The next tick comes after the renew period, while a consumer runs no later than its validity's end, both
  * measured from the last clock read.
  *
- * <p>{@link #broken} fails, and no tick follows, when an inner start fails — that consumer is stopped and, once its stop settled,
+ * <p>{@link #broken} fails, and no tick follows, when the timer refuses tick 0, when an inner start fails — that consumer is stopped and, once its stop settled,
  * the lease is released, then it fails with the start's cause — or when the inner consumer that runs breaks (its own
  * {@link Consumer#broken}, read once its start succeeded), with that cause: the node then stops this instance, which stops that
  * inner and releases the lease, and later starts a fresh one, with an owner of its own. A lease lost to another owner is no
@@ -108,30 +108,41 @@ final class LeasedConsumer implements Consumer, Deferred {
      * never fails a deploy. Called once.
      */
     @Override
-    public synchronized Future<Void> start() {
-        deferred = true;
-        if (open.getAsBoolean()) arm();
+    public Future<Void> start() {
+        RuntimeException refused;
+        synchronized (this) {
+            deferred = true;
+            refused = open.getAsBoolean() ? arm() : null;
+        }
+        if (refused != null) end(refused);
         return Future.succeededFuture();
     }
 
     /**
      * Opens the intake: schedules tick 0 at once when the start left it waiting, else does nothing — nor after a stop or a
-     * break. Never throws: a timer that refuses the tick leaves it to the next call.
+     * break. Never throws: a timer that refuses the tick breaks the instance.
      */
     @Override
-    public synchronized void enable() {
-        arm();
+    public void enable() {
+        RuntimeException refused;
+        synchronized (this) {
+            refused = arm();
+        }
+        if (refused != null) end(refused);
     }
 
-    /** Schedules tick 0 if it waits and the instance neither stopped nor broke; a refusal of the timer is a WARNING. */
-    private void arm() {
-        if (!deferred || stopping || broke) return;
+    /**
+     * Schedules tick 0 if it waits and the instance neither stopped nor broke. Returns the timer's refusal, else null; the caller
+     * breaks the instance with it, outside the lock. Called under the lock.
+     */
+    private RuntimeException arm() {
+        if (!deferred || stopping || broke) return null;
+        deferred = false;
         try {
             next = timer.schedule(Duration.ZERO, this::fire);
-            deferred = false;
+            return null;
         } catch (RuntimeException refused) {
-            LOG.log(System.Logger.Level.WARNING, "the poller lease " + key + " of " + owner + ": the timer refused its first tick; it is armed again "
-                    + "at the next enable: " + refused, refused);
+            return refused;
         }
     }
 

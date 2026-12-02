@@ -714,6 +714,31 @@ class RestartingConsumerTest {
         assertEquals(1, timer.pending(), "rearm arms it");
     }
 
+    /**
+     * A restart after a break whose next attempt the timer refused arms that attempt itself: a rearm while its start runs arms no
+     * second one, so two fresh consumers never run side by side.
+     */
+    @Test
+    void aRestartAfterARefusedArmingLeavesNothingForRearmToArm() {
+        Inner c1 = inner();
+        next(Inner::holdStart);
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(2), clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        until(() -> restarting.waiting().isPresent() && timer.pending() == 0, "the timer refused the next attempt; log " + log);
+
+        restarting.restart();
+        clock.advance(Duration.ZERO);
+        startedAttempt(2);   // its start is held: the consumer still waits
+        int before = timer.pending();   // the held start's bound
+        restarting.rearm();
+        assertEquals(before, timer.pending(), "the restart armed the attempt that runs: rearm arms no second one");
+        c(2).heldStart.complete();
+        runs(2);
+        clock.advance(Duration.ofHours(1));
+        assertEquals(2, built.size(), "one fresh consumer: " + log);
+    }
+
     /** An inner consumer whose intake waits for the opening, counting its enables. */
     final class Waiting extends Inner implements Deferred {
         final AtomicInteger enables = new AtomicInteger();

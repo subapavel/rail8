@@ -643,19 +643,25 @@ class LeasedConsumerTest {
         assertEquals(List.of(), leases.holds());
     }
 
-    /** A timer that refuses the enabled intake's tick: enable never throws, stays armable, and the next enable arms it. */
+    /**
+     * A timer that refuses tick 0 breaks the instance with its refusal, at an open start as at an enable: the node then lists the
+     * flow restarting and starts a fresh instance after its delay, instead of a consumer that never polls.
+     */
     @Test
-    void anEnableTheTimerRefusesIsArmedByTheNextOne() {
-        FailingTimer failing = new FailingTimer(timer, 1);
-        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, failing, clock, pollers.c(1), fresh, () -> true);
-        leases.otherwise(Answer.TRUE);
+    void aTickZeroTheTimerRefusesBreaksTheInstance() {
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, new FailingTimer(timer, 1), clock, pollers.c(1), fresh, () -> true);
         assertTrue(leased.start().succeeded(), "a start whose tick the timer refused completes all the same");
-        assertEquals(0, timer.pending(), "fixture: the timer refused tick 0");
+        assertEquals("the timer is closing", leased.broken().cause().getMessage(), "an open start whose tick 0 is refused breaks");
 
-        leased.enable();
-        assertEquals(1, timer.pending(), "the next enable arms the tick");
-        settledTickAt(clock.instant(), 1);
-        until(() -> log.contains("start c1"), "the consumer starts once held");
+        AtomicBoolean shut = new AtomicBoolean(false);
+        LeasedConsumer later = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, new FailingTimer(timer, 1), clock, pollers.c(1), fresh, shut::get);
+        later.start();
+        assertFalse(later.broken().isComplete(), "a shut intake asks the timer nothing");
+        shut.set(true);
+        later.enable();
+        assertEquals("the timer is closing", later.broken().cause().getMessage(), "an enable whose tick 0 is refused breaks");
+        assertEquals(0, timer.pending(), "no tick armed");
+        later.stop().await();
     }
 
     /**
