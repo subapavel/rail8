@@ -286,7 +286,10 @@ public final class PgIntake implements Intake {
                 .transform((AsyncResult<RowSet<Row>> asked) -> Future.succeededFuture(asked)).await();
     }
 
-    /** Each id {@code statuses} answers done, its saves committed or rolled back, unless in progress; its warned mark dropped. */
+    /**
+     * Each id {@code statuses} answers done, its saves committed or rolled back, unless in progress; its warned mark dropped. A
+     * save that throws while it takes its outcome is logged at WARNING, and the others still take theirs.
+     */
     private void settle(RowSet<Row> statuses) {
         for (Row r : statuses) {
             String status = r.getString(1);
@@ -294,8 +297,13 @@ public final class PgIntake implements Intake {
             String xid = r.getString(0);
             warned.remove(xid);
             for (TieredBlobStore.Durable save : inDoubt.remove(xid)) {
-                if ("committed".equals(status)) save.committed();
-                else save.rolledBack();
+                try {
+                    if ("committed".equals(status)) save.committed();
+                    else save.rolledBack();
+                } catch (RuntimeException | Error thrown) {
+                    LOG.log(System.Logger.Level.WARNING, "a body saved in transaction " + xid + " (" + status + ") failed to take its outcome: "
+                            + thrown, thrown);
+                }
             }
         }
     }
