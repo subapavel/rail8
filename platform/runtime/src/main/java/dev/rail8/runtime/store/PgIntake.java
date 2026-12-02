@@ -40,6 +40,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
@@ -137,7 +138,7 @@ public final class PgIntake implements Intake {
 
     /** A save in a group: what it writes, its body made durable (null: another store's), its weight and its answer. */
     private record Member(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput,
-                          Future<?> abandoned, TieredBlobStore.Durable durable, long weight, Promise<String> answer) {
+                          Future<?> abandoned, TieredBlobStore.Durable durable, long weight, Promise<String> answer, AtomicBoolean taken) {
 
         /** Its answer decided: dropped, nothing sent for it. */
         boolean dropped() {
@@ -203,6 +204,7 @@ public final class PgIntake implements Intake {
     /** Set: the last connect failed and its backoff has not passed; a group meanwhile fails with it, connecting nothing. */
     private volatile Throwable cooling;
     private volatile boolean closed;
+    private final Duration wait;   // the longest a save waits to be taken into a group; null: no bound of the intake's own
     private final TieredBlobStore blobs;
     private final PgMessageStore messages;
     private final PgWorkQueue queue;
@@ -257,6 +259,17 @@ public final class PgIntake implements Intake {
      */
     public PgIntake(Pool pool, Supplier<Future<SqlConnection>> connect, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Workers workers, Timer timer, NodeConfig.IntakeGroup group,
                     WorkSignals signals) {
+        this(pool, connect, blobs, messages, queue, workers, timer, group, signals, null);
+    }
+
+    /**
+     * As the constructor above, a save that no group took within {@code wait} — every commit connection busy with a group in
+     * flight — refused: it fails at once, nothing sent for it. A null {@code wait} refuses none: the save waits its caller's
+     * deadline.
+     */
+    public PgIntake(Pool pool, Supplier<Future<SqlConnection>> connect, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Workers workers, Timer timer, NodeConfig.IntakeGroup group,
+                    WorkSignals signals, Duration wait) {
+        this.wait = wait;
         this.signals = Objects.requireNonNull(signals, "signals");
         this.pool = Objects.requireNonNull(pool, "pool");
         this.connect = Objects.requireNonNull(connect, "connect");
@@ -375,10 +388,13 @@ public final class PgIntake implements Intake {
                 .compose(durable -> {
                     long weight = PgMessageStore.weight(ingress) + PgMessageStore.utf8(arrived.id()) + PgMessageStore.utf8(flow)
                             + PgMessageStore.utf8(partitionKey);
-                    Member m = new Member(arrived, ingress, flow, partitionKey, keepInput, abandoned, durable, weight, Promise.promise());
+                    Member m = new Member(arrived, ingress, flow, partitionKey, keepInput, abandoned, durable, weight, Promise.promise(),
+                            new AtomicBoolean());
+                    Timer.Cancellable deadline = wait == null ? null : timer.schedule(wait, () -> refused(m));
                     // fails for a full backlog (never handed to a group) or a failed run, i.e. a throw out of run or its chain, which
                     // the writer makes the batch's failure; a closed writer would fail it too, but this intake never closes its writer
                     writer.save(m).onFailure(refused -> fail(m, refused));
+                    if (deadline != null) m.answer().future().onComplete(answered -> deadline.cancel());
                     return m.answer().future();
                 });
     }
@@ -388,10 +404,12 @@ public final class PgIntake implements Intake {
      * event loop). A member whose answer is decided is dropped first, nothing asked for it.
      */
     private Future<Void> run(List<Member> batch) {
+        List<Member> took = new ArrayList<>(batch.size());
+        for (Member m : batch) if (m.taken().compareAndSet(false, true)) took.add(m);   // one refused already is its refusal's to answer
         groups.increment();
-        members.add(batch.size());
-        for (Member m : batch) bytes.add(m.weight());
-        return group(batch);
+        members.add(took.size());
+        for (Member m : took) bytes.add(m.weight());
+        return group(took);
     }
 
     /** {@code taken} as one transaction on a connection of its own, its decided members dropped before and after the connection came. */
@@ -732,6 +750,17 @@ public final class PgIntake implements Intake {
         cancelSlots(g, mayHaveLanded);   // the doubt registered and every member answered first; in doubt, each slot's worker claims the row at its lease end, if it landed
         if (mayHaveLanded && workers != null) {
             for (Member m : g.members) if (!g.slots.containsKey(m)) workers.wake(m.flow());   // a plain row that may have landed
+        }
+    }
+
+    /**
+     * {@code m} refused, unless a group took it first: every commit connection stayed busy for the intake's whole wait, so it
+     * fails as a refused wait for a connection does, nothing sent for it; a group that takes it later leaves it out.
+     */
+    private void refused(Member m) {
+        if (m.taken().compareAndSet(false, true)) {
+            fail(m, new IllegalStateException("the save of " + m.arrived().id() + " was refused: no commit connection of the intake was free within "
+                    + wait + "; nothing saved"));
         }
     }
 

@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * CORE-17 P2, P4, P5 (D-130 draft, F-27 I4): the node's Postgres connections in two pools by role. {@code RAIL8_PG_POOL_SIZE}
- * is the total of both pools, 2..1024 (21, F-33: 5 intake + 16 work); {@code RAIL8_PG_POOL_INTAKE} the intake pool's share, 1..1023 and below the total;
- * unset, {@code max(1, min(5, poolSize / 2))}; the work pool keeps the rest. Every refusal comes at start, an
+ * is the total of both shares, 3..1024 in effect (21: 5 intake + 16 work); {@code RAIL8_PG_POOL_INTAKE} the intake's share, 2..1023 and below the total;
+ * unset, {@code max(2, min(5, poolSize / 2))}; the work pool keeps the rest. Every refusal comes at start, an
  * {@link IllegalArgumentException} naming its key(s).
  *
  * <p>The API assumed (architect, CORE-17 packet): {@code NodeConfig.Pg} gains a last component {@code int intakePoolSize}, the
@@ -52,7 +52,7 @@ class NodeConfigPoolsTest {
 
     /** The formula max(1, min(5, poolSize / 2)), worked by hand: 2, 3 → 1; 4 → 2; 8 → 4; 10, 16, 21, 1024 → 5. */
     @ParameterizedTest(name = "poolSize {0} → intake {1}, work {2}")
-    @CsvSource({"2, 1, 1", "3, 1, 2", "4, 2, 2", "8, 4, 4", "10, 5, 5", "16, 5, 11", "21, 5, 16", "1024, 5, 1019"})
+    @CsvSource({"3, 2, 1", "4, 2, 2", "8, 4, 4", "10, 5, 5", "16, 5, 11", "21, 5, 16", "1024, 5, 1019"})
     void derivedIntakeDefault(int poolSize, int intake, int work) {
         assertEquals(intake, NodeConfig.Pg.intakeDefault(poolSize), "intakeDefault(" + poolSize + ")");
         NodeConfig.Pg fromEnv = read(POOL, String.valueOf(poolSize)).pg();
@@ -84,11 +84,11 @@ class NodeConfigPoolsTest {
                 () -> assertEquals(8, read(POOL, "32", INTAKE, "9", CONCURRENCY, "8").intakeGroup().concurrency(),
                         "an explicit concurrency up to the intake pool's bound max(1, 9 - 1) is accepted"));
 
-        NodeConfig.Pg edgeLow = read(POOL, "2", INTAKE, "1").pg();
+        NodeConfig.Pg edgeLow = read(POOL, "3", INTAKE, "2").pg();
         NodeConfig.Pg edgeHigh = read(POOL, "1024", INTAKE, "1023").pg();
         NodeConfig.Pg unsetTotal = read(INTAKE, "20").pg();
         assertAll(
-                () -> assertEquals(List.of(1, 1), List.of(edgeLow.intakePoolSize(), edgeLow.workPoolSize()), "the least split: one each"),
+                () -> assertEquals(List.of(2, 1), List.of(edgeLow.intakePoolSize(), edgeLow.workPoolSize()), "the least split: two for the intake, one for the work pool"),
                 () -> assertEquals(List.of(1023, 1), List.of(edgeHigh.intakePoolSize(), edgeHigh.workPoolSize()), "1023 below 1024: the work pool keeps one"),
                 () -> assertEquals(List.of(21, 20, 1), List.of(unsetTotal.poolSize(), unsetTotal.intakePoolSize(), unsetTotal.workPoolSize()),
                         "RAIL8_PG_POOL_INTAKE 20 below the default total 21"));
@@ -120,8 +120,9 @@ class NodeConfigPoolsTest {
 
     /**
      * P5 for an in-process node (review r1): the record refuses no split ({@link #thePgConstructorRefusesNoSplit}), the node
-     * built over it does — an intake share below 1 or not below the total leaves a pool with no connection, refused naming both
-     * keys. poolSize 1 over the 6/8/9-argument constructors: intakeDefault(1) = max(1, min(5, 0)) = 1, the work pool 1 - 1 = 0.
+     * built over it does — an intake share below 2 (no connection beside its commit connection) or not below the total (a work
+     * pool with none) is refused naming both keys. poolSize 1 or 2 over the 6/8/9-argument constructors: intakeDefault = 2, the
+     * work pool none.
      */
     @Test
     void anInProcessNodeRefusesASplitThatLeavesAPoolNoConnection() {
@@ -131,6 +132,8 @@ class NodeConfigPoolsTest {
                 NodeConfig.Pg.SslMode.DISABLE, Optional.empty()));
         refused.put("9-argument, poolSize 1 (intake 1, work 0)", new NodeConfig.Pg("db", 5432, "rail8", "rail8", "", 1,
                 NodeConfig.Pg.SslMode.DISABLE, Optional.empty(), NodeConfig.Pg.Durability.HA));
+        refused.put("6-argument, poolSize 2 (intake 2, work 0)", new NodeConfig.Pg("db", 5432, "rail8", "rail8", "", 2));
+        refused.put("canonical 3/1 (intake 1: nothing beside its commit connection)", canonical(3, 1));
         refused.put("canonical 4/4 (work 0)", canonical(4, 4));
         refused.put("canonical 4/0 (intake 0)", canonical(4, 0));
         assertAll(refused.entrySet().stream().map(c -> () -> {   // every case reported, not only the first
@@ -140,16 +143,16 @@ class NodeConfigPoolsTest {
         }));
     }
 
-    /** The edges of the in-process guard: intake 1 and intake poolSize - 1 are each a split with a connection in both pools. */
+    /** The edges of the in-process guard: intake 2 and intake poolSize - 1 are each a split with a connection in every pool. */
     @Test
     void anInProcessNodeAcceptsEverySplitWithAConnectionInBothPools() {
-        for (int[] split : new int[][] {{4, 1}, {4, 3}, {2, 1}}) {
+        for (int[] split : new int[][] {{4, 2}, {4, 3}, {3, 2}}) {
             NodeConfig c = assertDoesNotThrow(() -> inProcess(canonical(split[0], split[1])), "canonical " + split[0] + "/" + split[1] + " is accepted");
             assertEquals(List.of(split[0], split[1]), List.of(c.pg().poolSize(), c.pg().intakePoolSize()), "the split as given");
         }
-        NodeConfig six = assertDoesNotThrow(() -> inProcess(new NodeConfig.Pg("db", 5432, "rail8", "rail8", "", 2)),
-                "6-argument poolSize 2: intake 1, work 1");
-        assertEquals(List.of(1, 1), List.of(six.pg().intakePoolSize(), six.pg().workPoolSize()), "poolSize 2 splits 1/1");
+        NodeConfig six = assertDoesNotThrow(() -> inProcess(new NodeConfig.Pg("db", 5432, "rail8", "rail8", "", 3)),
+                "6-argument poolSize 3: intake 2, work 1");
+        assertEquals(List.of(2, 1), List.of(six.pg().intakePoolSize(), six.pg().workPoolSize()), "poolSize 3 splits 2/1");
     }
 
     @Test

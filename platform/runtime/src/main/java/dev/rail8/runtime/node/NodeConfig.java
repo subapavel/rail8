@@ -78,7 +78,7 @@ import java.util.regex.Pattern;
  * @param intakeGroup the intake's group commit: {@code RAIL8_INTAKE_GROUP_MAX} (64, 1..1024; 1 = no grouping),
  *                    {@code RAIL8_INTAKE_GROUP_BYTES} (1 MiB, 64 KiB..64 MiB), {@code RAIL8_INTAKE_GROUP_WINDOW} (PT0.001S,
  *                    PT0S..PT0.05S in whole milliseconds), {@code RAIL8_INTAKE_GROUP_CONCURRENCY} (1..64, at most
- *                    max(1, {@code RAIL8_PG_POOL_INTAKE} − 1), the intake pool's bound); unset,
+ *                    {@code RAIL8_PG_POOL_INTAKE} − 1: one commit connection per group in flight, from the intake's share); unset,
  *                    min(4, that bound)); the defaults are provisional
  * @param nodeLease {@code RAIL8_NODE_LEASE}, ISO-8601, above zero and at most PT10M (PT30S): the node's
  *                  lease in the membership; its fence closes half a lease after its last renewed send
@@ -176,14 +176,15 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
             throw new IllegalArgumentException("RAIL8_JOURNAL_RECORD_MAX " + journal.recordMax() + " is above RAIL8_BLOB_MEMORY_TIER "
                     + blobs.memoryTier() + ": a journal record is held in memory whole");
         }
-        if (pg.intakePoolSize() < 1 || pg.intakePoolSize() >= pg.poolSize()) {
-            throw new IllegalArgumentException("RAIL8_PG_POOL_INTAKE " + pg.intakePoolSize() + " must be at least 1 and below RAIL8_PG_POOL_SIZE "
-                    + pg.poolSize() + ": the total of both pools, and each pool keeps at least one connection (D-130)");
+        if (pg.intakePoolSize() < 2 || pg.intakePoolSize() >= pg.poolSize()) {
+            throw new IllegalArgumentException("RAIL8_PG_POOL_INTAKE " + pg.intakePoolSize() + " must be at least 2 and below RAIL8_PG_POOL_SIZE "
+                    + pg.poolSize() + " (so RAIL8_PG_POOL_SIZE at least 3): the total of the intake's share and the work pool; the intake"
+                    + " commits on at least one connection and keeps one for its other statements, the work pool at least one");
         }
         if (intakeGroup.concurrency() > IntakeGroup.bound(pg.intakePoolSize())) {
-            throw new IllegalArgumentException("RAIL8_INTAKE_GROUP_CONCURRENCY " + intakeGroup.concurrency() + " is above max(1, RAIL8_PG_POOL_INTAKE "
-                    + pg.intakePoolSize() + " - 1): each group in flight holds a connection of the intake pool, and it keeps one for the"
-                    + " intake's other statements");
+            throw new IllegalArgumentException("RAIL8_INTAKE_GROUP_CONCURRENCY " + intakeGroup.concurrency() + " is above RAIL8_PG_POOL_INTAKE "
+                    + pg.intakePoolSize() + " - 1: each group in flight commits on a connection of the intake's share, and the intake pool keeps"
+                    + " the rest, at least one, for the intake's other statements");
         }
         if (pg.poolWait().compareTo(POOL_WAIT_MIN) < 0 || pg.poolWait().compareTo(POOL_WAIT_MAX) > 0) {   // Durations compared: no toMillis overflow
             throw new IllegalArgumentException("RAIL8_PG_POOL_WAIT " + pg.poolWait() + " must be from " + POOL_WAIT_MIN + " to " + POOL_WAIT_MAX
@@ -380,8 +381,9 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
      *                    missing, unreadable or empty; not a secret
      * @param durability {@code RAIL8_PG_DURABILITY}: {@code local} or {@code ha}; unset, {@code local} in a
      *                   non-deployed environment ({@code dev}, {@code ci}) and {@code ha} in every deployed one, whatever the host
-     * @param intakePoolSize {@code RAIL8_PG_POOL_INTAKE}, 1 to 1023 and below {@code poolSize}: the intake pool's
-     *                       share — the at-least-once saves and the journal's segment rows; unset, {@link #intakeDefault}; the work
+     * @param intakePoolSize {@code RAIL8_PG_POOL_INTAKE}, 2 to 1023 and below {@code poolSize}: the intake's share — one
+     *                       commit connection per group in flight, the intake pool the rest (the journal's segment rows, the
+     *                       commits' status lookups); unset, {@link #intakeDefault}; the work
      *                       pool keeps the rest ({@link #workPoolSize}). The split is checked by the {@link NodeConfig} constructor, not here
      * @param poolWait {@code RAIL8_PG_POOL_WAIT}, PT0.001S to PT1M (PT5S, the save timeout): the longest a caller
      *                 waits for a connection of either pool before the pool refuses it; the range is checked by the {@link NodeConfig}
@@ -566,14 +568,14 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
         }
 
         /**
-         * The intake pool's share when {@code RAIL8_PG_POOL_INTAKE} is unset: max(1, min(5, {@code poolSize} / 2)) — 5 of 21 (the
-         * default), 4 of 8, 2 of 4, 1 of 2 —, so the work pool keeps at least as many for {@code poolSize} ≥ 2.
+         * The intake's share when {@code RAIL8_PG_POOL_INTAKE} is unset: max(2, min(5, {@code poolSize} / 2)) — 5 of 21 (the
+         * default), 4 of 8, 2 of 4, 2 of 3 —, so the work pool keeps at least as many for {@code poolSize} ≥ 4.
          *
          * @param poolSize the connections of both pools
          * @return the intake pool's connections at most
          */
         public static int intakeDefault(int poolSize) {
-            return Math.max(1, Math.min(5, poolSize / 2));
+            return Math.max(2, Math.min(5, poolSize / 2));
         }
 
         /**
@@ -612,8 +614,8 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
         public static final IntakeGroup SINGLE = new IntakeGroup(1, 64 * MIB, Duration.ZERO, 1024);
 
         /**
-         * Groups in flight at most over an intake pool of {@code intakePoolSize}: max(1, intakePoolSize − 1), one connection left for
-         * the intake's other statements.
+         * Groups in flight at most over an intake share of {@code intakePoolSize}: intakePoolSize − 1 commit connections, one
+         * connection left for the intake's other statements (max(1, …) for a share the constructor refuses).
          */
         static int bound(int intakePoolSize) {
             return Math.max(1, intakePoolSize - 1);
