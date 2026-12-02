@@ -384,6 +384,50 @@ class PgIntakeHandoffIT {
         hold.releaseAll();
     }
 
+    /**
+     * The commit lands, but the server's answer is an error of a refusing class (40003) in place of its CommandComplete: the
+     * save, confirmed committed by {@code pg_xact_status}, answers its id — yet its slot does not run the item, whose lease may
+     * have run out while the outcome was asked. The slot is given back as for a commit in doubt, and the row is claimed once, at
+     * its lease end.
+     */
+    @Test
+    void aCommitLearntFromItsStatusIsClaimedAtItsLeaseEndInsteadOfRun() throws Exception {
+        PgWire.ErrorReply late = wire.errorReplyTo(PgWire.query("COMMIT"), "40003", "an error after the commit, by the test");
+        Future<String> saved = settled(start("m-late", null));
+        late.awaitDone();
+        assertTrue(saved.succeeded(), "confirmed committed: saved: " + saved.cause());
+        assertEquals("m-late", saved.result());
+        assertEquals(NODE, row("m-late").lockedBy(), "the commit landed: the row is leased to the node as written");
+        until(() -> rt.timer().nextDelay().equals(LEASE), () -> "the lease-end wake armed at now + lease; next due in " + rt.timer().nextDelay());
+
+        rt.clock().advance(LEASE.minusMillis(1));
+        assertEquals(List.of(), hold.entries("m-late"), "the slot was given back, not run");
+        db.pool().query("update work set locked_until = now() - interval '1 second' where id = 'm-late'").execute().await();   // the lease ends on the database clock
+        rt.clock().advance(Duration.ofMillis(1));
+        until(() -> hold.entries("m-late").size() == 1, () -> "claimed at its lease end; claims " + claims.calls + ", items " + claims.items);
+        assertEquals(List.of("enter m-late@2"), hold.entries("m-late"), "run once, its second hand-out");
+        hold.releaseAll();
+    }
+
+    /**
+     * A body durable already (no record of its own: the row takes the key's ref) whose commit lands with an error of a refusing
+     * class in place of its answer: the item's insert answered the transaction id, so the outcome is asked, and the save answers
+     * its id — no failure that the sender would retry into a second row.
+     */
+    @Test
+    void aBodyDurableAlreadyIsAskedByItsTransactionIdAfterAFailedCommit() throws Exception {
+        Envelope in = a.arrive("m-durable-late", bytes(2_000, 13));
+        assertTrue(settled(a.blobs.persist(in.body().key())).succeeded(), "fixture: durable before its save, no local copy");
+        PgWire.ErrorReply late = wire.errorReplyTo(PgWire.query("COMMIT"), "40003", "an error after the commit, by the test");
+
+        Future<String> saved = saved(intake, in);
+        late.awaitDone();
+        assertTrue(saved.succeeded(), "confirmed committed: saved: " + saved.cause());
+        assertEquals("m-durable-late", saved.result());
+        assertEquals(1, count(db.pool(), "select count(*) from work where id = $1", "m-durable-late"), "its one row");
+        hold.releaseAll();
+    }
+
     /** The save of {@code e} without a key through {@code on}, settled; its input not kept. */
     static Future<String> saved(PgIntake on, Envelope e) {
         return settled(on.save(e, JournalWorld.ingress(e), FLOW, null, false, undecided()));

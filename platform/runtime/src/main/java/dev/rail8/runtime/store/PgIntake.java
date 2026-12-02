@@ -86,12 +86,15 @@ import java.util.concurrent.locks.ReentrantLock;
  * class a commit is refused with ({@link PgTx#commitRefused}), whatever language the server writes its messages in, is
  * checked on the same session by {@code pg_xact_status} of the transaction id their items' inserts answered, as some of those
  * classes also come after a commit landed: aborted, the commit was refused, and every member fails with its refusal, each out
- * of the open saves; committed, the group is saved as an acknowledged commit is. Any other outcome of a commit sent may have
+ * of the open saves; committed, the group is saved as an acknowledged commit is, except that its slots are given back as for a
+ * commit in doubt instead of running their items, whose leases may have run out meanwhile. Before that check, and before the
+ * connection goes back to the pool after any failed reply to a commit, a ROLLBACK ends whatever transaction the session still
+ * holds: sent after the COMMIT on the same session, it never undoes a commit the server took. Any other outcome of a commit sent may have
  * landed: that check not answering aborted or committed, its reply never came (the connection lost), came as another error
  * (FATAL or PANIC among them: the session ended), or the call sending it threw. It fails every member but leaves them open, by
  * that transaction id, until {@code pg_xact_status} of it is known — asked at each {@link #openSaves} — or the node restarts.
- * A group whose members name no record of this journal has no transaction id to ask by: a failed commit fails every member
- * with its own failure, as one that may have landed. A save is an open save ({@link #openSaves}) from its record's reservation until its group's commit or rollback is
+ * A group none of whose items answered a transaction id (each body another store's) has no id to ask by: a failed commit
+ * fails every member with its own failure, as one that may have landed. A save is an open save ({@link #openSaves}) from its record's reservation until its group's commit or rollback is
  * acknowledged, or its force failed. Any failure — of the force, a statement, the commit or the body's own store — fails the
  * save; nothing here throws.
  *
@@ -141,6 +144,8 @@ public final class PgIntake implements Intake {
         final Map<Member, WorkQueue.Item> leased = new ConcurrentHashMap<>();   // a member whose item was written leased
         final Map<Member, String> elsewhere = new ConcurrentHashMap<>();       // a member whose copied ref lies in another node's journal
         final AtomicReference<String> xid = new AtomicReference<>();
+        /** Set: the commit failed, yet {@code pg_xact_status} said committed — learnt late, so no slot runs its item. */
+        volatile boolean committedByStatus;
 
         Group(List<Member> members) { this.members = members; }
     }
@@ -384,7 +389,7 @@ public final class PgIntake implements Intake {
                             commit = began.result().commit();
                         } catch (RuntimeException | Error thrown) {   // no reply, and it may have been handed on before the throw
                             String xid = g.xid.get();
-                            return Future.<Void>failedFuture(xid == null ? thrown : new InDoubt(xid, thrown));
+                            return Future.<Void>failedFuture(xid == null ? thrown : new InDoubt(xid, thrown));   // a transaction left open: its close rolls it back
                         }
                         return commit.recover(failed -> failedCommit(conn, g, failed));
                     });
@@ -392,23 +397,34 @@ public final class PgIntake implements Intake {
     }
 
     /**
-     * The outcome of {@code g}'s commit, which failed with {@code failed}: with no transaction id known, that failure itself. An
-     * error reply of a class a commit is refused with ({@link PgTx#commitRefused}) is checked by {@code pg_xact_status} of the
-     * id on {@code conn}, whose session goes on after an error: aborted fails {@link Refused}; committed succeeds, the commit
-     * landed after all. Anything else — that check failing or answering in progress, any other failure of the commit — fails
-     * {@link InDoubt}.
+     * The outcome of {@code g}'s commit, which failed with {@code failed}, once {@link #ended} ended whatever transaction the
+     * session of {@code conn} still holds: with no transaction id known, that failure itself. An error reply of a class a commit
+     * is refused with ({@link PgTx#commitRefused}) is checked by {@code pg_xact_status} of the id on {@code conn}, whose session
+     * goes on after an error: aborted fails {@link Refused}; committed succeeds, the commit landed after all, and marks
+     * {@code g} {@link Group#committedByStatus}. Anything else — that check failing or answering in progress, any other failure
+     * of the commit — fails {@link InDoubt}.
      */
     private static Future<Void> failedCommit(SqlConnection conn, Group g, Throwable failed) {
         String xid = g.xid.get();
-        if (xid == null) return Future.failedFuture(failed);
-        if (!PgTx.commitRefused(failed)) return Future.failedFuture(new InDoubt(xid, failed));
-        return Future.<Void>succeededFuture().compose(start -> conn.preparedQuery(XACT_STATUS).execute(Tuple.tuple().addArrayOfString(new String[]{xid})))
+        if (xid == null) return ended(conn).transform(rolled -> Future.<Void>failedFuture(failed));
+        if (!PgTx.commitRefused(failed)) return ended(conn).transform(rolled -> Future.<Void>failedFuture(new InDoubt(xid, failed)));
+        return ended(conn).compose(rolled -> conn.preparedQuery(XACT_STATUS).execute(Tuple.tuple().addArrayOfString(new String[]{xid})))
                 .transform(asked -> {
                     String status = asked.succeeded() && asked.result().iterator().hasNext() ? asked.result().iterator().next().getString(1) : null;
                     if ("aborted".equals(status)) return Future.<Void>failedFuture(new Refused(failed));
-                    if ("committed".equals(status)) return Future.<Void>succeededFuture();
-                    return Future.<Void>failedFuture(new InDoubt(xid, failed));
+                    if (!"committed".equals(status)) return Future.<Void>failedFuture(new InDoubt(xid, failed));
+                    g.committedByStatus = true;
+                    return Future.<Void>succeededFuture();
                 });
+    }
+
+    /**
+     * A ROLLBACK on {@code conn}, ending a transaction its session still holds — a COMMIT never sent or never taken — so the
+     * connection never goes back to the pool inside it; after a COMMIT on the same session it changes nothing. Its failure is
+     * ignored: a session that cannot answer it is gone.
+     */
+    private static Future<Void> ended(SqlConnection conn) {
+        return Future.<Void>succeededFuture().compose(start -> conn.query("ROLLBACK").execute()).<Void>mapEmpty().otherwiseEmpty();
     }
 
     /**
@@ -442,7 +458,7 @@ public final class PgIntake implements Intake {
 
     /**
      * The item: naming the record forced for it; taking the kept ref of a body durable already or {@link #shared}; naming nothing for
-     * another store's body. An insert for a record forced answers the transaction's id, into {@code g.xid}. With a slot reserved for
+     * another store's body. An insert of an item naming a record or a kept ref answers the transaction's id, into {@code g.xid}. With a slot reserved for
      * {@code m}, written leased to the queue's node for the slot's lease when it heads its key, into {@code g.leased}.
      */
     private Future<Void> enqueue(SqlClient tx, Member m, Group g) {
@@ -454,7 +470,7 @@ public final class PgIntake implements Intake {
         if (durable == null) return queue.enqueue(tx, id, m.flow(), 1, m.partitionKey(), holder, lease).map(item -> leased(g, m, item));
         if (durable.ref() == null || shared(m)) {
             return queue.enqueue(tx, id, m.flow(), 1, m.partitionKey(), m.arrived().body().key(), holder, lease).map(copied -> {
-                if (durable.ref() != null) g.xid.set(copied.xid());   // a record forced: an in-doubt commit keeps it open by this id
+                g.xid.set(copied.xid());   // a failed commit is asked by this id; an in-doubt one keeps a record forced open by it
                 copied.elsewhere().ifPresent(node -> g.elsewhere.put(m, node));   // announced once committed
                 return leased(g, m, copied.leased());
             });
@@ -478,7 +494,8 @@ public final class PgIntake implements Intake {
 
     /**
      * Once {@code g} committed and its members answered: each member's reserved slot runs its item written leased, or is
-     * given back (its key busy: the key's holder hands it on) — each call {@link #isolated}; each flow with a member saved without
+     * given back (its key busy: the key's holder hands it on) — each call {@link #isolated}; a commit learnt from its status
+     * ({@link Group#committedByStatus}) gives a slot with an item back as a commit in doubt does, claimed at its lease end; each flow with a member saved without
      * a slot has its worker woken, once; each member whose item copied a ref of another node's journal is announced to that node, each call {@link
      * #announce}.
      */
@@ -488,8 +505,8 @@ public final class PgIntake implements Intake {
             FlowWorker.Slot slot = g.slots.get(m);
             WorkQueue.Item item = g.leased.get(m);
             if (slot == null) spilled.add(m.flow());
-            else if (item != null) isolated(m, "run", () -> slot.run(item));
-            else isolated(m, "give back", () -> slot.cancel(false));
+            else if (item != null && !g.committedByStatus) isolated(m, "run", () -> slot.run(item));
+            else isolated(m, "give back", () -> slot.cancel(item != null));
         }
         if (workers != null) spilled.forEach(workers::wake);
         g.elsewhere.forEach(this::announce);
