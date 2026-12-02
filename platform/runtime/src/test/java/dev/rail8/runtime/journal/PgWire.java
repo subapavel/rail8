@@ -264,6 +264,8 @@ public final class PgWire implements AutoCloseable {
         private final String message;
         /** Set: the server's own answer goes through, the severity (S) of each of its ErrorResponses replaced by this word. */
         private final String localized;
+        /** Set: the message is never forwarded; the relay answers it itself and the server's session goes on as it was. */
+        private boolean withheld;
         private final CountDownLatch done = new CountDownLatch(1);
 
         private ErrorReply(Predicate<Sent> matches, String sqlState, String message, String localized) {
@@ -303,6 +305,18 @@ public final class PgWire implements AutoCloseable {
     /** Replaces the reply to the next frontend message {@code matches} accepts by a plain ERROR ({@link ErrorReply}). */
     public ErrorReply errorReplyTo(Predicate<Sent> matches, String sqlState, String message) {
         ErrorReply e = new ErrorReply(matches, sqlState, message, null);
+        errorReplies.add(e);
+        return e;
+    }
+
+    /**
+     * The next frontend message {@code matches} accepts never forwarded: the relay answers it itself with a plain ERROR
+     * ({@code sqlState}, {@code message}) and a ReadyForQuery (idle), and the server's session goes on as it was — a COMMIT so
+     * answered leaves its transaction open on the server. {@link ErrorReply#awaitDone} returns once the client was answered.
+     */
+    public ErrorReply errorInsteadOf(Predicate<Sent> matches, String sqlState, String message) {
+        ErrorReply e = new ErrorReply(matches, sqlState, message, null);
+        e.withheld = true;
         errorReplies.add(e);
         return e;
     }
@@ -562,11 +576,20 @@ public final class PgWire implements AutoCloseable {
                         break;
                     }
                 }
+                ErrorReply answeredHere = null;
                 for (ErrorReply e : errorReplies) {
                     if (e.matches.test(recorded) && errorReplies.remove(e)) {
-                        conn.errorReply = e;   // set before the message goes: its answer is replaced
+                        if (e.withheld) answeredHere = e;
+                        else conn.errorReply = e;   // set before the message goes: its answer is replaced
                         break;
                     }
+                }
+                if (answeredHere != null) {   // never forwarded: the server sends nothing for it, so the client's side is quiet
+                    OutputStream toClient = client.getOutputStream();
+                    toClient.write(answeredHere.bytes());
+                    toClient.flush();
+                    answeredHere.done.countDown();
+                    continue;
                 }
                 if (!replyHolds.isEmpty()) {
                     for (HeldReply r : replyHolds) {
