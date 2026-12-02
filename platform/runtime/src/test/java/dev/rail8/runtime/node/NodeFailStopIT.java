@@ -77,7 +77,7 @@ class NodeFailStopIT {
         env.put("RAIL8_PG_DATABASE", pg.getDatabaseName());
         env.put("RAIL8_PG_USER", pg.getUsername());
         env.put("RAIL8_PG_PASSWORD", pg.getPassword());
-        env.put("RAIL8_PG_POOL_SIZE", "2");
+        env.put("RAIL8_PG_POOL_SIZE", "3");
         env.put("RAIL8_NODE_LEASE", "PT2S");
         env.put("RAIL8_NODE_LEASE_RENEW", "PT0.5S");
         TestJournalKey.with(env);

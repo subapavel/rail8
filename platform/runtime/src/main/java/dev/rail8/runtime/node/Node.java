@@ -275,7 +275,8 @@ public final class Node implements AutoCloseable {
         // session named by its role: the two pools, the membership and the LISTEN connection connect alike.
         // An intake share at or above the total never gets here, because the NodeConfig constructor refuses it. Each pool bounds
         // the wait for a connection, the callers waiting and a connection's silence (pool below)
-        Pool intakePool = pool(vertx, pg, connectOptions(pg, "intake", config.nodeId()), pg.intakePoolSize());   // the ACK path's only pool
+        // the intake's share: one commit connection per group in flight (opened by the intake), this pool the rest
+        Pool intakePool = pool(vertx, pg, connectOptions(pg, "intake", config.nodeId()), pg.intakePoolSize() - config.intakeGroup().concurrency());
         Pool pool = pool(vertx, pg, connectOptions(pg, "work", config.nodeId()), pg.workPoolSize());
         // the admin API's door reads here, so a deploy or an undeploy is let in while the work queue holds the work pool
         Pool accessPool = pool(vertx, pg, connectOptions(pg, "access", config.nodeId()), ACCESS_POOL_SIZE);
@@ -416,7 +417,7 @@ public final class Node implements AutoCloseable {
             // the wake and the announce after a commit are fire-and-forget on the work pool
             // grouped saves on connections of the intake's own, at most one per group in flight; their status lookups on the intake pool
             PgIntake intake = new PgIntake(intakePool, PgIntake.connecting(vertx, connectOptions(pg, "intake", config.nodeId()), timer, pg.poolWait()),
-                    blobs, messages, work, workers, timer, config.intakeGroup(), signals);
+                    blobs, messages, work, workers, timer, config.intakeGroup(), signals, pg.poolWait());
             Runnable beforeIntake = closeSignals;
             closeSignals = () -> {   // the intake's commit connections, after the flows and ingress that save
                 try {

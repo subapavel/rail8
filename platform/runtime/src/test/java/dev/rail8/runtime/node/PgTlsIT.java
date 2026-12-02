@@ -144,7 +144,7 @@ class PgTlsIT {
         env.put("RAIL8_PG_DATABASE", database);
         env.put("RAIL8_PG_USER", server.getUsername());
         env.put("RAIL8_PG_PASSWORD", server.getPassword());
-        env.put("RAIL8_PG_POOL_SIZE", "2");
+        env.put("RAIL8_PG_POOL_SIZE", "3");
         env.put("RAIL8_NODE_LEASE", "PT2S");
         env.put("RAIL8_NODE_LEASE_RENEW", "PT0.5S");
         env.put("RAIL8_PG_SSL_MODE", mode);

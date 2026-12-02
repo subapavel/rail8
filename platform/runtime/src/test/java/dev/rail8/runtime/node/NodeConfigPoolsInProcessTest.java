@@ -24,7 +24,7 @@ class NodeConfigPoolsInProcessTest {
 
     /** The constructors without intake-group keys default them over the intake pool, the bound the canonical constructor checks. */
     @ParameterizedTest(name = "poolSize {0}")
-    @ValueSource(ints = {2, 4, 8, 16})
+    @ValueSource(ints = {3, 4, 8, 16})
     void anInProcessNodeDefaultsItsGroupsOverTheIntakePool(int poolSize) {
         NodeConfig read = NodeConfig.from(NodeConfigTest.with(NodeConfigTest.minimal(), "RAIL8_PG_POOL_SIZE", String.valueOf(poolSize)));
         NodeConfig.Pg pg = new NodeConfig.Pg("db", 5432, "rail8", "rail8", "", poolSize);
@@ -36,11 +36,11 @@ class NodeConfigPoolsInProcessTest {
 
     /**
      * The same defaults as literals (review r1: the case above is parity with {@link NodeConfig#from} only): the draft defaults
-     * 64, 1 MiB, PT0.001S, and min(4, max(1, intake - 1)) groups in flight, worked by hand over the formula's share —
-     * 2 → intake 1 → 1; 4 → 2 → 1; 8 → 4 → 3; 16 → 5 → 4.
+     * 64, 1 MiB, PT0.001S, and min(4, intake - 1) groups in flight, worked by hand over the formula's share —
+     * 3 → intake 2 → 1; 4 → 2 → 1; 8 → 4 → 3; 16 → 5 → 4.
      */
     @ParameterizedTest(name = "poolSize {0} → concurrency {1}")
-    @CsvSource({"2, 1", "4, 1", "8, 3", "16, 4"})
+    @CsvSource({"3, 1", "4, 1", "8, 3", "16, 4"})
     void anInProcessNodeDefaultsItsGroupsToTheWorkedValues(int poolSize, int concurrency) {
         NodeConfig read = NodeConfig.from(NodeConfigTest.minimal());
         NodeConfig.Pg pg = new NodeConfig.Pg("db", 5432, "rail8", "rail8", "", poolSize);
