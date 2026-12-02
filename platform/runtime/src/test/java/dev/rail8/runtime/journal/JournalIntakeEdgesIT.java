@@ -73,7 +73,7 @@ class JournalIntakeEdgesIT {
     }
 
     JournalWorld world(String node) throws Exception {
-        JournalWorld w = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve(node)), node);
+        JournalWorld w = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve(node)), node).connecting(db.options());
         worlds.add(w);
         return w;
     }

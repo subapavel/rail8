@@ -23,11 +23,14 @@ import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.streams.ReadStream;
+import io.vertx.pgclient.PgConnectOptions;
 import io.vertx.sqlclient.Pool;
+import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.Tuple;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -37,6 +40,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -66,6 +70,21 @@ final class JournalWorld implements AutoCloseable {
     /** Every wait of these ITs is bounded by this: a failure detector, never a timing. */
     static final long BOUND_SECONDS = 20;
 
+    /** A world opened without a server for its intake's commit connections: each save fails, naming the fix. */
+    static final Supplier<Future<SqlConnection>> NO_COMMITS =
+            () -> Future.failedFuture(new IllegalStateException("this world's intake has no commit connections: open it with connecting(options)"));
+
+    /** The intake's commit connections to {@code options}: each one of its own, never a pool's. */
+    static Supplier<Future<SqlConnection>> committing(Vertx vertx, PgConnectOptions options) {
+        return PgIntake.connecting(vertx, options, new VertxTimer(vertx), Duration.ofSeconds(BOUND_SECONDS));
+    }
+
+    /** This world, its intake committing on connections of its own to {@code options}. */
+    JournalWorld connecting(PgConnectOptions options) {
+        intake = new PgIntake(pool, committing(vertx, options), blobs, messages, queue);
+        return this;
+    }
+
     final String node;
     final Pool pool;
     final HeldFiles files;
@@ -75,7 +94,9 @@ final class JournalWorld implements AutoCloseable {
     final TieredBlobStore blobs;
     final PgMessageStore messages;
     final PgWorkQueue queue;
-    final PgIntake intake;
+    /** Its commits on connections of its own: none until {@link #connecting} names their server; till then each save fails. */
+    PgIntake intake;
+    private final Vertx vertx;
     final PgDlq dlq;
 
     private JournalWorld(String node, Pool pool, HeldFiles files, TestJournals.Opened opened, TieredBlobStore.Config config, Vertx vertx) {
@@ -88,7 +109,8 @@ final class JournalWorld implements AutoCloseable {
         this.blobs = new TieredBlobStore(config, Hasher.sha256(), journal, opened.tenant(), pool);
         this.messages = new PgMessageStore(pool, new VertxTimer(vertx), BatchingWriter.Options.defaults());
         this.queue = new PgWorkQueue(pool, node);
-        this.intake = new PgIntake(pool, blobs, messages, queue);
+        this.vertx = vertx;
+        this.intake = new PgIntake(pool, NO_COMMITS, blobs, messages, queue);
         this.dlq = new PgDlq(pool);
     }
 
@@ -220,6 +242,7 @@ final class JournalWorld implements AutoCloseable {
     }
 
     @Override public void close() throws Exception {
+        intake.close();
         files.releaseAll();
         messages.close();
         opened.close();

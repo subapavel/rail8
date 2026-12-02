@@ -12,6 +12,7 @@ import dev.rail8.core.flow.Workers;
 import dev.rail8.core.queue.WorkQueue;
 import dev.rail8.core.record.Snapshot;
 import dev.rail8.runtime.blob.TieredBlobStore;
+import dev.rail8.runtime.db.PgConnect;
 import dev.rail8.runtime.journal.JournalRef;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.pg.PgTx;
@@ -19,16 +20,16 @@ import dev.rail8.runtime.queue.PgWorkQueue;
 import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
+import io.vertx.core.Vertx;
+import io.vertx.pgclient.PgConnectOptions;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
-import io.vertx.sqlclient.internal.SqlConnectionInternal;
-import io.vertx.sqlclient.spi.connection.Connection;
-import io.vertx.sqlclient.spi.connection.ConnectionContext;
 import io.vertx.sqlclient.Tuple;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -38,9 +39,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * The node's {@link Intake}: no row naming a body commits before its record is forced.
@@ -81,6 +85,13 @@ import java.util.concurrent.locks.ReentrantLock;
  * record for room under {@code RAIL8_JOURNAL_PENDING_BYTES} ({@link TieredBlobStore#forced(dev.rail8.api.BlobKey, Future)}:
  * retryable, nothing reserved).
  *
+ * <p>Commit connections. Each group runs on a connection the intake owns ({@link #connecting}), never one of a pool, at most one
+ * per group in flight. A connection serves the next group only after its transaction's COMMIT or ROLLBACK answered success; any
+ * other end (a failed BEGIN, statement or ROLLBACK, a failed or unanswered COMMIT, a throw) drops it: closed, not awaited, never
+ * used again, so a session that may still hold its transaction never serves another group. A failed connect fails the group's
+ * saves, retryable; the next connect waits a backoff from {@link #BACKOFF_FIRST}, doubled per failure in a row, at most
+ * {@link #BACKOFF_MAX}, and a group meanwhile fails at once with that failure.
+ *
  * <p>Outcomes. Once the commit is acknowledged each member has its ref indexed and its local copy gone, then its save
  * succeeds with its own id; a throw in one member's bookkeeping is logged and changes no answer, for the commit landed. A group that fails before its commit (a statement, a kept ref's check, a member abandoned at the
  * check) answers nothing from its transaction: a group of one fails with the cause; in a larger one each member whose
@@ -89,10 +100,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * class a commit is refused with ({@link PgTx#commitRefused}), whatever language the server writes its messages in, is
  * checked by {@code pg_xact_status} of the transaction id their items' inserts answered, as some of those
  * classes also come after a commit landed: aborted, the commit was refused, and every member fails with its refusal, each out
- * of the open saves; committed, the group is saved as an acknowledged commit is, except that each slot runs its item only once
- * the item's lease is renewed for the same attempt, as it may have run out meanwhile. After any commit that did not end in a clean
- * success, the connection's physical session is closed and never lent again, so a transaction it may still hold is never
- * committed by the pool's next borrower; that check runs on another connection. Any other outcome of a commit sent may have
+ * of the open saves; committed, the group is saved as an acknowledged commit is, except that no slot runs its item from that late
+ * knowledge: each item's hand-out is taken back uncounted and handed out again by the normal claim. The check runs on the
+ * pool, not on the commit's connection. Any other outcome of a commit sent may have
  * landed: that check not answering aborted or committed, its reply never came (the connection lost), came as another error
  * (FATAL or PANIC among them: the session ended), or the call sending it threw. It fails every member but leaves them open, by
  * that transaction id, until {@code pg_xact_status} of it is known — asked at each {@link #openSaves} — or the node restarts.
@@ -111,6 +121,10 @@ public final class PgIntake implements Intake {
     private static final System.Logger LOG = System.getLogger(PgIntake.class.getName());
 
     /** A group of one never waits for a window: its writer never schedules one. */
+    /** The wait after a failed connect before the next one, doubled per failure in a row up to {@link #BACKOFF_MAX}. */
+    static final Duration BACKOFF_FIRST = Duration.ofMillis(100);
+    static final Duration BACKOFF_MAX = Duration.ofSeconds(5);
+
     private static final Timer NO_WINDOW = (delay, task) -> { throw new IllegalStateException("a group of one has no window"); };
 
     /**
@@ -149,6 +163,8 @@ public final class PgIntake implements Intake {
         final AtomicReference<String> xid = new AtomicReference<>();
         /** Set: the commit failed, yet {@code pg_xact_status} said committed — learnt late, so no slot runs its item. */
         volatile boolean committedByStatus;
+        /** Set: the transaction ended with its COMMIT or its ROLLBACK answered success, so its connection may serve the next group. */
+        volatile boolean clean;
 
         Group(List<Member> members) { this.members = members; }
     }
@@ -178,6 +194,15 @@ public final class PgIntake implements Intake {
     }
 
     private final Pool pool;
+    private final Supplier<Future<SqlConnection>> connect;
+    private final int committers;
+    private final Timer timer;
+    /** Owned connections whose last transaction ended cleanly, for the next group; at most {@link #committers}. */
+    private final ConcurrentLinkedDeque<SqlConnection> idle = new ConcurrentLinkedDeque<>();
+    private final AtomicInteger connectFailures = new AtomicInteger();
+    /** Set: the last connect failed and its backoff has not passed; a group meanwhile fails with it, connecting nothing. */
+    private volatile Throwable cooling;
+    private volatile boolean closed;
     private final TieredBlobStore blobs;
     private final PgMessageStore messages;
     private final PgWorkQueue queue;
@@ -195,51 +220,72 @@ public final class PgIntake implements Intake {
     private final LongAdder reruns = new LongAdder();
 
     /** An intake whose every save is a group of one ({@link NodeConfig.IntakeGroup#SINGLE}), handing nothing off. */
-    public PgIntake(Pool pool, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue) {
-        this(pool, blobs, messages, queue, null, NO_WINDOW, NodeConfig.IntakeGroup.SINGLE);
+    public PgIntake(Pool pool, Supplier<Future<SqlConnection>> connect, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue) {
+        this(pool, connect, blobs, messages, queue, null, NO_WINDOW, NodeConfig.IntakeGroup.SINGLE);
     }
 
     /** An intake whose every save is a group of one, handing its items off to the started workers of {@code workers}. */
-    public PgIntake(Pool pool, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Workers workers) {
-        this(pool, blobs, messages, queue, workers, WorkSignals.NONE);
+    public PgIntake(Pool pool, Supplier<Future<SqlConnection>> connect, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Workers workers) {
+        this(pool, connect, blobs, messages, queue, workers, WorkSignals.NONE);
     }
 
     /**
-     * {@link #PgIntake(Pool, TieredBlobStore, PgMessageStore, PgWorkQueue, Workers)} announcing through {@code signals} each item
+     * {@link #PgIntake(Pool, Supplier, TieredBlobStore, PgMessageStore, PgWorkQueue, Workers)} announcing through {@code signals} each item
      * that copied a ref of another node's journal, once its commit is acknowledged.
      */
-    public PgIntake(Pool pool, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Workers workers, WorkSignals signals) {
-        this(pool, blobs, messages, queue, Objects.requireNonNull(workers, "workers"), NO_WINDOW, NodeConfig.IntakeGroup.SINGLE, signals);
+    public PgIntake(Pool pool, Supplier<Future<SqlConnection>> connect, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Workers workers, WorkSignals signals) {
+        this(pool, connect, blobs, messages, queue, Objects.requireNonNull(workers, "workers"), NO_WINDOW, NodeConfig.IntakeGroup.SINGLE, signals);
     }
 
     /** An intake grouping its saves as {@code group} says, its window on {@code timer}, handing nothing off. */
-    public PgIntake(Pool pool, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Timer timer, NodeConfig.IntakeGroup group) {
-        this(pool, blobs, messages, queue, null, timer, group);
+    public PgIntake(Pool pool, Supplier<Future<SqlConnection>> connect, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Timer timer, NodeConfig.IntakeGroup group) {
+        this(pool, connect, blobs, messages, queue, null, timer, group);
     }
 
     /**
      * An intake grouping its saves as {@code group} says, its window on {@code timer}, handing its items off to the started workers
      * of {@code workers} (null: none), leased to the node of {@code queue} — a queue of no node hands nothing off.
      */
-    public PgIntake(Pool pool, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Workers workers, Timer timer, NodeConfig.IntakeGroup group) {
-        this(pool, blobs, messages, queue, workers, timer, group, WorkSignals.NONE);
+    public PgIntake(Pool pool, Supplier<Future<SqlConnection>> connect, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Workers workers, Timer timer, NodeConfig.IntakeGroup group) {
+        this(pool, connect, blobs, messages, queue, workers, timer, group, WorkSignals.NONE);
     }
 
     /**
-     * {@link #PgIntake(Pool, TieredBlobStore, PgMessageStore, PgWorkQueue, Workers, Timer, NodeConfig.IntakeGroup)} announcing through
+     * {@link #PgIntake(Pool, Supplier, TieredBlobStore, PgMessageStore, PgWorkQueue, Workers, Timer, NodeConfig.IntakeGroup)} announcing through
      * {@code signals} each item written plain that copied a ref of another node's journal — to that node, for its flow — once its
      * group's commit is acknowledged.
      */
-    public PgIntake(Pool pool, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Workers workers, Timer timer, NodeConfig.IntakeGroup group,
+    public PgIntake(Pool pool, Supplier<Future<SqlConnection>> connect, TieredBlobStore blobs, PgMessageStore messages, PgWorkQueue queue, Workers workers, Timer timer, NodeConfig.IntakeGroup group,
                     WorkSignals signals) {
         this.signals = Objects.requireNonNull(signals, "signals");
         this.pool = Objects.requireNonNull(pool, "pool");
+        this.connect = Objects.requireNonNull(connect, "connect");
+        this.committers = group.concurrency();
+        this.timer = timer;
         this.blobs = Objects.requireNonNull(blobs, "blobs");
         this.messages = Objects.requireNonNull(messages, "messages");
         this.queue = Objects.requireNonNull(queue, "queue");
         this.workers = queue.node().isPresent() ? workers : null;
         this.writer = new BatchingWriter<>(this::run, timer, new BatchingWriter.Options(group.max(), group.window(), group.concurrency(),
                 group.max() * group.concurrency() * 16), Member::weight, group.bytes());
+    }
+
+    /**
+     * The intake's commit connections: each opened to {@code options} through {@link PgConnect#open}, its attempt bound by
+     * {@code bound} on {@code timer}, never a connection of a pool shared with anything else.
+     */
+    public static Supplier<Future<SqlConnection>> connecting(Vertx vertx, PgConnectOptions options, Timer timer, Duration bound) {
+        Objects.requireNonNull(vertx, "vertx");
+        Objects.requireNonNull(options, "options");
+        Objects.requireNonNull(timer, "timer");
+        Objects.requireNonNull(bound, "bound");
+        return () -> PgConnect.open(vertx, options, timer, bound).map(c -> c);
+    }
+
+    /** Closes the commit connections waiting for a group, and every one a group hands back from now on; not awaited. */
+    public void close() {
+        closed = true;
+        for (SqlConnection conn = idle.pollFirst(); conn != null; conn = idle.pollFirst()) dropped(conn);
     }
 
     /** The groups' totals since this intake was built. */
@@ -352,14 +398,17 @@ public final class PgIntake implements Intake {
     private Future<Void> group(List<Member> taken) {
         List<Member> undropped = undropped(taken);
         if (undropped.isEmpty()) return Future.succeededFuture();
-        return PgTx.acquire(pool).transform(got -> {   // a refused acquire: a PoolRefusedException, a retryable Nack as any failed save
+        return committer().transform(got -> {   // a failed connect fails the save, retryable as any failed save
             if (got.failed()) return failed(undropped, got.cause());
             SqlConnection conn = got.result();
             Group g = new Group(undropped(undropped));
-            if (g.members.isEmpty()) return conn.close().otherwiseEmpty();
-            return Future.<Void>succeededFuture().compose(start -> transaction(conn, g))   // a throw too ends with the close
-                    .eventually(conn::close)
-                    .transform(outcome -> {   // the commit or the rollback acknowledged: the members answered, out of the open saves first
+            if (g.members.isEmpty()) {
+                handedBack(conn, true);
+                return Future.succeededFuture();
+            }
+            return Future.<Void>succeededFuture().compose(start -> transaction(conn, g))   // a throw too ends here, unclean
+                    .transform(outcome -> {   // the connection handed back or dropped first; then the members answered, out of the open saves first
+                        handedBack(conn, g.clean);
                         if (outcome.succeeded()) return answered(g);
                         if (outcome.cause() instanceof RolledBack rolledBack) {
                             Future<Void> rerun = failed(g.members, rolledBack.getCause());   // answered (or run again) first
@@ -371,6 +420,55 @@ public final class PgIntake implements Intake {
                         return Future.succeededFuture();
                     });
         });
+    }
+
+    /**
+     * A commit connection: one a group handed back clean, else a new one. While a failed connect's backoff runs, the failure
+     * of that connect, connecting nothing; a connect that fails starts the backoff (none for an intake without a timer).
+     */
+    private Future<SqlConnection> committer() {
+        SqlConnection ready = idle.pollFirst();
+        if (ready != null) return Future.succeededFuture(ready);
+        Throwable last = cooling;
+        if (last != null) return Future.failedFuture(last);
+        return Future.<SqlConnection>succeededFuture().compose(start -> connect.get()).transform(opened -> {
+            if (opened.succeeded()) {
+                connectFailures.set(0);
+                return Future.succeededFuture(opened.result());
+            }
+            int failures = connectFailures.incrementAndGet();
+            Duration delay = BACKOFF_FIRST.multipliedBy(1L << Math.min(failures - 1, 6));
+            cooling = opened.cause();
+            try {
+                timer.schedule(delay.compareTo(BACKOFF_MAX) > 0 ? BACKOFF_MAX : delay, () -> cooling = null);
+            } catch (RuntimeException noTimer) {   // a group of one's intake has no timer: no backoff
+                cooling = null;
+            }
+            return Future.failedFuture(opened.cause());
+        });
+    }
+
+    /**
+     * {@code conn} after a group's transaction: {@code clean} (its COMMIT or ROLLBACK answered success), kept for the next
+     * group while fewer than {@link #committers} wait; else dropped, so a session that may still hold its transaction never
+     * serves another group.
+     */
+    private void handedBack(SqlConnection conn, boolean clean) {
+        if (clean && !closed && idle.size() < committers) {
+            idle.addFirst(conn);
+            if (closed && idle.remove(conn)) dropped(conn);
+        } else {
+            dropped(conn);
+        }
+    }
+
+    /** {@code conn} closed, its socket with it: fired, not awaited — a peer that never answers holds up nothing. */
+    private static void dropped(SqlConnection conn) {
+        try {
+            conn.close();
+        } catch (RuntimeException thrown) {
+            LOG.log(System.Logger.Level.WARNING, "a dropped commit connection failed to close: " + thrown, thrown);
+        }
     }
 
     /** The members not {@link Member#dropped}; each dropped one fails as abandoned, out of the open saves. */
@@ -394,32 +492,38 @@ public final class PgIntake implements Intake {
             if (began.failed()) return Future.<Void>failedFuture(new RolledBack(began.cause()));
             return Future.<Void>succeededFuture().compose(start -> writes(conn, g))
                     .transform(done -> {
-                        if (done.failed()) return began.result().rollback().transform(rolled -> Future.<Void>failedFuture(new RolledBack(done.cause())));
+                        if (done.failed()) return began.result().rollback().transform(rolled -> {
+                            g.clean = rolled.succeeded();
+                            return Future.<Void>failedFuture(new RolledBack(done.cause()));
+                        });
                         Future<Void> commit;
                         try {
                             commit = began.result().commit();
                         } catch (RuntimeException | Error thrown) {   // no reply, and it may have been handed on before the throw
                             String xid = g.xid.get();
-                            return retired(conn).transform(gone -> Future.<Void>failedFuture(xid == null ? thrown : new InDoubt(xid, thrown)));
+                            return Future.<Void>failedFuture(xid == null ? thrown : new InDoubt(xid, thrown));
                         }
-                        return commit.recover(failed -> failedCommit(conn, g, failed));
+                        return commit.transform(done2 -> {
+                            if (done2.failed()) return failedCommit(g, done2.cause());
+                            g.clean = true;
+                            return Future.<Void>succeededFuture();
+                        });
                     });
         });
     }
 
     /**
-     * The outcome of {@code g}'s commit, which failed with {@code failed}, once {@code conn}'s session is {@link #retired}: with no
-     * transaction id known, that failure itself. An error reply of a class a commit is refused with ({@link PgTx#commitRefused})
+     * The outcome of {@code g}'s commit, which failed with {@code failed} (its connection is dropped after): with no transaction
+     * id known, that failure itself. An error reply of a class a commit is refused with ({@link PgTx#commitRefused})
      * is checked by {@code pg_xact_status} of the id on another connection of the pool: aborted fails {@link Refused}; committed
      * succeeds, the commit landed after all, and marks {@code g} {@link Group#committedByStatus}. Anything else — that check
      * failing or answering in progress, any other failure of the commit — fails {@link InDoubt}.
      */
-    private Future<Void> failedCommit(SqlConnection conn, Group g, Throwable failed) {
+    private Future<Void> failedCommit(Group g, Throwable failed) {
         String xid = g.xid.get();
-        if (xid == null) return retired(conn).transform(gone -> Future.<Void>failedFuture(failed));
-        if (!PgTx.commitRefused(failed)) return retired(conn).transform(gone -> Future.<Void>failedFuture(new InDoubt(xid, failed)));
-        return retired(conn).transform(gone -> Future.<Void>succeededFuture())
-                .compose(gone -> pool.preparedQuery(XACT_STATUS).execute(Tuple.tuple().addArrayOfString(new String[]{xid})))
+        if (xid == null) return Future.failedFuture(failed);
+        if (!PgTx.commitRefused(failed)) return Future.failedFuture(new InDoubt(xid, failed));
+        return Future.<Void>succeededFuture().compose(start -> pool.preparedQuery(XACT_STATUS).execute(Tuple.tuple().addArrayOfString(new String[]{xid})))
                 .transform(asked -> {
                     String status = asked.succeeded() && asked.result().iterator().hasNext() ? asked.result().iterator().next().getString(1) : null;
                     if ("aborted".equals(status)) return Future.<Void>failedFuture(new Refused(failed));
@@ -427,26 +531,6 @@ public final class PgIntake implements Intake {
                     g.committedByStatus = true;
                     return Future.<Void>succeededFuture();
                 });
-    }
-
-    /**
-     * {@code conn}'s physical connection closed, so the pool drops it and never lends its session again: a session whose COMMIT
-     * did not end in a clean success may still hold its transaction, which the server then ends with the session. Completes once
-     * the socket is closed; never fails. A connection that is not the client's own ({@link SqlConnectionInternal}) is logged
-     * and left as it is.
-     */
-    private static Future<Void> retired(SqlConnection conn) {
-        try {
-            Connection physical = ((SqlConnectionInternal) conn).unwrap();
-            ConnectionContext holder = physical instanceof ConnectionContext pooled ? pooled : null;
-            while (physical.unwrap() != physical) physical = physical.unwrap();
-            Promise<Void> closed = Promise.promise();
-            physical.close(holder, closed);
-            return closed.future().otherwiseEmpty();
-        } catch (RuntimeException thrown) {
-            LOG.log(System.Logger.Level.WARNING, "a connection whose commit failed could not be closed, and goes back as it is: " + thrown, thrown);
-            return Future.succeededFuture();
-        }
     }
 
     /**
@@ -529,7 +613,7 @@ public final class PgIntake implements Intake {
             if (slot == null) spilled.add(m.flow());
             else if (item == null) isolated(m, "give back", () -> slot.cancel(false));
             else if (!g.committedByStatus) isolated(m, "run", () -> slot.run(item));
-            else renewed(m, slot, item);
+            else uncounted(m, slot, item);
         }
         if (workers != null) spilled.forEach(workers::wake);
         g.elsewhere.forEach(this::announce);
@@ -561,14 +645,16 @@ public final class PgIntake implements Intake {
      * skips another slot; an item written leased stays to its lease, claimed at its end.
      */
     /**
-     * The hand-off of {@code item}, written leased for {@code slot} by a commit learnt from its status, after its lease may have
-     * run out: its lease renewed for the same attempt, the slot runs it; held by another hand-out since, the slot is given back
-     * as nothing to run; the renewal failing, the slot is given back as a commit in doubt, claimed at its lease end.
+     * The hand-off of {@code item}, written leased for {@code slot} by a commit learnt from its status: never run from that late
+     * knowledge. Its hand-out is taken back uncounted ({@link PgWorkQueue#uncount}) and the slot given back; the flow's worker
+     * woken, the normal claim hands the row out as its first attempt; taken by another hand-out since, that one runs it. Accepted:
+     * when that statement fails — or the lookup took longer than the whole lease, so the row was handed out again first — the
+     * row is claimed at its lease end as a counted attempt, and a flow allowing no retry can park it before any step ran.
      */
-    private void renewed(Member m, FlowWorker.Slot slot, WorkQueue.Item item) {
-        Future.<Boolean>succeededFuture().compose(start -> queue.renew(item.seq(), item.attempts(), slot.lease())).onComplete(renewal -> {
-            if (renewal.succeeded() && renewal.result()) isolated(m, "run", () -> slot.run(item));
-            else isolated(m, "give back", () -> slot.cancel(renewal.failed()));
+    private void uncounted(Member m, FlowWorker.Slot slot, WorkQueue.Item item) {
+        Future.<Boolean>succeededFuture().compose(start -> queue.uncount(item.seq(), item.attempts())).onComplete(back -> {
+            isolated(m, "give back", () -> slot.cancel(back.failed()));   // failed: claimed at its lease end
+            if (back.succeeded() && back.result() && workers != null) isolated(m, "wake its worker", () -> workers.wake(m.flow()));
         });
     }
 

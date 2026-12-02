@@ -250,6 +250,12 @@ public final class PgWorkQueue implements WorkQueue {
 
     private static final String RENEW = "update work set locked_until = now() + make_interval(secs => $3)" + CURRENT;
 
+    /**
+     * A hand-out taken back as if never made: the holder and its lease cleared, the attempts one fewer — the next hand-out counts
+     * the same attempt again and no doubt — for the current holder only.
+     */
+    private static final String UNCOUNT = "update work set locked_by = null, locked_until = null, attempts = attempts - 1" + CURRENT;
+
     /** {@link #RENEW}, answering the cancel the row is marked with: one row when the lease was extended, none otherwise. */
     private static final String RENEW_ROW = "with t as (" + RENEW + " returning cancel_audit) select t.cancel_audit, " + MARK_COLUMNS + " from t" + MARK;
 
@@ -660,6 +666,14 @@ public final class PgWorkQueue implements WorkQueue {
 
     @Override public Future<Boolean> renew(long seq, int attempts, Duration lease) {
         return pool.preparedQuery(RENEW).execute(Tuple.of(seq, attempts, seconds(lease))).map(rows -> rows.rowCount() == 1);
+    }
+
+    /**
+     * {@link #UNCOUNT} for the hand-out of {@code seq} at {@code attempts}: true when taken back; false when the row is no longer
+     * that hand-out's (handed out again, held, or gone).
+     */
+    public Future<Boolean> uncount(long seq, int attempts) {
+        return pool.preparedQuery(UNCOUNT).execute(Tuple.of(seq, attempts)).map(rows -> rows.rowCount() == 1);
     }
 
     /** {@link #RENEW_ROW}: the mark read in the statement that extends the lease. */

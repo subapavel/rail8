@@ -97,7 +97,8 @@ class CalleeRetryIT {
     @BeforeEach
     void wire() throws Exception {
         node = new AdminPgFixture(vertx, pool, client, tmp);
-        intake = new PgIntake(pool, node.blobs, node.messages, node.queue);
+        intake = new PgIntake(pool, PgIntake.connecting(vertx, new PgConnectOptions().setHost(pg.getHost()).setPort(pg.getMappedPort(5432))
+                .setDatabase(pg.getDatabaseName()).setUser(pg.getUsername()).setPassword(pg.getPassword()), new dev.rail8.runtime.time.VertxTimer(vertx), java.time.Duration.ofSeconds(5)), node.blobs, node.messages, node.queue);
     }
 
     @AfterEach

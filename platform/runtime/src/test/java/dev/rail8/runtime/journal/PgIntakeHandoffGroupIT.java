@@ -122,9 +122,9 @@ class PgIntakeHandoffGroupIT {
         wire = new PgWire(pg.getHost(), pg.getMappedPort(5432));
         relayed = PgBuilder.pool().connectingTo(db.options().setHost("127.0.0.1").setPort(wire.port()))
                 .with(new PoolOptions().setMaxSize(2)).using(vertx).build();
-        a = JournalWorld.open(vertx, relayed, db.pool(), Files.createDirectories(tmp.resolve(NODE)), NODE);
+        a = JournalWorld.open(vertx, relayed, db.pool(), Files.createDirectories(tmp.resolve(NODE)), NODE).connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
         FakeTimer window = new FakeTimer(FakeClock.at(Instant.parse("2026-11-10T10:00:00Z")));   // never advanced: members go when the slot frees
-        intake = new PgIntake(a.pool, a.blobs, a.messages, a.queue, workers, window, new NodeConfig.IntakeGroup(64, 1L << 20, Duration.ofMillis(50), 1));
+        intake = new PgIntake(a.pool, JournalWorld.committing(vertx, db.options().setHost("127.0.0.1").setPort(wire.port())), a.blobs, a.messages, a.queue, workers, window, new NodeConfig.IntakeGroup(64, 1L << 20, Duration.ofMillis(50), 1));
         relayed.query("select 1").execute().await();
         hold = new PgIntakeHandoffIT.Hold();
         claims = new PgIntakeHandoffIT.Claims(a.queue);

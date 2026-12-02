@@ -210,8 +210,8 @@ class PgIntakeHandoffIT {
         wire = new PgWire(pg.getHost(), pg.getMappedPort(5432));
         relayed = PgBuilder.pool().connectingTo(db.options().setHost("127.0.0.1").setPort(wire.port()))
                 .with(new PoolOptions().setMaxSize(4)).using(vertx).build();
-        a = JournalWorld.open(vertx, relayed, db.pool(), Files.createDirectories(tmp.resolve(NODE)), NODE);
-        intake = new PgIntake(a.pool, a.blobs, a.messages, a.queue, workers);
+        a = JournalWorld.open(vertx, relayed, db.pool(), Files.createDirectories(tmp.resolve(NODE)), NODE).connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
+        intake = new PgIntake(a.pool, JournalWorld.committing(vertx, db.options().setHost("127.0.0.1").setPort(wire.port())), a.blobs, a.messages, a.queue, workers);
         claims = new Claims(a.queue);
         hold = new Hold();
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), a.blobs, rt.hasher(), Map.of());
@@ -391,11 +391,12 @@ class PgIntakeHandoffIT {
 
     /**
      * The commit lands, but the server's answer is an error of a refusing class (40003) in place of its CommandComplete, and the
-     * status lookup is held until the item's lease ran out on the database clock: the save, confirmed committed, answers its id,
-     * and its slot runs the item at once, its first attempt, its lease renewed — never parked by a claim it did not need.
+     * status lookup is held until the item's lease ran out on the database clock: the save, confirmed committed, answers its id.
+     * Its slot never runs the item, which may have entered elsewhere meanwhile: the save gives the row back uncounted and wakes
+     * its worker, whose claim runs it as its first attempt, with no doubt counted.
      */
     @Test
-    void aCommitLearntFromItsStatusRunsItsItemOnceItsLeaseIsRenewed() throws Exception {
+    void aCommitLearntFromItsStatusIsGivenBackUncountedAndClaimed() throws Exception {
         PgWire.ErrorReply late = wire.errorReplyTo(PgWire.query("COMMIT"), "40003", "an error after the commit, by the test");
         PgWire.Held asked = wire.holdNext(statusLookup());
         Future<String> saving = start("m-late", null);
@@ -407,10 +408,11 @@ class PgIntakeHandoffIT {
         assertTrue(saved.succeeded(), "confirmed committed: saved: " + saved.cause());
         assertEquals("m-late", saved.result());
 
-        until(() -> hold.entries("m-late").size() == 1, () -> "run at once; events " + hold.events);
+        until(() -> hold.entries("m-late").size() == 1, () -> "claimed at once; claims " + claims.calls + ", events " + hold.events);
         assertEquals(List.of("enter m-late@1"), hold.entries("m-late"), "its first attempt");
-        assertEquals(1, row("m-late").attempts(), "no claim counted an attempt");
-        assertTrue(row("m-late").leasedForTheLease(), "its lease renewed for the full lease");
+        assertTrue(claims.items.stream().anyMatch(item -> item.messageId().equals("m-late")), "entered through a claim: " + claims.items);
+        assertEquals(1, row("m-late").attempts(), "the claim's attempt, the save's given back");
+        assertEquals(0, row("m-late").doubts(), "given back before the claim: no doubt");
         hold.releaseAll();
     }
 
@@ -516,7 +518,7 @@ class PgIntakeHandoffIT {
      */
     @Test
     void aBodyDurableAlreadyOnAnotherNodeIsWrittenPlainAndClaimedNormally() throws Exception {
-        b = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("node-b")), "node-b");
+        b = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve("node-b")), "node-b").connecting(db.options());
         Envelope onB = b.arrive("m-far", bytes(2_000, 12));
         BlobKey key = onB.body().key();
         assertTrue(settled(b.blobs.persist(key)).succeeded(), "fixture: durable in node-b's journal");
@@ -578,7 +580,7 @@ class PgIntakeHandoffIT {
      */
     @Test
     void anIntakeWhoseQueueHasNoNodeHandsNothingOff() {
-        PgIntake anyNode = new PgIntake(a.pool, a.blobs, a.messages, new PgWorkQueue(a.pool), workers);
+        PgIntake anyNode = new PgIntake(a.pool, JournalWorld.committing(vertx, db.options().setHost("127.0.0.1").setPort(wire.port())), a.blobs, a.messages, new PgWorkQueue(a.pool), workers);
         Future<String> saved = saved(anyNode, a.arrive("m-plain", bytes(2_000, 13)));
         assertTrue(saved.succeeded(), "saved: " + saved.cause());
         WorkRow w = row("m-plain");

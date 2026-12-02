@@ -49,7 +49,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import static dev.rail8.runtime.journal.JournalWorld.bytes;
 import static dev.rail8.runtime.journal.JournalWorld.causes;
@@ -155,11 +157,11 @@ class PgIntakeGroupIT {
                 .connectingTo(Node.connectOptions(new NodeConfig.Pg("127.0.0.1", wire.port(), db.name(), pg.getUsername(), pg.getPassword(), poolSize)))
                 .with(new PoolOptions().setMaxSize(poolSize)).using(vertx).build();
         closing.add(() -> counted.close().await());
-        a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a");
+        a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a").connecting(Node.connectOptions(new NodeConfig.Pg("127.0.0.1", wire.port(), db.name(), pg.getUsername(), pg.getPassword(), 1)));
         closing.add(a);
         clock = FakeClock.at(Instant.parse("2026-11-04T10:00:00Z"));
         timer = new FakeTimer(clock);
-        intake = new PgIntake(counted, a.blobs, a.messages, a.queue, timer, group);
+        intake = new PgIntake(counted, committing(), a.blobs, a.messages, a.queue, timer, group);
         if (warm) counted.query("select 1").execute().await();
     }
 
@@ -524,7 +526,7 @@ class PgIntakeGroupIT {
     void aCommitCallThatThrowsAfterHandingTheCommitOnLeavesTheSaveInDoubt() throws Exception {
         open(group(64, 1), 2);
         AtomicReference<Future<Void>> handedOn = new AtomicReference<>();
-        intake = new PgIntake(throwingAfterCommit(counted, handedOn), a.blobs, a.messages, a.queue, timer, group(64, 1));
+        intake = new PgIntake(counted, throwingAfterCommit(committing(), handedOn), a.blobs, a.messages, a.queue, timer, group(64, 1));
 
         Future<String> save = call("m-1", undecided());
         failedWith(save, "m-1", "thrown by the test");
@@ -536,9 +538,86 @@ class PgIntakeGroupIT {
     }
 
     /**
+     * The call that sends the COMMIT hands it on, then throws, and the server's answer to that COMMIT never comes: the session is
+     * dropped without waiting for its close, which waits behind the unanswered COMMIT, so the save fails in doubt at once.
+     */
+    @Test
+    void aSessionDroppedAfterAThrowNeverHoldsTheSaveUp() throws Exception {
+        open(group(64, 1), 2);
+        AtomicReference<Future<Void>> handedOn = new AtomicReference<>();
+        intake = new PgIntake(counted, throwingAfterCommit(committing(), handedOn), a.blobs, a.messages, a.queue, timer, group(64, 1));
+        PgWire.HeldReply silent = wire.holdReplyTo(PgWire.query("COMMIT"));
+
+        Future<String> save = call("m-1", undecided());
+        failedWith(save, "m-1", "thrown by the test");
+        assertFalse(handedOn.get().isComplete(), "fixture: the COMMIT is still unanswered");
+        silent.release();
+        settled(handedOn.get());
+        SegmentSweepIT.until(() -> List.copyOf(intake.openSaves()).isEmpty(), () -> "asked by pg_xact_status: committed, none left open");
+        savedWhole("m-1");
+    }
+
+    /**
+     * A save whose write the server refuses is rolled back, and the ROLLBACK is answered with an error without reaching the server:
+     * the session may still hold the failed transaction, so it is dropped, never given to the next save, which commits on its own.
+     */
+    @Test
+    void aSessionWhoseRollbackFailedIsNeverGivenToTheNextSave() throws Exception {
+        open(group(64, 1), 2);
+        sql("create function refuse_first() returns trigger language plpgsql as $$ begin "
+                + "if new.id = 'm-1' then raise exception 'refused by the test'; end if; return new; end $$");
+        sql("create trigger refuse_first before insert on work for each row execute function refuse_first()");
+        PgWire.ErrorReply rollback = wire.errorInsteadOf(PgWire.query("ROLLBACK"), "08006", "a ROLLBACK lost, by the test");
+
+        failedWith(call("m-1", undecided()), "m-1", "refused by the test");
+        rollback.awaitDone();
+        saved(call("m-2", undecided()), "m-2");
+        savedWhole("m-2");
+        nothingOf("m-1");
+    }
+
+    /**
+     * A commit connection that cannot be opened fails the save, its body kept local; a save while the backoff runs fails with the
+     * same cause without trying again, and once the backoff ran out the next save tries one connect more.
+     */
+    @Test
+    void aFailedConnectFailsTheSaveAndBacksOff() throws Exception {
+        open(group(64, 1), 2);
+        AtomicInteger connects = new AtomicInteger();
+        Supplier<Future<SqlConnection>> refused = () -> {
+            connects.incrementAndGet();
+            return Future.failedFuture(new IllegalStateException("connect refused by the test"));
+        };
+        intake = new PgIntake(counted, refused, a.blobs, a.messages, a.queue, timer, group(64, 1));
+
+        failedWith(call("m-1", undecided()), "m-1", "connect refused by the test");
+        failedWith(call("m-2", undecided()), "m-2", "connect refused by the test");
+        assertEquals(1, connects.get(), "within the backoff: no connect more");
+        clock.advance(Duration.ofMillis(100));
+        failedWith(call("m-3", undecided()), "m-3", "connect refused by the test");
+        assertEquals(2, connects.get(), "the backoff over: one connect more");
+        assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "an ordinary failed save: nothing open");
+        nothingOf("m-1");
+        stillLocal("m-1");
+    }
+
+    /** The intake commits on connections of its own: with every connection of its pool taken, a save still commits. */
+    @Test
+    void aSaveCommitsWithItsPoolExhausted() throws Exception {
+        open(group(64, 1), 1);
+        SqlConnection taken = counted.getConnection().await();
+        try {
+            saved(call("m-1", undecided()), "m-1");
+        } finally {
+            taken.close().await();
+        }
+        savedWhole("m-1");
+    }
+
+    /**
      * The server committed, then answered the COMMIT with an error of a class a COMMIT is refused with (22P05 as an error
      * delivering a notification after the commit sends it; 40003), in place of its CommandComplete: the reply alone is no proof of
-     * a refusal. The transaction's status, asked on the same session, says committed: the save answers its own id, its rows are
+     * a refusal. The transaction's status, asked on another session, says committed: the save answers its own id, its rows are
      * in, its local copy gone and nothing is open.
      */
     @ParameterizedTest
@@ -565,7 +644,7 @@ class PgIntakeGroupIT {
     void aServerErrorThrownByTheCommitCallIsNeverARefusal(boolean handOn) throws Exception {
         open(group(64, 1), 1);
         AtomicReference<Future<Void>> handedOn = handOn ? new AtomicReference<>() : null;
-        intake = new PgIntake(throwingAtCommit(counted, handedOn, new PgException("thrown by the test", "ERROR", "23505", null)), a.blobs,
+        intake = new PgIntake(counted, throwingAtCommit(committing(), handedOn, new PgException("thrown by the test", "ERROR", "23505", null)), a.blobs,
                 a.messages, a.queue, timer, group(64, 1));
 
         Future<String> save = call("m-1", undecided());
@@ -617,7 +696,7 @@ class PgIntakeGroupIT {
     void aCommitCallThatThrowsLeavesNoTransactionToTheNextBorrower() throws Exception {
         open(group(64, 1), 1);
         AtomicReference<Future<Void>> handedOn = new AtomicReference<>();
-        intake = new PgIntake(throwingAfterCommit(counted, handedOn), a.blobs, a.messages, a.queue, timer, group(64, 1));
+        intake = new PgIntake(counted, throwingAfterCommit(committing(), handedOn), a.blobs, a.messages, a.queue, timer, group(64, 1));
         wire.errorInsteadOf(PgWire.query("COMMIT"), "40003", "answered by the test, never sent");
 
         Future<String> first = call("m-1", undecided());
@@ -972,30 +1051,32 @@ class PgIntakeGroupIT {
     /**
      * {@code real}, each of whose transactions' {@code commit()} hands the COMMIT on — its future into {@code handedOn} — then throws.
      */
-    static Pool throwingAfterCommit(Pool real, AtomicReference<Future<Void>> handedOn) {
+    static Supplier<Future<SqlConnection>> throwingAfterCommit(Supplier<Future<SqlConnection>> real, AtomicReference<Future<Void>> handedOn) {
         return throwingAtCommit(real, handedOn, new IllegalStateException("thrown by the test after the COMMIT was handed on"));
     }
 
+    /** Commit connections of the intake's own, through the relay. */
+    Supplier<Future<SqlConnection>> committing() {
+        return JournalWorld.committing(vertx, Node.connectOptions(new NodeConfig.Pg("127.0.0.1", wire.port(), db.name(), pg.getUsername(), pg.getPassword(), 1)));
+    }
+
     /**
-     * {@code real}, whose first transaction's {@code commit()} throws {@code thrown}: after handing the COMMIT on — its future into
-     * {@code handedOn} — when {@code handedOn} is given, else without sending it. Later commits go through.
+     * Commit connections from {@code real}, whose first transaction's {@code commit()} throws {@code thrown}: after handing the COMMIT
+     * on — its future into {@code handedOn} — when {@code handedOn} is given, else without sending it. Later commits go through.
      */
     @SuppressWarnings("unchecked")
-    static Pool throwingAtCommit(Pool real, AtomicReference<Future<Void>> handedOn, RuntimeException thrown) {
+    static Supplier<Future<SqlConnection>> throwingAtCommit(Supplier<Future<SqlConnection>> real, AtomicReference<Future<Void>> handedOn,
+                                                           RuntimeException thrown) {
         java.util.concurrent.atomic.AtomicBoolean first = new java.util.concurrent.atomic.AtomicBoolean(true);
-        return proxy(Pool.class, (method, args) -> {
-            Object result = invoke(method, real, args);
-            if (!method.getName().equals("getConnection") || args != null) return result;
-            return ((Future<SqlConnection>) result).map(conn -> proxy(io.vertx.sqlclient.internal.SqlConnectionInternal.class, (connMethod, connArgs) -> {
-                Object began = invoke(connMethod, conn, connArgs);
-                if (!connMethod.getName().equals("begin") || connArgs != null) return began;
-                return ((Future<Transaction>) began).map(tx -> proxy(Transaction.class, (txMethod, txArgs) -> {
-                    if (!txMethod.getName().equals("commit") || !first.getAndSet(false)) return invoke(txMethod, tx, txArgs);
-                    if (handedOn != null) handedOn.set((Future<Void>) invoke(txMethod, tx, txArgs));
-                    throw thrown;
-                }));
+        return () -> real.get().map(conn -> proxy(SqlConnection.class, (connMethod, connArgs) -> {
+            Object began = invoke(connMethod, conn, connArgs);
+            if (!connMethod.getName().equals("begin") || connArgs != null) return began;
+            return ((Future<Transaction>) began).map(tx -> proxy(Transaction.class, (txMethod, txArgs) -> {
+                if (!txMethod.getName().equals("commit") || !first.getAndSet(false)) return invoke(txMethod, tx, txArgs);
+                if (handedOn != null) handedOn.set((Future<Void>) invoke(txMethod, tx, txArgs));
+                throw thrown;
             }));
-        });
+        }));
     }
 
     interface Call {

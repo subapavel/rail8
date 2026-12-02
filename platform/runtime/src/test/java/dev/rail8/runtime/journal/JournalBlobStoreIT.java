@@ -97,7 +97,7 @@ class JournalBlobStoreIT {
     }
 
     JournalWorld world(String node, Consumer<JournalFixture.Settings> tweak, TieredBlobStore.Config config) throws Exception {
-        JournalWorld w = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve(node + "-" + worlds.size())), node, tweak, config);
+        JournalWorld w = JournalWorld.open(vertx, db.pool(), db.pool(), Files.createDirectories(tmp.resolve(node + "-" + worlds.size())), node, tweak, config).connecting(db.options());
         worlds.add(w);
         return w;
     }

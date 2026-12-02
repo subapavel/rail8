@@ -140,7 +140,7 @@ class SegmentSweepIT {
     // --- the world
 
     JournalWorld world(String node, Pool pool) throws Exception {
-        return JournalWorld.open(vertx, pool, db.pool(), Files.createDirectories(tmp.resolve(node)), node);
+        return JournalWorld.open(vertx, pool, db.pool(), Files.createDirectories(tmp.resolve(node)), node).connecting(pool == relayed ? db.options().setHost("127.0.0.1").setPort(wire.port()) : db.options());
     }
 
     /** A timer that records what is scheduled and never fires it: a pass runs only when a case asks. */
@@ -300,7 +300,7 @@ class SegmentSweepIT {
         a.close();
         Instant restart = sealedAt.plus(Duration.ofMinutes(30));
         a = JournalWorld.open(vertx, relayed, db.pool(), tmp.resolve("node-a"), "node-a", x -> { },
-                new dev.rail8.runtime.blob.TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX), restart);
+                new dev.rail8.runtime.blob.TieredBlobStore.Config(JournalWorld.MAX, JournalWorld.MEMORY_TIER, JournalWorld.MEMORY_BUDGET, JournalWorld.DURABLE_MAX), restart).connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
         SegmentSweeper restarted = sweeper(a);
 
         assertEquals(Set.of(), sweep(restarted), "at the start: sealed 30 min ago by its trailer, but the grace counts from the start");
@@ -811,7 +811,7 @@ class SegmentSweepIT {
             a = null;
             w.close();
         }
-        a = JournalWorld.open(vertx, relayed, db.pool(), tmp.resolve(w.node), w.node, s -> { }, w.config, at);
+        a = JournalWorld.open(vertx, relayed, db.pool(), tmp.resolve(w.node), w.node, s -> { }, w.config, at).connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
         return a;
     }
 
