@@ -24,6 +24,9 @@ import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
+import io.vertx.sqlclient.internal.SqlConnectionInternal;
+import io.vertx.sqlclient.spi.connection.Connection;
+import io.vertx.sqlclient.spi.connection.ConnectionContext;
 import io.vertx.sqlclient.Tuple;
 
 import java.util.ArrayList;
@@ -84,12 +87,12 @@ import java.util.concurrent.locks.ReentrantLock;
  * answer is decided fails as abandoned and every other member runs again alone, in a transaction of its own ({@link
  * GroupStats#reruns}), so a poison member never fails its neighbours. An error reply to the commit whose SQLSTATE is of a
  * class a commit is refused with ({@link PgTx#commitRefused}), whatever language the server writes its messages in, is
- * checked on the same session by {@code pg_xact_status} of the transaction id their items' inserts answered, as some of those
+ * checked by {@code pg_xact_status} of the transaction id their items' inserts answered, as some of those
  * classes also come after a commit landed: aborted, the commit was refused, and every member fails with its refusal, each out
- * of the open saves; committed, the group is saved as an acknowledged commit is, except that its slots are given back as for a
- * commit in doubt instead of running their items, whose leases may have run out meanwhile. Before that check, and before the
- * connection goes back to the pool after any failed reply to a commit, a ROLLBACK ends whatever transaction the session still
- * holds: sent after the COMMIT on the same session, it never undoes a commit the server took. Any other outcome of a commit sent may have
+ * of the open saves; committed, the group is saved as an acknowledged commit is, except that each slot runs its item only once
+ * the item's lease is renewed for the same attempt, as it may have run out meanwhile. After any commit that did not end in a clean
+ * success, the connection's physical session is closed and never lent again, so a transaction it may still hold is never
+ * committed by the pool's next borrower; that check runs on another connection. Any other outcome of a commit sent may have
  * landed: that check not answering aborted or committed, its reply never came (the connection lost), came as another error
  * (FATAL or PANIC among them: the session ended), or the call sending it threw. It fails every member but leaves them open, by
  * that transaction id, until {@code pg_xact_status} of it is known — asked at each {@link #openSaves} — or the node restarts.
@@ -397,7 +400,7 @@ public final class PgIntake implements Intake {
                             commit = began.result().commit();
                         } catch (RuntimeException | Error thrown) {   // no reply, and it may have been handed on before the throw
                             String xid = g.xid.get();
-                            return Future.<Void>failedFuture(xid == null ? thrown : new InDoubt(xid, thrown));   // a transaction left open: its close rolls it back
+                            return retired(conn).transform(gone -> Future.<Void>failedFuture(xid == null ? thrown : new InDoubt(xid, thrown)));
                         }
                         return commit.recover(failed -> failedCommit(conn, g, failed));
                     });
@@ -405,18 +408,18 @@ public final class PgIntake implements Intake {
     }
 
     /**
-     * The outcome of {@code g}'s commit, which failed with {@code failed}, once {@link #ended} ended whatever transaction the
-     * session of {@code conn} still holds: with no transaction id known, that failure itself. An error reply of a class a commit
-     * is refused with ({@link PgTx#commitRefused}) is checked by {@code pg_xact_status} of the id on {@code conn}, whose session
-     * goes on after an error: aborted fails {@link Refused}; committed succeeds, the commit landed after all, and marks
-     * {@code g} {@link Group#committedByStatus}. Anything else — that check failing or answering in progress, any other failure
-     * of the commit — fails {@link InDoubt}.
+     * The outcome of {@code g}'s commit, which failed with {@code failed}, once {@code conn}'s session is {@link #retired}: with no
+     * transaction id known, that failure itself. An error reply of a class a commit is refused with ({@link PgTx#commitRefused})
+     * is checked by {@code pg_xact_status} of the id on another connection of the pool: aborted fails {@link Refused}; committed
+     * succeeds, the commit landed after all, and marks {@code g} {@link Group#committedByStatus}. Anything else — that check
+     * failing or answering in progress, any other failure of the commit — fails {@link InDoubt}.
      */
-    private static Future<Void> failedCommit(SqlConnection conn, Group g, Throwable failed) {
+    private Future<Void> failedCommit(SqlConnection conn, Group g, Throwable failed) {
         String xid = g.xid.get();
-        if (xid == null) return ended(conn).transform(rolled -> Future.<Void>failedFuture(failed));
-        if (!PgTx.commitRefused(failed)) return ended(conn).transform(rolled -> Future.<Void>failedFuture(new InDoubt(xid, failed)));
-        return ended(conn).compose(rolled -> conn.preparedQuery(XACT_STATUS).execute(Tuple.tuple().addArrayOfString(new String[]{xid})))
+        if (xid == null) return retired(conn).transform(gone -> Future.<Void>failedFuture(failed));
+        if (!PgTx.commitRefused(failed)) return retired(conn).transform(gone -> Future.<Void>failedFuture(new InDoubt(xid, failed)));
+        return retired(conn).transform(gone -> Future.<Void>succeededFuture())
+                .compose(gone -> pool.preparedQuery(XACT_STATUS).execute(Tuple.tuple().addArrayOfString(new String[]{xid})))
                 .transform(asked -> {
                     String status = asked.succeeded() && asked.result().iterator().hasNext() ? asked.result().iterator().next().getString(1) : null;
                     if ("aborted".equals(status)) return Future.<Void>failedFuture(new Refused(failed));
@@ -427,12 +430,23 @@ public final class PgIntake implements Intake {
     }
 
     /**
-     * A ROLLBACK on {@code conn}, ending a transaction its session still holds — a COMMIT never sent or never taken — so the
-     * connection never goes back to the pool inside it; after a COMMIT on the same session it changes nothing. Its failure is
-     * ignored: a session that cannot answer it is gone.
+     * {@code conn}'s physical connection closed, so the pool drops it and never lends its session again: a session whose COMMIT
+     * did not end in a clean success may still hold its transaction, which the server then ends with the session. Completes once
+     * the socket is closed; never fails. A connection that is not the client's own ({@link SqlConnectionInternal}) is logged
+     * and left as it is.
      */
-    private static Future<Void> ended(SqlConnection conn) {
-        return Future.<Void>succeededFuture().compose(start -> conn.query("ROLLBACK").execute()).<Void>mapEmpty().otherwiseEmpty();
+    private static Future<Void> retired(SqlConnection conn) {
+        try {
+            Connection physical = ((SqlConnectionInternal) conn).unwrap();
+            ConnectionContext holder = physical instanceof ConnectionContext pooled ? pooled : null;
+            while (physical.unwrap() != physical) physical = physical.unwrap();
+            Promise<Void> closed = Promise.promise();
+            physical.close(holder, closed);
+            return closed.future().otherwiseEmpty();
+        } catch (RuntimeException thrown) {
+            LOG.log(System.Logger.Level.WARNING, "a connection whose commit failed could not be closed, and goes back as it is: " + thrown, thrown);
+            return Future.succeededFuture();
+        }
     }
 
     /**
@@ -513,8 +527,9 @@ public final class PgIntake implements Intake {
             FlowWorker.Slot slot = g.slots.get(m);
             WorkQueue.Item item = g.leased.get(m);
             if (slot == null) spilled.add(m.flow());
-            else if (item != null && !g.committedByStatus) isolated(m, "run", () -> slot.run(item));
-            else isolated(m, "give back", () -> slot.cancel(item != null));
+            else if (item == null) isolated(m, "give back", () -> slot.cancel(false));
+            else if (!g.committedByStatus) isolated(m, "run", () -> slot.run(item));
+            else renewed(m, slot, item);
         }
         if (workers != null) spilled.forEach(workers::wake);
         g.elsewhere.forEach(this::announce);
@@ -545,6 +560,18 @@ public final class PgIntake implements Intake {
      * {@code call} on {@code m}'s slot, after the bookkeeping it sits beside: a throw is logged at WARNING and changes no answer nor
      * skips another slot; an item written leased stays to its lease, claimed at its end.
      */
+    /**
+     * The hand-off of {@code item}, written leased for {@code slot} by a commit learnt from its status, after its lease may have
+     * run out: its lease renewed for the same attempt, the slot runs it; held by another hand-out since, the slot is given back
+     * as nothing to run; the renewal failing, the slot is given back as a commit in doubt, claimed at its lease end.
+     */
+    private void renewed(Member m, FlowWorker.Slot slot, WorkQueue.Item item) {
+        Future.<Boolean>succeededFuture().compose(start -> queue.renew(item.seq(), item.attempts(), slot.lease())).onComplete(renewal -> {
+            if (renewal.succeeded() && renewal.result()) isolated(m, "run", () -> slot.run(item));
+            else isolated(m, "give back", () -> slot.cancel(renewal.failed()));
+        });
+    }
+
     private static void isolated(Member m, String what, Runnable call) {
         try {
             call.run();
@@ -609,8 +636,8 @@ public final class PgIntake implements Intake {
         if (cause instanceof InDoubt lost) {
             open = g.members;
             List<TieredBlobStore.Durable> durables = new ArrayList<>();
-            for (Member m : open) if (m.durable() != null) durables.add(m.durable());
-            inDoubt(lost.xid, durables);
+            for (Member m : open) if (m.durable() != null && m.durable().ref() != null) durables.add(m.durable());
+            if (!durables.isEmpty()) inDoubt(lost.xid, durables);   // a body durable already has no record to keep open
         }
         for (Member m : g.members) {
             if (!open.contains(m)) rolledBack(m);

@@ -384,28 +384,75 @@ class PgIntakeHandoffIT {
         hold.releaseAll();
     }
 
+    /** The status lookup of a failed commit, held at the relay before it reaches the server. */
+    static java.util.function.Predicate<PgWire.Sent> statusLookup() {
+        return sent -> sent.type() == 'P' && sent.sql() != null && sent.sql().contains("pg_xact_status");
+    }
+
     /**
-     * The commit lands, but the server's answer is an error of a refusing class (40003) in place of its CommandComplete: the
-     * save, confirmed committed by {@code pg_xact_status}, answers its id — yet its slot does not run the item, whose lease may
-     * have run out while the outcome was asked. The slot is given back as for a commit in doubt, and the row is claimed once, at
-     * its lease end.
+     * The commit lands, but the server's answer is an error of a refusing class (40003) in place of its CommandComplete, and the
+     * status lookup is held until the item's lease ran out on the database clock: the save, confirmed committed, answers its id,
+     * and its slot runs the item at once, its first attempt, its lease renewed — never parked by a claim it did not need.
      */
     @Test
-    void aCommitLearntFromItsStatusIsClaimedAtItsLeaseEndInsteadOfRun() throws Exception {
+    void aCommitLearntFromItsStatusRunsItsItemOnceItsLeaseIsRenewed() throws Exception {
         PgWire.ErrorReply late = wire.errorReplyTo(PgWire.query("COMMIT"), "40003", "an error after the commit, by the test");
-        Future<String> saved = settled(start("m-late", null));
+        PgWire.Held asked = wire.holdNext(statusLookup());
+        Future<String> saving = start("m-late", null);
+        asked.awaitReached();
+        db.pool().query("update work set locked_until = now() - interval '1 second' where id = 'm-late'").execute().await();
+        asked.release();
+        Future<String> saved = settled(saving);
         late.awaitDone();
         assertTrue(saved.succeeded(), "confirmed committed: saved: " + saved.cause());
         assertEquals("m-late", saved.result());
-        assertEquals(NODE, row("m-late").lockedBy(), "the commit landed: the row is leased to the node as written");
-        until(() -> rt.timer().nextDelay().equals(LEASE), () -> "the lease-end wake armed at now + lease; next due in " + rt.timer().nextDelay());
 
-        rt.clock().advance(LEASE.minusMillis(1));
-        assertEquals(List.of(), hold.entries("m-late"), "the slot was given back, not run");
-        db.pool().query("update work set locked_until = now() - interval '1 second' where id = 'm-late'").execute().await();   // the lease ends on the database clock
-        rt.clock().advance(Duration.ofMillis(1));
-        until(() -> hold.entries("m-late").size() == 1, () -> "claimed at its lease end; claims " + claims.calls + ", items " + claims.items);
-        assertEquals(List.of("enter m-late@2"), hold.entries("m-late"), "run once, its second hand-out");
+        until(() -> hold.entries("m-late").size() == 1, () -> "run at once; events " + hold.events);
+        assertEquals(List.of("enter m-late@1"), hold.entries("m-late"), "its first attempt");
+        assertEquals(1, row("m-late").attempts(), "no claim counted an attempt");
+        assertTrue(row("m-late").leasedForTheLease(), "its lease renewed for the full lease");
+        hold.releaseAll();
+    }
+
+    /**
+     * As above, but another hand-out took the row (its attempts counted on) while the status was asked: the slot does not run
+     * the stale attempt — both slots of the flow are free for the next two messages — and the row stays with its new holder.
+     */
+    @Test
+    void aCommitLearntFromItsStatusAfterAnotherHandOutRunsNothing() throws Exception {
+        PgWire.ErrorReply late = wire.errorReplyTo(PgWire.query("COMMIT"), "40003", "an error after the commit, by the test");
+        PgWire.Held asked = wire.holdNext(statusLookup());
+        Future<String> saving = start("m-late", null);
+        asked.awaitReached();
+        db.pool().query("update work set attempts = attempts + 1, locked_by = 'node-b', locked_until = now() + interval '1 hour' where id = 'm-late'")
+                .execute().await();
+        asked.release();
+        Future<String> saved = settled(saving);
+        late.awaitDone();
+        assertTrue(saved.succeeded(), "confirmed committed: saved: " + saved.cause());
+
+        for (String id : List.of("m-next-1", "m-next-2")) assertTrue(settled(start(id, null)).succeeded(), id + " saved");
+        until(() -> hold.entries("m-next-1").size() == 1 && hold.entries("m-next-2").size() == 1,
+                () -> "both slots free for the next two; events " + hold.events);
+        assertEquals(List.of(), hold.entries("m-late"), "the stale attempt never ran");
+        assertEquals("node-b", row("m-late").lockedBy(), "the row stays with its new holder");
+        hold.releaseAll();
+    }
+
+    /**
+     * A body durable already, whose commit landed but was answered with an error of another class (XX000): the save fails in
+     * doubt, but with no record of this journal to keep open, nothing waits on its transaction id — no later lookup asks it.
+     */
+    @Test
+    void aBodyDurableAlreadyLeavesNoTransactionInDoubt() throws Exception {
+        Envelope in = a.arrive("m-durable-doubt", bytes(2_000, 17));
+        assertTrue(settled(a.blobs.persist(in.body().key())).succeeded(), "fixture: durable before its save, no local copy");
+        PgWire.ErrorReply after = wire.errorReplyTo(PgWire.query("COMMIT"), "XX000", "an error after the commit, by the test");
+
+        Future<String> saved = saved(intake, in);
+        after.awaitDone();
+        assertTrue(saved.failed(), "in doubt: fails");
+        assertEquals(Map.of(), PgIntakeGroupIT.field(intake, "inDoubt"), "no record to keep open: no transaction in doubt");
         hold.releaseAll();
     }
 
