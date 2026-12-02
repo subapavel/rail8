@@ -108,4 +108,38 @@ class DeploymentsBreakTest {
         assertFalse(b.stopped());
         assertEquals(3, doors.doors().stream().filter(d -> d.flow().equals("shop/a")).count(), "a ran three consumers: " + doors.events());
     }
+
+    /**
+     * A break whose next attempt the node's timer refuses to arm: the flow stays RESTARTING with nothing armed, and the node's
+     * next tick arms it, so a fresh consumer runs once its delay passed.
+     */
+    @Test
+    void aNextAttemptTheTimerRefusedIsArmedByTheNodesTick() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean refuse = new java.util.concurrent.atomic.AtomicBoolean();
+        dev.rail8.api.Timer refusing = (delay, task) -> {
+            if (refuse.getAndSet(false)) throw new IllegalStateException("the timer is closing");
+            return rt.timer().schedule(delay, task);
+        };
+        OnVirtualThread.call(() -> { deployments.close(); return null; });
+        Map<String, String> e = Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-2").toString());
+        Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
+        deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), refusing, List.of(), List.of(),
+                new InMemoryMessageStore(), new InMemoryDlq(), new InMemoryWorkQueue(rt.clock()), () -> 0L, new InMemoryDeploymentStore());
+        Path folder = DeploymentsRestoreGuardTest.pkg("shop", "a").folderIn(tmp.resolve("folders"));
+        OnVirtualThread.call(() -> deployments.deploy("shop", folder));
+        deployments.startFollowing();
+
+        refuse.set(true);   // the break's next attempt
+        doors.door("shop/a").breakOff("connection reset");
+        until(() -> doors.door("shop/a").stopped() && state("shop/a") == DeployedFlow.State.RESTARTING, "a's broken consumer is stopped: " + doors.events());
+        assertFalse(refuse.get(), "fixture: the timer refused the next attempt");
+        rt.clock().advance(Duration.ofSeconds(1));
+        assertEquals(List.of(), live("shop/a"), "nothing was armed: no attempt at its due");
+
+        rt.clock().advance(Deployments.FOLLOW_EVERY);   // the node's tick, on a thread of its own, arms it due at once: its due passed
+        until(() -> {
+            rt.clock().advance(Duration.ZERO);   // fires what the tick armed once it did, time unmoved
+            return live("shop/a").size() == 1 && deployments.restarting().isEmpty();
+        }, "a fresh consumer of a runs: " + doors.events());
+    }
 }

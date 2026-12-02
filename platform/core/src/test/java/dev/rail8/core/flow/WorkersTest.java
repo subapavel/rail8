@@ -107,10 +107,11 @@ class WorkersTest {
             };
         };
         Runtime runtime = new Runtime(w.rt.clock(), throwing, w.rt.ids(), w.rt.blobs(), w.rt.hasher(), Map.of());
+        w.started(worker(1, new AtomicBoolean(true)));
         FlowWorker only = w.started(worker(runtime, 1, new AtomicBoolean(true)));
 
         assertThrows(IllegalStateException.class, only::stop);
-        assertEquals(Optional.empty(), w.workers.reserve(FlowWorkerHandoffTest.FLOW), "the stopped worker left the registry");
+        reserved();   // the stopped worker left the registry: the earlier one holds the place again
         w.built.remove(only);   // its stop would throw again at the teardown
     }
 }

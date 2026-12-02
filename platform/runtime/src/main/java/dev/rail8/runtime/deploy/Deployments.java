@@ -1529,9 +1529,15 @@ public final class Deployments {
         });
     }
 
-    /** One scheduled tick, then the next one scheduled; a tick that fails is a WARNING. */
+    /**
+     * One scheduled tick, then the next one scheduled; a tick that fails is a WARNING. First it arms the next attempt of every
+     * consumer the timer refused one ({@link RestartingConsumer#rearm}).
+     */
     private void tick() {
         try {
+            deployed.values().forEach(d -> d.flows().forEach(f -> {
+                if (f.consumer() != null) f.consumer().rearm();
+            }));
             follow();
         } catch (IOException | RuntimeException failed) {
             log(System.Logger.Level.WARNING, "a tick that follows the pool's records failed; the next one tries again: " + reason(failed), failed);
