@@ -54,6 +54,7 @@ import dev.rail8.runtime.store.PgIntake;
 import dev.rail8.runtime.store.PgMessageList;
 import dev.rail8.runtime.store.PgMessageStore;
 import dev.rail8.runtime.store.Retention;
+import dev.rail8.runtime.time.ThreadTimer;
 import dev.rail8.runtime.time.VertxTimer;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -429,7 +430,9 @@ public final class Node implements AutoCloseable {
             // before the restore, whose consumers mount on it; a path no mount takes is 503 until the start finished
             http.listen(prefixes, path -> !ready.get() || restored.serves(path)).await();
             restored.restore();   // before the admin port opens: what the pool recorded runs before a deploy can be taken
-            restored.startFollowing();   // every node runs what the pool's records name, a deploy on another node included
+            // every node runs what the pool's records name, a deploy on another node included; a tick the node's timer refuses is
+            // tried again on a thread of its own
+            restored.startFollowing(new ThreadTimer("rail8-follow-retry"));
             restored.credentials().ifPresent(CredentialsCheck::start);   // its first check now, on a virtual thread of its own
             Retention retention = new Retention(pool, clock, timer, config.retention());
             PgAccess access = new PgAccess(accessPool, clock, new Argon2id(new SecureRandom()), new HashPlaces(), new SecureRandom(), config.admin().token());

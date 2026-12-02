@@ -541,7 +541,7 @@ class DeploymentsPoolIT {
     void theNodesTimerTicksEveryFiveSeconds() throws Exception {
         Peer a = new Peer("node-a").restored();
         Peer b = new Peer("node-b").restored();
-        b.deployments.startFollowing();
+        b.deployments.startFollowing(rt.timer());
         a.deploy("shop", repos.commit(pkg("shop", "1.0.0", "a")));
         rt.clock().advance(Duration.ofSeconds(5).minusMillis(1));
         assertEquals(Duration.ofMillis(1), rt.timer().nextDelay(), "no tick before its time: the first one is due 1 ms later");

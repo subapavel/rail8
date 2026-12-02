@@ -25,6 +25,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static dev.rail8.runtime.deploy.LeaseLog.until;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -93,7 +94,7 @@ class RestartingConsumerTest {
      * completes unless {@link #holdStop} was set, and {@link #breakNow} fails its {@code broken()}. Its start, failed start,
      * stop and settled stop go to the case's log; {@link #onStop} runs at the top of its stop.
      */
-    final class Inner implements Consumer {
+    class Inner implements Consumer {
         final int n;
         final Promise<Void> broken = Promise.promise();
         volatile String startFailure;
@@ -661,6 +662,354 @@ class RestartingConsumerTest {
         runs(2);
         assertEquals(1, c1.stops.get(), "c1 stopped once its late start completed, before c2 was built");
         assertTrue(log.indexOf("stopped c1") < log.indexOf("build c2"), "" + log);
+    }
+
+    /** A timer over the case's fake one that refuses its {@code failAt}th schedule. */
+    final class Refusing implements dev.rail8.api.Timer {
+        final int failAt;
+        final AtomicInteger calls = new AtomicInteger();
+
+        Refusing(int failAt) { this.failAt = failAt; }
+
+        @Override public Cancellable schedule(Duration delay, Runnable task) {
+            if (calls.incrementAndGet() == failAt) throw new IllegalStateException("the timer is closing");
+            return timer.schedule(delay, task);
+        }
+    }
+
+    /**
+     * A retry whose next attempt the timer refuses to arm: the retry does not throw, the consumer waits (listed RESTARTING)
+     * with nothing armed, and {@link RestartingConsumer#rearm} arms it; a second rearm arms nothing more.
+     */
+    @Test
+    void aRetryWhoseArmingIsRefusedWaitsAndIsArmedAgain() {
+        Refusing refusing = new Refusing(2);   // the first start's bound, then the retry's next attempt
+        restarting = new RestartingConsumer(FLOW, new Inner(0).failStart("the partner is away"), fresh, false, BOUND, refusing, clock, UnaryOperator.identity());
+        Future<Void> start = restarting.start();
+        until(start::isComplete, "the first start failed; log " + log);
+
+        restarting.retry(start.cause());
+        assertTrue(restarting.waiting().isPresent(), "it waits for its next attempt: the flow is listed RESTARTING");
+        assertEquals(0, timer.pending(), "the timer refused the next attempt");
+
+        restarting.rearm();
+        restarting.rearm();
+        assertEquals(1, timer.pending(), "rearm arms the next attempt, once");
+        clock.advance(timer.nextDelay());
+        startedAttempt(1);
+        until(() -> restarting.waiting().isEmpty(), "the fresh consumer runs; log " + log);
+    }
+
+    /** A break whose next attempt the timer refuses: the consumer waits with nothing armed, and rearm arms it. */
+    @Test
+    void aBreakWhoseArmingIsRefusedWaitsAndIsArmedAgain() {
+        Refusing refusing = new Refusing(2);   // the first start's bound, then the break's next attempt
+        Inner first = new Inner(0);
+        restarting = new RestartingConsumer(FLOW, first, fresh, false, BOUND, refusing, clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        first.breakNow("the session dropped");
+        until(() -> restarting.waiting().isPresent(), "it waits for its next attempt; log " + log);
+        assertEquals(0, timer.pending(), "the timer refused the next attempt");
+
+        restarting.rearm();
+        assertEquals(1, timer.pending(), "rearm arms it");
+    }
+
+    /**
+     * A restart after a break whose next attempt the timer refused arms that attempt itself: a rearm while its start runs arms no
+     * second one, so two fresh consumers never run side by side.
+     */
+    @Test
+    void aRestartAfterARefusedArmingLeavesNothingForRearmToArm() {
+        Inner c1 = inner();
+        next(Inner::holdStart);
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(2), clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        until(() -> restarting.waiting().isPresent() && timer.pending() == 0, "the timer refused the next attempt; log " + log);
+
+        restarting.restart();
+        clock.advance(Duration.ZERO);
+        startedAttempt(2);   // its start is held: the consumer still waits
+        int before = timer.pending();   // the held start's bound
+        restarting.rearm();
+        assertEquals(before, timer.pending(), "the restart armed the attempt that runs: rearm arms no second one");
+        c(2).heldStart.complete();
+        runs(2);
+        clock.advance(Duration.ofHours(1));
+        assertEquals(2, built.size(), "one fresh consumer: " + log);
+    }
+
+    /** A timer that keeps every task for the case to run, and answers a cancel false once the case marked the task fired. */
+    static final class Held implements dev.rail8.api.Timer {
+        record Task(Duration delay, Runnable run, java.util.concurrent.atomic.AtomicBoolean gone) {}
+        final List<Task> tasks = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override public Cancellable schedule(Duration delay, Runnable task) {
+            Task t = new Task(delay, task, new java.util.concurrent.atomic.AtomicBoolean());
+            tasks.add(t);
+            return () -> t.gone().compareAndSet(false, true);
+        }
+
+        /** The latest task armed with {@code delay}. */
+        Task last(Duration delay) {
+            return tasks.reversed().stream().filter(t -> t.delay().equals(delay)).findFirst().orElseThrow();
+        }
+    }
+
+    /**
+     * A restart that lands after the timer took the next attempt but before that attempt began: of the attempt taken and the
+     * restart's own, one runs, and the stop stops the one consumer that runs.
+     */
+    @Test
+    void aRestartRacingAnAttemptTheTimerTookStartsOneConsumer() {
+        Held held = new Held();
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, held, clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        until(() -> restarting.waiting().isPresent(), "it waits for its next attempt; log " + log);
+
+        Held.Task taken = held.last(RestartingConsumer.FIRST);
+        taken.gone().set(true);   // the timer took it: a cancel finds it fired
+        restarting.restart();
+        Held.Task restart = held.last(Duration.ZERO);
+        taken.run().run();
+        restart.run().run();
+        startedAttempt(2);
+        until(() -> restarting.waiting().isEmpty(), "c2 runs; log " + log);
+        restarting.stop().await();
+
+        assertEquals(2, built.size(), "one fresh consumer: " + log);
+        assertEquals(1, c(2).stops.get(), "the stop stops the one that runs: " + log);
+    }
+
+    /** A restart whose arming the timer refuses: the consumer that ran stops all the same and is listed waiting; rearm arms it. */
+    @Test
+    void aRestartTheTimerRefusesStopsTheOldConsumerAndWaitsForRearm() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(2), clock, UnaryOperator.identity());   // the start's bound, then the restart
+        assertTrue(restarting.start().await() == null);
+
+        assertDoesNotThrow(restarting::restart);
+        until(() -> c1.stops.get() == 1, "the consumer that ran is stopped; log " + log);
+        assertTrue(restarting.waiting().isPresent(), "listed waiting for its next attempt");
+        restarting.rearm();
+        clock.advance(Duration.ZERO);
+        runs(2);
+        restarting.stop().await();
+    }
+
+    /** A restart that replaces an armed retry and whose own arming the timer refuses: rearm arms it. */
+    @Test
+    void aRestartReplacingAnArmedRetryTheTimerRefusesWaitsForRearm() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(3), clock, UnaryOperator.identity());   // bound, retry, restart
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        waitsFor(Duration.ofSeconds(1), 1);
+
+        assertDoesNotThrow(restarting::restart);
+        assertEquals(0, timer.pending(), "the retry was cancelled and the restart refused");
+        restarting.rearm();
+        clock.advance(Duration.ZERO);
+        runs(2);
+    }
+
+    /** An attempt whose start bound the timer refuses fails like a start that failed: the next one is armed, and it runs. */
+    @Test
+    void anAttemptWhoseStartBoundTheTimerRefusesIsTriedAgain() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(3), clock, UnaryOperator.identity());   // bound, retry, c2's bound
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        waitsFor(Duration.ofSeconds(1), 1);
+
+        clock.advance(Duration.ofSeconds(1));
+        waitsFor(Duration.ofSeconds(2), 2);
+        clock.advance(Duration.ofSeconds(2));
+        runs(3);
+        restarting.stop().await();
+    }
+
+    /** A first start whose bound the timer refuses fails with the refusal instead of throwing. */
+    @Test
+    void aFirstStartWhoseBoundTheTimerRefusesFails() {
+        restarting = new RestartingConsumer(FLOW, inner(), fresh, false, BOUND, new Refusing(1), clock, UnaryOperator.identity());
+        Future<Void> start = assertDoesNotThrow(() -> restarting.start());
+        until(start::isComplete, "the start completes");
+        assertEquals("the timer is closing", start.cause().getMessage());
+    }
+
+    /** An attempt whose wait for the previous stop the timer refuses to bound fails: the next one waits for that stop, then runs. */
+    @Test
+    void anAttemptWhoseWaitForThePreviousStopCannotBeBoundedIsTriedAgain() {
+        Inner c1 = inner().holdStop();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(3), clock, UnaryOperator.identity());   // bound, retry, the wait's bound
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        waitsFor(Duration.ofSeconds(1), 1);
+
+        clock.advance(Duration.ofSeconds(1));
+        waitsFor(Duration.ofSeconds(2), 2);
+        assertEquals(1, built.size(), "nothing is built while c1's stop runs: " + log);
+        c1.heldStop.complete();
+        clock.advance(Duration.ofSeconds(2));
+        runs(2);
+        restarting.stop().await();
+    }
+
+    /** A timer whose cancel of a task armed with a delay {@code throwing} accepts takes effect and then throws. */
+    final class CancelThrows implements dev.rail8.api.Timer {
+        final java.util.function.Predicate<Duration> throwing;
+
+        CancelThrows(java.util.function.Predicate<Duration> throwing) { this.throwing = throwing; }
+
+        @Override public Cancellable schedule(Duration delay, Runnable task) {
+            Cancellable c = timer.schedule(delay, task);
+            if (!throwing.test(delay)) return c;
+            return () -> {
+                c.cancel();
+                throw new IllegalStateException("the timer is closing");
+            };
+        }
+    }
+
+    /** A start bound whose cancel throws: the consumer that started runs all the same, and the stop stops it. */
+    @Test
+    void aStartBoundWhoseCancelThrowsLeavesTheConsumerRunning() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new CancelThrows(BOUND::equals), clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        restarting.stop().await();
+        assertEquals(1, c1.stops.get(), "the consumer that ran is stopped: " + log);
+    }
+
+    /** A restart whose cancel of the armed retry throws arms its own attempt all the same. */
+    @Test
+    void aRestartWhoseCancelOfTheRetryThrowsArmsItsAttempt() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new CancelThrows(RestartingConsumer.FIRST::equals), clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        waitsFor(Duration.ofSeconds(1), 1);
+
+        assertDoesNotThrow(restarting::restart);
+        assertEquals(1, timer.pending(), "the restart's attempt is armed: " + log);
+        clock.advance(Duration.ZERO);
+        runs(2);
+    }
+
+    /** A start that completes after its bound, before the stop: the stop waits for that consumer's stop. */
+    @Test
+    void aStopWaitsForAConsumerWhoseLateStartCompletedBeforeIt() {
+        Inner c1 = inner().holdStart().holdStop();
+        Future<Void> start = restarting(c1, false).start();
+        clock.advance(BOUND);
+        until(start::isComplete, "the start fails at its bound");
+        c1.heldStart.complete();
+        until(() -> c1.stops.get() == 1, "the late consumer is told to stop; log " + log);
+
+        Future<Void> stop = restarting.stop();
+        assertFalse(stop.isComplete(), "the stop waits for c1's stop");
+        c1.heldStop.complete();
+        stop.await();
+    }
+
+    /**
+     * A start that completes after its bound just as the stop begins: the stop waits for that consumer's stop. The case holds
+     * the consumer's lock while the late start completes and while it calls stop(), so nothing the completion does under that
+     * lock has happened yet when the stop reads what it waits for.
+     */
+    @Test
+    void aStopWaitsForALateStartThatCompletedAsItBegan() throws Exception {
+        Inner c1 = inner().holdStart().holdStop();
+        Future<Void> start = restarting(c1, false).start();
+        clock.advance(BOUND);
+        until(start::isComplete, "the start fails at its bound");
+        java.lang.reflect.Field attempt = RestartingConsumer.class.getDeclaredField("attempt");
+        attempt.setAccessible(true);
+        until(() -> {
+            try {
+                return ((Future<?>) attempt.get(restarting)).isComplete();
+            } catch (IllegalAccessException e) {
+                throw new AssertionError(e);
+            }
+        }, "the attempt ended");
+
+        Future<Void> stop;
+        Thread late;
+        synchronized (restarting) {
+            late = Thread.ofPlatform().name("late-start").start(c1.heldStart::complete);
+            until(() -> late.getState() == Thread.State.BLOCKED || late.getState() == Thread.State.TERMINATED,
+                    "the late start completed, up to the consumer's lock");
+            stop = restarting.stop();
+        }
+        assertTrue(late.join(Duration.ofSeconds(5)), "the late start's completion ended");
+        until(() -> c1.stops.get() == 1, "the late consumer is told to stop; log " + log);
+        assertFalse(stop.isComplete(), "the stop waits for c1's stop; log " + log);
+        c1.heldStop.complete();
+        stop.await();
+    }
+
+    /** An attempt after one whose start bound the timer refused waits for the stop of that attempt's consumer. */
+    @Test
+    void anAttemptAfterARefusedStartBoundWaitsForThatConsumersStop() {
+        Inner c1 = inner();
+        next(Inner::holdStop);   // c2: its start bound is refused, its stop held
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(3), clock, UnaryOperator.identity());   // bound, retry, c2's bound
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        waitsFor(Duration.ofSeconds(1), 1);
+
+        clock.advance(Duration.ofSeconds(1));
+        waitsFor(Duration.ofSeconds(2), 2);
+        until(() -> c(2).stops.get() == 1, "c2, never started, is told to stop; log " + log);
+        clock.advance(Duration.ofSeconds(2));
+        until(() -> timer.pending() == 1 && timer.nextDelay().equals(BOUND), "an attempt waits, bounded; log " + log);
+        assertEquals(2, built.size(), "nothing is built while c2's stop runs: " + log);
+        c(2).heldStop.complete();
+        runs(3);
+        restarting.stop().await();
+    }
+
+    /** A restart whose wait for the consumer before cannot be bounded: the attempt fails, the consumer waits, then runs. */
+    @Test
+    void aRestartWhoseWaitBoundIsRefusedWaitsForItsNextAttempt() {
+        Inner c1 = inner().holdStop();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(3), clock, UnaryOperator.identity());   // bound, restart, the wait's bound
+        assertTrue(restarting.start().await() == null);
+
+        restarting.restart();
+        clock.advance(Duration.ZERO);
+        until(() -> restarting.waiting().isPresent(), "listed waiting for its next attempt; log " + log);
+        c1.heldStop.complete();
+        clock.advance(Duration.ofSeconds(1));
+        runs(2);
+        restarting.stop().await();
+    }
+
+    /** A first start whose bound the timer refuses stops the consumer it was given. */
+    @Test
+    void aFirstStartWhoseBoundIsRefusedStopsItsConsumer() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(1), clock, UnaryOperator.identity());
+        until(restarting.start()::isComplete, "the start fails");
+        restarting.stop().await();
+        assertEquals(1, c1.stops.get(), "the consumer given is stopped: " + log);
+    }
+
+    /** A restart that replaces a waiting retry and whose arming the timer refuses lists the attempt due now. */
+    @Test
+    void aRefusedRestartListsItsAttemptDueNow() {
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, new Refusing(3), clock, UnaryOperator.identity());   // bound, retry, restart
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        waitsFor(Duration.ofSeconds(1), 1);
+
+        restarting.restart();
+        assertEquals(clock.instant(), restarting.waiting().orElseThrow().next(), "due now");
     }
 
     @Test

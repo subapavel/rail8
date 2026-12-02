@@ -25,9 +25,11 @@ import java.util.Optional;
 
 import static dev.rail8.runtime.deploy.DeploymentsTest.until;
 import static dev.rail8.runtime.deploy.DeploymentsTest.within;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A consumer that breaks while its flow runs — its connection dropped, its listener closed — is stopped and, after a delay that
@@ -107,5 +109,108 @@ class DeploymentsBreakTest {
         assertEquals(List.of(b), doors.doors().stream().filter(d -> d.flow().equals("shop/b")).toList(), "b's consumer was never stopped or built again");
         assertFalse(b.stopped());
         assertEquals(3, doors.doors().stream().filter(d -> d.flow().equals("shop/a")).count(), "a ran three consumers: " + doors.events());
+    }
+
+    /**
+     * A break whose next attempt the node's timer refuses to arm: the flow stays RESTARTING with nothing armed, and the node's
+     * next tick arms it, so a fresh consumer runs once its delay passed.
+     */
+    @Test
+    void aNextAttemptTheTimerRefusedIsArmedByTheNodesTick() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean refuse = new java.util.concurrent.atomic.AtomicBoolean();
+        dev.rail8.api.Timer refusing = (delay, task) -> {
+            if (refuse.getAndSet(false)) throw new IllegalStateException("the timer is closing");
+            return rt.timer().schedule(delay, task);
+        };
+        OnVirtualThread.call(() -> { deployments.close(); return null; });
+        Map<String, String> e = Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-2").toString());
+        Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
+        deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), refusing, List.of(), List.of(),
+                new InMemoryMessageStore(), new InMemoryDlq(), new InMemoryWorkQueue(rt.clock()), () -> 0L, new InMemoryDeploymentStore());
+        Path folder = DeploymentsRestoreGuardTest.pkg("shop", "a").folderIn(tmp.resolve("folders"));
+        OnVirtualThread.call(() -> deployments.deploy("shop", folder));
+        deployments.startFollowing(rt.timer());
+
+        refuse.set(true);   // the break's next attempt
+        doors.door("shop/a").breakOff("connection reset");
+        until(() -> doors.door("shop/a").stopped() && state("shop/a") == DeployedFlow.State.RESTARTING, "a's broken consumer is stopped: " + doors.events());
+        assertFalse(refuse.get(), "fixture: the timer refused the next attempt");
+        rt.clock().advance(Duration.ofSeconds(1));
+        assertEquals(List.of(), live("shop/a"), "nothing was armed: no attempt at its due");
+
+        rt.clock().advance(Deployments.FOLLOW_EVERY);   // the node's tick, on a thread of its own, arms it due at once: its due passed
+        until(() -> {
+            rt.clock().advance(Duration.ZERO);   // fires what the tick armed once it did, time unmoved
+            return live("shop/a").size() == 1 && deployments.restarting().isEmpty();
+        }, "a fresh consumer of a runs: " + doors.events());
+    }
+
+    /**
+     * The node's timer refuses the next tick (its queue full), twice: the node is DEGRADED and says so, with no reader needed, a
+     * timer of its own tries to arm the tick again after 1 s, then after 2 s, and once the node's timer takes it the node is UP and
+     * follows the pool's records again.
+     */
+    @Test
+    void aNextTickTheTimerRefusesIsArmedAgainOnTheFallbackTimerWithABackoff() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger refusals = new java.util.concurrent.atomic.AtomicInteger();
+        dev.rail8.api.Timer refusing = (delay, task) -> {
+            if (delay.equals(Deployments.FOLLOW_EVERY) && refusals.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+                throw new IllegalStateException("the event loop's queue is full");
+            }
+            return rt.timer().schedule(delay, task);
+        };
+        OnVirtualThread.call(() -> { deployments.close(); return null; });
+        Map<String, String> e = Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-2").toString());
+        Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
+        deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), refusing, List.of(), List.of(),
+                new InMemoryMessageStore(), new InMemoryDlq(), new InMemoryWorkQueue(rt.clock()), () -> 0L, new InMemoryDeploymentStore());
+        deployments.startFollowing(rt.timer());   // the fallback: the fake timer itself, which never refuses
+        assertEquals(1, rt.timer().pending(), "fixture: the first tick is armed");
+
+        refusals.set(2);   // the tick's next one, and the first retry; not the deadlines the tick arms
+        rt.clock().advance(Deployments.FOLLOW_EVERY);
+        until(() -> deployments.health().status() == Health.Status.DEGRADED, "the node whose next tick was refused is DEGRADED");
+        assertTrue(deployments.health().detail().contains("the node's timer refused its next tick"), "and says why: " + deployments.health());
+        until(() -> rt.timer().pending() == 1, "the retry is armed on the fallback timer");
+        assertEquals(Duration.ofSeconds(1), rt.timer().nextDelay(), "the first retry after 1 s");
+
+        rt.clock().advance(Duration.ofSeconds(1));   // refused again
+        assertEquals(0, refusals.get(), "fixture: the retry was refused");
+        assertEquals(Health.Status.DEGRADED, deployments.health().status(), "still DEGRADED: no tick is armed");
+        assertEquals(Duration.ofSeconds(2), rt.timer().nextDelay(), "the next retry after 2 s");
+
+        rt.clock().advance(Duration.ofSeconds(2));   // taken
+        assertEquals(Health.up(), deployments.health(), "UP once the tick is armed again");
+        assertEquals(Deployments.FOLLOW_EVERY, rt.timer().nextDelay(), "the tick is armed");
+        rt.clock().advance(Deployments.FOLLOW_EVERY);
+        until(() -> rt.timer().pending() == 1 && rt.timer().nextDelay().equals(Deployments.FOLLOW_EVERY), "the tick ran and armed its next one");
+    }
+
+    /** A close while a retry of a refused tick is pending, whose cancel throws: the close stops the flows all the same. */
+    @Test
+    void aCloseWhoseCancelOfTheRetryThrowsStopsTheFlows() throws Exception {
+        dev.rail8.api.Timer refusing = (delay, task) -> {
+            if (delay.equals(Deployments.FOLLOW_EVERY)) throw new IllegalStateException("the event loop's queue is full");
+            return rt.timer().schedule(delay, task);
+        };
+        dev.rail8.api.Timer cancelThrows = (delay, task) -> {
+            dev.rail8.api.Timer.Cancellable armed = rt.timer().schedule(delay, task);
+            return () -> {
+                armed.cancel();
+                throw new IllegalStateException("the timer is closed");
+            };
+        };
+        OnVirtualThread.call(() -> { deployments.close(); return null; });
+        Map<String, String> e = Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-2").toString());
+        Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
+        deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), refusing, List.of(), List.of(),
+                new InMemoryMessageStore(), new InMemoryDlq(), new InMemoryWorkQueue(rt.clock()), () -> 0L, new InMemoryDeploymentStore());
+        Path folder = DeploymentsRestoreGuardTest.pkg("shop", "a").folderIn(tmp.resolve("folders"));
+        OnVirtualThread.call(() -> deployments.deploy("shop", folder));
+        deployments.startFollowing(cancelThrows);
+        assertEquals(Health.Status.DEGRADED, deployments.health().status(), "fixture: the tick was refused and its retry armed");
+
+        assertDoesNotThrow(() -> OnVirtualThread.call(() -> { deployments.close(); return null; }));
+        assertTrue(doors.door("shop/a").stopped(), "the flow's consumer is stopped: " + doors.events());
     }
 }

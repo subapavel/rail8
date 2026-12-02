@@ -8,6 +8,8 @@ import io.vertx.core.Promise;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeoutException;
@@ -37,9 +39,18 @@ import java.util.function.UnaryOperator;
  * runs: one that completes before its start succeeded counts right after it, and one of an inner that no longer runs is
  * ignored.
  *
+ * <p>Every arming of the next attempt — a retry, a break's, a restart's — replaces the one armed before: of the timer's tasks,
+ * only the latest arming's starts an attempt, so two attempts never follow one another unasked. A next attempt the timer
+ * refuses to arm leaves the consumer waiting — listed RESTARTING — with nothing armed, and logs a WARNING; {@link #rearm()},
+ * which the node's tick calls, arms it, due when it was due or at once if that passed. An attempt whose start bound the timer
+ * refuses fails as a start that failed, its consumer's start never called and its stop called, and the next attempt waits
+ * for that stop; one whose wait for the consumer before it cannot be bounded fails too, and the next attempt waits for that
+ * stop again. A cancel that throws is a
+ * WARNING and leaves every other change of state made.
+ *
  * <p>{@link #stop()} cancels the next attempt, waits for the attempt in flight and stops the inner that runs; it completes as
- * that stop did, once every inner stopped here before has stopped too (except one whose start never completed). No attempt
- * follows it.
+ * that stop did, once every inner stopped here before has stopped too (except one whose start had not completed when the
+ * attempt in flight ended and the stop read what it waits for). No attempt follows it.
  *
  * <p>Logs: a WARNING, with the cause's stack trace, on the first failure since the consumer last ran; DEBUG on each failure
  * after it; INFO when it runs again.
@@ -86,6 +97,11 @@ final class RestartingConsumer implements Consumer {
     /** A WARNING was logged and the consumer has not run since: further failures are DEBUG. */
     private boolean warned;
     private Waiting waiting;
+    /** The next attempt waits and the timer refused to arm it: {@link #rearm()} arms it, due at {@link #due}. */
+    private boolean unarmed;
+    private Instant due;
+    /** The arming that owns the next attempt: a timer task of an earlier one, replaced since, starts nothing. */
+    private long armed;
     private Timer.Cancellable next = () -> false;
     /** Completes once the attempt in flight ended; complete when none runs. */
     private Future<Void> attempt = Future.succeededFuture();
@@ -93,6 +109,8 @@ final class RestartingConsumer implements Consumer {
     private Future<Void> gone = Future.succeededFuture();
     /** The stops called here, settled, for stop() to wait for. */
     private Future<Void> stopped = Future.succeededFuture();
+    /** Each inner given up while its start was in flight, not yet in {@link #stopped}: it joins there once that start completed. */
+    private final List<Late> late = new ArrayList<>();
     /** What stop() returns, once it was called. */
     private Future<Void> stop;
 
@@ -153,6 +171,38 @@ final class RestartingConsumer implements Consumer {
         failed(cause, "did not start");
     }
 
+    /**
+     * Arms the next attempt when the consumer waits and the timer refused to arm it: due when it was due, or at once if that
+     * passed. Does nothing otherwise. Never throws: a timer that refuses again leaves it to the next call.
+     */
+    void rearm() {
+        synchronized (this) {
+            if (!unarmed || stopping) return;
+            Duration left = Duration.between(clock.instant(), due);
+            arm(left.isNegative() ? Duration.ZERO : left);
+        }
+    }
+
+    /**
+     * Schedules the next attempt after {@code delay}, in place of any armed before: the one arming that owns the next attempt.
+     * A timer that refuses leaves it unarmed and listed waiting, a WARNING. Called under the lock.
+     */
+    private void arm(Duration delay) {
+        cancel(next);
+        long owner = ++armed;
+        due = clock.instant().plus(delay);
+        if (waiting != null) waiting = new Waiting(waiting.failures(), due, waiting.cause());
+        try {
+            next = timer.schedule(delay, () -> fire(owner));
+            unarmed = false;
+        } catch (RuntimeException refused) {
+            next = () -> false;
+            unarmed = true;
+            if (waiting == null) waiting = new Waiting(failures, due, refused);
+            LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': the timer refused its consumer's next attempt; the node's tick arms it again: " + refused, refused);
+        }
+    }
+
     /** Present while the consumer waits for its next attempt: from a failure until a start succeeds, never after a stop. */
     synchronized Optional<Waiting> waiting() {
         return Optional.ofNullable(waiting);
@@ -167,7 +217,7 @@ final class RestartingConsumer implements Consumer {
             stop = done.future();
             stopping = true;
             waiting = null;
-            next.cancel();
+            cancel(next);
             inFlight = attempt;
         }
         stopRequested.tryComplete();
@@ -177,6 +227,7 @@ final class RestartingConsumer implements Consumer {
             synchronized (this) {
                 running = current;
                 current = null;
+                joinLate();
                 before = stopped;
             }
             Future<Void> last = running == null ? Future.succeededFuture() : call(running::stop);
@@ -214,44 +265,57 @@ final class RestartingConsumer implements Consumer {
             } else if (waiting == null) {
                 return;   // a failed start not tried again, or a restart's attempt already due: nothing runs, nothing waits
             }
-            next.cancel();
-            next = timer.schedule(Duration.ZERO, this::fire);
+            arm(Duration.ZERO);
         }
         if (inner != null) giveUp(inner, Future.succeededFuture(), down);
         LOG.log(System.Logger.Level.INFO, "flow '" + flow + "': its consumer starts again: the configuration of its connection changed");
     }
 
-    /** The timer's task: the next attempt on a virtual thread of its own, never on the timer's thread. */
-    private void fire() {
+    /** The timer's task of the arming {@code owner}: the next attempt on a virtual thread of its own, never on the timer's thread. */
+    private void fire(long owner) {
         Promise<Void> ended = Promise.promise();
         synchronized (this) {
-            if (stopping) return;   // fired as stop() cancelled it
+            if (stopping || owner != armed) return;   // fired as stop() cancelled it, or a later arming replaced it
             attempt = ended.future();
         }
         Thread.ofVirtual().name("rail8-consumer-" + flow).start(() -> {
-            awaitGone();
-            attempt(ended, Promise.promise());
+            RuntimeException refused = awaitGone();
+            if (refused == null) {
+                attempt(ended, Promise.promise());
+                return;
+            }
+            failed(refused, "could not wait for its consumer before");   // the next attempt waits for that stop again
+            ended.complete();
         });
     }
 
-    /** Waits until the inner given up last has stopped, or the stop: for a polling consumer without a bound, else at most {@code bound}. */
-    private void awaitGone() {
+    /**
+     * Waits until the inner given up last has stopped, or the stop: for a polling consumer without a bound, else at most {@code bound}.
+     * Returns the timer's refusal of that bound, which ends the wait at once, else null.
+     */
+    private RuntimeException awaitGone() {
         Future<Void> before;
         synchronized (this) {
             before = gone;
         }
-        if (before.isComplete()) return;
+        if (before.isComplete()) return null;
         Promise<Void> late = Promise.promise();
-        Timer.Cancellable limit = timer.schedule(bound, () -> late.tryComplete());
+        Timer.Cancellable limit;
+        try {
+            limit = timer.schedule(bound, () -> late.tryComplete());
+        } catch (RuntimeException refused) {
+            return refused;
+        }
         Future.any(before, stopRequested.future(), late.future()).otherwiseEmpty().await();
-        limit.cancel();
-        if (before.isComplete() || stopRequested.future().isComplete()) return;
+        cancel(limit);
+        if (before.isComplete() || stopRequested.future().isComplete()) return null;
         if (!polls) {
             LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': its consumer before has not stopped within " + bound + "; the next one starts all the same");
-            return;
+            return null;
         }
         LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': its consumer before has not stopped within " + bound + "; the next one starts once it did");
         Future.any(before, stopRequested.future()).otherwiseEmpty().await();
+        return null;
     }
 
     /**
@@ -283,7 +347,20 @@ final class RestartingConsumer implements Consumer {
         }
         Consumer inner = c;
         Promise<Void> bounded = Promise.promise();
-        Timer.Cancellable limit = timer.schedule(bound, () -> bounded.tryFail(new TimeoutException("its start did not complete within " + bound)));
+        Timer.Cancellable limit;
+        try {
+            limit = timer.schedule(bound, () -> bounded.tryFail(new TimeoutException("its start did not complete within " + bound)));
+        } catch (RuntimeException refused) {   // its start cannot be bounded: it is not called, and the attempt fails as a failed start
+            synchronized (this) {   // a consumer built is stopped all the same; the next attempt and stop() wait for it
+                gone = settled(call(inner::stop), "its consumer, never started, did not stop cleanly");
+                stopped = Future.join(stopped, gone).mapEmpty();
+            }
+            boolean retried = retrying();
+            outcome.fail(refused);
+            if (retried) failed(refused, "could not be bounded");
+            ended.complete();
+            return;
+        }
         Future<Void> call = call(inner::start);
         call.onComplete(r -> {
             if (r.succeeded()) bounded.tryComplete();
@@ -291,7 +368,7 @@ final class RestartingConsumer implements Consumer {
         });
         bounded.future().onComplete(r -> Thread.ofVirtual().name("rail8-consumer-" + flow).start(() -> {
             try {
-                limit.cancel();
+                cancel(limit);
                 if (r.succeeded()) {
                     runs(inner);
                     outcome.complete();
@@ -354,14 +431,36 @@ final class RestartingConsumer implements Consumer {
     private Promise<Void> givingUp(Future<Void> call) {
         Promise<Void> down = Promise.promise();
         gone = down.future();
-        if (call.isComplete()) stopped = Future.join(stopped, down.future()).mapEmpty();
+        late.add(new Late(call, down.future()));
+        joinLate();
         return down;
     }
+
+    /** Moves each inner of {@link #late} whose start completed by now into {@link #stopped}. Called under the lock. */
+    private void joinLate() {
+        late.removeIf(each -> {
+            if (!each.start().isComplete()) return false;
+            stopped = Future.join(stopped, each.down()).mapEmpty();
+            return true;
+        });
+    }
+
+    /** An inner given up: its start, and its stop that completes once that start completed and the stop settled. */
+    private record Late(Future<Void> start, Future<Void> down) {}
 
     /** Stops {@code inner}, once its start {@code call} completed, and completes {@code down} when that stop settled. */
     private void giveUp(Consumer inner, Future<Void> call, Promise<Void> down) {
         String what = call.isComplete() ? "its consumer, given up, did not stop cleanly" : "its consumer, stopped once its late start completed, did not stop cleanly";
         call.transform(started -> settled(call(inner::stop), what)).onComplete(down);
+    }
+
+    /** Cancels {@code task}; a cancel that throws is a WARNING, never a skipped change of state. */
+    private void cancel(Timer.Cancellable task) {
+        try {
+            task.cancel();
+        } catch (RuntimeException failed) {
+            LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': the timer threw as a task of its consumer was cancelled: " + failed, failed);
+        }
     }
 
     private synchronized boolean retrying() {
@@ -380,7 +479,7 @@ final class RestartingConsumer implements Consumer {
             waiting = new Waiting(n, clock.instant().plus(delay), cause);
             warn = !warned;
             warned = true;
-            next = timer.schedule(delay, this::fire);
+            arm(delay);
         }
         Throwable shown = scrubbed.apply(cause);
         String text = "flow '" + flow + "': its consumer " + what + " (" + shown + "); it starts again in " + delay + " (failure " + n + " in a row)";
