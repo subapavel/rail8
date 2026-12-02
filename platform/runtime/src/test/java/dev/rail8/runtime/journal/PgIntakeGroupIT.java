@@ -537,6 +537,79 @@ class PgIntakeGroupIT {
     }
 
     /**
+     * The server committed, then answered the COMMIT with an error of a class a COMMIT is refused with (22P05 as an error
+     * delivering a notification after the commit sends it; 40003), in place of its CommandComplete: the reply alone is no proof of
+     * a refusal. The transaction's status, asked on the same session, says committed: the save answers its own id, its rows are
+     * in, its local copy gone and nothing is open.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"22P05", "40003"})
+    void aRefusingClassAnsweredAfterTheCommitLandedSaves(String sqlState) throws Exception {
+        open(group(64, 1), 2);
+        PgWire.ErrorReply after = wire.errorReplyTo(PgWire.query("COMMIT"), sqlState, "an error after the commit, by the test");
+
+        Future<String> save = call("m-1", undecided());
+        after.awaitDone();
+        saved(save, "m-1");
+        savedWhole("m-1");
+        assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "committed: nothing open");
+    }
+
+    /**
+     * The call that sends the COMMIT throws a server's error of a class a COMMIT is refused with (23505), before or after handing
+     * the COMMIT on: a throw is no reply of the server, so the save fails as a commit in doubt and stays open — never read as a
+     * refusal while the transaction may still commit. Handed on, the COMMIT lands, and {@code pg_xact_status} then saves it.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aServerErrorThrownByTheCommitCallIsNeverARefusal(boolean handOn) throws Exception {
+        open(group(64, 1), 2);
+        AtomicReference<Future<Void>> handedOn = handOn ? new AtomicReference<>() : null;
+        intake = new PgIntake(throwingAtCommit(counted, handedOn, new PgException("thrown by the test", "ERROR", "23505", null)), a.blobs,
+                a.messages, a.queue, timer, group(64, 1));
+
+        Future<String> save = call("m-1", undecided());
+        failedWith(save, "m-1", "thrown by the test");
+        assertTrue(causes(save.cause()).stream().anyMatch(c -> c.contains("pg_xact_status")), "as a commit in doubt: " + causes(save.cause()));
+        assertEquals(1, List.copyOf(a.blobs.openSaves()).size(), "the transaction may still commit: the save stays open");
+        if (!handOn) return;
+
+        assertTrue(settled(handedOn.get()).succeeded(), "fixture: the COMMIT handed on before the throw committed: " + handedOn.get().cause());
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked by pg_xact_status: committed, none left open");
+        savedWhole("m-1");
+    }
+
+    /**
+     * The commits land, then the body store throws while it takes each one (its memory budget's count broken, so releasing the
+     * local copy throws): the bookkeeping of one member never turns a commit that landed into a failed save — the plug and both
+     * members of the next group answer their own ids, their rows in.
+     */
+    @Test
+    void aThrowWhileTheBodyTakesItsCommitChangesNoAnswer() throws Exception {
+        open(group(64, 1), 2);
+        Plug plug = plug("m-plug");
+        Map<String, Future<String>> members = new LinkedHashMap<>();
+        for (String id : List.of("m-1", "m-2")) members.put(id, call(id, undecided()));
+        Object budget = field(a.blobs, "budget");
+        java.lang.reflect.Field inUse = budget.getClass().getDeclaredField("inUse");
+        inUse.setAccessible(true);
+        synchronized (budget) {
+            inUse.setLong(budget, 0);   // every release of a local copy now throws
+        }
+
+        unplug(plug);
+        members.forEach((id, save) -> saved(save, id));
+        for (String id : List.of("m-plug", "m-1", "m-2")) savedWhole(id);
+        assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "committed: nothing open");
+    }
+
+    static Object field(Object owner, String name) throws ReflectiveOperationException {
+        java.lang.reflect.Field f = owner.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(owner);
+    }
+
+    /**
      * Review r1 (a): the survivors of a failed group re-run one after the other — with the first re-run's COMMIT held, the next
      * survivor's BEGIN is not sent; released, each saves in a transaction of its own and the poison fails alone.
      */
@@ -821,8 +894,16 @@ class PgIntakeGroupIT {
     /**
      * {@code real}, each of whose transactions' {@code commit()} hands the COMMIT on — its future into {@code handedOn} — then throws.
      */
-    @SuppressWarnings("unchecked")
     static Pool throwingAfterCommit(Pool real, AtomicReference<Future<Void>> handedOn) {
+        return throwingAtCommit(real, handedOn, new IllegalStateException("thrown by the test after the COMMIT was handed on"));
+    }
+
+    /**
+     * {@code real}, each of whose transactions' {@code commit()} throws {@code thrown}: after handing the COMMIT on — its future
+     * into {@code handedOn} — when {@code handedOn} is given, else without sending it.
+     */
+    @SuppressWarnings("unchecked")
+    static Pool throwingAtCommit(Pool real, AtomicReference<Future<Void>> handedOn, RuntimeException thrown) {
         return proxy(Pool.class, (method, args) -> {
             Object result = invoke(method, real, args);
             if (!method.getName().equals("getConnection") || args != null) return result;
@@ -830,10 +911,9 @@ class PgIntakeGroupIT {
                 Object began = invoke(connMethod, conn, connArgs);
                 if (!connMethod.getName().equals("begin") || connArgs != null) return began;
                 return ((Future<Transaction>) began).map(tx -> proxy(Transaction.class, (txMethod, txArgs) -> {
-                    Object answered = invoke(txMethod, tx, txArgs);
-                    if (!txMethod.getName().equals("commit")) return answered;
-                    handedOn.set((Future<Void>) answered);
-                    throw new IllegalStateException("thrown by the test after the COMMIT was handed on");
+                    if (!txMethod.getName().equals("commit")) return invoke(txMethod, tx, txArgs);
+                    if (handedOn != null) handedOn.set((Future<Void>) invoke(txMethod, tx, txArgs));
+                    throw thrown;
                 }));
             }));
         });

@@ -11,8 +11,8 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * A transaction on a pooled connection, the pool's refusal told apart from everything after it, and a refused {@code COMMIT}
- * told apart from one whose outcome is not known. The acquire is
+ * A transaction on a pooled connection, the pool's refusal told apart from everything after it, and the error replies a
+ * {@code COMMIT} is refused with told apart from every other failure of it. The acquire is
  * {@code pool.getConnection()}; whatever fails it — before any statement ran — fails the result with a
  * {@link PoolRefusedException}, its cause kept, by where it failed, never by its type or message.
  *
@@ -64,11 +64,13 @@ public final class PgTx {
     }
 
     /**
-     * Whether {@code failure}, the failure of a {@code COMMIT}, is a refusal for sure: a server's error reply whose SQLSTATE is of a
-     * class a {@code COMMIT} is refused with as an ERROR, so nothing of the transaction was written. Anything else — another class,
-     * no SQLSTATE, a failure that is no server reply (the connection lost, a throw) — is not: the commit may have landed. The
-     * SQLSTATE decides because the client reads the severity of a reply only as the server's language writes it ({@code FEHLER},
-     * {@code ERREUR}), never the field the protocol keeps untranslated.
+     * Whether {@code failure}, the failure of a {@code COMMIT}, is a server's error reply whose SQLSTATE is of a class a
+     * {@code COMMIT} is refused with as an ERROR. Anything else — another class, no SQLSTATE, a failure that is no server reply
+     * (the connection lost, a throw) — is not: the commit may have landed. The SQLSTATE decides because the client reads the
+     * severity of a reply only as the server's language writes it ({@code FEHLER}, {@code ERREUR}), never the field the protocol
+     * keeps untranslated. Such a reply does not prove by itself that nothing was written: the server can send one of these classes
+     * after the commit landed (an error delivering a notification, 22P05), so a caller that must know asks the transaction's
+     * status.
      */
     public static boolean commitRefused(Throwable failure) {
         return failure instanceof PgException reply && reply.getSqlState() != null && reply.getSqlState().length() == 5
