@@ -1089,7 +1089,7 @@ and target structures from XSD, WSDL and JSON Schema, and a mapping saved as one
 mapping is compiled into a tree of executable nodes and interpreted; it can also be exported as XSLT.
 Its semantics follow SAP PO message mappings (queues and contexts, the standard functions). The
 UI's mapping studio works over the mappings of a working folder, through the node's mapping module;
-a corpus of 250 mappings with expected outputs, including runs observed on PO and CPI, tests it.
+a corpus of 251 mappings with expected outputs, including runs observed on PO and CPI, tests it.
 
 The `mapping` step runs a mapping in a flow, through the engine's embedding API.
 
