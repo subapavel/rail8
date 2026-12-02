@@ -1,5 +1,7 @@
 package dev.rail8.core.flow;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -8,52 +10,70 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The node's started {@link FlowWorker}s by flow: one registry per node, handed to the builder that builds
  * them ({@link FlowBuilder#workers}) and to the node's {@link Intake}. A worker registers at its {@link FlowWorker#start()} and
- * leaves at its {@link FlowWorker#stop()} — a worker started later for the same flow (a redeploy) takes the flow's place, and
- * the earlier one's stop leaves it there. The intake asks {@link #reserve} for a slot of the flow's worker before its insert,
- * so the item it saves is written leased to the node and run by that slot after the commit, with no claim; an item saved
- * without a slot is a plain row, and {@link #wake} tells the worker after the commit that rows wait for a claim.
+ * leaves at its {@link FlowWorker#stop()}; the started workers of one flow are kept in start order, as two run side by side
+ * while a redeployed flow replaces the one before it on the node. The flow's place — where a hand-off goes — belongs to the
+ * latest started worker whose fence is open, never to an earlier one because the latest is full; when that one stops, the
+ * place goes back to the earlier one still started. The intake asks {@link #reserve} for a slot of the worker holding the place
+ * before its insert, so the item it saves is written leased to the node and run by that slot after the commit, with no claim;
+ * an item saved without a slot is a plain row, and {@link #wake} tells every started worker of the flow after the commit that
+ * rows wait for a claim.
  *
  * @since 0.1
  */
 public final class Workers {
 
-    private final Map<String, FlowWorker> started = new ConcurrentHashMap<>();
+    /** By flow, its started workers in start order; each list is replaced, never changed. */
+    private final Map<String, List<FlowWorker>> started = new ConcurrentHashMap<>();
 
     /** A registry with no worker in it. */
     public Workers() {
     }
 
     /**
-     * A slot of {@code flow}'s started worker, reserved until it is run or cancelled: empty when no worker of {@code flow} is
-     * started here, or its fence is closed, it is stopped, it has no room left ({@code max − running − reserved}, less what a claim
-     * in flight asked for) or it knows of rows waiting for a claim (a new arrival never overtakes a spilled row).
+     * A slot of the worker holding {@code flow}'s place, reserved until it is run or cancelled: empty when no started worker of
+     * {@code flow} here has its fence open, or the one holding the place is stopped, has no room left ({@code max − running −
+     * reserved}, less what a claim in flight asked for) or knows of rows waiting for a claim (a new arrival never overtakes a
+     * spilled row).
      */
     public Optional<FlowWorker.Slot> reserve(String flow) {
-        FlowWorker worker = started.get(Objects.requireNonNull(flow, "flow"));
-        return worker == null ? Optional.empty() : worker.reserve();
+        List<FlowWorker> workers = started.getOrDefault(Objects.requireNonNull(flow, "flow"), List.of());
+        for (int i = workers.size() - 1; i >= 0; i--) {
+            FlowWorker worker = workers.get(i);
+            if (worker.fenceOpen()) return worker.reserve();
+        }
+        return Optional.empty();
     }
 
     /**
-     * Tells {@code flow}'s started worker, if any, that rows of it wait for a claim: it claims now when it has room, else at the
-     * end of a run (an enqueue without a hand-off: a spilled save, a released hold).
+     * Tells every started worker of {@code flow} that rows of it wait for a claim: each claims now when it has room, else at the
+     * end of a run (an enqueue without a hand-off: a spilled save, a released hold); one whose fence is closed claims nothing.
      */
     public void wake(String flow) {
-        FlowWorker worker = started.get(Objects.requireNonNull(flow, "flow"));
-        if (worker != null) worker.wake("on a wake of flow " + flow);
+        for (FlowWorker worker : started.getOrDefault(Objects.requireNonNull(flow, "flow"), List.of())) worker.wake("on a wake of flow " + flow);
     }
 
     /** {@link #wake} for every flow with a started worker here. */
     public void wakeAll() {
-        for (FlowWorker worker : started.values()) worker.wake("on a wake of every flow");
+        for (List<FlowWorker> workers : started.values()) {
+            for (FlowWorker worker : workers) worker.wake("on a wake of every flow");
+        }
     }
 
-    /** {@code worker} runs {@code flow} here from now on, in the place of any worker started for it before. */
+    /** {@code worker} runs {@code flow} here from now on, after every worker of it started before; once. */
     void register(String flow, FlowWorker worker) {
-        started.put(flow, worker);
+        started.compute(flow, (f, workers) -> {
+            List<FlowWorker> now = workers == null ? new ArrayList<>() : new ArrayList<>(workers);
+            if (!now.contains(worker)) now.add(worker);
+            return List.copyOf(now);
+        });
     }
 
-    /** {@code worker} stopped: it leaves {@code flow}'s place, unless a worker started later holds it. */
+    /** {@code worker} stopped: it leaves {@code flow}'s workers, and the place goes back to the latest open one left. */
     void deregister(String flow, FlowWorker worker) {
-        started.remove(flow, worker);
+        started.computeIfPresent(flow, (f, workers) -> {
+            List<FlowWorker> now = new ArrayList<>(workers);
+            now.remove(worker);
+            return now.isEmpty() ? null : List.copyOf(now);
+        });
     }
 }

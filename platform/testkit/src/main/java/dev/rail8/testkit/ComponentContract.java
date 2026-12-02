@@ -500,6 +500,40 @@ public abstract class ComponentContract {
         }
     }
 
+    /**
+     * A component that enters through its own {@code consumer(Inbound, Entry)} enters before it checks a body's size: a body
+     * above the flow's limit whose caller is refused {@code busy} or {@code too-many} gets a retryable answer, any other
+     * refusal a final one, and nothing is delivered — a flow that is shut while its deploy is recorded never answers a
+     * caller finally for a size the flow it replaces takes.
+     */
+    @Test
+    public void aRefusalComesBeforeTheSizeCheckAndOnlyAWaitingOneIsRetryable() throws NoSuchMethodException {
+        Component component = component();
+        if (component.getClass().getMethod("consumer", Inbound.class, dev.rail8.api.Entry.class).getDeclaringClass() == Component.class) return;
+        Inbound in = inbound();
+        Inbound small = new Inbound(in.flow(), in.connection(), in.settings(), 16);
+        for (Refused.Reason reason : List.of(Refused.Reason.BUSY, Refused.Reason.TOO_MANY, Refused.Reason.UNKNOWN)) {
+            FakeEntry fake = new FakeEntry().refusing(reason);
+            Consumer consumer = component.consumer(small, fake.entry(small.flow(), ACCEPT));
+            consumer.start().await();
+            Producer producer = component.producer(outbound(consumer));
+            try {
+                Envelope e = presented(component, FakeRuntime.create().ingress(FLOW, Headers.empty(), Buffer.buffer("a body above the flow's sixteen bytes")));
+                Future<Envelope> sent = settled(producer.send(e, call(consumer)));
+                assertTrue(sent.failed(), reason + ": the send fails");
+                boolean waits = reason != Refused.Reason.UNKNOWN;
+                boolean retryable = sent.cause() instanceof NackException nack && nack.retryable();
+                assertEquals(waits, retryable, reason + ": " + (waits ? "a retryable Nack" : "a final answer") + ", whatever the body's size: " + sent.cause());
+                assertTrue(String.valueOf(sent.cause().getMessage()).contains(new Refused(reason, waits ? Optional.of(Duration.ofSeconds(1)) : Optional.empty()).code()),
+                        reason + ": the refusal's answer, not the size's: " + sent.cause());
+                assertEquals(List.of(), fake.delivered(), reason + ": nothing is delivered");
+            } finally {
+                producer.close().await();
+                consumer.stop().await();
+            }
+        }
+    }
+
     @Test
     public void eachDeclaredKindReachesEnterAsThatKind() {
         Component component = component();

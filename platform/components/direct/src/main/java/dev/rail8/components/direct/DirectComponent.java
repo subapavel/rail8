@@ -7,6 +7,7 @@ import dev.rail8.api.Call;
 import dev.rail8.api.Consumer;
 import dev.rail8.api.Deadline;
 import dev.rail8.api.Envelope;
+import dev.rail8.api.Entry;
 import dev.rail8.api.Fault;
 import dev.rail8.api.Health;
 import dev.rail8.api.IdGenerator;
@@ -14,7 +15,9 @@ import dev.rail8.api.Inbound;
 import dev.rail8.api.Key;
 import dev.rail8.api.NackException;
 import dev.rail8.api.Outbound;
+import dev.rail8.api.Presented;
 import dev.rail8.api.Producer;
+import dev.rail8.api.Refused;
 import dev.rail8.api.Timer;
 import dev.rail8.api.Views;
 import dev.rail8.api.settings.Direction;
@@ -58,6 +61,8 @@ import java.util.regex.Pattern;
  *   <li>the call would be more than {@value #MAX_DEPTH} calls deep (the prop {@code rail8.depth} the caller arrived with,
  *       plus one): a final {@link NackException}, also for a depth that is not a whole number from 0;</li>
  *   <li>no flow serves the address, or its consumer is stopping: a retryable {@link NackException};</li>
+ *   <li>the callee's entry refuses the call ({@link Entry#enter}, with {@link Presented.Nothing}): a {@link NackException}
+ *       with the refusal's code and text, retryable when the refusal waits ({@code busy}, {@code too-many}), else final;</li>
  *   <li>the body is above the callee's {@code maxBodyBytes}: a final {@link NackException}.</li>
  * </ol>
  * Otherwise the callee's flow receives a new message: a new id, the caller's headers with {@link Envelope#H_MESSAGE_ID} set
@@ -135,17 +140,28 @@ public final class DirectComponent implements Component {
         return a;
     }
 
+    /** A consumer whose every call reaches {@code handler}, whoever calls. */
     @Override
     public Consumer consumer(Inbound in, Function<Envelope, Future<Ack>> handler) {
-        Objects.requireNonNull(in, "in");
         Objects.requireNonNull(handler, "handler");
+        return consumer(in, Entry.of(presented -> Future.succeededFuture(handler)));
+    }
+
+    /**
+     * A consumer whose every call enters through {@code entry} first, with {@link Presented.Nothing}, before its body's size is
+     * checked: a refusal that waits ({@code busy}, {@code too-many}) is a retryable Nack, any other a final one.
+     */
+    @Override
+    public Consumer consumer(Inbound in, Entry entry) {
+        Objects.requireNonNull(in, "in");
+        Objects.requireNonNull(entry, "entry");
         String address;
         try {
             address = address(in.settings());
         } catch (IllegalArgumentException bad) {
             throw new IllegalArgumentException("flow '" + in.flow() + "': " + bad.getMessage(), bad);
         }
-        return new Served(address, in.flow(), in.maxBodyBytes(), handler);
+        return new Served(address, in.flow(), in.maxBodyBytes(), entry);
     }
 
     /** The one producer: each send calls the flow serving its call's {@code address}. */
@@ -295,21 +311,21 @@ public final class DirectComponent implements Component {
         @Override public Kind kind() { return kind; }
     }
 
-    /** A consumer: the address it claims, its flow, its body limit and its handler, and the answers it still owes. */
+    /** A consumer: the address it claims, its flow, its body limit and its entry, and the answers it still owes. */
     private final class Served implements Consumer {
         private final String address;
         private final String flow;
         private final long maxBodyBytes;
-        private final Function<Envelope, Future<Ack>> handler;
+        private final Entry entry;
         private final Promise<Void> drained = Promise.promise();
         private int open = 1;            // guarded by this: the consumer's own hold until its stop, plus each answer owed
         private boolean stopping;        // guarded by this
 
-        Served(String address, String flow, long maxBodyBytes, Function<Envelope, Future<Ack>> handler) {
+        Served(String address, String flow, long maxBodyBytes, Entry entry) {
             this.address = address;
             this.flow = flow;
             this.maxBodyBytes = maxBodyBytes;
-            this.handler = handler;
+            this.entry = entry;
         }
 
         @Override
@@ -341,21 +357,28 @@ public final class DirectComponent implements Component {
         }
 
         /**
-         * The answer of this consumer's flow to {@code arrival}, from the handler on a virtual thread of its own and owed
-         * until it completes; a final Nack for a body above the limit; null once the consumer is stopping.
+         * The answer of this consumer's flow to {@code arrival}, owed from the call until it completes: its entry first, a
+         * refusal a Nack — retryable when it waits ({@code busy}, {@code too-many}), else final; then a final Nack for a body
+         * above the limit; then the handler the entry gave, on a virtual thread of its own. Null once the consumer is stopping.
          */
         Future<Ack> offer(Envelope arrival) {
             synchronized (this) {
                 if (stopping) return null;
-                if (arrival.body().size() > maxBodyBytes) {
-                    return Future.succeededFuture(new Ack.Nack("a body of " + arrival.body().size() + " bytes is above the " + maxBodyBytes
-                            + " the flow " + flow + " takes", false));
-                }
                 open++;
             }
             Promise<Ack> answer = Promise.promise();
             answer.future().onComplete(done -> release());
-            Thread.ofVirtual().name("direct-" + flow).start(() -> Future.<Ack>future(p -> handler.apply(arrival).onComplete(p)).onComplete(answer));
+            entry.enter(new Presented.Nothing(Presented.Via.of("", false))).onComplete(entered -> {
+                if (entered.failed()) {
+                    if (entered.cause() instanceof Refused r) answer.complete(new Ack.Nack(r.code() + ": " + r.getMessage(), r.retryAfter().isPresent()));
+                    else answer.fail(entered.cause());
+                } else if (arrival.body().size() > maxBodyBytes) {
+                    answer.complete(new Ack.Nack("a body of " + arrival.body().size() + " bytes is above the " + maxBodyBytes + " the flow " + flow + " takes", false));
+                } else {
+                    Function<Envelope, Future<Ack>> handler = entered.result();
+                    Thread.ofVirtual().name("direct-" + flow).start(() -> Future.<Ack>future(p -> handler.apply(arrival).onComplete(p)).onComplete(answer));
+                }
+            });
             return answer.future();
         }
 

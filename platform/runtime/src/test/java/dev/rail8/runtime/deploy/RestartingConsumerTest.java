@@ -93,7 +93,7 @@ class RestartingConsumerTest {
      * completes unless {@link #holdStop} was set, and {@link #breakNow} fails its {@code broken()}. Its start, failed start,
      * stop and settled stop go to the case's log; {@link #onStop} runs at the top of its stop.
      */
-    final class Inner implements Consumer {
+    class Inner implements Consumer {
         final int n;
         final Promise<Void> broken = Promise.promise();
         volatile String startFailure;
@@ -661,6 +661,82 @@ class RestartingConsumerTest {
         runs(2);
         assertEquals(1, c1.stops.get(), "c1 stopped once its late start completed, before c2 was built");
         assertTrue(log.indexOf("stopped c1") < log.indexOf("build c2"), "" + log);
+    }
+
+    /** A timer over the case's fake one that refuses its {@code failAt}th schedule. */
+    final class Refusing implements dev.rail8.api.Timer {
+        final int failAt;
+        final AtomicInteger calls = new AtomicInteger();
+
+        Refusing(int failAt) { this.failAt = failAt; }
+
+        @Override public Cancellable schedule(Duration delay, Runnable task) {
+            if (calls.incrementAndGet() == failAt) throw new IllegalStateException("the timer is closing");
+            return timer.schedule(delay, task);
+        }
+    }
+
+    /**
+     * A retry whose next attempt the timer refuses to arm: the retry does not throw, the consumer waits (listed RESTARTING)
+     * with nothing armed, and {@link RestartingConsumer#rearm} arms it; a second rearm arms nothing more.
+     */
+    @Test
+    void aRetryWhoseArmingIsRefusedWaitsAndIsArmedAgain() {
+        Refusing refusing = new Refusing(2);   // the first start's bound, then the retry's next attempt
+        restarting = new RestartingConsumer(FLOW, new Inner(0).failStart("the partner is away"), fresh, false, BOUND, refusing, clock, UnaryOperator.identity());
+        Future<Void> start = restarting.start();
+        until(start::isComplete, "the first start failed; log " + log);
+
+        restarting.retry(start.cause());
+        assertTrue(restarting.waiting().isPresent(), "it waits for its next attempt: the flow is listed RESTARTING");
+        assertEquals(0, timer.pending(), "the timer refused the next attempt");
+
+        restarting.rearm();
+        restarting.rearm();
+        assertEquals(1, timer.pending(), "rearm arms the next attempt, once");
+        clock.advance(timer.nextDelay());
+        startedAttempt(1);
+        until(() -> restarting.waiting().isEmpty(), "the fresh consumer runs; log " + log);
+    }
+
+    /** A break whose next attempt the timer refuses: the consumer waits with nothing armed, and rearm arms it. */
+    @Test
+    void aBreakWhoseArmingIsRefusedWaitsAndIsArmedAgain() {
+        Refusing refusing = new Refusing(2);   // the first start's bound, then the break's next attempt
+        Inner first = new Inner(0);
+        restarting = new RestartingConsumer(FLOW, first, fresh, false, BOUND, refusing, clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        first.breakNow("the session dropped");
+        until(() -> restarting.waiting().isPresent(), "it waits for its next attempt; log " + log);
+        assertEquals(0, timer.pending(), "the timer refused the next attempt");
+
+        restarting.rearm();
+        assertEquals(1, timer.pending(), "rearm arms it");
+    }
+
+    /** An inner consumer whose intake waits for the opening, counting its enables. */
+    final class Waiting extends Inner implements Deferred {
+        final AtomicInteger enables = new AtomicInteger();
+
+        Waiting(int n) { super(n); }
+
+        @Override public void enable() { enables.incrementAndGet(); }
+    }
+
+    /** Enable reaches the inner consumer whose start is in flight, and the one that runs. */
+    @Test
+    void enableReachesTheConsumerStartingAndTheOneThatRuns() {
+        Waiting first = new Waiting(0);
+        first.holdStart();
+        restarting(first, true);
+        Future<Void> start = restarting.start();
+
+        restarting.enable();
+        assertEquals(1, first.enables.get(), "the consumer whose start is in flight is enabled");
+        first.release();
+        until(start::isComplete, "its start completed");
+        restarting.enable();
+        assertEquals(2, first.enables.get(), "the consumer that runs is enabled; enable never throws");
     }
 
     @Test

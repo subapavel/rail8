@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -550,11 +551,12 @@ class LeasedConsumerTest {
     }
 
     /**
-     * A stop while a tick waits for its hold waits for that tick; the hold then answers true: the stop leaves nothing running —
-     * every consumer started is stopped, no tick is pending — and releases the lease that hold took.
+     * A stop while a tick waits for its hold waits for that tick; the hold then answers true: nothing starts after the stop —
+     * the old poller lists and moves nothing once a newer version may run — no tick is pending, and the lease that hold took
+     * is released.
      */
     @Test
-    void aStopDuringATickLeavesNothingRunning() throws Exception {
+    void aHoldAnsweredAfterTheStopStartsNothingAndReleasesItsLease() throws Exception {
         leases.next(Answer.HANG).otherwise(Answer.TRUE);
         leased.start();
         Hold inFlight = tickAt(T0, 1);
@@ -566,13 +568,94 @@ class LeasedConsumerTest {
         inFlight.answer().complete(true);
         OnVirtualThread.join(stopping);
 
-        assertEquals(0, pollers.alive(), "nothing runs after the stop: " + log);
-        for (Pollers.Poller p : pollers.built) {
-            if (p.starts.get() > 0) assertTrue(p.stopSettled, "c" + p.n + " started, so the stop stopped it: " + log);
-        }
+        assertFalse(log.contains("start c1"), "no consumer starts once the stop was asked: " + log);
         assertEquals(0, timer.pending(), "no tick is left pending: " + log);
         assertEquals(List.of(KEY + " " + OWNER), leases.releases().stream().map(r -> r.key() + " " + r.owner()).toList(),
                 "the lease the in-flight tick took is released: " + log);
+    }
+
+    /**
+     * A stop while a renewal is in flight tells the consumer that runs to stop at once — it takes no new file from then on —
+     * and keeps the lease until that consumer's stop settled (its file in flight) and the tick ended; then releases it.
+     */
+    @Test
+    void aStopStopsTheRunningConsumerAtOnceAndKeepsTheLeaseUntilItsStopSettled() throws Exception {
+        leases.next(Answer.TRUE).next(Answer.HANG).otherwise(Answer.TRUE);
+        Promise<Void> c1Stops = pollers.holdStop(1);
+        leased.start();
+        settledTickAt(T0, 1);
+        Hold renewal = tickAt(t(10), 2);
+        quiet(renewal.thread(), "the renewal waits for its hold");
+
+        OnVirtualThread.Call<Void> stopping = stopping();
+        until(() -> log.contains("stop c1"), "the stop reaches the running consumer before the renewal answered");
+        renewal.answer().complete(true);
+        ended(renewal.thread(), "the renewal's tick ends");
+        quiet(stopping.thread(), "stop() waits for the consumer's stop");
+        assertEquals(List.of(), leases.releases(), "the lease is kept while the consumer's file is in flight: " + log);
+        c1Stops.complete();
+        OnVirtualThread.join(stopping);
+
+        assertEquals(1, pollers.c(1).stops.get(), "the consumer is stopped once: " + log);
+        assertEquals(List.of(KEY + " " + OWNER), leases.releases().stream().map(r -> r.key() + " " + r.owner()).toList(), "released after: " + log);
+    }
+
+    // --- intake waiting for the opening
+
+    /** A shut intake asks no lease and starts nothing; enabled, it ticks at once and polls once held. */
+    @Test
+    void aShutIntakeAsksNoLeaseUntilItIsEnabled() {
+        AtomicBoolean open = new AtomicBoolean();
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, pollers.c(1), fresh, open::get);
+        leases.otherwise(Answer.TRUE);
+
+        assertTrue(leased.start().succeeded(), "its start completes at once");
+        clock.advance(RENEW.multipliedBy(3));
+        assertEquals(0, timer.pending(), "no tick while shut: " + log);
+        assertEquals(List.of(), leases.holds(), "no lease asked while shut");
+
+        open.set(true);
+        leased.enable();
+        leased.enable();   // once: a second call arms nothing more
+        assertEquals(1, timer.pending(), "one tick, due at once");
+        settledTickAt(clock.instant(), 1);
+        until(() -> log.contains("start c1"), "the consumer starts once held");
+    }
+
+    /** An intake open when its consumer starts ticks at once, as one that never waited. */
+    @Test
+    void anOpenIntakeTicksAtItsStart() {
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, pollers.c(1), fresh, () -> true);
+        leases.otherwise(Answer.TRUE);
+        leased.start();
+        settledTickAt(T0, 1);
+        until(() -> log.contains("start c1"), "the consumer starts once held");
+    }
+
+    /** Enabled after its stop, an intake arms nothing. */
+    @Test
+    void anIntakeEnabledAfterItsStopArmsNothing() throws Exception {
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, pollers.c(1), fresh, () -> false);
+        leased.start();
+        OnVirtualThread.join(stopping());
+        leased.enable();
+        assertEquals(0, timer.pending(), "nothing armed after the stop");
+        assertEquals(List.of(), leases.holds());
+    }
+
+    /** A timer that refuses the enabled intake's tick: enable never throws, stays armable, and the next enable arms it. */
+    @Test
+    void anEnableTheTimerRefusesIsArmedByTheNextOne() {
+        FailingTimer failing = new FailingTimer(timer, 1);
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, failing, clock, pollers.c(1), fresh, () -> true);
+        leases.otherwise(Answer.TRUE);
+        assertTrue(leased.start().succeeded(), "a start whose tick the timer refused completes all the same");
+        assertEquals(0, timer.pending(), "fixture: the timer refused tick 0");
+
+        leased.enable();
+        assertEquals(1, timer.pending(), "the next enable arms the tick");
+        settledTickAt(clock.instant(), 1);
+        until(() -> log.contains("start c1"), "the consumer starts once held");
     }
 
     /**

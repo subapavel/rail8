@@ -17,7 +17,9 @@ import java.util.function.Supplier;
  * A polling consumer run under its endpoint's poller lease: the inner consumer polls only between a hold confirmed true
  * and t0 + ttl, t0 read before that hold was asked.
  *
- * <p>{@link #start} completes at once and schedules tick 0 on the timer. Each tick runs on a virtual thread of its own, the next
+ * <p>{@link #start} completes at once and, when its intake is open, schedules tick 0 on the timer. A shut intake — a flow
+ * whose deploy is not recorded yet — asks no lease and starts nothing until {@link #enable}, which schedules tick 0 at once;
+ * a timer that refuses tick 0 leaves the intake to the next {@link #enable}, which never throws. Each tick runs on a virtual thread of its own, the next
  * one scheduled when it ended (fixed delay): it reads t0; stops the inner consumer if its validity ran out (no hold confirmed in
  * time); asks the lease store to hold the key, the wait bounded on the timer by the renew period — while a consumer runs, by the
  * validity left at t0 if that is shorter — the bound cancelled once the answer came. True: valid until t0 + ttl, and an inner
@@ -35,11 +37,13 @@ import java.util.function.Supplier;
  * inner and releases the lease, and later starts a fresh one, with an owner of its own. A lease lost to another owner is no
  * break: the instance waits on standby and asks again at its next tick.
  *
- * <p>{@link #stop} cancels the next tick, waits for a tick in flight, stops the inner consumer that runs (its stop awaits the file
- * in flight), then releases the lease — a failed release is a WARNING, the lease lapses after its ttl — and completes as
- * that inner stop did. An instance whose consumer does not run (never held, lost, lapsed) releases nothing.
+ * <p>{@link #stop} cancels the next tick and tells the inner consumer that runs to stop at once (it takes no new file; its
+ * stop awaits the file in flight); from then on no inner consumer starts, whatever a tick in flight is answered — one whose
+ * start was in flight is stopped as soon as it started. Once that stop settled and the tick in flight ended, it releases the
+ * lease — a failed release is a WARNING, the lease lapses after its ttl — and completes as the inner stop did. An instance
+ * that holds no lease (never held, lost, lapsed) releases nothing.
  */
-final class LeasedConsumer implements Consumer {
+final class LeasedConsumer implements Consumer, Deferred {
 
     private static final System.Logger LOG = System.getLogger(LeasedConsumer.class.getName());
     /** No validity: nothing held yet, lost, or released. */
@@ -55,6 +59,7 @@ final class LeasedConsumer implements Consumer {
     private final Timer timer;
     private final Clock clock;
     private final Supplier<Consumer> fresh;
+    private final java.util.function.BooleanSupplier open;
     private final Promise<Void> broken = Promise.promise();
 
     // written by the ticks, which run one at a time, and by stop() once the tick in flight ended
@@ -69,14 +74,23 @@ final class LeasedConsumer implements Consumer {
 
     // guarded by this
     private boolean stopping;
+    /** Started with its intake shut, or its tick 0 refused by the timer: {@link #enable} schedules tick 0. */
+    private boolean deferred;
     /** {@link #broken} failed: no further tick. */
     private boolean broke;
     private Timer.Cancellable next = () -> false;
     /** Completes once the tick in flight ended; complete when none runs. */
     private Future<Void> ticking = Future.succeededFuture();
 
+    /** An instance whose intake is always open. */
     LeasedConsumer(PollerLeases leases, String key, String owner, Duration ttl, Duration renewEvery, Timer timer, Clock clock, Consumer first,
                    Supplier<Consumer> fresh) {
+        this(leases, key, owner, ttl, renewEvery, timer, clock, first, fresh, () -> true);
+    }
+
+    /** An instance whose intake is open while {@code open} answers true, read at its start. */
+    LeasedConsumer(PollerLeases leases, String key, String owner, Duration ttl, Duration renewEvery, Timer timer, Clock clock, Consumer first,
+                   Supplier<Consumer> fresh, java.util.function.BooleanSupplier open) {
         this.leases = Objects.requireNonNull(leases, "leases");
         this.key = Objects.requireNonNull(key, "key");
         this.owner = Objects.requireNonNull(owner, "owner");
@@ -86,13 +100,39 @@ final class LeasedConsumer implements Consumer {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.unused = Objects.requireNonNull(first, "first");
         this.fresh = Objects.requireNonNull(fresh, "fresh");
+        this.open = Objects.requireNonNull(open, "open");
     }
 
-    /** Schedules tick 0 and completes at once: a partner or a lease store down never fails a deploy. Called once. */
+    /**
+     * Schedules tick 0 when the intake is open, else waits for {@link #enable}; completes at once: a partner or a lease store down
+     * never fails a deploy. Called once.
+     */
     @Override
     public synchronized Future<Void> start() {
-        next = timer.schedule(Duration.ZERO, this::fire);
+        deferred = true;
+        if (open.getAsBoolean()) arm();
         return Future.succeededFuture();
+    }
+
+    /**
+     * Opens the intake: schedules tick 0 at once when the start left it waiting, else does nothing — nor after a stop or a
+     * break. Never throws: a timer that refuses the tick leaves it to the next call.
+     */
+    @Override
+    public synchronized void enable() {
+        arm();
+    }
+
+    /** Schedules tick 0 if it waits and the instance neither stopped nor broke; a refusal of the timer is a WARNING. */
+    private void arm() {
+        if (!deferred || stopping || broke) return;
+        try {
+            next = timer.schedule(Duration.ZERO, this::fire);
+            deferred = false;
+        } catch (RuntimeException refused) {
+            LOG.log(System.Logger.Level.WARNING, "the poller lease " + key + " of " + owner + ": the timer refused its first tick; it is armed again "
+                    + "at the next enable: " + refused, refused);
+        }
     }
 
     @Override
@@ -103,16 +143,19 @@ final class LeasedConsumer implements Consumer {
     @Override
     public Future<Void> stop() {
         Future<Void> tick;
+        Consumer running;
         synchronized (this) {
             stopping = true;
             next.cancel();
             tick = ticking;
-        }
-        return tick.compose(ended -> {
-            Consumer running = inner;
+            running = inner;
             inner = null;
-            if (running == null) return Future.succeededFuture();   // it holds nothing: another node's lease stays
-            return call(running::stop).eventually(this::release);
+        }
+        // the running consumer takes no new file from now on; the tick in flight starts none and stops one it started meanwhile
+        Future<Void> innerStopped = running == null ? Future.succeededFuture() : call(running::stop);
+        return Future.join(innerStopped.otherwiseEmpty(), tick).transform(both -> {
+            if (running == null && !validUntil.isAfter(NONE)) return Future.succeededFuture();   // it holds nothing: another node's lease stays
+            return release().transform(released -> innerStopped);
         });
     }
 
@@ -131,7 +174,7 @@ final class LeasedConsumer implements Consumer {
         try {
             try {
                 Instant t0 = clock.instant();
-                if (!t0.isBefore(validUntil)) stopInner();   // its validity ran out while no hold was confirmed
+                if (!t0.isBefore(validUntil)) lapse();   // its validity ran out while no hold was confirmed
                 Outcome answer = hold(upTo(t0));
                 failing = answer == Outcome.UNKNOWN;
                 if (answer == Outcome.HELD) validUntil = t0.plus(ttl);
@@ -141,7 +184,7 @@ final class LeasedConsumer implements Consumer {
                     startInner();
                     now = clock.instant();   // a start can take long: the validity left is measured after it
                 }
-                if (!now.isBefore(validUntil)) stopInner();
+                if (!now.isBefore(validUntil)) lapse();
                 delay = upTo(now);
             } finally {
                 synchronized (this) {
@@ -184,15 +227,28 @@ final class LeasedConsumer implements Consumer {
 
     /**
      * Starts the consumer given, or a fresh one once that was used, and reads its break from then on; one that does not start is
-     * stopped, once that stop settled the lease is released, and {@link #broken} fails with the start's cause.
+     * stopped, once that stop settled the lease is released, and {@link #broken} fails with the start's cause. Nothing starts
+     * once the stop was asked, and a consumer that started as it was asked is stopped at once, its stop awaited.
      */
     private void startInner() {
+        synchronized (this) {
+            if (stopping) return;
+        }
         Future<Consumer> taken = Future.future(done -> done.complete(take()));   // the supplier's throw fails it
         Future<Void> started = taken.compose(c -> call(c::start));
         started.otherwiseEmpty().await();
         if (started.succeeded()) {
             Consumer c = taken.result();
-            inner = c;
+            boolean late;
+            synchronized (this) {
+                late = stopping;
+                if (!late) inner = c;
+            }
+            if (late) {   // the stop came during its start: it never polls on, and the stop releases once this tick ended
+                settled(call(c::stop), "the consumer under the poller lease " + key + " of " + owner + " that started as it stopped did not stop "
+                        + "cleanly").await();
+                return;
+            }
             // a break that completed during the start is read at once; one of an inner stopped since (lost, lapsed) is ignored
             Future.<Void>future(listened -> c.broken().onComplete(listened)).onComplete(done -> {
                 if (inner == c) end(done.failed() ? done.cause() : new IllegalStateException("its consumer reported a break without a cause"));
@@ -230,11 +286,20 @@ final class LeasedConsumer implements Consumer {
         return given != null ? given : fresh.get();
     }
 
-    /** Stops the inner consumer, if one runs, and waits until that stop settled (a failure logged). */
+    /** Its validity ran out: it holds nothing from now on, and the inner consumer, if one runs, stops. */
+    private void lapse() {
+        validUntil = NONE;
+        stopInner();
+    }
+
+    /** Stops the inner consumer, if one runs and the stop has not taken it, and waits until that stop settled (a failure logged). */
     private void stopInner() {
-        Consumer running = inner;
+        Consumer running;
+        synchronized (this) {
+            running = inner;
+            inner = null;
+        }
         if (running == null) return;
-        inner = null;
         settled(call(running::stop), "the consumer under the poller lease " + key + " of " + owner + " did not stop cleanly").await();
     }
 

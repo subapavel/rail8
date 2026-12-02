@@ -37,6 +37,12 @@ import java.util.function.UnaryOperator;
  * runs: one that completes before its start succeeded counts right after it, and one of an inner that no longer runs is
  * ignored.
  *
+ * <p>A next attempt the timer refuses to arm leaves the consumer waiting — listed RESTARTING — with nothing armed, and logs a
+ * WARNING; {@link #rearm()}, which the node's tick calls, arms it, due when it was due or at once if that passed.
+ *
+ * <p>{@link #enable()} opens the intake of the inner consumer whose start is in flight and of the one that runs, when it is
+ * {@link Deferred}; a consumer built later reads its flow's opening itself.
+ *
  * <p>{@link #stop()} cancels the next attempt, waits for the attempt in flight and stops the inner that runs; it completes as
  * that stop did, once every inner stopped here before has stopped too (except one whose start never completed). No attempt
  * follows it.
@@ -86,6 +92,10 @@ final class RestartingConsumer implements Consumer {
     /** A WARNING was logged and the consumer has not run since: further failures are DEBUG. */
     private boolean warned;
     private Waiting waiting;
+    /** The next attempt waits and the timer refused to arm it: {@link #rearm()} arms it. */
+    private boolean unarmed;
+    /** The inner consumer whose start an attempt called and that does not run yet: {@link #enable()} reaches it too. */
+    private Consumer starting;
     private Timer.Cancellable next = () -> false;
     /** Completes once the attempt in flight ended; complete when none runs. */
     private Future<Void> attempt = Future.succeededFuture();
@@ -151,6 +161,49 @@ final class RestartingConsumer implements Consumer {
             retrying = true;
         }
         failed(cause, "did not start");
+    }
+
+    /**
+     * Arms the next attempt when the consumer waits and the timer refused to arm it: due when it was due, or at once if that
+     * passed. Does nothing otherwise. Never throws: a timer that refuses again leaves it to the next call.
+     */
+    void rearm() {
+        synchronized (this) {
+            if (!unarmed || stopping || waiting == null) return;
+            Duration left = Duration.between(clock.instant(), waiting.next());
+            arm(left.isNegative() ? Duration.ZERO : left);
+        }
+    }
+
+    /** Opens the intake of the inner consumer starting and of the one that runs, each when it is {@link Deferred}. Never throws. */
+    void enable() {
+        Consumer a;
+        Consumer b;
+        synchronized (this) {
+            if (stopping) return;
+            a = starting;
+            b = current;
+        }
+        for (Consumer c : new Consumer[] {a, b}) {
+            if (c instanceof Deferred d) {
+                try {
+                    d.enable();
+                } catch (RuntimeException failed) {   // a Deferred never throws; one that does is logged and the flow goes on
+                    LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': its consumer's intake did not open: " + failed, failed);
+                }
+            }
+        }
+    }
+
+    /** Schedules the next attempt after {@code delay}; a timer that refuses leaves it unarmed, a WARNING. Called under the lock. */
+    private void arm(Duration delay) {
+        try {
+            next = timer.schedule(delay, this::fire);
+            unarmed = false;
+        } catch (RuntimeException refused) {
+            unarmed = true;
+            LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': the timer refused its consumer's next attempt; the node's tick arms it again: " + refused, refused);
+        }
     }
 
     /** Present while the consumer waits for its next attempt: from a failure until a start succeeds, never after a stop. */
@@ -282,6 +335,9 @@ final class RestartingConsumer implements Consumer {
             }
         }
         Consumer inner = c;
+        synchronized (this) {
+            starting = inner;
+        }
         Promise<Void> bounded = Promise.promise();
         Timer.Cancellable limit = timer.schedule(bound, () -> bounded.tryFail(new TimeoutException("its start did not complete within " + bound)));
         Future<Void> call = call(inner::start);
@@ -306,6 +362,9 @@ final class RestartingConsumer implements Consumer {
                 outcome.fail(r.cause());
                 if (again) failed(r.cause(), "did not start");
             } finally {
+                synchronized (this) {
+                    if (starting == inner) starting = null;   // it runs or was given up: enable reaches the one that runs as current
+                }
                 outcome.tryFail(new IllegalStateException("flow '" + flow + "': its consumer's attempt broke off"));
                 ended.complete();
             }
@@ -380,7 +439,7 @@ final class RestartingConsumer implements Consumer {
             waiting = new Waiting(n, clock.instant().plus(delay), cause);
             warn = !warned;
             warned = true;
-            next = timer.schedule(delay, this::fire);
+            arm(delay);
         }
         Throwable shown = scrubbed.apply(cause);
         String text = "flow '" + flow + "': its consumer " + what + " (" + shown + "); it starts again in " + delay + " (failure " + n + " in a row)";

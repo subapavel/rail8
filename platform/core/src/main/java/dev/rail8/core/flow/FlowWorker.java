@@ -279,23 +279,41 @@ public final class FlowWorker {
     }
 
     /**
-     * Leaves the node's {@link Workers}, cancels the tick and the lease-end wake; from now on no round starts and no slot is
+     * Leaves the node's {@link Workers} — even when a timer throws as it is cancelled, which this rethrows once every timer was
+     * cancelled — and cancels the tick, the lease-end wake and the retry wake; from now on no round starts and no slot is
      * reserved. Items already claimed — those of a claim in flight and of a fast path in flight included — and slots already
      * reserved run to their end and keep their lease renewed; a finished item takes no next one and polls no more.
      */
     public void stop() {
-        synchronized (lock) {
-            stopped = true;
-            if (tick != null) tick.cancel();
-            if (leaseEnd != null) leaseEnd.cancel();
-            leaseEnd = null;
-            laterEnd = null;
-            if (retryWake != null) retryWake.cancel();
-            retryWake = null;
-            retryWakeAt = null;
-            dues.clear();   // the rows wait in the queue for whichever worker claims them at their due
+        try {
+            synchronized (lock) {
+                stopped = true;
+                dues.clear();   // the rows wait in the queue for whichever worker claims them at their due
+                Timer.Cancellable[] armed = {tick, leaseEnd, retryWake};
+                leaseEnd = null;
+                laterEnd = null;
+                retryWake = null;
+                retryWakeAt = null;
+                RuntimeException thrown = null;
+                for (Timer.Cancellable each : armed) {
+                    if (each == null) continue;
+                    try {
+                        each.cancel();
+                    } catch (RuntimeException failed) {   // every timer is cancelled whatever another's cancel does
+                        if (thrown == null) thrown = failed;
+                        else thrown.addSuppressed(failed);
+                    }
+                }
+                if (thrown != null) throw thrown;
+            }
+        } finally {
+            workers.deregister(flow, this);   // whatever a cancel threw, this worker takes no hand-off and no wake from now on
         }
-        workers.deregister(flow, this);
+    }
+
+    /** Whether the fence this worker claims and sends under is open now. */
+    boolean fenceOpen() {
+        return fence.getAsBoolean();
     }
 
     /**
