@@ -304,8 +304,9 @@ public final class MockComponent implements Component {
         boolean cut = false;
         for (String name : cookies) {
             for (String pair : m.get(name).split(";")) {
+                String one = spaced(pair);
                 if (HttpIngress.platformCookie(pair)) cut = true;
-                else if (!spaced(pair).isEmpty()) kept.add(spaced(pair));
+                else if (!one.isEmpty()) kept.add(one);
             }
         }
         if (cut || cookies.size() > 1) {

@@ -454,8 +454,9 @@ public final class SharedHttpPort implements HttpIngress {
         boolean cut = false;
         for (String cookie : cookies) {
             for (String pair : cookie.split(";")) {
+                String one = spaced(pair);
                 if (HttpIngress.platformCookie(pair)) cut = true;
-                else if (!spaced(pair).isEmpty()) kept.add(spaced(pair));
+                else if (!one.isEmpty()) kept.add(one);
             }
         }
         if (!cut && cookies.size() == 1) return false;

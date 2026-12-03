@@ -84,7 +84,7 @@ describe('credentialOf', () => {
   // The node's HTTP port cuts its cookies from requests to adapters by the same reading of a cookie's name: these cases are
   // shared with the port's own test.
   const names: { name: string; read: boolean }[] = JSON.parse(readFileSync(new URL('./cookieNameCases.json', import.meta.url), 'utf8'));
-  it.each(names.map(({ name, read }) => [JSON.stringify(name), name, read] as const))('reads the cookie named %s as the session: %s', (_, name, read) => {
+  it.each(names.map(({ name, read }) => [JSON.stringify(name), read, name] as const))('reads the cookie named %s as the session: %s', (_, read, name) => {
     expect(credentialOf(SESSION_MODE, 'GET', { cookie: `${name}=${SESSION}` })).toEqual(
       read ? { authorization: `Bearer ${SESSION}`, session: ID } : { refused: expect.objectContaining({ status: 401, code: 'no-credential' }) },
     );

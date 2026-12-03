@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -33,6 +34,16 @@ class PlatformCookieNamesTest {
             MultiMap head = MultiMap.caseInsensitiveMultiMap().add("cookie", cookie);
             SharedHttpPort.withoutProof(head);
             assertEquals(read ? "theme=dark" : cookie, head.get("cookie"), "the cookie named " + escaped(name));
+        }
+    }
+
+    /** A kept cookie loses only what the UI's reading of a name also removes, so it never comes to name a platform cookie. */
+    @Test
+    void aKeptCookieNeverComesToNameAPlatformCookie() {
+        for (String odd : List.of("\u001crail8-session=v", "\u001frail8-device=v", "\u0085rail8-session=v")) {
+            MultiMap head = MultiMap.caseInsensitiveMultiMap().add("cookie", "rail8-session=s; " + odd + " ");
+            SharedHttpPort.withoutProof(head);
+            assertEquals(odd, head.get("cookie"), "the kept cookie " + escaped(odd));
         }
     }
 
