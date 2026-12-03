@@ -231,8 +231,12 @@ class PgIntakeHandoffGroupIT {
                 .iterator().next().getString(0);
     }
 
-    /** Both slots of the worker's room (two) reserved, then given back: nothing holds room. */
+    /**
+     * Both slots of the worker's room (two) reserved, then given back: nothing holds room. Asked once every claim answered: while a
+     * wake's claim is out, the worker knows a backlog and reserves nothing.
+     */
     void roomIsBack(String why) {
+        PgIntakeHandoffIT.until(() -> claims.answered.get() == claims.calls.get(), () -> "fixture: every claim answered, " + claims.answered + " of " + claims.calls);
         Optional<FlowWorker.Slot> first = workers.reserve(FLOW);
         Optional<FlowWorker.Slot> second = workers.reserve(FLOW);
         first.ifPresent(s -> s.cancel(false));
@@ -266,6 +270,27 @@ class PgIntakeHandoffGroupIT {
         assertEquals(2, List.copyOf(a.blobs.openSaves()).size(), "in doubt: both members stay open in the store");
         roomIsBack("every slot of the group given back");   // before the settle, whose give-back lets the worker claim both items
         assertEquals(List.of(), List.copyOf(intake.openSaves()), "the doubt was registered: pg_xact_status settles both committed");
+    }
+
+    /**
+     * A group commit in doubt whose every member has a slot: once the slots are given back, the flow's worker is woken — so a
+     * settlement whose give-back woke it before that room was back leaves no row waiting for its lease end.
+     */
+    @Test
+    void anInDoubtGroupWakesItsWorkerOnceItsSlotsAreGivenBack() throws Exception {
+        Plug plug = plug();
+        Future<String> m1 = call("m-1", FLOW);
+        Future<String> m2 = call("m-2", FLOW);
+        PgWire.FatalReply lost = wire.fatalReplyTo(PgWire.query("COMMIT"));
+        unplug(plug);
+        lost.awaitDone();
+        for (Future<String> save : List.of(m1, m2)) assertTrue(settled(save).failed(), "in doubt: fails " + save);
+        PgIntakeHandoffIT.until(() -> claims.calls.get() == 2, () -> "the worker woken after the slots were given back: claims " + claims.calls.get());
+        assertEquals(List.of(), claims.items, "its claim takes neither row: both still leased to the slots' hand-out");
+        roomIsBack("every slot of the group given back");
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "settled committed");
+        PgIntakeHandoffIT.until(() -> hold.entries("m-1").size() == 1 && hold.entries("m-2").size() == 1, () -> "both claimed; events " + hold.events);
+        hold.releaseAll();
     }
 
     /**
