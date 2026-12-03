@@ -7,6 +7,7 @@ import dev.rail8.api.Connection;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.Outbound;
 import dev.rail8.api.Timer;
+import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.testkit.ComponentContract;
 import dev.rail8.testkit.FakeRuntime;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeAll;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The webhook component over real sockets on the loopback interface, its consumers mounted on a shared HTTP port of the test's
@@ -56,6 +58,11 @@ class WebhookComponentContractTest extends ComponentContract {
     /** The consumer is served at {@code /webhook/in}; the in direction reaches no connection. */
     @Override protected Inbound inbound() {
         return new Inbound(FLOW, Optional.empty(), Map.of("address", "/in"), 1_000_000);
+    }
+
+    /** The node's port keeps the UI's cookies from its handler; its reply sets none of them. */
+    @Override protected Set<String> platformCookies() {
+        return HttpIngress.PLATFORM_COOKIES;
     }
 
     /** The producer sends through a connection to the URL the started consumer is served at. */

@@ -274,15 +274,9 @@ public final class HttpComponent implements Component {
         return new Headers(m);
     }
 
-    /** Whether the reply header {@code name}: {@code value} sets one of the {@link #PLATFORM_COOKIES}. */
+    /** Whether the reply header {@code name}: {@code value} sets one of the {@link #PLATFORM_COOKIES} ({@link HttpIngress#platformCookie}). */
     static boolean setsAPlatformCookie(String name, String value) {
-        return "set-cookie".equalsIgnoreCase(name) && PLATFORM_COOKIES.contains(cookieName(value));
-    }
-
-    /** The name of a cookie in a {@code set-cookie} value: what comes before its first {@code =}, trimmed. */
-    private static String cookieName(String cookie) {
-        int eq = cookie.indexOf('=');
-        return (eq < 0 ? cookie : cookie.substring(0, eq)).strip();
+        return "set-cookie".equalsIgnoreCase(name) && HttpIngress.platformCookie(value);
     }
 
     /**

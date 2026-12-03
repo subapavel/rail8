@@ -6,11 +6,14 @@ import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Presented;
 import dev.rail8.api.Refused;
+import dev.rail8.api.plugin.HttpIngress;
 import io.vertx.core.Future;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -120,34 +123,73 @@ public final class FakeEntry {
     }
 
     /**
-     * What a caller whose request carries {@code headers} presents, as the node's HTTP port reads a request's head:
-     * {@code authorization} ({@code Basic} or {@code Bearer}), then {@code x-api-key}, in any case; a value that cannot be
-     * read presents an empty user and password, or an empty token. For a mock that stands in for an adapter on that port.
+     * What a caller whose request carries {@code headers} presents, as the node's HTTP port reads a request's head, a name in
+     * any case: {@code authorization} ({@code Basic} or {@code Bearer}), then {@code x-api-key}; a value that cannot be read,
+     * or a name given more than once, presents an empty user and password, or an empty token or key. The answer's via is
+     * {@code via} with the sender choice of the one {@code rail8-sender}, none when there is none or more. For a mock that
+     * stands in for an adapter on that port.
      */
     public static Presented presented(Headers headers, Presented.Via via) {
-        String authorization = header(headers, "authorization");
-        if (authorization != null) {
-            String v = authorization.strip();
-            int space = v.indexOf(' ');
-            String kind = (space < 0 ? v : v.substring(0, space)).toLowerCase(Locale.ROOT);
-            String rest = space < 0 ? "" : v.substring(space + 1).strip();
-            if (kind.equals("bearer")) return new Presented.Bearer(rest, via);
-            if (!kind.equals("basic")) return new Presented.Bearer("", via);
+        List<String> sender = header(headers, "rail8-sender");
+        Presented.Via v = new Presented.Via(via.remote(), via.secure(), via.browser(), sender.size() == 1 ? Optional.of(sender.getFirst().strip()) : Optional.empty());
+        List<String> authorizations = header(headers, "authorization");
+        if (authorizations.size() > 1) return new Presented.Basic("", "", v);
+        if (authorizations.size() == 1) {
+            String value = authorizations.getFirst().strip();
+            int space = value.indexOf(' ');
+            String kind = (space < 0 ? value : value.substring(0, space)).toLowerCase(Locale.ROOT);
+            String rest = space < 0 ? "" : value.substring(space + 1).strip();
+            if (kind.equals("bearer")) return new Presented.Bearer(rest, v);
+            if (!kind.equals("basic")) return new Presented.Bearer("", v);
             try {
                 String decoded = new String(Base64.getDecoder().decode(rest), StandardCharsets.UTF_8);
                 int colon = decoded.indexOf(':');
-                return colon < 0 ? new Presented.Basic("", "", via) : new Presented.Basic(decoded.substring(0, colon), decoded.substring(colon + 1), via);
+                return colon < 0 ? new Presented.Basic("", "", v) : new Presented.Basic(decoded.substring(0, colon), decoded.substring(colon + 1), v);
             } catch (IllegalArgumentException notBase64) {
-                return new Presented.Basic("", "", via);
+                return new Presented.Basic("", "", v);
             }
         }
-        String key = header(headers, "x-api-key");
-        return key != null ? new Presented.ApiKey(key.strip(), via) : new Presented.Nothing(via);
+        List<String> keys = header(headers, "x-api-key");
+        if (keys.isEmpty()) return new Presented.Nothing(v);
+        return new Presented.ApiKey(keys.size() == 1 ? keys.getFirst().strip() : "", v);
     }
 
-    private static String header(Headers headers, String name) {
-        for (Map.Entry<String, String> h : headers.asMap().entrySet()) if (h.getKey().equalsIgnoreCase(name)) return h.getValue();
-        return null;
+    /**
+     * {@code headers} as the node's HTTP port hands a request's head on: without the {@link HttpIngress#PROOF_HEADERS}, in any
+     * case, and with each cookie {@link HttpIngress#platformCookie} finds cut from its {@code cookie} headers, in any case. The
+     * other cookies are kept, each without the spaces and tabs around it, joined with {@code "; "} into one {@code cookie}
+     * (under the one name given, else {@code cookie}), and none is left when none is kept; one {@code cookie} without such a
+     * cookie is left as written. Headers without any of them are returned as they are. For a mock that stands in for an
+     * adapter on that port.
+     *
+     * @since 0.5
+     */
+    public static Headers head(Headers headers) {
+        Map<String, String> m = new HashMap<>(headers.asMap());
+        boolean changed = m.keySet().removeIf(name -> HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(Locale.ROOT)));
+        List<String> cookies = m.keySet().stream().filter(name -> name.equalsIgnoreCase("cookie")).sorted().toList();
+        List<String> kept = new ArrayList<>();
+        boolean cut = false;
+        for (String name : cookies) {
+            for (String pair : m.get(name).split(";")) {
+                String spaced = pair.replaceAll("^[ \\t]+|[ \\t]+$", "");   // only what the UI's reading of a name also removes
+                if (HttpIngress.platformCookie(pair)) cut = true;
+                else if (!spaced.isEmpty()) kept.add(spaced);
+            }
+        }
+        if (cut || cookies.size() > 1) {
+            changed = true;
+            cookies.forEach(m::remove);
+            if (!kept.isEmpty()) m.put(cookies.size() == 1 ? cookies.getFirst() : "cookie", String.join("; ", kept));
+        }
+        return changed ? new Headers(m) : headers;
+    }
+
+    /** The values of the header {@code name}, in any case: one for each name it is given under. */
+    private static List<String> header(Headers headers, String name) {
+        List<String> values = new ArrayList<>();
+        for (Map.Entry<String, String> h : headers.asMap().entrySet()) if (h.getKey().equalsIgnoreCase(name)) values.add(h.getValue());
+        return values;
     }
 
     /** What every entered caller presented, in order. */

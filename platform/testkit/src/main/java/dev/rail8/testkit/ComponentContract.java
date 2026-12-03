@@ -500,6 +500,11 @@ public abstract class ComponentContract {
         }
     }
 
+    /**
+     * Each kind the component reads reaches its entry as that kind, with what its caller presented. An adapter on the node's
+     * HTTP port tested on a real port ({@code SharedHttpPort.loopback}) reads {@link HttpIngress#presented} inside its
+     * handler, since a later call presents nothing.
+     */
     @Test
     public void eachDeclaredKindReachesEnterAsThatKind() {
         Component component = component();
@@ -562,8 +567,10 @@ public abstract class ComponentContract {
                     secrets.add("proof-of-" + name);
                 }
                 Envelope all = FakeRuntime.create().ingress(FLOW, every, Buffer.buffer("every-proof-header"));
+                int before = fake.delivered().size();
                 assertTrue(settled(producer.send(all, call(consumer))).succeeded(), "every proof header: delivered");
-                assertFalse(fake.delivered().isEmpty(), "a message was delivered");
+                assertEquals(before + 1, fake.delivered().size(), "every proof header: one message was delivered");
+                assertEquals("every-proof-header", fake.delivered().getLast().body().whole().toString(), "every proof header: the message delivered");
             }
             for (Envelope e : fake.delivered()) {
                 String held = e.headers().asMap() + " " + e.props() + " " + e.keys() + " " + e.body().whole();

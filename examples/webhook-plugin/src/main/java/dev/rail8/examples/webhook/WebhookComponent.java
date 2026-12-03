@@ -306,8 +306,10 @@ public final class WebhookComponent implements Component {
                 case Ack.Reply reply -> {
                     Envelope out = reply.reply();
                     res.setStatusCode(200);
+                    // HTTP: a reply never sets a cookie of the node's own UI, which can share this host
                     out.headers().asMap().forEach((name, value) -> {
-                        if (!HOP_BY_HOP.contains(name.toLowerCase(Locale.ROOT))) res.putHeader(name, value);
+                        boolean platformCookie = "set-cookie".equalsIgnoreCase(name) && HttpIngress.platformCookie(value);
+                        if (!HOP_BY_HOP.contains(name.toLowerCase(Locale.ROOT)) && !platformCookie) res.putHeader(name, value);
                     });
                     res.putHeader("content-length", String.valueOf(out.body().size()));
                     out.body().open().pipeTo(res);

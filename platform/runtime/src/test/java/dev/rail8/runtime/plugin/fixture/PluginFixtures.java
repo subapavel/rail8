@@ -368,7 +368,7 @@ public final class PluginFixtures {
     /** A plugin built against the next api minor. */
     public static final class NextMinor implements Plugin {
         @Override public String name() { return "next-minor"; }
-        @Override public String api() { return "0.5"; }
+        @Override public String api() { return "0.6"; }
     }
 
     /** A plugin built against api 0.3, the contract before connections. */

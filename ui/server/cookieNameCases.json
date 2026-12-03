@@ -1,0 +1,22 @@
+[
+  { "name": "rail8-session", "read": true },
+  { "name": " rail8-session ", "read": true },
+  { "name": "\trail8-session\t", "read": true },
+  { "name": "\u000brail8-session", "read": true },
+  { "name": "\u000crail8-session", "read": true },
+  { "name": " rail8-session", "read": true },
+  { "name": "rail8-session ", "read": true },
+  { "name": " rail8-session", "read": true },
+  { "name": " rail8-session ", "read": true },
+  { "name": " rail8-session ", "read": true },
+  { "name": " rail8-session ", "read": true },
+  { "name": "　rail8-session", "read": true },
+  { "name": "﻿rail8-session", "read": true },
+  { "name": "\u001crail8-session", "read": false },
+  { "name": "rail8-session\u001f", "read": false },
+  { "name": "\u0085rail8-session", "read": false },
+  { "name": "​rail8-session", "read": false },
+  { "name": "Rail8-Session", "read": false },
+  { "name": "rail8-sessions", "read": false },
+  { "name": "rail8_session", "read": false }
+]

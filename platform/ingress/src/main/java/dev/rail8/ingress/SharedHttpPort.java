@@ -13,6 +13,7 @@ import io.vertx.core.MultiMap;
 import io.vertx.core.Promise;
 import io.vertx.core.VerticleBase;
 import io.vertx.core.Vertx;
+import io.vertx.core.http.Cookie;
 import io.vertx.core.http.HttpServer;
 import io.vertx.core.http.HttpServerOptions;
 import io.vertx.core.http.HttpServerRequest;
@@ -51,7 +52,8 @@ import java.util.regex.Pattern;
  * by every component that declares a prefix. A request's path, the query aside, picks the mount that holds it, matched exactly,
  * and that mount's handler gets the request on the connection's event loop. Before the handler gets it, the port reads what
  * its caller presented ({@link #presented}), then removes the {@link #PROOF_HEADERS} from its head and cuts the
- * {@link #PLATFORM_COOKIES} from its {@code cookie}: one pass over those fixed names, the head changed in place. The port
+ * {@link #PLATFORM_COOKIES} from its {@code cookie} fields and from the request's parsed cookies: one pass over those fixed
+ * names, the head changed in place. What the caller presented is kept only while the handler runs. The port
  * answers a path no mount holds itself: 503 with {@code Retry-After: 1} when {@code held} (given to {@link #listen}) says a
  * flow serves it at the moment, else 404. A handler that throws gets its request a 500 when no response head was written yet,
  * else the request is reset.
@@ -59,7 +61,7 @@ import java.util.regex.Pattern;
  * <p>A mount's {@link Mount#close()} frees its path at once and completes once every request it took has ended its response or
  * lost its connection, looked at every {@link #DRAIN_CHECK} on the timer; at the drain deadline, counted from that close, those
  * still open are reset. A reset closes the request's connection under HTTP/1.1 and only the request's stream under HTTP/2. The
- * port keeps the requests a mount took, each with what its caller presented, in a map it prunes of answered ones whenever it doubled in size, so it stays near the
+ * port keeps the requests a mount took in a set it prunes of answered ones whenever it doubled in size, so it stays near the
  * number of requests in flight.
  *
  * <p>Lifecycle: built, then {@link #listen} once, then {@link #close} once. A mount fails before the listen and after the close.
@@ -87,6 +89,8 @@ public final class SharedHttpPort implements HttpIngress {
     private final Duration drain;
     private final AtomicReference<State> state = new AtomicReference<>(State.NEW);
     private final ConcurrentMap<String, Mounted> mounts = new ConcurrentHashMap<>();
+    /** What the caller of each request a handler is handling at the moment presented; a request leaves it when its handler returns. */
+    private final ConcurrentMap<HttpServerRequest, Presented> handling = new ConcurrentHashMap<>();
     private volatile Map<String, String> prefixes = Map.of();
     private volatile Predicate<String> held = path -> false;
     private volatile int bound = -1;
@@ -262,15 +266,14 @@ public final class SharedHttpPort implements HttpIngress {
      * {@code Referer}, or {@code Sec-Fetch-Site} with any value but {@code none}, and its sender choice is its one
      * {@code Rail8-Sender}.
      *
-     * <p>For a request this port handed to a mount that is still open, it answers what it read before it removed the
-     * {@link #PROOF_HEADERS}; for any other, what the head holds now, so a request whose proof was removed presents nothing.
+     * <p>While a mount's handler handles {@code request}, it answers what the port read before it removed the
+     * {@link #PROOF_HEADERS}. At any other time, and for a request the port did not hand on, it answers {@link Presented.Nothing}
+     * with the request's {@link Presented.Via} as its head holds it now: no proof is kept, and the head is not read for one.
      */
     @Override
     public Presented presented(HttpServerRequest request) {
-        String path = request.path();
-        Mounted mounted = path == null ? null : mounts.get(path);
-        Presented read = mounted == null ? null : mounted.taken.get(request);
-        return read != null ? read : read(request);
+        Presented kept = handling.get(request);
+        return kept != null ? kept : new Presented.Nothing(via(request));
     }
 
     /** What the head and the TLS session of {@code request} present now. */
@@ -399,9 +402,16 @@ public final class SharedHttpPort implements HttpIngress {
             boolean taken = false;
             try {
                 Presented presented = read(req);
-                withoutProof(req.headers());
-                taken = mounted.take(req, presented);
-                if (taken) mounted.requests.handle(req);
+                withoutProof(req);
+                taken = mounted.take(req);
+                if (taken) {
+                    handling.put(req, presented);
+                    try {
+                        mounted.requests.handle(req);
+                    } finally {
+                        handling.remove(req);
+                    }
+                }
             } catch (RuntimeException thrown) {
                 LOG.log(System.Logger.Level.WARNING, "a request at " + path + " for " + mounted.owner + " failed", thrown);
                 HttpServerResponse res = req.response();
@@ -417,31 +427,53 @@ public final class SharedHttpPort implements HttpIngress {
     }
 
     /**
-     * Removes the {@link #PROOF_HEADERS} from {@code head}, in any case, and cuts the {@link #PLATFORM_COOKIES} from its
-     * {@code cookie}: the other cookies are kept, joined into one {@code cookie} with {@code "; "}, and a {@code cookie} left
-     * with none is removed. A head with none of them is left as it is.
+     * Removes the {@link #PROOF_HEADERS} and the {@link #PLATFORM_COOKIES} from {@code req}'s head ({@link #withoutProof(MultiMap)})
+     * and, when the head held one of those cookies, from the cookies the request parsed ({@link HttpServerRequest#cookies()}):
+     * under HTTP/2 those are parsed from the first {@code cookie} field as it arrived.
      */
-    static void withoutProof(MultiMap head) {
+    private static void withoutProof(HttpServerRequest req) {
+        if (!withoutProof(req.headers())) return;
+        for (Cookie cookie : List.copyOf(req.cookies())) {
+            if (HttpIngress.platformCookie(cookie.getName())) req.response().removeCookies(cookie.getName(), false);
+        }
+    }
+
+    /**
+     * Removes the {@link #PROOF_HEADERS} from {@code head}, in any case, and cuts each cookie {@link HttpIngress#platformCookie}
+     * finds from its {@code cookie} fields: the other cookies are kept, each without the spaces and tabs around it, joined into
+     * one {@code cookie} with {@code "; "}, and no {@code cookie} is left when none is kept. One {@code cookie} field without
+     * such a cookie is left as written.
+     *
+     * @return whether a cookie was cut
+     */
+    static boolean withoutProof(MultiMap head) {
         for (String name : PROOF_HEADERS) head.remove(name);
         List<String> cookies = head.getAll("cookie");
-        if (cookies.isEmpty()) return;
+        if (cookies.isEmpty()) return false;
         List<String> kept = new ArrayList<>();
         boolean cut = false;
         for (String cookie : cookies) {
             for (String pair : cookie.split(";")) {
-                if (PLATFORM_COOKIES.contains(cookieName(pair))) cut = true;
-                else if (!pair.isBlank()) kept.add(pair.strip());
+                if (HttpIngress.platformCookie(pair)) cut = true;
+                else if (!spaced(pair).isEmpty()) kept.add(spaced(pair));
             }
         }
-        if (!cut) return;
+        if (!cut && cookies.size() == 1) return false;
         head.remove("cookie");
         if (!kept.isEmpty()) head.add("cookie", String.join("; ", kept));
+        return cut;
     }
 
-    /** The name of a cookie in a {@code cookie} pair: what comes before its first {@code =}, trimmed. */
-    private static String cookieName(String pair) {
-        int eq = pair.indexOf('=');
-        return (eq < 0 ? pair : pair.substring(0, eq)).strip();
+    /**
+     * {@code pair} without the spaces and tabs at its ends. Only those, which the UI's reading of a cookie's name also
+     * removes, so a kept cookie never comes to name one of the {@link #PLATFORM_COOKIES}.
+     */
+    private static String spaced(String pair) {
+        int from = 0;
+        int to = pair.length();
+        while (from < to && (pair.charAt(from) == ' ' || pair.charAt(from) == '\t')) from++;
+        while (to > from && (pair.charAt(to - 1) == ' ' || pair.charAt(to - 1) == '\t')) to--;
+        return pair.substring(from, to);
     }
 
     /** Whether {@code req}'s response ended, or its connection is gone and it never will. */
@@ -450,16 +482,13 @@ public final class SharedHttpPort implements HttpIngress {
         return res.ended() || res.closed();
     }
 
-    /**
-     * A sender mounted on the port, named by its flow, and the requests it took that may not have answered yet, each with what
-     * its caller presented.
-     */
+    /** A sender mounted on the port, named by its flow, and the requests it took that may not have answered yet. */
     private final class Mounted implements Mount {
         final String owner;
         final String path;
         final Handler<HttpServerRequest> requests;
         final URI url;
-        final ConcurrentMap<HttpServerRequest, Presented> taken = new ConcurrentHashMap<>();
+        final Set<HttpServerRequest> taken = ConcurrentHashMap.newKeySet();
         final AtomicInteger pruneAt = new AtomicInteger(PRUNE_AT);
         final AtomicBoolean closing = new AtomicBoolean();
         final Promise<Void> drained = Promise.promise();
@@ -472,18 +501,15 @@ public final class SharedHttpPort implements HttpIngress {
             this.url = url;
         }
 
-        /**
-         * Whether the handler gets {@code req}, whose caller presented {@code presented}: false once the mount is closing. Added
-         * before the look, so a close sees it.
-         */
-        boolean take(HttpServerRequest req, Presented presented) {
-            taken.put(req, presented);
+        /** Whether the handler gets {@code req}: false once the mount is closing. Added before the look, so a close sees it. */
+        boolean take(HttpServerRequest req) {
+            taken.add(req);
             if (closed) {
                 taken.remove(req);
                 return false;
             }
             if (taken.size() >= pruneAt.get()) {
-                taken.keySet().removeIf(SharedHttpPort::answered);
+                taken.removeIf(SharedHttpPort::answered);
                 pruneAt.set(Math.max(PRUNE_AT, 2 * taken.size()));
             }
             return true;
@@ -510,7 +536,7 @@ public final class SharedHttpPort implements HttpIngress {
         }
 
         private void check(Timer.Cancellable deadline) {
-            taken.keySet().removeIf(SharedHttpPort::answered);
+            taken.removeIf(SharedHttpPort::answered);
             if (taken.isEmpty()) {
                 deadline.cancel();
                 drained.tryComplete();
@@ -521,7 +547,7 @@ public final class SharedHttpPort implements HttpIngress {
 
         /** Resets what is still open and completes the close. */
         private void cut() {
-            for (HttpServerRequest req : taken.keySet()) {
+            for (HttpServerRequest req : taken) {
                 if (answered(req)) continue;
                 LOG.log(System.Logger.Level.WARNING, owner + " closed with a request at " + path + " still open after " + drain
                         + ": it is reset");

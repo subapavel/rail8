@@ -9,6 +9,8 @@ import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.IdGenerator;
 import dev.rail8.api.Key;
+import dev.rail8.api.Presented;
+import dev.rail8.testkit.FakeEntry;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -147,6 +150,35 @@ class MockIngestTest {
         Handled other = consume(sftp, Uses.in("sftp-in", "orders", 8, Map.of()), e -> Future.succeededFuture(new Ack.Accepted(e.id())));
         sftp.ingest("sftp-in", Headers.empty().with("cookie", cookies), Buffer.buffer("<a/>")).await();
         assertEquals(cookies, other.envelopes().getLast().headers().get("cookie"), "a mock of another scheme keeps its headers as given");
+    }
+
+    /** As the node's HTTP port reads and hands on a head with a name given more than once, in any case. */
+    @Test
+    void anHttpMockReadsRepeatedProofHeadersAsTheNodesPortDoesAndRemovesEveryCopy() {
+        FakeEntry fake = new FakeEntry();
+        List<Envelope> got = new CopyOnWriteArrayList<>();
+        Consumer c = http.consumer(in, fake.entry(in.flow(), e -> {
+            got.add(e);
+            return Future.succeededFuture(new Ack.Accepted(e.id()));
+        }));
+        c.start().await();
+        started.add(c);
+
+        http.ingest("http-in", Headers.empty().with("Authorization", "Bearer a").with("authorization", "Bearer b").with("Rail8-Sender", "erp")
+                .with("x-order", "42"), Buffer.buffer("<a/>")).await();
+        assertEquals(new Presented.Basic("", "", new Presented.Via("", true, false, Optional.of("erp"))), fake.presented().getLast(),
+                "two copies of authorization present a credential none matches; the one rail8-sender is the sender choice");
+        assertEquals(Map.of("x-order", "42"), got.getLast().headers().asMap(), "no copy reaches the handler");
+
+        http.ingest("http-in", Headers.empty().with("X-API-Key", "k1").with("x-api-key", "k2").with("rail8-sender", "a").with("Rail8-Sender", "b"),
+                Buffer.buffer("<a/>")).await();
+        assertEquals(new Presented.ApiKey("", Presented.Via.of("", true)), fake.presented().getLast(), "two keys present none; two senders choose none");
+        assertEquals(Map.of(), got.getLast().headers().asMap());
+
+        http.ingest("http-in", Headers.empty().with("cookie", "theme=dark").with("Cookie", "rail8-session=s; lang=cs"), Buffer.buffer("<a/>")).await();
+        assertEquals(Map.of("cookie", "lang=cs; theme=dark"), got.getLast().headers().asMap(), "the cookie headers are cut and joined into one");
+        http.ingest("http-in", Headers.empty().with("cookie", "theme=dark").with("Cookie", "lang=cs"), Buffer.buffer("<a/>")).await();
+        assertEquals(Map.of("cookie", "lang=cs; theme=dark"), got.getLast().headers().asMap(), "joined when none is cut too");
     }
 
     @Test
