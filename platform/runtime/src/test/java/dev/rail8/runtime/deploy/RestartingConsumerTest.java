@@ -818,4 +818,39 @@ class RestartingConsumerTest {
         stop.await();
         assertEquals(1, c1.stops.get(), "c1 was stopped before the stop completed: " + log);
     }
+
+    /**
+     * A restart that comes while a break stops the consumer that broke: the configuration's restart is not lost, and the next
+     * attempt comes at once rather than after the break's backoff.
+     */
+    @Test
+    void aRestartDuringABreaksStopBringsTheNextAttemptNow() throws Exception {
+        java.util.concurrent.CountDownLatch inStop = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch letGo = new java.util.concurrent.CountDownLatch(1);
+        Inner c1 = new Inner(1) {
+            @Override public Future<Void> stop() {
+                inStop.countDown();   // the break's stop, on the break's own thread: held until the restart came
+                try {
+                    letGo.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return super.stop();
+            }
+        };
+        built.add(c1);
+        Future<Void> start = restarting(c1, true).start();
+        assertTrue(start.await() == null);
+        try {
+            c1.breakNow("the session dropped");
+            assertTrue(inStop.await(5, java.util.concurrent.TimeUnit.SECONDS), "fixture: the break stops c1");
+            restarting.restart();
+        } finally {
+            letGo.countDown();
+        }
+        until(() -> restarting.waiting().isPresent(), "the break counted; log " + log);
+        clock.advance(Duration.ZERO);
+        startedAttempt(2);
+        runs(2);
+    }
 }
