@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 import static dev.rail8.runtime.deploy.LeaseLog.quiet;
 import static dev.rail8.runtime.deploy.LeaseLog.until;
@@ -128,7 +129,7 @@ class TwoNodeSftpLeaseTest {
                 return Future.succeededFuture(new Ack.Accepted(e.id()));
             };
             leased = new LeasedConsumer(leases, key(), owner, TTL, RENEW, timer, clock, component.consumer(in, handler),
-                    () -> component.consumer(in, handler));
+                    () -> component.consumer(in, handler), UnaryOperator.identity());
             nodes.add(this);
         }
 

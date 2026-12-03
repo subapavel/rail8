@@ -36,6 +36,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -113,7 +114,7 @@ class LeasedConsumerTest {
             freshCalls.incrementAndGet();
             return pollers.consumer(CFG, HANDLER);
         };
-        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, first, fresh);
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, first, fresh, UnaryOperator.identity());
     }
 
     @AfterEach
@@ -354,7 +355,7 @@ class LeasedConsumerTest {
     @Test
     void aGatedConsumerHearsTheValidityBeforeItStartsAndAfterEveryHold() {
         Gated gated = new Gated(log);
-        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, gated, () -> new Gated(log));
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, gated, () -> new Gated(log), UnaryOperator.identity());
         leases.next(Answer.TRUE, Answer.TRUE, Answer.FALSE).otherwise(Answer.FALSE);
         leased.start();
 
@@ -645,6 +646,43 @@ class LeasedConsumerTest {
     }
 
     /**
+     * A consumer whose start fails, and whose stop then fails too, with a secret's value in each message: every line the instance
+     * logs carries the failure as the node's scrubber gives it, at every level; the break keeps the start's own cause, which the
+     * node scrubs where it logs it.
+     */
+    @Test
+    void aFailureItLogsIsScrubbedFirst() {
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, pollers.c(1), fresh,
+                failed -> new IllegalStateException(String.valueOf(failed.getMessage()).replace("s3cret", "secret://partner")));
+        leases.otherwise(Answer.TRUE);
+        pollers.failStart(1, "the partner refused s3cret");
+        pollers.failStop(1, "the session with s3cret did not close");
+        Level was = rail8.getLevel();
+        rail8.setLevel(Level.ALL);   // DEBUG included
+        try {
+            leased.start();
+            settledTickAt(T0, 1);
+        } finally {
+            rail8.setLevel(was);
+        }
+
+        assertTrue(leased.broken().failed(), "fixture: the start failed: " + log);
+        List<String> lines = logged.stream().map(r -> r.getMessage() + " | " + chain(r.getThrown())).toList();
+        assertTrue(lines.stream().anyMatch(l -> l.contains("secret://partner refused") || l.contains("refused secret://partner")),
+                "the start's failure is logged, scrubbed: " + lines);
+        assertTrue(lines.stream().anyMatch(l -> l.contains("the session with secret://partner did not close")),
+                "the stop's failure is logged, scrubbed: " + lines);
+        assertTrue(lines.stream().noneMatch(l -> l.contains("s3cret")), "no line holds the value: " + lines);
+    }
+
+    /** Each message of {@code thrown} and of its causes, joined. */
+    private static String chain(Throwable thrown) {
+        StringBuilder all = new StringBuilder();
+        for (Throwable t = thrown; t != null; t = t.getCause()) all.append(t).append(" / ");
+        return all.toString();
+    }
+
+    /**
      * The consumer that runs breaks: the instance breaks with that cause and asks for no further tick; it stops nothing itself.
      * Its stop then stops the broken consumer and releases the lease.
      */
@@ -652,7 +690,7 @@ class LeasedConsumerTest {
     void aBreakOfTheConsumerThatRunsBreaksTheInstanceAndItsStopReleases() throws Exception {
         leases.otherwise(Answer.TRUE);
         Breakable c1 = new Breakable(pollers.c(1));
-        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, c1, fresh);
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, c1, fresh, UnaryOperator.identity());
         leased.start();
         settledTickAt(T0, 1);
         assertEquals(1, pollers.alive(), "fixture: c1 polls");
@@ -673,7 +711,7 @@ class LeasedConsumerTest {
         leases.otherwise(Answer.TRUE);
         Breakable c1 = new Breakable(pollers.c(1));
         c1.broken.fail(new IllegalStateException("broke while starting"));
-        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, c1, fresh);
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, c1, fresh, UnaryOperator.identity());
         leased.start();
         settledTickAt(T0, 1);
         assertTrue(leased.broken().failed() && "broke while starting".equals(leased.broken().cause().getMessage()), "" + leased.broken());
@@ -685,7 +723,7 @@ class LeasedConsumerTest {
     void aBreakOfAConsumerTheLossStoppedIsIgnored() {
         leases.next(Answer.TRUE, Answer.FALSE).otherwise(Answer.FALSE);
         Breakable c1 = new Breakable(pollers.c(1));
-        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, c1, fresh);
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, c1, fresh, UnaryOperator.identity());
         leased.start();
         settledTickAt(T0, 1);
         settledTickAt(t(10), 2);
@@ -756,7 +794,7 @@ class LeasedConsumerTest {
     @Test
     void aTickFiredAsStopCancelledItRunsNothing() throws Exception {
         LateCancel late = new LateCancel(timer);
-        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, late, clock, pollers.c(1), fresh);   // c1, on the late timer
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, late, clock, pollers.c(1), fresh, UnaryOperator.identity());   // c1, on the late timer
         leased.start();
         leases.otherwise(Answer.TRUE);
         clock.advance(Duration.ZERO);
@@ -948,7 +986,7 @@ class LeasedConsumerTest {
     @Test
     void aTickWhoseReschedulingThrowsStillEnds() {
         FailingTimer failing = new FailingTimer(timer, 3);
-        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, failing, clock, pollers.c(1), fresh);   // c1, on the failing timer
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, failing, clock, pollers.c(1), fresh, UnaryOperator.identity());   // c1, on the failing timer
         leased.start();
         leases.otherwise(Answer.TRUE);
         clock.advance(Duration.ZERO);
@@ -972,7 +1010,7 @@ class LeasedConsumerTest {
         leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, pollers.c(1), () -> {
             refusals.incrementAndGet();
             throw new IllegalArgumentException("the endpoint is refused");
-        });
+        }, UnaryOperator.identity());
         leases.next(Answer.TRUE, Answer.FALSE, Answer.TRUE, Answer.TRUE);
         leased.start();
         settledTickAt(T0, 1);
