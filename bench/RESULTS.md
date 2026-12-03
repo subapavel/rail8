@@ -1650,3 +1650,23 @@ Detecting seed per broken world (1 000 ticks; first failing per-push seed, `agen
 | key-blind-claim | V1+DELAY=0.0 | 0x1 | KEY_ORDER |
 
 Golden trace digest of seed 0x1, V1, 1 000 ticks, correct world: `sha256-64:a2265034349a7816`.
+
+## Receive path allocation — an adapter's endpoint against the legacy entry
+
+`ReceiveAllocMain` (`java -cp bench/target/rail8-bench-*.jar:bench/target/lib/* dev.rail8.bench.ReceiveAllocMain`): heap bytes
+the process allocates per received message, over every thread. The legacy path is what a plugin's HTTP consumer did once its
+request was paused: the entry admitting every caller, a fresh id, the body written, the envelope, a virtual thread for the flow,
+the answer on the caller's context. The native path is `arrive` then `deliver` on the endpoint the node hands an adapter. Both
+write a 256 B body into the in-memory blob store, run a flow that acknowledges at once, and run 500 messages at a time on one
+event-loop context; 50 000 warm-up messages each, then 9 rounds of 200 000, the two paths taking turns to go first. 4 cores,
+Java 25.0.5.
+
+| path | B/message, median of 9 rounds |
+|---|---|
+| legacy entry and consumer | 3 128 |
+| adapter endpoint, first cut | 3 152 |
+| adapter endpoint | 3 016 |
+
+The first cut asked the flow's virtual thread for its Vert.x context to answer the caller, which builds that thread's locals for
+every message, and built the flow thread's name per message. The endpoint now names the thread once and hands the answer to the
+caller's context without asking.
