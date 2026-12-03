@@ -41,7 +41,7 @@ import java.util.function.UnaryOperator;
  *
  * <p>{@link #stop()} cancels the next attempt, waits for the attempt in flight and stops the inner that runs; it completes as
  * that stop did, once every inner stopped here before has stopped too, except one whose start had not completed by the time
- * the stop began. No attempt follows it.
+ * the attempt in flight at the stop ended. No attempt follows it.
  *
  * <p>Every arming of the next attempt (a retry, a break's, a restart's) replaces the one before it: a task of an earlier
  * arming that the timer had already taken when it was cancelled starts nothing.
@@ -100,7 +100,7 @@ final class RestartingConsumer implements Consumer {
     private Future<Void> gone = Future.succeededFuture();
     /**
      * Each stop of an inner called or owed here that has not settled yet, with the start it follows: stop() waits for those
-     * whose start had completed by the time it began. An entry leaves once its stop settled.
+     * whose start had completed by the time the attempt in flight at the stop ended. An entry leaves once its stop settled.
      */
     private final List<Owed> owed = new ArrayList<>();
     /** What stop() returns, once it was called. */
@@ -367,7 +367,7 @@ final class RestartingConsumer implements Consumer {
 
     /**
      * Records the stop of an inner about to be given up, whose start {@code call} has run or still runs: the next attempt waits
-     * for {@code down}, and so does a stop() that begins once that call completed. Called under the lock; completed by
+     * for {@code down}, and so does a stop() whose attempt in flight ended once that call completed. Called under the lock; completed by
      * {@link #giveUp}.
      */
     private Promise<Void> givingUp(Future<Void> call) {
@@ -393,8 +393,11 @@ final class RestartingConsumer implements Consumer {
 
     /** Stops {@code inner}, once its start {@code call} completed, and completes {@code down} when that stop settled. */
     private void giveUp(Consumer inner, Future<Void> call, Promise<Void> down) {
-        String what = call.isComplete() ? "its consumer, given up, did not stop cleanly" : "its consumer, stopped once its late start completed, did not stop cleanly";
-        call.transform(started -> settled(call(inner::stop), what)).onComplete(down);
+        if (call.isComplete()) {   // on this thread: never through the listeners of a start bound to an event loop's context
+            settled(call(inner::stop), "its consumer, given up, did not stop cleanly").onComplete(down);
+            return;
+        }
+        call.onComplete(late -> settled(call(inner::stop), "its consumer, stopped once its late start completed, did not stop cleanly").onComplete(down));
     }
 
     private synchronized boolean retrying() {

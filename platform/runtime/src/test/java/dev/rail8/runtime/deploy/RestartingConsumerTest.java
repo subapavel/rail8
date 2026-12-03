@@ -853,4 +853,37 @@ class RestartingConsumerTest {
         startedAttempt(2);
         runs(2);
     }
+
+    /**
+     * A start that fails with a future bound to an event loop's context: the failed consumer's stop runs on the consumer's own
+     * virtual thread, as for any failed start, never on that event loop, where it could not block.
+     */
+    @Test
+    void aStartFailedOnAnEventLoopsContextIsStoppedOffThatLoop() {
+        io.vertx.core.Vertx vertx = io.vertx.core.Vertx.vertx();
+        try {
+            io.vertx.core.internal.ContextInternal loop = ((io.vertx.core.internal.VertxInternal) vertx).createEventLoopContext();
+            java.util.concurrent.atomic.AtomicReference<Boolean> onLoop = new java.util.concurrent.atomic.AtomicReference<>();
+            Inner c1 = new Inner(1) {
+                @Override public Future<Void> start() {
+                    super.start();
+                    Promise<Void> failed = loop.promise();
+                    failed.fail(new IllegalStateException("refused"));
+                    return failed.future();
+                }
+
+                @Override public Future<Void> stop() {
+                    onLoop.set(io.vertx.core.Context.isOnEventLoopThread());
+                    return super.stop();
+                }
+            };
+            built.add(c1);
+            Future<Void> start = restarting(c1, false).start();
+            until(start::isComplete, "the start failed");
+            until(() -> onLoop.get() != null, "c1 was stopped; log " + log);
+            assertFalse(onLoop.get(), "c1's stop ran on an event loop");
+        } finally {
+            vertx.close().await();
+        }
+    }
 }
