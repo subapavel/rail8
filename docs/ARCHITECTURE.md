@@ -273,8 +273,10 @@ A node holds at most `RAIL8_PG_POOL_SIZE` + 6 connections to Postgres, and one m
 intake's share (`RAIL8_PG_POOL_INTAKE`, at least 2) holds the at-least-once saves, and the work pool everything else; the two
 together make `RAIL8_PG_POOL_SIZE`, at least 3. The intake commits each group in flight on a connection it opens itself (at
 most `RAIL8_INTAKE_GROUP_CONCURRENCY`), and a pool of the rest of its share runs its other statements. A commit connection
-counts until its socket is closed, and like a pooled connection it is closed after `RAIL8_PG_IDLE_TIMEOUT` without a byte. A
-connection that may still hold a transaction is closed at once and never reused. A save that has no commit connection within
+counts until its session is over, and like a pooled connection it is closed after `RAIL8_PG_IDLE_TIMEOUT` without a byte. A
+connection that may still hold a transaction is closed at once and never reused, and its backend is terminated from the
+intake's pool (Postgres lets a role end its own sessions); it counts until that backend exited, or the termination
+failed or waited 5 s. A save that has no commit connection within
 `RAIL8_PG_POOL_WAIT` after its group's window, because every one is busy or still closing, is refused at once.
 The admin API checks users and sessions in a pool of two connections of its own, so it lets a deploy or an undeploy in
 while the work pool is busy. The counts by status of the list of messages run in a pool of two connections of their own,
