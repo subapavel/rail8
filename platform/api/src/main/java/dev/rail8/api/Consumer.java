@@ -13,7 +13,10 @@ import io.vertx.core.Promise;
  * fresh one of the same endpoint.
  *
  * @since 0.1
+ * @deprecated the adapter contract, {@link dev.rail8.api.adapter.Adapter}, replaces it; it stays until the last shipped
+ *             component has moved onto that contract
  */
+@Deprecated(since = "0.5")
 public interface Consumer {
 
     /** Completes once the consumer takes messages; fails when it cannot. Called once. */

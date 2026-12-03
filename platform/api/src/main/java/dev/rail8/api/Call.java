@@ -16,7 +16,10 @@ import java.util.Optional;
  * @param maxReplyBytes the largest reply body taken, in bytes, at least 1
  * @param address the checked address of an address field; empty for a step without one
  * @since 0.4
+ * @deprecated the adapter contract, {@link dev.rail8.api.adapter.Adapter}, replaces it; it stays until the last shipped
+ *             component has moved onto that contract
  */
+@Deprecated(since = "0.5")
 public record Call(String flow, String step, Map<String, Object> settings, long maxReplyBytes, Optional<URI> address) {
 
     public Call {

@@ -22,7 +22,10 @@ import java.util.function.Function;
  * session, no file) and reads no secret handle.
  *
  * @since 0.1
+ * @deprecated the adapter contract, {@link dev.rail8.api.adapter.Adapter}, replaces it; it stays until the last shipped
+ *             component has moved onto that contract
  */
+@Deprecated(since = "0.5")
 public interface Component {
 
     /** The adapter type, as a flow names it: {@code "http"}, {@code "sftp"}, {@code "mock"} … */

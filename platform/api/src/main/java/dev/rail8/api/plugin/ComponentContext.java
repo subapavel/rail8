@@ -21,7 +21,10 @@ import java.util.Objects;
  * @param http the node's HTTP port, where the consumers of a component with a prefix mount their endpoints;
  *             {@link HttpIngress#NONE} where none is open (since 0.3)
  * @since 0.1
+ * @deprecated the adapter contract, {@link dev.rail8.api.adapter.Adapter}, replaces it; it stays until the last shipped
+ *             component has moved onto that contract
  */
+@Deprecated(since = "0.5")
 public record ComponentContext(Vertx vertx, BlobStore blobs, IdGenerator ids, Timer timer, Clock clock, HttpIngress http) {
     public ComponentContext {
         Objects.requireNonNull(vertx, "vertx");

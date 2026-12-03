@@ -67,13 +67,13 @@ public record Forms(Settings connection, Settings flow, Map<Direction, Reach> re
         Objects.requireNonNull(reach, "reach");
         if (reach.isEmpty()) throw new IllegalArgumentException("an adapter serves at least one direction");
         reach = Collections.unmodifiableMap(new EnumMap<>(reach));
-        for (Field f : flow.fields()) {
+        for (Field<?> f : flow.fields()) {
             if (connection.field(f.name()) != null) throw refused(f, "is in both forms");
             if (f.isSecret()) throw refused(f, "a secret belongs to the connection form");
             if (f.escape().isPresent() && f.serves(Direction.IN)) throw refused(f, "an expression serves the out direction only");
             if (f.isServer()) throw refused(f, "the server belongs to the connection form");
         }
-        for (Field f : connection.fields()) {
+        for (Field<?> f : connection.fields()) {
             if (f.escape().isPresent()) throw refused(f, "an expression belongs to the flow form");
             if (f.isServer() && f.isSecret()) throw refused(f, "a secret names no server");
             if (f.isServer() && f.type() != Field.Type.TEXT && f.type() != Field.Type.INTEGER) {
@@ -86,7 +86,7 @@ public record Forms(Settings connection, Settings flow, Map<Direction, Reach> re
                     + "connection form names one (Field.server())");
         }
         for (Settings form : List.of(connection, flow)) {
-            for (Field f : form.fields()) {
+            for (Field<?> f : form.fields()) {
                 if (PLATFORM_FIELDS.contains(f.name())) throw refused(f, "the platform sets it");
                 for (Direction d : f.directions()) {
                     if (!reach.containsKey(d)) throw refused(f, "serves the " + wire(d) + " direction, which the adapter does not serve");
@@ -106,7 +106,7 @@ public record Forms(Settings connection, Settings flow, Map<Direction, Reach> re
         }
     }
 
-    private static IllegalArgumentException refused(Field f, String why) {
+    private static IllegalArgumentException refused(Field<?> f, String why) {
         return new IllegalArgumentException("field '" + f.name() + "': " + why);
     }
 
@@ -150,7 +150,7 @@ public record Forms(Settings connection, Settings flow, Map<Direction, Reach> re
         List<Tab> tabs = new ArrayList<>();
         tabs.add(Tab.GENERAL);
         for (Settings form : List.of(connection, flow)) {
-            for (Field f : form.fields()) if (!f.tab().common() && !tabs.contains(f.tab())) tabs.add(f.tab());
+            for (Field<?> f : form.fields()) if (!f.tab().common() && !tabs.contains(f.tab())) tabs.add(f.tab());
         }
         tabs.addAll(Tab.COMMON.subList(1, Tab.COMMON.size()));
         List<Object> tabJson = new ArrayList<>();

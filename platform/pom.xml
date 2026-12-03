@@ -46,6 +46,7 @@
 
     <!-- libraries (all Apache-2.0 / EPL-2.0 / MIT / BSD; CLAUDE.md licence rule) -->
     <vertx.version>5.1.10</vertx.version>
+    <jspecify.version>1.0.0</jspecify.version> <!-- Apache-2.0: the nullness annotations of the adapter contract -->
     <junit.version>5.14.4</junit.version>
     <jqwik.version>1.10.2</jqwik.version>
     <rail8-jq.version>0.1.0-SNAPSHOT</rail8-jq.version>
@@ -87,6 +88,11 @@
 
   <dependencyManagement>
     <dependencies>
+      <dependency>
+        <groupId>org.jspecify</groupId>
+        <artifactId>jspecify</artifactId>
+        <version>${jspecify.version}</version>
+      </dependency>
       <!-- reactor modules -->
       <dependency>
         <groupId>dev.rail8</groupId>
