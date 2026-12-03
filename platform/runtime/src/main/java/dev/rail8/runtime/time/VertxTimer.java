@@ -15,8 +15,9 @@ import java.util.concurrent.TimeUnit;
  * {@code setTimer}, a task is the timer's, not the verticle's: undeploying the verticle that scheduled it leaves it armed.
  * A delay is rounded up to whole milliseconds, at least one, so a task never runs before it; one too large is clamped.
  *
- * <p>It keeps the {@link Timer} contract while its Vert.x's event loops have no bound on their task queue, which the node
- * checks at its start. From {@link #close()} on, and once those event loops have ended, a task is accepted and never runs.
+ * <p>It keeps the {@link Timer} contract while its Vert.x's event loops have no bound on their task queue, as the node's own
+ * Vert.x builds them; nothing checks that. From {@link #close()} on, and once those event loops have ended, a task is
+ * accepted and never runs.
  *
  * @since 0.1
  */

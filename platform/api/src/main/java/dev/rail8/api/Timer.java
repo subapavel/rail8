@@ -13,7 +13,11 @@ import java.time.Duration;
  * after every wait that depends on one of its deadlines ended. A task scheduled after that close never runs, and its handle's
  * cancel answers {@code false}. {@link Cancellable#cancel()} never throws and never runs a task. An implementation that
  * cannot keep this is not a {@code Timer}, so callers do not defend against a refusal, a throw or a task run inside a cancel.
- * A timer over a Vert.x it was handed is only as total as that Vert.x's event loops: their task queue must have no bound.
+ *
+ * <p>Not covered yet: a task scheduled from a deployment that has ended since (a worker verticle's undeploy can drop its
+ * firing), and a timer over any Vert.x but the node's own. That one builds its event loops with unbounded task queues;
+ * setting {@code io.netty.eventLoop.maxPendingTasks}, or a transport that bounds its queues, would let a schedule be
+ * refused, and nothing checks it.
  *
  * @since 0.1
  */

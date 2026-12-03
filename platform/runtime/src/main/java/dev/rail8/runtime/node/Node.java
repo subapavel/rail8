@@ -55,11 +55,8 @@ import dev.rail8.runtime.store.PgMessageList;
 import dev.rail8.runtime.store.PgMessageStore;
 import dev.rail8.runtime.store.Retention;
 import dev.rail8.runtime.time.VertxTimer;
-import io.netty.util.concurrent.EventExecutor;
-import io.netty.util.concurrent.SingleThreadEventExecutor;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
-import io.vertx.core.internal.VertxInternal;
 import io.vertx.core.net.ClientSSLOptions;
 import io.vertx.core.net.NetClientOptions;
 import io.vertx.core.net.PemTrustOptions;
@@ -72,7 +69,6 @@ import io.vertx.sqlclient.PoolOptions;
 
 import javax.crypto.SecretKey;
 import java.io.IOException;
-import java.lang.reflect.Field;
 import java.io.UncheckedIOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -248,33 +244,6 @@ public final class Node implements AutoCloseable {
         return start(config, vertx, components, steps, languages, Map.of(), List::of);
     }
 
-    /** The system property that bounds each event loop's task queue: a bounded queue is the one way a Vert.x timer refuses a task. */
-    static final String MAX_PENDING_TASKS = "io.netty.eventLoop.maxPendingTasks";
-
-    /**
-     * Refuses {@code vertx} when any of its event loops was built with a bounded task queue, whether by {@link #MAX_PENDING_TASKS}
-     * or by a transport that sets its own bound: a full queue would refuse a timer's task.
-     *
-     * @throws IllegalStateException a queue is bounded, or a loop's bound cannot be read
-     */
-    static void requireUnboundedTaskQueue(Vertx vertx) {
-        for (EventExecutor loop : ((VertxInternal) vertx).nettyEventLoopGroup()) {
-            if (taskQueueBound(loop) == Integer.MAX_VALUE) continue;
-            throw new IllegalStateException("the event loops' task queue is bounded (" + MAX_PENDING_TASKS
-                    + ", or a Vert.x transport that sets its own bound): a full queue would refuse a timer's task; remove the bound");
-        }
-    }
-
-    /** The bound {@code loop}'s task queue was built with; {@link Integer#MAX_VALUE} is none. */
-    private static int taskQueueBound(EventExecutor loop) {
-        try {
-            Field bound = SingleThreadEventExecutor.class.getDeclaredField("maxPendingTasks");
-            bound.setAccessible(true);
-            return bound.getInt(loop);
-        } catch (ReflectiveOperationException | RuntimeException unread) {   // a loop of another kind too
-            throw new IllegalStateException("cannot read the bound of the event loops' task queue (" + MAX_PENDING_TASKS + ")", unread);
-        }
-    }
 
 
     /**
@@ -298,7 +267,6 @@ public final class Node implements AutoCloseable {
     public static Node start(NodeConfig config, Vertx vertx, Function<ComponentContext, List<Component>> components, List<StepFactory> steps,
                              List<Expressions> languages, Map<String, List<AdminService>> services, Supplier<List<Plugins.Listed>> listed)
             throws IOException {
-        requireUnboundedTaskQueue(vertx);
         List<StepFactory> stepFactories = List.copyOf(steps);
         List<Expressions> expressions = List.copyOf(languages);
         Hasher hasher = Hasher.sha256();
