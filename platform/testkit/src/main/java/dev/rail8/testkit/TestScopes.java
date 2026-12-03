@@ -269,6 +269,10 @@ public final class TestScopes implements Scopes {
             Objects.requireNonNull(keys, "keys");
             Objects.requireNonNull(body, "body");
             if (!taken.compareAndSet(false, true)) return Future.failedFuture(new IllegalStateException("an arrival delivers once"));
+            if (endpoint.stopping) return Future.failedFuture(BUSY);
+            if (body.store() != rt.blobs()) {
+                return Future.failedFuture(new BodyNotTaken(new IllegalArgumentException("the body " + body.key() + " is not in the runtime's blob store")));
+            }
             if (body.size() > endpoint.maxBodyBytes) {
                 return Future.failedFuture(new BodyNotTaken(new BodyTooLargeException(body.key(), body.size(), endpoint.maxBodyBytes)));
             }
