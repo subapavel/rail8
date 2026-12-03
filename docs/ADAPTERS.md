@@ -68,8 +68,9 @@ handler is called on an event loop, so it must never block there. The template k
 1. **Pause** the request, so no byte of its body is read yet.
 2. **Enter**: hand what the caller presented to the node's entry, `entry.enter(presented)`. The shared port reads it from
    the request's head and its TLS session (`ComponentContext.http().presented(request)`): `Authorization: Basic` or
-   `Bearer`, then `X-API-Key`, then the TLS peer chain. The entry answers the handler that takes this one message, or fails
-   with a `Refused`.
+   `Bearer`, then `X-API-Key`, then the TLS peer chain. Call it inside the mount's handler: the port keeps what a caller
+   presented only while the handler runs, and a later call presents nothing. The entry answers the handler that takes
+   this one message, or fails with a `Refused`.
 3. **Store** the body into the blob store, under the flow's body limit, only once the caller is admitted.
 4. **Run** the flow on the message's own virtual thread through the handler the entry gave.
 

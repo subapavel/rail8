@@ -65,13 +65,48 @@ class RecordingComponentTest extends ComponentContract {
         Headers sent = Headers.empty().with("Authorization", "Bearer tok-1").with("x-api-key", "key-1").with("Rail8-Sender", "erp")
                 .with("cookie", "rail8-session=s; theme=dark; __Host-rail8-device=d").with("x-order", "42");
         p.send(rt.ingress("f", sent, Buffer.buffer("a")), RecordingComponent.CALL).await();
-        assertEquals(new dev.rail8.api.Presented.Bearer("tok-1", dev.rail8.api.Presented.Via.of("", true)), fake.presented().getFirst(), "read before it is removed");
+        assertEquals(new dev.rail8.api.Presented.Bearer("tok-1", new dev.rail8.api.Presented.Via("", true, false, java.util.Optional.of("erp"))),
+                fake.presented().getFirst(), "read before it is removed, with the sender choice");
         Headers delivered = fake.delivered().getFirst().headers();
         assertEquals("42", delivered.get("x-order"));
         assertEquals("theme=dark", delivered.get("cookie"));
         for (String name : delivered.asMap().keySet()) {
             assertFalse(dev.rail8.api.plugin.HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(java.util.Locale.ROOT)), "delivered " + name + ": " + delivered);
         }
+        p.close().await();
+        consumer.stop().await();
+    }
+
+    @Test
+    void aConsumerWithAHandlerOnTheNodesPortDeliversNoProofHeaderAndJoinsRepeatedCookies() {
+        RecordingComponent reading = new RecordingComponent("http").reading(dev.rail8.api.plugin.HttpIngress.READS);
+        List<Envelope> got = new java.util.concurrent.CopyOnWriteArrayList<>();
+        dev.rail8.api.Consumer consumer = reading.consumer(RecordingComponent.inbound("partner"), e -> {
+            got.add(e);
+            return Future.succeededFuture(new dev.rail8.api.Ack.Accepted(e.id()));
+        });
+        consumer.start().await();
+        Producer p = reading.producer(partner);
+        Headers sent = Headers.empty().with("Authorization", "Bearer tok-1").with("authorization", "Bearer tok-2").with("X-Forwarded-Client-Cert", "c")
+                .with("cookie", "theme=dark").with("Cookie", "rail8-session=s; lang=cs").with("x-order", "42");
+        p.send(rt.ingress("f", sent, Buffer.buffer("a")), RecordingComponent.CALL).await();
+        assertEquals(java.util.Map.of("x-order", "42", "cookie", "lang=cs; theme=dark", Envelope.H_MESSAGE_ID, "m-1"), got.getFirst().headers().asMap());
+        p.close().await();
+        consumer.stop().await();
+    }
+
+    @Test
+    void aConsumerOfAnotherTransportHandsTheHeadersOnAsTheyAre() {
+        List<Envelope> got = new java.util.concurrent.CopyOnWriteArrayList<>();
+        dev.rail8.api.Consumer consumer = http.consumer(RecordingComponent.inbound("partner"), e -> {
+            got.add(e);
+            return Future.succeededFuture(new dev.rail8.api.Ack.Accepted(e.id()));
+        });
+        consumer.start().await();
+        Producer p = http.producer(partner);
+        Headers sent = Headers.empty().with("authorization", "Bearer tok-1").with("cookie", "rail8-session=s");
+        p.send(rt.ingress("f", sent, Buffer.buffer("a")), RecordingComponent.CALL).await();
+        assertEquals(sent.with(Envelope.H_MESSAGE_ID, "m-1").asMap(), got.getFirst().headers().asMap());
         p.close().await();
         consumer.stop().await();
     }

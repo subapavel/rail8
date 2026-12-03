@@ -27,9 +27,7 @@ import io.vertx.core.Promise;
 
 import java.time.Duration;
 import java.util.ArrayDeque;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -58,10 +56,11 @@ import java.util.function.Supplier;
  * ({@code send(e, call, d)}) with no time left is refused with a retryable {@link NackException}, not recorded; one built with a
  * {@link Timer} is cut there — the same failure — when its deadline, re-read at each firing, has run out. It declares the
  * kinds of credential its real component reads ({@link #reading}); a consumer built with an entry
- * ({@link #consumer(Inbound, Entry)}) enters each message with what its headers present ({@link FakeEntry#presented}), then
- * hands it on without the {@link HttpIngress#PROOF_HEADERS} and with the {@link HttpIngress#PLATFORM_COOKIES} cut from its
- * {@code cookie}, both in any case, as the node's HTTP port does, and a refused one
- * fails its sender's send with a {@link NackException} that carries the refusal's code. Passes
+ * ({@link #consumer(Inbound, Entry)}) enters each message with what its headers present ({@link FakeEntry#presented}), and a
+ * refused one fails its sender's send with a {@link NackException} that carries the refusal's code. Standing in for an
+ * adapter on the node's HTTP port (it reads {@link HttpIngress#READS}), every consumer hands a message on as that port hands
+ * a request's head on: without the {@link HttpIngress#PROOF_HEADERS} and with the {@link HttpIngress#PLATFORM_COOKIES} cut
+ * ({@link FakeEntry#head}). Passes
  * {@link ComponentContract}.
  *
  * @since 0.1
@@ -208,19 +207,25 @@ public final class RecordingComponent implements Component {
 
     @Override public Forms forms() { return FORMS; }
 
-    /** @throws IllegalArgumentException when {@code in} holds no connection: both directions reach one */
+    /**
+     * A consumer that hands each message on; standing in for an adapter on the node's HTTP port ({@link #reads()} is
+     * {@link HttpIngress#READS}), as that port hands a request's head on ({@link FakeEntry#head}).
+     *
+     * @throws IllegalArgumentException when {@code in} holds no connection: both directions reach one
+     */
     @Override
     public Consumer consumer(Inbound in, Function<Envelope, Future<Ack>> h) {
         Objects.requireNonNull(h, "handler");
         String key = keyOf(in.connection(), "in");
         Drain drain = new Drain();
-        return consumer(key, drain, e -> drain.deliver(h, e));
+        return consumer(key, drain, e -> drain.deliver(h, onThePort() ? withHead(e, FakeEntry.head(e.headers())) : e));
     }
 
     /**
-     * A consumer that enters each message through {@code entry} with what its headers present, and hands it on as a message
-     * of {@code in}'s flow without the {@link HttpIngress#PROOF_HEADERS} and with the {@link HttpIngress#PLATFORM_COOKIES}
-     * cut from its {@code cookie}; a refused one fails its sender's send with a {@link NackException} that carries the refusal's code and text, retryable when it waits.
+     * A consumer that enters each message through {@code entry} with what its headers present ({@link FakeEntry#presented}),
+     * and hands it on as a message of {@code in}'s flow; standing in for an adapter on the node's HTTP port ({@link #reads()}
+     * is {@link HttpIngress#READS}), as that port hands a request's head on ({@link FakeEntry#head}). A refused one fails its
+     * sender's send with a {@link NackException} that carries the refusal's code and text, retryable when it waits.
      *
      * @throws IllegalArgumentException when {@code in} holds no connection: both directions reach one
      */
@@ -231,25 +236,21 @@ public final class RecordingComponent implements Component {
         Drain drain = new Drain();
         return consumer(key, drain, e -> entry.enter(FakeEntry.presented(e.headers(), Presented.Via.of("", true))).transform(entered -> {
             // taken in as a message of this sender's flow, as a transport hands its receiver the bytes and headers it was sent
-            Map<String, String> headers = new HashMap<>(e.headers().asMap());
-            headers.keySet().removeIf(name -> HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(Locale.ROOT)));
-            for (String name : List.copyOf(headers.keySet())) {
-                if (!name.equalsIgnoreCase("cookie")) continue;
-                String rest = String.join(";", List.of(headers.get(name).split(";")).stream().filter(pair -> !HttpIngress.PLATFORM_COOKIES.contains(cookieName(pair))).toList()).strip();
-                if (rest.isEmpty()) headers.remove(name);
-                else headers.put(name, rest);
-            }
-            Envelope taken = new Envelope(e.id(), in.flow(), e.step(), new Headers(headers), e.props(), e.keys(), e.body(), e.attachments(), e.views());
+            Envelope taken = new Envelope(e.id(), in.flow(), e.step(), onThePort() ? FakeEntry.head(e.headers()) : e.headers(), e.props(), e.keys(),
+                    e.body(), e.attachments(), e.views());
             if (entered.succeeded()) return drain.deliver(entered.result(), taken);
             if (entered.cause() instanceof Refused r) return Future.failedFuture(new NackException(r.code() + ": " + r.getMessage(), r.retryAfter().isPresent()));
             return Future.failedFuture(entered.cause());
         }));
     }
 
-    /** The name of a cookie in a {@code cookie} pair: what comes before its first {@code =}, trimmed. */
-    private static String cookieName(String pair) {
-        int eq = pair.indexOf('=');
-        return (eq < 0 ? pair : pair.substring(0, eq)).strip();
+    /** Whether it stands in for an adapter on the node's HTTP port: it reads what that port reads. */
+    private boolean onThePort() {
+        return reads.equals(HttpIngress.READS);
+    }
+
+    private static Envelope withHead(Envelope e, Headers head) {
+        return head == e.headers() ? e : new Envelope(e.id(), e.flow(), e.step(), head, e.props(), e.keys(), e.body(), e.attachments(), e.views());
     }
 
     private Consumer consumer(String key, Drain drain, Function<Envelope, Future<Ack>> tracked) {
