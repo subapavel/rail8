@@ -55,8 +55,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The answer of a save and of a delete through the pool's lock, decided by where the write stood and never by the type of a
  * failure: once its {@code COMMIT} may have been sent, a lost reply, a FATAL reply, a {@code COMMIT} call that throws and the
  * bound passing are {@link DeploymentStore.RecordUnknown}, and each of the first three is seen to have landed whole. An ERROR reply
- * to the {@code COMMIT} of a class a commit is refused with is read by its transaction's status: aborted (its severity in English
- * or in another language) is a known refusal, committed is the written record, anything else is unknown. A failure before the
+ * to the {@code COMMIT} of a class a commit is refused with is read by the write's token and its transaction's status: its token
+ * in the pool's row is the written record; else aborted (its severity in English or in another language) is a known refusal;
+ * anything else, committed without the token among it, is unknown. A failure before the
  * {@code COMMIT}, a bound that passes before it or before the record changes, and a bound that cannot be armed are known, and each
  * of those leaves the record, the generation and the audit as they were.
  *
@@ -684,7 +685,7 @@ class PgDeploymentStoreCommitIT {
 
     /**
      * The server commits and the COMMIT is answered with an ERROR of a class a commit is refused with (40003), as an error that
-     * comes after the commit landed: the transaction's status is committed, so the write succeeds, answering the generation the
+     * comes after the commit landed: the write's token is in the pool's row, so the write succeeds, answering the generation the
      * pool holds, and the next write on the lock starts from it.
      */
     @ParameterizedTest
