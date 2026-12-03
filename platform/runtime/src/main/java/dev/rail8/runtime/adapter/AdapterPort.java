@@ -15,7 +15,8 @@ import java.util.Optional;
 
 /**
  * The node's HTTP port as one adapter sees it: an endpoint mounts its {@code address} under the adapter's prefix,
- * {@code "/" + type}, as a legacy component's sender mounts under its scheme's prefix; everything else is the port's.
+ * {@code "/" + type}, as a legacy component's sender mounts under its scheme's prefix, and a mount by name takes that type only;
+ * everything else is the port's.
  */
 @SuppressWarnings("deprecation")   // the port's mount by scheme, which both paths share
 record AdapterPort(String type, HttpIngress port) implements HttpIngress {
@@ -25,8 +26,12 @@ record AdapterPort(String type, HttpIngress port) implements HttpIngress {
         Objects.requireNonNull(port, "port");
     }
 
+    /** Mounts under the adapter's own type only; another name fails the mount with an {@link IllegalArgumentException}. */
     @Override
     public Future<Mount> mount(String scheme, Inbound in, Handler<HttpServerRequest> requests) {
+        if (!type.equals(scheme)) {
+            return Future.failedFuture(new IllegalArgumentException("adapter '" + type + "' mounts under its own type, not '" + scheme + "'"));
+        }
         return port.mount(scheme, in, requests);
     }
 

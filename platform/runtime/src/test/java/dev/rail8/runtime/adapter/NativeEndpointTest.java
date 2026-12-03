@@ -213,6 +213,28 @@ class NativeEndpointTest {
         assertEquals(Optional.of("/web"), component.httpPrefix());
     }
 
+    @Test
+    @SuppressWarnings("deprecation")   // the port's mount by scheme, which an adapter still reaches
+    void theMountByNameTakesOnlyTheAdaptersOwnType() {
+        List<Object> mounted = new CopyOnWriteArrayList<>();
+        dev.rail8.api.plugin.HttpIngress port = (scheme, in, requests) -> {
+            mounted.add(scheme);
+            return Future.failedFuture("recorded");
+        };
+        Description web = Description.of("web", "0.5").forms(new Forms(Settings.NONE, Settings.of(dev.rail8.api.plugin.HttpIngress.ADDRESS),
+                Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))).receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).onNodePort()).build();
+        AdapterComponent component = component(web, (Receive.Listener) Future::succeededFuture, port);
+        dev.rail8.api.plugin.HttpIngress seen = ((NativeConsumer) component.consumer(new Inbound("pkg/in", Optional.empty(), Map.of("address", "/orders"), 1024), flow))
+                .endpoint().adapter().http();
+        Inbound in = new Inbound("pkg/in", Optional.empty(), Map.of("address", "/orders"), 1024);
+
+        Future<?> other = seen.mount("hook", in, req -> {});
+        seen.mount("web", in, req -> {}).otherwiseEmpty().await();
+
+        assertInstanceOf(IllegalArgumentException.class, other.cause(), "another type's name is refused");
+        assertEquals(List.of("web"), mounted, "only its own type reaches the port");
+    }
+
     AdapterComponent component(Description description, Receive part, dev.rail8.api.plugin.HttpIngress port) {
         return new AdapterComponent(adapter(description, part), description,
                 new dev.rail8.api.plugin.ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), port));
