@@ -232,11 +232,13 @@ class PgIntakeHandoffGroupIT {
     }
 
     /**
-     * Both slots of the worker's room (two) reserved, then given back: nothing holds room. Asked once every claim answered: while a
-     * wake's claim is out, the worker knows a backlog and reserves nothing.
+     * Both slots of the worker's room (two) reserved, then given back: nothing holds room. Asked once a poll of the worker returned,
+     * so the worker has taken in the answer to every claim it sent before: while a claim is out, and until the worker has read its
+     * answer, it knows a backlog and reserves nothing. The queue answering is not enough: the worker reads the answer after it.
      */
     void roomIsBack(String why) {
-        PgIntakeHandoffIT.until(() -> claims.answered.get() == claims.calls.get(), () -> "fixture: every claim answered, " + claims.answered + " of " + claims.calls);
+        Future<Integer> polled = settled(worker.poll());
+        assertTrue(polled.succeeded(), "fixture: a poll of the worker returned: " + polled.cause());
         Optional<FlowWorker.Slot> first = workers.reserve(FLOW);
         Optional<FlowWorker.Slot> second = workers.reserve(FLOW);
         first.ifPresent(s -> s.cancel(false));
@@ -264,7 +266,8 @@ class PgIntakeHandoffGroupIT {
             assertTrue(settled(save).failed(), "a commit in doubt fails every member: " + save);
             assertTrue(causes(save.cause()).stream().anyMatch(c -> c.contains("57P01")), "with the lost reply: " + causes(save.cause()));
         }
-        PgIntakeHandoffIT.until(() -> timer.refused.get() == 1, () -> "fixture: a slot's cancel met the refusing timer (the slot calls follow the answers)");
+        PgIntakeHandoffIT.until(() -> claims.calls.get() == 2, () -> "the worker woken, which the intake does after it gave every slot back: claims " + claims.calls.get());
+        assertEquals(1, timer.refused.get(), "fixture: a slot's cancel met the refusing timer");
         assertEquals(NODE, lockedBy("m-1"), "fixture: the commit landed, both rows leased to the node");
         assertEquals(NODE, lockedBy("m-2"));
         assertEquals(2, List.copyOf(a.blobs.openSaves()).size(), "in doubt: both members stay open in the store");
