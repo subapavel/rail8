@@ -695,8 +695,9 @@ class PgDeploymentStoreCommitIT {
 
     /**
      * The server refuses the COMMIT with an ERROR, its severity field (S) in the session's language: {@code ERROR}, or
-     * {@code FEHLER} as a German server sends every error. The refusal is known as soon as it is received: a connection lost
-     * right after it (a statement that follows it is cut) changes nothing, and nothing was written.
+     * {@code FEHLER} as a German server sends every error. The refusal is known once its transaction's status, asked on the pool,
+     * says aborted: a lock connection lost right after it (a statement that follows it is cut) changes nothing, and nothing was
+     * written.
      */
     @ParameterizedTest
     @MethodSource("writesAndSpellings")
