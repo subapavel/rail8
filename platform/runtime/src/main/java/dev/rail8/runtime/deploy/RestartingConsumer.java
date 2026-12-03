@@ -8,6 +8,8 @@ import io.vertx.core.Promise;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeoutException;
@@ -38,8 +40,11 @@ import java.util.function.UnaryOperator;
  * ignored.
  *
  * <p>{@link #stop()} cancels the next attempt, waits for the attempt in flight and stops the inner that runs; it completes as
- * that stop did, once every inner stopped here before has stopped too (except one whose start never completed). No attempt
- * follows it.
+ * that stop did, once every inner stopped here before has stopped too, except one whose start had not completed by the time
+ * the stop began. No attempt follows it.
+ *
+ * <p>Every arming of the next attempt (a retry, a break's, a restart's) replaces the one before it: a task of an earlier
+ * arming that the timer had already taken when it was cancelled starts nothing.
  *
  * <p>Logs: a WARNING, with the cause's stack trace, on the first failure since the consumer last ran; DEBUG on each failure
  * after it; INFO when it runs again.
@@ -87,12 +92,17 @@ final class RestartingConsumer implements Consumer {
     private boolean warned;
     private Waiting waiting;
     private Timer.Cancellable next = () -> false;
+    /** Counts the armings of the next attempt; a timer task starts an attempt only while its arming is the latest. */
+    private long armed;
     /** Completes once the attempt in flight ended; complete when none runs. */
     private Future<Void> attempt = Future.succeededFuture();
     /** Completes once the last inner given up here has stopped, also after a late start: what the next attempt waits for. */
     private Future<Void> gone = Future.succeededFuture();
-    /** The stops called here, settled, for stop() to wait for. */
-    private Future<Void> stopped = Future.succeededFuture();
+    /**
+     * Each stop of an inner called or owed here that has not settled yet, with the start it follows: stop() waits for those
+     * whose start had completed by the time it began. An entry leaves once its stop settled.
+     */
+    private final List<Owed> owed = new ArrayList<>();
     /** What stop() returns, once it was called. */
     private Future<Void> stop;
 
@@ -173,14 +183,14 @@ final class RestartingConsumer implements Consumer {
         stopRequested.tryComplete();
         inFlight.transform(ended -> {
             Consumer running;
-            Future<Void> before;
+            List<Future<Void>> before = new ArrayList<>();
             synchronized (this) {
                 running = current;
                 current = null;
-                before = stopped;
+                for (Owed each : owed) if (each.start().isComplete()) before.add(each.down());
             }
             Future<Void> last = running == null ? Future.succeededFuture() : call(running::stop);
-            return Future.join(last, before).transform(both -> last);
+            return Future.join(last, Future.join(before)).transform(both -> last);
         }).onComplete(done);
         return done.future();
     }
@@ -214,18 +224,24 @@ final class RestartingConsumer implements Consumer {
             } else if (waiting == null) {
                 return;   // a failed start not tried again, or a restart's attempt already due: nothing runs, nothing waits
             }
-            next.cancel();
-            next = timer.schedule(Duration.ZERO, this::fire);
+            arm(Duration.ZERO);
         }
         if (inner != null) giveUp(inner, Future.succeededFuture(), down);
         LOG.log(System.Logger.Level.INFO, "flow '" + flow + "': its consumer starts again: the configuration of its connection changed");
     }
 
-    /** The timer's task: the next attempt on a virtual thread of its own, never on the timer's thread. */
-    private void fire() {
+    /** Arms the next attempt {@code delay} from now in place of the one armed before. Called under the lock. */
+    private void arm(Duration delay) {
+        long owner = ++armed;
+        next.cancel();
+        next = timer.schedule(delay, () -> fire(owner));
+    }
+
+    /** The timer's task of arming {@code owner}: the next attempt on a virtual thread of its own, never on the timer's thread. */
+    private void fire(long owner) {
         Promise<Void> ended = Promise.promise();
         synchronized (this) {
-            if (stopping) return;   // fired as stop() cancelled it
+            if (stopping || owner != armed) return;   // fired as stop() cancelled it, or a later arming replaced it
             attempt = ended.future();
         }
         Thread.ofVirtual().name("rail8-consumer-" + flow).start(() -> {
@@ -317,7 +333,7 @@ final class RestartingConsumer implements Consumer {
         int after;
         synchronized (this) {
             if (stopping) {
-                stopped = Future.join(stopped, settled(call(inner::stop), "its consumer, started as the flow stopped, did not stop")).mapEmpty();
+                owe(Future.succeededFuture(), settled(call(inner::stop), "its consumer, started as the flow stopped, did not stop"));
                 return;
             }
             current = inner;
@@ -349,14 +365,29 @@ final class RestartingConsumer implements Consumer {
 
     /**
      * Records the stop of an inner about to be given up, whose start {@code call} has run or still runs: the next attempt waits
-     * for {@code down}, and so does stop() once that call completed. Called under the lock; completed by {@link #giveUp}.
+     * for {@code down}, and so does a stop() that begins once that call completed. Called under the lock; completed by
+     * {@link #giveUp}.
      */
     private Promise<Void> givingUp(Future<Void> call) {
         Promise<Void> down = Promise.promise();
         gone = down.future();
-        if (call.isComplete()) stopped = Future.join(stopped, down.future()).mapEmpty();
+        owe(call, down.future());
         return down;
     }
+
+    /** Keeps {@code down}, the stop of an inner that follows its start {@code start}, in {@link #owed} until it settles. Called under the lock. */
+    private void owe(Future<Void> start, Future<Void> down) {
+        Owed entry = new Owed(start, down);
+        owed.add(entry);
+        down.onComplete(settled -> {
+            synchronized (this) {
+                owed.remove(entry);
+            }
+        });
+    }
+
+    /** A stop owed here: the inner's start, and its stop, which completes once that start completed and the stop settled. */
+    private record Owed(Future<Void> start, Future<Void> down) {}
 
     /** Stops {@code inner}, once its start {@code call} completed, and completes {@code down} when that stop settled. */
     private void giveUp(Consumer inner, Future<Void> call, Promise<Void> down) {
@@ -380,7 +411,7 @@ final class RestartingConsumer implements Consumer {
             waiting = new Waiting(n, clock.instant().plus(delay), cause);
             warn = !warned;
             warned = true;
-            next = timer.schedule(delay, this::fire);
+            arm(delay);
         }
         Throwable shown = scrubbed.apply(cause);
         String text = "flow '" + flow + "': its consumer " + what + " (" + shown + "); it starts again in " + delay + " (failure " + n + " in a row)";
@@ -388,9 +419,13 @@ final class RestartingConsumer implements Consumer {
         else LOG.log(System.Logger.Level.DEBUG, text);
     }
 
-    /** {@code call}'s future; a throw fails it. */
+    /** The future {@code call} returned, itself and no copy, so whether it completed is read as it is; a throw or no future fails it. */
     private static Future<Void> call(Supplier<Future<Void>> call) {
-        return Future.future(done -> call.get().onComplete(done));
+        try {
+            return Objects.requireNonNull(call.get(), "the consumer answered no future");
+        } catch (Throwable failed) {   // an Error of a plugin's consumer too: the call fails, as a failed future would
+            return Future.failedFuture(failed);
+        }
     }
 
     /** {@code call} once settled, never failed: a failure is a WARNING saying {@code what}. */
