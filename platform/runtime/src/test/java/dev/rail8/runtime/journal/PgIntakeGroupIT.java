@@ -16,6 +16,7 @@ import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.pgclient.PgBuilder;
+import io.vertx.pgclient.PgConnectOptions;
 import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
@@ -643,6 +644,128 @@ class PgIntakeGroupIT {
         stillLocal("m-1");
     }
 
+    /**
+     * A commit call that throws drops its session while the client still holds its transaction, and that session's ROLLBACK goes
+     * unanswered: its socket is closed at once all the same, and with one commit connection allowed the next save connects only
+     * after that close — never two sessions of the intake at once.
+     */
+    @Test
+    void aDroppedSessionCountsUntilItsSocketClosed() throws Exception {
+        open(group(64, 1), 2);
+        List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        intake = new PgIntake(counted, throwingAtCommit(logging(committing(), events), null, new IllegalStateException("commit threw, by the test")),
+                a.blobs, a.messages, a.queue, timer, group(64, 1));
+        PgWire.HeldReply rollback = wire.holdReplyTo(PgWire.query("ROLLBACK"));
+        try {
+            Future<String> first = call("m-1", undecided());
+            Future<String> second = call("m-2", undecided());
+            failedWith(first, "m-1", "commit threw, by the test");
+            saved(second, "m-2");
+            int closed = events.indexOf("closed 1");
+            assertTrue(closed >= 0 && closed < events.indexOf("connect 2"), "the first closed before the second connects: " + events);
+        } finally {
+            rollback.release();
+        }
+    }
+
+    /**
+     * A save whose write the server refuses, its ROLLBACK never answered: the commit connection's silence bound closes it, the save
+     * fails, and the next save commits on a connection of its own.
+     */
+    @Test
+    void aRollbackNeverAnsweredEndsAtTheConnectionsSilence() throws Exception {
+        open(group(64, 1), 2);
+        intake = new PgIntake(counted, PgIntake.connecting(vertx, commitOptions(), new dev.rail8.runtime.time.VertxTimer(vertx), Duration.ofSeconds(5),
+                Duration.ofMillis(300)), a.blobs, a.messages, a.queue, timer, group(64, 1));
+        sql("create function refuse_first() returns trigger language plpgsql as $$ begin "
+                + "if new.id = 'm-1' then raise exception 'refused by the test'; end if; return new; end $$");
+        sql("create trigger refuse_first before insert on work for each row execute function refuse_first()");
+        PgWire.HeldReply rollback = wire.holdReplyTo(PgWire.query("ROLLBACK"));
+        try {
+            Future<String> first = call("m-1", undecided());
+            Future<String> second = call("m-2", undecided());
+            failedWith(first, "m-1", "refused by the test");
+            saved(second, "m-2");
+        } finally {
+            rollback.release();
+        }
+        savedWhole("m-2");
+        nothingOf("m-1");
+    }
+
+    /** A commit connection the server closed while it waited for the next group is never handed to one: the next save commits. */
+    @Test
+    void aCommitConnectionTheServerClosedIsNeverHandedToASave() throws Exception {
+        open(group(64, 1), 2);
+        intake = new PgIntake(counted, JournalWorld.committing(vertx, commitOptions()), a.blobs, a.messages, a.queue, timer, group(64, 1));
+        saved(call("m-1", undecided()), "m-1");
+        java.util.Collection<?> idle = (java.util.Collection<?>) field(intake, "idle");
+        assertEquals(1, idle.size(), "fixture: its connection kept for the next group");
+        String ended = db.pool().query("select string_agg(pg_terminate_backend(pid)::text, ',') from pg_stat_activity where application_name = 'intake-commits'")
+                .execute().await().iterator().next().getString(0);
+        assertEquals("true", ended, "fixture: the one commit session ended by the server");
+        SegmentSweepIT.until(idle::isEmpty, () -> "the closed connection out of the idle ones");
+        saved(call("m-2", undecided()), "m-2");
+        savedWhole("m-2");
+    }
+
+    /**
+     * Two connects in flight fail one after the other, each starting its backoff (100 ms, then 200 ms): the first backoff's timer
+     * leaves the second running, so a save in between fails with the second failure and connects nothing.
+     */
+    @Test
+    void anOlderBackoffNeverEndsANewerOne() throws Exception {
+        open(group(64, 2), 2);
+        List<Promise<SqlConnection>> connects = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Supplier<Future<SqlConnection>> pending = () -> {
+            Promise<SqlConnection> connect = Promise.promise();
+            connects.add(connect);
+            return connect.future();
+        };
+        intake = new PgIntake(counted, pending, a.blobs, a.messages, a.queue, timer, group(64, 2));
+        Future<String> first = call("m-1", undecided());
+        Future<String> second = call(arrive("m-2"), "K-2", undecided());
+        clock.advance(WINDOW);
+        SegmentSweepIT.until(() -> connects.size() == 2, () -> "fixture: both groups connecting, " + connects.size());
+        connects.get(0).fail(new IllegalStateException("the first connect refused, by the test"));
+        connects.get(1).fail(new IllegalStateException("the second connect refused, by the test"));
+        failedWith(first, "m-1", "the first connect refused");
+        failedWith(second, "m-2", "the second connect refused");
+        clock.advance(Duration.ofMillis(100));
+        failedWith(call("m-3", undecided()), "m-3", "the second connect refused");
+        assertEquals(2, connects.size(), "the second backoff still runs: no connect more");
+    }
+
+    /**
+     * A commit connection free, a group in flight on the other: a save waiting for its group's window longer than the intake's
+     * wait is not refused, for no connection was busy for it; the window over, it commits.
+     */
+    @Test
+    void aSaveWaitingForItsWindowIsNotRefused() throws Exception {
+        open(group(64, 2), 2);
+        intake = new PgIntake(counted, committing(), a.blobs, a.messages, a.queue, null, timer, group(64, 2),
+                dev.rail8.core.flow.WorkSignals.NONE, Duration.ofMillis(20));
+        Plug plug = plug("m-plug");
+        Future<String> save = call(arrive("m-1"), "K-2", undecided());
+        clock.advance(Duration.ofMillis(20));
+        assertFalse(save.isComplete(), "waiting for its window, not refused: " + save);
+        clock.advance(WINDOW.minusMillis(20));
+        saved(save, "m-1");
+        unplug(plug);
+    }
+
+    /** A timer that throws when the refusal is scheduled fails the save and leaves its forced record open by nothing. */
+    @Test
+    void aThrowBeforeTheWriterHasTheSaveReleasesItsRecord() throws Exception {
+        open(group(64, 1), 2);
+        dev.rail8.api.Timer throwing = (delay, task) -> { throw new IllegalStateException("no timer, by the test"); };
+        intake = new PgIntake(counted, committing(), a.blobs, a.messages, a.queue, null, throwing, NodeConfig.IntakeGroup.SINGLE,
+                dev.rail8.core.flow.WorkSignals.NONE, Duration.ofMillis(200));
+        failedWith(call("m-1", undecided()), "m-1", "no timer, by the test");
+        assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "nothing open");
+        nothingOf("m-1");
+    }
+
     /** The intake commits on connections of its own: with every connection of its pool taken, a save still commits. */
     @Test
     void aSaveCommitsWithItsPoolExhausted() throws Exception {
@@ -1103,6 +1226,37 @@ class PgIntakeGroupIT {
             Object result = invoke(method, conn, args);
             return method.getName().equals("close") && args == null ? Promise.<Void>promise().future() : result;
         }));
+    }
+
+    /** The options of the intake's commit connections through the relay, named {@code intake-commits} on the server. */
+    PgConnectOptions commitOptions() {
+        return Node.connectOptions(new NodeConfig.Pg("127.0.0.1", wire.port(), db.name(), pg.getUsername(), pg.getPassword(), 1))
+                .addProperty("application_name", "intake-commits");
+    }
+
+    /**
+     * Connections from {@code real}, the k-th logging "connect k" when asked for and "closed k" once its close completed or its
+     * close handler ran.
+     */
+    @SuppressWarnings("unchecked")
+    static Supplier<Future<SqlConnection>> logging(Supplier<Future<SqlConnection>> real, List<String> events) {
+        AtomicInteger made = new AtomicInteger();
+        return () -> {
+            int k = made.incrementAndGet();
+            events.add("connect " + k);
+            return real.get().map(conn -> proxy(SqlConnection.class, (method, args) -> {
+                if (method.getName().equals("closeHandler") && args != null) {
+                    io.vertx.core.Handler<Void> handler = (io.vertx.core.Handler<Void>) args[0];
+                    return invoke(method, conn, new Object[]{(io.vertx.core.Handler<Void>) gone -> {
+                        events.add("closed " + k);
+                        if (handler != null) handler.handle(gone);
+                    }});
+                }
+                Object result = invoke(method, conn, args);
+                if (method.getName().equals("close") && args == null) ((Future<Void>) result).onComplete(done -> events.add("closed " + k));
+                return result;
+            }));
+        };
     }
 
     /** Commit connections of the intake's own, through the relay. */

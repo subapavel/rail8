@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * A connection opened with {@link PgConnect} closes its socket when its attempt runs out of its bound on the node's timer, while
  * the server has accepted the connection and says nothing, and when it is closed. The bound is the node's own timer, so the test
- * drives the fake clock and waits for no real time.
+ * drives the fake clock and waits for no real time; only the silence bound is the client's own socket timer, in real time.
  */
 class PgConnectTest {
 
@@ -94,6 +94,36 @@ class PgConnectTest {
             Peer socket = server.awaitConnection();
             connection.close().await(DEADLINE_SECONDS, TimeUnit.SECONDS);
             assertTrue(socket.closedByClient(), "the socket was closed with the connection");
+        }
+    }
+
+    /**
+     * A connection closed while its transaction is open and the server answers nothing: the client would send a ROLLBACK and wait
+     * for it before closing, so the socket is closed at once instead — the server ends the transaction with the session.
+     */
+    @Test
+    void aConnectionClosedInsideATransactionTheServerNeverAnswersClosesItsSocket() throws Exception {
+        FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
+        try (SilentServer server = SilentServer.acceptingLogin()) {
+            PgConnection connection = PgConnect.open(vertx, server.options(), new FakeTimer(clock), BOUND).await(DEADLINE_SECONDS, TimeUnit.SECONDS);
+            Peer socket = server.awaitConnection();
+            connection.begin();   // never answered: the transaction stays open
+            connection.close();
+            assertTrue(socket.closedByClient(), "the socket was closed without waiting for a ROLLBACK");
+        }
+    }
+
+    /** A connection whose socket reads and writes no byte for its silence bound is closed by the client, a statement in flight failing. */
+    @Test
+    void aConnectionSilentForItsBoundIsClosed() throws Exception {
+        FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
+        try (SilentServer server = SilentServer.acceptingLogin()) {
+            PgConnection connection = PgConnect.open(vertx, server.options(), new FakeTimer(clock), BOUND, Duration.ofMillis(200))
+                    .await(DEADLINE_SECONDS, TimeUnit.SECONDS);
+            Peer socket = server.awaitConnection();
+            Future<?> query = connection.query("select 1").execute();
+            assertTrue(socket.closedByClient(), "closed after its silence");
+            assertTrue(query.transform(done -> Future.succeededFuture(done.failed())).await(DEADLINE_SECONDS, TimeUnit.SECONDS), "the statement failed");
         }
     }
 
