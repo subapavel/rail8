@@ -94,6 +94,9 @@ final class Rules {
         return fromRuntimeImage && !p.startsWith("java.sql") && !p.startsWith("javax.sql");
     });
 
+    /** The nullness annotations of the adapter contract (JSpecify). */
+    private static final DescribedPredicate<JavaClass> NULLNESS = resideInAPackage("org.jspecify.annotations");
+
     private static final DescribedPredicate<JavaClass> VERTX_ALLOWED =
             describe("the allowed Vert.x types " + VERTX_ALLOWLIST, c -> VERTX_ALLOWLIST.contains(c.getName()));
 
@@ -152,11 +155,18 @@ final class Rules {
     }
 
     static final ArchRule ENTRY_SURFACE = namesOnly(ENTRY, ENTRY_VERTX);
+
+    /**
+     * The adapter's scope ({@code AdapterScope}), the one class of the adapter contract that names the node's Vert.x and its
+     * HTTP port, the plugin contract's {@code HttpIngress}.
+     */
+    static final String ADAPTER_SCOPE = "dev.rail8.api.adapter.AdapterScope";
+    static final ArchRule ADAPTER_SCOPE_SURFACE = namesOnly(ADAPTER_SCOPE, Set.of(VERTX));
     static final ArchRule ENTRY_SIGNATURES = signaturesNameOnlyTheAllowlist(ENTRY);
 
     static final ArchRule API_SURFACE = classes().that().resideInAPackage(API).and().resideOutsideOfPackage(PLUGIN_CONTRACT)
-            .and().doNotHaveFullyQualifiedName(ENTRY)
-            .should().onlyDependOnClassesThat(JDK.or(resideInAnyPackage(API)).or(VERTX_ALLOWED))
+            .and().doNotHaveFullyQualifiedName(ENTRY).and().doNotHaveFullyQualifiedName(ADAPTER_SCOPE)
+            .should().onlyDependOnClassesThat(JDK.or(resideInAnyPackage(API)).or(VERTX_ALLOWED).or(NULLNESS))
             .because("api uses the JDK plus Vert.x Future/Buffer/ReadStream/WriteStream and nothing else (CLAUDE.md, ARCHITECTURE §12)");
 
     static final ArchRule PLUGIN_SURFACE = classes().that().resideInAPackage(PLUGIN_CONTRACT)
@@ -165,7 +175,7 @@ final class Rules {
                     + " are the types the plugin contract adds to api's surface");
 
     static final ArchRule NOTHING_ELSE_NAMES_THE_PLUGIN_CONTRACT = noClasses().that().resideInAnyPackage(API, CORE)
-            .and().resideOutsideOfPackage(PLUGIN_CONTRACT)
+            .and().resideOutsideOfPackage(PLUGIN_CONTRACT).and().doNotHaveFullyQualifiedName(ADAPTER_SCOPE)
             .should().dependOnClassesThat().resideInAPackage(PLUGIN_CONTRACT)
             .because("the rest of api and core never reach " + VERTX + ", not even through the plugin contract");
 

@@ -5,6 +5,7 @@ import dev.rail8.api.CredentialKind;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.Presented;
 import dev.rail8.api.Refused;
+import dev.rail8.api.adapter.EndpointScope;
 import dev.rail8.api.settings.Field;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
@@ -50,7 +51,7 @@ public interface HttpIngress {
      * The setting {@code address} of a sender: the path under the adapter's prefix that senders call, such as
      * {@code /orders}, matched exactly. A component with a prefix lists this field in its flow form.
      */
-    Field ADDRESS = Field.text("address", "Address", "The path under the adapter's prefix on the node's HTTP port that senders call, "
+    Field<String> ADDRESS = Field.text("address", "Address", "The path under the adapter's prefix on the node's HTTP port that senders call, "
             + "such as /orders; matched exactly.").required().pattern(ADDRESS_PATTERN).in();
 
     /** The kinds the port reads for every adapter on it: what such an adapter answers from {@link Component#reads()}. */
@@ -123,8 +124,27 @@ public interface HttpIngress {
      * back, and starts the consumer again with back-off after a restore or a break. It may be called on any thread.
      *
      * @since 0.4
+     * @deprecated an adapter mounts its endpoint with {@link #mount(EndpointScope, Handler)}; this stays for the components
+     *             that have not moved onto the adapter contract
      */
+    @Deprecated(since = "0.5")
     Future<Mount> mount(String scheme, Inbound in, Handler<HttpServerRequest> requests);
+
+    /**
+     * Mounts the endpoint {@code endpoint} of an adapter that receives on this port: the path is {@code "/"} and the adapter's
+     * type followed by the endpoint's checked {@code address} setting, matched exactly against a request's path (the query
+     * aside, case-sensitive). {@code requests} is called as for {@link #mount(String, Inbound, Handler)}, and the mount drains
+     * as that one does: its {@link Mount#close()} completes once every request handed to {@code requests} has ended.
+     *
+     * <p>The future fails, and nothing is mounted, with an {@link IllegalStateException} when a mount that is not closed holds
+     * the path or the port takes no mounts. The node's port overrides it; the default fails, as a port that is no node's
+     * mounts nothing.
+     *
+     * @since 0.5
+     */
+    default Future<Mount> mount(EndpointScope endpoint, Handler<HttpServerRequest> requests) {
+        return Future.failedFuture(new IllegalStateException("flow '" + endpoint.flow() + "': no HTTP port is open here"));
+    }
 
     /**
      * What the caller of a request this port handed to a mount presented. The first proof present decides, in this order:

@@ -14,7 +14,10 @@ import java.util.Optional;
  * @param settings the settings in the flow, by field name; an immutable copy
  * @param maxBodyBytes the largest body taken, in bytes, at least 1: the flow's {@code limits.maxBodyBytes}
  * @since 0.4
+ * @deprecated the adapter contract, {@link dev.rail8.api.adapter.Adapter}, replaces it; it stays until the last shipped
+ *             component has moved onto that contract
  */
+@Deprecated(since = "0.5")
 public record Inbound(String flow, Optional<Connection> connection, Map<String, Object> settings, long maxBodyBytes) {
 
     public Inbound {

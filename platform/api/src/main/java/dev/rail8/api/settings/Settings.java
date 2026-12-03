@@ -85,17 +85,17 @@ public final class Settings {
     }
 
     private final boolean described;
-    private final List<Field> fields;
-    private final Map<String, Field> byName;
+    private final List<Field<?>> fields;
+    private final Map<String, Field<?>> byName;
     private final List<List<String>> groups;
     private final Map<String, Object> json;
 
-    private Settings(boolean described, List<Field> fields, List<List<String>> groups) {
+    private Settings(boolean described, List<Field<?>> fields, List<List<String>> groups) {
         this.described = described;
         this.fields = fields;
         this.groups = groups;
-        Map<String, Field> m = new HashMap<>();
-        for (Field f : fields) m.put(f.name(), f);
+        Map<String, Field<?>> m = new HashMap<>();
+        for (Field<?> f : fields) m.put(f.name(), f);
         this.byName = m;
         this.json = buildJson();
     }
@@ -109,12 +109,12 @@ public final class Settings {
      *                                  value it never has; naming the tab when one id has two labels; or when a limit
      *                                  is passed
      */
-    public static Settings of(Field... fields) {
-        List<Field> list = List.of(fields);
+    public static Settings of(Field<?>... fields) {
+        List<Field<?>> list = List.of(fields);
         if (list.size() > MAX_FIELDS) throw new IllegalArgumentException("a description holds at most 256 fields");
-        Map<String, Field> before = new HashMap<>();
+        Map<String, Field<?>> before = new HashMap<>();
         Map<String, Tab> tabs = new LinkedHashMap<>();
-        for (Field f : list) {
+        for (Field<?> f : list) {
             if (before.containsKey(f.name())) throw new IllegalArgumentException("field '" + f.name() + "' is described twice");
             if (NODE_KEYS.contains(f.name()) && f.serves(Direction.IN)) {
                 throw new IllegalArgumentException("field '" + f.name() + "': the node sets it on every in endpoint");
@@ -132,7 +132,7 @@ public final class Settings {
         return new Settings(true, list, List.of());
     }
 
-    private static void checkShownBy(Field f, Field by) {
+    private static void checkShownBy(Field<?> f, Field<?> by) {
         String at = "field '" + f.name() + "': visible when '" + f.shownBy() + "'";
         if (by == null) throw new IllegalArgumentException(at + ", which is no field declared before it");
         if (by.type() != Field.Type.CHOICE && by.type() != Field.Type.BOOLEAN) {
@@ -157,9 +157,9 @@ public final class Settings {
         String at = "exactly one of " + group + ": ";
         if (group.size() < 2 || new HashSet<>(group).size() != group.size()) throw new IllegalArgumentException(at + "at least two fields, none twice");
         if (groups.size() >= MAX_GROUPS) throw new IllegalArgumentException(at + "a description holds at most 16 groups");
-        Field first = byName.get(group.get(0));
+        Field<?> first = byName.get(group.get(0));
         for (String name : group) {
-            Field f = byName.get(name);
+            Field<?> f = byName.get(name);
             if (f == null) throw new IllegalArgumentException(at + "'" + name + "' is no field");
             if (f.isRequired()) throw new IllegalArgumentException(at + "'" + name + "' is required");
             if (f.hasDefault()) throw new IllegalArgumentException(at + "'" + name + "' has a default");
@@ -173,12 +173,12 @@ public final class Settings {
     }
 
     /** The fields in declaration order. */
-    List<Field> fields() {
+    List<Field<?>> fields() {
         return fields;
     }
 
     /** The field named {@code name}, if the form has one. */
-    Field field(String name) {
+    Field<?> field(String name) {
         return byName.get(name);
     }
 
@@ -190,7 +190,7 @@ public final class Settings {
     /** The default of every field serving {@code direction} that has one, by name; a whole number as a {@code long}. */
     public Map<String, Object> defaults(Direction direction) {
         Map<String, Object> m = new LinkedHashMap<>();
-        for (Field f : fields) if (f.hasDefault() && f.serves(direction)) m.put(f.name(), f.byDefault());
+        for (Field<?> f : fields) if (f.hasDefault() && f.serves(direction)) m.put(f.name(), f.byDefault());
         return Collections.unmodifiableMap(m);
     }
 
@@ -215,7 +215,7 @@ public final class Settings {
      * @since 0.4
      */
     public Set<dev.rail8.api.Secret.Kind> kinds(String name) {
-        Field f = byName.get(Objects.requireNonNull(name, "name"));
+        Field<?> f = byName.get(Objects.requireNonNull(name, "name"));
         return f == null ? Set.of() : f.kinds();
     }
 
@@ -240,7 +240,7 @@ public final class Settings {
         List<Problem> problems = new ArrayList<>();
         Map<String, Object> values = new HashMap<>();
         Set<String> shown = new HashSet<>();
-        for (Field f : fields) {
+        for (Field<?> f : fields) {
             Object value = options.get(f.name());
             if (value != null) values.put(f.name(), value);
             else if (f.hasDefault()) values.put(f.name(), f.byDefault());
@@ -248,7 +248,7 @@ public final class Settings {
             Object control = by == null ? null : values.get(by);
             if (by == null || (shown.contains(by) && control != null && f.shownFor().contains(control))) shown.add(f.name());
         }
-        for (Field f : fields) {
+        for (Field<?> f : fields) {
             if (direction == Direction.IN && NODE_KEYS.contains(f.name())) continue;
             Object value = options.get(f.name());
             String path = pointer(f.name());
@@ -305,12 +305,12 @@ public final class Settings {
     private Map<String, Object> buildJson() {
         List<Tab> tabs = new ArrayList<>();
         tabs.add(Tab.GENERAL);
-        for (Field f : fields) if (!f.tab().common() && !tabs.contains(f.tab())) tabs.add(f.tab());
+        for (Field<?> f : fields) if (!f.tab().common() && !tabs.contains(f.tab())) tabs.add(f.tab());
         tabs.addAll(Tab.COMMON.subList(1, Tab.COMMON.size()));
         List<Object> tabJson = new ArrayList<>();
         for (Tab t : tabs) tabJson.add(ordered("id", t.id(), "label", t.label(), "common", t.common()));
         List<Object> fieldJson = new ArrayList<>();
-        for (Field f : fields) fieldJson.add(f.toJson());
+        for (Field<?> f : fields) fieldJson.add(f.toJson());
         List<Object> rules = new ArrayList<>();
         for (List<String> g : groups) rules.add(ordered("kind", "exactlyOne", "fields", g));
         return ordered("described", described, "tabs", List.copyOf(tabJson), "fields", List.copyOf(fieldJson),

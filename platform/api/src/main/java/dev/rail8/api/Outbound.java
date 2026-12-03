@@ -9,7 +9,10 @@ import java.util.Optional;
  *
  * @param connection the connection, empty when the out direction reaches none
  * @since 0.4
+ * @deprecated the adapter contract, {@link dev.rail8.api.adapter.Adapter}, replaces it; it stays until the last shipped
+ *             component has moved onto that contract
  */
+@Deprecated(since = "0.5")
 public record Outbound(Optional<Connection> connection) {
 
     public Outbound {

@@ -33,9 +33,15 @@ import java.util.regex.PatternSyntaxException;
  * {@code <scheme>.field.<name>.choice.<value>}. The description at {@code GET /admin/components} carries them beside the
  * English texts, and a translation of the adapter's texts uses them.
  *
+ * <p>A field is typed by the value it holds: {@link #text} and {@link #choice} give a {@code Field<String>}, {@link #integer} a
+ * {@code Field<Long>}, {@link #bool} a {@code Field<Boolean>} and {@link #secret} a {@code Field<Secret>}, the handle of the
+ * secret; every wither keeps the type. An adapter reads a value through its scope with the same constant it describes the
+ * form with.
+ *
+ * @param <T> the type of the value an adapter reads
  * @since 0.1
  */
-public final class Field {
+public final class Field<T> {
 
     /**
      * What a field holds. {@code TEXT} and {@code SECRET} are strings; a secret is shown masked, has no default, and either
@@ -104,26 +110,26 @@ public final class Field {
         this.byDefault = byDefault == null ? null : normalDefault(byDefault);
     }
 
-    private static Field of(Type type, String name, String label, String help, List<Choice> choices) {
+    private static <V> Field<V> of(Type type, String name, String label, String help, List<Choice> choices) {
         return of(type, name, label, help, choices, Set.of());
     }
 
-    private static Field of(Type type, String name, String label, String help, List<Choice> choices, Set<Secret.Kind> kinds) {
+    private static <V> Field<V> of(Type type, String name, String label, String help, List<Choice> choices, Set<Secret.Kind> kinds) {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(label, "label");
         Objects.requireNonNull(help, "help");
-        return new Field(type, name, label, help, false, null, Tab.GENERAL, EnumSet.allOf(Direction.class), null, null, null, null, null, choices, null, kinds, false);
+        return new Field<>(type, name, label, help, false, null, Tab.GENERAL, EnumSet.allOf(Direction.class), null, null, null, null, null, choices, null, kinds, false);
     }
 
     /** A string; {@code label} is what the form names it, 1 to 64 characters, and {@code help} what it says of it, 1 to 1000. */
-    public static Field text(String name, String label, String help) { return of(Type.TEXT, name, label, help, null); }
+    public static Field<String> text(String name, String label, String help) { return of(Type.TEXT, name, label, help, null); }
 
     /**
      * A string shown masked, never with a default; usually a reference {@code secret://<name>}. A secret field belongs to the
      * connection form only: its value reaches the adapter as a handle, {@link dev.rail8.api.Connection#secret}. It takes a
      * plain value only: {@code secret(name, label, help, Kind.VALUE)}.
      */
-    public static Field secret(String name, String label, String help) { return secret(name, label, help, Secret.Kind.VALUE); }
+    public static Field<Secret> secret(String name, String label, String help) { return secret(name, label, help, Secret.Kind.VALUE); }
 
     /**
      * A secret field that takes a secret of each of {@code kinds}, in the order given: the settings description serves them
@@ -135,7 +141,7 @@ public final class Field {
      * @throws IllegalArgumentException naming the field when {@code kinds} is empty or names a kind twice
      * @since 0.4
      */
-    public static Field secret(String name, String label, String help, Secret.Kind... kinds) {
+    public static Field<Secret> secret(String name, String label, String help, Secret.Kind... kinds) {
         Objects.requireNonNull(kinds, "kinds");
         Set<Secret.Kind> taken = new LinkedHashSet<>();
         for (Secret.Kind k : kinds) {
@@ -148,69 +154,69 @@ public final class Field {
     }
 
     /** A whole number. */
-    public static Field integer(String name, String label, String help) { return of(Type.INTEGER, name, label, help, null); }
+    public static Field<Long> integer(String name, String label, String help) { return of(Type.INTEGER, name, label, help, null); }
 
     /** True or false. */
-    public static Field bool(String name, String label, String help) { return of(Type.BOOLEAN, name, label, help, null); }
+    public static Field<Boolean> bool(String name, String label, String help) { return of(Type.BOOLEAN, name, label, help, null); }
 
     /** One of {@code choices}: 1 to 64, no value twice. */
-    public static Field choice(String name, String label, String help, Choice... choices) {
+    public static Field<String> choice(String name, String label, String help, Choice... choices) {
         return of(Type.CHOICE, name, label, help, List.copyOf(List.of(choices)));
     }
 
-    private Field with(boolean required, Object byDefault, Tab tab, Set<Direction> directions, String shownBy, List<Object> shownFor,
+    private Field<T> with(boolean required, Object byDefault, Tab tab, Set<Direction> directions, String shownBy, List<Object> shownFor,
                        Long min, Long max, String pattern) {
-        return new Field(type, name, label, help, required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern, choiceList, escape, kinds, server);
+        return new Field<>(type, name, label, help, required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern, choiceList, escape, kinds, server);
     }
 
     /** A field the endpoint must set; it has no default. While hidden by {@link #visibleWhen} it is not required. */
-    public Field required() { return with(true, byDefault, tab, directions, shownBy, shownFor, min, max, pattern); }
+    public Field<T> required() { return with(true, byDefault, tab, directions, shownBy, shownFor, min, max, pattern); }
 
     /**
      * The value the endpoint gets when it leaves the field out, which must fit the field. A whole number is kept as a
      * {@code long}.
      */
-    public Field byDefault(Object value) {
+    public Field<T> byDefault(Object value) {
         Objects.requireNonNull(value, "value");
         return with(required, value, tab, directions, shownBy, shownFor, min, max, pattern);
     }
 
     /** The tab the form shows the field on. */
-    public Field tab(Tab tab) {
+    public Field<T> tab(Tab tab) {
         Objects.requireNonNull(tab, "tab");
         return with(required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern);
     }
 
     /** A setting of in endpoints only; the last of {@code in()} and {@link #out()} wins. */
-    public Field in() { return with(required, byDefault, tab, EnumSet.of(Direction.IN), shownBy, shownFor, min, max, pattern); }
+    public Field<T> in() { return with(required, byDefault, tab, EnumSet.of(Direction.IN), shownBy, shownFor, min, max, pattern); }
 
     /** A setting of out endpoints only; the last of {@link #in()} and {@code out()} wins. */
-    public Field out() { return with(required, byDefault, tab, EnumSet.of(Direction.OUT), shownBy, shownFor, min, max, pattern); }
+    public Field<T> out() { return with(required, byDefault, tab, EnumSet.of(Direction.OUT), shownBy, shownFor, min, max, pattern); }
 
     /**
      * Shown only while {@code field}, a choice or a boolean declared earlier in the description, has one of {@code values}
      * (1 to 64). Visibility is transitive: a field shown by a hidden field is hidden too. A hidden field is never required
      * and never refused for being set, but a value it is given must still fit it.
      */
-    public Field visibleWhen(String field, Object... values) {
+    public Field<T> visibleWhen(String field, Object... values) {
         Objects.requireNonNull(field, "field");
         return with(required, byDefault, tab, directions, field, List.copyOf(List.of(values)), min, max, pattern);
     }
 
     /** The least whole number allowed. */
-    public Field min(long min) { return with(required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern); }
+    public Field<T> min(long min) { return with(required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern); }
 
     /** The greatest whole number allowed. */
-    public Field max(long max) { return with(required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern); }
+    public Field<T> max(long max) { return with(required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern); }
 
     /** The least and the greatest whole number allowed. */
-    public Field range(long min, long max) { return with(required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern); }
+    public Field<T> range(long min, long max) { return with(required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern); }
 
     /**
      * A Java regular expression of at most 1000 characters that a text must match whole. A well-formed secret reference
      * stands in for the value and is not matched.
      */
-    public Field pattern(String regex) {
+    public Field<T> pattern(String regex) {
         Objects.requireNonNull(regex, "regex");
         return with(required, byDefault, tab, directions, shownBy, shownFor, min, max, regex);
     }
@@ -223,9 +229,9 @@ public final class Field {
      * @throws IllegalArgumentException naming the field when it is not text
      * @since 0.4
      */
-    public Field expression(Escape escape) {
+    public Field<T> expression(Escape escape) {
         Objects.requireNonNull(escape, "escape");
-        return new Field(type, name, label, help, required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern, choiceList, escape, kinds, server);
+        return new Field<>(type, name, label, help, required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern, choiceList, escape, kinds, server);
     }
 
     /**
@@ -237,8 +243,8 @@ public final class Field {
      *
      * @since 0.4
      */
-    public Field server() {
-        return new Field(type, name, label, help, required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern, choiceList, escape, kinds, true);
+    public Field<T> server() {
+        return new Field<>(type, name, label, help, required, byDefault, tab, directions, shownBy, shownFor, min, max, pattern, choiceList, escape, kinds, true);
     }
 
     /**
@@ -276,7 +282,20 @@ public final class Field {
 
     Tab tab() { return tab; }
 
-    boolean serves(Direction d) { return directions.contains(d); }
+    /**
+     * Whether the field is a setting of endpoints of {@code direction}.
+     *
+     * @since 0.5
+     */
+    public boolean serves(Direction direction) { return directions.contains(direction); }
+
+    /**
+     * Whether every checked use has a value for the field: it has a default, or it is required and always shown. An adapter
+     * reads such a field with {@code get}, and any other with {@code find}, which answers null when it is unset.
+     *
+     * @since 0.5
+     */
+    public boolean alwaysSet() { return byDefault != null || (required && shownBy == null); }
 
     Set<Direction> directions() { return directions; }
 
