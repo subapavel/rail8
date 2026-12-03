@@ -88,9 +88,9 @@ class RecordingComponentTest extends ComponentContract {
         consumer.start().await();
         Producer p = reading.producer(partner);
         Headers sent = Headers.empty().with("Authorization", "Bearer tok-1").with("authorization", "Bearer tok-2").with("X-Forwarded-Client-Cert", "c")
-                .with("cookie", "theme=dark").with("Cookie", "rail8-session=s; lang=cs").with("x-order", "42");
+                .with("cookie", "theme=dark").with("Cookie", "rail8-session=s; lang=cs; \u001crail8-session=v").with("x-order", "42");
         p.send(rt.ingress("f", sent, Buffer.buffer("a")), RecordingComponent.CALL).await();
-        assertEquals(java.util.Map.of("x-order", "42", "cookie", "lang=cs; theme=dark", Envelope.H_MESSAGE_ID, "m-1"), got.getFirst().headers().asMap());
+        assertEquals(java.util.Map.of("x-order", "42", "cookie", "lang=cs; \u001crail8-session=v; theme=dark", Envelope.H_MESSAGE_ID, "m-1"), got.getFirst().headers().asMap());
         p.close().await();
         consumer.stop().await();
     }
