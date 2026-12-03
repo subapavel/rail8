@@ -17,7 +17,10 @@ import java.util.function.Function;
  * handler of {@link Component#consumer(Inbound, Function)}.
  *
  * @since 0.4
+ * @deprecated the adapter contract, {@link dev.rail8.api.adapter.Adapter}, replaces it; it stays until the last shipped
+ *             component has moved onto that contract
  */
+@Deprecated(since = "0.5")
 public final class Entry {
 
     private final Function<Presented, Future<Function<Envelope, Future<Ack>>>> gate;

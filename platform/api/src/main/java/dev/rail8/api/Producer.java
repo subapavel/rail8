@@ -14,7 +14,10 @@ import io.vertx.core.Future;
  * settle, at the latest at their deadline; closing one never breaks another.
  *
  * @since 0.1
+ * @deprecated the adapter contract, {@link dev.rail8.api.adapter.Adapter}, replaces it; it stays until the last shipped
+ *             component has moved onto that contract
  */
+@Deprecated(since = "0.5")
 public interface Producer {
 
     /** @since 0.4 */

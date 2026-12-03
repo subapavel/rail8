@@ -74,7 +74,13 @@ public interface Plugin {
     /** The api version the plugin was built against: implement it as {@code return API;}. */
     String api();
 
-    /** The components the plugin adds, built over the node's {@code context}; none by default. */
+    /**
+     * The components the plugin adds, built over the node's {@code context}; none by default.
+     *
+     * @deprecated an adapter is found as {@link dev.rail8.api.adapter.Adapter}; this stays until the last shipped component
+     *             has moved onto that contract
+     */
+    @Deprecated(since = "0.5")
     default List<Component> components(ComponentContext context) {
         return List.of();
     }
