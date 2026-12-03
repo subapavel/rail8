@@ -2,6 +2,7 @@ package dev.rail8.runtime.deploy;
 
 import dev.rail8.api.Consumer;
 import dev.rail8.api.Timer;
+import dev.rail8.runtime.adapter.LeaseGate;
 import dev.rail8.runtime.lease.PollerLeases;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -34,6 +35,9 @@ import java.util.function.Supplier;
  * {@link Consumer#broken}, read once its start succeeded), with that cause: the node then stops this instance, which stops that
  * inner and releases the lease, and later starts a fresh one, with an owner of its own. A lease lost to another owner is no
  * break: the instance waits on standby and asks again at its next tick.
+ *
+ * <p>An inner consumer that gates its own intake on the lease ({@link LeaseGate}) is told the validity before its start and after
+ * every hold, and {@link Instant#MIN} once it is stopped: it takes no message outside the validity, also while its start runs.
  *
  * <p>{@link #stop} cancels the next tick, waits for a tick in flight, stops the inner consumer that runs (its stop awaits the file
  * in flight), then releases the lease — a failed release is a WARNING, the lease lapses after its ttl — and completes as
@@ -136,6 +140,7 @@ final class LeasedConsumer implements Consumer {
                 failing = answer == Outcome.UNKNOWN;
                 if (answer == Outcome.HELD) validUntil = t0.plus(ttl);
                 else if (answer == Outcome.REFUSED) validUntil = NONE;   // lost: another owner holds it
+                gate(inner);
                 Instant now = clock.instant();
                 if (inner == null && now.isBefore(validUntil)) {   // valid with none running: this tick's hold was confirmed
                     startInner();
@@ -188,7 +193,10 @@ final class LeasedConsumer implements Consumer {
      */
     private void startInner() {
         Future<Consumer> taken = Future.future(done -> done.complete(take()));   // the supplier's throw fails it
-        Future<Void> started = taken.compose(c -> call(c::start));
+        Future<Void> started = taken.compose(c -> {
+            gate(c);   // a consumer that gates its own intake takes messages only within the validity, also while it starts
+            return call(c::start);
+        });
         started.otherwiseEmpty().await();
         if (started.succeeded()) {
             Consumer c = taken.result();
@@ -207,6 +215,11 @@ final class LeasedConsumer implements Consumer {
         release().await();
         validUntil = NONE;
         end(started.cause());
+    }
+
+    /** Tells {@code consumer}, when it gates its intake on the lease ({@link LeaseGate}), the validity this instance holds now. */
+    private void gate(Consumer consumer) {
+        if (consumer instanceof LeaseGate gated) gated.leaseUntil(validUntil);
     }
 
     /** Fails {@link #broken} with {@code cause}, once, and asks for no further tick. */
@@ -235,6 +248,7 @@ final class LeasedConsumer implements Consumer {
         Consumer running = inner;
         if (running == null) return;
         inner = null;
+        if (running instanceof LeaseGate gated) gated.leaseUntil(NONE);
         settled(call(running::stop), "the consumer under the poller lease " + key + " of " + owner + " did not stop cleanly").await();
     }
 

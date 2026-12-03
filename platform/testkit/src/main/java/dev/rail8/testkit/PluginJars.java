@@ -1,5 +1,6 @@
 package dev.rail8.testkit;
 
+import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.plugin.Plugin;
 
 import java.io.IOException;
@@ -35,15 +36,26 @@ public final class PluginJars {
      * @throws IllegalArgumentException a class whose class file its class loader does not have
      */
     public static Path write(Path jar, String version, List<String> providers, Class<?>... classes) throws IOException {
+        return write(jar, version, providers, List.of(), classes);
+    }
+
+    /**
+     * Writes {@code jar} as {@link #write(Path, String, List, Class[])} does, its service file
+     * {@code META-INF/services/dev.rail8.api.adapter.Adapter} naming {@code adapters}, one per line (none when there is none).
+     *
+     * @param plugins  the binary names the service file of {@link Plugin} lists
+     * @param adapters the binary names the service file of {@link Adapter} lists
+     * @return {@code jar}
+     * @throws IllegalArgumentException a class whose class file its class loader does not have
+     * @since 0.5
+     */
+    public static Path write(Path jar, String version, List<String> plugins, List<String> adapters, Class<?>... classes) throws IOException {
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
         manifest.getMainAttributes().put(Attributes.Name.IMPLEMENTATION_VERSION, version);
         try (OutputStream file = Files.newOutputStream(jar); JarOutputStream out = new JarOutputStream(file, manifest)) {
-            if (!providers.isEmpty()) {
-                out.putNextEntry(new JarEntry("META-INF/services/" + Plugin.class.getName()));
-                out.write((String.join("\n", providers) + "\n").getBytes(StandardCharsets.UTF_8));
-                out.closeEntry();
-            }
+            services(out, Plugin.class, plugins);
+            services(out, Adapter.class, adapters);
             for (Class<?> c : classes) {
                 String entry = c.getName().replace('.', '/') + ".class";
                 try (InputStream in = c.getClassLoader().getResourceAsStream(entry)) {
@@ -55,5 +67,13 @@ public final class PluginJars {
             }
         }
         return jar;
+    }
+
+    /** The service file of {@code service} naming {@code providers}; none when there is none. */
+    private static void services(JarOutputStream out, Class<?> service, List<String> providers) throws IOException {
+        if (providers.isEmpty()) return;
+        out.putNextEntry(new JarEntry("META-INF/services/" + service.getName()));
+        out.write((String.join("\n", providers) + "\n").getBytes(StandardCharsets.UTF_8));
+        out.closeEntry();
     }
 }

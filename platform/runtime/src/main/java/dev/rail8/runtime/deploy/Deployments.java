@@ -45,6 +45,9 @@ import dev.rail8.core.record.Meter;
 import dev.rail8.core.record.MessageStore;
 import dev.rail8.core.scope.MessageContext;
 import dev.rail8.ingress.SharedHttpPort;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.ReceiveSide;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.config.ConnectionState;
 import dev.rail8.runtime.config.Environment;
 import dev.rail8.runtime.deploy.DeployRefusedException.Kind;
@@ -2553,6 +2556,7 @@ public final class Deployments {
                 if (component != null && component.forms().serves(Direction.IN)) ins.add(def.fromEndpoint());
             });
             feeds.computeIfAbsent(def.fromEndpoint(), endpoint -> new ArrayList<>()).add(id);
+            exchangeProblem(id, def, components.get(schemes.get(def.fromEndpoint()))).ifPresent(problems::add);
             if (outs.contains(def.fromEndpoint())) {
                 problems.add("flow '" + id + "' consumes from endpoint '" + def.fromEndpoint() + "', whose direction is out: a flow's from is an in endpoint");
             }
@@ -3444,16 +3448,18 @@ public final class Deployments {
                 Supplier<Consumer> build;
                 Consumer consumer;
                 boolean polls;
-                Entry entry = Entries.admitting(def.id(), handler);
+                // an adapter's endpoint takes each message itself; a legacy component's consumer enters through an entry
+                Function<Inbound, Consumer> consumerOf = component instanceof AdapterComponent ? in -> component.consumer(in, handler)
+                        : entering(component, Entries.admitting(def.id(), handler));
                 if (sender.isPresent()) {   // each build reads the environment as it is then: a start fails while its connection cannot serve
                     polls = NamedChecks.polled(component, def, sender.get()).isPresent();
-                    build = () -> component.consumer(inbound(def, sender.get(), component), entry);
+                    build = () -> consumerOf.apply(inbound(def, sender.get(), component));
                     consumer = null;
                 } else {
                     Inbound in = EndpointUse.inbound(component.forms(), from, def.id(), def.maxBodyBytes(), f.secrets().endpoints());
                     polls = Objects.requireNonNull(component.polledPlace(in), "polledPlace answered null").isPresent();
-                    consumer = component.consumer(in, entry);
-                    build = () -> component.consumer(in, entry);
+                    consumer = consumerOf.apply(in);
+                    build = () -> consumerOf.apply(in);
                 }
                 String key = f.id() + "/from";
                 Consumer first = consumer == null ? null : polls ? leased(key, consumer, build) : consumer;
@@ -3464,6 +3470,31 @@ public final class Deployments {
             }
         }
         return with;
+    }
+
+    /**
+     * Why the flow {@code id}, whose from endpoint {@code component} serves, cannot run its delivery mode over the exchange of
+     * that adapter's receive side: one way takes no sync flow, and request and reply only a sync one. Empty when it can, and
+     * for a legacy component or no component, whose exchange is unknown.
+     */
+    static Optional<String> exchangeProblem(String id, FlowDefinition def, Component component) {
+        if (!(component instanceof AdapterComponent adapter)) return Optional.empty();
+        Optional<Exchange> exchange = adapter.description().receive().map(ReceiveSide::exchange);
+        if (exchange.isEmpty() || exchange.get() == Exchange.BOTH) return Optional.empty();
+        boolean sync = "sync".equals(def.deliveryMode());
+        if (exchange.get() == Exchange.ONE_WAY && sync) {
+            return Optional.of("flow '" + id + "' is sync, but adapter '" + adapter.scheme() + "' receives one way: it has no answer to give its caller");
+        }
+        if (exchange.get() == Exchange.REQUEST_REPLY && !sync) {
+            return Optional.of("flow '" + id + "' is " + def.deliveryMode() + ", but adapter '" + adapter.scheme()
+                    + "' receives a request and answers it: only a sync flow gives the answer");
+        }
+        return Optional.empty();
+    }
+
+    /** The consumers {@code component} builds, each entering through {@code entry}. */
+    private static Function<Inbound, Consumer> entering(Component component, Entry entry) {
+        return in -> component.consumer(in, entry);
     }
 
     /**
