@@ -675,6 +675,27 @@ class LeasedConsumerTest {
         assertTrue(lines.stream().noneMatch(l -> l.contains("s3cret")), "no line holds the value: " + lines);
     }
 
+    /** A hold that fails, and fails again: its WARNING and then its DEBUG line carry the failure as the scrubber gives it. */
+    @Test
+    void aHoldFailureItLogsIsScrubbedFirst() {
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, pollers.c(1), fresh,
+                failed -> new IllegalStateException(String.valueOf(failed.getMessage()).replace(LeaseLog.DOWN, "the store [scrubbed]")));
+        leases.otherwise(Answer.FAIL);
+        Level was = rail8.getLevel();
+        rail8.setLevel(Level.ALL);   // DEBUG included
+        try {
+            leased.start();
+            settledTickAt(T0, 1);
+            settledTickAt(T0.plus(RENEW), 2);
+        } finally {
+            rail8.setLevel(was);
+        }
+
+        List<String> lines = logged.stream().map(r -> r.getLevel() + " " + r.getMessage() + " | " + chain(r.getThrown())).toList();
+        assertEquals(2, lines.stream().filter(l -> l.contains("the store [scrubbed]")).count(), "the WARNING and the DEBUG line: " + lines);
+        assertTrue(lines.stream().noneMatch(l -> l.contains(LeaseLog.DOWN)), "no line holds the failure as it was: " + lines);
+    }
+
     /** Each message of {@code thrown} and of its causes, joined. */
     private static String chain(Throwable thrown) {
         StringBuilder all = new StringBuilder();
