@@ -390,8 +390,8 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
      *                 constructor, not here
      * @param poolQueue {@code RAIL8_PG_POOL_QUEUE}, 1 to 65536 (1024): the most callers waiting per pool; the next
      *                  one is refused at once; the range is checked by the {@link NodeConfig} constructor, not here
-     * @param idleTimeout {@code RAIL8_PG_IDLE_TIMEOUT}, PT0.001S to PT1H (PT1M): the longest a pooled connection goes without
-     *                    a byte read or written; then the client closes it, a statement in flight on it fails and the pool opens
+     * @param idleTimeout {@code RAIL8_PG_IDLE_TIMEOUT}, PT0.001S to PT1H (PT1M): the longest a pooled connection, or a commit
+     *                    connection of the intake, goes without a byte read or written; then the client closes it, a statement in flight on it fails and the pool opens
      *                    a fresh connection for its next caller. It bounds a statement whose server went silent (a cut network,
      *                    a frozen host), and it closes a connection left unused as long too. The range is checked by the
      *                    {@link NodeConfig} constructor, not here
