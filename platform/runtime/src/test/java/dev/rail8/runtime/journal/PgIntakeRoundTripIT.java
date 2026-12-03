@@ -229,7 +229,9 @@ class PgIntakeRoundTripIT {
         saved(start(a.arrive("m-warm", bytes(3_000, 8))), "m-warm");
         assertEquals(List.of(), wire.since(second).stream().filter(s -> s.type() == 'P').map(s -> head(s.sql())).toList(),
                 "the second save on the one connection sends no Parse: " + wire.since(second));
-        assertEquals(heads(wire.statementsSince(first)).subList(0, 2 + ROWS.size()), heads(wire.statementsSince(second)), "the same statements");
+        List<String> cold = heads(wire.statementsSince(first));
+        assertEquals("select from pg_stat_activity", cold.getFirst(), "the new commit connection asked its backend first: " + cold);
+        assertEquals(cold.subList(1, 3 + ROWS.size()), heads(wire.statementsSince(second)), "then the same statements");
         assertEquals(1, wire.since(first).stream().map(PgWire.Sent::conn).distinct().count(), "fixture: both saves on the one connection");
     }
 

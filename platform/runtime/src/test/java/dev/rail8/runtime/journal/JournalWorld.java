@@ -85,6 +85,15 @@ final class JournalWorld implements AutoCloseable {
         return this;
     }
 
+    /**
+     * As {@link #connecting}, but its intake's terminations of a dropped session's backend fail, as for a role that may not end
+     * them: a session whose COMMIT the case cut stays in progress on the server until the case ends it.
+     */
+    JournalWorld leavingCutSessions(PgConnectOptions options) {
+        intake = new PgIntake(PgIntakeGroupIT.terminationsRefused(pool), committing(vertx, options), blobs, messages, queue);
+        return this;
+    }
+
     final String node;
     final Pool pool;
     final HeldFiles files;
