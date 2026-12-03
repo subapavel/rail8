@@ -272,8 +272,10 @@ Migrations run at node start (Flyway).
 A node holds at most `RAIL8_PG_POOL_SIZE` + 6 connections to Postgres, and one more while it deploys or undeploys. The
 intake's share (`RAIL8_PG_POOL_INTAKE`, at least 2) holds the at-least-once saves, and the work pool everything else; the two
 together make `RAIL8_PG_POOL_SIZE`, at least 3. The intake commits each group in flight on a connection it opens itself (at
-most `RAIL8_INTAKE_GROUP_CONCURRENCY`), and a pool of the rest of its share runs its other statements. A save that no group
-takes within `RAIL8_PG_POOL_WAIT`, because every commit connection is busy, is refused at once.
+most `RAIL8_INTAKE_GROUP_CONCURRENCY`), and a pool of the rest of its share runs its other statements. A commit connection
+counts until its socket is closed, and like a pooled connection it is closed after `RAIL8_PG_IDLE_TIMEOUT` without a byte. A
+connection that may still hold a transaction is closed at once and never reused. A save that has no commit connection within
+`RAIL8_PG_POOL_WAIT` after its group's window, because every one is busy or still closing, is refused at once.
 The admin API checks users and sessions in a pool of two connections of its own, so it lets a deploy or an undeploy in
 while the work pool is busy. The counts by status of the list of messages run in a pool of two connections of their own,
 so a count never takes a connection from the workers; a third count waits for one as a statement waits on any pool. The membership and the LISTEN connection have one connection each. Check `max_connections`

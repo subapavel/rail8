@@ -4,6 +4,7 @@ import dev.rail8.api.Timer;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
+import io.vertx.core.net.NetClientOptions;
 import io.vertx.pgclient.PgBuilder;
 import io.vertx.pgclient.PgConnectOptions;
 import io.vertx.pgclient.PgConnection;
@@ -14,11 +15,14 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
 /**
  * A connection to Postgres of its own, whose attempt to open is bound on the node's injected {@link Timer}. The client has no
  * handle to close the socket of an attempt that is still in its handshake, so the connection is opened through a pool of one that
- * only this connection uses: closing that pool closes the socket, whatever the server did or did not answer.
+ * only this connection uses: closing that pool closes the socket, whatever the server did or did not answer. Closing the connection
+ * closes that pool at once, so a transaction still open on it — whose ROLLBACK the client would otherwise send and wait for first —
+ * holds up nothing: the server ends it with the session.
  *
  * @since 0.1
  */
@@ -39,9 +43,28 @@ public final class PgConnect {
      * @return the open connection
      */
     public static Future<PgConnection> open(Vertx vertx, PgConnectOptions options, Timer timer, Duration bound) {
+        return open(vertx, options, timer, bound, null);
+    }
+
+    /**
+     * As {@link #open(Vertx, PgConnectOptions, Timer, Duration)}, the connection closed by the client once its socket reads and
+     * writes no byte for {@code silence} (in whole milliseconds; null: never): a statement in flight on it fails.
+     *
+     * @param vertx the node's Vert.x
+     * @param options the server, the credentials and the session's pins
+     * @param timer the node's timer
+     * @param bound the longest the attempt waits
+     * @param silence the longest the open connection's socket goes without a byte, or null
+     * @return the open connection
+     */
+    public static Future<PgConnection> open(Vertx vertx, PgConnectOptions options, Timer timer, Duration bound, Duration silence) {
         Objects.requireNonNull(vertx, "vertx");
         Objects.requireNonNull(options, "options");
-        return open(PgBuilder.pool().connectingTo(options).with(new PoolOptions().setMaxSize(1)).using(vertx).build(), timer, bound);
+        var builder = PgBuilder.pool().connectingTo(options).with(new PoolOptions().setMaxSize(1));
+        if (silence != null) {
+            builder = builder.with(new NetClientOptions().setIdleTimeout(Math.toIntExact(silence.toMillis())).setIdleTimeoutUnit(TimeUnit.MILLISECONDS));
+        }
+        return open(builder.using(vertx).build(), timer, bound);
     }
 
     /** As {@link #open(Vertx, PgConnectOptions, Timer, Duration)} on {@code pool}, which this connection alone uses and closes. */
@@ -58,7 +81,10 @@ public final class PgConnect {
         conn.closeHandler(gone -> pool.close());
         return (PgConnection) Proxy.newProxyInstance(PgConnection.class.getClassLoader(), new Class<?>[] {PgConnection.class}, (proxy, method, args) -> {
             try {
-                if (method.getName().equals("close") && method.getParameterCount() == 0) return conn.close().eventually(() -> pool.close());
+                if (method.getName().equals("close") && method.getParameterCount() == 0) {   // the socket at once: no wait for a ROLLBACK
+                    conn.close();
+                    return pool.close();
+                }
                 if (method.getName().equals("closeHandler") && method.getParameterCount() == 1) {
                     @SuppressWarnings("unchecked") Handler<Void> handler = (Handler<Void>) args[0];
                     conn.closeHandler(gone -> {

@@ -417,6 +417,52 @@ class PgIntakeHandoffIT {
     }
 
     /**
+     * As above, but another hand-out took the row while the status was asked, and the stale slot comes back only once the flow's
+     * other slot runs a message and a third message waits as a plain row its wake found no room for: the stale slot's room back,
+     * the worker is woken and claims it.
+     */
+    @Test
+    void aStaleSlotGivenBackWakesItsWorkerForARowThatWaits() throws Exception {
+        PgWire.ErrorReply late = wire.errorReplyTo(PgWire.query("COMMIT"), "40003", "an error after the commit, by the test");
+        PgWire.Held asked = wire.holdNext(statusLookup());
+        Future<String> saving = start("m-late", null);
+        asked.awaitReached();
+        db.pool().query("update work set attempts = attempts + 1, locked_by = 'node-b', locked_until = now() + interval '1 hour' where id = 'm-late'")
+                .execute().await();
+        PgWire.Held uncount = wire.holdNext(PgWire.statementStarting("update work set locked_by = null, locked_until = null, attempts = attempts - 1"));
+        asked.release();
+        assertTrue(settled(saving).succeeded(), "confirmed committed: saved: " + saving.cause());
+        late.awaitDone();
+        uncount.awaitReached();
+        assertTrue(settled(start("m-busy", null)).succeeded(), "m-busy saved");
+        until(() -> hold.entries("m-busy").size() == 1, () -> "the flow's other slot runs m-busy; events " + hold.events);
+        assertTrue(settled(start("m-wait", null)).succeeded(), "m-wait saved, a plain row with no room for it");
+        uncount.release();
+        until(() -> hold.entries("m-wait").size() == 1, () -> "claimed once the stale slot's room came back; claims " + claims.calls + ", events " + hold.events);
+        assertEquals(List.of(), hold.entries("m-late"), "the stale attempt never ran");
+        hold.releaseAll();
+    }
+
+    /**
+     * A commit in doubt (its reply replaced by an error of another class, XX000) whose item was written leased: once its status
+     * says committed, the item is given back uncounted and claimed at once as its first attempt, not at its lease end.
+     */
+    @Test
+    void aCommitInDoubtKnownCommittedLaterIsGivenBackUncountedAndClaimed() throws Exception {
+        PgWire.ErrorReply lost = wire.errorReplyTo(PgWire.query("COMMIT"), "XX000", "an error after the commit, by the test");
+        Future<String> saved = settled(start("m-doubt", null));
+        lost.awaitDone();
+        assertTrue(saved.failed(), "in doubt: fails");
+        assertEquals(1, row("m-doubt").attempts(), "fixture: written leased for its slot, counted");
+
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked: committed, nothing open");
+        until(() -> hold.entries("m-doubt").size() == 1, () -> "claimed at once; claims " + claims.calls + ", events " + hold.events);
+        assertEquals(List.of("enter m-doubt@1"), hold.entries("m-doubt"), "its first attempt");
+        assertEquals(1, row("m-doubt").attempts(), "the claim's attempt, the save's given back");
+        hold.releaseAll();
+    }
+
+    /**
      * As above, but another hand-out took the row (its attempts counted on) while the status was asked: the slot does not run
      * the stale attempt — both slots of the flow are free for the next two messages — and the row stays with its new holder.
      */
