@@ -73,8 +73,9 @@ import java.util.stream.Stream;
  * pending. While {@link #partnerDown} plays the partner of an endpoint down, a round there breaks its consumer
  * ({@link Consumer#broken()}), which polls no more; the files stay. {@link #ingest} hands a running consumer a message as the real one would take it from its sender
  * ({@code rail8 test}'s {@code send}); {@link #delivered} records what each consumer's handler was given, whoever gave
- * it. Standing in for {@code http}, a consumer keeps the cookies of the node's UI out of a flow as the real one does: cut from
- * a delivery's {@code cookie} before its handler and {@link #delivered} see it, and a reply's {@code set-cookie} of one of them
+ * it. Standing in for {@code http}, a consumer keeps a caller's proof and the cookies of the node's UI out of a flow as the
+ * node's HTTP port does: the {@link HttpIngress#PROOF_HEADERS} removed from a delivery and those cookies cut from its
+ * {@code cookie} before its handler and {@link #delivered} see it, and a reply's {@code set-cookie} of one of them
  * dropped, and it reads the credentials the real one reads ({@link #reads()}): each message is entered through the entry it
  * was built with ({@link #consumer(Inbound, Entry)}) with what its headers present, before any byte of it is stored, and a
  * refused one fails its sender's send. Development and CI only: a deployed node refuses a mock binding by its scheme and by this package (the node's start).
@@ -92,8 +93,8 @@ public final class MockComponent implements Component {
     private static final Key<String> HTTP_PATH = new Key<>("http.path");
     /** The http component's prefix on the node's HTTP port (HttpComponent.PREFIX): an http consumer's path is it and the address. */
     private static final String HTTP_PREFIX = "/http";
-    /** The cookies of the node's UI (HttpComponent.PLATFORM_COOKIES), which an http mock's consumer keeps out of a flow as the real one does. */
-    static final Set<String> PLATFORM_COOKIES = Set.of("rail8-session", "__Host-rail8-session", "rail8-device", "__Host-rail8-device");
+    /** The cookies of the node's UI, which an http mock's consumer keeps out of a flow as the node's HTTP port does. */
+    static final Set<String> PLATFORM_COOKIES = HttpIngress.PLATFORM_COOKIES;
 
     private final String scheme;
     private final Forms forms;
@@ -284,13 +285,14 @@ public final class MockComponent implements Component {
     }
 
     /**
-     * What an http mock's consumer hands its handler: {@code e} with the {@link #PLATFORM_COOKIES} cut from {@code cookie} in any
-     * case, the other cookies as written, a {@code cookie} left with none removed. Any other scheme's: {@code e} as it is.
+     * What an http mock's consumer hands its handler, as the node's HTTP port hands a request on: {@code e} without the
+     * {@link HttpIngress#PROOF_HEADERS} and with the {@link #PLATFORM_COOKIES} cut from {@code cookie}, both in any case, the
+     * other cookies as written, a {@code cookie} left with none removed. Any other scheme's: {@code e} as it is.
      */
     private Envelope entering(Envelope e) {
         if (!"http".equals(scheme)) return e;
         Map<String, String> m = new java.util.HashMap<>(e.headers().asMap());
-        boolean cut = false;
+        boolean cut = m.keySet().removeIf(name -> HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(java.util.Locale.ROOT)));
         for (Map.Entry<String, String> h : e.headers().asMap().entrySet()) {
             if (!"cookie".equalsIgnoreCase(h.getKey())) continue;
             List<String> pairs = List.of(h.getValue().split(";"));
