@@ -225,7 +225,13 @@ final class NativeEndpoint implements EndpointScope {
             String messageId = messageId();
             Context context = Vertx.currentContext();
             Promise<Ack> answer = Promise.promise();
-            blobs.write(BlobKey.body(messageId, 0), body, maxBodyBytes).onComplete(written -> {
+            Future<Body> writing;
+            try {
+                writing = blobs.write(BlobKey.body(messageId, 0), body, maxBodyBytes);
+            } catch (RuntimeException e) {
+                return Future.failedFuture(new BodyNotTaken(e));
+            }
+            writing.onComplete(written -> {
                 if (written.failed()) complete(context, answer, Future.failedFuture(new BodyNotTaken(written.cause())));
                 else run(new Envelope(messageId, flow, 0, headers, props, Keys.empty(), written.result(), Map.of(), new Views()), context, answer);
             });
@@ -239,6 +245,10 @@ final class NativeEndpoint implements EndpointScope {
             Objects.requireNonNull(keys, "keys");
             Objects.requireNonNull(body, "body");
             if (!TAKEN.compareAndSet(this, 0, 1)) return Future.failedFuture(new IllegalStateException("an arrival delivers once"));
+            if (!takes()) return Future.failedFuture(BUSY);
+            if (body.store() != blobs) {
+                return Future.failedFuture(new BodyNotTaken(new IllegalArgumentException("the body " + body.key() + " is not in the node's blob store")));
+            }
             if (body.size() > maxBodyBytes) {
                 return Future.failedFuture(new BodyNotTaken(new BodyTooLargeException(body.key(), body.size(), maxBodyBytes)));
             }

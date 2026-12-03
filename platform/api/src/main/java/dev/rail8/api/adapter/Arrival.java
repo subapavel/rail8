@@ -36,7 +36,8 @@ public interface Arrival extends MessageScope {
     Future<Ack> deliver(Headers headers, Props props, ReadStream<Buffer> body);
 
     /**
-     * A body the node already holds, by reference: nothing is copied. Refused with {@link BodyNotTaken} (its cause a
+     * A body the node already holds, by reference: nothing is copied. Refused with {@link BodyNotTaken} when {@code body} is
+     * not in the node's blob store (written through the store the adapter was given), and (its cause a
      * {@link BodyTooLargeException}) when {@code body.size()} is above the endpoint's largest body. {@code keys} are the
      * message's correlation keys.
      */

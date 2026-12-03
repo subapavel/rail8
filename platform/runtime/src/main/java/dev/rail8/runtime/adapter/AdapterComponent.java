@@ -22,6 +22,7 @@ import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
+import dev.rail8.runtime.node.LateBlobStore;
 import io.vertx.core.Future;
 
 import java.net.InetSocketAddress;
@@ -91,13 +92,14 @@ public final class AdapterComponent implements Component {
 
     /**
      * A fresh build of the receive part for {@code in}: its endpoint reads the values of {@code in}, defaults filled in, and
-     * hands each message to {@code handler}.
+     * hands each message to {@code handler}. The endpoint works on the store the adapter's bodies name, the node's once it is
+     * bound: a body handed over by reference is taken only from there.
      */
     @Override
     public Consumer consumer(Inbound in, Function<Envelope, Future<Ack>> handler) {
         ReceiveSide side = receive();
         NativeEndpoint endpoint = new NativeEndpoint(scope, in.flow() + "/from", in.flow(), in.maxBodyBytes(), values(in), side.presentedKinds(), handler,
-                blobs, ids, clock, side.mode() != Mode.LISTENS);
+                LateBlobStore.resolved(blobs), ids, clock, side.mode() != Mode.LISTENS);
         return new NativeConsumer(description.type(), (Receives) adapter, endpoint);
     }
 
