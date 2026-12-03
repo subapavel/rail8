@@ -105,9 +105,6 @@ final class Adapters {
                 throw new IllegalArgumentException(at + "receives on the node's HTTP port, which reads " + HttpIngress.READS.stream().sorted().toList()
                         + ", but presents " + in.get().presentedKinds().stream().sorted().toList());
             }
-            if (!("/" + d.type()).matches(HttpIngress.PREFIX_PATTERN) || HttpIngress.RESERVED_PREFIX.equals("/" + d.type())) {
-                throw new IllegalArgumentException(at + "its prefix /" + d.type() + " is not one of the node's HTTP port");
-            }
         }
     }
 

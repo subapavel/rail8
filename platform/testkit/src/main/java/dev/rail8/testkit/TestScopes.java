@@ -152,7 +152,7 @@ public final class TestScopes implements Scopes {
             if (maxBodyBytes < 1) throw new IllegalArgumentException("maxBodyBytes must be at least 1, was " + maxBodyBytes);
             this.maxBodyBytes = maxBodyBytes;
             Map<String, Object> typed = new HashMap<>(values);
-            typed.replaceAll((name, value) -> value instanceof Integer i ? Long.valueOf(i) : value);
+            typed.replaceAll((name, value) -> value instanceof Integer || value instanceof Short || value instanceof Byte ? ((Number) value).longValue() : value);
             this.values = Map.copyOf(typed);
             this.kinds = Set.copyOf(kinds);
             this.delivery = Objects.requireNonNull(delivery, "delivery");
