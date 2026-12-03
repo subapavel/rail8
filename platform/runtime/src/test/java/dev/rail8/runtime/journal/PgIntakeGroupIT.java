@@ -601,8 +601,9 @@ class PgIntakeGroupIT {
     }
 
     /**
-     * Every commit connection busy (one, held by a plug's COMMIT): a save that no group takes within the intake's wait is refused
-     * at once, nothing of it sent; once the plug is through, the group that takes it later leaves it out, and the next save commits.
+     * Every commit connection busy (one, held by a plug's COMMIT): a save that has no connection within the intake's wait past its
+     * group's window (50 ms + 200 ms) is refused at once, nothing of it sent; once the plug is through, the group that takes it later
+     * leaves it out, and the next save commits.
      */
     @Test
     void aSaveNoGroupTookWithinTheWaitIsRefused() throws Exception {
@@ -612,8 +613,8 @@ class PgIntakeGroupIT {
         Plug plug = plug("m-plug");
 
         Future<String> save = call("m-1", undecided());
-        clock.advance(Duration.ofMillis(199));
-        assertFalse(save.isComplete(), "not before the wait ran out");
+        clock.advance(WINDOW.plusMillis(199));
+        assertFalse(save.isComplete(), "not before the wait past the window ran out");
         clock.advance(Duration.ofMillis(1));
         failedWith(save, "m-1", "no commit connection of the intake was free within PT0.2S");
         unplug(plug);
