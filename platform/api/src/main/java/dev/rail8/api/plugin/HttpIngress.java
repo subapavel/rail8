@@ -68,13 +68,39 @@ public interface HttpIngress {
 
     /**
      * The names of the cookies of the node's own UI: its session and its device, each with and without {@code __Host-}. The UI
-     * can share a host with the node's HTTP port, and a browser sends a host's cookies to every port of it. The port cuts these
-     * from a request's {@code cookie} before a mount's handler gets the request, and keeps the other cookies, joined into one
-     * {@code cookie} with {@code "; "}; a {@code cookie} left with none is removed.
+     * can share a host with the node's HTTP port, and a browser sends a host's cookies to every port of it. The port cuts each
+     * cookie that {@link #platformCookie} finds from a request's {@code cookie} fields before a mount's handler gets the
+     * request, and keeps the other cookies, joined into one {@code cookie} with {@code "; "}; a {@code cookie} left with none
+     * is removed.
      *
      * @since 0.5
      */
     Set<String> PLATFORM_COOKIES = Set.of("rail8-session", "__Host-rail8-session", "rail8-device", "__Host-rail8-device");
+
+    /**
+     * Whether {@code cookie}, one pair of a {@code cookie} field or a whole {@code set-cookie} value, names one of the
+     * {@link #PLATFORM_COOKIES}, read as the node's UI reads a cookie's name: what comes before the first {@code ;} and then
+     * before the first {@code =}, with the white space that JavaScript's {@code String.prototype.trim} removes taken off
+     * both ends, compared case-sensitively.
+     *
+     * @since 0.5
+     */
+    static boolean platformCookie(String cookie) {
+        int semicolon = cookie.indexOf(';');
+        String pair = semicolon < 0 ? cookie : cookie.substring(0, semicolon);
+        int eq = pair.indexOf('=');
+        int from = 0;
+        int to = eq < 0 ? pair.length() : eq;
+        while (from < to && trimmed(pair.charAt(from))) from++;
+        while (to > from && trimmed(pair.charAt(to - 1))) to--;
+        return PLATFORM_COOKIES.contains(pair.substring(from, to));
+    }
+
+    /** Whether JavaScript's {@code String.prototype.trim} removes {@code c}: its white space and line terminators. */
+    private static boolean trimmed(char c) {
+        return c >= '\t' && c <= '\r' || c == ' ' || c == '\u00A0' || c == '\u1680' || c >= '\u2000' && c <= '\u200A'
+                || c == '\u2028' || c == '\u2029' || c == '\u202F' || c == '\u205F' || c == '\u3000' || c == '\uFEFF';
+    }
 
     /** The port where none is open ({@code rail8 validate}, {@code rail8 test}): every mount fails. */
     HttpIngress NONE = (scheme, in, requests) -> Future.failedFuture(new IllegalStateException(
@@ -85,7 +111,8 @@ public interface HttpIngress {
      * {@code in}'s {@code address} setting, matched exactly against a request's path (the query aside, case-sensitive).
      *
      * <p>{@code requests} is called on the connection's event loop, once for every request at the path, before any of its body
-     * is read, with the {@link #PROOF_HEADERS} and the {@link #PLATFORM_COOKIES} already gone from its head. It must not block: every mount of every component shares the node's event loops, and a handler that blocks one
+     * is read, with the {@link #PROOF_HEADERS} and the {@link #PLATFORM_COOKIES} already gone from its head and from its
+     * cookies. It must not block: every mount of every component shares the node's event loops, and a handler that blocks one
      * stalls every other request on it. A plugin runs inside the node as trusted code. It owns the request from then on and
      * ends its response.
      *
@@ -102,8 +129,10 @@ public interface HttpIngress {
     /**
      * What the caller of a request this port handed to a mount presented. The first proof present decides, in this order:
      * {@code Authorization} ({@code Basic}, or {@code Bearer}), then {@code X-API-Key}, then the client certificate. It reads
-     * the head as it arrived, before the {@link #PROOF_HEADERS} were removed, and the TLS session, never the body. The node's port overrides it; the default presents nothing, which
-     * a check refuses.
+     * the head as it arrived, before the {@link #PROOF_HEADERS} were removed, and the TLS session, never the body. Call it
+     * inside the mount's handler, while it handles the request: the port keeps what a caller presented only for that call, and
+     * at any other time, or for a request it did not hand on, it presents nothing, which a check refuses. The node's port
+     * overrides it; the default presents nothing.
      *
      * @since 0.4
      */

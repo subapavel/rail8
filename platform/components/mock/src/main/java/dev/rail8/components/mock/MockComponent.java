@@ -230,7 +230,7 @@ public final class MockComponent implements Component {
         return running.enter().apply(headers).compose(handler -> {   // entered before any byte is stored
             String id = ids.next();
             return blobs.write(BlobKey.body(id, 0), bytes, running.maxBodyBytes()).compose(body -> {
-                Envelope in = Envelope.ingress(id, running.flow(), headers, body);
+                Envelope in = Envelope.ingress(id, running.flow(), "http".equals(scheme) ? head(headers) : headers, body);
                 return handler.apply("http".equals(scheme) ? in.with(HTTP_METHOD, "POST").with(HTTP_PATH, running.path()) : in);
             });
         });
@@ -252,15 +252,18 @@ public final class MockComponent implements Component {
 
     /**
      * What the caller of a message that arrives with {@code headers} presented, as the node's HTTP port reads a request's
-     * head: {@code authorization} ({@code Basic} or {@code Bearer}), then {@code x-api-key}, in any case; nothing for a mock of
-     * any other scheme than {@code http}. A value it cannot read presents an empty user and password, or an empty token.
+     * head, a name in any case: {@code authorization} ({@code Basic} or {@code Bearer}), then {@code x-api-key}; nothing for a
+     * mock of any other scheme than {@code http}. A value it cannot read, or a name given more than once, presents an empty
+     * user and password, or an empty token or key. The sender choice is the one {@code rail8-sender}, none when there are more.
      */
     private Presented presented(Headers headers) {
-        Presented.Via via = Presented.Via.of("", true);
-        if (!"http".equals(scheme)) return new Presented.Nothing(via);
-        String authorization = header(headers, "authorization");
-        if (authorization != null) {
-            String v = authorization.strip();
+        if (!"http".equals(scheme)) return new Presented.Nothing(Presented.Via.of("", true));
+        List<String> sender = header(headers, "rail8-sender");
+        Presented.Via via = new Presented.Via("", true, false, sender.size() == 1 ? Optional.of(sender.getFirst().strip()) : Optional.empty());
+        List<String> authorizations = header(headers, "authorization");
+        if (authorizations.size() > 1) return new Presented.Basic("", "", via);
+        if (authorizations.size() == 1) {
+            String v = authorizations.getFirst().strip();
             int space = v.indexOf(' ');
             String kind = (space < 0 ? v : v.substring(0, space)).toLowerCase(java.util.Locale.ROOT);
             String rest = space < 0 ? "" : v.substring(space + 1).strip();
@@ -274,50 +277,63 @@ public final class MockComponent implements Component {
                 return new Presented.Basic("", "", via);
             }
         }
-        String key = header(headers, "x-api-key");
-        return key != null ? new Presented.ApiKey(key.strip(), via) : new Presented.Nothing(via);
+        List<String> keys = header(headers, "x-api-key");
+        if (keys.isEmpty()) return new Presented.Nothing(via);
+        return new Presented.ApiKey(keys.size() == 1 ? keys.getFirst().strip() : "", via);
     }
 
-    /** The value of the header {@code name} in any case; null when there is none. */
-    private static String header(Headers headers, String name) {
-        for (Map.Entry<String, String> h : headers.asMap().entrySet()) if (h.getKey().equalsIgnoreCase(name)) return h.getValue();
-        return null;
+    /** The values of the header {@code name}, in any case: one for each name it is given under. */
+    private static List<String> header(Headers headers, String name) {
+        List<String> values = new ArrayList<>();
+        for (Map.Entry<String, String> h : headers.asMap().entrySet()) if (h.getKey().equalsIgnoreCase(name)) values.add(h.getValue());
+        return values;
     }
 
     /**
-     * What an http mock's consumer hands its handler, as the node's HTTP port hands a request on: {@code e} without the
-     * {@link HttpIngress#PROOF_HEADERS} and with the {@link #PLATFORM_COOKIES} cut from {@code cookie}, both in any case, the
-     * other cookies as written, a {@code cookie} left with none removed. Any other scheme's: {@code e} as it is.
+     * {@code headers} as the node's HTTP port hands a request's head on: without the {@link HttpIngress#PROOF_HEADERS}, in any
+     * case, and with each cookie {@link HttpIngress#platformCookie} finds cut from its {@code cookie} headers, in any case. The
+     * other cookies are kept, each without the spaces and tabs around it, joined with {@code "; "} into one {@code cookie}
+     * (under the one name given, else {@code cookie}), and none is left when none is kept; one {@code cookie} without such a
+     * cookie is left as written. Headers without any of them are returned as they are.
      */
+    private static Headers head(Headers headers) {
+        Map<String, String> m = new java.util.HashMap<>(headers.asMap());
+        boolean changed = m.keySet().removeIf(name -> HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(java.util.Locale.ROOT)));
+        List<String> cookies = m.keySet().stream().filter(name -> name.equalsIgnoreCase("cookie")).sorted().toList();
+        List<String> kept = new ArrayList<>();
+        boolean cut = false;
+        for (String name : cookies) {
+            for (String pair : m.get(name).split(";")) {
+                if (HttpIngress.platformCookie(pair)) cut = true;
+                else if (!spaced(pair).isEmpty()) kept.add(spaced(pair));
+            }
+        }
+        if (cut || cookies.size() > 1) {
+            changed = true;
+            cookies.forEach(m::remove);
+            if (!kept.isEmpty()) m.put(cookies.size() == 1 ? cookies.getFirst() : "cookie", String.join("; ", kept));
+        }
+        return changed ? new Headers(m) : headers;
+    }
+
+    /** {@code pair} without the spaces and tabs at its ends, which the UI's reading of a cookie's name also removes. */
+    private static String spaced(String pair) {
+        return pair.replaceAll("^[ \\t]+|[ \\t]+$", "");
+    }
+
+    /** What an http mock's consumer hands its handler, as the node's HTTP port hands a request on ({@link #head}); any other scheme's: {@code e} as it is. */
     private Envelope entering(Envelope e) {
         if (!"http".equals(scheme)) return e;
-        Map<String, String> m = new java.util.HashMap<>(e.headers().asMap());
-        boolean cut = m.keySet().removeIf(name -> HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(java.util.Locale.ROOT)));
-        for (Map.Entry<String, String> h : e.headers().asMap().entrySet()) {
-            if (!"cookie".equalsIgnoreCase(h.getKey())) continue;
-            List<String> pairs = List.of(h.getValue().split(";"));
-            List<String> kept = pairs.stream().filter(pair -> !PLATFORM_COOKIES.contains(cookieName(pair))).toList();
-            if (kept.size() == pairs.size()) continue;
-            cut = true;
-            String rest = String.join(";", kept).strip();
-            if (rest.isEmpty()) m.remove(h.getKey());
-            else m.put(h.getKey(), rest);
-        }
-        return cut ? withHeaders(e, m) : e;
+        Headers head = head(e.headers());
+        return head == e.headers() ? e : withHeaders(e, head.asMap());
     }
 
     /** What an http mock's consumer answers with: a reply without a {@code set-cookie}, in any case, of the {@link #PLATFORM_COOKIES}. */
     private Ack leaving(Ack ack) {
         if (!"http".equals(scheme) || !(ack instanceof Ack.Reply(Envelope reply))) return ack;
         Map<String, String> m = new java.util.HashMap<>(reply.headers().asMap());
-        if (!m.entrySet().removeIf(h -> "set-cookie".equalsIgnoreCase(h.getKey()) && PLATFORM_COOKIES.contains(cookieName(h.getValue())))) return ack;
+        if (!m.entrySet().removeIf(h -> "set-cookie".equalsIgnoreCase(h.getKey()) && HttpIngress.platformCookie(h.getValue()))) return ack;
         return new Ack.Reply(withHeaders(reply, m));
-    }
-
-    /** The name of a cookie in a {@code cookie} pair or a {@code set-cookie} value: what comes before its first {@code =}, trimmed. */
-    private static String cookieName(String cookie) {
-        int eq = cookie.indexOf('=');
-        return (eq < 0 ? cookie : cookie.substring(0, eq)).strip();
     }
 
     private static Envelope withHeaders(Envelope e, Map<String, String> headers) {

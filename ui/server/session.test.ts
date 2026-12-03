@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -78,6 +79,15 @@ describe('credentialOf', () => {
     expect(credentialOf(SESSION_MODE, 'GET', cookie(SESSION))).toEqual({ authorization: `Bearer ${SESSION}`, session: ID });
     expect(credentialOf(SESSION_MODE, 'GET', { cookie: `a=1; rail8-session=${SESSION}; b=2` })).toEqual({ authorization: `Bearer ${SESSION}`, session: ID });
     expect(credentialOf(SESSION_MODE, 'POST', { ...cookie(SESSION), 'rail8-session': ID })).toEqual({ authorization: `Bearer ${SESSION}`, session: ID });
+  });
+
+  // The node's HTTP port cuts its cookies from requests to adapters by the same reading of a cookie's name: these cases are
+  // shared with the port's own test.
+  const names: { name: string; read: boolean }[] = JSON.parse(readFileSync(new URL('./cookieNameCases.json', import.meta.url), 'utf8'));
+  it.each(names.map(({ name, read }) => [JSON.stringify(name), name, read] as const))('reads the cookie named %s as the session: %s', (_, name, read) => {
+    expect(credentialOf(SESSION_MODE, 'GET', { cookie: `${name}=${SESSION}` })).toEqual(
+      read ? { authorization: `Bearer ${SESSION}`, session: ID } : { refused: expect.objectContaining({ status: 401, code: 'no-credential' }) },
+    );
   });
 
   it.each([

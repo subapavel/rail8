@@ -812,7 +812,7 @@ and the shipped modules. The runtime's build brings the modules for its tests on
 them from the node's build. Other plugins are jars, or folders of jars, in the folder that
 `RAIL8_PLUGINS` names. Each implements `dev.rail8.api.plugin.Plugin`, named in the
 `META-INF/services/dev.rail8.api.plugin.Plugin` of its own jar: a name, the api version it was
-built against, and what it adds. The api is 0.4.
+built against, and what it adds. The api is 0.5.
 
 At start the node finds its modules on its class path (Java's `ServiceLoader`), in name order,
 then loads every entry of `RAIL8_PLUGINS`, in name order. Modules and plugins share one space of
