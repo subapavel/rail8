@@ -39,7 +39,7 @@ import java.util.function.Function;
  * An adapter as the rest of the node sees every adapter type: its forms, and what the node computes from its description
  * (the prefix on the node's HTTP port, the presented kinds, the listened address, the polled place, the internal address).
  * The node runs its receive part through {@link #consumer(Inbound, Function)}: one {@link NativeConsumer} per build, whose
- * endpoint does the per-message work; {@link #consumer(Inbound, Entry)}, the legacy component's entry, is never called.
+ * input does the per-message work; {@link #consumer(Inbound, Entry)}, the legacy component's entry, is never called.
  * A send side is not run here.
  */
 @SuppressWarnings("deprecation")   // the node's one model of an adapter type, shared with the legacy components
@@ -91,22 +91,22 @@ public final class AdapterComponent implements Component {
     }
 
     /**
-     * A fresh build of the receive part for {@code in}: its endpoint reads the values of {@code in}, defaults filled in, and
-     * hands each message to {@code handler}. The endpoint works on the store the adapter's bodies name, the node's once it is
+     * A fresh build of the receive part for {@code in}: its input reads the values of {@code in}, defaults filled in, and
+     * hands each message to {@code handler}. The input works on the store the adapter's bodies name, the node's once it is
      * bound: a body handed over by reference is taken only from there.
      */
     @Override
     public Consumer consumer(Inbound in, Function<Envelope, Future<Ack>> handler) {
         ReceiveSide side = receive();
-        NativeEndpoint endpoint = new NativeEndpoint(scope, in.flow() + "/from", in.flow(), in.maxBodyBytes(), values(in), side.presentedKinds(), handler,
+        NativeInput input = new NativeInput(scope, in.flow() + "/from", in.flow(), in.maxBodyBytes(), values(in), side.presentedKinds(), handler,
                 LateBlobStore.resolved(blobs), ids, clock, side.mode() != Mode.LISTENS);
-        return new NativeConsumer(description.type(), (Receives) adapter, endpoint);
+        return new NativeConsumer(description.type(), (Receives) adapter, input);
     }
 
-    /** Never called: the node hands an adapter's messages over through its endpoint. */
+    /** Never called: the node hands an adapter's messages over through its input. */
     @Override
     public Consumer consumer(Inbound in, Entry entry) {
-        throw new UnsupportedOperationException("adapter '" + description.type() + "' receives through its endpoint, not through an entry");
+        throw new UnsupportedOperationException("adapter '" + description.type() + "' receives through its input, not through an entry");
     }
 
     @Override
@@ -158,7 +158,7 @@ public final class AdapterComponent implements Component {
     }
 
     /**
-     * What an endpoint of {@code in} reads: the defaults of both forms for the in direction, then the connection's values and
+     * What an input of {@code in} reads: the defaults of both forms for the in direction, then the connection's values and
      * secret handles, then the flow's settings; a whole number as a {@link Long}.
      */
     private Map<String, Object> values(Inbound in) {

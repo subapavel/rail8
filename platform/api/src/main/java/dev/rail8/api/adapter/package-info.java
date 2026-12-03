@@ -2,7 +2,7 @@
  * The adapter contract: what an adapter is ({@link dev.rail8.api.adapter.Adapter} and its
  * {@link dev.rail8.api.adapter.Description}), its receive part ({@link dev.rail8.api.adapter.Receive}) and send part
  * ({@link dev.rail8.api.adapter.Send}), and the scopes through which it reaches the platform's services: the whole adapter
- * ({@link dev.rail8.api.adapter.AdapterScope}), one flow's entry point ({@link dev.rail8.api.adapter.EndpointScope}), one
+ * ({@link dev.rail8.api.adapter.AdapterScope}), one flow's entry point ({@link dev.rail8.api.adapter.InputScope}), one
  * connection ({@link dev.rail8.api.adapter.ConnectionScope}) and one message ({@link dev.rail8.api.adapter.Arrival},
  * {@link dev.rail8.api.adapter.Dispatch}).
  *

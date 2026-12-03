@@ -17,7 +17,7 @@ import dev.rail8.api.Views;
 import dev.rail8.api.adapter.AdapterScope;
 import dev.rail8.api.adapter.Arrival;
 import dev.rail8.api.adapter.BodyNotTaken;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import io.vertx.core.AsyncResult;
@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 import java.util.function.Function;
 
 /**
- * The node's scope of one endpoint, for one build of its receive part (one generation), and the gate of its messages.
+ * The node's scope of one input, for one build of its receive part (one generation), and the gate of its messages.
  *
  * <p>{@link #arrive} admits every caller, as the node's entry does today, and hands out an {@link Arrival}: one object per
  * message, which carries the one atomic state of its delivery. Its {@code deliver} mints the message's id, streams the body
@@ -50,12 +50,12 @@ import java.util.function.Function;
  * <p>The generation is live until {@link #stop()}: from then on {@code arrive} and {@code deliver} are refused with
  * {@link Refused} {@code BUSY}, and a body stored after it is not handed to the flow: it is never made durable, and retention
  * removes it. {@link #stop()} completes once every
- * message handed to the flow has its {@link Ack}. An endpoint run under the flow's lease is refused as well once the lease
+ * message handed to the flow has its {@link Ack}. An input run under the flow's lease is refused as well once the lease
  * this node holds lapsed ({@link #leaseUntil}).
  */
-final class NativeEndpoint implements EndpointScope {
+final class NativeInput implements InputScope {
 
-    /** The refusal while the endpoint does not take messages: it carries no stack trace, so one serves every call. */
+    /** The refusal while the input does not take messages: it carries no stack trace, so one serves every call. */
     static final Refused BUSY = new Refused(Refused.Reason.BUSY, Optional.of(Duration.ofSeconds(1)));
 
     private final AdapterScope adapter;
@@ -75,7 +75,7 @@ final class NativeEndpoint implements EndpointScope {
     private final AtomicInteger inFlight = new AtomicInteger();
     private final Promise<Void> drained = Promise.promise();
     private volatile boolean stopping;
-    /** The end of the lease this node holds, in epoch milliseconds, for an endpoint run under its flow's lease. */
+    /** The end of the lease this node holds, in epoch milliseconds, for an input run under its flow's lease. */
     private volatile long leaseUntil = Long.MIN_VALUE;
 
     /**
@@ -83,9 +83,9 @@ final class NativeEndpoint implements EndpointScope {
      *                 its handle, a whole number as a {@link Long}
      * @param kinds    the kinds of credential the receive side presents
      * @param delivery the flow's delivery: the envelope of one message to its {@link Ack}
-     * @param leased   whether the endpoint takes messages only while the node holds its flow's lease ({@link #leaseUntil})
+     * @param leased   whether the input takes messages only while the node holds its flow's lease ({@link #leaseUntil})
      */
-    NativeEndpoint(AdapterScope adapter, String key, String flow, long maxBodyBytes, Map<String, Object> values, Set<CredentialKind> kinds,
+    NativeInput(AdapterScope adapter, String key, String flow, long maxBodyBytes, Map<String, Object> values, Set<CredentialKind> kinds,
                    Function<Envelope, Future<Ack>> delivery, BlobStore blobs, IdGenerator ids, Clock clock, boolean leased) {
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.key = Objects.requireNonNull(key, "key");
@@ -117,7 +117,7 @@ final class NativeEndpoint implements EndpointScope {
             throw new IllegalStateException("field '" + field.name() + "' may be unset: read it with find");
         }
         T value = find(field);
-        if (value == null) throw new IllegalStateException("field '" + field.name() + "' is not a field of this endpoint");
+        if (value == null) throw new IllegalStateException("field '" + field.name() + "' is not a field of this input");
         return value;
     }
 
@@ -153,7 +153,7 @@ final class NativeEndpoint implements EndpointScope {
     public Future<Arrival> arrive(Presented presented) {
         Objects.requireNonNull(presented, "presented");
         if (!(presented instanceof Presented.Nothing) && !kinds.contains(kind(presented))) {
-            return Future.failedFuture(new IllegalStateException("the endpoint presents no " + kind(presented) + ": its description declares "
+            return Future.failedFuture(new IllegalStateException("the input presents no " + kind(presented) + ": its description declares "
                     + kinds.stream().sorted().toList()));
         }
         if (!takes()) return Future.failedFuture(BUSY);
@@ -179,7 +179,7 @@ final class NativeEndpoint implements EndpointScope {
         return drained.future();
     }
 
-    /** Counts a message that may reach the flow; false, counting nothing, once the endpoint does not take messages. */
+    /** Counts a message that may reach the flow; false, counting nothing, once the input does not take messages. */
     private boolean enter() {
         inFlight.incrementAndGet();
         if (takes()) return true;

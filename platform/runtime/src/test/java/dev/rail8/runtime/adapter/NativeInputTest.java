@@ -15,7 +15,7 @@ import dev.rail8.api.adapter.AdapterScope;
 import dev.rail8.api.adapter.Arrival;
 import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.Receive;
@@ -51,13 +51,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * What the node's endpoint does beyond the contract suite: its intake under a lease, a body handed over by reference, the
+ * What the node's input does beyond the contract suite: its intake under a lease, a body handed over by reference, the
  * message id minted only when needed, the typed values of its fields, the kind of part a build must give, and every scope
  * method implemented by the node.
  */
 @Timeout(30)
-@SuppressWarnings("deprecation")   // the node builds an endpoint from the legacy path's values
-class NativeEndpointTest {
+@SuppressWarnings("deprecation")   // the node builds an input from the legacy path's values
+class NativeInputTest {
 
     static final Field<String> TOPIC = Field.text("topic", "Topic", "What it hears.").required().in();
     static final Field<Long> DEPTH = Field.integer("depth", "Depth", "How deep.").byDefault(3).in();
@@ -87,7 +87,7 @@ class NativeEndpointTest {
     static Receives adapter(Description description, Receive part) {
         return new Receives() {
             @Override public Description describe() { return description; }
-            @Override public Receive receive(EndpointScope endpoint) { return part; }
+            @Override public Receive receive(InputScope input) { return part; }
         };
     }
 
@@ -114,19 +114,19 @@ class NativeEndpointTest {
 
     @Test
     void underALeaseAMessageArrivesOnlyWithinTheValidity() {
-        NativeEndpoint endpoint = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).endpoint();
-        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, endpoint.arrive(nothing()).cause()).reason(), "no lease held yet");
-        endpoint.leaseUntil(rt.clock().millis() + 10_000);
-        assertTrue(endpoint.arrive(nothing()).succeeded(), "within the validity");
+        NativeInput input = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).input();
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, input.arrive(nothing()).cause()).reason(), "no lease held yet");
+        input.leaseUntil(rt.clock().millis() + 10_000);
+        assertTrue(input.arrive(nothing()).succeeded(), "within the validity");
         rt.clock().advance(Duration.ofSeconds(10));
-        assertInstanceOf(Refused.class, endpoint.arrive(nothing()).cause(), "at its end");
+        assertInstanceOf(Refused.class, input.arrive(nothing()).cause(), "at its end");
     }
 
     @Test
     void aLapsedLeaseHandsNoStoredBodyToTheFlow() {
-        NativeEndpoint endpoint = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).endpoint();
-        endpoint.leaseUntil(rt.clock().millis() + 10_000);
-        Arrival arrival = endpoint.arrive(nothing()).await();
+        NativeInput input = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).input();
+        input.leaseUntil(rt.clock().millis() + 10_000);
+        Arrival arrival = input.arrive(nothing()).await();
         Body body = rt.blobs().write(BlobKey.body("elsewhere", 0), Buffer.buffer("x"), 10).await();
         rt.clock().advance(Duration.ofSeconds(11));
         Future<Ack> delivered = arrival.deliver(Headers.empty(), Props.empty(), Keys.empty(), body);
@@ -137,28 +137,28 @@ class NativeEndpointTest {
 
     @Test
     void aBodyByReferenceIsHandedOnAsItIsAndRefusedAboveTheLimit() {
-        NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).endpoint();
+        NativeInput input = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).input();
         Body held = rt.blobs().write(BlobKey.body("caller", 2), Buffer.buffer("by reference"), 1024).await();
         Keys keys = Keys.empty().with("order", "7");
         int stored = rt.blobs().objects();
-        Ack ack = endpoint.arrive(nothing()).await().deliver(Headers.empty(), Props.empty(), keys, held).await();
+        Ack ack = input.arrive(nothing()).await().deliver(Headers.empty(), Props.empty(), keys, held).await();
         assertSame(held, got.getFirst().body(), "the body is the caller's, not a copy");
         assertEquals(keys, got.getFirst().keys());
         assertEquals(new Ack.Accepted(got.getFirst().id()), ack);
         assertEquals(stored, rt.blobs().objects(), "nothing was written");
 
         Body large = rt.blobs().write(BlobKey.body("caller", 3), Buffer.buffer(new byte[1025]), 2048).await();
-        Throwable refused = endpoint.arrive(nothing()).await().deliver(Headers.empty(), Props.empty(), Keys.empty(), large).cause();
+        Throwable refused = input.arrive(nothing()).await().deliver(Headers.empty(), Props.empty(), Keys.empty(), large).cause();
         assertInstanceOf(BodyTooLargeException.class, assertInstanceOf(BodyNotTaken.class, refused).getCause());
         assertEquals(1, got.size());
     }
 
     @Test
     void aBodyByReferenceOutsideTheNodesStoreIsNotTaken() {
-        NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).endpoint();
+        NativeInput input = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).input();
         Body elsewhere = FakeRuntime.create().blobs().write(BlobKey.body("caller", 4), Buffer.buffer("not ours"), 1024).await();
 
-        Future<Ack> delivered = endpoint.arrive(nothing()).await().deliver(Headers.empty(), Props.empty(), Keys.empty(), elsewhere);
+        Future<Ack> delivered = input.arrive(nothing()).await().deliver(Headers.empty(), Props.empty(), Keys.empty(), elsewhere);
         delivered.otherwiseEmpty().await();
 
         assertInstanceOf(BodyNotTaken.class, delivered.cause(), "a body of another store is not the node's");
@@ -169,7 +169,7 @@ class NativeEndpointTest {
     void afterStopABodyByReferenceIsRefusedBusyWhateverItsSize() {
         NativeConsumer consumer = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t"));
         consumer.start().await();
-        Arrival arrival = consumer.endpoint().arrive(nothing()).await();
+        Arrival arrival = consumer.input().arrive(nothing()).await();
         Body large = rt.blobs().write(BlobKey.body("caller", 5), Buffer.buffer(new byte[1025]), 2048).await();
         consumer.stop().await();
 
@@ -181,9 +181,9 @@ class NativeEndpointTest {
 
     @Test
     void theMessageIdIsMintedOnlyWhenItIsNeeded() {
-        NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).endpoint();
+        NativeInput input = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).input();
         long before = rt.ids().issued();
-        Arrival arrival = endpoint.arrive(nothing()).await();
+        Arrival arrival = input.arrive(nothing()).await();
         assertEquals(before, rt.ids().issued(), "an arrival costs no id");
         String id = arrival.messageId();
         assertEquals(id, arrival.messageId());
@@ -191,14 +191,14 @@ class NativeEndpointTest {
     }
 
     @Test
-    void theEndpointReadsTypedValuesWithTheirDefaults() {
-        NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "orders")).endpoint();
-        assertEquals("orders", endpoint.get(TOPIC));
-        assertEquals(3L, endpoint.get(DEPTH), "the default, a whole number as a Long");
-        assertEquals(null, endpoint.find(MAYBE));
-        assertThrows(IllegalStateException.class, () -> endpoint.get(MAYBE), "a field that may be unset is read with find");
-        assertThrows(IllegalStateException.class, () -> endpoint.find(OUT), "a field that does not serve in");
-        NativeEndpoint numbered = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t", "depth", 9)).endpoint();
+    void theInputReadsTypedValuesWithTheirDefaults() {
+        NativeInput input = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "orders")).input();
+        assertEquals("orders", input.get(TOPIC));
+        assertEquals(3L, input.get(DEPTH), "the default, a whole number as a Long");
+        assertEquals(null, input.find(MAYBE));
+        assertThrows(IllegalStateException.class, () -> input.get(MAYBE), "a field that may be unset is read with find");
+        assertThrows(IllegalStateException.class, () -> input.find(OUT), "a field that does not serve in");
+        NativeInput numbered = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t", "depth", 9)).input();
         assertEquals(9L, numbered.get(DEPTH));
     }
 
@@ -220,7 +220,7 @@ class NativeEndpointTest {
     }
 
     @Test
-    void anEndpointOnTheNodePortMountsItsAddressUnderTheAdaptersType() {
+    void anInputOnTheNodePortMountsItsAddressUnderTheAdaptersType() {
         List<Object> mounted = new CopyOnWriteArrayList<>();
         dev.rail8.api.plugin.HttpIngress port = (scheme, in, requests) -> {
             mounted.add(scheme);
@@ -230,10 +230,10 @@ class NativeEndpointTest {
         Description web = Description.of("web", "0.5").forms(new Forms(Settings.NONE, Settings.of(dev.rail8.api.plugin.HttpIngress.ADDRESS),
                 Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))).receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).onNodePort()).build();
         AdapterComponent component = component(web, (Receive.Listener) Future::succeededFuture, port);
-        NativeEndpoint endpoint = ((NativeConsumer) component.consumer(new Inbound("pkg/in", Optional.empty(), Map.of("address", "/orders"), 1024), flow))
-                .endpoint();
+        NativeInput input = ((NativeConsumer) component.consumer(new Inbound("pkg/in", Optional.empty(), Map.of("address", "/orders"), 1024), flow))
+                .input();
 
-        endpoint.adapter().http().mount(endpoint, req -> {}).otherwiseEmpty().await();
+        input.adapter().http().mount(input, req -> {}).otherwiseEmpty().await();
 
         assertEquals(List.of("web", new Inbound("pkg/in", Optional.empty(), Map.of("address", "/orders"), 1024)), mounted);
         assertEquals(Optional.of("/web"), component.httpPrefix());
@@ -251,7 +251,7 @@ class NativeEndpointTest {
                 Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))).receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).onNodePort()).build();
         AdapterComponent component = component(web, (Receive.Listener) Future::succeededFuture, port);
         dev.rail8.api.plugin.HttpIngress seen = ((NativeConsumer) component.consumer(new Inbound("pkg/in", Optional.empty(), Map.of("address", "/orders"), 1024), flow))
-                .endpoint().adapter().http();
+                .input().adapter().http();
         Inbound in = new Inbound("pkg/in", Optional.empty(), Map.of("address", "/orders"), 1024);
 
         Future<?> other = seen.mount("hook", in, req -> {});
@@ -276,10 +276,10 @@ class NativeEndpointTest {
 
     @Test
     void theNodeImplementsEveryMethodOfEachScope() {
-        NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).endpoint();
-        Arrival arrival = endpoint.arrive(nothing()).await();
-        assertEquals(List.of(), inherited(endpoint.adapter().getClass(), AdapterScope.class));
-        assertEquals(List.of(), inherited(endpoint.getClass(), EndpointScope.class));
+        NativeInput input = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).input();
+        Arrival arrival = input.arrive(nothing()).await();
+        assertEquals(List.of(), inherited(input.adapter().getClass(), AdapterScope.class));
+        assertEquals(List.of(), inherited(input.getClass(), InputScope.class));
         assertEquals(List.of(), inherited(arrival.getClass(), Arrival.class));
         assertEquals(List.of(), inherited(AdapterPort.class, dev.rail8.api.plugin.HttpIngress.class), "the port an adapter sees passes everything on");
     }

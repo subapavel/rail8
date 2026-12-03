@@ -21,7 +21,7 @@ public interface Scopes {
     AdapterScope adapter(Receives adapter, Description description);
 
     /**
-     * A fresh build of {@code adapter}'s receive part for one endpoint of the flow {@code flow}, not started: its endpoint
+     * A fresh build of {@code adapter}'s receive part for one input of the flow {@code flow}, not started: its input
      * reads {@code values}, the values of the fields of both forms that serve in, and hands each message to {@code delivery}.
      */
     ReceiveRun receive(Receives adapter, Description description, String flow, Map<String, Object> values, long maxBodyBytes,
