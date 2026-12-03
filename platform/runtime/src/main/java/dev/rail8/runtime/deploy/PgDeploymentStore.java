@@ -61,7 +61,9 @@ import java.util.function.Supplier;
  * connection — the connect, the lock, each read and write, the unlock: one not answered within the bound fails with a {@link
  * java.util.concurrent.TimeoutException} and closes the connection, which frees the lock once the server sees it gone; each later
  * step of that holder fails at once, without being sent. A write whose {@code COMMIT} was sent fails instead with {@link
- * DeploymentStore.RecordUnknown} when its answer is lost: no reply, a FATAL or PANIC reply, or its bound passing.
+ * DeploymentStore.RecordUnknown} when its answer is lost: no reply, a FATAL or PANIC reply, or its bound passing. An error reply
+ * of a class a commit is refused with is read by the status of the write's transaction, asked on {@code pool}: aborted is the
+ * refusal, committed is the written record, anything else is {@link DeploymentStore.RecordUnknown}.
  *
  * <p>What each node runs are rows of {@code node_packages}, written on {@code pool}. A node's write is one transaction: its row of
  * {@code nodes} locked {@code for key share} — a join of the node, which locks that row {@code for update}, waits for the write,
@@ -82,7 +84,8 @@ public final class PgDeploymentStore implements DeploymentStore {
             + "from deploy_pool p left join deployments d on true";
     private static final String TRY_LOCK = "select pg_try_advisory_lock(294, 0)";
     private static final String UNLOCK = "select pg_advisory_unlock(294, 0)";
-    private static final String RAISE = "update deploy_pool set generation = generation + 1 where generation = $1 returning generation";
+    /** Raises the generation $1, answering the new one and the id of the write's transaction. */
+    private static final String RAISE = "update deploy_pool set generation = generation + 1 where generation = $1 returning generation, pg_current_xact_id()::text";
     private static final String SAVE = "insert into deployments (package, version, repository, commit, content, deployed_at, dependencies, at_least_once) "
             + "values ($1, $2, $3, $4, $5, $6, $7, $8) "
             + "on conflict (package) do update set version = excluded.version, repository = excluded.repository, commit = excluded.commit, "
@@ -546,10 +549,13 @@ public final class PgDeploymentStore implements DeploymentStore {
          * connection, so closing the connection never ends it there and then: a statement still answering when the bound passes
          * is never followed by one outside it. Until the {@code COMMIT} is sent the write is pending, and every failure is known:
          * nothing was written. The bound passing while it is pending closes the connection, and the {@code COMMIT} is never sent,
-         * so the server rolls back. Once the {@code COMMIT} is sent, an error reply whose SQLSTATE is of a refusing class is a
-         * known refusal; any other reply, among them FATAL and PANIC, no reply, a call that throws, or the bound passing is
-         * {@link RecordUnknown}. The client reads the severity only as the server's language writes it, so the SQLSTATE decides,
-         * which the protocol never translates. One write runs at a time on a lock: one called before the last has answered sends nothing and fails.
+         * so the server rolls back. Once the {@code COMMIT} is sent, an error reply whose SQLSTATE is of a refusing class
+         * ({@link PgTx#commitRefused}) is read by the status of the write's transaction ({@link PgTx#afterRefusal}, on {@code
+         * pool}), as the server can send such a reply after the commit landed: aborted is a known refusal, failing with the
+         * reply; committed is the written record, answering the new generation; anything else is {@link RecordUnknown}. Any
+         * other reply, among them FATAL and PANIC, no reply, a call that throws, or the bound passing is {@link RecordUnknown}.
+         * The client reads the severity only as the server's language writes it, so the SQLSTATE decides, which the protocol
+         * never translates. One write runs at a time on a lock: one called before the last has answered sends nothing and fails.
          */
         private Future<Long> write(List<Map.Entry<String, Tuple>> statements, Function<SqlConnection, Future<Void>> last) {
             Promise<Long> answer = Promise.promise();
@@ -564,6 +570,7 @@ public final class PgDeploymentStore implements DeploymentStore {
             }
             long expected = generation;
             AtomicReference<Stand> stand = new AtomicReference<>(Stand.PENDING);
+            AtomicReference<String> xid = new AtomicReference<>();   // the write's transaction, once the generation is raised
             Timer.Cancellable deadline;
             try {
                 deadline = timer == null ? () -> false : timer.schedule(bound, () -> expire(stand, answer));
@@ -575,7 +582,9 @@ public final class PgDeploymentStore implements DeploymentStore {
                 if (raised.rowCount() == 0) {
                     return Future.<Long>failedFuture(new IllegalStateException("the pool's generation is no longer " + expected));
                 }
-                long next = raised.iterator().next().getLong(0);
+                Row row = raised.iterator().next();
+                long next = row.getLong(0);
+                xid.set(row.getString(1));
                 Future<Void> done = Future.succeededFuture();
                 for (Map.Entry<String, Tuple> st : statements) done = done.compose(previous -> conn.preparedQuery(st.getKey()).execute(st.getValue()).mapEmpty());
                 if (last != null) done = done.compose(previous -> last.apply(conn));
@@ -591,9 +600,19 @@ public final class PgDeploymentStore implements DeploymentStore {
                 } catch (Throwable thrown) {   // it may have been handed on before the throw
                     return Future.<Long>failedFuture(new RecordUnknown("the call that sends the COMMIT of the write threw: whether the write landed is unknown", thrown));
                 }
-                return commit.transform(committed -> committed.succeeded() ? Future.succeededFuture(done.result())
-                        : Future.<Long>failedFuture(PgTx.commitRefused(committed.cause()) ? committed.cause()
-                                : new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", committed.cause())));
+                return commit.transform(committed -> {
+                    if (committed.succeeded()) return Future.succeededFuture(done.result());
+                    Throwable reply = committed.cause();
+                    if (!PgTx.commitRefused(reply)) {
+                        return Future.<Long>failedFuture(new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", reply));
+                    }
+                    return PgTx.afterRefusal(pool, xid.get()).compose(settled -> switch (settled) {
+                        case ABORTED -> Future.<Long>failedFuture(reply);
+                        case COMMITTED -> Future.succeededFuture(done.result());
+                        case UNKNOWN -> Future.<Long>failedFuture(new RecordUnknown("the COMMIT of the write was answered with an error and its transaction "
+                                + "is neither aborted nor committed, or its status could not be asked: whether the write landed is unknown", reply));
+                    });
+                });
             }).onComplete(result -> {
                 deadline.cancel();
                 if (stand.getAndUpdate(was -> was == Stand.EXPIRED ? was : Stand.ANSWERED) == Stand.EXPIRED) return;   // the bound answered it
