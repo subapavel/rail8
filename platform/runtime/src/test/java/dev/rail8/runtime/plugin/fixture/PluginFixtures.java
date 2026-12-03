@@ -10,7 +10,12 @@ import dev.rail8.api.Component;
 import dev.rail8.api.Consumer;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Expressions;
+import dev.rail8.api.BodyTooLargeException;
+import dev.rail8.api.Headers;
 import dev.rail8.api.Health;
+import dev.rail8.api.Presented;
+import dev.rail8.api.Props;
+import dev.rail8.api.Refused;
 import dev.rail8.api.Producer;
 import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
@@ -18,6 +23,7 @@ import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
 import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.adapter.AdapterScope;
+import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.EndpointScope;
 import dev.rail8.api.adapter.Exchange;
@@ -35,7 +41,9 @@ import dev.rail8.api.plugin.Plugin;
 import dev.rail8.api.plugin.PluginSettings;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Settings;
+import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
+import io.vertx.core.http.HttpServer;
 import io.vertx.core.Vertx;
 
 import java.util.ArrayList;
@@ -597,5 +605,53 @@ public final class PluginFixtures {
     /** An adapter of type {@code mute} that declares a receive side and does not implement {@link Receives}. */
     public static final class DeclaresWhatItLacks implements Adapter {
         @Override public Description describe() { return hook("mute"); }
+    }
+
+    /**
+     * A receive-only adapter of type {@code inlet}: each endpoint listens on its own HTTP server at the flow's {@code host} and
+     * {@code port}, and each request is one message. Its caller presents nothing, its body streams in as it comes, and its
+     * {@code x-order} header becomes the message's; it is answered 202 once the flow accepted the message, 503 while the
+     * endpoint takes none, 413 for a body over the flow's limit and 500 otherwise.
+     */
+    public static final class Inlet implements Receives {
+
+        static final Field<String> HOST = Field.text("host", "Host", "The address it listens on.").required().in();
+        static final Field<Long> PORT = Field.integer("port", "Port", "The port it listens on.").required().in();
+
+        @Override public Description describe() {
+            return Description.of("inlet", Adapter.API)
+                    .forms(new Forms(Settings.NONE, Settings.of(HOST, PORT), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
+                    .receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).listensOn(HOST, PORT)).build();
+        }
+
+        @Override public Receive receive(EndpointScope endpoint) {
+            HttpServer server = endpoint.adapter().vertx().createHttpServer().requestHandler(req -> {
+                req.pause();
+                String order = req.getHeader("x-order");
+                Headers headers = order == null ? Headers.empty() : Headers.empty().with("x-order", order);
+                endpoint.arrive(new Presented.Nothing(Presented.Via.of(String.valueOf(req.remoteAddress()), false)))
+                        .compose(arrival -> arrival.deliver(headers, Props.empty(), req))
+                        .onComplete(done -> req.response().setStatusCode(status(done)).end());
+            });
+            return new InletServer(server, endpoint.get(HOST), Math.toIntExact(endpoint.get(PORT)));
+        }
+
+        private static int status(AsyncResult<Ack> done) {
+            if (done.succeeded()) return 202;
+            if (done.cause() instanceof Refused) return 503;
+            if (done.cause() instanceof BodyNotTaken notTaken && notTaken.getCause() instanceof BodyTooLargeException) return 413;
+            return 500;
+        }
+    }
+
+    /** The receive part of an {@link Inlet} endpoint: its server, listening from the start until the stop. */
+    public record InletServer(HttpServer server, String host, int port) implements Receive.Listener {
+        @Override public Future<Void> start() {
+            return server.listen(port, host).mapEmpty();
+        }
+
+        @Override public Future<Void> stop() {
+            return server.close();
+        }
     }
 }
