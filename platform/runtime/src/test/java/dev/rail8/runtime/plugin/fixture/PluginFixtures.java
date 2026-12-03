@@ -24,13 +24,18 @@ import dev.rail8.api.StepResources;
 import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.adapter.AdapterScope;
 import dev.rail8.api.adapter.BodyNotTaken;
+import dev.rail8.api.adapter.ConnectionScope;
 import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.EndpointScope;
 import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.Login;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.adapter.Send;
+import dev.rail8.api.adapter.SendSide;
+import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.plugin.AdminReply;
 import dev.rail8.api.plugin.AdminRequest;
 import dev.rail8.api.plugin.AdminService;
@@ -652,6 +657,21 @@ public final class PluginFixtures {
 
         @Override public Future<Void> stop() {
             return server.close();
+        }
+    }
+
+    /** An adapter of type {@code outlet} that sends one way to a URL: a send side, which this node does not run yet. */
+    public static final class Outlet implements Sends {
+        static final Field<String> URL = Field.text("url", "URL", "Where it sends.").required().out().server();
+
+        @Override public Description describe() {
+            return Description.of("outlet", Adapter.API)
+                    .forms(new Forms(Settings.of(URL), Settings.NONE, Map.of(Direction.OUT, Forms.Reach.CONNECTION)))
+                    .send(SendSide.of(Exchange.ONE_WAY).target(URL).logins(Login.NONE)).build();
+        }
+
+        @Override public Send send(ConnectionScope connection) {
+            throw new IllegalStateException("no node runs a send part yet");
         }
     }
 }
