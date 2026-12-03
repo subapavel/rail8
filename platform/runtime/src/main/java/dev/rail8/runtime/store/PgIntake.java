@@ -234,7 +234,7 @@ public final class PgIntake implements Intake {
     private final Map<SqlConnection, Session> live = new IdentityHashMap<>();
     /** Guards {@link #live}, {@link #held}, {@link #waiting} and the moves into and out of {@link #idle}. */
     private final ReentrantLock owning = new ReentrantLock();
-    /** Owned connections connecting or open, each until its socket closed: at most {@link #committers}. */
+    /** Owned connections connecting or open, each until its session is known over: at most {@link #committers}. */
     private int held;
     /** Groups waiting for a commit connection while {@link #committers} are held, the longest waiting first. */
     private final ArrayDeque<Waiter> waiting = new ArrayDeque<>();
@@ -730,8 +730,8 @@ public final class PgIntake implements Intake {
     }
 
     /**
-     * {@code conn} after a group's transaction: {@code clean} (its COMMIT or ROLLBACK answered success), to the group waiting
-     * longest or kept for the next one; else dropped, so a session that may still hold its transaction never serves another group.
+     * {@code conn} after a group's transaction: {@code clean} (its COMMIT or ROLLBACK answered success), to the group still wanted
+     * that waited longest or kept for the next one; else dropped, so a session that may still hold its transaction never serves another group.
      */
     private void handedBack(SqlConnection conn, boolean clean) {
         Promise<SqlConnection> next = null;
