@@ -273,8 +273,8 @@ public final class FlowWorker {
             if (stopped || tick != null) return;
             long every = Math.max(1, policy.pollInterval().toMillis());
             tick = timer.schedule(policy.pollInterval().plusMillis(Math.floorMod(flow.hashCode(), every)), this::tick);
+            workers.register(flow, this);   // under the lock: a stop that comes meanwhile finds it registered and removes it
         }
-        workers.register(flow, this);
         pollFor("at the start");
     }
 
