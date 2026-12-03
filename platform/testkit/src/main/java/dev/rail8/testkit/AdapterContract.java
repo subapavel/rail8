@@ -11,6 +11,8 @@ import dev.rail8.api.Refused;
 import dev.rail8.api.adapter.Arrival;
 import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.Description;
+import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
 import io.vertx.core.Future;
@@ -37,6 +39,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -297,6 +300,33 @@ public abstract class AdapterContract {
         stopped(next);
     }
 
+    @Test
+    public void aStartThatEndsAfterTheStopWasAskedIsStoppedOnce() {
+        Held held = new Held(adapter().describe());
+        ReceiveRun run = receive(held, new Flow());
+        Future<Void> start = run.start();
+        waitFor(() -> held.starting.future().isComplete(), "the part's start was called");
+        Future<Void> stop = run.stop();
+        held.starting.future().result().complete();
+        settled(start);
+        assertTrue(settled(stop).succeeded(), "the stop completes once the start ended");
+        assertEquals(1, held.stops.get(), "and stops the part exactly once");
+    }
+
+    @Test
+    public void aBreakReportedWhileTheStartRunsIsKept() {
+        Held held = new Held(adapter().describe());
+        ReceiveRun run = receive(held, new Flow());
+        Future<Void> start = run.start();
+        waitFor(() -> held.starting.future().isComplete(), "the part's start was called");
+        IllegalStateException early = new IllegalStateException("dropped while starting");
+        run.endpoint().broken(early);
+        held.starting.future().result().complete();
+        settled(start);
+        assertSame(early, settled(run.broken()).cause(), "a break before the start ended counts");
+        stopped(run);
+    }
+
     /** A fresh adapter, begun over the case's scope. */
     private Receives begun() {
         Receives adapter = adapter();
@@ -364,6 +394,40 @@ public abstract class AdapterContract {
             case OAUTH2 -> new Presented.Bearer("contract-token", via);
             case CERTIFICATE -> new Presented.Certificate(List.<X509Certificate>of(), via);
         };
+    }
+
+    /**
+     * An adapter of {@code description} whose part's start ends when the case completes the promise it hands over in
+     * {@link #starting}, and which counts the part's stops.
+     */
+    private static final class Held implements Receives {
+        final Description description;
+        final Promise<Promise<Void>> starting = Promise.promise();
+        final AtomicInteger stops = new AtomicInteger();
+
+        Held(Description description) {
+            this.description = description;
+        }
+
+        @Override public Description describe() { return description; }
+
+        @Override
+        public Receive receive(EndpointScope endpoint) {
+            return new Receive.Listener() {
+                @Override
+                public Future<Void> start() {
+                    Promise<Void> ends = Promise.promise();
+                    starting.complete(ends);
+                    return ends.future();
+                }
+
+                @Override
+                public Future<Void> stop() {
+                    stops.incrementAndGet();
+                    return Future.succeededFuture();
+                }
+            };
+        }
     }
 
     /** The flow of a case: records each envelope and answers it, as it is set to. */

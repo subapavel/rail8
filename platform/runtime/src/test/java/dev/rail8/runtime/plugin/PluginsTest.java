@@ -683,6 +683,22 @@ class PluginsTest {
                 + "implement Receives", this::load);
     }
 
+    /** A receive side the node cannot run, or one on the node's HTTP port that the port cannot serve, is refused at load. */
+    @Test
+    void aReceiveSideTheNodeCannotServeIsRefusedAtLoadNamingIt() throws IOException {
+        jar("tick.jar", List.of(), List.of(PluginFixtures.Ticker.class));
+        assertRefused("adapter " + PluginFixtures.Ticker.class.getName() + " of tick.jar (type tick): declares ROUNDS, which this node runs once the poll "
+                + "scheduler exists", this::load);
+        Files.delete(dir.resolve("tick.jar"));
+        jar("bare.jar", List.of(), List.of(PluginFixtures.Bare.class));
+        assertRefused("adapter " + PluginFixtures.Bare.class.getName() + " of bare.jar (type bare): receives on the node's HTTP port, but its flow form has "
+                + "no HttpIngress.ADDRESS", this::load);
+        Files.delete(dir.resolve("bare.jar"));
+        jar("picky.jar", List.of(), List.of(PluginFixtures.Picky.class));
+        assertRefused("adapter " + PluginFixtures.Picky.class.getName() + " of picky.jar (type picky): receives on the node's HTTP port, which reads "
+                + "[BASIC, API_KEY, CERTIFICATE, OAUTH2], but presents [BASIC]", this::load);
+    }
+
     /** Until the node runs send parts, an adapter with a send side is refused at load, by name. */
     @Test
     void anAdapterThatSendsIsRefusedAtLoadNamingIt() throws IOException {

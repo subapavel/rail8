@@ -7,6 +7,7 @@ import dev.rail8.api.Outbound;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.Ack;
 import dev.rail8.api.Component;
+import dev.rail8.api.CredentialKind;
 import dev.rail8.api.Consumer;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Expressions;
@@ -42,6 +43,7 @@ import dev.rail8.api.plugin.AdminService;
 import dev.rail8.api.plugin.Command;
 import dev.rail8.api.plugin.CommandContext;
 import dev.rail8.api.plugin.ComponentContext;
+import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.plugin.Plugin;
 import dev.rail8.api.plugin.PluginSettings;
 import dev.rail8.api.settings.Field;
@@ -673,5 +675,32 @@ public final class PluginFixtures {
         @Override public Send send(ConnectionScope connection) {
             throw new IllegalStateException("no node runs a send part yet");
         }
+    }
+
+    /** An adapter of type {@code tick} whose receive side runs in rounds. */
+    public static final class Ticker implements Receives {
+        @Override public Description describe() {
+            return Description.of("tick", Adapter.API).forms(HOOK_FORMS).receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY)).build();
+        }
+        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Rounds) () -> {}; }
+    }
+
+    /** An adapter of type {@code bare} on the node's HTTP port whose flow form has no address. */
+    public static final class Bare implements Receives {
+        @Override public Description describe() {
+            return Description.of("bare", Adapter.API).forms(HOOK_FORMS)
+                    .receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).onNodePort().presents(HttpIngress.READS.toArray(CredentialKind[]::new))).build();
+        }
+        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+    }
+
+    /** An adapter of type {@code picky} on the node's HTTP port whose callers present only a password. */
+    public static final class Picky implements Receives {
+        @Override public Description describe() {
+            return Description.of("picky", Adapter.API)
+                    .forms(new Forms(Settings.NONE, Settings.of(HttpIngress.ADDRESS), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
+                    .receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).onNodePort().presents(CredentialKind.BASIC)).build();
+        }
+        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
     }
 }

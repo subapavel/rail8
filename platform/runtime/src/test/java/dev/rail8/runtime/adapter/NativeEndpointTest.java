@@ -177,6 +177,48 @@ class NativeEndpointTest {
     }
 
     @Test
+    void aListeningSideNamesWhereItListensAndAConnectionSideItsPlace() {
+        Field<String> host = Field.text("host", "Host", "Where it listens.").byDefault("0.0.0.0").in();
+        Field<Long> port = Field.integer("port", "Port", "Which port.").required().in();
+        Description listens = Description.of("hear", "0.5").forms(new Forms(Settings.NONE, Settings.of(host, port), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
+                .receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).listensOn(host, port)).build();
+        AdapterComponent hear = component(listens, (Receive.Listener) Future::succeededFuture, dev.rail8.api.plugin.HttpIngress.NONE);
+        Inbound on = new Inbound("pkg/in", Optional.empty(), Map.of("port", 8080), 1024);
+        assertEquals(Optional.of(java.net.InetSocketAddress.createUnresolved("0.0.0.0", 8080)), hear.listensOn(on), "the default host, the port as set");
+        assertEquals(Optional.empty(), hear.polledPlace(on), "a listener holds no place");
+
+        AdapterComponent hold = component(connecting(), (Receive.Listener) Future::succeededFuture, dev.rail8.api.plugin.HttpIngress.NONE);
+        Inbound at = new Inbound("pkg/in", Optional.empty(), Map.of("place", "orders"), 1024);
+        assertEquals(Optional.empty(), hold.listensOn(at));
+        assertEquals(Optional.of("place=orders"), hold.polledPlace(at), "a connection has a place, so the node runs it under the flow's lease");
+    }
+
+    @Test
+    void anEndpointOnTheNodePortMountsItsAddressUnderTheAdaptersType() {
+        List<Object> mounted = new CopyOnWriteArrayList<>();
+        dev.rail8.api.plugin.HttpIngress port = (scheme, in, requests) -> {
+            mounted.add(scheme);
+            mounted.add(in);
+            return Future.failedFuture("recorded");
+        };
+        Description web = Description.of("web", "0.5").forms(new Forms(Settings.NONE, Settings.of(dev.rail8.api.plugin.HttpIngress.ADDRESS),
+                Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))).receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).onNodePort()).build();
+        AdapterComponent component = component(web, (Receive.Listener) Future::succeededFuture, port);
+        NativeEndpoint endpoint = ((NativeConsumer) component.consumer(new Inbound("pkg/in", Optional.empty(), Map.of("address", "/orders"), 1024), flow))
+                .endpoint();
+
+        endpoint.adapter().http().mount(endpoint, req -> {}).otherwiseEmpty().await();
+
+        assertEquals(List.of("web", new Inbound("pkg/in", Optional.empty(), Map.of("address", "/orders"), 1024)), mounted);
+        assertEquals(Optional.of("/web"), component.httpPrefix());
+    }
+
+    AdapterComponent component(Description description, Receive part, dev.rail8.api.plugin.HttpIngress port) {
+        return new AdapterComponent(adapter(description, part), description,
+                new dev.rail8.api.plugin.ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), port));
+    }
+
+    @Test
     void aPartOfTheWrongKindFailsTheStart() {
         Receive rounds = (Receive.Rounds) () -> {};
         Future<Void> started = consumer(listening(), rounds, Map.of("topic", "t")).start();
