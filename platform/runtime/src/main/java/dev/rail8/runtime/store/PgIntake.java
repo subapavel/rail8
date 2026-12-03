@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -167,6 +168,12 @@ public final class PgIntake implements Intake {
         }
     }
 
+    /** A group waiting for a commit connection: its promise, and whether it still wants one (a save of it not refused). */
+    private record Waiter(Promise<SqlConnection> promise, BooleanSupplier wanted) {}
+
+    /** The answer to a group no longer wanting the connection it waited for: every save of it was refused meanwhile. */
+    private static final IllegalStateException UNWANTED = new IllegalStateException("every save of the group was refused while it waited");
+
     /** A failed connect's backoff: one per failure, so only its own timer ends it. */
     private record Cooling(Throwable cause) {}
 
@@ -230,7 +237,7 @@ public final class PgIntake implements Intake {
     /** Owned connections connecting or open, each until its socket closed: at most {@link #committers}. */
     private int held;
     /** Groups waiting for a commit connection while {@link #committers} are held, the longest waiting first. */
-    private final ArrayDeque<Promise<SqlConnection>> waiting = new ArrayDeque<>();
+    private final ArrayDeque<Waiter> waiting = new ArrayDeque<>();
     private final AtomicInteger connectFailures = new AtomicInteger();
     /** Set: a connect failed and its backoff has not passed; a group meanwhile fails with it, connecting nothing. */
     private final AtomicReference<Cooling> cooling = new AtomicReference<>();
@@ -498,7 +505,7 @@ public final class PgIntake implements Intake {
         members.add(open.size());
         for (Member m : open) bytes.add(m.weight());
         if (open.isEmpty()) return Future.succeededFuture();
-        return committer().transform(got -> {   // each member taken once a connection came; one refused while it waited is left out
+        return committer(() -> open.stream().anyMatch(m -> !m.taken().get())).transform(got -> {   // each member taken once a connection came; one refused while it waited is left out
             List<Member> took = new ArrayList<>(open.size());
             for (Member m : open) if (m.taken().compareAndSet(false, true)) took.add(m);
             if (took.isEmpty()) {
@@ -513,12 +520,18 @@ public final class PgIntake implements Intake {
     private Future<Void> group(List<Member> taken) {
         List<Member> undropped = undropped(taken);
         if (undropped.isEmpty()) return Future.succeededFuture();
-        return committer().transform(got -> on(got, undropped));
+        return committer(() -> true).transform(got -> on(got, undropped));
     }
 
-    /** {@code undropped} as one transaction on the connection {@code got}; a failed connect fails the saves, retryable as any failed save. */
+    /**
+     * {@code undropped} as one transaction on the connection {@code got}; a failed connect fails every save with its failure,
+     * retryable as any failed save, none run again here.
+     */
     private Future<Void> on(AsyncResult<SqlConnection> got, List<Member> undropped) {
-        if (got.failed()) return failed(undropped, got.cause());
+        if (got.failed()) {
+            for (Member m : undropped) fail(m, got.cause());
+            return Future.succeededFuture();
+        }
         SqlConnection conn = got.result();
         Group g = new Group(undropped(undropped));
         if (g.members.isEmpty()) {
@@ -542,9 +555,10 @@ public final class PgIntake implements Intake {
 
     /**
      * A commit connection: one a group handed back clean, else a new one while fewer than {@link #committers} are held, else
-     * the first one handed back or freed. While a failed connect's backoff runs, the failure of that connect, connecting nothing.
+     * the first one handed back or freed while the group is still {@code wanted} (a save of it not refused). While a failed
+     * connect's backoff runs, the failure of that connect, connecting nothing.
      */
-    private Future<SqlConnection> committer() {
+    private Future<SqlConnection> committer(BooleanSupplier wanted) {
         owning.lock();
         try {
             SqlConnection ready = idle.pollFirst();
@@ -556,7 +570,7 @@ public final class PgIntake implements Intake {
             if (last != null) return Future.failedFuture(last.cause());
             if (held >= committers) {
                 Promise<SqlConnection> queued = Promise.promise();
-                waiting.addLast(queued);
+                waiting.addLast(new Waiter(queued, wanted));
                 return queued.future();
             }
             held++;
@@ -687,19 +701,22 @@ public final class PgIntake implements Intake {
         freed();
     }
 
-    /** One held place given back: to the group waiting longest, which connects in it (or fails with a backoff running), else free. */
+    /**
+     * One held place given back: to the group still wanted that waited longest, which connects in it (or fails with a backoff
+     * running), else free.
+     */
     private void freed() {
         Promise<SqlConnection> next;
+        List<Waiter> unwanted = new ArrayList<>();
         owning.lock();
         try {
-            next = waiting.pollFirst();
-            if (next == null) {
-                held--;
-                return;
-            }
+            next = nextWanted(unwanted);
+            if (next == null) held--;
         } finally {
             owning.unlock();
         }
+        unwanted.forEach(w -> w.promise().fail(UNWANTED));
+        if (next == null) return;
         Cooling last = cooling.get();
         if (last == null) {
             opened().onComplete(next);
@@ -716,12 +733,13 @@ public final class PgIntake implements Intake {
     private void handedBack(SqlConnection conn, boolean clean) {
         Promise<SqlConnection> next = null;
         boolean kept = false;
+        List<Waiter> unwanted = new ArrayList<>();
         owning.lock();
         try {
             Session session = live.get(conn);
             if (clean && !closed && session != null && !session.ending) {   // one whose socket closed meanwhile is ending or gone
                 kept = true;
-                next = waiting.pollFirst();
+                next = nextWanted(unwanted);
                 if (next == null) {
                     session.clean = true;
                     idle.addFirst(conn);
@@ -730,9 +748,19 @@ public final class PgIntake implements Intake {
         } finally {
             owning.unlock();
         }
+        unwanted.forEach(w -> w.promise().fail(UNWANTED));
         if (!kept) dropped(conn);
         else if (next != null) next.complete(conn);
         else if (closed && idle.removeIf(c -> c == conn)) dropped(conn);
+    }
+
+    /** The group still wanted that waited longest, taken out; each unwanted one before it into {@code unwanted}. Under {@link #owning}. */
+    private Promise<SqlConnection> nextWanted(List<Waiter> unwanted) {
+        for (Waiter w = waiting.pollFirst(); w != null; w = waiting.pollFirst()) {
+            if (w.wanted().getAsBoolean()) return w.promise();
+            unwanted.add(w);
+        }
+        return null;
     }
 
     /**
