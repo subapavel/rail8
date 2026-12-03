@@ -55,8 +55,11 @@ import dev.rail8.runtime.store.PgMessageList;
 import dev.rail8.runtime.store.PgMessageStore;
 import dev.rail8.runtime.store.Retention;
 import dev.rail8.runtime.time.VertxTimer;
+import io.netty.util.concurrent.EventExecutor;
+import io.netty.util.concurrent.SingleThreadEventExecutor;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.internal.VertxInternal;
 import io.vertx.core.net.ClientSSLOptions;
 import io.vertx.core.net.NetClientOptions;
 import io.vertx.core.net.PemTrustOptions;
@@ -208,11 +211,13 @@ public final class Node implements AutoCloseable {
     /** The peer link: this node's reads of other nodes' journals and its listener for theirs. */
     private final PeerReads peerReads;
     private final PeerServer peerServer;
+    /** The node's timer: closed last, once every wait on one of its deadlines ended. */
+    private final VertxTimer timer;
 
     private Node(Deployments deployments, SharedHttpPort http, NodeLease lease, PgMembership membership, Optional<CpuSampler> sampler, AdminServer admin,
                  int adminPort, Retention retention, SegmentSweeper sweeper, Journal journal, PgMessageStore messages, Pool intake, Pool pool,
                  Pool access, Pool counts, Runnable closeValkey, Runnable closeSignals, Runnable closeWork, AtomicBoolean ready, PeerReads peerReads,
-                 PeerServer peerServer) {
+                 PeerServer peerServer, VertxTimer timer) {
         this.deployments = deployments;
         this.http = http;
         this.lease = lease;
@@ -234,6 +239,7 @@ public final class Node implements AutoCloseable {
         this.ready = ready;
         this.peerReads = peerReads;
         this.peerServer = peerServer;
+        this.timer = timer;
     }
 
     /** {@link #start(NodeConfig, Vertx, Function, List, List, Map, Supplier)} with no modules to list and no admin services of modules. */
@@ -246,31 +252,30 @@ public final class Node implements AutoCloseable {
     static final String MAX_PENDING_TASKS = "io.netty.eventLoop.maxPendingTasks";
 
     /**
-     * Refuses an event-loop task queue bounded at {@code maxPendingTasks}, naming the setting; {@link Integer#MAX_VALUE} is no bound.
+     * Refuses {@code vertx} when any of its event loops was built with a bounded task queue, whether by {@link #MAX_PENDING_TASKS}
+     * or by a transport that sets its own bound: a full queue would refuse a timer's task.
      *
-     * @throws IllegalStateException the queue is bounded
+     * @throws IllegalStateException a queue is bounded, or a loop's bound cannot be read
      */
-    static void requireUnboundedTaskQueue(int maxPendingTasks) {
-        if (maxPendingTasks == Integer.MAX_VALUE) return;
-        throw new IllegalStateException(MAX_PENDING_TASKS + " bounds each event loop's task queue at " + maxPendingTasks
-                + ": a full queue would refuse a timer's task; remove the setting");
+    static void requireUnboundedTaskQueue(Vertx vertx) {
+        for (EventExecutor loop : ((VertxInternal) vertx).nettyEventLoopGroup()) {
+            if (taskQueueBound(loop) == Integer.MAX_VALUE) continue;
+            throw new IllegalStateException("the event loops' task queue is bounded (" + MAX_PENDING_TASKS
+                    + ", or a Vert.x transport that sets its own bound): a full queue would refuse a timer's task; remove the bound");
+        }
     }
 
-    /**
-     * The bound of each event loop's task queue, as Netty read it once from {@link #MAX_PENDING_TASKS}: the default every Vert.x
-     * event loop is built with.
-     *
-     * @throws IllegalStateException Netty keeps that default where this cannot read it
-     */
-    static int eventLoopTaskQueueBound() {
+    /** The bound {@code loop}'s task queue was built with; {@link Integer#MAX_VALUE} is none. */
+    private static int taskQueueBound(EventExecutor loop) {
         try {
-            Field bound = Class.forName("io.netty.channel.SingleThreadEventLoop").getDeclaredField("DEFAULT_MAX_PENDING_TASKS");
+            Field bound = SingleThreadEventExecutor.class.getDeclaredField("maxPendingTasks");
             bound.setAccessible(true);
-            return bound.getInt(null);
-        } catch (ReflectiveOperationException | RuntimeException unread) {
+            return bound.getInt(loop);
+        } catch (ReflectiveOperationException | RuntimeException unread) {   // a loop of another kind too
             throw new IllegalStateException("cannot read the bound of the event loops' task queue (" + MAX_PENDING_TASKS + ")", unread);
         }
     }
+
 
     /**
      * Starts a node on {@code vertx}; see the class comment for the order.
@@ -293,11 +298,11 @@ public final class Node implements AutoCloseable {
     public static Node start(NodeConfig config, Vertx vertx, Function<ComponentContext, List<Component>> components, List<StepFactory> steps,
                              List<Expressions> languages, Map<String, List<AdminService>> services, Supplier<List<Plugins.Listed>> listed)
             throws IOException {
-        requireUnboundedTaskQueue(eventLoopTaskQueueBound());
+        requireUnboundedTaskQueue(vertx);
         List<StepFactory> stepFactories = List.copyOf(steps);
         List<Expressions> expressions = List.copyOf(languages);
         Hasher hasher = Hasher.sha256();
-        Timer timer = new VertxTimer(vertx);
+        VertxTimer timer = new VertxTimer(vertx);
         IdGenerator ids = () -> UUID.randomUUID().toString();
         Clock clock = Clock.systemUTC();
         NodeConfig.Blobs tiers = config.blobs();
@@ -488,7 +493,7 @@ public final class Node implements AutoCloseable {
             SegmentSweeper sweeper = new SegmentSweeper(opened, new PgSegmentRows(pool), intake::openSaves, config.journalSweep(), clock, timer);
             sweeper.start();
             Node node = new Node(restored, http, lease, membership, sampler, admin, port, retention, sweeper, opened, messages, intakePool, pool,
-                    accessPool, countsPool, closeValkey, closeSignals, closeWork, ready, peerReads, peerServer);
+                    accessPool, countsPool, closeValkey, closeSignals, closeWork, ready, peerReads, peerServer, timer);
             ready.set(true);   // the start's last act: from here /ready may answer UP
             return node;
         } catch (Throwable failure) {
@@ -676,11 +681,21 @@ public final class Node implements AutoCloseable {
      * completion batch (waits until every completion handed over is answered), then the work events
      * (their listening connection; nothing sent from then on), then the peer link (its reads, then its listener), then closes the
      * journal, then flushes and closes the message store, then closes
-     * the intake pool, then the work pool, then the access pool, then the counts' pool, then the Valkey client — each step even when the one before failed.
+     * the intake pool, then the work pool, then the access pool, then the counts' pool, then the Valkey client, and last the node's
+     * timer, so every deadline a step above armed still fires — each step even when the one before failed.
      */
     @Override
     public void close() {
         ready.set(false);   // first: /ready is 503 while the listeners still drain, the admin port still answering
+        try {
+            closeInOrder();
+        } finally {
+            timer.close();   // last: every stop deadline armed while closing has fired or been cancelled by now
+        }
+    }
+
+    /** Closes everything but the timer, in order; each part's own wait may lean on a deadline of the timer. */
+    private void closeInOrder() {
         try {
             deployments.close();
         } finally {

@@ -13,4 +13,6 @@ class FakeTimerContractTest extends TimerContract {
     @Override protected Timer timer() { return new FakeTimer(clock); }
 
     @Override protected void advance(Duration by) { clock.advance(by); }
+    /** Nothing runs on a fake timer until its clock moves. */
+    @Override protected Runnable hold() { return () -> {}; }
 }

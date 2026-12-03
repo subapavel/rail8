@@ -353,14 +353,16 @@ final class RestartingConsumer implements Consumer {
     /** {@code inner} broke: when it is the one that runs, it is stopped and the next attempt scheduled. */
     private void broke(Consumer inner, Throwable cause) {
         Promise<Void> down;
+        Failure failure;
         synchronized (this) {
             if (stopping || current != inner) return;   // stopped, or no longer the one that runs
             current = null;
             if (Duration.between(ranSince, clock.instant()).compareTo(STABLE) >= 0) failures = 0;
             down = givingUp(Future.succeededFuture());   // with current cleared: a stop() from now on waits for it
+            failure = failing(cause);   // armed with current cleared: a restart() during the stop below brings it now
         }
         giveUp(inner, Future.succeededFuture(), down);
-        failed(cause, "stopped working");
+        told(failure, cause, "stopped working");
     }
 
     /**
@@ -401,21 +403,35 @@ final class RestartingConsumer implements Consumer {
 
     /** Counts a failure and schedules the next attempt, unless stop() began. */
     private void failed(Throwable cause, String what) {
-        Duration delay;
-        int n;
-        boolean warn;
+        Failure failure;
         synchronized (this) {
-            if (stopping) return;
-            n = ++failures;
-            delay = delay(n);
-            waiting = new Waiting(n, clock.instant().plus(delay), cause);
-            warn = !warned;
-            warned = true;
-            arm(delay);
+            failure = failing(cause);
         }
+        told(failure, cause, what);
+    }
+
+    /** A failure counted: its number in a row, the delay its next attempt was armed with, and whether it is told as a WARNING. */
+    private record Failure(int n, Duration delay, boolean warn) {}
+
+    /** Counts a failure and arms the next attempt; null once stop() began. Called under the lock. */
+    private Failure failing(Throwable cause) {
+        if (stopping) return null;
+        int n = ++failures;
+        Duration delay = delay(n);
+        waiting = new Waiting(n, clock.instant().plus(delay), cause);
+        boolean warn = !warned;
+        warned = true;
+        arm(delay);
+        return new Failure(n, delay, warn);
+    }
+
+    /** Logs {@code failure}, if one was counted: a WARNING for the first since the consumer last ran, DEBUG after it. */
+    private void told(Failure failure, Throwable cause, String what) {
+        if (failure == null) return;
         Throwable shown = scrubbed.apply(cause);
-        String text = "flow '" + flow + "': its consumer " + what + " (" + shown + "); it starts again in " + delay + " (failure " + n + " in a row)";
-        if (warn) LOG.log(System.Logger.Level.WARNING, text, shown);
+        String text = "flow '" + flow + "': its consumer " + what + " (" + shown + "); it starts again in " + failure.delay()
+                + " (failure " + failure.n() + " in a row)";
+        if (failure.warn()) LOG.log(System.Logger.Level.WARNING, text, shown);
         else LOG.log(System.Logger.Level.DEBUG, text);
     }
 

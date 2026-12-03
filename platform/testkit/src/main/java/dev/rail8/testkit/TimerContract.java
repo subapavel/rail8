@@ -19,8 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The contract every {@link Timer} must honour: it is total. A schedule accepts every task and returns its handle; a task
  * runs once, after its delay; a cancel never throws and never runs a task, answers {@code true} only for a task that then
- * never runs, and {@code false} for one that ran or was cancelled already. A subclass supplies a fresh timer per test and
- * lets that timer's time pass. A case waits for a task by a marker task due later, never for a while of its own.
+ * never runs, and {@code false} for one that ran or was cancelled already. A delay too large for the timer is accepted. A
+ * subclass supplies a fresh timer per test, lets that timer's time pass and holds its dispatch where a case must know a task
+ * is still pending. A case waits for a task by a marker task due later, never for a while of its own.
  *
  * @since 0.1
  */
@@ -34,6 +35,9 @@ public abstract class TimerContract {
 
     /** Lets at least {@code by} of the timer's time pass, so a task due by then is handed to run. */
     protected abstract void advance(Duration by);
+
+    /** Holds the dispatch of the timer {@link #timer()} returned: no task runs until the returned release is run. */
+    protected abstract Runnable hold();
 
     /** Schedules a marker {@code delay} from now, lets that time pass and waits until the marker ran. */
     private void runUpTo(Timer timer, Duration delay) throws InterruptedException {
@@ -58,8 +62,13 @@ public abstract class TimerContract {
     public void aCancelBeforeTheDueTimeAnswersTrueAndTheTaskNeverRuns() throws InterruptedException {
         Timer timer = timer();
         AtomicInteger runs = new AtomicInteger();
-        Timer.Cancellable handle = timer.schedule(Duration.ofMillis(40), runs::incrementAndGet);
-        assertTrue(handle.cancel(), "the task was pending");
+        Runnable release = hold();
+        try {
+            Timer.Cancellable handle = timer.schedule(Duration.ofMillis(40), runs::incrementAndGet);
+            assertTrue(handle.cancel(), "the task was pending");
+        } finally {
+            release.run();
+        }
         runUpTo(timer, Duration.ofMillis(80));
         assertEquals(0, runs.get(), "a task cancelled with true never runs");
     }
@@ -107,5 +116,15 @@ public abstract class TimerContract {
             if (answers.get(i)) assertEquals(0, runs.get(i).get(), "task " + i + " was cancelled with true and ran");
             else assertTrue(runs.get(i).get() <= 1, "task " + i + " ran at most once");
         }
+    }
+
+    @Test
+    public void aDelayTooLargeForTheTimerIsAcceptedAndDoesNotFire() throws InterruptedException {
+        Timer timer = timer();
+        AtomicInteger runs = new AtomicInteger();
+        Timer.Cancellable handle = assertDoesNotThrow(() -> timer.schedule(Duration.ofSeconds(Long.MAX_VALUE), runs::incrementAndGet));
+        runUpTo(timer, Duration.ofMillis(20));
+        assertEquals(0, runs.get(), "it is not due");
+        assertTrue(handle.cancel(), "it was pending");
     }
 }

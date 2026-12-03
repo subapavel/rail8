@@ -17,4 +17,6 @@ class SimTimerContractTest extends TimerContract {
     @Override protected Timer timer() { return new SimTimer(new FakeTimer(clock), new Runs(), new ArrayList<>()); }
 
     @Override protected void advance(Duration by) { clock.advance(by); }
+    /** Nothing runs on the fake timer below it until its clock moves. */
+    @Override protected Runnable hold() { return () -> {}; }
 }

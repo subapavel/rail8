@@ -32,6 +32,7 @@ class TimerContractSelfTest {
         }
 
         @Override protected void advance(Duration by) { clock.advance(by); }
+        @Override protected Runnable hold() { return () -> {}; }
     }
 
     @Test
