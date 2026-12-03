@@ -9,6 +9,7 @@ import dev.rail8.api.Envelope;
 import dev.rail8.api.Health;
 import dev.rail8.api.Pipeline;
 import dev.rail8.api.Producer;
+import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.components.http.HttpComponent;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.runtime.time.VertxTimer;
@@ -42,7 +43,9 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -92,6 +95,8 @@ class InvoiceSyncHttpTest {
     final HttpComponent http = new HttpComponent(vertx, rt.blobs(), rt.ids(), new VertxTimer(vertx), httpPort);
     final InMemoryMessageStore store = new InMemoryMessageStore();
     final List<String> partnerSaw = new CopyOnWriteArrayList<>();
+    /** The headers of every request the partner got, names lower-cased, as {@code name: value}. */
+    final List<String> partnerHeaders = new CopyOnWriteArrayList<>();
     /** Every failed partner send, in order, and the first one as soon as it is recorded. */
     final List<Throwable> sendFailures = new CopyOnWriteArrayList<>();
     final CompletableFuture<Throwable> firstSendFailure = new CompletableFuture<>();
@@ -109,6 +114,11 @@ class InvoiceSyncHttpTest {
         invoice = Buffer.buffer(Files.readAllBytes(DEMO.resolve("fixtures/sample-invoice.xml")));
         ack = Buffer.buffer(Files.readAllBytes(DEMO.resolve("fixtures/partner-ack.xml")));
         flowDoc = Documents.read(DEMO.resolve("flows/invoice-sync.yaml"));
+        // the flow also names the cookie and every header that carries a caller's proof, so a test can show none is forwarded
+        List<String> forward = new ArrayList<>(flowDoc.getJsonArray("forwardHeaders").stream().map(String::valueOf).toList());
+        forward.add("cookie");
+        forward.addAll(HttpIngress.PROOF_HEADERS.stream().sorted().toList());
+        flowDoc.put("forwardHeaders", forward);
     }
 
     @AfterAll
@@ -164,6 +174,7 @@ class InvoiceSyncHttpTest {
     void wire() {
         partner = within(vertx.createHttpServer().requestHandler(req -> req.body().onSuccess(b -> {
             partnerSaw.add(req.path() + " " + req.getHeader("content-type") + " " + b);
+            req.headers().forEach((name, value) -> partnerHeaders.add(name.toLowerCase(Locale.ROOT) + ": " + value));
             req.response().putHeader("content-type", "application/xml").end(ack);
         })).listen(0, "127.0.0.1"), "the partner's listen");
         rt.withComponent(recordingSendFailures(http));
@@ -211,11 +222,16 @@ class InvoiceSyncHttpTest {
     /**
      * Posts {@code body} to the flow and returns the answer; fails at once when a partner send failed first (its retry would
      * wait on the fake timer for good), naming that failure, and fails naming where the message threads sit when there is
-     * no answer within {@link #BOUND_SECONDS}.
+     * no answer within {@link #BOUND_SECONDS}. The request also carries {@code headers}, names and values in turn.
      */
-    Answer post(Buffer body) {
+    Answer post(Buffer body, String... headers) {
         CompletableFuture<Answer> answer = caller.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI("http://127.0.0.1:" + port + "/http/in"))
-                .compose(req -> { req.putHeader("content-type", "application/xml"); req.putHeader("x-request-id", "r-42"); return req.send(body); })
+                .compose(req -> {
+                    req.putHeader("content-type", "application/xml");
+                    req.putHeader("x-request-id", "r-42");
+                    for (int i = 0; i < headers.length; i += 2) req.headers().add(headers[i], headers[i + 1]);
+                    return req.send(body);
+                })
                 .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.getHeader("content-type"), b.toString(), res.getHeader("x-message-id"))))
                 .toCompletionStage().toCompletableFuture();
         Throwable requestFailed = null;
@@ -264,6 +280,39 @@ class InvoiceSyncHttpTest {
         assertEquals("validate", t.getLast().stepName(), "the history of the message the answer names: " + t);
         assertTrue(t.getLast().error().orElse("").contains("validation failed at step 'validate'"), "the detail is in the history: " + t.getLast().error());
         assertEquals(List.of(), partnerSaw);
+    }
+
+    /**
+     * A caller that presents every kind of proof, and the UI's session cookie, while the flow names each of those headers in
+     * {@code forwardHeaders}: the flow runs, no step record holds any of them, and the partner gets none of them.
+     */
+    @Test
+    void aCallersProofIsInNoRecordAndIsNeverForwarded() {
+        List<String> proof = List.of("Authorization", "Basic " + java.util.Base64.getEncoder().encodeToString("erp:proof-password".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                "X-API-Key", "proof-key", "apikey", "proof-apikey", "Rail8-Sender", "proof-sender", "Rail8-Proxy-Secret", "proof-proxy-secret",
+                "X-Forwarded-Client-Cert", "proof-client-cert", "Proxy-Authorization", "Bearer proof-proxy-token",
+                "Cookie", "rail8-session=proof-session; theme=dark");
+        Answer a = post(invoice, proof.toArray(String[]::new));
+        assertEquals(200, a.status());
+        List<String> ids = within(store.findByKey("invoiceId", "4711", Optional.empty(), Page.MAX_LIMIT), "the key search").items().stream()
+                .map(MessageStore.Found::id).toList();
+        List<Snapshot> t = within(store.timeline(ids.getFirst()), "the timeline read");
+        assertEquals("r-42", t.getFirst().headers().get("x-request-id"), "the other headers are recorded");
+        assertEquals("theme=dark", t.getFirst().headers().get("cookie"), "other cookies are recorded");
+        String history = t.toString() + " " + partnerHeaders + " " + partnerSaw;
+        for (String held : List.of("proof-", "erp:", "ZXJwOnByb29mLXBhc3N3b3Jk")) {
+            assertFalse(history.contains(held), "a record or the partner holds what the caller presented (" + held + "): " + history);
+        }
+        for (Snapshot s : t) {
+            for (String name : s.headers().asMap().keySet()) {
+                assertFalse(HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(Locale.ROOT)), "step " + s.stepName() + " records the header " + name);
+            }
+        }
+        assertTrue(partnerHeaders.contains("x-request-id: r-42"), "the flow forwards what it names: " + partnerHeaders);
+        assertTrue(partnerHeaders.contains("cookie: theme=dark"), "the other cookie is forwarded: " + partnerHeaders);
+        for (String line : partnerHeaders) {
+            assertFalse(HttpIngress.PROOF_HEADERS.contains(line.substring(0, line.indexOf(':'))), "the partner got " + line);
+        }
     }
 
     /**

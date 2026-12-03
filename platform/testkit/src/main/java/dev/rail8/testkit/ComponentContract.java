@@ -533,6 +533,11 @@ public abstract class ComponentContract {
         }
     }
 
+    /**
+     * No envelope the flow gets holds what its caller presented, nor any of the {@link HttpIngress#PROOF_HEADERS}: one message
+     * per kind the component reads, and, for a component whose callers present by headers, one more that carries every one of
+     * those headers.
+     */
     @Test
     public void noDeliveredEnvelopeHoldsThePresentedPasswordKeyOrToken() {
         Component component = component();
@@ -548,11 +553,24 @@ public abstract class ComponentContract {
                 if (carrying.isEmpty()) continue;
                 assertTrue(settled(producer.send(carrying.get(), call(consumer))).succeeded(), kind + ": delivered");
             }
-            List<String> secrets = List.of(PRESENTED_PASSWORD, PRESENTED_KEY, PRESENTED_TOKEN,
-                    Base64.getEncoder().encodeToString((PRESENTED_USER + ":" + PRESENTED_PASSWORD).getBytes(StandardCharsets.UTF_8)));
+            List<String> secrets = new ArrayList<>(List.of(PRESENTED_PASSWORD, PRESENTED_KEY, PRESENTED_TOKEN,
+                    Base64.getEncoder().encodeToString((PRESENTED_USER + ":" + PRESENTED_PASSWORD).getBytes(StandardCharsets.UTF_8))));
+            if (byHeaders()) {
+                Headers every = Headers.empty();
+                for (String name : HttpIngress.PROOF_HEADERS.stream().sorted().toList()) {
+                    every = every.with(name, "proof-of-" + name);
+                    secrets.add("proof-of-" + name);
+                }
+                Envelope all = FakeRuntime.create().ingress(FLOW, every, Buffer.buffer("every-proof-header"));
+                assertTrue(settled(producer.send(all, call(consumer))).succeeded(), "every proof header: delivered");
+                assertFalse(fake.delivered().isEmpty(), "a message was delivered");
+            }
             for (Envelope e : fake.delivered()) {
                 String held = e.headers().asMap() + " " + e.props() + " " + e.keys() + " " + e.body().whole();
                 for (String secret : secrets) assertFalse(held.contains(secret), "a delivered envelope holds what the caller presented: " + held);
+                for (String name : e.headers().asMap().keySet()) {
+                    assertFalse(HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(Locale.ROOT)), "a delivered envelope holds the header " + name);
+                }
             }
         } finally {
             producer.close().await();
