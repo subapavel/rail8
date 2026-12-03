@@ -179,6 +179,8 @@ class MockIngestTest {
         assertEquals(Map.of("cookie", "lang=cs; theme=dark"), got.getLast().headers().asMap(), "the cookie headers are cut and joined into one");
         http.ingest("http-in", Headers.empty().with("cookie", "theme=dark").with("Cookie", "lang=cs"), Buffer.buffer("<a/>")).await();
         assertEquals(Map.of("cookie", "lang=cs; theme=dark"), got.getLast().headers().asMap(), "joined when none is cut too");
+        http.ingest("http-in", Headers.empty().with("cookie", "rail8-session=s; \u001crail8-session=v"), Buffer.buffer("<a/>")).await();
+        assertEquals(Map.of("cookie", "\u001crail8-session=v"), got.getLast().headers().asMap(), "a kept cookie never comes to name a platform cookie");
     }
 
     @Test

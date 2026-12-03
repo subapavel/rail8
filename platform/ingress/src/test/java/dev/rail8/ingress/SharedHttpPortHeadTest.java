@@ -194,6 +194,25 @@ class SharedHttpPortHeadTest {
     }
 
     @Test
+    void aCallAfterAHandlerThatThrewPresentsNothing() throws Exception {
+        AtomicReference<HttpServerRequest> thrown = new AtomicReference<>();
+        port.mount("http", new Inbound("throws", Optional.empty(), Map.of("address", "/throws"), 1024), req -> {
+            thrown.set(req);
+            throw new IllegalStateException("the handler failed");
+        }).await();
+        HttpClientAgent client = vertx.createHttpClient();
+        try {
+            Future<Integer> answer = client.request(new RequestOptions().setMethod(HttpMethod.POST).setHost("127.0.0.1").setPort(port.port())
+                    .setURI("/http/throws").setHeaders(MultiMap.caseInsensitiveMultiMap().add("authorization", "Bearer tok-1")))
+                    .compose(req -> req.send("body")).compose(res -> res.body().map(b -> res.statusCode()));
+            assertEquals(500, answer.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS));
+            assertEquals(new Presented.Nothing(LOOPBACK), port.presented(thrown.get()), "nothing is kept once a handler threw");
+        } finally {
+            client.close().await();
+        }
+    }
+
+    @Test
     void aRequestOfADrainingMountPresentsNothingOutsideItsHandlerWhileAReplacementServesItsPath() throws Exception {
         CompletableFuture<HttpServerRequest> held = new CompletableFuture<>();
         HttpIngress.Mount draining = port.mount("http", new Inbound("slow", Optional.empty(), Map.of("address", "/slow"), 1024), held::complete).await();
