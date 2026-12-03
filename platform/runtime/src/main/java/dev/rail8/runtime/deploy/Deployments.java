@@ -3566,11 +3566,13 @@ public final class Deployments {
 
     /**
      * {@code first} under the lease {@code key} ({@code <package>/<flow>/from}), owned by {@code <nodeId>#<n>}, on the node's
-     * timer and clock with the ttl and renew period of its config; {@code fresh} builds each consumer after the first.
+     * timer and clock with the ttl and renew period of its config; {@code fresh} builds each consumer after the first. A failure it
+     * logs goes through the node's scrubber first.
      */
     private LeasedConsumer leased(String key, Consumer first, Supplier<Consumer> fresh) {
         NodeConfig.Leases lease = config.leases();
-        return new LeasedConsumer(leases, key, config.nodeId() + "#" + owners.incrementAndGet(), lease.ttl(), lease.renew(), timer, clock, first, fresh);
+        return new LeasedConsumer(leases, key, config.nodeId() + "#" + owners.incrementAndGet(), lease.ttl(), lease.renew(), timer, clock, first, fresh,
+                t -> scrubber().failure(t));
     }
 
     /**
