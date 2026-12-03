@@ -62,8 +62,9 @@ import java.util.function.Supplier;
  * java.util.concurrent.TimeoutException} and closes the connection, which frees the lock once the server sees it gone; each later
  * step of that holder fails at once, without being sent. A write whose {@code COMMIT} was sent fails instead with {@link
  * DeploymentStore.RecordUnknown} when its answer is lost: no reply, a FATAL or PANIC reply, or its bound passing. An error reply
- * of a class a commit is refused with is read by the status of the write's transaction, asked on {@code pool}: aborted is the
- * refusal, committed is the written record, anything else is {@link DeploymentStore.RecordUnknown}.
+ * of a class a commit is refused with is read on {@code pool} by the token the write drew into the pool's row and the status of its
+ * transaction: its token there is the written record; else its transaction aborted is the refusal; anything else is {@link
+ * DeploymentStore.RecordUnknown}, and the lock is retired.
  *
  * <p>What each node runs are rows of {@code node_packages}, written on {@code pool}. A node's write is one transaction: its row of
  * {@code nodes} locked {@code for key share} — a join of the node, which locks that row {@code for update}, waits for the write,
@@ -84,8 +85,14 @@ public final class PgDeploymentStore implements DeploymentStore {
             + "from deploy_pool p left join deployments d on true";
     private static final String TRY_LOCK = "select pg_try_advisory_lock(294, 0)";
     private static final String UNLOCK = "select pg_advisory_unlock(294, 0)";
-    /** Raises the generation $1, answering the new one and the id of the write's transaction. */
-    private static final String RAISE = "update deploy_pool set generation = generation + 1 where generation = $1 returning generation, pg_current_xact_id()::text";
+    /** Raises the generation $1 and draws the write's token, answering the new generation, the transaction's id and the token. */
+    private static final String RAISE = "update deploy_pool set generation = generation + 1, write_token = gen_random_uuid() where generation = $1 "
+            + "returning generation, pg_current_xact_id()::text, write_token::text";
+    /**
+     * Whether the pool's row holds the token $2, as the statement's snapshot, taken before anything else of it runs, sees it; and
+     * the status of the transaction $1: committed, aborted, in progress, or null for one too old to be known.
+     */
+    private static final String WRITTEN = "select coalesce((select write_token = $2::uuid from deploy_pool), false), pg_xact_status($1::xid8)";
     private static final String SAVE = "insert into deployments (package, version, repository, commit, content, deployed_at, dependencies, at_least_once) "
             + "values ($1, $2, $3, $4, $5, $6, $7, $8) "
             + "on conflict (package) do update set version = excluded.version, repository = excluded.repository, commit = excluded.commit, "
@@ -399,6 +406,9 @@ public final class PgDeploymentStore implements DeploymentStore {
         return pins;
     }
 
+    /** What a write's raise of the generation answered: the id of its transaction and the token it drew, both as text. */
+    private record Raised(String xid, String token) { }
+
     /** Where a write stands: its COMMIT not sent yet, sent, past its bound before an answer, or answered. */
     private enum Stand { PENDING, COMMITTING, EXPIRED, ANSWERED }
 
@@ -550,10 +560,9 @@ public final class PgDeploymentStore implements DeploymentStore {
          * is never followed by one outside it. Until the {@code COMMIT} is sent the write is pending, and every failure is known:
          * nothing was written. The bound passing while it is pending closes the connection, and the {@code COMMIT} is never sent,
          * so the server rolls back. Once the {@code COMMIT} is sent, an error reply whose SQLSTATE is of a refusing class
-         * ({@link PgTx#commitRefused}) is read by the status of the write's transaction ({@link PgTx#afterRefusal}, on {@code
-         * pool}), as the server can send such a reply after the commit landed: aborted is a known refusal, failing with the
-         * reply; committed is the written record, answering the new generation; anything else is {@link RecordUnknown}. Any
-         * other reply, among them FATAL and PANIC, no reply, a call that throws, or the bound passing is {@link RecordUnknown}.
+         * ({@link PgTx#commitRefused}) is read by {@link #afterRefusal}, as the server can send such a reply after the commit
+         * landed. Any other reply, among them FATAL and PANIC, no reply, a call that throws, or the bound passing is {@link
+         * RecordUnknown}.
          * The client reads the severity only as the server's language writes it, so the SQLSTATE decides, which the protocol
          * never translates. One write runs at a time on a lock: one called before the last has answered sends nothing and fails.
          */
@@ -570,7 +579,7 @@ public final class PgDeploymentStore implements DeploymentStore {
             }
             long expected = generation;
             AtomicReference<Stand> stand = new AtomicReference<>(Stand.PENDING);
-            AtomicReference<String> xid = new AtomicReference<>();   // the write's transaction, once the generation is raised
+            AtomicReference<Raised> raised = new AtomicReference<>();   // the write's transaction and token, once the generation is raised
             Timer.Cancellable deadline;
             try {
                 deadline = timer == null ? () -> false : timer.schedule(bound, () -> expire(stand, answer));
@@ -578,13 +587,13 @@ public final class PgDeploymentStore implements DeploymentStore {
                 answer.fail(new IllegalStateException("the write was not sent: its bound could not be armed on the node's timer", refused));
                 return answer.future();
             }
-            Future.<Void>succeededFuture().compose(start -> conn.query("BEGIN").execute()).compose(begun -> conn.preparedQuery(RAISE).execute(Tuple.of(expected))).compose(raised -> {
-                if (raised.rowCount() == 0) {
+            Future.<Void>succeededFuture().compose(start -> conn.query("BEGIN").execute()).compose(begun -> conn.preparedQuery(RAISE).execute(Tuple.of(expected))).compose(rowsRaised -> {
+                if (rowsRaised.rowCount() == 0) {
                     return Future.<Long>failedFuture(new IllegalStateException("the pool's generation is no longer " + expected));
                 }
-                Row row = raised.iterator().next();
+                Row row = rowsRaised.iterator().next();
                 long next = row.getLong(0);
-                xid.set(row.getString(1));
+                raised.set(new Raised(row.getString(1), row.getString(2)));
                 Future<Void> done = Future.succeededFuture();
                 for (Map.Entry<String, Tuple> st : statements) done = done.compose(previous -> conn.preparedQuery(st.getKey()).execute(st.getValue()).mapEmpty());
                 if (last != null) done = done.compose(previous -> last.apply(conn));
@@ -606,12 +615,7 @@ public final class PgDeploymentStore implements DeploymentStore {
                     if (!PgTx.commitRefused(reply)) {
                         return Future.<Long>failedFuture(new RecordUnknown("the COMMIT of the write was sent and its answer lost: whether the write landed is unknown", reply));
                     }
-                    return PgTx.afterRefusal(pool, xid.get()).compose(settled -> switch (settled) {
-                        case ABORTED -> Future.<Long>failedFuture(reply);
-                        case COMMITTED -> Future.succeededFuture(done.result());
-                        case UNKNOWN -> Future.<Long>failedFuture(new RecordUnknown("the COMMIT of the write was answered with an error and its transaction "
-                                + "is neither aborted nor committed, or its status could not be asked: whether the write landed is unknown", reply));
-                    });
+                    return afterRefusal(reply, raised.get(), done.result());
                 });
             }).onComplete(result -> {
                 deadline.cancel();
@@ -624,6 +628,29 @@ public final class PgDeploymentStore implements DeploymentStore {
                 }
             });
             return answer.future();
+        }
+
+        /**
+         * The answer of a write whose {@code COMMIT} was answered with {@code reply}, an error of a class a commit is refused with,
+         * after {@code raised}, which raised the generation to {@code next}: read on {@code pool} in one statement ({@link
+         * #WRITTEN}). The write's token in the pool's row is the written record, answering {@code next}. Else its transaction
+         * aborted is the refusal, failing with {@code reply}: the token is not there and the id reads aborted, so the write did
+         * not commit and never will — an id given again after a crash is one whose first transaction the crash ended. Anything
+         * else (in progress, committed without the token, too old to be known, the read failing or throwing) is {@link
+         * RecordUnknown}, and the lock is retired: its connection, which may still be in the transaction, closes, and no later
+         * step is sent. Never fails otherwise.
+         */
+        private Future<Long> afterRefusal(Throwable reply, Raised raised, long next) {
+            return Future.<Void>succeededFuture().compose(start -> pool.preparedQuery(WRITTEN).execute(Tuple.of(raised.xid(), raised.token())))
+                    .transform(read -> {
+                        Row row = read.succeeded() && read.result().iterator().hasNext() ? read.result().iterator().next() : null;
+                        if (row != null && Boolean.TRUE.equals(row.getBoolean(0))) return Future.succeededFuture(next);
+                        if (row != null && "aborted".equals(row.getString(1))) return Future.<Long>failedFuture(reply);
+                        lost = true;
+                        conn.close();
+                        return Future.<Long>failedFuture(new RecordUnknown("the COMMIT of the write was answered with an error, and neither its token "
+                                + "nor its transaction's status shows whether it landed: whether the write landed is unknown", reply));
+                    });
         }
 
         /**

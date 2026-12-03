@@ -589,10 +589,13 @@ but its cache. Then the flows whose hash changed are stopped and started again; 
 running. The commit point is a row in `deployments`: the repository, the commit, the content digest
 and the pins. A failed start rolls back. The store decides a failed write of that row, or of its
 delete by an undeploy, by where the write stood, never by the type of the error: a failure before the
-`COMMIT` was sent, an `ERROR` reply to the `COMMIT`, or the store's bound passing first (it closes the
-connection and never sends the `COMMIT`) wrote nothing. A `COMMIT` whose reply was lost, came as `FATAL`
+`COMMIT` was sent, or the store's bound passing first (it closes the connection and never sends the
+`COMMIT`), wrote nothing. An `ERROR` reply to the `COMMIT` of a class a commit is refused with can come
+after the commit landed, so the store reads it on the pool: the token the write drew into `deploy_pool`
+is there, and the write succeeded; else the write's transaction aborted, and nothing was written; else
+the outcome is unknown and the lock's connection closes. A `COMMIT` whose reply was lost, came as `FATAL`
 or `PANIC`, or did not come within the bound, and the node's own longer wait passing, leave the outcome
-unknown: 500 `deploy-record-unknown` ("this node runs what it ran before and follows the pool's
+unknown too: 500 `deploy-record-unknown` ("this node runs what it ran before and follows the pool's
 record"), an audit row with `outcome: unknown` written within the stop deadline, and, once the locks are
 released, a tick of the node's follow at once rather than at the next five-second tick. A consumer that does not start again in the rollback, or
 when a node starts and picks up the deployed packages, is tried again by the node on its own (part 5);

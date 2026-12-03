@@ -243,6 +243,10 @@ class PgDeploymentStoreCommitIT {
         volatile Throwable throwAfterCommit;
         /** The lock connection wrapped last, unwrapped: a case sends its own statements on that session through it. */
         volatile PgConnection last;
+        /** Set: the generation's raise answers this transaction id in place of its own. */
+        volatile String xidInstead;
+        /** Counts the raises whose transaction id was replaced by {@link #xidInstead}. */
+        final AtomicInteger xidsReplaced = new AtomicInteger();
 
         private static Promise<Void> completed() {
             Promise<Void> p = Promise.promise();
@@ -268,8 +272,14 @@ class PgDeploymentStoreCommitIT {
                     yield proxy(io.vertx.sqlclient.Query.class, query, (m, a) -> m.getName().equals("execute") ? committed(invoke(m, query, a)) : invoke(m, query, a));
                 }
                 case "preparedQuery" -> {
+                    String sql = (String) args[0];
+                    String xid = xidInstead;
+                    if (xid != null && sql.startsWith("update deploy_pool") && sql.contains("pg_current_xact_id()::text")) {
+                        xidsReplaced.incrementAndGet();
+                        yield real.preparedQuery(sql.replace("pg_current_xact_id()::text", "'" + xid + "'::text"));
+                    }
                     Object query = invoke(method, real, args);
-                    if (!((String) args[0]).startsWith("insert into audit")) yield query;
+                    if (!sql.startsWith("insert into audit")) yield query;
                     yield proxy(PreparedQuery.class, query, (m, a) -> {
                         Object answer = invoke(m, query, a);
                         if (!m.getName().equals("execute")) return answer;
@@ -606,8 +616,47 @@ class PgDeploymentStoreCommitIT {
 
             assertUnknown(writing, "an ERROR reply to a COMMIT whose transaction is still in progress");
             assertEquals("40003", assertInstanceOf(PgException.class, writing.cause().getCause(), "the cause is the reply").getSqlState());
+            assertTrue(c.watched.closeRequested, "the lock is retired: its connection, which may still be in the transaction, closed");
+            int mark = wire.mark();
+            assertKnown(write.on(lock), "a write on the lock after it");
+            assertFalse(wire.since(mark).stream().anyMatch(PgWire.query("BEGIN")), "the next write sent nothing: " + wire.since(mark));
             c.close(lock);
             assertEquals(before, now(c), "nothing written: the server rolled back once the session ended");
+        }
+    }
+
+    /**
+     * The server refuses the COMMIT (a deferred trigger raises at the commit) and rolls back, while the id of the write's
+     * transaction reads committed, as when that id was given again, after a crash, to another transaction that committed. The
+     * write is unknown, never the written record, and nothing was written.
+     */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void aRefusedCommitWhoseTransactionIdReadsCommittedIsNeverTheWrittenRecord(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            Stored before = now(c);
+            DeploymentStore.PoolLock lock = c.lock();
+            String reused = pool.query("select pg_current_xact_id()::text").execute().await().iterator().next().getString(0);
+            assertEquals("committed", pool.preparedQuery("select pg_xact_status($1::xid8)").execute(io.vertx.sqlclient.Tuple.of(reused)).await()
+                    .iterator().next().getString(0), "fixture: the id reads committed");
+            c.watched.xidInstead = reused;
+            pool.query("create function refuse_at_commit() returns trigger language plpgsql as $$ begin raise exception 'commit refused by the test'; end $$")
+                    .execute().await();
+            try {
+                pool.query("create constraint trigger refuse_at_commit after update on deploy_pool deferrable initially deferred "
+                        + "for each row execute function refuse_at_commit()").execute().await();
+                Future<Long> writing = write.on(lock);
+
+                assertUnknown(writing, "a refused COMMIT whose transaction id reads committed");
+                assertEquals(1, c.watched.xidsReplaced.get(), "fixture: the write's raise answered the committed id");
+            } finally {
+                pool.query("drop trigger if exists refuse_at_commit on deploy_pool").execute().await();
+                pool.query("drop function if exists refuse_at_commit()").execute().await();
+            }
+            c.close(lock);
+            assertEquals(before, now(c), "nothing written: the record, the generation and the audit as they were");
         }
     }
 

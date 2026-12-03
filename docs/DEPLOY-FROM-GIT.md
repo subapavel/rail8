@@ -240,9 +240,12 @@ The order:
 **When the outcome is unknown.** The record's write can be lost after its `COMMIT` may have been sent:
 the `COMMIT` was sent and its reply never came, came as a `FATAL` or `PANIC` error, or did not come within
 the store's bound (the stop deadline). The node's own wait for the write, twice the stop deadline, can
-pass too. Then nobody knows whether the record was written. Any other failed write is known to have
-written nothing: an error on an earlier statement, an `ERROR` reply to the `COMMIT`, or the bound
-passing before the `COMMIT` was sent (the store then closes the connection and never sends it). A first
+pass too. Then nobody knows whether the record was written. An `ERROR` reply to the `COMMIT` can come
+after the commit landed, so the store looks again: the write's own token in the pool's row means the
+record was written, and the deploy goes on as written; else the write's transaction aborted means
+nothing was written; anything else is unknown too. Any other failed write is known to have written
+nothing: an error on an earlier statement, or the bound passing before the `COMMIT` was sent (the store
+then closes the connection and never sends it). A first
 deploy, a redeploy and an undeploy whose outcome is unknown each answer 500 `deploy-record-unknown`,
 whose text ends "this node runs what it ran before and follows the pool's record". The audit row says
 `outcome: unknown`; its write waits at most the stop deadline, and the locks are released either way.

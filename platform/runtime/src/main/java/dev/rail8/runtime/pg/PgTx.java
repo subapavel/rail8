@@ -5,9 +5,7 @@ import io.vertx.core.VertxException;
 import io.vertx.core.http.ConnectionPoolTooBusyException;
 import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
-import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
-import io.vertx.sqlclient.Tuple;
 
 import java.util.Set;
 import java.util.function.Function;
@@ -30,19 +28,6 @@ public final class PgTx {
      * PANIC) come with others, such as 57P01 or XX000.
      */
     private static final Set<String> REFUSING_CLASSES = Set.of("22", "23", "40", "42", "P0");
-
-    /** Each transaction id's status: committed, aborted, in progress, or null for one too old to be known. */
-    public static final String XACT_STATUS = "select x, pg_xact_status(x::xid8) from unnest($1::text[]) x";
-
-    /** What the status of a transaction says of its {@code COMMIT}, answered with an error a commit is refused with. */
-    public enum Settled {
-        /** The transaction aborted: the refusal holds, nothing of it was written. */
-        ABORTED,
-        /** The transaction committed: the commit landed after all. */
-        COMMITTED,
-        /** Neither is known: whether the commit landed is unknown. */
-        UNKNOWN
-    }
 
     private PgTx() {
     }
@@ -90,20 +75,5 @@ public final class PgTx {
     public static boolean commitRefused(Throwable failure) {
         return failure instanceof PgException reply && reply.getSqlState() != null && reply.getSqlState().length() == 5
                 && REFUSING_CLASSES.contains(reply.getSqlState().substring(0, 2));
-    }
-
-    /**
-     * What became of the transaction {@code xid} (as {@code pg_current_xact_id()} answers it, in text), whose {@code COMMIT} was
-     * answered with an error {@link #commitRefused} accepts: its status by {@code pg_xact_status}, asked on {@code client}, which
-     * is not the commit's connection. Aborted is {@link Settled#ABORTED}, committed {@link Settled#COMMITTED}; anything else
-     * — in progress, too old to be known, the ask failing or throwing — {@link Settled#UNKNOWN}. Never fails.
-     */
-    public static Future<Settled> afterRefusal(SqlClient client, String xid) {
-        return Future.<Void>succeededFuture().compose(start -> client.preparedQuery(XACT_STATUS).execute(Tuple.tuple().addArrayOfString(new String[]{xid})))
-                .transform(asked -> {
-                    String status = asked.succeeded() && asked.result().iterator().hasNext() ? asked.result().iterator().next().getString(1) : null;
-                    if ("aborted".equals(status)) return Future.succeededFuture(Settled.ABORTED);
-                    return Future.succeededFuture("committed".equals(status) ? Settled.COMMITTED : Settled.UNKNOWN);
-                });
     }
 }
