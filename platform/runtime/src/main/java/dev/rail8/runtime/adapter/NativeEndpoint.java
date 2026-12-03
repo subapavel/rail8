@@ -20,6 +20,7 @@ import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.EndpointScope;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
+import io.vertx.core.AsyncResult;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -68,6 +69,7 @@ final class NativeEndpoint implements EndpointScope {
     private final IdGenerator ids;
     private final Clock clock;
     private final boolean leased;
+    private final String threadName;
 
     private final Promise<Void> broken = Promise.promise();
     private final AtomicInteger inFlight = new AtomicInteger();
@@ -97,6 +99,7 @@ final class NativeEndpoint implements EndpointScope {
         this.ids = Objects.requireNonNull(ids, "ids");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.leased = leased;
+        this.threadName = "rail8-in-" + flow;
     }
 
     @Override public AdapterScope adapter() { return adapter; }
@@ -223,10 +226,10 @@ final class NativeEndpoint implements EndpointScope {
             Context context = Vertx.currentContext();
             Promise<Ack> answer = Promise.promise();
             blobs.write(BlobKey.body(messageId, 0), body, maxBodyBytes).onComplete(written -> {
-                if (written.failed()) answer.fail(new BodyNotTaken(written.cause()));
-                else run(new Envelope(messageId, flow, 0, headers, props, Keys.empty(), written.result(), Map.of(), new Views()), answer);
+                if (written.failed()) complete(context, answer, Future.failedFuture(new BodyNotTaken(written.cause())));
+                else run(new Envelope(messageId, flow, 0, headers, props, Keys.empty(), written.result(), Map.of(), new Views()), context, answer);
             });
-            return here(context, answer.future());
+            return answer.future();
         }
 
         @Override
@@ -239,34 +242,34 @@ final class NativeEndpoint implements EndpointScope {
             if (body.size() > maxBodyBytes) {
                 return Future.failedFuture(new BodyNotTaken(new BodyTooLargeException(body.key(), body.size(), maxBodyBytes)));
             }
-            Context context = Vertx.currentContext();
             Promise<Ack> answer = Promise.promise();
-            run(new Envelope(messageId(), flow, 0, headers, props, keys, body, Map.of(), new Views()), answer);
-            return here(context, answer.future());
+            run(new Envelope(messageId(), flow, 0, headers, props, keys, body, Map.of(), new Views()), Vertx.currentContext(), answer);
+            return answer.future();
         }
 
-        /** Hands {@code in} to the flow on a virtual thread of its own, unless the generation stopped meanwhile. */
-        private void run(Envelope in, Promise<Ack> answer) {
+        /**
+         * Hands {@code in} to the flow on a virtual thread of its own, unless the generation stopped meanwhile, and completes
+         * {@code answer} on {@code context}.
+         */
+        private void run(Envelope in, @Nullable Context context, Promise<Ack> answer) {
             if (!enter()) {
-                answer.fail(BUSY);
+                complete(context, answer, Future.failedFuture(BUSY));
                 return;
             }
-            Thread.ofVirtual().name("rail8-in-" + flow).start(() -> Future.<Ack>future(flowRun -> delivery.apply(in).onComplete(flowRun))
+            Thread.ofVirtual().name(threadName).start(() -> Future.<Ack>future(flowRun -> delivery.apply(in).onComplete(flowRun))
                     .onComplete(done -> {
                         leave();
-                        answer.handle(done);
+                        complete(context, answer, done);
                     }));
         }
     }
 
-    /** {@code result}, completing on {@code context} when the caller had one. */
-    private static Future<Ack> here(@Nullable Context context, Future<Ack> result) {
-        if (context == null) return result;
-        Promise<Ack> there = Promise.promise();
-        result.onComplete(done -> {
-            if (Vertx.currentContext() == context) there.handle(done);
-            else context.runOnContext(v -> there.handle(done));
-        });
-        return there.future();
+    /**
+     * Completes {@code answer} with {@code result} on {@code context}, the caller's, or where it is when the caller had none.
+     * It asks no thread for its context: on the flow's virtual thread that would build the thread's locals for each message.
+     */
+    private static void complete(@Nullable Context context, Promise<Ack> answer, AsyncResult<Ack> result) {
+        if (context == null) answer.handle(result);
+        else context.runOnContext(v -> answer.handle(result));
     }
 }
