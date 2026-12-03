@@ -12,6 +12,7 @@ import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -41,24 +42,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WebhookPluginIT {
 
-    static final SharedPostgres pg = SharedPostgres.database();
     static final Path PACKAGE = Path.of("../../examples/webhook-plugin/package");
     static Vertx vertx;   // the partner's
 
+    /** The case's database: each case starts a node of its own, which records its journal there. */
+    final SharedPostgres pg = SharedPostgres.database();
     @TempDir Path dir;
     Main.Started started;
     HttpServer partner;
 
     @BeforeAll
     static void start() {
-        pg.start();
         vertx = Vertx.vertx();
     }
 
     @AfterAll
     static void stop() {
         vertx.close().await();
-        pg.stop();
+    }
+
+    @BeforeEach
+    void startTheDatabase() {
+        pg.start();
     }
 
     @AfterEach
@@ -71,9 +76,10 @@ class WebhookPluginIT {
             });
         }
         if (partner != null) partner.close().await();
+        pg.stop();
     }
 
-    /** The environment of a node on the class's database, its admin API on {@code adminPort} and its HTTP port on {@code httpPort}, with {@code plugins} as its plugin directory. */
+    /** The environment of a node on the case's database, its admin API on {@code adminPort} and its HTTP port on {@code httpPort}, with {@code plugins} as its plugin directory. */
     Map<String, String> env(int adminPort, int httpPort, Path plugins) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");
