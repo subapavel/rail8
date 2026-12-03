@@ -426,11 +426,14 @@ public final class PgIntake implements Intake {
     /**
      * {@code item}, written leased to this node by a commit known committed only from its status, taken back uncounted ({@link
      * PgWorkQueue#uncount}) and its flow's worker woken, so the normal claim hands it out as its first attempt; a row handed out
-     * again since is left to that hand-out. A failed statement is logged at WARNING: the row is claimed at its lease end.
+     * again since is left to that hand-out. Not awaited: a slow statement holds up no other settlement. A failed statement is
+     * logged at WARNING: the row is claimed at its lease end.
      */
     private void givenBack(WorkQueue.Item item) {
-        AsyncResult<Boolean> back = Future.<Void>succeededFuture().compose(start -> queue.uncount(item.seq(), item.attempts()))
-                .transform((AsyncResult<Boolean> done) -> Future.succeededFuture(done)).await();
+        Future.<Boolean>succeededFuture().compose(start -> queue.uncount(item.seq(), item.attempts())).onComplete(back -> givenBack(item, back));
+    }
+
+    private void givenBack(WorkQueue.Item item, AsyncResult<Boolean> back) {
         if (back.failed()) {
             LOG.log(System.Logger.Level.WARNING, "the item of message " + item.messageId() + " of flow " + item.flow() + ", committed in doubt, "
                     + "could not be given back uncounted; it is claimed at its lease end: " + back.cause(), back.cause());
@@ -1036,8 +1039,9 @@ public final class PgIntake implements Intake {
     /**
      * {@code g}'s commit failed with {@code cause}: every member fails with it; with the reply lost ({@link InDoubt}) the members
      * stay open by its transaction id; every member of a commit refused or lost before an id was known goes out of the open saves.
-     * Then every slot is given back ({@link #cancelSlots}) and, when the commit {@code mayHaveLanded}, each flow with a member
-     * saved without a slot has its worker woken.
+     * Then every slot is given back ({@link #cancelSlots}) and, when the commit {@code mayHaveLanded}, each flow of a member has its
+     * worker woken, once: a plain row may have landed, and the room a slot gave back may be what a row given back uncounted
+     * by an earlier settlement ({@link #givenBack}) needs — of the two wakes, the later one finds both the row and the room.
      */
     private void notCommitted(Group g, Throwable cause, boolean mayHaveLanded) {
         List<Member> open = List.of();
@@ -1056,7 +1060,9 @@ public final class PgIntake implements Intake {
         }
         cancelSlots(g, mayHaveLanded);   // the doubt registered and every member answered first; in doubt, each slot's worker claims the row at its lease end, if it landed
         if (mayHaveLanded && workers != null) {
-            for (Member m : g.members) if (!g.slots.containsKey(m)) workers.wake(m.flow());   // a plain row that may have landed
+            Set<String> flows = new java.util.LinkedHashSet<>();
+            for (Member m : g.members) flows.add(m.flow());
+            flows.forEach(workers::wake);
         }
     }
 
