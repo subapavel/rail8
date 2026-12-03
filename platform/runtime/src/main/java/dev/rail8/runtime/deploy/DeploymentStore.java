@@ -176,8 +176,8 @@ public interface DeploymentStore {
 
     /**
      * The answer of a save or a delete through the pool's lock was lost once its {@code COMMIT} may have been sent: the commit
-     * was sent and its reply never came, came as a FATAL or PANIC error, came as an error whose transaction the server holds
-     * neither aborted nor committed, or did not come within the store's bound. Whether the write landed is unknown; every other
+     * was sent and its reply never came, came as a FATAL or PANIC error, came as an error after which neither the write's token
+     * nor its transaction's status shows whether it landed, or did not come within the store's bound. Whether the write landed is unknown; every other
      * failure of a write means nothing of it was written.
      *
      * @since 0.5
