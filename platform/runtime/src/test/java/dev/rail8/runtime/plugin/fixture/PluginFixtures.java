@@ -53,6 +53,7 @@ import io.vertx.core.Future;
 import io.vertx.core.http.HttpServer;
 import io.vertx.core.Vertx;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -643,22 +644,28 @@ public final class PluginFixtures {
             return new InletServer(server, endpoint.get(HOST), Math.toIntExact(endpoint.get(PORT)));
         }
 
+        /** The caller's status: 202 only for a message the flow took; a nack says whether to try again. */
         private static int status(AsyncResult<Ack> done) {
-            if (done.succeeded()) return 202;
+            if (done.succeeded()) return done.result() instanceof Ack.Nack nack ? (nack.retryable() ? 503 : 422) : 202;
             if (done.cause() instanceof Refused) return 503;
             if (done.cause() instanceof BodyNotTaken notTaken && notTaken.getCause() instanceof BodyTooLargeException) return 413;
             return 500;
         }
     }
 
-    /** The receive part of an {@link Inlet} endpoint: its server, listening from the start until the stop. */
+    /**
+     * The receive part of an {@link Inlet} endpoint: its server, listening from the start until the stop. The stop takes no new
+     * connection and lets each request in flight write its answer, for up to {@link #GRACE}.
+     */
     public record InletServer(HttpServer server, String host, int port) implements Receive.Listener {
+        static final Duration GRACE = Duration.ofSeconds(30);
+
         @Override public Future<Void> start() {
             return server.listen(port, host).mapEmpty();
         }
 
         @Override public Future<Void> stop() {
-            return server.close();
+            return server.shutdown(GRACE);
         }
     }
 
