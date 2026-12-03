@@ -69,6 +69,7 @@ import io.vertx.sqlclient.PoolOptions;
 
 import javax.crypto.SecretKey;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.io.UncheckedIOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -241,6 +242,36 @@ public final class Node implements AutoCloseable {
         return start(config, vertx, components, steps, languages, Map.of(), List::of);
     }
 
+    /** The system property that bounds each event loop's task queue: a bounded queue is the one way a Vert.x timer refuses a task. */
+    static final String MAX_PENDING_TASKS = "io.netty.eventLoop.maxPendingTasks";
+
+    /**
+     * Refuses an event-loop task queue bounded at {@code maxPendingTasks}, naming the setting; {@link Integer#MAX_VALUE} is no bound.
+     *
+     * @throws IllegalStateException the queue is bounded
+     */
+    static void requireUnboundedTaskQueue(int maxPendingTasks) {
+        if (maxPendingTasks == Integer.MAX_VALUE) return;
+        throw new IllegalStateException(MAX_PENDING_TASKS + " bounds each event loop's task queue at " + maxPendingTasks
+                + ": a full queue would refuse a timer's task; remove the setting");
+    }
+
+    /**
+     * The bound of each event loop's task queue, as Netty read it once from {@link #MAX_PENDING_TASKS}: the default every Vert.x
+     * event loop is built with.
+     *
+     * @throws IllegalStateException Netty keeps that default where this cannot read it
+     */
+    static int eventLoopTaskQueueBound() {
+        try {
+            Field bound = Class.forName("io.netty.channel.SingleThreadEventLoop").getDeclaredField("DEFAULT_MAX_PENDING_TASKS");
+            bound.setAccessible(true);
+            return bound.getInt(null);
+        } catch (ReflectiveOperationException | RuntimeException unread) {
+            throw new IllegalStateException("cannot read the bound of the event loops' task queue (" + MAX_PENDING_TASKS + ")", unread);
+        }
+    }
+
     /**
      * Starts a node on {@code vertx}; see the class comment for the order.
      *
@@ -262,6 +293,7 @@ public final class Node implements AutoCloseable {
     public static Node start(NodeConfig config, Vertx vertx, Function<ComponentContext, List<Component>> components, List<StepFactory> steps,
                              List<Expressions> languages, Map<String, List<AdminService>> services, Supplier<List<Plugins.Listed>> listed)
             throws IOException {
+        requireUnboundedTaskQueue(eventLoopTaskQueueBound());
         List<StepFactory> stepFactories = List.copyOf(steps);
         List<Expressions> expressions = List.copyOf(languages);
         Hasher hasher = Hasher.sha256();

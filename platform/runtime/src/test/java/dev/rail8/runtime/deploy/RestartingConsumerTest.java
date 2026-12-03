@@ -93,7 +93,7 @@ class RestartingConsumerTest {
      * completes unless {@link #holdStop} was set, and {@link #breakNow} fails its {@code broken()}. Its start, failed start,
      * stop and settled stop go to the case's log; {@link #onStop} runs at the top of its stop.
      */
-    final class Inner implements Consumer {
+    class Inner implements Consumer {
         final int n;
         final Promise<Void> broken = Promise.promise();
         volatile String startFailure;
@@ -668,5 +668,154 @@ class RestartingConsumerTest {
         assertEquals(List.of(1L, 2L, 4L, 8L, 16L, 30L, 30L, 30L),
                 java.util.stream.IntStream.rangeClosed(1, 8).mapToObj(n -> RestartingConsumer.delay(n).toSeconds()).toList());
         assertEquals(Duration.ofSeconds(30), RestartingConsumer.delay(Integer.MAX_VALUE), "no overflow, however long it fails");
+    }
+
+    /** A timer that keeps every task for the case to run, and answers a cancel false once the case marked the task fired. */
+    static final class Held implements dev.rail8.api.Timer {
+        record Task(Duration delay, Runnable run, java.util.concurrent.atomic.AtomicBoolean gone) {}
+        final List<Task> tasks = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override public Cancellable schedule(Duration delay, Runnable task) {
+            Task t = new Task(delay, task, new java.util.concurrent.atomic.AtomicBoolean());
+            tasks.add(t);
+            return () -> t.gone().compareAndSet(false, true);
+        }
+
+        /** The latest task armed with {@code delay}. */
+        Task last(Duration delay) {
+            return tasks.reversed().stream().filter(t -> t.delay().equals(delay)).findFirst().orElseThrow();
+        }
+    }
+
+    /**
+     * A restart that lands after the timer took the next attempt but before that attempt began: of the attempt taken and the
+     * restart's own, one runs, and the stop stops the one consumer that runs.
+     */
+    @Test
+    void aRestartRacingAnAttemptTheTimerTookStartsOneConsumer() {
+        Held held = new Held();
+        Inner c1 = inner();
+        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, held, clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        until(() -> restarting.waiting().isPresent(), "it waits for its next attempt; log " + log);
+
+        Held.Task taken = held.last(RestartingConsumer.FIRST);
+        taken.gone().set(true);   // the timer took it: a cancel finds it fired
+        restarting.restart();
+        Held.Task restart = held.last(Duration.ZERO);
+        taken.run().run();
+        restart.run().run();
+        until(() -> ((Future<?>) field("attempt")).isComplete(), "the attempt the last task began ended; log " + log);
+        until(() -> restarting.waiting().isEmpty(), "c2 runs; log " + log);
+        restarting.stop().await();
+
+        assertEquals(2, built.size(), "one fresh consumer: " + log);
+        assertEquals(1, c(2).stops.get(), "the stop stops the one that runs: " + log);
+    }
+
+    /** A start that completes after its bound, before the stop: the stop waits for that consumer's stop. */
+    @Test
+    void aStopWaitsForAConsumerWhoseLateStartCompletedBeforeIt() {
+        Inner c1 = inner().holdStart().holdStop();
+        Future<Void> start = restarting(c1, false).start();
+        clock.advance(BOUND);
+        until(start::isComplete, "the start fails at its bound");
+        c1.heldStart.complete();
+        until(() -> c1.stops.get() == 1, "the late consumer is told to stop; log " + log);
+
+        Future<Void> stop = restarting.stop();
+        assertFalse(stop.isComplete(), "the stop waits for c1's stop");
+        c1.heldStop.complete();
+        stop.await();
+    }
+
+    /**
+     * A start that completes after its bound just as the stop begins: the stop waits for that consumer's stop. The case holds
+     * the consumer's lock while the late start completes and while it calls stop(), so nothing the completion does under that
+     * lock has happened yet when the stop reads what it waits for.
+     */
+    @Test
+    void aStopWaitsForALateStartThatCompletedAsItBegan() throws Exception {
+        Inner c1 = inner().holdStart().holdStop();
+        Future<Void> start = restarting(c1, false).start();
+        clock.advance(BOUND);
+        until(start::isComplete, "the start fails at its bound");
+        java.lang.reflect.Field attempt = RestartingConsumer.class.getDeclaredField("attempt");
+        attempt.setAccessible(true);
+        until(() -> {
+            try {
+                return ((Future<?>) attempt.get(restarting)).isComplete();
+            } catch (IllegalAccessException e) {
+                throw new AssertionError(e);
+            }
+        }, "the attempt ended");
+
+        Future<Void> stop;
+        Thread late;
+        synchronized (restarting) {
+            late = Thread.ofPlatform().name("late-start").start(c1.heldStart::complete);
+            until(() -> late.getState() == Thread.State.BLOCKED || late.getState() == Thread.State.TERMINATED,
+                    "the late start completed, up to the consumer's lock");
+            stop = restarting.stop();
+        }
+        assertTrue(late.join(Duration.ofSeconds(5)), "the late start's completion ended");
+        until(() -> c1.stops.get() == 1, "the late consumer is told to stop; log " + log);
+        assertFalse(stop.isComplete(), "the stop waits for c1's stop; log " + log);
+        c1.heldStop.complete();
+        stop.await();
+    }
+
+    /** The value of the consumer's private field {@code name}, read to see its state where nothing else shows it. */
+    Object field(String name) {
+        try {
+            java.lang.reflect.Field f = RestartingConsumer.class.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(restarting);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /**
+     * A start that completes after its bound, whose first listener is still running when the stop begins: the start's own
+     * future is complete, and the stop waits for that consumer's stop.
+     */
+    @Test
+    void aStopWaitsForALateStartWhoseFutureCompletedWhileItsListenersRun() throws Exception {
+        java.util.concurrent.CountDownLatch inListener = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch letGo = new java.util.concurrent.CountDownLatch(1);
+        Inner c1 = new Inner(1) {
+            @Override public Future<Void> start() {
+                Future<Void> started = super.start();
+                started.onComplete(r -> {   // the adapter's own first listener: it runs before any the consumer adds
+                    inListener.countDown();
+                    try {
+                        letGo.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                return started;
+            }
+        }.holdStart();
+        built.add(c1);
+        Future<Void> start = restarting(c1, false).start();
+        clock.advance(BOUND);
+        until(start::isComplete, "the start fails at its bound");
+        until(() -> ((Future<?>) field("attempt")).isComplete(), "the attempt ended");
+
+        Thread late = Thread.ofPlatform().name("late-start").start(c1.heldStart::complete);
+        Future<Void> stop;
+        try {
+            assertTrue(inListener.await(5, java.util.concurrent.TimeUnit.SECONDS), "fixture: the start completed, its first listener runs");
+            stop = restarting.stop();
+            assertFalse(stop.isComplete(), "the stop waits for c1's stop; log " + log);
+        } finally {
+            letGo.countDown();
+        }
+        assertTrue(late.join(Duration.ofSeconds(5)), "the late start's completion ended");
+        stop.await();
+        assertEquals(1, c1.stops.get(), "c1 was stopped before the stop completed: " + log);
     }
 }
