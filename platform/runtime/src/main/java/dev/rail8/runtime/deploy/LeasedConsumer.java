@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /**
  * A polling consumer run under its endpoint's poller lease: the inner consumer polls only between a hold confirmed true
@@ -42,6 +43,8 @@ import java.util.function.Supplier;
  * <p>{@link #stop} cancels the next tick, waits for a tick in flight, stops the inner consumer that runs (its stop awaits the file
  * in flight), then releases the lease — a failed release is a WARNING, the lease lapses after its ttl — and completes as
  * that inner stop did. An instance whose consumer does not run (never held, lost, lapsed) releases nothing.
+ *
+ * <p>Every failure it logs, at any level, is logged as {@code scrubbed} gives it; {@link #broken} fails with the cause itself.
  */
 final class LeasedConsumer implements Consumer {
 
@@ -59,6 +62,7 @@ final class LeasedConsumer implements Consumer {
     private final Timer timer;
     private final Clock clock;
     private final Supplier<Consumer> fresh;
+    private final UnaryOperator<Throwable> scrubbed;
     private final Promise<Void> broken = Promise.promise();
 
     // written by the ticks, which run one at a time, and by stop() once the tick in flight ended
@@ -80,7 +84,7 @@ final class LeasedConsumer implements Consumer {
     private Future<Void> ticking = Future.succeededFuture();
 
     LeasedConsumer(PollerLeases leases, String key, String owner, Duration ttl, Duration renewEvery, Timer timer, Clock clock, Consumer first,
-                   Supplier<Consumer> fresh) {
+                   Supplier<Consumer> fresh, UnaryOperator<Throwable> scrubbed) {
         this.leases = Objects.requireNonNull(leases, "leases");
         this.key = Objects.requireNonNull(key, "key");
         this.owner = Objects.requireNonNull(owner, "owner");
@@ -90,6 +94,7 @@ final class LeasedConsumer implements Consumer {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.unused = Objects.requireNonNull(first, "first");
         this.fresh = Objects.requireNonNull(fresh, "fresh");
+        this.scrubbed = Objects.requireNonNull(scrubbed, "scrubbed");
     }
 
     /** Schedules tick 0 and completes at once: a partner or a lease store down never fails a deploy. Called once. */
@@ -179,7 +184,8 @@ final class LeasedConsumer implements Consumer {
      * A hold that failed or found no answer in time: a WARNING on the change of state (the first since an answer) — with its stack
      * trace while a consumer runs on it, without on a standby — and FINE when it fails again.
      */
-    private Outcome unanswered(Throwable failed) {
+    private Outcome unanswered(Throwable cause) {
+        Throwable failed = scrubbed.apply(cause);
         String what = "the poller lease " + key + " was not held by " + owner + " (" + failed + ")";
         if (failing) LOG.log(System.Logger.Level.DEBUG, what + "; it failed before", failed);
         else if (inner != null) LOG.log(System.Logger.Level.WARNING, what + "; its consumer polls on until its last hold lapses", failed);
@@ -207,7 +213,7 @@ final class LeasedConsumer implements Consumer {
             });
             return;
         }
-        LOG.log(System.Logger.Level.DEBUG, "the consumer under the poller lease " + key + " of " + owner + " did not start (" + started.cause()
+        LOG.log(System.Logger.Level.DEBUG, "the consumer under the poller lease " + key + " of " + owner + " did not start (" + scrubbed.apply(started.cause())
                 + "); it is stopped and the lease is released");
         // a consumer whose start failed may hold a session half open; none was taken if the supplier threw
         taken.compose(c -> settled(call(c::stop), "the consumer under the poller lease " + key + " of " + owner + " that did not start "
@@ -257,8 +263,11 @@ final class LeasedConsumer implements Consumer {
         return Future.future(done -> call.get().onComplete(done));
     }
 
-    /** {@code call} once settled, never failed: a failure is a WARNING saying {@code what}. */
-    private static Future<Void> settled(Future<Void> call, String what) {
-        return call.onFailure(failed -> LOG.log(System.Logger.Level.WARNING, what + ": " + failed, failed)).otherwiseEmpty();
+    /** {@code call} once settled, never failed: a failure is a WARNING saying {@code what}, the failure scrubbed. */
+    private Future<Void> settled(Future<Void> call, String what) {
+        return call.onFailure(cause -> {
+            Throwable failed = scrubbed.apply(cause);
+            LOG.log(System.Logger.Level.WARNING, what + ": " + failed, failed);
+        }).otherwiseEmpty();
     }
 }
