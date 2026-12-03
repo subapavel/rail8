@@ -1,0 +1,210 @@
+package dev.rail8.runtime.adapter;
+
+import dev.rail8.api.Ack;
+import dev.rail8.api.BlobKey;
+import dev.rail8.api.Body;
+import dev.rail8.api.BodyTooLargeException;
+import dev.rail8.api.Envelope;
+import dev.rail8.api.Headers;
+import dev.rail8.api.Inbound;
+import dev.rail8.api.Keys;
+import dev.rail8.api.Presented;
+import dev.rail8.api.Props;
+import dev.rail8.api.Refused;
+import dev.rail8.api.adapter.AdapterScope;
+import dev.rail8.api.adapter.Arrival;
+import dev.rail8.api.adapter.BodyNotTaken;
+import dev.rail8.api.adapter.Description;
+import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.Mode;
+import dev.rail8.api.adapter.Receive;
+import dev.rail8.api.adapter.ReceiveSide;
+import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.settings.Direction;
+import dev.rail8.api.settings.Field;
+import dev.rail8.api.settings.Forms;
+import dev.rail8.api.settings.Settings;
+import dev.rail8.testkit.FakeRuntime;
+import io.vertx.core.Future;
+import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * What the node's endpoint does beyond the contract suite: its intake under a lease, a body handed over by reference, the
+ * message id minted only when needed, the typed values of its fields, the kind of part a build must give, and every scope
+ * method implemented by the node.
+ */
+@Timeout(30)
+@SuppressWarnings("deprecation")   // the node builds an endpoint from the legacy path's values
+class NativeEndpointTest {
+
+    static final Field<String> TOPIC = Field.text("topic", "Topic", "What it hears.").required().in();
+    static final Field<Long> DEPTH = Field.integer("depth", "Depth", "How deep.").byDefault(3).in();
+    static final Field<String> MAYBE = Field.text("maybe", "Maybe", "Unset by default.").in();
+    static final Field<String> OUT = Field.text("target", "Target", "Where to send.").out();
+    static final Field<String> PLACE = Field.text("place", "Place", "What it holds.").required().in();
+
+    static Vertx vertx;
+    final FakeRuntime rt = FakeRuntime.create();
+    final List<Envelope> got = new CopyOnWriteArrayList<>();
+    final Function<Envelope, Future<Ack>> flow = e -> {
+        got.add(e);
+        return Future.succeededFuture(new Ack.Accepted(e.id()));
+    };
+
+    @BeforeAll
+    static void startVertx() {
+        vertx = Vertx.vertx();
+    }
+
+    @AfterAll
+    static void closeVertx() {
+        vertx.close().await();
+    }
+
+    /** An adapter of {@code description} whose part is {@code part}. */
+    static Receives adapter(Description description, Receive part) {
+        return new Receives() {
+            @Override public Description describe() { return description; }
+            @Override public Receive receive(EndpointScope endpoint) { return part; }
+        };
+    }
+
+    static Description listening() {
+        return Description.of("hear", "0.5").forms(new Forms(Settings.NONE, Settings.of(TOPIC, DEPTH, MAYBE, OUT),
+                Map.of(Direction.IN, Forms.Reach.NO_CONNECTION, Direction.OUT, Forms.Reach.CONNECTION))).receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH))
+                .send(dev.rail8.api.adapter.SendSide.of(Exchange.ONE_WAY)).build();
+    }
+
+    static Description connecting() {
+        return Description.of("hold", "0.5").forms(new Forms(Settings.NONE, Settings.of(PLACE), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
+                .receive(ReceiveSide.of(Mode.CONNECTION, Exchange.ONE_WAY).place(PLACE)).build();
+    }
+
+    NativeConsumer consumer(Description description, Receive part, Map<String, Object> values) {
+        AdapterComponent component = new AdapterComponent(adapter(description, part), description,
+                new dev.rail8.api.plugin.ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), dev.rail8.api.plugin.HttpIngress.NONE));
+        return (NativeConsumer) component.consumer(new Inbound("pkg/in", Optional.empty(), values, 1024), flow);
+    }
+
+    static Presented nothing() {
+        return new Presented.Nothing(Presented.Via.of("127.0.0.1", true));
+    }
+
+    @Test
+    void underALeaseAMessageArrivesOnlyWithinTheValidity() {
+        NativeEndpoint endpoint = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).endpoint();
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, endpoint.arrive(nothing()).cause()).reason(), "no lease held yet");
+        endpoint.leaseUntil(rt.clock().millis() + 10_000);
+        assertTrue(endpoint.arrive(nothing()).succeeded(), "within the validity");
+        rt.clock().advance(Duration.ofSeconds(10));
+        assertInstanceOf(Refused.class, endpoint.arrive(nothing()).cause(), "at its end");
+    }
+
+    @Test
+    void aLapsedLeaseHandsNoStoredBodyToTheFlow() {
+        NativeEndpoint endpoint = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).endpoint();
+        endpoint.leaseUntil(rt.clock().millis() + 10_000);
+        Arrival arrival = endpoint.arrive(nothing()).await();
+        Body body = rt.blobs().write(BlobKey.body("elsewhere", 0), Buffer.buffer("x"), 10).await();
+        rt.clock().advance(Duration.ofSeconds(11));
+        Future<Ack> delivered = arrival.deliver(Headers.empty(), Props.empty(), Keys.empty(), body);
+        delivered.otherwiseEmpty().await();
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, delivered.cause()).reason());
+        assertTrue(got.isEmpty());
+    }
+
+    @Test
+    void aBodyByReferenceIsHandedOnAsItIsAndRefusedAboveTheLimit() {
+        NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).endpoint();
+        Body held = rt.blobs().write(BlobKey.body("caller", 2), Buffer.buffer("by reference"), 1024).await();
+        Keys keys = Keys.empty().with("order", "7");
+        int stored = rt.blobs().objects();
+        Ack ack = endpoint.arrive(nothing()).await().deliver(Headers.empty(), Props.empty(), keys, held).await();
+        assertSame(held, got.getFirst().body(), "the body is the caller's, not a copy");
+        assertEquals(keys, got.getFirst().keys());
+        assertEquals(new Ack.Accepted(got.getFirst().id()), ack);
+        assertEquals(stored, rt.blobs().objects(), "nothing was written");
+
+        Body large = rt.blobs().write(BlobKey.body("caller", 3), Buffer.buffer(new byte[1025]), 2048).await();
+        Throwable refused = endpoint.arrive(nothing()).await().deliver(Headers.empty(), Props.empty(), Keys.empty(), large).cause();
+        assertInstanceOf(BodyTooLargeException.class, assertInstanceOf(BodyNotTaken.class, refused).getCause());
+        assertEquals(1, got.size());
+    }
+
+    @Test
+    void theMessageIdIsMintedOnlyWhenItIsNeeded() {
+        NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).endpoint();
+        long before = rt.ids().issued();
+        Arrival arrival = endpoint.arrive(nothing()).await();
+        assertEquals(before, rt.ids().issued(), "an arrival costs no id");
+        String id = arrival.messageId();
+        assertEquals(id, arrival.messageId());
+        assertEquals(before + 1, rt.ids().issued());
+    }
+
+    @Test
+    void theEndpointReadsTypedValuesWithTheirDefaults() {
+        NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "orders")).endpoint();
+        assertEquals("orders", endpoint.get(TOPIC));
+        assertEquals(3L, endpoint.get(DEPTH), "the default, a whole number as a Long");
+        assertEquals(null, endpoint.find(MAYBE));
+        assertThrows(IllegalStateException.class, () -> endpoint.get(MAYBE), "a field that may be unset is read with find");
+        assertThrows(IllegalStateException.class, () -> endpoint.find(OUT), "a field that does not serve in");
+        NativeEndpoint numbered = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t", "depth", 9)).endpoint();
+        assertEquals(9L, numbered.get(DEPTH));
+    }
+
+    @Test
+    void aPartOfTheWrongKindFailsTheStart() {
+        Receive rounds = (Receive.Rounds) () -> {};
+        Future<Void> started = consumer(listening(), rounds, Map.of("topic", "t")).start();
+        started.otherwiseEmpty().await();
+        assertInstanceOf(IllegalStateException.class, started.cause());
+    }
+
+    @Test
+    void theNodeImplementsEveryMethodOfEachScope() {
+        NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).endpoint();
+        Arrival arrival = endpoint.arrive(nothing()).await();
+        assertEquals(List.of(), inherited(endpoint.adapter().getClass(), AdapterScope.class));
+        assertEquals(List.of(), inherited(endpoint.getClass(), EndpointScope.class));
+        assertEquals(List.of(), inherited(arrival.getClass(), Arrival.class));
+        assertEquals(List.of(), inherited(AdapterPort.class, dev.rail8.api.plugin.HttpIngress.class), "the port an adapter sees passes everything on");
+    }
+
+    /** The methods of {@code scope} that {@code type} does not implement itself. */
+    static List<String> inherited(Class<?> type, Class<?> scope) {
+        List<String> missing = new ArrayList<>();
+        for (Method m : scope.getMethods()) {
+            if (Modifier.isStatic(m.getModifiers())) continue;
+            try {
+                if (type.getMethod(m.getName(), m.getParameterTypes()).getDeclaringClass().isInterface()) missing.add(m.getName());
+            } catch (NoSuchMethodException none) {
+                missing.add(m.getName());
+            }
+        }
+        return missing;
+    }
+}

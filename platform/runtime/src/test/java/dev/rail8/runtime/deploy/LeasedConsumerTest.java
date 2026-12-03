@@ -347,6 +347,44 @@ class LeasedConsumerTest {
         assertEquals(1, pollers.alive());
     }
 
+    /**
+     * A consumer that gates its own intake on the lease hears the validity before its start and after every hold, and that no
+     * lease is held once a hold answered false, before its stop.
+     */
+    @Test
+    void aGatedConsumerHearsTheValidityBeforeItStartsAndAfterEveryHold() {
+        Gated gated = new Gated(log);
+        leased = new LeasedConsumer(leases, KEY, OWNER, TTL, RENEW, timer, clock, gated, () -> new Gated(log));
+        leases.next(Answer.TRUE, Answer.TRUE, Answer.FALSE).otherwise(Answer.FALSE);
+        leased.start();
+
+        settledTickAt(T0, 1);
+        assertTrue(indexOf("gate " + t(25)) < indexOf("start gated"), "the validity is told before the start: " + log);
+        settledTickAt(t(10), 2);
+        indexOf("gate " + t(35));
+        settledTickAt(t(20), 3);
+        assertTrue(indexOf("gate " + Instant.MIN) < indexOf("stop gated"), "a lost lease is told before the stop: " + log);
+    }
+
+    /** A consumer that gates its intake on the lease: logs each validity it is told, its start and its stop. */
+    static final class Gated implements Consumer, dev.rail8.runtime.adapter.LeaseGate {
+        private final List<String> log;
+
+        Gated(List<String> log) { this.log = log; }
+
+        @Override public void leaseUntil(Instant until) { log.add("gate " + until); }
+
+        @Override public Future<Void> start() {
+            log.add("start gated");
+            return Future.succeededFuture();
+        }
+
+        @Override public Future<Void> stop() {
+            log.add("stop gated");
+            return Future.succeededFuture();
+        }
+    }
+
     // --- loss, failure, hang
 
     /** A hold that answers false stops the consumer at once, not at the end of the validity. */
