@@ -733,6 +733,55 @@ class PgIntakeGroupIT {
         assertEquals(List.of("connect 1 with 0 alive", "connect 2 with 0 alive"), events, "the first session ended before the second connected");
     }
 
+    /**
+     * A group of two whose connect fails, its backoff not started (the timer refuses it): both members fail with the connect's
+     * failure, none run again alone on a later connection — a save already taken is never committed past its refusal.
+     */
+    @Test
+    void aFailedConnectFailsItsWholeGroupNoneRunAgain() throws Exception {
+        open(group(64, 2), 2);
+        AtomicInteger connects = new AtomicInteger();
+        Supplier<Future<SqlConnection>> real = committing();
+        Supplier<Future<SqlConnection>> secondFails = () -> connects.incrementAndGet() == 2
+                ? Future.failedFuture(new IllegalStateException("connect refused by the test")) : real.get();
+        dev.rail8.api.Timer noBackoff = (delay, task) -> {
+            if (delay.equals(Duration.ofMillis(100))) throw new IllegalStateException("no backoff, by the test");
+            return timer.schedule(delay, task);
+        };
+        intake = new PgIntake(counted, secondFails, a.blobs, a.messages, a.queue, noBackoff, group(64, 2));
+        Plug plug = plug("m-plug");
+        Future<String> first = call(arrive("m-1"), "K-2", undecided());
+        Future<String> second = call(arrive("m-2"), "K-2", undecided());
+        clock.advance(WINDOW);
+        failedWith(first, "m-1", "connect refused by the test");
+        failedWith(second, "m-2", "connect refused by the test");
+        unplug(plug);
+        assertEquals(2, connects.get(), "no connect more for the group's members");
+        nothingOf("m-1");
+        nothingOf("m-2");
+    }
+
+    /**
+     * A group waiting for the one commit place, still held by a dropped session whose backend is being ended, refused whole
+     * at its wait: once the place is freed, no connection is opened for it.
+     */
+    @Test
+    void aGroupRefusedWholeWhileItWaitsOpensNoConnection() throws Exception {
+        open(group(64, 1), 2);
+        List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Promise<Void> terminating = Promise.promise();
+        intake = new PgIntake(terminationsWaiting(counted, terminating.future()), throwingAtCommit(logging(committing(), events), null,
+                new IllegalStateException("commit threw, by the test")), a.blobs, a.messages, a.queue, null, timer, group(64, 1),
+                dev.rail8.core.flow.WorkSignals.NONE, Duration.ofMillis(200));
+        failedWith(call("m-0", undecided()), "m-0", "commit threw, by the test");
+        Future<String> refused = call("m-1", undecided());
+        clock.advance(WINDOW.plusMillis(200));
+        failedWith(refused, "m-1", "no commit connection of the intake was free within PT0.2S");
+        terminating.complete();
+        SegmentSweepIT.until(() -> held() == 0 || events.contains("connect 2"), () -> "the place freed: " + events);
+        assertFalse(events.contains("connect 2"), "no connection for a group refused whole: " + events);
+    }
+
     /** A commit connection the server closed while it waited for the next group is never handed to one: the next save commits. */
     @Test
     void aCommitConnectionTheServerClosedIsNeverHandedToASave() throws Exception {
@@ -963,6 +1012,15 @@ class PgIntakeGroupIT {
 
         assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked by pg_xact_status: committed, none left open");
         for (String id : List.of("m-1", "m-2")) savedWhole(id);
+    }
+
+    /** The intake's commit places held now. */
+    int held() {
+        try {
+            return (int) field(intake, "held");
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     static Object field(Object owner, String name) throws ReflectiveOperationException {
@@ -1268,6 +1326,23 @@ class PgIntakeGroupIT {
             Object result = invoke(method, conn, args);
             return method.getName().equals("close") && args == null ? Promise.<Void>promise().future() : result;
         }));
+    }
+
+    /** {@code real}, whose terminations of a backend ({@code pg_terminate_backend}) are sent only once {@code gate} completed. */
+    @SuppressWarnings("unchecked")
+    static Pool terminationsWaiting(Pool real, Future<Void> gate) {
+        return proxy(Pool.class, (method, args) -> {
+            Object result = invoke(method, real, args);
+            if (!method.getName().equals("preparedQuery") || !((String) args[0]).startsWith("select pg_terminate_backend")) return result;
+            return proxy(io.vertx.sqlclient.PreparedQuery.class, (queryMethod, queryArgs) -> queryMethod.getName().equals("execute") && queryArgs != null
+                    ? gate.compose(open -> {
+                        try {
+                            return (Future<Object>) invoke(queryMethod, result, queryArgs);
+                        } catch (Throwable thrown) {
+                            return Future.failedFuture(thrown);
+                        }
+                    }) : invoke(queryMethod, result, queryArgs));
+        });
     }
 
     /** {@code real}, whose terminations of a backend ({@code pg_terminate_backend}) fail, never sent. */

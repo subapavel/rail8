@@ -238,12 +238,12 @@ class PgIntakeGroupEdgeIT {
     }
 
     /**
-     * A group whose connection cannot be had runs each member again alone, and each fails with the connection's failure: nothing
+     * A group whose connection cannot be had fails every member with the connection's failure, none run again alone: nothing
      * written, every body local, none open. Staged on a pool whose server accepts one connection and never answers it: the first
      * save waits on it alone, the next two queue; then the server goes, refusing every connection.
      */
     @Test
-    void aGroupWhoseConnectionFailsRunsEachMemberAloneAndEachFails() throws Exception {
+    void aGroupWhoseConnectionFailsFailsEveryMemberNoneRunAgain() throws Exception {
         ServerSocket mute = new ServerSocket(0, 8, InetAddress.getLoopbackAddress());
         closing.add(mute);
         CompletableFuture<Socket> accepted = new CompletableFuture<>();
@@ -265,7 +265,7 @@ class PgIntakeGroupEdgeIT {
         held.close();   // and the first one's goes
 
         for (Future<String> save : List.of(first, m1, m2)) assertTrue(settled(save).failed(), "no connection, no save: " + save);
-        assertEquals(2, dead.groupStats().reruns(), "the group of two ran each member again alone");
+        assertEquals(0, dead.groupStats().reruns(), "the group of two ran no member again");
         for (String id : List.of("m-0", "m-1", "m-2")) {
             nothingOf(id);
             assertTrue(a.blobs.location(BlobKey.body(id, 0)).isPresent(), id + ": its body still local");
