@@ -56,6 +56,27 @@ class RecordingComponentTest extends ComponentContract {
     }
 
     @Test
+    void aConsumerWithAnEntryDeliversNoProofHeaderAndNoneOfThePlatformsCookies() {
+        FakeEntry fake = new FakeEntry();
+        RecordingComponent reading = new RecordingComponent("http").reading(dev.rail8.api.plugin.HttpIngress.READS);
+        dev.rail8.api.Consumer consumer = reading.consumer(RecordingComponent.inbound("partner"), fake.entry("test", e -> Future.succeededFuture(new dev.rail8.api.Ack.Accepted(e.id()))));
+        consumer.start().await();
+        Producer p = reading.producer(partner);
+        Headers sent = Headers.empty().with("Authorization", "Bearer tok-1").with("x-api-key", "key-1").with("Rail8-Sender", "erp")
+                .with("cookie", "rail8-session=s; theme=dark; __Host-rail8-device=d").with("x-order", "42");
+        p.send(rt.ingress("f", sent, Buffer.buffer("a")), RecordingComponent.CALL).await();
+        assertEquals(new dev.rail8.api.Presented.Bearer("tok-1", dev.rail8.api.Presented.Via.of("", true)), fake.presented().getFirst(), "read before it is removed");
+        Headers delivered = fake.delivered().getFirst().headers();
+        assertEquals("42", delivered.get("x-order"));
+        assertEquals("theme=dark", delivered.get("cookie"));
+        for (String name : delivered.asMap().keySet()) {
+            assertFalse(dev.rail8.api.plugin.HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(java.util.Locale.ROOT)), "delivered " + name + ": " + delivered);
+        }
+        p.close().await();
+        consumer.stop().await();
+    }
+
+    @Test
     void recordsPerEndpointAndRepliesWithTheConfiguredFunctionWhenNoConsumerRuns() {
         http.replyWith(e -> e.withHeader("ack", "ok"));
         Producer p1 = http.producer(partner);
