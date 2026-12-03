@@ -16,13 +16,22 @@ import java.util.Objects;
  * every body a component writes goes to the node's store and names it ({@link Body#store}). Until then every call but
  * {@link #treeLimit} throws {@link IllegalStateException}: only a component that writes from its own construction meets it.
  */
-final class LateBlobStore implements BlobStore {
+public final class LateBlobStore implements BlobStore {
 
     private final long treeLimit;
     private volatile BlobStore bound;
 
     LateBlobStore(long treeLimit) {
         this.treeLimit = treeLimit;
+    }
+
+    /**
+     * The store a body written through {@code store} names: the node's store behind a late one once that is bound, else
+     * {@code store} itself.
+     */
+    public static BlobStore resolved(BlobStore store) {
+        if (store instanceof LateBlobStore late && late.bound != null) return late.bound;
+        return store;
     }
 
     /** From here on every call is {@code store}'s. */

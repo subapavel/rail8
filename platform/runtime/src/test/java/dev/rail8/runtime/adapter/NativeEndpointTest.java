@@ -154,6 +154,32 @@ class NativeEndpointTest {
     }
 
     @Test
+    void aBodyByReferenceOutsideTheNodesStoreIsNotTaken() {
+        NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).endpoint();
+        Body elsewhere = FakeRuntime.create().blobs().write(BlobKey.body("caller", 4), Buffer.buffer("not ours"), 1024).await();
+
+        Future<Ack> delivered = endpoint.arrive(nothing()).await().deliver(Headers.empty(), Props.empty(), Keys.empty(), elsewhere);
+        delivered.otherwiseEmpty().await();
+
+        assertInstanceOf(BodyNotTaken.class, delivered.cause(), "a body of another store is not the node's");
+        assertTrue(got.isEmpty(), "the flow never sees it");
+    }
+
+    @Test
+    void afterStopABodyByReferenceIsRefusedBusyWhateverItsSize() {
+        NativeConsumer consumer = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t"));
+        consumer.start().await();
+        Arrival arrival = consumer.endpoint().arrive(nothing()).await();
+        Body large = rt.blobs().write(BlobKey.body("caller", 5), Buffer.buffer(new byte[1025]), 2048).await();
+        consumer.stop().await();
+
+        Future<Ack> delivered = arrival.deliver(Headers.empty(), Props.empty(), Keys.empty(), large);
+        delivered.otherwiseEmpty().await();
+
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, delivered.cause()).reason());
+    }
+
+    @Test
     void theMessageIdIsMintedOnlyWhenItIsNeeded() {
         NativeEndpoint endpoint = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).endpoint();
         long before = rt.ids().issued();
