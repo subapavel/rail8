@@ -175,7 +175,8 @@ class PgIntakeJournalIT {
         commit.release();
         assertTrue(settled(saved).succeeded(), "saved once the force returned: " + saved.cause());
         List<String> sent = wire.statementsSince(mark).stream().map(PgIntakeJournalIT::head).toList();
-        assertEquals("BEGIN", sent.getFirst(), "witness: the wire counts the save's statements once the force returned: " + sent);
+        assertEquals(List.of("SELECT PG_BACKEND_PID(), BACKEND_START::TEXT FROM PG_STAT_ACTIVITY WHERE PID = PG_BACKEND_PID()", "BEGIN"), sent.subList(0, 2),
+                "witness: the wire counts the save's statements once the force returned, its new commit connection's backend asked first: " + sent);
         assertEquals("COMMIT", sent.getLast(), sent.toString());
         assertEquals(1, count(db.pool(), "select count(*) from messages where id = 'm-held'"), "the ingress row committed");
         JournalWorld.Ref ref = workRef(db.pool(), "m-held");
@@ -222,6 +223,7 @@ class PgIntakeJournalIT {
             JournalWorld a = JournalWorld.open(vertx, counted, db.pool(), Files.createDirectories(tmp.resolve("journal")), "node-a").connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
             closing.add(a);
             counted.query("select 1").execute().await();   // the one connection is open before the count starts
+            assertTrue(a.save(a.arrive("m-warm", bytes(3_000, 2)), false, JournalWorld.undecided()).succeeded(), "fixture: the intake's commit connection open");
             Buffer bytes = bytes(3_000, 3);
             Envelope in = a.arrive("m-none", bytes);
 

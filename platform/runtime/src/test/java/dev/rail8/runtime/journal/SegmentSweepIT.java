@@ -372,6 +372,7 @@ class SegmentSweepIT {
 
     @Test
     void anUnknownCommitOutcomeKeepsItsSegmentUntilItsXactStatusIsKnown() throws Exception {
+        a.leavingCutSessions(db.options().setHost("127.0.0.1").setPort(wire.port()));   // a cut COMMIT's session stays in progress
         Sealed free = saved(a, "m-free", false);
         sql("delete from work where id = $1", free.id());
 
@@ -548,6 +549,7 @@ class SegmentSweepIT {
 
     @Test
     void aFailingStatusQueryLeavesEveryInDoubtSaveOpenAndTheSweepRuns() throws Exception {
+        a.leavingCutSessions(db.options().setHost("127.0.0.1").setPort(wire.port()));   // a cut COMMIT's session stays in progress
         Sealed free = saved(a, "m-free", false);
         sql("delete from work where id = $1", free.id());
         InDoubtSave landed = inDoubtSave("m-landed", 92, "K-1");

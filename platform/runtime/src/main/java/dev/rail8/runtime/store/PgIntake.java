@@ -33,7 +33,6 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -90,11 +89,12 @@ import java.util.function.Supplier;
  * retryable, nothing reserved).
  *
  * <p>Commit connections. Each group runs on a connection the intake owns ({@link #connecting}), never one of a pool. A connection
- * counts from its connect until its socket closed — by the intake, by the server or by its silence bound — and at most {@link
- * NodeConfig.IntakeGroup#concurrency} count at once: a group finding none free waits for one handed back or closed. A connection
- * serves the next group only after its transaction's COMMIT or ROLLBACK answered success; any other end (a failed BEGIN, statement
- * or ROLLBACK, a failed COMMIT, a throw) drops it: its socket closed at once, never waiting for a ROLLBACK, never used again, so a
- * session that may still hold its transaction never serves another group. A connection the server closed while it waited is never
+ * counts from its connect until its session is known over, and at most {@link NodeConfig.IntakeGroup#concurrency} count at once: a
+ * group finding none free waits for one handed back or freed. A connection serves the next group only after its transaction's
+ * COMMIT or ROLLBACK answered success; any other end (a failed BEGIN, statement or ROLLBACK, a failed COMMIT, a throw, its socket
+ * closed by the server or by its silence bound) drops it: its socket closed at once, never waiting for a ROLLBACK, never used
+ * again, so a session that may still hold its transaction never serves another group. Such a session is over once its backend —
+ * asked when it connected — is terminated from the pool and has exited; a clean one, once its socket closed. A connection the server closed while it waited is never
  * handed to a group. A failed connect fails the group's saves, retryable; the next connect waits a backoff from {@link
  * #BACKOFF_FIRST}, doubled per failure in a row, at most {@link #BACKOFF_MAX}, and a group meanwhile fails at once with that failure.
  *
@@ -130,6 +130,13 @@ public final class PgIntake implements Intake {
     static final Duration BACKOFF_FIRST = Duration.ofMillis(100);
     static final Duration BACKOFF_MAX = Duration.ofSeconds(5);
 
+    /** A commit connection's backend: its pid and its start, so a later backend that took the same pid is never the one ended. */
+    static final String BACKEND = "select pg_backend_pid(), backend_start::text from pg_stat_activity where pid = pg_backend_pid()";
+    /** Terminates the backend $1 started at $2, waiting at most $3 ms for it to exit: true once it did; no row when it is gone already. */
+    static final String TERMINATE = "select pg_terminate_backend(pid, $3) from pg_stat_activity where pid = $1 and backend_start::text = $2";
+    /** The longest the intake waits for a dropped commit connection's backend to exit. */
+    static final Duration TERMINATE_WAIT = Duration.ofSeconds(5);
+
     /** A group of one never waits for a window: its writer never schedules one. */
     private static final Timer NO_WINDOW = (delay, task) -> { throw new IllegalStateException("a group of one has no window"); };
 
@@ -162,6 +169,14 @@ public final class PgIntake implements Intake {
 
     /** A failed connect's backoff: one per failure, so only its own timer ends it. */
     private record Cooling(Throwable cause) {}
+
+    /** An owned connection's session, guarded by {@link #owning}: its backend once asked, whether it may hold no transaction, whether its end began. */
+    private static final class Session {
+        Integer pid;
+        String start;
+        boolean clean = true;
+        boolean ending;
+    }
 
     /** One group's transaction: its members in call order, the transaction id their items answered. */
     private static final class Group {
@@ -208,8 +223,8 @@ public final class PgIntake implements Intake {
     private final Timer timer;
     /** Owned connections whose last transaction ended cleanly, for the next group. */
     private final ConcurrentLinkedDeque<SqlConnection> idle = new ConcurrentLinkedDeque<>();
-    /** Owned connections open, each until its socket closed; by identity, for a connection may be a proxy that is not equal to itself. */
-    private final Set<SqlConnection> live = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** Owned connections open, each until its session is known over; by identity, for a connection may be a proxy that is not equal to itself. */
+    private final Map<SqlConnection, Session> live = new IdentityHashMap<>();
     /** Guards {@link #live}, {@link #held}, {@link #waiting} and the moves into and out of {@link #idle}. */
     private final ReentrantLock owning = new ReentrantLock();
     /** Owned connections connecting or open, each until its socket closed: at most {@link #committers}. */
@@ -527,13 +542,16 @@ public final class PgIntake implements Intake {
 
     /**
      * A commit connection: one a group handed back clean, else a new one while fewer than {@link #committers} are held, else
-     * the first one handed back or closed. While a failed connect's backoff runs, the failure of that connect, connecting nothing.
+     * the first one handed back or freed. While a failed connect's backoff runs, the failure of that connect, connecting nothing.
      */
     private Future<SqlConnection> committer() {
         owning.lock();
         try {
             SqlConnection ready = idle.pollFirst();
-            if (ready != null) return Future.succeededFuture(ready);
+            if (ready != null) {
+                live.get(ready).clean = false;
+                return Future.succeededFuture(ready);
+            }
             Cooling last = cooling.get();
             if (last != null) return Future.failedFuture(last.cause());
             if (held >= committers) {
@@ -549,42 +567,119 @@ public final class PgIntake implements Intake {
     }
 
     /**
-     * A new commit connection in a place the caller holds; counted until its socket closed, whoever closes it. A connect that
-     * fails gives the place back and starts the backoff (none for an intake without a timer), which only its own timer ends.
+     * A new commit connection for a group, in a place the caller holds, its backend asked first ({@link #BACKEND}); counted until
+     * its session is known over ({@link #gone}). A connect that fails, or a backend not answered, gives
+     * the place back and starts the backoff (none for an intake without a timer), which only its own timer ends.
      */
     private Future<SqlConnection> opened() {
         return Future.<SqlConnection>succeededFuture().compose(start -> connect.get()).transform(got -> {
-            if (got.succeeded()) {
-                connectFailures.set(0);
-                SqlConnection conn = got.result();
+            if (got.failed()) {
+                Future<SqlConnection> failed = cooled(got.cause());
+                freed();
+                return failed;
+            }
+            SqlConnection conn = got.result();
+            Session session = new Session();
+            owning.lock();
+            try {
+                live.put(conn, session);
+            } finally {
+                owning.unlock();
+            }
+            conn.closeHandler(gone -> socketClosed(conn));   // by the server or its silence too
+            return Future.<RowSet<Row>>succeededFuture().compose(start -> conn.query(BACKEND).execute()).transform(asked -> {
+                if (asked.failed()) {
+                    Future<SqlConnection> failed = cooled(asked.cause());
+                    dropped(conn);   // clean: no transaction began on it
+                    return failed;
+                }
+                Row backend = asked.result().iterator().next();
                 owning.lock();
                 try {
-                    live.add(conn);
+                    session.pid = backend.getInteger(0);
+                    session.start = backend.getString(1);
+                    session.clean = false;   // a group's from now on
                 } finally {
                     owning.unlock();
                 }
-                conn.closeHandler(gone -> released(conn));   // by the server or its silence too: out of the idle ones
+                connectFailures.set(0);
                 return Future.succeededFuture(conn);
-            }
-            Cooling now = new Cooling(got.cause());
-            cooling.set(now);
-            int failures = connectFailures.incrementAndGet();
-            Duration delay = BACKOFF_FIRST.multipliedBy(1L << Math.min(failures - 1, 6));
-            try {
-                timer.schedule(delay.compareTo(BACKOFF_MAX) > 0 ? BACKOFF_MAX : delay, () -> cooling.compareAndSet(now, null));
-            } catch (RuntimeException noTimer) {   // a group of one's intake has no timer: no backoff
-                cooling.compareAndSet(now, null);
-            }
-            freed();
-            return Future.failedFuture(got.cause());
+            });
         });
     }
 
-    /** {@code conn}'s socket closed: out of the idle ones, its place freed — once, whichever close came first. */
-    private void released(SqlConnection conn) {
+    /** {@code cause}, a connect's failure, starting its backoff. */
+    private Future<SqlConnection> cooled(Throwable cause) {
+        Cooling now = new Cooling(cause);
+        cooling.set(now);
+        int failures = connectFailures.incrementAndGet();
+        Duration delay = BACKOFF_FIRST.multipliedBy(1L << Math.min(failures - 1, 6));
+        try {
+            timer.schedule(delay.compareTo(BACKOFF_MAX) > 0 ? BACKOFF_MAX : delay, () -> cooling.compareAndSet(now, null));
+        } catch (RuntimeException noTimer) {   // a group of one's intake has no timer: no backoff
+            cooling.compareAndSet(now, null);
+        }
+        return Future.failedFuture(cause);
+    }
+
+    /** {@code conn}'s socket closed: a clean one's session is over; one that may hold a transaction has its backend ended first. */
+    private void socketClosed(SqlConnection conn) {
+        boolean clean;
         owning.lock();
         try {
-            if (!live.remove(conn)) return;
+            Session session = live.get(conn);
+            if (session == null) return;
+            clean = session.clean;
+        } finally {
+            owning.unlock();
+        }
+        if (clean) gone(conn);
+        else ending(conn);
+    }
+
+    /**
+     * {@code conn}, which may hold a transaction, ended for good: its backend terminated from the intake's pool ({@link #TERMINATE},
+     * waiting at most {@link #TERMINATE_WAIT} for it to exit), and only then its place freed, so no replacement opens while the old
+     * session may still hold its transaction and its locks — a backend waiting for a lock or inside a statement does not notice its
+     * socket closed. Postgres lets a role terminate its own backends. A termination that fails or times out frees the place all
+     * the same, logged at WARNING: the session ends when its backend next reads its closed socket.
+     */
+    private void ending(SqlConnection conn) {
+        Session session;
+        owning.lock();
+        try {
+            session = live.get(conn);
+            if (session == null || session.ending) return;
+            session.ending = true;
+            idle.removeIf(c -> c == conn);
+        } finally {
+            owning.unlock();
+        }
+        if (session.pid == null) {   // its backend never answered: no transaction began on it
+            gone(conn);
+            return;
+        }
+        Future<RowSet<Row>> terminated;
+        try {
+            terminated = pool.preparedQuery(TERMINATE).execute(Tuple.of(session.pid, session.start, TERMINATE_WAIT.toMillis()));
+        } catch (RuntimeException thrown) {
+            terminated = Future.failedFuture(thrown);
+        }
+        terminated.onComplete(done -> {
+            if (done.failed() || (done.result().iterator().hasNext() && !Boolean.TRUE.equals(done.result().iterator().next().getBoolean(0)))) {
+                LOG.log(System.Logger.Level.WARNING, "the backend " + session.pid + " of a dropped commit connection was not known to end ("
+                        + (done.failed() ? done.cause() : "not exited within " + TERMINATE_WAIT) + "); its place is freed all the same",
+                        done.failed() ? done.cause() : null);
+            }
+            gone(conn);
+        });
+    }
+
+    /** {@code conn}'s session known over: out of the live and idle ones, its place freed — once, whichever end came first. */
+    private void gone(SqlConnection conn) {
+        owning.lock();
+        try {
+            if (live.remove(conn) == null) return;
             idle.removeIf(c -> c == conn);
         } finally {
             owning.unlock();
@@ -623,10 +718,14 @@ public final class PgIntake implements Intake {
         boolean kept = false;
         owning.lock();
         try {
-            if (clean && !closed && live.contains(conn)) {   // one closed meanwhile is out of live
+            Session session = live.get(conn);
+            if (clean && !closed && session != null && !session.ending) {   // one whose socket closed meanwhile is ending or gone
                 kept = true;
                 next = waiting.pollFirst();
-                if (next == null) idle.addFirst(conn);
+                if (next == null) {
+                    session.clean = true;
+                    idle.addFirst(conn);
+                }
             }
         } finally {
             owning.unlock();
@@ -637,15 +736,31 @@ public final class PgIntake implements Intake {
     }
 
     /**
-     * {@code conn} closed, its socket at once — no ROLLBACK waited for, a peer that never answers holds up nothing; it stays
-     * counted until the close completed or its close handler ran (a close that throws: its silence bound closes it).
+     * {@code conn} closed, its socket at once — no ROLLBACK waited for, a peer that never answers holds up nothing. A clean one's
+     * session is over once the close completed or its close handler ran; one that may hold a transaction, or whose close failed,
+     * is {@linkplain #ending ended} by its backend.
      */
     private void dropped(SqlConnection conn) {
+        boolean clean;
+        owning.lock();
         try {
-            conn.close().onComplete(done -> released(conn));
-        } catch (RuntimeException thrown) {
-            LOG.log(System.Logger.Level.WARNING, "a dropped commit connection failed to close: " + thrown, thrown);
+            Session session = live.get(conn);
+            clean = session != null && session.clean;
+        } finally {
+            owning.unlock();
         }
+        Future<Void> close;
+        try {
+            close = conn.close();
+        } catch (RuntimeException thrown) {
+            close = Future.failedFuture(thrown);
+        }
+        close.onComplete(done -> {
+            if (done.failed()) LOG.log(System.Logger.Level.WARNING, "a dropped commit connection failed to close: " + done.cause(), done.cause());
+            if (clean && done.succeeded()) gone(conn);
+            else ending(conn);
+        });
+        if (!clean) ending(conn);   // at once, not after the close
     }
 
     /** The members not {@link Member#dropped}; each dropped one fails as abandoned, out of the open saves. */
