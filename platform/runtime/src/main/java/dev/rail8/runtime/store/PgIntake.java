@@ -122,9 +122,6 @@ import java.util.function.Supplier;
  */
 public final class PgIntake implements Intake {
 
-    /** Each transaction id's status: committed, aborted, in progress, or null for one too old to be known. */
-    static final String XACT_STATUS = "select x, pg_xact_status(x::xid8) from unnest($1::text[]) x";
-
     private static final System.Logger LOG = System.getLogger(PgIntake.class.getName());
 
     /** The wait after a failed connect before the next one, doubled per failure in a row up to {@link #BACKOFF_MAX}. */
@@ -395,7 +392,7 @@ public final class PgIntake implements Intake {
 
     /** The statuses of {@code xids} — the failure as an outcome, never thrown (a throw while sending included). */
     private AsyncResult<RowSet<Row>> status(String... xids) {
-        return Future.<Void>succeededFuture().compose(start -> pool.preparedQuery(XACT_STATUS).execute(Tuple.tuple().addArrayOfString(xids)))
+        return Future.<Void>succeededFuture().compose(start -> pool.preparedQuery(PgTx.XACT_STATUS).execute(Tuple.tuple().addArrayOfString(xids)))
                 .transform((AsyncResult<RowSet<Row>> asked) -> Future.succeededFuture(asked)).await();
     }
 
@@ -846,14 +843,14 @@ public final class PgIntake implements Intake {
         String xid = g.xid.get();
         if (xid == null) return Future.failedFuture(failed);
         if (!PgTx.commitRefused(failed)) return Future.failedFuture(new InDoubt(xid, failed));
-        return Future.<Void>succeededFuture().compose(start -> pool.preparedQuery(XACT_STATUS).execute(Tuple.tuple().addArrayOfString(new String[]{xid})))
-                .transform(asked -> {
-                    String status = asked.succeeded() && asked.result().iterator().hasNext() ? asked.result().iterator().next().getString(1) : null;
-                    if ("aborted".equals(status)) return Future.<Void>failedFuture(new Refused(failed));
-                    if (!"committed".equals(status)) return Future.<Void>failedFuture(new InDoubt(xid, failed));
-                    g.committedByStatus = true;
-                    return Future.<Void>succeededFuture();
-                });
+        return PgTx.afterRefusal(pool, xid).compose(settled -> switch (settled) {
+            case ABORTED -> Future.<Void>failedFuture(new Refused(failed));
+            case UNKNOWN -> Future.<Void>failedFuture(new InDoubt(xid, failed));
+            case COMMITTED -> {
+                g.committedByStatus = true;
+                yield Future.<Void>succeededFuture();
+            }
+        });
     }
 
     /**
