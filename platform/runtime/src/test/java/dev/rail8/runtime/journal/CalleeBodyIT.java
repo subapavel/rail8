@@ -318,6 +318,7 @@ class CalleeBodyIT {
 
     @Test
     void aSavedBodyWhoseCommitReplyWasLostStaysOpenUntilItsOutcomeIsKnown() throws Exception {
+        a.leavingCutSessions(db.options().setHost("127.0.0.1").setPort(wire.port()));   // a cut COMMIT's session stays in progress
         BlobKey key = BlobKey.body("m-sync", 2);
         Body body = settled(a.blobs.write(key, bytes(3_000, 9), JournalWorld.MAX)).result();
         PgWire.Held commit = wire.holdNext(PgWire.query("COMMIT"));

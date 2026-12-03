@@ -62,7 +62,8 @@ class InDoubtSettleIT {
         wire = new PgWire(pg.getHost(), pg.getMappedPort(5432));
         relayed = PgBuilder.pool().connectingTo(db.options().setHost("127.0.0.1").setPort(wire.port()))
                 .with(new PoolOptions().setMaxSize(4)).using(vertx).build();
-        a = JournalWorld.open(vertx, relayed, db.pool(), Files.createDirectories(tmp.resolve("node-a")), "node-a").connecting(db.options().setHost("127.0.0.1").setPort(wire.port()));
+        a = JournalWorld.open(vertx, relayed, db.pool(), Files.createDirectories(tmp.resolve("node-a")), "node-a")
+                .leavingCutSessions(db.options().setHost("127.0.0.1").setPort(wire.port()));   // a cut COMMIT's session stays in progress
     }
 
     @AfterEach
