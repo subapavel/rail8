@@ -4,11 +4,13 @@ import dev.rail8.api.Component;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Expressions;
 import dev.rail8.api.StepFactory;
+import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.plugin.AdminService;
 import dev.rail8.api.plugin.CommandContext;
 import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.plugin.Plugin;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.plugin.fixture.PluginFixtures;
 import dev.rail8.testkit.FakeRuntime;
 import dev.rail8.testkit.PluginJars;
@@ -35,6 +37,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -76,6 +79,12 @@ class PluginsTest {
     Path jar(String entry, Class<?>... providers) throws IOException {
         List<String> names = java.util.Arrays.stream(providers).map(Class::getName).toList();
         return PluginJars.write(dir.resolve(entry), "1.2.0", names, PluginFixtures.classes());
+    }
+
+    /** {@code dir/<entry>}: a jar of every fixture class whose service files name {@code plugins} and {@code adapters}. */
+    Path jar(String entry, List<Class<?>> plugins, List<Class<?>> adapters) throws IOException {
+        return PluginJars.write(dir.resolve(entry), "1.2.0", plugins.stream().map(Class::getName).toList(), adapters.stream().map(Class::getName).toList(),
+                PluginFixtures.classes());
     }
 
     /** The plugins of the test's directory, with no module and no setting. */
@@ -547,10 +556,10 @@ class PluginsTest {
     }
 
     @Test
-    void anEntryNamesExactlyOnePluginOfItsOwn() throws IOException {
+    void anEntryNamesAtMostOnePluginOfItsOwnAndSomething() throws IOException {
         Path none = jar("none.jar");
-        assertRefused("plugin none.jar: its jars name 0 implementations of dev.rail8.api.plugin.Plugin in META-INF/services; a plugin names exactly one",
-                this::load);
+        assertRefused("plugin none.jar: its jars name 0 implementations of dev.rail8.api.plugin.Plugin in META-INF/services and no implementations of "
+                + "dev.rail8.api.adapter.Adapter; an entry names adapters, at most one plugin, or both", this::load);
         Files.delete(none);
         Path two = jar("two.jar", PluginFixtures.Acme.class, PluginFixtures.BetaWithAcmesScheme.class);
         assertRefused("plugin two.jar: its jars name 2 implementations", this::load);
@@ -598,6 +607,89 @@ class PluginsTest {
         Files.delete(dir.resolve("old.jar"));
         jar("latest.jar", PluginFixtures.NoVersion.class);
         assertRefused("plugin latest.jar: built against api latest, which a node of api " + Plugin.API + " does not load", this::load);
+    }
+
+    @Test
+    void aPluginBuiltAgainstApi04LoadsWhileTheComponentsMove() throws IOException {
+        jar("old.jar", PluginFixtures.OnApi04.class);
+        try (Plugins plugins = load()) {
+            assertEquals(List.of("on-api-04"), plugins.list().stream().map(Plugins.Listed::name).toList());
+            assertEquals("0.4", plugins.list().getFirst().api());
+        }
+    }
+
+    @Test
+    void aJarWithAdaptersAndNoPluginLoads() throws IOException {
+        System.clearProperty(PluginFixtures.ENDED);
+        jar("hooks.jar", List.of(), List.of(PluginFixtures.Hook.class));
+        Plugins plugins = load();
+        try {
+            List<Component> components = plugins.components(context());
+            assertEquals(List.of("hook"), schemes(components));
+            assertInstanceOf(AdapterComponent.class, components.getFirst());
+            assertEquals(List.of("adapter hook 1.2.0 (api " + Adapter.API + ") from hooks.jar"), plugins.describe());
+            assertEquals(List.of(new Plugins.Listed("adapter", "hook", Optional.of("1.2.0"), Adapter.API, Optional.empty(), Optional.of("hooks.jar"),
+                    List.of("hook"), List.of(), List.of(), false)), plugins.list());
+        } finally {
+            plugins.close();
+        }
+        assertEquals("hook;", System.getProperty(PluginFixtures.ENDED), "end() is called once, at the close");
+        plugins.close();
+        assertEquals("hook;", System.getProperty(PluginFixtures.ENDED), "and never again");
+    }
+
+    @Test
+    void aJarWithBothRegistersEachAdapterAndEachPluginOnce() throws IOException {
+        jar("both.jar", List.of(PluginFixtures.Acme.class), List.of(PluginFixtures.Hook.class));
+        try (Plugins plugins = load()) {
+            assertEquals(List.of("acme", "hook"), schemes(plugins.components(context())));
+            assertEquals(List.of("plugin acme", "adapter hook"), plugins.list().stream().map(l -> l.kind() + " " + l.name()).toList());
+        }
+        Files.delete(dir.resolve("both.jar"));
+        Path modules = PluginJars.write(elsewhere.resolve("both.jar"), "2.0.1", List.of(PluginFixtures.Acme.class.getName()),
+                List.of(PluginFixtures.Hook.class.getName()), PluginFixtures.classes());
+        try (URLClassLoader classPath = classPath(modules); Plugins plugins = Plugins.load(classPath, Optional.empty(), Map.of())) {
+            assertEquals(List.of("acme", "hook"), schemes(plugins.components(context())));
+            assertEquals(List.of("module acme", "adapter hook"), plugins.list().stream().map(l -> l.kind() + " " + l.name()).toList());
+        }
+    }
+
+    @Test
+    void aNameHeldByAComponentAndAnAdapterRefusesTheStartNamingBoth() throws IOException {
+        jar("a.jar", PluginFixtures.Acme.class);
+        jar("b.jar", List.of(), List.of(PluginFixtures.AcmeAdapter.class));
+        try (Plugins plugins = load()) {
+            assertEquals("adapter " + PluginFixtures.AcmeAdapter.class.getName() + " of b.jar: the type acme is plugin acme's scheme already",
+                    assertThrows(IllegalStateException.class, () -> plugins.components(context())).getMessage());
+        }
+    }
+
+    @Test
+    void twoAdaptersOfOneTypeAreRefusedNamingBoth() throws IOException {
+        jar("a.jar", List.of(), List.of(PluginFixtures.Hook.class));
+        jar("b.jar", List.of(), List.of(PluginFixtures.HookAgain.class));
+        assertEquals("adapter " + PluginFixtures.HookAgain.class.getName() + " of b.jar: the type hook is adapter " + PluginFixtures.Hook.class.getName()
+                + " of a.jar's already", assertRefused("adapter ", this::load));
+    }
+
+    @Test
+    void anAdapterTheNodeDoesNotRunIsRefusedAtLoadNamingIt() throws IOException {
+        jar("late.jar", List.of(), List.of(PluginFixtures.NextApiAdapter.class));
+        assertRefused("adapter " + PluginFixtures.NextApiAdapter.class.getName() + " of late.jar (type late): built against api 0.6, which a node of api "
+                + Adapter.API + " does not load", this::load);
+        Files.delete(dir.resolve("late.jar"));
+        jar("mute.jar", List.of(), List.of(PluginFixtures.DeclaresWhatItLacks.class));
+        assertRefused("adapter " + PluginFixtures.DeclaresWhatItLacks.class.getName() + " of mute.jar (type mute): declares a receive side but does not "
+                + "implement Receives", this::load);
+    }
+
+    @Test
+    void anAdapterWhoseBeginThrowsRefusesTheStartNamingIt() throws IOException {
+        jar("tap.jar", List.of(), List.of(PluginFixtures.FailingBegin.class));
+        try (Plugins plugins = load()) {
+            assertEquals("adapter " + PluginFixtures.FailingBegin.class.getName() + " of tap.jar: begin() failed: java.lang.IllegalStateException: no begin today",
+                    assertThrows(IllegalStateException.class, () -> plugins.components(context())).getMessage());
+        }
     }
 
     @Test
