@@ -35,6 +35,7 @@ final class SimTimer implements Timer {
     public Cancellable schedule(Duration delay, Runnable task) {
         if (runs.onDriver() || !retryOnStack()) return fake.schedule(delay, task);
         Runs.Run run = runs.current();
+        if (run == null) return fake.schedule(delay, task);   // a thread that is no run: nothing to park
         Cancellable scheduled = fake.schedule(delay, () -> wakes.add(new Wake(run, task)));
         runs.park(run);
         return scheduled;

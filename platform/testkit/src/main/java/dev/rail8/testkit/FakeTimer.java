@@ -29,11 +29,20 @@ public final class FakeTimer implements Timer {
     @Override public synchronized Cancellable schedule(Duration delay, Runnable task) {
         Objects.requireNonNull(task, "task");
         if (delay.isNegative()) throw new IllegalArgumentException("negative delay: " + delay);
-        Scheduled s = new Scheduled(clock.instant().plus(delay), sequence++, task);
+        Scheduled s = new Scheduled(due(clock.instant(), delay), sequence++, task);
         pending.add(s);
         return () -> {
             synchronized (this) { return pending.remove(s); }
         };
+    }
+
+    /** {@code now} plus {@code delay}, or the last instant there is when that lies beyond it: a task that never falls due. */
+    private static Instant due(Instant now, Duration delay) {
+        try {
+            return now.plus(delay);
+        } catch (ArithmeticException | java.time.DateTimeException beyond) {
+            return Instant.MAX;
+        }
     }
 
     /** Tasks scheduled and not yet fired or cancelled. */

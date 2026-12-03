@@ -7,10 +7,13 @@ import java.time.Duration;
  * owns a timer thread and tests control time. The runtime backs it with Vert.x timers;
  * the testkit's fake fires when the fake clock reaches the due time.
  *
- * <p>A timer is total. {@link #schedule} accepts every task with a delay of zero or more and returns its handle; it
- * never throws while the node lives. Once the node began closing, it still returns a handle, but its task may never run.
- * {@link Cancellable#cancel()} never throws and never runs a task. An implementation that cannot keep this is not a
- * {@code Timer}, so callers do not defend against a refusal, a throw or a task run inside a cancel.
+ * <p>A timer is total. {@link #schedule} accepts every task with a delay of zero or more and returns its handle; it never
+ * throws. A delay too large for the timer is clamped, never refused, and a task never runs before its delay. Every task it
+ * accepted runs once, after its delay, until the timer itself is closed. A timer's life is its own: its owner closes it last,
+ * after every wait that depends on one of its deadlines ended. A task scheduled after that close never runs, and its handle's
+ * cancel answers {@code false}. {@link Cancellable#cancel()} never throws and never runs a task. An implementation that
+ * cannot keep this is not a {@code Timer}, so callers do not defend against a refusal, a throw or a task run inside a cancel.
+ * A timer over a Vert.x it was handed is only as total as that Vert.x's event loops: their task queue must have no bound.
  *
  * @since 0.1
  */
