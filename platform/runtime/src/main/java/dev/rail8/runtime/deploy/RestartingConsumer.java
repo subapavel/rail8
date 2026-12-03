@@ -49,8 +49,9 @@ import java.util.function.UnaryOperator;
  * WARNING and leaves every other change of state made.
  *
  * <p>{@link #stop()} cancels the next attempt, waits for the attempt in flight and stops the inner that runs; it completes as
- * that stop did, once every inner stopped here before has stopped too (except one whose start had not completed when the
- * attempt in flight ended and the stop read what it waits for). No attempt follows it.
+ * that stop did, once every inner stopped here before has stopped too, except one whose start had not completed when the
+ * attempt in flight ended and the stop read what it waits for. Of the inners given up while their start never completes, it
+ * keeps at most {@link #MAX_HANGING}; past that the oldest is dropped with a WARNING. No attempt follows it.
  *
  * <p>Logs: a WARNING, with the cause's stack trace, on the first failure since the consumer last ran; DEBUG on each failure
  * after it; INFO when it runs again.
@@ -59,6 +60,8 @@ final class RestartingConsumer implements Consumer {
 
     private static final System.Logger LOG = System.getLogger(RestartingConsumer.class.getName());
 
+    /** The most consumers given up while their start was in flight that a stop still waits for once that start completes. */
+    static final int MAX_HANGING = 16;
     /** The delay after the first failure. */
     static final Duration FIRST = Duration.ofSeconds(1);
     /** The longest delay. */
@@ -107,10 +110,11 @@ final class RestartingConsumer implements Consumer {
     private Future<Void> attempt = Future.succeededFuture();
     /** Completes once the last inner given up here has stopped, also after a late start: what the next attempt waits for. */
     private Future<Void> gone = Future.succeededFuture();
-    /** The stops called here, settled, for stop() to wait for. */
-    private Future<Void> stopped = Future.succeededFuture();
-    /** Each inner given up while its start was in flight, not yet in {@link #stopped}: it joins there once that start completed. */
-    private final List<Late> late = new ArrayList<>();
+    /**
+     * Each stop of an inner called or owed here that has not settled yet, with the start it follows: stop() waits for those whose
+     * start completed. At most {@link #MAX_HANGING} of them follow a start still in flight.
+     */
+    private final List<Owed> owed = new ArrayList<>();
     /** What stop() returns, once it was called. */
     private Future<Void> stop;
 
@@ -188,8 +192,8 @@ final class RestartingConsumer implements Consumer {
      * A timer that refuses leaves it unarmed and listed waiting, a WARNING. Called under the lock.
      */
     private void arm(Duration delay) {
+        long owner = ++armed;   // first: a task of the arming before that the cancel runs here is stale already
         cancel(next);
-        long owner = ++armed;
         due = clock.instant().plus(delay);
         if (waiting != null) waiting = new Waiting(waiting.failures(), due, waiting.cause());
         try {
@@ -223,15 +227,15 @@ final class RestartingConsumer implements Consumer {
         stopRequested.tryComplete();
         inFlight.transform(ended -> {
             Consumer running;
-            Future<Void> before;
+            List<Future<Void>> before = new ArrayList<>();
             synchronized (this) {
                 running = current;
                 current = null;
-                joinLate();
-                before = stopped;
+                for (Owed each : owed) if (each.start().isComplete()) before.add(each.down());
             }
             Future<Void> last = running == null ? Future.succeededFuture() : call(running::stop);
-            return Future.join(last, before).transform(both -> last);
+            before.add(last);
+            return Future.join(before).transform(all -> last);
         }).onComplete(done);
         return done.future();
     }
@@ -353,7 +357,7 @@ final class RestartingConsumer implements Consumer {
         } catch (RuntimeException refused) {   // its start cannot be bounded: it is not called, and the attempt fails as a failed start
             synchronized (this) {   // a consumer built is stopped all the same; the next attempt and stop() wait for it
                 gone = settled(call(inner::stop), "its consumer, never started, did not stop cleanly");
-                stopped = Future.join(stopped, gone).mapEmpty();
+                owe(Future.succeededFuture(), gone);
             }
             boolean retried = retrying();
             outcome.fail(refused);
@@ -394,7 +398,7 @@ final class RestartingConsumer implements Consumer {
         int after;
         synchronized (this) {
             if (stopping) {
-                stopped = Future.join(stopped, settled(call(inner::stop), "its consumer, started as the flow stopped, did not stop")).mapEmpty();
+                owe(Future.succeededFuture(), settled(call(inner::stop), "its consumer, started as the flow stopped, did not stop"));
                 return;
             }
             current = inner;
@@ -431,22 +435,33 @@ final class RestartingConsumer implements Consumer {
     private Promise<Void> givingUp(Future<Void> call) {
         Promise<Void> down = Promise.promise();
         gone = down.future();
-        late.add(new Late(call, down.future()));
-        joinLate();
+        owe(call, down.future());
         return down;
     }
 
-    /** Moves each inner of {@link #late} whose start completed by now into {@link #stopped}. Called under the lock. */
-    private void joinLate() {
-        late.removeIf(each -> {
-            if (!each.start().isComplete()) return false;
-            stopped = Future.join(stopped, each.down()).mapEmpty();
-            return true;
+    /**
+     * Records {@code down}, the stop of an inner that follows its start {@code start}, in {@link #owed} until it settles. Past
+     * {@link #MAX_HANGING} entries whose start is still in flight, the oldest of those is dropped with a WARNING: stop() no longer
+     * waits for it. Called under the lock.
+     */
+    private void owe(Future<Void> start, Future<Void> down) {
+        Owed entry = new Owed(start, down);
+        owed.add(entry);
+        List<Owed> hanging = owed.stream().filter(each -> !each.start().isComplete()).toList();
+        if (hanging.size() > MAX_HANGING) {
+            owed.remove(hanging.get(0));
+            LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': its stop no longer waits for a consumer given up whose start never completed: "
+                    + "more than " + MAX_HANGING + " such starts are in flight");
+        }
+        down.onComplete(settled -> {
+            synchronized (this) {
+                owed.remove(entry);
+            }
         });
     }
 
-    /** An inner given up: its start, and its stop that completes once that start completed and the stop settled. */
-    private record Late(Future<Void> start, Future<Void> down) {}
+    /** A stop owed here: the inner's start, and its stop, which completes once that start completed and the stop settled. */
+    private record Owed(Future<Void> start, Future<Void> down) {}
 
     /** Stops {@code inner}, once its start {@code call} completed, and completes {@code down} when that stop settled. */
     private void giveUp(Consumer inner, Future<Void> call, Promise<Void> down) {
@@ -487,9 +502,13 @@ final class RestartingConsumer implements Consumer {
         else LOG.log(System.Logger.Level.DEBUG, text);
     }
 
-    /** {@code call}'s future; a throw fails it. */
+    /** The future {@code call} returned, itself and no copy, so whether it completed is read as it is; a throw or no future fails it. */
     private static Future<Void> call(Supplier<Future<Void>> call) {
-        return Future.future(done -> call.get().onComplete(done));
+        try {
+            return Objects.requireNonNull(call.get(), "the consumer answered no future");
+        } catch (Throwable failed) {   // an Error of a plugin's consumer too: the call fails, as a failed future would
+            return Future.failedFuture(failed);
+        }
     }
 
     /** {@code call} once settled, never failed: a failure is a WARNING saying {@code what}. */

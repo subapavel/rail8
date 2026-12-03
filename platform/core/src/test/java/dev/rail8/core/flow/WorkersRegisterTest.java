@@ -107,4 +107,19 @@ class WorkersRegisterTest {
         assertNull(registry.get(FlowWorkerHandoffTest.FLOW), "the stopped worker is not left registered");
         assertEquals(before, w.rt.timer().pending(), "the stop cancelled the tick");
     }
+
+    /** A stop's cancels that throw one and the same exception: that exception is thrown, and every other task is cancelled. */
+    @Test
+    void cancelsThatThrowTheSameExceptionStillCancelEveryTask() {
+        IllegalStateException closed = new IllegalStateException("the timer is closed");
+        Timer.Cancellable throwing = () -> {
+            throw closed;
+        };
+        java.util.concurrent.atomic.AtomicInteger cancelled = new java.util.concurrent.atomic.AtomicInteger();
+        Timer.Cancellable last = () -> cancelled.incrementAndGet() == 1;
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> FlowWorker.cancelAll(throwing, throwing, last));
+        assertEquals(closed, thrown, "the cancel's own exception");
+        assertEquals(1, cancelled.get(), "the last task is cancelled too");
+    }
 }

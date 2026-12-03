@@ -213,4 +213,72 @@ class DeploymentsBreakTest {
         assertDoesNotThrow(() -> OnVirtualThread.call(() -> { deployments.close(); return null; }));
         assertTrue(doors.door("shop/a").stopped(), "the flow's consumer is stopped: " + doors.events());
     }
+
+    /**
+     * A tick waits for the end of the pool's marks, which the store answers later, and the timer throws as the tick cancels that
+     * wait's bound (after cancelling it): the tick ends all the same and arms the next one.
+     */
+    @Test
+    void aTickWhoseBoundCancelThrowsEndsAndArmsTheNext() throws Exception {
+        io.vertx.core.Promise<Void> marks = io.vertx.core.Promise.promise();
+        java.util.concurrent.atomic.AtomicBoolean asked = new java.util.concurrent.atomic.AtomicBoolean();
+        InMemoryDeploymentStore store = new InMemoryDeploymentStore();
+        DeploymentStore answeringLater = (DeploymentStore) java.lang.reflect.Proxy.newProxyInstance(DeploymentStore.class.getClassLoader(),
+                new Class<?>[] {DeploymentStore.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("endMarks") && !asked.getAndSet(true)) return marks.future();
+                    try {
+                        return method.invoke(store, args);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+        Map<String, String> e = Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-2").toString());
+        Duration deadline = NodeConfig.from(e).stopDeadline();
+        dev.rail8.api.Timer cancelThrows = (delay, task) -> {
+            dev.rail8.api.Timer.Cancellable armed = rt.timer().schedule(delay, task);
+            if (!delay.equals(deadline)) return armed;
+            return () -> {
+                armed.cancel();
+                throw new IllegalStateException("the timer is closed");
+            };
+        };
+        Deployments before = deployments;
+        OnVirtualThread.call(() -> { deployments.close(); return null; });
+        Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
+        deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), cancelThrows, List.of(), List.of(),
+                new InMemoryMessageStore(), new InMemoryDlq(), new InMemoryWorkQueue(rt.clock()), () -> 0L, answeringLater);
+        deployments.startFollowing(rt.timer());
+
+        rt.clock().advance(Deployments.FOLLOW_EVERY);   // the tick, on a thread of its own: it waits for the end of the marks
+        until(() -> asked.get() && rt.timer().pending() == 1 && rt.timer().nextDelay().equals(deadline), "the tick waits, bounded");
+        Thread.ofPlatform().name("store").start(marks::complete).join(Duration.ofSeconds(5));
+        try {
+            until(() -> rt.timer().pending() == 1 && rt.timer().nextDelay().equals(Deployments.FOLLOW_EVERY), "the tick ended and armed the next one");
+        } catch (AssertionError stuck) {
+            deployments = before;   // the stuck tick holds the deploy lock: the teardown closes the one already closed instead
+            throw stuck;
+        }
+    }
+
+    /** A second call of startFollowing while a refused tick waits for its retry starts no second chain of ticks. */
+    @Test
+    void aSecondStartFollowingStartsNoSecondChain() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean refuse = new java.util.concurrent.atomic.AtomicBoolean(true);
+        dev.rail8.api.Timer refusing = (delay, task) -> {
+            if (delay.equals(Deployments.FOLLOW_EVERY) && refuse.getAndSet(false)) throw new IllegalStateException("the event loop's queue is full");
+            return rt.timer().schedule(delay, task);
+        };
+        OnVirtualThread.call(() -> { deployments.close(); return null; });
+        Map<String, String> e = Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-2").toString());
+        Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
+        deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), refusing, List.of(), List.of(),
+                new InMemoryMessageStore(), new InMemoryDlq(), new InMemoryWorkQueue(rt.clock()), () -> 0L, new InMemoryDeploymentStore());
+        deployments.startFollowing(rt.timer());
+        assertEquals(Deployments.RETRY_FIRST, rt.timer().nextDelay(), "fixture: the tick was refused and its retry armed");
+
+        deployments.startFollowing(rt.timer());
+        rt.clock().advance(Deployments.RETRY_FIRST);
+        assertEquals(1, rt.timer().pending(), "one tick armed, no second chain");
+        assertEquals(Deployments.FOLLOW_EVERY, rt.timer().nextDelay());
+    }
 }

@@ -952,6 +952,138 @@ class RestartingConsumerTest {
         stop.await();
     }
 
+    /** The value of the consumer's private field {@code name}, read to see its state where nothing else shows it. */
+    Object field(String name) {
+        try {
+            java.lang.reflect.Field f = RestartingConsumer.class.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(restarting);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /**
+     * A start that completes after its bound, whose first listener is still running when the stop begins: the start's own
+     * future is complete, and the stop waits for that consumer's stop.
+     */
+    @Test
+    void aStopWaitsForALateStartWhoseFutureCompletedWhileItsListenersRun() throws Exception {
+        java.util.concurrent.CountDownLatch inListener = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch letGo = new java.util.concurrent.CountDownLatch(1);
+        Inner c1 = new Inner(1) {
+            @Override public Future<Void> start() {
+                Future<Void> started = super.start();
+                started.onComplete(r -> {   // the adapter's own first listener: it runs before any the consumer adds
+                    inListener.countDown();
+                    try {
+                        letGo.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                return started;
+            }
+        }.holdStart();
+        built.add(c1);
+        Future<Void> start = restarting(c1, false).start();
+        clock.advance(BOUND);
+        until(start::isComplete, "the start fails at its bound");
+        until(() -> ((Future<?>) field("attempt")).isComplete(), "the attempt ended");
+
+        Thread late = Thread.ofPlatform().name("late-start").start(c1.heldStart::complete);
+        Future<Void> stop;
+        try {
+            assertTrue(inListener.await(5, java.util.concurrent.TimeUnit.SECONDS), "fixture: the start completed, its first listener runs");
+            stop = restarting.stop();
+            assertFalse(stop.isComplete(), "the stop waits for c1's stop; log " + log);
+        } finally {
+            letGo.countDown();
+        }
+        assertTrue(late.join(Duration.ofSeconds(5)), "the late start's completion ended");
+        stop.await();
+        assertEquals(1, c1.stops.get(), "c1 was stopped before the stop completed: " + log);
+    }
+
+    /** A timer whose cancel of a retry (a task armed with {@link RestartingConsumer#FIRST}) runs that task inline, as one already taken, and answers false. */
+    final class CancelRunsTaken implements dev.rail8.api.Timer {
+        @Override public Cancellable schedule(Duration delay, Runnable task) {
+            Cancellable c = timer.schedule(delay, task);
+            if (!delay.equals(RestartingConsumer.FIRST)) return c;
+            return () -> {
+                c.cancel();
+                task.run();
+                return false;
+            };
+        }
+    }
+
+    /** A restart that replaces a retry whose task the timer runs inside the cancel: that task is stale, one attempt follows. */
+    @Test
+    void aRetryTheTimerRunsInsideItsCancelStartsNothing() {
+        Inner c1 = inner();
+        next(Inner::holdStart, Inner::holdStart);
+        restarting = new RestartingConsumer(FLOW, c1, fresh, true, BOUND, new CancelRunsTaken(), clock, UnaryOperator.identity());
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        waitsFor(Duration.ofSeconds(1), 1);
+
+        restarting.restart();
+        assertTrue(((Future<?>) field("attempt")).isComplete(), "no attempt began inside the cancel; log " + log);
+        clock.advance(Duration.ZERO);
+        startedAttempt(2);
+        c(2).release();
+        runs(2);
+        assertEquals(2, built.size(), "one consumer after c1: " + log);
+    }
+
+    /** The stops owed for given-up consumers, read to see that none is left once they settled. */
+    @SuppressWarnings("unchecked")
+    List<Object> owed() {
+        return (List<Object>) field("owed");
+    }
+
+    /** Runs the consumer's timer to the next task each time the consumer is quiet, until {@code done}. */
+    void timeUntil(java.util.function.BooleanSupplier done) {
+        while (!done.getAsBoolean()) {
+            until(() -> done.getAsBoolean() || timer.pending() == 1, "one task armed; log " + log);
+            if (!done.getAsBoolean()) clock.advance(timer.nextDelay());
+        }
+    }
+
+    /** Consumers given up at their start's bound, whose late starts then complete and whose stops settle, leave nothing owed. */
+    @Test
+    void givenUpConsumersLeaveNothingOwedOnceTheirStopsSettled() {
+        Inner c1 = inner();
+        next(Inner::holdStart, Inner::holdStart);
+        restarting(c1, false);
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        timeUntil(() -> built.size() == 4 && c(4).starts.get() == 1);   // c2 and c3 given up at their bounds, c4 starts
+        runs(4);
+
+        c(2).release();
+        c(3).release();
+        until(() -> c(2).stops.get() == 1 && c(3).stops.get() == 1, "the late consumers are stopped; log " + log);
+        until(() -> owed().isEmpty(), "nothing owed once their stops settled: " + owed());
+    }
+
+    /** Starts that never complete, given up one after another: what the consumer keeps of them is bounded. */
+    @Test
+    void theStartsGivenUpThatNeverCompleteAreKeptBounded() {
+        Inner c1 = inner();
+        int many = RestartingConsumer.MAX_HANGING + 3;
+        for (int i = 0; i < many; i++) next(Inner::holdStart);
+        restarting(c1, false);
+        assertTrue(restarting.start().await() == null);
+        c1.breakNow("the session dropped");
+        timeUntil(() -> built.size() == many + 2 && c(many + 2).starts.get() == 1);
+        runs(many + 2);
+        assertTrue(owed().size() <= RestartingConsumer.MAX_HANGING, "at most " + RestartingConsumer.MAX_HANGING + " kept: " + owed().size());
+        assertFalse(logged(Level.WARNING).stream().noneMatch(r -> r.getMessage().contains("its stop no longer waits for")),
+                "a WARNING names the start dropped");
+    }
+
     /** An attempt after one whose start bound the timer refused waits for the stop of that attempt's consumer. */
     @Test
     void anAttemptAfterARefusedStartBoundWaitsForThatConsumersStop() {

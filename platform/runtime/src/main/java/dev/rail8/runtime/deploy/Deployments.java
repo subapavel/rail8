@@ -1522,21 +1522,22 @@ public final class Deployments {
      * virtual thread of its own and the next scheduled once the one before ended — at most one in flight — until {@link #close}.
      * Never throws: a node's timer that refuses the tick (its queue full) is an ERROR and {@link #health} is DEGRADED until the
      * tick is armed again, which {@code retry}, a timer independent of the node's, tries after {@link #RETRY_FIRST}, then after
-     * twice as long each time, up to {@link #RETRY_MOST}.
+     * twice as long each time, up to {@link #RETRY_MOST}. A second call does nothing.
      */
     public void startFollowing(Timer retry) {
         synchronized (follower) {
+            if (this.retry != null) return;   // it follows already: one chain of ticks
             this.retry = Objects.requireNonNull(retry, "retry");
         }
         armTick();
     }
 
-    /** Cancels {@code task}; a cancel that throws is a WARNING, and the close goes on. */
+    /** Cancels {@code task}; a cancel that throws is a WARNING, and what follows it goes on. */
     private void cancel(Timer.Cancellable task) {
         try {
             task.cancel();
         } catch (RuntimeException failed) {
-            log(System.Logger.Level.WARNING, "the timer threw as the node's next tick was cancelled: " + reason(failed), failed);
+            log(System.Logger.Level.WARNING, "the timer threw as a task of the node was cancelled: " + reason(failed), failed);
         }
     }
 
@@ -3744,9 +3745,9 @@ public final class Deployments {
         Duration deadline = config.stopDeadline();
         Timer.Cancellable bound = timer.schedule(deadline, () -> bounded.tryFail(new TimeoutException(what + " did not complete within the stop deadline " + deadline)));
         call.onComplete(done -> {
-            bound.cancel();
             if (done.succeeded()) bounded.tryComplete(done.result());
             else bounded.tryFail(done.cause());
+            cancel(bound);   // after: whatever the cancel does, the wait has its answer
         });
         return bounded.future();
     }
@@ -3772,9 +3773,9 @@ public final class Deployments {
             return Future.failedFuture(refused);
         }
         Future.<T>future(done -> call.get().onComplete(done)).onComplete(done -> {
-            bound.cancel();
             if (done.succeeded()) bounded.tryComplete(done.result());
             else bounded.tryFail(done.cause());
+            cancel(bound);   // after: whatever the cancel does, the wait has its answer
         });
         return bounded.future();
     }

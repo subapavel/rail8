@@ -30,16 +30,35 @@ class ThreadTimerTest {
         assertFalse(thread.isVirtual(), "a platform thread, no carrier shared with anything else");
     }
 
+    /**
+     * The timer's one thread is held by a first task while two more fall due; the first of them is cancelled, then the thread
+     * goes on: the cancelled task never runs, the later one does.
+     */
     @Test
     void cancelStopsAPendingTaskAndReportsIt() throws Exception {
         List<String> fired = new CopyOnWriteArrayList<>();
+        CountDownLatch holding = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
         CompletableFuture<Void> later = new CompletableFuture<>();
-        Timer.Cancellable first = timer.schedule(Duration.ofHours(1), () -> fired.add("cancelled"));
-        timer.schedule(Duration.ofMillis(20), () -> { fired.add("later"); later.complete(null); });
-        assertTrue(first.cancel());
-        assertFalse(first.cancel(), "already cancelled");
+        timer.schedule(Duration.ZERO, () -> {
+            holding.countDown();
+            try {
+                go.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(holding.await(5, TimeUnit.SECONDS), "fixture: the thread is held");
+        Timer.Cancellable first = timer.schedule(Duration.ZERO, () -> fired.add("cancelled"));
+        timer.schedule(Duration.ZERO, () -> { fired.add("later"); later.complete(null); });
+        try {
+            assertTrue(first.cancel());
+            assertFalse(first.cancel(), "already cancelled");
+        } finally {
+            go.countDown();
+        }
         later.get(5, TimeUnit.SECONDS);
-        assertEquals(List.of("later"), fired, "the cancelled task never ran, the later one did");
+        assertEquals(List.of("later"), fired, "the cancelled task never ran, though it was due before the later one");
     }
 
     @Test

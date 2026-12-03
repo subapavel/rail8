@@ -279,6 +279,24 @@ public final class FlowWorker {
     }
 
     /**
+     * Cancels each task of {@code armed} that is not null, every one even when a cancel throws; then throws the first
+     * exception a cancel threw, with the later ones suppressed in it.
+     */
+    static void cancelAll(Timer.Cancellable... armed) {
+        RuntimeException thrown = null;
+        for (Timer.Cancellable each : armed) {
+            if (each == null) continue;
+            try {
+                each.cancel();
+            } catch (RuntimeException failed) {
+                if (thrown == null) thrown = failed;
+                else if (failed != thrown) thrown.addSuppressed(failed);   // one exception thrown twice is not suppressed in itself
+            }
+        }
+        if (thrown != null) throw thrown;
+    }
+
+    /**
      * Leaves the node's {@link Workers}, cancels the tick and the lease-end wake; from now on no round starts and no slot is
      * reserved. Items already claimed — those of a claim in flight and of a fast path in flight included — and slots already
      * reserved run to their end and keep their lease renewed; a finished item takes no next one and polls no more. A cancel
@@ -294,17 +312,7 @@ public final class FlowWorker {
                 laterEnd = null;
                 retryWake = null;
                 retryWakeAt = null;
-                RuntimeException thrown = null;
-                for (Timer.Cancellable each : armed) {
-                    if (each == null) continue;
-                    try {
-                        each.cancel();
-                    } catch (RuntimeException failed) {
-                        if (thrown == null) thrown = failed;
-                        else thrown.addSuppressed(failed);
-                    }
-                }
-                if (thrown != null) throw thrown;
+                cancelAll(armed);
             } finally {
                 workers.deregister(flow, this);
             }
