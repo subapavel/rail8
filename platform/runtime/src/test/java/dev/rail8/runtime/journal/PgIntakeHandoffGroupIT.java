@@ -264,8 +264,8 @@ class PgIntakeHandoffGroupIT {
         assertEquals(NODE, lockedBy("m-1"), "fixture: the commit landed, both rows leased to the node");
         assertEquals(NODE, lockedBy("m-2"));
         assertEquals(2, List.copyOf(a.blobs.openSaves()).size(), "in doubt: both members stay open in the store");
+        roomIsBack("every slot of the group given back");   // before the settle, whose give-back lets the worker claim both items
         assertEquals(List.of(), List.copyOf(intake.openSaves()), "the doubt was registered: pg_xact_status settles both committed");
-        roomIsBack("every slot of the group given back");
     }
 
     /**
