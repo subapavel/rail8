@@ -59,7 +59,7 @@ import java.util.regex.Pattern;
  * <p>A mount's {@link Mount#close()} frees its path at once and completes once every request it took has ended its response or
  * lost its connection, looked at every {@link #DRAIN_CHECK} on the timer; at the drain deadline, counted from that close, those
  * still open are reset. A reset closes the request's connection under HTTP/1.1 and only the request's stream under HTTP/2. The
- * port keeps the requests a mount took in a set it prunes of answered ones whenever it doubled in size, so it stays near the
+ * port keeps the requests a mount took, each with what its caller presented, in a map it prunes of answered ones whenever it doubled in size, so it stays near the
  * number of requests in flight.
  *
  * <p>Lifecycle: built, then {@link #listen} once, then {@link #close} once. A mount fails before the listen and after the close.
@@ -69,7 +69,7 @@ public final class SharedHttpPort implements HttpIngress {
     /** How often a closing mount looks whether the requests it took have answered. */
     public static final Duration DRAIN_CHECK = Duration.ofMillis(20);
 
-    /** The size of a mount's set of requests at which it is first pruned of the answered ones. */
+    /** The size of a mount's map of requests at which it is first pruned of the answered ones. */
     static final int PRUNE_AT = 64;
 
     private static final System.Logger LOG = System.getLogger(SharedHttpPort.class.getName());

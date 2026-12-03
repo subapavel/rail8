@@ -9,6 +9,7 @@ import dev.rail8.api.CredentialKind;
 import dev.rail8.api.Deadline;
 import dev.rail8.api.Entry;
 import dev.rail8.api.Envelope;
+import dev.rail8.api.Headers;
 import dev.rail8.api.Health;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.NackException;
@@ -17,6 +18,7 @@ import dev.rail8.api.Presented;
 import dev.rail8.api.Producer;
 import dev.rail8.api.Refused;
 import dev.rail8.api.Timer;
+import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
@@ -25,7 +27,9 @@ import io.vertx.core.Promise;
 
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -54,8 +58,10 @@ import java.util.function.Supplier;
  * ({@code send(e, call, d)}) with no time left is refused with a retryable {@link NackException}, not recorded; one built with a
  * {@link Timer} is cut there — the same failure — when its deadline, re-read at each firing, has run out. It declares the
  * kinds of credential its real component reads ({@link #reading}); a consumer built with an entry
- * ({@link #consumer(Inbound, Entry)}) enters each message with what its headers present ({@link FakeEntry#presented}), and a
- * refused one fails its sender's send with a {@link NackException} that carries the refusal's code. Passes
+ * ({@link #consumer(Inbound, Entry)}) enters each message with what its headers present ({@link FakeEntry#presented}), then
+ * hands it on without the {@link HttpIngress#PROOF_HEADERS} and with the {@link HttpIngress#PLATFORM_COOKIES} cut from its
+ * {@code cookie}, both in any case, as the node's HTTP port does, and a refused one
+ * fails its sender's send with a {@link NackException} that carries the refusal's code. Passes
  * {@link ComponentContract}.
  *
  * @since 0.1
@@ -213,7 +219,8 @@ public final class RecordingComponent implements Component {
 
     /**
      * A consumer that enters each message through {@code entry} with what its headers present, and hands it on as a message
-     * of {@code in}'s flow; a refused one fails its sender's send with a {@link NackException} that carries the refusal's code and text, retryable when it waits.
+     * of {@code in}'s flow without the {@link HttpIngress#PROOF_HEADERS} and with the {@link HttpIngress#PLATFORM_COOKIES}
+     * cut from its {@code cookie}; a refused one fails its sender's send with a {@link NackException} that carries the refusal's code and text, retryable when it waits.
      *
      * @throws IllegalArgumentException when {@code in} holds no connection: both directions reach one
      */
@@ -224,11 +231,25 @@ public final class RecordingComponent implements Component {
         Drain drain = new Drain();
         return consumer(key, drain, e -> entry.enter(FakeEntry.presented(e.headers(), Presented.Via.of("", true))).transform(entered -> {
             // taken in as a message of this sender's flow, as a transport hands its receiver the bytes and headers it was sent
-            Envelope taken = new Envelope(e.id(), in.flow(), e.step(), e.headers(), e.props(), e.keys(), e.body(), e.attachments(), e.views());
+            Map<String, String> headers = new HashMap<>(e.headers().asMap());
+            headers.keySet().removeIf(name -> HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(Locale.ROOT)));
+            for (String name : List.copyOf(headers.keySet())) {
+                if (!name.equalsIgnoreCase("cookie")) continue;
+                String rest = String.join(";", List.of(headers.get(name).split(";")).stream().filter(pair -> !HttpIngress.PLATFORM_COOKIES.contains(cookieName(pair))).toList()).strip();
+                if (rest.isEmpty()) headers.remove(name);
+                else headers.put(name, rest);
+            }
+            Envelope taken = new Envelope(e.id(), in.flow(), e.step(), new Headers(headers), e.props(), e.keys(), e.body(), e.attachments(), e.views());
             if (entered.succeeded()) return drain.deliver(entered.result(), taken);
             if (entered.cause() instanceof Refused r) return Future.failedFuture(new NackException(r.code() + ": " + r.getMessage(), r.retryAfter().isPresent()));
             return Future.failedFuture(entered.cause());
         }));
+    }
+
+    /** The name of a cookie in a {@code cookie} pair: what comes before its first {@code =}, trimmed. */
+    private static String cookieName(String pair) {
+        int eq = pair.indexOf('=');
+        return (eq < 0 ? pair : pair.substring(0, eq)).strip();
     }
 
     private Consumer consumer(String key, Drain drain, Function<Envelope, Future<Ack>> tracked) {
