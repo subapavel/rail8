@@ -297,18 +297,21 @@ final class Rules {
             c -> c.getPackageName().equals("io.vertx.core.net") && c.getSimpleName().startsWith("Net"));
 
     /**
-     * The one use of a {@code Net*} type outside the peer link: the node's Postgres pools are given their transport options, the
-     * idle timeout among them, as a {@code NetClientOptions}. The options open no socket; the Postgres client opens its own
-     * connections with them. Only this class may use only this type.
+     * The one use of a {@code Net*} type outside the peer link: the node's Postgres pools, and the connections of its own the
+     * node opens to Postgres, are given their transport options, the idle timeout among them, as a {@code NetClientOptions}. The
+     * options open no socket; the Postgres client opens its own connections with them. Only these classes may use only this type.
      */
     static final String POOLS = "dev.rail8.runtime.node.Node";
+    static final String OWN_CONNECTIONS = "dev.rail8.runtime.db.PgConnect";
     static final String POOL_TRANSPORT = "io.vertx.core.net.NetClientOptions";
 
     static final ArchRule ONLY_THE_PEER_LINK_OPENS_RAW_TCP = classes().that().resideInAPackage("dev.rail8..")
             .and().resideOutsideOfPackage(PEER_LINK)
-            .should(onlyHaveDependenciesWhere(describe("the target is no " + VERTX_NET.getDescription() + ", but for " + POOLS + " on " + POOL_TRANSPORT,
+            .should(onlyHaveDependenciesWhere(describe("the target is no " + VERTX_NET.getDescription() + ", but for " + POOLS + " and "
+                    + OWN_CONNECTIONS + " on " + POOL_TRANSPORT,
                     d -> !VERTX_NET.test(d.getTargetClass())
-                            || d.getOriginClass().getName().equals(POOLS) && d.getTargetClass().getName().equals(POOL_TRANSPORT))))
+                            || (d.getOriginClass().getName().equals(POOLS) || d.getOriginClass().getName().equals(OWN_CONNECTIONS))
+                            && d.getTargetClass().getName().equals(POOL_TRANSPORT))))
             .because("nothing but the Component SPI and the runtime's own listeners opens a socket; the node-to-node journal link is "
                     + "the one raw TCP user, and the Postgres pools' transport options open none");
 }
