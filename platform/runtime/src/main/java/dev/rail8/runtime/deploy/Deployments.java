@@ -72,6 +72,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import org.jspecify.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
@@ -2556,7 +2557,8 @@ public final class Deployments {
                 if (component != null && component.forms().serves(Direction.IN)) ins.add(def.fromEndpoint());
             });
             feeds.computeIfAbsent(def.fromEndpoint(), endpoint -> new ArrayList<>()).add(id);
-            exchangeProblem(id, def, components.get(schemes.get(def.fromEndpoint()))).ifPresent(problems::add);
+            String scheme = schemes.get(def.fromEndpoint());   // none for an endpoint missing or refused, whose lines say so
+            if (scheme != null) exchangeProblem(id, def, components.get(scheme)).ifPresent(problems::add);
             if (outs.contains(def.fromEndpoint())) {
                 problems.add("flow '" + id + "' consumes from endpoint '" + def.fromEndpoint() + "', whose direction is out: a flow's from is an in endpoint");
             }
@@ -3477,7 +3479,7 @@ public final class Deployments {
      * that adapter's receive side: one way takes no sync flow, and request and reply only a sync one. Empty when it can, and
      * for a legacy component or no component, whose exchange is unknown.
      */
-    static Optional<String> exchangeProblem(String id, FlowDefinition def, Component component) {
+    static Optional<String> exchangeProblem(String id, FlowDefinition def, @Nullable Component component) {
         if (!(component instanceof AdapterComponent adapter)) return Optional.empty();
         Optional<Exchange> exchange = adapter.description().receive().map(ReceiveSide::exchange);
         if (exchange.isEmpty() || exchange.get() == Exchange.BOTH) return Optional.empty();
