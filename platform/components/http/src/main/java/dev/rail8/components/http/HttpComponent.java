@@ -48,7 +48,6 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -79,9 +78,10 @@ import java.util.function.Function;
  * {@link HttpStatusException}) else 502, {@code INTERNAL} and any failure that is no {@link Fault} 500 — with
  * {@code x-message-id} and, as {@code text/plain}, a fixed text per status that says what kind of
  * fault it was and nothing of the failure. The failure itself is logged with the message's id and flow (INFO for a 4xx,
- * WARNING with its stack for a 5xx) and is in the message's history. The platform's own cookies
- * ({@link #PLATFORM_COOKIES}) are cut from the request's {@code cookie} before it becomes the envelope, and a reply's
- * {@code set-cookie} of one of them is never sent; other cookies pass. Its stop closes its mount: no request reaches it from then
+ * WARNING with its stack for a 5xx) and is in the message's history. The node's HTTP port has removed the headers that
+ * carry a caller's proof ({@link HttpIngress#PROOF_HEADERS}) and cut the platform's own cookies ({@link #PLATFORM_COOKIES})
+ * from the request's {@code cookie} before the consumer gets it, and a reply's {@code set-cookie} of one of those cookies is
+ * never sent; other cookies pass. Its stop closes its mount: no request reaches it from then
  * on, and the stop completes once the requests it took have answered their senders, or at the node's stop deadline.
  *
  * <p><b>Producer</b> (the connection's {@code url}, {@code timeoutMs} and {@code poolSize}; each call's {@code path} and
@@ -116,11 +116,10 @@ public final class HttpComponent implements Component {
     /** The header carrying the message id on a 202, and on every request a producer sends ({@link Envelope#H_MESSAGE_ID}). */
     public static final String H_MESSAGE_ID = Envelope.H_MESSAGE_ID;
     /**
-     * The names of the cookies of the node's own UI: its session and its device, each with and without {@code __Host-}. The UI
-     * can share a host with the node's HTTP port, and a browser sends a host's cookies to every port of it, so a consumer
-     * cuts these from a request's {@code cookie} and never sends a reply's {@code set-cookie} of one of them.
+     * The names of the cookies of the node's own UI ({@link HttpIngress#PLATFORM_COOKIES}): the port cuts them from a
+     * request's {@code cookie}, and a consumer never sends a reply's {@code set-cookie} of one of them.
      */
-    public static final Set<String> PLATFORM_COOKIES = Set.of("rail8-session", "__Host-rail8-session", "rail8-device", "__Host-rail8-device");
+    public static final Set<String> PLATFORM_COOKIES = HttpIngress.PLATFORM_COOKIES;
     /** The text of the 500 a consumer answers when the request's body could not be stored. */
     static final String NOT_STORED = "the message could not be stored";
 
@@ -275,26 +274,12 @@ public final class HttpComponent implements Component {
         return new Headers(m);
     }
 
-    /** {@code headers} with the {@link #PLATFORM_COOKIES} cut from {@code cookie}, the other cookies as written; a {@code cookie} left with none is removed. */
-    static Headers withoutPlatformCookies(Headers headers) {
-        String cookie = headers.get("cookie");
-        if (cookie == null) return headers;
-        List<String> pairs = List.of(cookie.split(";"));
-        List<String> kept = pairs.stream().filter(pair -> !PLATFORM_COOKIES.contains(cookieName(pair))).toList();
-        if (kept.size() == pairs.size()) return headers;
-        Map<String, String> m = new HashMap<>(headers.asMap());
-        String rest = String.join(";", kept).strip();
-        if (rest.isEmpty()) m.remove("cookie");
-        else m.put("cookie", rest);
-        return new Headers(m);
-    }
-
     /** Whether the reply header {@code name}: {@code value} sets one of the {@link #PLATFORM_COOKIES}. */
     static boolean setsAPlatformCookie(String name, String value) {
         return "set-cookie".equalsIgnoreCase(name) && PLATFORM_COOKIES.contains(cookieName(value));
     }
 
-    /** The name of a cookie in a {@code cookie} pair or a {@code set-cookie} value: what comes before its first {@code =}, trimmed. */
+    /** The name of a cookie in a {@code set-cookie} value: what comes before its first {@code =}, trimmed. */
     private static String cookieName(String cookie) {
         int eq = cookie.indexOf('=');
         return (eq < 0 ? cookie : cookie.substring(0, eq)).strip();
@@ -426,7 +411,7 @@ public final class HttpComponent implements Component {
             }
             String id = ids.next();
             Context ctx = vertx.getOrCreateContext();
-            Headers headers = withoutPlatformCookies(headers(req.headers()));
+            Headers headers = headers(req.headers());
             String method = req.method().name();
             String path = req.path();
             // the request is still paused: nothing flows until the store attached its handlers (a store that attaches later resumes)

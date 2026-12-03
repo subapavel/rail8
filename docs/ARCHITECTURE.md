@@ -106,10 +106,13 @@ invalid, 502 or 503 a partner failed (503 when worth trying again), 500 anything
 A failed run's answer carries a fixed text per status ("the message is invalid", "the receiver
 cannot be reached now", "the flow failed") and the message's id in `x-message-id`; a body the store
 cannot take is 500 "the message could not be stored". The failure's detail goes to the node's log and
-to the message's history, never to the caller. The UI's cookies (`rail8-session`,
-`__Host-rail8-session`, `rail8-device`, `__Host-rail8-device`) are cut from a request's `cookie`
-before it becomes the envelope, and a reply's `Set-Cookie` of one of them is never sent; other
-cookies pass.
+to the message's history, never to the caller. Before any adapter gets a request, the node's HTTP
+port reads what its caller presented, then removes the headers that carry a caller's proof
+(`authorization`, `proxy-authorization`, `x-api-key`, `apikey`, `rail8-sender`,
+`rail8-proxy-secret`, `x-forwarded-client-cert`; `HttpIngress.PROOF_HEADERS`) and cuts the UI's
+cookies (`rail8-session`, `__Host-rail8-session`, `rail8-device`, `__Host-rail8-device`;
+`HttpIngress.PLATFORM_COOKIES`) from its `cookie`, so none of them reaches an envelope, a record or
+a forwarded header. A reply's `Set-Cookie` of one of those cookies is never sent; other cookies pass.
 
 ### Processing
 

@@ -11,13 +11,11 @@ import io.vertx.core.Future;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,10 +30,8 @@ import java.util.function.Function;
  *
  * <p>It records every {@link Presented} it was handed and every envelope a handler it gave delivered. A handler it gave takes
  * one envelope of its flow, once: it fails with an {@link IllegalArgumentException} for another flow's and with an
- * {@link IllegalStateException} when applied again, counted in {@link #secondApplies()}. It removes from each delivered
- * envelope the headers that carry a caller's proof or choice ({@link #REMOVED_HEADERS}, in any case), and cuts the cookies of
- * the node's UI ({@link #PLATFORM_COOKIES}) out of its {@code cookie}, before the flow's handler sees it. An adapter's
- * test over it so sees no proof delivered, whatever the adapter passes on.
+ * {@link IllegalStateException} when applied again, counted in {@link #secondApplies()}. It hands each envelope to the flow's
+ * handler as the adapter delivered it, so an adapter's test over it sees whatever proof the adapter passes on.
  *
  * @since 0.4
  */
@@ -43,13 +39,6 @@ public final class FakeEntry {
 
     /** The system a fresh fake admits every caller as. */
     public static final String SYSTEM = "contract";
-
-    /** The headers this fake removes from every envelope it delivers: those that carry a caller's proof or choice. */
-    public static final Set<String> REMOVED_HEADERS = Set.of("authorization", "x-api-key", "apikey", "rail8-sender", "rail8-proxy-secret",
-            "x-forwarded-client-cert");
-
-    /** The cookies of the node's UI, which this fake cuts out of a delivered envelope's {@code cookie}. */
-    public static final Set<String> PLATFORM_COOKIES = Set.of("rail8-session", "__Host-rail8-session", "rail8-device", "__Host-rail8-device");
 
     /** What the entry decides for one message: admit as a system, or refuse. */
     public sealed interface Decision {
@@ -125,32 +114,9 @@ public final class FakeEntry {
                 secondApplies.incrementAndGet();
                 return Future.failedFuture(new IllegalStateException("the handler of one message of flow '" + flow + "' was applied twice"));
             }
-            Envelope entered = withoutProof(e);
-            delivered.add(entered);
-            return handler.apply(entered);
+            delivered.add(e);
+            return handler.apply(e);
         };
-    }
-
-    /** {@code e} without the {@link #REMOVED_HEADERS} and with the {@link #PLATFORM_COOKIES} cut from its {@code cookie}. */
-    public static Envelope withoutProof(Envelope e) {
-        Map<String, String> kept = new HashMap<>();
-        e.headers().asMap().forEach((name, value) -> {
-            String lower = name.toLowerCase(Locale.ROOT);
-            if (REMOVED_HEADERS.contains(lower)) return;
-            if (lower.equals("cookie")) {
-                String rest = String.join(";", List.of(value.split(";")).stream().filter(pair -> !PLATFORM_COOKIES.contains(cookieName(pair))).toList()).strip();
-                if (!rest.isEmpty()) kept.put(name, rest);
-                return;
-            }
-            kept.put(name, value);
-        });
-        if (kept.equals(e.headers().asMap())) return e;
-        return new Envelope(e.id(), e.flow(), e.step(), new Headers(kept), e.props(), e.keys(), e.body(), e.attachments(), e.views());
-    }
-
-    private static String cookieName(String pair) {
-        int eq = pair.indexOf('=');
-        return (eq < 0 ? pair : pair.substring(0, eq)).strip();
     }
 
     /**

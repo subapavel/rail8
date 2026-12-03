@@ -56,6 +56,26 @@ public interface HttpIngress {
     /** The kinds the port reads for every adapter on it: what such an adapter answers from {@link Component#reads()}. */
     Set<CredentialKind> READS = Set.of(CredentialKind.BASIC, CredentialKind.API_KEY, CredentialKind.CERTIFICATE, CredentialKind.OAUTH2);
 
+    /**
+     * The headers by which a caller proves who it is, or chooses who it is, lower-case. The port removes every one of them,
+     * in any case, from a request's head before a mount's handler gets the request, so no adapter on the port sees them or
+     * builds a message with them; {@link #presented} still answers what they presented.
+     *
+     * @since 0.5
+     */
+    Set<String> PROOF_HEADERS = Set.of("authorization", "proxy-authorization", "x-api-key", "apikey", "rail8-sender",
+            "rail8-proxy-secret", "x-forwarded-client-cert");
+
+    /**
+     * The names of the cookies of the node's own UI: its session and its device, each with and without {@code __Host-}. The UI
+     * can share a host with the node's HTTP port, and a browser sends a host's cookies to every port of it. The port cuts these
+     * from a request's {@code cookie} before a mount's handler gets the request, and keeps the other cookies, joined into one
+     * {@code cookie} with {@code "; "}; a {@code cookie} left with none is removed.
+     *
+     * @since 0.5
+     */
+    Set<String> PLATFORM_COOKIES = Set.of("rail8-session", "__Host-rail8-session", "rail8-device", "__Host-rail8-device");
+
     /** The port where none is open ({@code rail8 validate}, {@code rail8 test}): every mount fails. */
     HttpIngress NONE = (scheme, in, requests) -> Future.failedFuture(new IllegalStateException(
             "flow '" + in.flow() + "': no HTTP port is open here"));
@@ -65,7 +85,7 @@ public interface HttpIngress {
      * {@code in}'s {@code address} setting, matched exactly against a request's path (the query aside, case-sensitive).
      *
      * <p>{@code requests} is called on the connection's event loop, once for every request at the path, before any of its body
-     * is read. It must not block: every mount of every component shares the node's event loops, and a handler that blocks one
+     * is read, with the {@link #PROOF_HEADERS} and the {@link #PLATFORM_COOKIES} already gone from its head. It must not block: every mount of every component shares the node's event loops, and a handler that blocks one
      * stalls every other request on it. A plugin runs inside the node as trusted code. It owns the request from then on and
      * ends its response.
      *
@@ -82,7 +102,7 @@ public interface HttpIngress {
     /**
      * What the caller of a request this port handed to a mount presented. The first proof present decides, in this order:
      * {@code Authorization} ({@code Basic}, or {@code Bearer}), then {@code X-API-Key}, then the client certificate. It reads
-     * the head and the TLS session only, never the body. The node's port overrides it; the default presents nothing, which
+     * the head as it arrived, before the {@link #PROOF_HEADERS} were removed, and the TLS session, never the body. The node's port overrides it; the default presents nothing, which
      * a check refuses.
      *
      * @since 0.4
