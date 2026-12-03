@@ -54,10 +54,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The answer of a save and of a delete through the pool's lock, decided by where the write stood and never by the type of a
  * failure: once its {@code COMMIT} may have been sent, a lost reply, a FATAL reply, a {@code COMMIT} call that throws and the
- * bound passing are {@link DeploymentStore.RecordUnknown}, and each of the first three is seen to have landed whole; an ERROR reply
- * to the {@code COMMIT} (its severity in English or in another language), a failure before it, a bound that passes before it or
- * before the record changes, and a bound that cannot be armed are known, and each of those leaves the record, the generation and
- * the audit as they were.
+ * bound passing are {@link DeploymentStore.RecordUnknown}, and each of the first three is seen to have landed whole. An ERROR reply
+ * to the {@code COMMIT} of a class a commit is refused with is read by its transaction's status: aborted (its severity in English
+ * or in another language) is a known refusal, committed is the written record, anything else is unknown. A failure before the
+ * {@code COMMIT}, a bound that passes before it or before the record changes, and a bound that cannot be armed are known, and each
+ * of those leaves the record, the generation and the audit as they were.
  *
  * <p>A relay in front of Postgres ({@link PgWire}) holds, cuts or replaces what the store's lock connection sends and receives,
  * so the server either never answers or answers something else. Each lock connection is also wrapped: its close can be held,
@@ -586,6 +587,30 @@ class PgDeploymentStoreCommitIT {
         }
     }
 
+    /**
+     * The COMMIT is answered with an ERROR of a class a commit is refused with (40003) that never reached the server, whose
+     * transaction stays open: its status is in progress, neither aborted nor committed, so the write is unknown. The server
+     * rolls back once the lock's session ends.
+     */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void anErrorReplyToACommitWhoseTransactionIsNeitherAbortedNorCommittedIsUnknown(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            Stored before = now(c);
+            DeploymentStore.PoolLock lock = c.lock();
+            PgWire.ErrorReply instead = wire.errorInsteadOf(commit(), "40003", "a COMMIT answered by the test, never sent on");
+            Future<Long> writing = write.on(lock);
+            instead.awaitDone();
+
+            assertUnknown(writing, "an ERROR reply to a COMMIT whose transaction is still in progress");
+            assertEquals("40003", assertInstanceOf(PgException.class, writing.cause().getCause(), "the cause is the reply").getSqlState());
+            c.close(lock);
+            assertEquals(before, now(c), "nothing written: the server rolled back once the session ended");
+        }
+    }
+
     /** The bound passes once the COMMIT was sent, before its reply. */
     @ParameterizedTest
     @EnumSource(Write.class)
@@ -602,6 +627,38 @@ class PgDeploymentStoreCommitIT {
             c.clock.advance(BOUND);
             assertUnknown(writing, "the bound passed after the COMMIT was sent");
             held.releaseQuietly();
+            c.close(lock);
+        }
+    }
+
+    // --- written: the COMMIT was answered with an error after it landed
+
+    /**
+     * The server commits and the COMMIT is answered with an ERROR of a class a commit is refused with (40003), as an error that
+     * comes after the commit landed: the transaction's status is committed, so the write succeeds, answering the generation the
+     * pool holds, and the next write on the lock starts from it.
+     */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void anErrorReplyToACommitThatLandedIsTheWrittenRecord(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            Stored before = now(c);
+            DeploymentStore.PoolLock lock = c.lock();
+            PgWire.ErrorReply late = wire.errorReplyTo(commit(), "40003", "an error after the commit, by the test");
+            Future<Long> writing = write.on(lock);
+            late.awaitDone();
+
+            waitUntil(writing::isComplete, "the write ended");
+            assertTrue(writing.succeeded(), "the write landed and answers so: " + writing.cause());
+            Stored landed = now(c);
+            write.assertLandedOn(before, landed);
+            assertEquals(landed.snapshot().generation(), writing.result(), "the generation the write answers is the pool's");
+            Future<Long> next = write.warm(lock);
+            waitUntil(next::isComplete, "the next write ended");
+            assertTrue(next.succeeded(), "the next write on the lock starts from that generation: " + next.cause());
+            assertEquals(landed.snapshot().generation() + 1, next.result(), "the next write raised it once more");
             c.close(lock);
         }
     }
