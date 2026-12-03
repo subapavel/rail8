@@ -262,11 +262,16 @@ class AtLeastOnceIntakeIT {
             env.put("RAIL8_JOURNAL_SEGMENT_AGE", "PT1H");
             env.put("RAIL8_JOURNAL_SWEEP_INTERVAL", "PT1S");
             env.put("RAIL8_JOURNAL_SWEEP_GRACE", "PT1S");
+            env.put("RAIL8_PG_POOL_SIZE", "8");   // the intake pool keeps room while the held termination takes one of its connections
+            env.put("RAIL8_PG_POOL_INTAKE", "4");
+            env.put("RAIL8_INTAKE_GROUP_CONCURRENCY", "1");
             Node node = startNode(env);
             InvoiceAsyncIT.deploy(client, node, InvoiceAsyncIT.asyncFiles("http://127.0.0.1:" + partnerPort));
             Path segments = data.resolve("node-a").resolve("journal").resolve("segments");
 
             PgWire.Held commit = wire.holdNextAfter(m -> m.sql() != null && m.sql().contains("insert into work("), PgWire.query("COMMIT"));
+            // the node's termination of the cut session's backend held: the session stays in progress, its outcome unknown
+            PgWire.Held terminate = wire.holdNext(PgWire.statementStarting("select pg_terminate_backend"));
             CompletableFuture<HttpResponse<String>> post = new CompletableFuture<>();
             Thread.ofVirtual().start(() -> {
                 try {
@@ -305,6 +310,7 @@ class AtLeastOnceIntakeIT {
                 assertTrue(Files.exists(segments.resolve(n + ".seg")), "the in-doubt save's segment " + n + " keeps its file");
                 assertEquals(1, count("select count(*) from journal_segments where node = 'node-a' and segment = $1", n), "and its row");
             } finally {
+                terminate.releaseQuietly();
                 commit.releaseQuietly();   // the server's session closes without the COMMIT
                 nodes.remove(node);
                 OnVirtualThread.call(() -> { node.close(); return null; });

@@ -216,6 +216,9 @@ class PgIntakeGroupEdgeIT {
      */
     @Test
     void aLostGroupCommitWithAnotherStoresBodySettlesBothOnceKnown() throws Exception {
+        // the intake's terminations refused: the cut session stays, so its COMMIT still lands
+        intake = new PgIntake(PgIntakeGroupIT.terminationsRefused(counted), JournalWorld.committing(vertx, Node.connectOptions(new NodeConfig.Pg("127.0.0.1",
+                wire.port(), db.name(), pg.getUsername(), pg.getPassword(), 1))), a.blobs, a.messages, a.queue, timer, ONE_SLOT);
         InMemoryBlobStore store = new InMemoryBlobStore(Hasher.sha256(), 1L << 20);
         Plug plug = plug();
         Future<String> journaled = call("m-j");

@@ -694,6 +694,45 @@ class PgIntakeGroupIT {
         nothingOf("m-1");
     }
 
+    /**
+     * A save whose statement waits for a lock past the commit connection's silence bound: the client closes the socket, which the
+     * backend waiting for the lock would not notice. The intake ends that backend, and with one commit connection allowed the next
+     * save connects only once no other commit session is alive.
+     */
+    @Test
+    void aDroppedSessionWhoseBackendWaitsForALockIsEndedBeforeTheNextConnects() throws Exception {
+        open(group(64, 1), 2);
+        List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        intake = new PgIntake(counted, alive(PgIntake.connecting(vertx, commitOptions(), new dev.rail8.runtime.time.VertxTimer(vertx), Duration.ofSeconds(5),
+                Duration.ofMillis(300)), events), a.blobs, a.messages, a.queue, timer, group(64, 1));
+        SqlConnection locker = db.pool().getConnection().await();
+        closing.add(() -> locker.close().await());
+        locker.query("begin").execute().await();
+        locker.query("lock table messages in access exclusive mode").execute().await();
+        Future<String> first = call("m-1", undecided());
+        assertTrue(settled(first).failed(), "its statement silent past the bound: fails " + first);
+        Future<String> second = call("m-2", undecided());
+        SegmentSweepIT.until(() -> events.size() == 2, () -> "the next save connects: " + events);
+        locker.query("rollback").execute().await();
+        assertEquals(List.of("connect 1 with 0 alive", "connect 2 with 0 alive"), events, "the first session ended before the second connected");
+        saved(second, "m-2");
+    }
+
+    /**
+     * A dropped session whose close fails, its socket left open inside its transaction: the session is still ended, and with one
+     * commit connection allowed the next save connects only once no other commit session is alive.
+     */
+    @Test
+    void aDroppedSessionWhoseCloseFailsIsEndedBeforeTheNextConnects() throws Exception {
+        open(group(64, 1), 2);
+        List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        intake = new PgIntake(counted, alive(throwingAtCommit(failingClose(JournalWorld.committing(vertx, commitOptions())), null,
+                new IllegalStateException("commit threw, by the test")), events), a.blobs, a.messages, a.queue, timer, group(64, 1));
+        failedWith(call("m-1", undecided()), "m-1", "commit threw, by the test");
+        saved(call("m-2", undecided()), "m-2");
+        assertEquals(List.of("connect 1 with 0 alive", "connect 2 with 0 alive"), events, "the first session ended before the second connected");
+    }
+
     /** A commit connection the server closed while it waited for the next group is never handed to one: the next save commits. */
     @Test
     void aCommitConnectionTheServerClosedIsNeverHandedToASave() throws Exception {
@@ -972,6 +1011,8 @@ class PgIntakeGroupIT {
     @Test
     void aLostGroupCommitKeepsEveryMemberOpenUntilItsXactStatusIsKnown() throws Exception {
         open(group(64, 1), 4);
+        // the intake's terminations refused, as for a role that may not end them: the cut sessions' backends stay, so one COMMIT still lands
+        intake = new PgIntake(terminationsRefused(counted), committing(), a.blobs, a.messages, a.queue, timer, group(64, 1));
         PgWire.Held landed = lostGroupCommit("m-plug-1", "K-1", List.of("m-x1", "m-x2"));
         // P2-16a: the landed group's transaction stays open, holding K-1's lock, until commitAfterCut — the second group under another key
         PgWire.Held lost = lostGroupCommit("m-plug-2", "K-2", List.of("m-y1", "m-y2"));
@@ -1227,6 +1268,34 @@ class PgIntakeGroupIT {
             Object result = invoke(method, conn, args);
             return method.getName().equals("close") && args == null ? Promise.<Void>promise().future() : result;
         }));
+    }
+
+    /** {@code real}, whose terminations of a backend ({@code pg_terminate_backend}) fail, never sent. */
+    static Pool terminationsRefused(Pool real) {
+        return proxy(Pool.class, (method, args) -> method.getName().equals("preparedQuery") && ((String) args[0]).startsWith("select pg_terminate_backend")
+                ? proxy(io.vertx.sqlclient.PreparedQuery.class, (queryMethod, queryArgs) -> Future.failedFuture(new IllegalStateException("termination refused by the test")))
+                : invoke(method, real, args));
+    }
+
+    /** Connections from {@code real} whose {@code close()} fails at once and leaves the socket open. */
+    static Supplier<Future<SqlConnection>> failingClose(Supplier<Future<SqlConnection>> real) {
+        return () -> real.get().map(conn -> proxy(SqlConnection.class, (method, args) -> method.getName().equals("close") && args == null
+                ? Future.failedFuture(new IllegalStateException("close failed, by the test")) : invoke(method, conn, args)));
+    }
+
+    /**
+     * Connections from {@code real}, the k-th logging "connect k with n alive" when asked for: n the sessions named {@code
+     * intake-commits} on the server then, before it connects.
+     */
+    Supplier<Future<SqlConnection>> alive(Supplier<Future<SqlConnection>> real, List<String> events) {
+        AtomicInteger made = new AtomicInteger();
+        return () -> {
+            int k = made.incrementAndGet();
+            return db.pool().query("select count(*) from pg_stat_activity where application_name = 'intake-commits'").execute().compose(rows -> {
+                events.add("connect " + k + " with " + rows.iterator().next().getLong(0) + " alive");
+                return real.get();
+            });
+        };
     }
 
     /** The options of the intake's commit connections through the relay, named {@code intake-commits} on the server. */
