@@ -7,17 +7,17 @@ import io.vertx.core.Future;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One flow's entry point, its endpoint, on the receive side: one object per receive build, each build a generation of its
+ * One flow's entry point, its input, on the receive side: one object per receive build, each build a generation of its
  * own. Implemented only by the node and the testkit; a new service is a new method.
  *
  * @since 0.5
  */
-public interface EndpointScope {
+public interface InputScope {
 
     /** The adapter's scope. */
     AdapterScope adapter();
 
-    /** The endpoint's id, for log lines. */
+    /** The input's id, for log lines. */
     String key();
 
     /** The flow, {@code <package>/<flow>}. */
@@ -49,7 +49,7 @@ public interface EndpointScope {
     /**
      * Hands over what the caller of one message presented, before any byte of its body is read. Completes with the arrival of
      * that one message, or fails with {@link Refused}: the adapter then answers the refusal in its protocol and reads, stores
-     * and delivers nothing. {@link Presented.Nothing} means that no credential was presented: an endpoint that presents no
+     * and delivers nothing. {@link Presented.Nothing} means that no credential was presented: an input that presents no
      * kinds receives with it.
      *
      * <p>A kind the description does not present fails with {@link IllegalStateException}. Once stop began, or, for

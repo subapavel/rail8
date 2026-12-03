@@ -13,7 +13,7 @@ import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import dev.rail8.api.adapter.AdapterScope;
 import dev.rail8.api.adapter.Arrival;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import io.vertx.core.Vertx;
 import org.junit.jupiter.api.Test;
 
@@ -39,9 +39,9 @@ class TestScopesTest {
             InMemoryAdapter adapter = new InMemoryAdapter();
             AdapterScope scope = scopes.adapter(adapter, adapter.describe());
             ReceiveRun run = scopes.receive(adapter, adapter.describe(), "a/b", java.util.Map.of("queue", "q"), 10, e -> null);
-            Arrival arrival = run.endpoint().arrive(new dev.rail8.api.Presented.Nothing(dev.rail8.api.Presented.Via.of("", false))).await();
+            Arrival arrival = run.input().arrive(new dev.rail8.api.Presented.Nothing(dev.rail8.api.Presented.Via.of("", false))).await();
             assertEquals(List.of(), inherited(scope.getClass(), AdapterScope.class));
-            assertEquals(List.of(), inherited(run.endpoint().getClass(), EndpointScope.class));
+            assertEquals(List.of(), inherited(run.input().getClass(), InputScope.class));
             assertEquals(List.of(), inherited(arrival.getClass(), Arrival.class));
         } finally {
             vertx.close().await();
@@ -93,7 +93,7 @@ class TestScopesTest {
     }
 
     private static Arrival arrive(ReceiveRun run) {
-        return run.endpoint().arrive(new Presented.Nothing(Presented.Via.of("", false))).await();
+        return run.input().arrive(new Presented.Nothing(Presented.Via.of("", false))).await();
     }
 
     /** The methods of {@code scope} that {@code type} does not implement itself: each one a default it inherits. */

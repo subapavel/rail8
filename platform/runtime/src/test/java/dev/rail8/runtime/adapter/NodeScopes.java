@@ -5,7 +5,7 @@ import dev.rail8.api.Envelope;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.adapter.AdapterScope;
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Receives;
 import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.plugin.HttpIngress;
@@ -22,7 +22,7 @@ import java.util.Optional;
 import java.util.function.Function;
 
 /** The node's own scopes, for the contract suite: each adapter as the node's component, each build its consumer. */
-@SuppressWarnings("deprecation")   // the node hands an endpoint's values over as the legacy path does
+@SuppressWarnings("deprecation")   // the node hands an input's values over as the legacy path does
 final class NodeScopes implements Scopes {
 
     private final FakeRuntime rt;
@@ -50,7 +50,7 @@ final class NodeScopes implements Scopes {
                               Function<Envelope, Future<Ack>> delivery) {
         NativeConsumer consumer = (NativeConsumer) component(adapter, description).consumer(new Inbound(flow, Optional.empty(), values, maxBodyBytes), delivery);
         return new ReceiveRun() {
-            @Override public EndpointScope endpoint() { return consumer.endpoint(); }
+            @Override public InputScope input() { return consumer.input(); }
             @Override public Future<Void> start() { return consumer.start(); }
             @Override public Future<Void> stop() { return consumer.stop(); }
             @Override public Future<Void> broken() { return consumer.broken(); }

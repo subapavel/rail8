@@ -3,7 +3,7 @@ package dev.rail8.api.adapter;
 import io.vertx.core.Future;
 
 /**
- * The receive part of one endpoint: a {@link Listener} for {@link Mode#LISTENS} and {@link Mode#CONNECTION}, {@link Rounds}
+ * The receive part of one input: a {@link Listener} for {@link Mode#LISTENS} and {@link Mode#CONNECTION}, {@link Rounds}
  * for {@link Mode#ROUNDS}. The node checks at each build that the part's type matches the side's mode.
  *
  * @since 0.5
@@ -11,7 +11,7 @@ import io.vertx.core.Future;
 public sealed interface Receive permits Receive.Listener, Receive.Rounds {
 
     /**
-     * A part that binds, mounts or connects, and hands each message on through its {@link EndpointScope}.
+     * A part that binds, mounts or connects, and hands each message on through its {@link InputScope}.
      *
      * @since 0.5
      */
@@ -45,8 +45,8 @@ public sealed interface Receive permits Receive.Listener, Receive.Rounds {
 
         /**
          * One round: lists what waits, then arrives, delivers and finishes its protocol for each message. Runs on a virtual
-         * thread and may block. Never two rounds at once for one endpoint, and none after {@link #stop()}. A throw ends the
-         * round and is one failure of the endpoint.
+         * thread and may block. Never two rounds at once for one input, and none after {@link #stop()}. A throw ends the
+         * round and is one failure of the input.
          */
         void round() throws Exception;
 

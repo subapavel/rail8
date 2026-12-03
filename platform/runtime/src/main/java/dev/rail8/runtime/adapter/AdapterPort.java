@@ -3,7 +3,7 @@ package dev.rail8.runtime.adapter;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.Presented;
 import dev.rail8.api.Refused;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.plugin.HttpIngress;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
@@ -14,7 +14,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The node's HTTP port as one adapter sees it: an endpoint mounts its {@code address} under the adapter's prefix,
+ * The node's HTTP port as one adapter sees it: an input mounts its {@code address} under the adapter's prefix,
  * {@code "/" + type}, as a legacy component's sender mounts under its scheme's prefix, and a mount by name takes that type only;
  * everything else is the port's.
  */
@@ -36,10 +36,10 @@ record AdapterPort(String type, HttpIngress port) implements HttpIngress {
     }
 
     @Override
-    public Future<Mount> mount(EndpointScope endpoint, Handler<HttpServerRequest> requests) {
-        String address = endpoint.find(ADDRESS);
+    public Future<Mount> mount(InputScope input, Handler<HttpServerRequest> requests) {
+        String address = input.find(ADDRESS);
         Map<String, Object> settings = address == null ? Map.of() : Map.of(ADDRESS.name(), address);
-        return port.mount(type, new Inbound(endpoint.flow(), Optional.empty(), settings, endpoint.maxBodyBytes()), requests);
+        return port.mount(type, new Inbound(input.flow(), Optional.empty(), settings, input.maxBodyBytes()), requests);
     }
 
     @Override

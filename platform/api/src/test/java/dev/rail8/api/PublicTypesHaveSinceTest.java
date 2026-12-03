@@ -107,7 +107,7 @@ class PublicTypesHaveSinceTest {
                 + "(HttpIngress) and its Mount, then the admin service with its request and its reply, then the command of the command line and its "
                 + "context, then an adapter's Connection, Inbound, Outbound and Call, and its Forms with their Reach, Choice and Escape, "
                 + "then the entry of a caller: the CredentialKind an adapter reads, what was Presented with its Basic, ApiKey, Certificate, Bearer, "
-                + "Nothing and Via, the Entry, and Refused with its Reason, then the adapter contract: Adapter, Receives, Sends, Description and its Builder, Exchange, Mode, Login, ReceiveSide, SendSide, Receive, the scopes AdapterScope, EndpointScope, ConnectionScope and MessageScope, Arrival, BodyNotTaken, Send, Use and Dispatch; "
+                + "Nothing and Via, the Entry, and Refused with its Reason, then the adapter contract: Adapter, Receives, Sends, Description and its Builder, Exchange, Mode, Login, ReceiveSide, SendSide, Receive, the scopes AdapterScope, InputScope, ConnectionScope and MessageScope, Arrival, BodyNotTaken, Send, Use and Dispatch; "
                 + "update this number with every api change");
     }
 }

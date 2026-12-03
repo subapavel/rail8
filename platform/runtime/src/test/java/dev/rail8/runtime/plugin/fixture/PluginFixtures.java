@@ -27,7 +27,7 @@ import dev.rail8.api.adapter.AdapterScope;
 import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.ConnectionScope;
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Login;
 import dev.rail8.api.adapter.Mode;
@@ -580,26 +580,26 @@ public final class PluginFixtures {
             return Future.succeededFuture();
         }
 
-        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+        @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
     }
 
     /** A second adapter of type {@code hook}. */
     public static final class HookAgain implements Receives {
         @Override public Description describe() { return hook("hook"); }
-        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+        @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
     }
 
     /** An adapter of type {@code acme}, the scheme of {@link Acme}'s component. */
     public static final class AcmeAdapter implements Receives {
         @Override public Description describe() { return hook("acme"); }
-        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+        @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
     }
 
     /** An adapter of type {@code tap} whose {@code begin} throws. */
     public static final class FailingBegin implements Receives {
         @Override public Description describe() { return hook("tap"); }
         @Override public void begin(AdapterScope scope) { throw new IllegalStateException("no begin today"); }
-        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+        @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
     }
 
     /** An adapter of type {@code late} built against api 0.6. */
@@ -607,7 +607,7 @@ public final class PluginFixtures {
         @Override public Description describe() {
             return Description.of("late", "0.6").forms(HOOK_FORMS).receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY)).build();
         }
-        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+        @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
     }
 
     /** An adapter of type {@code mute} that declares a receive side and does not implement {@link Receives}. */
@@ -616,10 +616,10 @@ public final class PluginFixtures {
     }
 
     /**
-     * A receive-only adapter of type {@code inlet}: each endpoint listens on its own HTTP server at the flow's {@code host} and
+     * A receive-only adapter of type {@code inlet}: each input listens on its own HTTP server at the flow's {@code host} and
      * {@code port}, and each request is one message. Its caller presents nothing, its body streams in as it comes, and its
      * {@code x-order} header becomes the message's; it is answered 202 once the flow accepted the message, 503 while the
-     * endpoint takes none, 413 for a body over the flow's limit and 500 otherwise.
+     * input takes none, 413 for a body over the flow's limit and 500 otherwise.
      */
     public static final class Inlet implements Receives {
 
@@ -632,16 +632,16 @@ public final class PluginFixtures {
                     .receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).listensOn(HOST, PORT)).build();
         }
 
-        @Override public Receive receive(EndpointScope endpoint) {
-            HttpServer server = endpoint.adapter().vertx().createHttpServer().requestHandler(req -> {
+        @Override public Receive receive(InputScope input) {
+            HttpServer server = input.adapter().vertx().createHttpServer().requestHandler(req -> {
                 req.pause();
                 String order = req.getHeader("x-order");
                 Headers headers = order == null ? Headers.empty() : Headers.empty().with("x-order", order);
-                endpoint.arrive(new Presented.Nothing(Presented.Via.of(String.valueOf(req.remoteAddress()), false)))
+                input.arrive(new Presented.Nothing(Presented.Via.of(String.valueOf(req.remoteAddress()), false)))
                         .compose(arrival -> arrival.deliver(headers, Props.empty(), req))
                         .onComplete(done -> req.response().setStatusCode(status(done)).end());
             });
-            return new InletServer(server, endpoint.get(HOST), Math.toIntExact(endpoint.get(PORT)));
+            return new InletServer(server, input.get(HOST), Math.toIntExact(input.get(PORT)));
         }
 
         /** The caller's status: 202 only for a message the flow took; a nack says whether to try again. */
@@ -654,7 +654,7 @@ public final class PluginFixtures {
     }
 
     /**
-     * The receive part of an {@link Inlet} endpoint: its server, listening from the start until the stop. The stop takes no new
+     * The receive part of an {@link Inlet} input: its server, listening from the start until the stop. The stop takes no new
      * connection and lets each request in flight write its answer, for up to {@link #GRACE}.
      */
     public record InletServer(HttpServer server, String host, int port) implements Receive.Listener {
@@ -689,7 +689,7 @@ public final class PluginFixtures {
         @Override public Description describe() {
             return Description.of("tick", Adapter.API).forms(HOOK_FORMS).receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY)).build();
         }
-        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Rounds) () -> {}; }
+        @Override public Receive receive(InputScope input) { return (Receive.Rounds) () -> {}; }
     }
 
     /** An adapter of type {@code bare} on the node's HTTP port whose flow form has no address. */
@@ -698,7 +698,7 @@ public final class PluginFixtures {
             return Description.of("bare", Adapter.API).forms(HOOK_FORMS)
                     .receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).onNodePort().presents(HttpIngress.READS.toArray(CredentialKind[]::new))).build();
         }
-        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+        @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
     }
 
     /** An adapter of type {@code picky} on the node's HTTP port whose callers present only a password. */
@@ -708,6 +708,6 @@ public final class PluginFixtures {
                     .forms(new Forms(Settings.NONE, Settings.of(HttpIngress.ADDRESS), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
                     .receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY).onNodePort().presents(CredentialKind.BASIC)).build();
         }
-        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+        @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
     }
 }
