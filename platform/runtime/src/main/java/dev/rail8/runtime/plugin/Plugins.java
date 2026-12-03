@@ -6,6 +6,7 @@ import dev.rail8.api.Entry;
 import dev.rail8.api.Expressions;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.StepFactory;
+import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.plugin.AdminService;
 import dev.rail8.api.plugin.Command;
 import dev.rail8.api.plugin.CommandContext;
@@ -15,6 +16,8 @@ import dev.rail8.api.plugin.PluginSettings;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.core.flow.FlowBuilder;
+import dev.rail8.runtime.adapter.AdapterComponent;
+import io.vertx.core.Future;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -90,6 +93,12 @@ import java.util.stream.Stream;
  * {@link Plugin#MAX_CONTRIBUTIONS} of one kind.
  * Each call into a module or plugin runs with the thread's context class loader set to its own for that call.
  *
+ * <p>The same jars name adapters ({@link Adapter}, in {@code META-INF/services}): the class path's, and each entry's of the plugin
+ * directory, whose jars may name adapters, at most one {@link Plugin}, or both, and not neither; at most
+ * {@value Adapters#MAX_PER_JAR} adapters per jar. Each adapter is built and described as it loads, its description checked;
+ * two adapters of one type are refused, naming both. While the node moves onto the adapter contract it loads plugins built
+ * against api {@value #LEGACY_API} as well as against {@link Plugin#API}, and runs their components as before.
+ *
  * <p>{@link #describe} gives each module and plugin as a line of the node's log, and {@link #list} gives each one with what it
  * brings, as the admin API lists them; both from the same values.
  *
@@ -112,6 +121,8 @@ public final class Plugins implements AutoCloseable {
     public static final int MAX_JARS = 512;
     /** The command line's own commands: a module of one of these names brings no command. */
     public static final List<String> CLI_COMMANDS = List.of("validate", "test", "lock", "deploy", "config", "user", "bootstrap", "key", "new-adapter", "help");
+    /** The api of the plugins a node loads besides its own while the shipped components move onto the adapter contract. */
+    static final String LEGACY_API = "0.4";
     /** The packages a plugin shares with the node, by name prefix: their classes and resources are the node's. */
     static final List<String> SHARED = List.of("dev.rail8.api.", "io.vertx.core.", "io.netty.", "org.slf4j.");
 
@@ -186,6 +197,12 @@ public final class Plugins implements AutoCloseable {
     }
 
     private final List<Loaded> loaded;
+    /** The adapters found, in the order found: the class path's, then each entry's of the plugin directory. */
+    private final List<Adapters.Found> adapters;
+    /** The class loaders of the entries of the plugin directory that name adapters and no plugin, closed with these plugins. */
+    private final List<URLClassLoader> adapterLoaders;
+    /** The adapters begun ({@link #components(ComponentContext)}), each ended once by {@link #close}. */
+    private final List<Adapters.Found> begun = Collections.synchronizedList(new ArrayList<>());
     private final List<StepFactory> steps;
     private final List<Expressions> languages;
     /** The step types and the languages each one brings, by its name, sorted. */
@@ -196,9 +213,12 @@ public final class Plugins implements AutoCloseable {
     /** The schemes each one's components have, by its name, sorted: recorded when every component was built. */
     private volatile Map<String, List<String>> schemes = Map.of();
 
-    private Plugins(List<Loaded> loaded, List<StepFactory> steps, Map<String, List<String>> stepTypes, List<Expressions> languages,
-                    Map<String, List<String>> languageNames, SequencedMap<String, Commanded> commands) {
+    private Plugins(List<Loaded> loaded, List<Adapters.Found> adapters, List<URLClassLoader> adapterLoaders, List<StepFactory> steps,
+                    Map<String, List<String>> stepTypes, List<Expressions> languages, Map<String, List<String>> languageNames,
+                    SequencedMap<String, Commanded> commands) {
         this.loaded = List.copyOf(loaded);
+        this.adapters = List.copyOf(adapters);
+        this.adapterLoaders = List.copyOf(adapterLoaders);
         this.steps = List.copyOf(steps);
         this.stepTypes = Map.copyOf(stepTypes);
         this.languages = List.copyOf(languages);
@@ -232,9 +252,13 @@ public final class Plugins implements AutoCloseable {
         Objects.requireNonNull(classPath, "classPath");
         Objects.requireNonNull(env, "env");
         List<Loaded> loaded = new ArrayList<>();
+        List<Adapters.Found> adapters = new ArrayList<>();
+        List<URLClassLoader> adapterLoaders = new ArrayList<>();
         try {
             loaded.addAll(modules(classPath));
-            if (dir.isPresent()) plugins(dir.get(), loaded);
+            adapters.addAll(Adapters.find(classPath, type -> true, "the class path", type -> location(type).map(Plugins::fileName)));
+            if (dir.isPresent()) plugins(dir.get(), loaded, adapters, adapterLoaders);
+            Adapters.unique(adapters);
             Map<String, String> whereByName = new HashMap<>();
             for (Loaded l : loaded) {
                 String other = whereByName.putIfAbsent(l.name(), l.where());
@@ -248,9 +272,10 @@ public final class Plugins implements AutoCloseable {
             Map<String, List<String>> languageNames = new HashMap<>();
             List<Expressions> languages = merge(loaded, "languages()", l -> l.plugin().languages(), Expressions::language, "expression language",
                     Map.of(), null, null, IllegalArgumentException::new, languageNames);
-            return new Plugins(loaded, steps, stepTypes, languages, languageNames, commands(loaded));
+            return new Plugins(loaded, adapters, adapterLoaders, steps, stepTypes, languages, languageNames, commands(loaded));
         } catch (RuntimeException refused) {
             close(loaded);
+            adapterLoaders.forEach(l -> close(l.getName(), l));
             throw refused;
         }
     }
@@ -283,9 +308,14 @@ public final class Plugins implements AutoCloseable {
         }
         Checked checked = checked(where, plugin, loader);
         Optional<Path> location = location(type);
-        Optional<String> from = location.map(l -> Files.isRegularFile(l) ? l.getFileName().toString() : l.toString());
+        Optional<String> from = location.map(Plugins::fileName);
         Optional<String> sha256 = location.filter(Files::isRegularFile).map(jar -> sha256(List.of(jar), where));
         return new Loaded("module", where, plugin, loader, Optional.empty(), checked.name(), checked.api(), version(type), sha256, from);
+    }
+
+    /** A jar's file name, or a directory's whole path. */
+    private static String fileName(Path location) {
+        return Files.isRegularFile(location) ? location.getFileName().toString() : location.toString();
     }
 
     /** The jar, or the directory of classes, {@code type} was loaded from; empty when that is no file. */
@@ -300,43 +330,58 @@ public final class Plugins implements AutoCloseable {
         }
     }
 
-    /** The plugins of {@code dir}, each entry of it one, added to {@code into} as each loads, so a refusal closes those before it. */
-    private static void plugins(Path dir, List<Loaded> into) {
+    /**
+     * The plugins of {@code dir}, each entry of it one, added to {@code into} as each loads, and each entry's adapters to
+     * {@code adapters}; the class loader of an entry with adapters and no plugin goes into {@code adapterLoaders}, so a refusal
+     * closes those before it.
+     */
+    private static void plugins(Path dir, List<Loaded> into, List<Adapters.Found> adapters, List<URLClassLoader> adapterLoaders) {
         if (!Files.isDirectory(dir)) throw new IllegalArgumentException(ENV + " names no directory: " + dir);
         List<Path> entries = list(dir, ENV + " " + dir);
         if (entries.size() > MAX_PLUGINS) {
             throw new IllegalArgumentException(ENV + " holds " + entries.size() + " entries; at most " + MAX_PLUGINS);
         }
         Gate gate = new Gate(Plugins.class.getClassLoader());
-        for (Path entry : entries) into.add(plugin(entry, gate));
+        for (Path entry : entries) {
+            String at = entry.getFileName().toString();
+            List<Path> jars = jars(entry, at);
+            URLClassLoader loader = new URLClassLoader("rail8-plugin-" + at, urls(jars), gate);
+            try {
+                List<Adapters.Found> found = Adapters.find(loader, type -> type.getClassLoader() == loader, "plugin " + at, type -> Optional.of(at));
+                Optional<Loaded> plugin = plugin(entry, at, jars, loader, found.isEmpty());
+                adapters.addAll(found);
+                if (plugin.isPresent()) into.add(plugin.get());
+                else adapterLoaders.add(loader);
+            } catch (RuntimeException refused) {
+                close(at, loader);
+                throw refused;
+            }
+        }
     }
 
-    /** The plugin of {@code entry}, its loader closed again when it is refused. */
-    private static Loaded plugin(Path entry, Gate gate) {
-        String at = entry.getFileName().toString();
+    /**
+     * The plugin of {@code entry}, whose jars {@code loader} reads; empty when they name none and {@code needed} is false, as for
+     * an entry that names adapters only.
+     */
+    private static Optional<Loaded> plugin(Path entry, String at, List<Path> jars, URLClassLoader loader, boolean needed) {
         String where = "plugin " + at;
-        List<Path> jars = jars(entry, at);
-        URLClassLoader loader = new URLClassLoader("rail8-plugin-" + at, urls(jars), gate);
+        List<ServiceLoader.Provider<Plugin>> own;
+        Plugin plugin;
         try {
-            List<ServiceLoader.Provider<Plugin>> own;
-            Plugin plugin;
-            try {
-                own = ServiceLoader.load(Plugin.class, loader).stream().filter(p -> p.type().getClassLoader() == loader).toList();
-                if (own.size() != 1) {
-                    throw new IllegalArgumentException(where + ": its jars name " + own.size() + " implementations of " + Plugin.class.getName()
-                            + " in META-INF/services; a plugin names exactly one");
-                }
-                plugin = withContext(loader, own.getFirst()::get);
-            } catch (ServiceConfigurationError | LinkageError broken) {
-                throw new IllegalArgumentException(where + ": its implementation cannot be built: " + broken, broken);
+            own = ServiceLoader.load(Plugin.class, loader).stream().filter(p -> p.type().getClassLoader() == loader).toList();
+            if (own.isEmpty() && !needed) return Optional.empty();
+            if (own.size() != 1) {
+                throw new IllegalArgumentException(where + ": its jars name " + own.size() + " implementations of " + Plugin.class.getName()
+                        + " in META-INF/services and " + (needed ? "no" : "some") + " implementations of " + Adapter.class.getName()
+                        + "; an entry names adapters, at most one plugin, or both");
             }
-            Checked checked = checked(where, plugin, loader);
-            return new Loaded("plugin", where, plugin, loader, Optional.of(loader), checked.name(), checked.api(), version(own.getFirst().type()),
-                    Optional.of(sha256(jars, where)), Optional.of(at));
-        } catch (RuntimeException refused) {
-            close(at, loader);
-            throw refused;
+            plugin = withContext(loader, own.getFirst()::get);
+        } catch (ServiceConfigurationError | LinkageError broken) {
+            throw new IllegalArgumentException(where + ": its implementation cannot be built: " + broken, broken);
         }
+        Checked checked = checked(where, plugin, loader);
+        return Optional.of(new Loaded("plugin", where, plugin, loader, Optional.of(loader), checked.name(), checked.api(), version(own.getFirst().type()),
+                Optional.of(sha256(jars, where)), Optional.of(at)));
     }
 
     /** The name and api of {@code plugin}, found at {@code where}, once they pass: a lower-case label, not {@code rail8}, an api this node loads. */
@@ -348,7 +393,7 @@ public final class Plugins implements AutoCloseable {
         }
         if (PLATFORM.equals(name)) throw new IllegalArgumentException(where + ": the name " + PLATFORM + " stands for the platform itself");
         String api = String.valueOf(call(where, loader, "api()", plugin::api, IllegalArgumentException::new));
-        if (!loads(Plugin.API, api)) {
+        if (!loads(Plugin.API, api) && !LEGACY_API.equals(api)) {
             throw new IllegalArgumentException(where + ": built against api " + api + ", which a node of api " + Plugin.API
                     + " does not load; build it again on the contract of api " + Plugin.API);
         }
@@ -376,16 +421,36 @@ public final class Plugins implements AutoCloseable {
     }
 
     /**
-     * Each module's components, then each plugin's, built over {@code context}; an {@link IllegalStateException} for a refusal
-     * (see the class comment), as {@code Node.start} does for two components of one scheme. Their schemes are what
-     * {@link #list()} lists from then on.
+     * Each module's components, then each plugin's, built over {@code context}, then each adapter as a component, begun over a
+     * scope of {@code context} ({@link Adapter#begin}); an {@link IllegalStateException} for a refusal (see the class comment),
+     * as {@code Node.start} does for two components of one scheme, and for an adapter whose type is a component's scheme or
+     * whose {@code begin} throws, naming it. Their schemes are what {@link #list()} lists from then on. Called once.
      */
     public List<Component> components(ComponentContext context) {
         Objects.requireNonNull(context, "context");
         Map<String, List<String>> owned = new HashMap<>();
-        List<Component> all = components(loaded, context, owned);
+        List<Component> all = new ArrayList<>(components(loaded, context, owned));
+        Map<String, String> owners = new HashMap<>();
+        for (Loaded l : loaded) owned.getOrDefault(l.name(), List.of()).forEach(scheme -> owners.put(scheme, l.who()));
+        for (Adapters.Found f : adapters) {
+            String other = owners.get(f.type());
+            if (other != null) throw new IllegalStateException(f.where() + ": the type " + f.type() + " is " + other + "'s scheme already");
+        }
+        for (Adapters.Found f : adapters) {
+            AdapterComponent component = new AdapterComponent(f.adapter(), f.description(), context);
+            try {
+                Adapters.call(f.where(), f.loader(), "begin()", () -> {
+                    f.adapter().begin(component.scope());
+                    return null;
+                });
+            } catch (IllegalArgumentException refused) {
+                throw new IllegalStateException(refused.getMessage(), refused.getCause());
+            }
+            begun.add(f);
+            all.add(component);
+        }
         schemes = Map.copyOf(owned);
-        return all;
+        return List.copyOf(all);
     }
 
     /**
@@ -588,21 +653,50 @@ public final class Plugins implements AutoCloseable {
      * <jar>}, {@code plugin <name> <version> (api <api>, sha256 <hex>) from <entry>}; {@code -} for a version or digest it has not.
      */
     public List<String> describe() {
-        return loaded.stream().map(l -> l.who() + " " + l.version().orElse("-") + " (api " + l.api() + ", sha256 " + l.sha256().orElse("-")
-                + ") from " + l.from().orElse("the class path")).toList();
+        List<String> lines = new ArrayList<>();
+        loaded.forEach(l -> lines.add(l.who() + " " + l.version().orElse("-") + " (api " + l.api() + ", sha256 " + l.sha256().orElse("-")
+                + ") from " + l.from().orElse("the class path")));
+        adapters.forEach(f -> lines.add("adapter " + f.type() + " " + f.version().orElse("-") + " (api " + f.description().api() + ") from "
+                + f.from().orElse("the class path")));
+        return List.copyOf(lines);
     }
 
-    /** Each module, then each plugin, with what it brings, in the order of {@link #describe()}. */
+    /**
+     * Each module, then each plugin, with what it brings, then each adapter (kind {@code adapter}, named by its type, which is
+     * its one scheme), in the order of {@link #describe()}.
+     */
     public List<Listed> list() {
         Map<String, List<String>> built = schemes;
-        return loaded.stream().map(l -> new Listed(l.kind(), l.name(), l.version(), l.api(), l.sha256(), l.from(), built.getOrDefault(l.name(), List.of()),
-                stepTypes.getOrDefault(l.name(), List.of()), languageNames.getOrDefault(l.name(), List.of()), commands.containsKey(l.name()))).toList();
+        List<Listed> listed = new ArrayList<>();
+        loaded.forEach(l -> listed.add(new Listed(l.kind(), l.name(), l.version(), l.api(), l.sha256(), l.from(), built.getOrDefault(l.name(), List.of()),
+                stepTypes.getOrDefault(l.name(), List.of()), languageNames.getOrDefault(l.name(), List.of()), commands.containsKey(l.name()))));
+        adapters.forEach(f -> listed.add(new Listed("adapter", f.type(), f.version(), f.description().api(), Optional.empty(), f.from(),
+                List.of(f.type()), List.of(), List.of(), false)));
+        return List.copyOf(listed);
     }
 
-    /** Closes every plugin's class loader; one that fails to close is logged and the others are still closed. */
+    /**
+     * Ends every adapter begun ({@link Adapter#end}), a failure or a throw logged, without waiting for its end to complete,
+     * then closes every plugin's class loader; one that fails to close is logged and the others are still closed.
+     */
     @Override
     public void close() {
+        List<Adapters.Found> ending;
+        synchronized (begun) {
+            ending = List.copyOf(begun);
+            begun.clear();
+        }
+        for (Adapters.Found f : ending) {
+            try {
+                Future<Void> ended = Adapters.call(f.where(), f.loader(), "end()", f.adapter()::end);
+                if (ended == null) LOG.log(System.Logger.Level.WARNING, f.where() + ": end() answered null");
+                else ended.onFailure(failed -> LOG.log(System.Logger.Level.WARNING, f.where() + ": end() failed", failed));
+            } catch (IllegalArgumentException failed) {
+                LOG.log(System.Logger.Level.WARNING, failed.getMessage(), failed.getCause());
+            }
+        }
         close(loaded);
+        adapterLoaders.forEach(l -> close(l.getName(), l));
     }
 
     private static void close(List<Loaded> loaded) {

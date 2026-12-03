@@ -16,6 +16,15 @@ import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
+import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.AdapterScope;
+import dev.rail8.api.adapter.Description;
+import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.Mode;
+import dev.rail8.api.adapter.Receive;
+import dev.rail8.api.adapter.ReceiveSide;
+import dev.rail8.api.adapter.Receives;
 import dev.rail8.api.plugin.AdminReply;
 import dev.rail8.api.plugin.AdminRequest;
 import dev.rail8.api.plugin.AdminService;
@@ -372,6 +381,12 @@ public final class PluginFixtures {
     }
 
     /** A plugin built against api 0.3, the contract before connections. */
+    /** A plugin named {@code on-api-04}, built against api 0.4, which a node loads while its components move onto adapters. */
+    public static final class OnApi04 implements Plugin {
+        @Override public String name() { return "on-api-04"; }
+        @Override public String api() { return "0.4"; }
+    }
+
     public static final class OnApi03 implements Plugin {
         @Override public String name() { return "on-api-03"; }
         @Override public String api() { return "0.3"; }
@@ -517,5 +532,70 @@ public final class PluginFixtures {
         @Override public String name() { return "tabbed"; }
         @Override public String api() { return API; }
         @Override public Optional<Command> command() { return Optional.of(new Says("<a>\tb")); }
+    }
+
+    /** The forms of the fixture adapters: a flow form with one field serving in, no connection. */
+    static final Forms HOOK_FORMS = new Forms(Settings.NONE, Settings.of(Field.text("topic", "Topic", "What it hears.").in()),
+            Map.of(Direction.IN, Forms.Reach.NO_CONNECTION));
+
+    /** The system property each fixture adapter's {@code end()} appends its type to, so a test reads it across class loaders. */
+    public static final String ENDED = "rail8.fixture.ended";
+
+    /** A receiving adapter of type {@code type} that listens one way: its part starts and stops at once. */
+    static Description hook(String type) {
+        return Description.of(type, Adapter.API).forms(HOOK_FORMS).receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY)).build();
+    }
+
+    /**
+     * An adapter of type {@code hook}. Its {@code begin} fails unless the thread's context class loader is its own, and its
+     * {@code end} appends {@code hook} to {@link #ENDED}.
+     */
+    public static final class Hook implements Receives {
+        @Override public Description describe() { return hook("hook"); }
+
+        @Override public void begin(AdapterScope scope) {
+            if (Thread.currentThread().getContextClassLoader() != Hook.class.getClassLoader()) {
+                throw new IllegalStateException("begin() ran with another context class loader");
+            }
+        }
+
+        @Override public Future<Void> end() {
+            System.setProperty(ENDED, System.getProperty(ENDED, "") + "hook;");
+            return Future.succeededFuture();
+        }
+
+        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+    }
+
+    /** A second adapter of type {@code hook}. */
+    public static final class HookAgain implements Receives {
+        @Override public Description describe() { return hook("hook"); }
+        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+    }
+
+    /** An adapter of type {@code acme}, the scheme of {@link Acme}'s component. */
+    public static final class AcmeAdapter implements Receives {
+        @Override public Description describe() { return hook("acme"); }
+        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+    }
+
+    /** An adapter of type {@code tap} whose {@code begin} throws. */
+    public static final class FailingBegin implements Receives {
+        @Override public Description describe() { return hook("tap"); }
+        @Override public void begin(AdapterScope scope) { throw new IllegalStateException("no begin today"); }
+        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+    }
+
+    /** An adapter of type {@code late} built against api 0.6. */
+    public static final class NextApiAdapter implements Receives {
+        @Override public Description describe() {
+            return Description.of("late", "0.6").forms(HOOK_FORMS).receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY)).build();
+        }
+        @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+    }
+
+    /** An adapter of type {@code mute} that declares a receive side and does not implement {@link Receives}. */
+    public static final class DeclaresWhatItLacks implements Adapter {
+        @Override public Description describe() { return hook("mute"); }
     }
 }
