@@ -1,7 +1,7 @@
 package dev.rail8.runtime.deploy;
 
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.Receive;
@@ -49,7 +49,7 @@ class ExchangeCheckTest {
                 Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))).receive(ReceiveSide.of(Mode.LISTENS, exchange)).build();
         Receives adapter = new Receives() {
             @Override public Description describe() { return d; }
-            @Override public Receive receive(EndpointScope endpoint) { return (Receive.Listener) Future::succeededFuture; }
+            @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
         };
         FakeRuntime rt = FakeRuntime.create();
         return new AdapterComponent(adapter, d, new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE));

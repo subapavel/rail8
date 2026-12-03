@@ -11,7 +11,7 @@ import dev.rail8.api.Refused;
 import dev.rail8.api.adapter.Arrival;
 import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
@@ -51,12 +51,12 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * The cases every adapter that receives passes, real or mock, over the scopes it is given: {@link TestScopes} by default, the
- * node's own when the node's tests run it. A test extends this class and supplies the adapter, the values of its endpoint and
+ * node's own when the node's tests run it. A test extends this class and supplies the adapter, the values of its input and
  * its partner: what sends one message to a started receive part in the adapter's protocol ({@link #send}).
  *
  * <p>The cases: a build opens nothing and takes no message before its start; each message of the partner reaches the flow
  * once, with its body intact, and the partner gets the flow's {@link Ack}; each kind of credential the receive side presents
- * is received, and an endpoint fails a kind it does not present; an arrival delivers once, also under two calls at once; a
+ * is received, and an input fails a kind it does not present; an arrival delivers once, also under two calls at once; a
  * body over the limit is not taken ({@link BodyNotTaken}) while the flow's own failure reaches the adapter as the flow's; a
  * body above the store's tree limit streams in; once stop began a caller is refused {@link Refused} {@code BUSY} and nothing
  * is stored; an arrival never delivered does not hold the stop; a body still streaming in when stop began is not handed to the
@@ -68,10 +68,10 @@ import static org.junit.jupiter.api.Assertions.fail;
 @Timeout(60)
 public abstract class AdapterContract {
 
-    /** The flow every case's endpoint belongs to. */
+    /** The flow every case's input belongs to. */
     protected static final String FLOW = "contract/in";
 
-    /** The body limit of every case's endpoint. */
+    /** The body limit of every case's input. */
     protected static final long MAX_BYTES = 8L * 1024 * 1024;
 
     private static Vertx vertx;
@@ -95,7 +95,7 @@ public abstract class AdapterContract {
     /** A fresh adapter under test, which receives; called once per case. */
     protected abstract Receives adapter();
 
-    /** The values of the fields of both forms that serve in, for the endpoint of every case. */
+    /** The values of the fields of both forms that serve in, for the input of every case. */
     protected abstract Map<String, Object> values();
 
     /**
@@ -158,7 +158,7 @@ public abstract class AdapterContract {
     }
 
     @Test
-    public void eachPresentedKindIsReceivedAndAnEndpointFailsAKindItDoesNotPresent() {
+    public void eachPresentedKindIsReceivedAndAnInputFailsAKindItDoesNotPresent() {
         Receives adapter = begun();
         Set<CredentialKind> declared = side(adapter).presentedKinds();
         Flow flow = new Flow();
@@ -166,9 +166,9 @@ public abstract class AdapterContract {
         for (CredentialKind kind : declared) {
             assertTrue(settled(send(adapter, run, presented(kind), body(kind.name()))).succeeded(), kind + " is received");
         }
-        assertTrue(settled(run.endpoint().arrive(nothing())).succeeded(), "a caller who presented nothing arrives");
+        assertTrue(settled(run.input().arrive(nothing())).succeeded(), "a caller who presented nothing arrives");
         for (CredentialKind kind : EnumSet.complementOf(enumSet(declared))) {
-            assertInstanceOf(IllegalStateException.class, settled(run.endpoint().arrive(presented(kind))).cause(), kind + " is not presented");
+            assertInstanceOf(IllegalStateException.class, settled(run.input().arrive(presented(kind))).cause(), kind + " is not presented");
         }
         assertEquals(declared.size(), flow.got.size());
         stopped(run);
@@ -179,7 +179,7 @@ public abstract class AdapterContract {
         Receives adapter = begun();
         Flow flow = new Flow();
         ReceiveRun run = started(receive(adapter, flow));
-        Arrival arrival = settled(run.endpoint().arrive(nothing())).result();
+        Arrival arrival = settled(run.input().arrive(nothing())).result();
         Future<Ack> first = arrival.deliver(Headers.empty(), Props.empty(), body("first"));
         Future<Ack> second = arrival.deliver(Headers.empty(), Props.empty(), body("second"));
         settled(first);
@@ -225,7 +225,7 @@ public abstract class AdapterContract {
         Flow flow = new Flow();
         ReceiveRun run = started(receive(adapter, flow));
         stopped(run);
-        Refused refused = assertInstanceOf(Refused.class, settled(run.endpoint().arrive(nothing())).cause());
+        Refused refused = assertInstanceOf(Refused.class, settled(run.input().arrive(nothing())).cause());
         assertEquals(Refused.Reason.BUSY, refused.reason());
         assertEquals(0, rt.blobs().objects());
         assertTrue(flow.got.isEmpty());
@@ -235,7 +235,7 @@ public abstract class AdapterContract {
     public void anArrivalNeverDeliveredDoesNotHoldTheStop() {
         Receives adapter = begun();
         ReceiveRun run = started(receive(adapter, new Flow()));
-        settled(run.endpoint().arrive(nothing())).result();
+        settled(run.input().arrive(nothing())).result();
         stopped(run);
     }
 
@@ -244,7 +244,7 @@ public abstract class AdapterContract {
         Receives adapter = begun();
         Flow flow = new Flow();
         ReceiveRun run = started(receive(adapter, flow));
-        Arrival arrival = settled(run.endpoint().arrive(nothing())).result();
+        Arrival arrival = settled(run.input().arrive(nothing())).result();
         Trickle body = new Trickle();
         Future<Ack> delivered = arrival.deliver(Headers.empty(), Props.empty(), body);
         body.push(Buffer.buffer("half"));
@@ -278,13 +278,13 @@ public abstract class AdapterContract {
         Receives adapter = begun();
         ReceiveRun run = started(receive(adapter, new Flow()));
         IllegalStateException first = new IllegalStateException("dropped");
-        run.endpoint().broken(first);
-        run.endpoint().broken(new IllegalStateException("dropped again"));
+        run.input().broken(first);
+        run.input().broken(new IllegalStateException("dropped again"));
         assertSame(first, settled(run.broken()).cause(), "the first break counts");
         stopped(run);
         ReceiveRun next = started(receive(adapter, new Flow()));
         Future<Void> stop = next.stop();
-        next.endpoint().broken(new IllegalStateException("while stopping"));
+        next.input().broken(new IllegalStateException("while stopping"));
         assertTrue(settled(stop).succeeded());
         assertFalse(next.broken().isComplete(), "a break during the stop changes nothing");
     }
@@ -321,7 +321,7 @@ public abstract class AdapterContract {
         Future<Void> start = run.start();
         waitFor(() -> held.starting.future().isComplete(), "the part's start was called");
         IllegalStateException early = new IllegalStateException("dropped while starting");
-        run.endpoint().broken(early);
+        run.input().broken(early);
         held.starting.future().result().complete();
         settled(start);
         assertSame(early, settled(run.broken()).cause(), "a break before the start ended counts");
@@ -413,7 +413,7 @@ public abstract class AdapterContract {
         @Override public Description describe() { return description; }
 
         @Override
-        public Receive receive(EndpointScope endpoint) {
+        public Receive receive(InputScope input) {
             return new Receive.Listener() {
                 @Override
                 public Future<Void> start() {

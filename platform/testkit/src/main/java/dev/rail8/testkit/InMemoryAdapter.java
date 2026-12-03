@@ -7,7 +7,7 @@ import dev.rail8.api.Presented;
 import dev.rail8.api.Props;
 import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.Receive;
@@ -26,7 +26,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * An adapter of type {@code memory} whose partner is in memory: a caller hands a message to the endpoint that listens on a
+ * An adapter of type {@code memory} whose partner is in memory: a caller hands a message to the input that listens on a
  * queue ({@link #send}). It listens on every node, receives a request and answers it or takes a message one way, and presents
  * the kinds it was built with. Its part listens on its queue from its start until its stop; a message sent to a queue nothing
  * listens on fails. It shows the smallest receive side, and the tests of the platform run the contract suite over it.
@@ -35,13 +35,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class InMemoryAdapter implements Receives {
 
-    /** The queue an endpoint listens on: a flow-form field serving in. */
-    public static final Field<String> QUEUE = Field.text("queue", "Queue", "The in-memory queue the endpoint listens on.").required().in();
+    /** The queue an input listens on: a flow-form field serving in. */
+    public static final Field<String> QUEUE = Field.text("queue", "Queue", "The in-memory queue the input listens on.").required().in();
 
     private static final Forms FORMS = new Forms(Settings.NONE, Settings.of(QUEUE), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION));
 
     private final Description description;
-    private final Map<String, EndpointScope> listening = new ConcurrentHashMap<>();
+    private final Map<String, InputScope> listening = new ConcurrentHashMap<>();
 
     /** An in-memory adapter whose callers present {@code kinds}. */
     public InMemoryAdapter(CredentialKind... kinds) {
@@ -55,34 +55,34 @@ public final class InMemoryAdapter implements Receives {
     }
 
     @Override
-    public Receive receive(EndpointScope endpoint) {
-        String queue = endpoint.get(QUEUE);
+    public Receive receive(InputScope input) {
+        String queue = input.get(QUEUE);
         return new Receive.Listener() {
             @Override
             public Future<Void> start() {
-                if (listening.putIfAbsent(queue, endpoint) != null) return Future.failedFuture(new IllegalStateException("queue " + queue + " is taken"));
+                if (listening.putIfAbsent(queue, input) != null) return Future.failedFuture(new IllegalStateException("queue " + queue + " is taken"));
                 return Future.succeededFuture();
             }
 
             @Override
             public Future<Void> stop() {
-                listening.remove(queue, endpoint);
+                listening.remove(queue, input);
                 return Future.succeededFuture();
             }
         };
     }
 
     /**
-     * One message from a caller who presented {@code presented}: handed to the endpoint listening on {@code queue}, which
+     * One message from a caller who presented {@code presented}: handed to the input listening on {@code queue}, which
      * completes with the flow's {@link Ack}; it fails as the arrival or the delivery failed, and when nothing listens there.
      * {@code body} is handed over paused.
      */
     public Future<Ack> send(String queue, Presented presented, Headers headers, ReadStream<Buffer> body) {
         Objects.requireNonNull(presented, "presented");
         Objects.requireNonNull(headers, "headers");
-        EndpointScope endpoint = listening.get(queue);
-        if (endpoint == null) return Future.failedFuture(new IllegalStateException("nothing listens on queue " + queue));
+        InputScope input = listening.get(queue);
+        if (input == null) return Future.failedFuture(new IllegalStateException("nothing listens on queue " + queue));
         body.pause();
-        return endpoint.arrive(presented).compose(arrival -> arrival.deliver(headers, Props.empty(), body));
+        return input.arrive(presented).compose(arrival -> arrival.deliver(headers, Props.empty(), body));
     }
 }

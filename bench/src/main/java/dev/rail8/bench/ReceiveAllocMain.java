@@ -10,7 +10,7 @@ import dev.rail8.api.Presented;
 import dev.rail8.api.Props;
 import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
@@ -43,9 +43,9 @@ import java.util.function.Supplier;
 
 /**
  * The heap bytes one received message costs on the node's side of the receive path, for the legacy entry and for an adapter's
- * endpoint: {@code --messages 200000 --warmup 50000 --batch 500 --body-bytes 256 --rounds 9}. The legacy path is what a plugin's consumer
+ * input: {@code --messages 200000 --warmup 50000 --batch 500 --body-bytes 256 --rounds 9}. The legacy path is what a plugin's consumer
  * did per message (the entry admitting every caller, a fresh id, the body written, the envelope, a virtual thread for the flow,
- * the answer on the caller's context); the native path is {@code arrive} then {@code deliver} of an endpoint. Both write into
+ * the answer on the caller's context); the native path is {@code arrive} then {@code deliver} of an input. Both write into
  * the same in-memory blob store and answer from a flow that acknowledges at once, so the two differ only in the path itself.
  * Prints bytes per message of each round, measured over every thread of the process, and the median of the rounds.
  *
@@ -77,8 +77,8 @@ public final class ReceiveAllocMain {
             Entry entry = Entry.of(p -> Future.succeededFuture(once(flowName, flow)));
             Supplier<Future<Ack>> legacy = () -> legacy(vertx, rt, flowName, entry, presented, body);
 
-            EndpointScope endpoint = endpoint(vertx, rt, flowName, flow);
-            Supplier<Future<Ack>> nativePath = () -> endpoint.arrive(presented)
+            InputScope input = input(vertx, rt, flowName, flow);
+            Supplier<Future<Ack>> nativePath = () -> input.arrive(presented)
                     .compose(arrival -> arrival.deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of(body))));
 
             drive(context, legacy, warmup, batch);
@@ -131,9 +131,9 @@ public final class ReceiveAllocMain {
         };
     }
 
-    /** A started endpoint of the node, as an adapter that listens gets it. */
-    private static EndpointScope endpoint(Vertx vertx, FakeRuntime rt, String flowName, Function<Envelope, Future<Ack>> flow) {
-        AtomicReference<EndpointScope> scope = new AtomicReference<>();
+    /** A started input of the node, as an adapter that listens gets it. */
+    private static InputScope input(Vertx vertx, FakeRuntime rt, String flowName, Function<Envelope, Future<Ack>> flow) {
+        AtomicReference<InputScope> scope = new AtomicReference<>();
         Receives adapter = new Receives() {
             private final Description description = Description.of("bench", Adapter.API)
                     .forms(new Forms(Settings.NONE, Settings.NONE, Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
@@ -142,8 +142,8 @@ public final class ReceiveAllocMain {
             @Override public Description describe() { return description; }
 
             @Override
-            public Receive receive(EndpointScope endpoint) {
-                scope.set(endpoint);
+            public Receive receive(InputScope input) {
+                scope.set(input);
                 return new Receive.Listener() {
                     @Override public Future<Void> start() { return Future.succeededFuture(); }
                     @Override public Future<Void> stop() { return Future.succeededFuture(); }

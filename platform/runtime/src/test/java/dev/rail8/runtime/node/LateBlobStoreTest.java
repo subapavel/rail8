@@ -13,7 +13,7 @@ import dev.rail8.api.Props;
 import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.Receive;
@@ -96,10 +96,10 @@ class LateBlobStoreTest {
         Vertx vertx = Vertx.vertx();
         try {
             late.bind(node);   // as the node binds it before it builds a flow
-            EndpointScope endpoint = endpoint(vertx, late, got);
+            InputScope input = input(vertx, late, got);
             Body body = BlobStoreContract.await(late.write(KEY, Buffer.buffer("held"), 100));
 
-            Ack ack = endpoint.arrive(NOTHING).await().deliver(Headers.empty(), Props.empty(), Keys.empty(), body).await();
+            Ack ack = input.arrive(NOTHING).await().deliver(Headers.empty(), Props.empty(), Keys.empty(), body).await();
 
             assertEquals(new Ack.Accepted(got.getFirst().id()), ack, "a body of the node's store is taken");
         } finally {
@@ -113,9 +113,9 @@ class LateBlobStoreTest {
         List<Envelope> got = new CopyOnWriteArrayList<>();
         Vertx vertx = Vertx.vertx();
         try {
-            EndpointScope endpoint = endpoint(vertx, late, got);
+            InputScope input = input(vertx, late, got);
 
-            Future<Ack> delivered = endpoint.arrive(NOTHING).await().deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of("x")));
+            Future<Ack> delivered = input.arrive(NOTHING).await().deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of("x")));
             delivered.otherwiseEmpty().await();
 
             assertInstanceOf(IllegalStateException.class, assertInstanceOf(BodyNotTaken.class, delivered.cause()).getCause(),
@@ -128,16 +128,16 @@ class LateBlobStoreTest {
 
     private static final Presented NOTHING = new Presented.Nothing(Presented.Via.of("127.0.0.1", false));
 
-    /** The started endpoint of an adapter whose context holds {@code blobs}, its flow adding each message to {@code got}. */
-    private static EndpointScope endpoint(Vertx vertx, LateBlobStore blobs, List<Envelope> got) {
-        AtomicReference<EndpointScope> scope = new AtomicReference<>();
+    /** The started input of an adapter whose context holds {@code blobs}, its flow adding each message to {@code got}. */
+    private static InputScope input(Vertx vertx, LateBlobStore blobs, List<Envelope> got) {
+        AtomicReference<InputScope> scope = new AtomicReference<>();
         Description description = Description.of("held", Adapter.API)
                 .forms(new Forms(Settings.NONE, Settings.NONE, Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
                 .receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY)).build();
         Receives adapter = new Receives() {
             @Override public Description describe() { return description; }
-            @Override public Receive receive(EndpointScope endpoint) {
-                scope.set(endpoint);
+            @Override public Receive receive(InputScope input) {
+                scope.set(input);
                 return (Receive.Listener) Future::succeededFuture;
             }
         };

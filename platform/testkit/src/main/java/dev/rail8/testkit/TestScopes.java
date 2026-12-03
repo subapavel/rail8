@@ -18,7 +18,7 @@ import dev.rail8.api.adapter.AdapterScope;
 import dev.rail8.api.adapter.Arrival;
 import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.EndpointScope;
+import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
@@ -46,10 +46,10 @@ import java.util.function.Function;
 
 /**
  * The scopes of the adapter contract for a test, over a {@link FakeRuntime}: its fake clock and timer, its sequential ids and
- * its in-memory blob store. They do what the node does: {@link EndpointScope#arrive} admits every caller with a kind the
+ * its in-memory blob store. They do what the node does: {@link InputScope#arrive} admits every caller with a kind the
  * receive side presents, and {@link Arrival#deliver} mints the id, streams the body into the store within the limit, builds
  * the envelope and hands it to the flow on a virtual thread of its own, once per arrival, completing on the caller's context.
- * A stopped endpoint refuses with {@link Refused} {@code BUSY}, and a body stored after its stop began is not handed on. There
+ * A stopped input refuses with {@link Refused} {@code BUSY}, and a body stored after its stop began is not handed on. There
  * is no HTTP port: {@link AdapterScope#http()} is {@link HttpIngress#NONE}.
  *
  * @since 0.5
@@ -77,8 +77,8 @@ public final class TestScopes implements Scopes {
     public ReceiveRun receive(Receives adapter, Description description, String flow, Map<String, Object> values, long maxBodyBytes,
                               Function<Envelope, Future<Ack>> delivery) {
         Set<CredentialKind> kinds = description.receive().map(ReceiveSide::presentedKinds).orElse(Set.of());
-        TestEndpoint endpoint = new TestEndpoint(adapter(adapter, description), flow, maxBodyBytes, values, kinds, delivery);
-        return new Run(adapter, endpoint);
+        TestInput input = new TestInput(adapter(adapter, description), flow, maxBodyBytes, values, kinds, delivery);
+        return new Run(adapter, input);
     }
 
     @Override
@@ -92,22 +92,22 @@ public final class TestScopes implements Scopes {
     /** One build of the receive part. */
     private static final class Run implements ReceiveRun {
         private final Receives adapter;
-        private final TestEndpoint endpoint;
+        private final TestInput input;
         private final Promise<Void> started = Promise.promise();
         private volatile Receive.@Nullable Listener part;
 
-        Run(Receives adapter, TestEndpoint endpoint) {
+        Run(Receives adapter, TestInput input) {
             this.adapter = adapter;
-            this.endpoint = endpoint;
+            this.input = input;
         }
 
-        @Override public EndpointScope endpoint() { return endpoint; }
+        @Override public InputScope input() { return input; }
 
         @Override
         public Future<Void> start() {
             Thread.ofVirtual().name("testkit-receive").start(() -> {
                 try {
-                    if (!(adapter.receive(endpoint) instanceof Receive.Listener listener)) {
+                    if (!(adapter.receive(input) instanceof Receive.Listener listener)) {
                         throw new IllegalStateException("the receive part of a listening or connecting side is no Listener");
                     }
                     part = listener;
@@ -121,7 +121,7 @@ public final class TestScopes implements Scopes {
 
         @Override
         public Future<Void> stop() {
-            Future<Void> drained = endpoint.stop();
+            Future<Void> drained = input.stop();
             Future<Void> stopped = started.future().transform(settled -> {
                 Receive.Listener listener = part;
                 return listener == null ? Future.succeededFuture() : Future.<Void>future(done -> listener.stop().onComplete(done));
@@ -129,11 +129,11 @@ public final class TestScopes implements Scopes {
             return Future.join(drained, stopped).mapEmpty();
         }
 
-        @Override public Future<Void> broken() { return endpoint.broken.future(); }
+        @Override public Future<Void> broken() { return input.broken.future(); }
     }
 
-    /** One endpoint of one build. */
-    private final class TestEndpoint implements EndpointScope {
+    /** One input of one build. */
+    private final class TestInput implements InputScope {
         private final AdapterScope adapter;
         private final String flow;
         private final long maxBodyBytes;
@@ -145,7 +145,7 @@ public final class TestScopes implements Scopes {
         private final AtomicInteger inFlight = new AtomicInteger();
         private volatile boolean stopping;
 
-        TestEndpoint(AdapterScope adapter, String flow, long maxBodyBytes, Map<String, Object> values, Set<CredentialKind> kinds,
+        TestInput(AdapterScope adapter, String flow, long maxBodyBytes, Map<String, Object> values, Set<CredentialKind> kinds,
                      Function<Envelope, Future<Ack>> delivery) {
             this.adapter = adapter;
             this.flow = Objects.requireNonNull(flow, "flow");
@@ -170,7 +170,7 @@ public final class TestScopes implements Scopes {
         public <T> T get(Field<T> field) {
             if (!field.alwaysSet()) throw new IllegalStateException("field '" + field.name() + "' may be unset: read it with find");
             T value = find(field);
-            if (value == null) throw new IllegalStateException("field '" + field.name() + "' is not a field of this endpoint");
+            if (value == null) throw new IllegalStateException("field '" + field.name() + "' is not a field of this input");
             return value;
         }
 
@@ -192,7 +192,7 @@ public final class TestScopes implements Scopes {
             Objects.requireNonNull(presented, "presented");
             CredentialKind kind = kind(presented);
             if (kind != null && !kinds.contains(kind)) {
-                return Future.failedFuture(new IllegalStateException("the endpoint presents no " + kind + ": its description declares " + kinds));
+                return Future.failedFuture(new IllegalStateException("the input presents no " + kind + ": its description declares " + kinds));
             }
             if (stopping) return Future.failedFuture(BUSY);
             return Future.succeededFuture(new TestArrival(this));
@@ -229,12 +229,12 @@ public final class TestScopes implements Scopes {
 
     /** One message. */
     private final class TestArrival implements Arrival {
-        private final TestEndpoint endpoint;
+        private final TestInput input;
         private final AtomicBoolean taken = new AtomicBoolean();
         private @Nullable String id;
 
-        TestArrival(TestEndpoint endpoint) {
-            this.endpoint = endpoint;
+        TestArrival(TestInput input) {
+            this.input = input;
         }
 
         @Override
@@ -243,7 +243,7 @@ public final class TestScopes implements Scopes {
             return id;
         }
 
-        @Override public String flow() { return endpoint.flow; }
+        @Override public String flow() { return input.flow; }
 
         @Override
         public Future<Ack> deliver(Headers headers, Props props, ReadStream<Buffer> body) {
@@ -251,13 +251,13 @@ public final class TestScopes implements Scopes {
             Objects.requireNonNull(props, "props");
             Objects.requireNonNull(body, "body");
             if (!taken.compareAndSet(false, true)) return Future.failedFuture(new IllegalStateException("an arrival delivers once"));
-            if (endpoint.stopping) return Future.failedFuture(BUSY);
+            if (input.stopping) return Future.failedFuture(BUSY);
             String messageId = messageId();
             Context context = Vertx.currentContext();
             Promise<Ack> answer = Promise.promise();
-            rt.blobs().write(BlobKey.body(messageId, 0), body, endpoint.maxBodyBytes).onComplete(written -> {
+            rt.blobs().write(BlobKey.body(messageId, 0), body, input.maxBodyBytes).onComplete(written -> {
                 if (written.failed()) answer.fail(new BodyNotTaken(written.cause()));
-                else run(new Envelope(messageId, endpoint.flow, 0, headers, props, Keys.empty(), written.result(), Map.of(), new Views()), answer);
+                else run(new Envelope(messageId, input.flow, 0, headers, props, Keys.empty(), written.result(), Map.of(), new Views()), answer);
             });
             return on(context, answer.future());
         }
@@ -269,27 +269,27 @@ public final class TestScopes implements Scopes {
             Objects.requireNonNull(keys, "keys");
             Objects.requireNonNull(body, "body");
             if (!taken.compareAndSet(false, true)) return Future.failedFuture(new IllegalStateException("an arrival delivers once"));
-            if (endpoint.stopping) return Future.failedFuture(BUSY);
+            if (input.stopping) return Future.failedFuture(BUSY);
             if (body.store() != rt.blobs()) {
                 return Future.failedFuture(new BodyNotTaken(new IllegalArgumentException("the body " + body.key() + " is not in the runtime's blob store")));
             }
-            if (body.size() > endpoint.maxBodyBytes) {
-                return Future.failedFuture(new BodyNotTaken(new BodyTooLargeException(body.key(), body.size(), endpoint.maxBodyBytes)));
+            if (body.size() > input.maxBodyBytes) {
+                return Future.failedFuture(new BodyNotTaken(new BodyTooLargeException(body.key(), body.size(), input.maxBodyBytes)));
             }
             Context context = Vertx.currentContext();
             Promise<Ack> answer = Promise.promise();
-            run(new Envelope(messageId(), endpoint.flow, 0, headers, props, keys, body, Map.of(), new Views()), answer);
+            run(new Envelope(messageId(), input.flow, 0, headers, props, keys, body, Map.of(), new Views()), answer);
             return on(context, answer.future());
         }
 
         private void run(Envelope in, Promise<Ack> answer) {
-            if (!endpoint.enter()) {
+            if (!input.enter()) {
                 answer.fail(BUSY);
                 return;
             }
-            Thread.ofVirtual().name("testkit-in-" + endpoint.flow).start(() -> Future.<Ack>future(ran -> endpoint.delivery.apply(in).onComplete(ran))
+            Thread.ofVirtual().name("testkit-in-" + input.flow).start(() -> Future.<Ack>future(ran -> input.delivery.apply(in).onComplete(ran))
                     .onComplete(done -> {
-                        endpoint.leave();
+                        input.leave();
                         answer.handle(done);
                     }));
         }

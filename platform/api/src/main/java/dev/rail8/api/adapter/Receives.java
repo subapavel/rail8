@@ -8,9 +8,9 @@ package dev.rail8.api.adapter;
 public interface Receives extends Adapter {
 
     /**
-     * The receive part of one flow's entry point, its endpoint. Called on a virtual thread at each deploy, restore and
-     * restart of that endpoint, each time with a scope of its own. Opens nothing and reads no secret's value. A throw is a
+     * The receive part of one flow's entry point, its input. Called on a virtual thread at each deploy, restore and
+     * restart of that input, each time with a scope of its own. Opens nothing and reads no secret's value. A throw is a
      * failed start.
      */
-    Receive receive(EndpointScope endpoint);
+    Receive receive(InputScope input);
 }
