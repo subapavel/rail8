@@ -307,6 +307,7 @@ public abstract class AdapterContract {
         Future<Void> start = run.start();
         waitFor(() -> held.starting.future().isComplete(), "the part's start was called");
         Future<Void> stop = run.stop();
+        assertFalse(stop.isComplete(), "the stop waits for the start to end");
         held.starting.future().result().complete();
         settled(start);
         assertTrue(settled(stop).succeeded(), "the stop completes once the start ended");
