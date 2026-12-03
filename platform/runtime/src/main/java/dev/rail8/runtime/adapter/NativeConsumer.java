@@ -66,6 +66,11 @@ final class NativeConsumer implements dev.rail8.api.Consumer, LeaseGate {
         return Future.join(drained, stopped).mapEmpty();
     }
 
+    /** The endpoint this build was given. */
+    NativeEndpoint endpoint() {
+        return endpoint;
+    }
+
     @Override
     public void leaseUntil(Instant until) {
         endpoint.leaseUntil(until.isBefore(Instant.EPOCH) ? Long.MIN_VALUE : until.toEpochMilli());

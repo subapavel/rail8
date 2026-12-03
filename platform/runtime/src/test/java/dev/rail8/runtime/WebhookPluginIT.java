@@ -36,7 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * A node started as {@code Main} starts one, with the jar of the sample webhook plugin (examples/webhook-plugin) in
  * {@code RAIL8_PLUGINS}: the sample's package deploys over the admin API, and an order posted to its webhook endpoint passes
- * through the plugin's consumer and producer to a partner, whose reply is the answer. The message is recorded under its flow.
+ * through the plugin's consumer and producer to a partner, whose reply is the answer. The message is recorded under its flow. The
+ * same holds for the sample's jar as it was built against api 0.4.
  */
 class WebhookPluginIT {
 
@@ -98,8 +99,12 @@ class WebhookPluginIT {
      * the tests' class path, where the node would find it as a module.
      */
     Path plugins() throws Exception {
-        Path jar = Path.of("target/test-plugins/rail8-plugin-webhook.jar");
-        assertTrue(Files.isRegularFile(jar), "the build copied the sample's jar: " + jar.toAbsolutePath());
+        return plugins(Path.of("target/test-plugins/rail8-plugin-webhook.jar"));
+    }
+
+    /** A plugin directory holding {@code jar}. */
+    Path plugins(Path jar) throws Exception {
+        assertTrue(Files.isRegularFile(jar), "the sample's jar is there: " + jar.toAbsolutePath());
         Path plugins = Files.createDirectories(dir.resolve("plugins"));
         Files.copy(jar, plugins.resolve("webhook.jar"));
         return plugins;
@@ -120,6 +125,17 @@ class WebhookPluginIT {
 
     @Test
     void anOrderPassesThroughThePluginsConsumerAndProducer() throws Exception {
+        passesThrough(plugins());
+    }
+
+    /** The sample's jar as it was built against api 0.4, kept unchanged: it loads on this node and runs the sample's flow. */
+    @Test
+    void aPluginBuiltAgainstApi04RunsTheSamplesFlow() throws Exception {
+        passesThrough(plugins(Path.of("src/test/resources/api-0.4/rail8-plugin-webhook.jar")));
+    }
+
+    /** A node with the plugin directory {@code plugins} deploys the sample's package, and an order passes through its flow. */
+    private void passesThrough(Path plugins) throws Exception {
         List<String> partnerSaw = new CopyOnWriteArrayList<>();
         List<String> messageIds = new CopyOnWriteArrayList<>();
         partner = vertx.createHttpServer().requestHandler(req -> req.body().onSuccess(body -> {
@@ -131,7 +147,7 @@ class WebhookPluginIT {
         int http = Ports.free();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         PrintStream errors = new PrintStream(err, true, StandardCharsets.UTF_8);
-        started = OnVirtualThread.call(() -> Main.start(env(admin, http, plugins()), errors));
+        started = OnVirtualThread.call(() -> Main.start(env(admin, http, plugins), errors));
         assertEquals(0, started.code(), "the node starts with the plugin: " + err.toString(StandardCharsets.UTF_8));
 
         try (HttpClient client = NodeIT.http()) {
