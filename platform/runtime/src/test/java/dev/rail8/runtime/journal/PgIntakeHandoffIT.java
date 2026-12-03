@@ -373,12 +373,13 @@ class PgIntakeHandoffIT {
         until(() -> rt.timer().nextDelay().equals(LEASE), () -> "the lease-end wake armed at now + lease; next due in " + rt.timer().nextDelay());
 
         rt.clock().advance(LEASE.minusMillis(1));
-        assertEquals(1, claims.calls.get(), "nothing claims it before its lease end");
+        until(() -> claims.calls.get() == 2 && claims.answered.get() == 2, () -> "the worker woken once its slot was given back; claims " + claims.calls);
+        assertEquals(List.of(), claims.items, "nothing claims it before its lease end: still leased");
         assertEquals(List.of(), hold.entries("m-doubt"), "the in-doubt slot was cancelled, not run");
         db.pool().query("update work set locked_until = now() - interval '1 second' where id = 'm-doubt'").execute().await();   // the lease ends on the database clock
         rt.clock().advance(Duration.ofMillis(1));   // the one wake armed at now + lease
         until(() -> hold.entries("m-doubt").size() == 1, () -> "claimed at its lease end; claims " + claims.calls + ", items " + claims.items);
-        assertEquals(2, claims.calls.get(), "one claim, at the lease end");
+        assertEquals(3, claims.calls.get(), "one claim more, at the lease end");
         assertEquals(List.of("enter m-doubt@2"), hold.entries("m-doubt"), "run once, its second hand-out");
         assertEquals(1, row("m-doubt").doubts(), "a re-take of a row its holder may have run counts a doubt (A5)");
         hold.releaseAll();
@@ -459,6 +460,23 @@ class PgIntakeHandoffIT {
         until(() -> hold.entries("m-doubt").size() == 1, () -> "claimed at once; claims " + claims.calls + ", events " + hold.events);
         assertEquals(List.of("enter m-doubt@1"), hold.entries("m-doubt"), "its first attempt");
         assertEquals(1, row("m-doubt").attempts(), "the claim's attempt, the save's given back");
+        hold.releaseAll();
+    }
+
+    /** A give-back the server holds up never holds up the settlement: the save settles at once, and its row is claimed once the give-back lands. */
+    @Test
+    void aGiveBackHeldUpNeverHoldsUpTheSettlement() throws Exception {
+        PgWire.ErrorReply lost = wire.errorReplyTo(PgWire.query("COMMIT"), "XX000", "an error after the commit, by the test");
+        Future<String> saved = settled(start("m-doubt", null));
+        lost.awaitDone();
+        assertTrue(saved.failed(), "in doubt: fails");
+        PgWire.Held uncount = wire.holdNext(PgWire.statementStarting("update work set locked_by = null, locked_until = null, attempts = attempts - 1"));
+        java.util.concurrent.CompletableFuture<List<JournalRef>> settling = new java.util.concurrent.CompletableFuture<>();
+        Thread.ofVirtual().start(() -> settling.complete(List.copyOf(intake.openSaves())));
+        assertEquals(List.of(), settling.get(10, java.util.concurrent.TimeUnit.SECONDS), "settled committed while its give-back waits");
+        uncount.awaitReached();
+        uncount.release();
+        until(() -> hold.entries("m-doubt").size() == 1, () -> "claimed once given back; events " + hold.events);
         hold.releaseAll();
     }
 
