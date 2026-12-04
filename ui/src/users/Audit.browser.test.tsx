@@ -86,7 +86,7 @@ describe('Audit', () => {
     expect(read).toHaveBeenCalledWith({});
 
     await page.getByRole('button', { name: 'Load more', exact: false }).click();
-    await expect.element(rows().nth(5)).toHaveTextContent('2026-11-24T08:30:00ZUsed the emergency keyemergency-keyemergency-keyEmergency key-');
+    await expect.element(rows().nth(5)).toHaveTextContent('2026-11-24T08:30:00ZUsed the emergency keyEmergency keyEmergency keyEmergency key-');
     expect(read).toHaveBeenLastCalledWith({}, '3');
     await page.getByRole('button', { name: 'Load more', exact: false }).click();
     await expect.element(rows().nth(7)).toHaveTextContent('2026-11-23T08:00:00ZLogged inUser alicealiceSession-');
@@ -212,6 +212,12 @@ describe('Audit', () => {
     clock += 250;
     waiting.shift()?.();
     await expect.element(page.getByRole('button', { name: /Exporting 28 rows/ })).toBeVisible();
+  });
+
+  test('shows a row\'s detail without the id of the token it names', async () => {
+    render(fakeAuditApi([entry(1, '2026-11-24T10:00:00Z', 'token.issue', 'alice', { subject: 'user/ci-deploy', detail: { token: 'aaaa000000000001', name: 'ci' } })]));
+    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T10:00:00ZIssued a tokenUser ci-deployaliceSession{"name":"ci"}');
+    expect(table().element().textContent).not.toContain('aaaa000000000001');
   });
 
   test('says when the audit could not be read, in place of the rows, and reads it again', async () => {

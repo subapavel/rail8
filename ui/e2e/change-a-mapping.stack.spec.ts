@@ -181,7 +181,7 @@ async function walk(page: Page, request: APIRequestContext) {
 
   await menu(page, 'Messages');
   await shown(page).getByRole('combobox', { name: 'Flow' }).click();
-  await page.getByRole('option', { name: 'demo/greet', exact: true }).click();
+  await page.getByRole('option', { name: 'greet in demo', exact: true }).click();
   const list = shown(page).getByRole('table', { name: 'Messages' });
   // newest first: the top row is the message just sent
   await list.getByRole('row').filter({ hasText: 'Completed' }).first().getByRole('button').first().click();

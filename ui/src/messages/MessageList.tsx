@@ -6,7 +6,7 @@ import { msg, say, useText, type Message, type Texts } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import { AdminError, type AdminApi, type Counts, type Listed, type ListQuery, type Status } from './admin';
-import { duration } from './progress';
+import { duration, flowWords } from './progress';
 
 export interface MessageListProps {
   api: AdminApi;
@@ -124,9 +124,9 @@ function columnsIn(texts: Texts, flows: Flows): ProColumns<Listed, 'text'>[] {
         ...select,
         'aria-label': t('messages.flow'),
         disabled: flows.kind !== 'loaded',
-        options: [{ label: t('messages.flow.all'), value: '' }, ...(flows.kind === 'loaded' ? flows.ids.map((value) => ({ label: value, value })) : [])],
+        options: [{ label: t('messages.flow.all'), value: '' }, ...(flows.kind === 'loaded' ? flows.ids.map((value) => ({ label: flowWords(texts, value), value })) : [])],
       },
-      render: (_, row) => row.flow,
+      render: (_, row) => flowWords(texts, row.flow),
     },
     {
       title: t('messages.status'),
