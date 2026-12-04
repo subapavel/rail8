@@ -672,8 +672,8 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
     }
 
     /**
-     * A save writes each exclusive input's mode and schedule, its slots from the database's clock; the lock reads the package's
-     * paused inputs for the deploy's answer; a missing row in rounds is made with its schedule and slots; a delete ends the pause.
+     * A save writes each exclusive input's mode and schedule, its slots from the database's clock, and reads the package's
+     * paused inputs in its own transaction, for the deploy's answer; a missing row in rounds is made with its schedule and slots; a delete ends the pause.
      */
     @Test
     void aSaveWritesTheModeAndScheduleOfEachInputAndTheLockNamesThePausedOnes() {
@@ -693,13 +693,17 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
             Row b = pool.query("select mode, schedule, next_at from inputs where place = 'b'").execute().await().iterator().next();
             assertEquals("connection", b.getString("mode"));
             assertEquals(null, b.getString("schedule"));
-            assertEquals(List.of(), lock.paused("shop").await());
+            assertEquals(List.of(), lock.paused());
 
             pool.query("update inputs set paused = true where place = 'a'").execute().await();
-            assertEquals(List.of("shop/orders"), lock.paused("shop").await(), "the paused inputs of the package");
-            assertEquals(List.of(), lock.paused("billing").await(), "and of no other");
+            pool.query("insert into inputs (place, flow, revision, mode, paused) values ('z', 'billing/fees', 'r1', 'rounds', true)").execute().await();
+            assertEquals(List.of(), lock.paused(), "read by the save, not after it");
+            lock.save(record("shop", "1.0.1", C_1, SHA_1, AT), Map.of(), null,
+                    List.of(new Inputs.Placed("a", "shop/orders", "r2", Mode.ROUNDS, every), connection("b", "shop/stock", "r2")), BY, new JsonObject()).await();
+            assertEquals(List.of("shop/orders"), lock.paused(), "the paused inputs of the package, kept by the deploy, read in its save");
+            lock.save(record("shop", "1.0.2", C_1, SHA_1, AT), BY, new JsonObject()).await();
+            assertEquals(List.of("shop/orders"), lock.paused(), "a save that writes no inputs keeps the last read");
             lock.delete("shop", BY, new JsonObject()).await();
-            assertEquals(List.of(), lock.paused("shop").await(), "the undeploy ended the pause");
             assertFalse(pool.query("select paused from inputs where place = 'a'").execute().await().iterator().next().getBoolean(0));
         } finally {
             lock.close().await();

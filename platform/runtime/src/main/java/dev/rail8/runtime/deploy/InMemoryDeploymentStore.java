@@ -172,6 +172,8 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
     private final class Held implements PoolLock {
         private final Snapshot pool;
         private long read;
+        /** The paused inputs the last save that wrote the package's inputs read with them. */
+        private List<String> paused = List.of();
 
         Held(Snapshot pool) {
             this.pool = pool;
@@ -262,6 +264,7 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
                 }
                 if (inputs != null && membership != null) {
                     membership.inputs().deploy(name + "/", inputs);
+                    paused = membership.inputs().paused(name + "/");
                 }
                 audited.add(row);
                 read = ++generation;
@@ -270,8 +273,10 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
         }
 
         @Override
-        public Future<List<String>> paused(String name) {
-            return Future.succeededFuture(membership == null ? List.of() : membership.inputs().paused(name + "/"));
+        public List<String> paused() {
+            synchronized (InMemoryDeploymentStore.this) {
+                return paused;
+            }
         }
 
         @Override
