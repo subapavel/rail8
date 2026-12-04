@@ -57,9 +57,10 @@ A page uses PageContainer's own slots and nothing beside them:
 | `tabList` | the page's own tabs, each with its count when it lists things |
 | children | the sections, one titled card each |
 
-A page shows no explaining text: what a screen is for and how the platform works is the documentation's. An action
-everyone knows by its icon, such as Refresh, is an icon button (`Button` with `icon` and no text) inside a `Tooltip`
-that names it, with that name as its `aria-label`; every other action is a button with its text.
+A page shows no explaining text: what a screen is for and how the platform works is the documentation's. Every button
+of a page carries its action's icon (see Actions and their icons). An action everyone knows by its icon, such as
+Refresh, may be an icon button (`Button` with `icon` and no text) inside a `Tooltip` that names it, with that name as its
+`aria-label`; every other action of a page is a button with its icon and its text.
 
 ## A list page
 
@@ -76,7 +77,9 @@ Reference: Pro's Search Table; in Rail8, Packages (`packages-*.png`, `packages-s
   instead, as Messages does.
 - Plain columns: one fact per column, one line where it fits. The details of an object belong on its own page.
 - The name column is a link (`Button type="link"` with the class `rail8-link`) that opens the object's tab.
-- The status column is the status vocabulary below.
+- The status column is the status vocabulary below; a kind column shows its kind's icon with its word; a user is their
+  name with the avatar of their initials (`UserName`).
+- The actions column is `RowActions` (see Actions and their icons).
 - A text column that tells objects apart, such as a description, takes the width the other columns leave and is cut
   to one line (`Typography.Text` with `ellipsis`), whole on hover; every other column is as wide as its content, on
   one line. The table's class `rail8-one-line` and that column's class `rail8-fill` do this.
@@ -94,7 +97,7 @@ Reference: Pro's Advanced Profile; in Rail8, a package's tab (`package-*.png`).
   while it is empty.
 - The actions in `extra`.
 - The facts in `content` as `Descriptions size="small" column={2}`.
-- The key state in `extraContent` as Statistics, a status with its dot.
+- The key state in `extraContent` as Statistics, a status as its tag.
 - The object's views in `tabList`. A view stays mounted once shown, so it keeps its open rows and the pages it read.
 - Below, the shown view's sections, each a titled card. Two cards stand side by side from the `xl` breakpoint on
   (`Row` with the `marginLG` gutter, `Col xs={24} xl={12}`).
@@ -121,8 +124,12 @@ needs every pixel. Their toolbar and panes are their own.
 
 ## Tables
 
-- `size="small"`.
-- Text columns share the width. A column of short, fixed content (a status, a change, an id, a count) gets a `width`.
+- `size="small"`; the theme pads its cells by `paddingSM`, so a row stands as tall as a control, and a row shows its
+  hover background.
+- The table takes the card's whole width. The column that tells rows apart most, such as a description or the users of
+  a secret, takes what the others leave and wraps; a column of short content (a kind, a state, a date with its user,
+  the actions) keeps to one line (class `rail8-nowrap`) or gets a `width`. No column is so narrow that a date or a word
+  breaks.
 - Numbers align right.
 - An empty cell shows `-`.
 - An id or a commit is `Typography.Text code`.
@@ -140,17 +147,52 @@ The content area always shows one of these.
 | Failed | `Alert type="error" showIcon`: "The … could not be read", the reason, and Try again as its action |
 | Partly read | `Alert type="warning" showIcon` above the content, saying what is missing |
 
+## Actions and their icons
+
+Every action shows its icon, and one action has the same icon on every screen, in a row, on a page and in a menu.
+`ActionIcon` in `ui/src/rows.tsx` holds them; an action with no icon there gets one there first.
+
+| Action | Icon |
+| --- | --- |
+| Refresh | `ReloadOutlined` |
+| New, Create | `PlusOutlined` |
+| Edit, Overwrite, Change | `EditOutlined` |
+| Delete | `DeleteOutlined` |
+| More actions | `EllipsisOutlined` |
+| Roles | `SafetyOutlined` |
+| Block | `StopOutlined` |
+| Unblock | `UnlockOutlined` |
+| Reset password | `LockOutlined` |
+| New token | `KeyOutlined` |
+| Revoke | `DisconnectOutlined` |
+| End sessions | `LogoutOutlined` |
+
+The actions of a row are one `RowActions` in the last column:
+
+- Up to two actions show as link buttons with their icon and their text.
+- With more, the frequent ones show as their icon alone (`type="text"`), named by a `Tooltip` and an `aria-label`, and
+  the rare ones (`rare`) go to a menu behind More actions, its icon alone.
+- An action that destroys or takes away (`danger`), such as Delete, Block or Revoke, is in the danger colour.
+- An action that cannot be undone asks first (`confirm`): a shown one in a `Popconfirm`, one of the menu in a dialog,
+  each with the action's name as its answer.
+- An action the caller may not do is disabled and says why (`may`): a shown one in its tooltip, one of the menu under
+  its name.
+
+A kind of object shows its icon before its word (`KindWord`): a person `UserOutlined`, a technical account
+`RobotOutlined`, a plain value `FieldStringOutlined`, credentials `IdcardOutlined`, a key pair `FileProtectOutlined`.
+
 ## Status vocabulary
 
-A status is a dot with its word (`Badge status="…" text="…"`), never a colour alone, and means the same on every screen:
+A status is a tag in its status's colour with its icon and its word (`StateTag status="…" text="…"`), never a colour or
+an icon alone, and means the same on every screen. The icons of the states are theirs alone: no action takes one.
 
-| Badge | Means | Examples |
-| --- | --- | --- |
-| `success` | done, in line | Completed, Deployed, Added, Runs on *node* |
-| `processing` | under way, or ahead | Running, Ahead *n*, Renamed |
-| `warning` | works, needs a look | Behind *n*, Deployed with changes since, Modified, Merge in progress |
-| `error` | failed or gone | Failed, Deleted |
-| `default` | none, unknown, stopped | Not running on *node*, Unknown, Other commit, Cancelled |
+| Status | Icon | Means | Examples |
+| --- | --- | --- | --- |
+| `success` | `CheckCircleOutlined` | done, in line | Completed, Deployed, Added, Runs on *node* |
+| `processing` | `SyncOutlined` | under way, or ahead | Running, Ahead *n*, Renamed |
+| `warning` | `ExclamationCircleOutlined` | works, needs a look | Behind *n*, Deployed with changes since, Modified, Merge in progress |
+| `error` | `CloseCircleOutlined` | failed or gone | Failed, Deleted |
+| `default` | `MinusCircleOutlined` | none, unknown, stopped | Not running on *node*, Unknown, Other commit, Cancelled |
 
 ## Sizes, spacing and colour
 

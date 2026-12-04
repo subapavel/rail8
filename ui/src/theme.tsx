@@ -21,6 +21,12 @@ export const useRail8Mode = () => useContext(ModeContext);
 
 const preference = 'rail8.theme';
 
+/** The global tokens of both modes, which differ only in colour. */
+const TOKEN = { fontFamily: 'Inter, "Segoe UI", sans-serif', fontSize: 16, borderRadius: 5 };
+
+/** A table's rows stand as tall as a control with its label: the compact size's small cells, padded by `paddingSM` above and below. */
+const ROW_PADDING = theme.getDesignToken({ algorithm: theme.compactAlgorithm, token: TOKEN }).paddingSM;
+
 function initialMode(): Mode {
   try {
     const saved = localStorage.getItem(preference);
@@ -58,8 +64,8 @@ export function Rail8Theme({ children }: { children: (dark: boolean, toggle: () 
       theme={{
         algorithm: [dark ? theme.darkAlgorithm : theme.defaultAlgorithm, theme.compactAlgorithm],
         cssVar: { key: 'rail8' },
-        token: { fontFamily: 'Inter, "Segoe UI", sans-serif', fontSize: 16, borderRadius: 5 },
-        components: { Typography: { titleMarginTop: 0 }, Layout: { headerHeight: 52 } },
+        token: TOKEN,
+        components: { Typography: { titleMarginTop: 0 }, Layout: { headerHeight: 52 }, Table: { cellPaddingBlockSM: ROW_PADDING } },
       }}
       // A button's own loading icon is shown while it loads and removed as soon as it stops. The default one shrinks
       // away instead, and when that motion does not end, its "loading" stays in the name of a button that is done.

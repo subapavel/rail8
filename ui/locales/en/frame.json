@@ -79,6 +79,7 @@
   "frame.quickOpen.reading": "Reading the artifacts of the working folder",
   "frame.quickOpen.shortcut": "Quick open (Ctrl+K or ⌘K)",
   "frame.quickOpen.unread": "The artifacts could not be read: {reason}",
+  "frame.row.more": "More actions",
   "frame.screens": "Screens",
   "frame.session.answered": "the UI server answered {status}",
   "frame.session.late": "the UI server did not answer within {seconds} s",

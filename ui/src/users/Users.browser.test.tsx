@@ -123,6 +123,14 @@ const confirm = async (row: string, action: string) => {
   await rowOf(row).getByRole('button', { name: action, exact: true }).click();
   await page.getByRole('tooltip').filter({ hasText: `${row}?` }).getByRole('button', { name: action, exact: true }).click();
 };
+/** Opens the menu of more actions of the user `row`. */
+const more = (row: string) => rowOf(row).getByRole('button', { name: 'More actions', exact: true }).click();
+/** Runs `action` from the menu of the user `row`, confirming in the dialog that asks about that user. */
+const confirmFromMenu = async (row: string, action: string) => {
+  await more(row);
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+  await page.getByRole('dialog').filter({ hasText: `${row}?` }).getByRole('button', { name: action, exact: true }).click();
+};
 
 describe('the Users screen', () => {
   test('lists each user with kind, roles, status, live sessions and tokens, and who granted each role and how', async () => {
@@ -274,13 +282,13 @@ describe('the Users screen', () => {
     ] as const) {
       await page.viewport(width, height);
       render();
-      await expect.element(rowOf('bert').getByRole('button', { name: 'End sessions' })).toBeVisible();
+      await expect.element(rowOf('bert').getByRole('button', { name: 'More actions' })).toBeVisible();
       const tops = rowOf('bert')
         .getByRole('button')
         .elements()
         .filter((b) => !b.getAttribute('aria-label')?.match(/expand row/i))
         .map((b) => b.getBoundingClientRect().top);
-      expect(tops.length, `${width}`).toBe(4);
+      expect(tops.length, `${width}`).toBe(3);
       expect(new Set(tops).size, `the actions at ${width} px`).toBe(1);
       root?.unmount();
       host?.remove();
@@ -308,15 +316,19 @@ describe('the Users screen', () => {
     await confirm('anna', 'Unblock');
     await expect.element(rowOf('anna').getByText('Active')).toBeVisible();
 
-    await confirm('anna', 'Reset password');
+    await confirmFromMenu('anna', 'Reset password');
     const password = state.firstPasswords[0]!;
     await expect.element(dialog().getByText('New first password of anna')).toBeVisible();
     await expect.element(dialog().getByText(password, { exact: true })).toBeVisible();
     await button('Done').click();
     await expect.element(rowOf('anna').getByText('First password')).toBeVisible();
-    await expect.element(rowOf('ci-deploy').getByRole('button', { name: 'Reset password' })).not.toBeInTheDocument();
+    await more('ci-deploy');
+    await expect.element(page.getByRole('menuitem', { name: 'End sessions' })).toBeVisible();
+    expect(page.getByRole('menuitem', { name: 'Reset password' }).query()).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => page.getByRole('menuitem', { name: 'End sessions' }).elements().length).toBe(0);
 
-    await confirm('alice', 'End sessions');
+    await confirmFromMenu('alice', 'End sessions');
     await expect.element(page.getByText('The sessions of alice ended')).toBeVisible();
     await expect.element(rowOf('alice')).toMatchTextContent(/Active\s*0\s*0/);
   });
@@ -380,7 +392,12 @@ describe('the Users screen', () => {
     await expect.element(page.getByRole('table', { name: 'Tokens of ci-deploy' }).getByRole('button', { name: 'Revoke' })).toBeDisabled();
     await expect.element(button('New user')).toBeDisabled();
     const anna = rowOf('anna');
-    for (const action of ['Roles…', 'Block', 'Reset password', 'End sessions']) await expect.element(anna.getByRole('button', { name: action })).toBeDisabled();
+    for (const action of ['Roles…', 'Block']) await expect.element(anna.getByRole('button', { name: action, exact: true })).toBeDisabled();
+    await more('anna');
+    for (const action of ['Reset password', 'End sessions']) {
+      await expect.element(page.getByRole('menuitem', { name: new RegExp(`^${action}`) })).toHaveAttribute('aria-disabled', 'true');
+    }
+    await userEvent.keyboard('{Escape}');
     await userEvent.hover(button('New user').element().parentElement!);
     await expect.element(page.getByRole('tooltip', { name: 'Needs a person logged in' })).toBeVisible();
   });
