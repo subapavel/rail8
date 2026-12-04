@@ -8,8 +8,9 @@ import type { Screen } from '../screens';
 import { useMay } from '../SessionGate';
 import { ageOf } from './age';
 import type { Artifact, Busy, Change, Commit, Deployed, PackageRow, PackagesApi, PackageState, PoolNode } from './api';
-import { CHANGE, inside, KIND, artifactName, useCommitChanges } from './data';
+import { CHANGE, KIND, useCommitChanges } from './data';
 import { FileChange } from './FileChange';
+import { filesOf, nameIn, shownOf, type Shown } from './names';
 import { MAX_LISTED } from './rules';
 
 /** The operation git left open in a clone, in words. */
@@ -51,24 +52,31 @@ export function StagedNote({ change }: { change: Change }) {
   return notes.length === 0 ? null : <Typography.Text type="secondary">{notes.join(', ')}</Typography.Text>;
 }
 
-/** The path of a changed file within its package, with the path it was renamed from below it. */
-export function ChangedPath({ change }: { change: Change }) {
+/**
+ * A changed file as the artifact it is, as `shown` names the files of its list: its name with the folder that holds it,
+ * and below them the name and folder it was renamed from.
+ */
+export function ChangedName({ change, shown }: { change: Change; shown: ReadonlyMap<string, Shown> }) {
   const { t } = useText();
+  const { name, folder } = shown.get(change.path)!;
   return (
     <Flex vertical>
-      <Typography.Text>{inside(change.path)}</Typography.Text>
-      {change.renamedFrom !== undefined && <Typography.Text type="secondary">{t('packages.renamedFrom', { path: inside(change.renamedFrom) })}</Typography.Text>}
+      <Flex gap="small" wrap>
+        <Typography.Text>{name}</Typography.Text>
+        {folder !== null && <Typography.Text type="secondary">{t('packages.inFolder', { folder })}</Typography.Text>}
+      </Flex>
+      {change.renamedFrom !== undefined && <Typography.Text type="secondary">{t('packages.renamedFrom', { path: shown.get(change.renamedFrom)!.place })}</Typography.Text>}
     </Flex>
   );
 }
 
 /**
- * The name of an artifact: its id; else, for a test, its file's name without its ending; else its file's name. It is a
- * link to its own screen's tab when a module owns its kind.
+ * The name of an artifact: its id; else its file's name without its kind's ending; for the settings of a package, its
+ * dependency versions and a folder, what they are. It is a link to its own screen's tab when a module owns its kind.
  */
 export function ArtifactName({ artifact, open }: { artifact: Artifact; open: (screen: Screen) => void }) {
   const kind = useContext(ArtifactKinds).get(artifact.kind);
-  const name = artifactName(artifact);
+  const name = nameIn(useText(), artifact);
   if (kind === undefined) return <Typography.Text>{name}</Typography.Text>;
   return (
     <Button type="link" className="rail8-link" onClick={() => open(kind.open(artifact.path))}>
@@ -99,7 +107,7 @@ function runStatus({ t }: Texts, runs: PoolNode | Exclude<Deployed, { node: 'unr
 export function deployedStatus(texts: Texts, state: PackageRow): Status {
   const deployed = state.deployed;
   if (deployed.node === 'unreachable') return { status: 'default', text: texts.t('packages.run.unknown') };
-  return runStatus(texts, deployed, state.changed, texts.t('packages.run.notRunningOn', { host: deployed.host }));
+  return runStatus(texts, deployed, state.changed, texts.t('packages.run.notRunningOn'));
 }
 
 /**
@@ -111,7 +119,7 @@ export function PoolFact({ state }: { state: PackageRow }) {
   const deployed = state.deployed;
   const readable = useMay('deployment.read');
   const texts = useText();
-  const { t, rich } = texts;
+  const { t } = texts;
   if (readable !== true || deployed.node === 'unreachable' || deployed.pool === undefined) return null;
   const pool = deployed.pool;
   if ('error' in pool) return <Typography.Text type="secondary">{t('packages.pool.unknown', { error: pool.error })}</Typography.Text>;
@@ -133,9 +141,7 @@ export function PoolFact({ state }: { state: PackageRow }) {
               <Badge status={status} text={text} />
             </Tooltip>
             <Typography.Text type="secondary">
-              {first.relation === 'none'
-                ? t('packages.pool.nodes', { count: nodes.length, total: of })
-                : rich('packages.pool.nodesAt', { code, commit: short(first.commit), count: nodes.length, total: of })}
+              {t('packages.pool.nodes', { count: nodes.length, total: of })}
             </Typography.Text>
           </Flex>
         );
@@ -144,7 +150,7 @@ export function PoolFact({ state }: { state: PackageRow }) {
         <Typography.Text type="warning">
           {pool.record === null
             ? t('packages.pool.unrecorded', { nodes: behind.map((n) => n.node).join(', ') })
-            : rich('packages.pool.behind', { code, commit: short(pool.record), nodes: behind.map((n) => n.node).join(', ') })}
+            : t('packages.pool.behind', { nodes: behind.map((n) => n.node).join(', ') })}
         </Typography.Text>
       )}
       {behind.flatMap((n) =>
@@ -158,7 +164,7 @@ export function PoolFact({ state }: { state: PackageRow }) {
   );
 }
 
-/** What the node runs: its status, with its hint on hover, unless `withStatus` is false, the commit and when it was deployed, and the problems of a failed deploy. */
+/** What the node runs: its status, with its hint on hover, unless `withStatus` is false, when it was deployed, and the problems of a failed deploy. */
 export function DeployedFact({ state, at, withStatus = true }: { state: PackageRow; at: Date; withStatus?: boolean }) {
   const deployed = state.deployed;
   const texts = useText();
@@ -176,8 +182,8 @@ export function DeployedFact({ state, at, withStatus = true }: { state: PackageR
         {deployed.node === 'answered' && deployed.relation !== 'none' && (
           <Typography.Text type="secondary">
             {deployed.deployedAt === ''
-              ? texts.rich('packages.deployed.unknownTime', { code, commit: short(deployed.commit) })
-              : texts.rich('packages.deployed.at', { code, commit: short(deployed.commit), age: <Age at={deployed.deployedAt} now={at} /> })}
+              ? texts.t('packages.deployed.unknownTime')
+              : texts.rich('packages.deployed.at', { age: <Age at={deployed.deployedAt} now={at} /> })}
           </Typography.Text>
         )}
       </Flex>
@@ -202,7 +208,7 @@ export function BranchFact({ state }: { state: PackageRow }) {
   );
 }
 
-/** The last commit: its subject, cut to one line with the whole of it on hover, then its id, author and age. */
+/** The last commit: its subject, cut to one line with the whole of it on hover, then its author and age. */
 export function CommitFact({ state, at }: { state: PackageRow; at: Date }) {
   const { t, rich } = useText();
   if (state.head === null) return <Typography.Text type="secondary">{t('packages.commit.none')}</Typography.Text>;
@@ -212,13 +218,13 @@ export function CommitFact({ state, at }: { state: PackageRow; at: Date }) {
         {state.head.subject}
       </Typography.Text>
       <Typography.Text type="secondary">
-        {rich('packages.commit.by', { code, id: short(state.head.id), author: state.head.author, age: <Age at={state.head.at} now={at} /> })}
+        {rich('packages.commit.by', { author: state.head.author, age: <Age at={state.head.at} now={at} /> })}
       </Typography.Text>
     </Flex>
   );
 }
 
-/** The commits ahead of the upstream and behind it, as of the last fetch. */
+/** The commits ahead of the upstream and behind it, as of the last fetch; the upstream is named the shared repository. */
 export function UpstreamFact({ state, at }: { state: PackageRow; at: Date }) {
   const { t, rich } = useText();
   const upstream = state.upstream;
@@ -227,8 +233,8 @@ export function UpstreamFact({ state, at }: { state: PackageRow; at: Date }) {
     <Flex vertical>
       <Typography.Text>
         {upstream.ahead === 0 && upstream.behind === 0
-          ? t('packages.upstream.same', { name: upstream.name })
-          : t('packages.upstream.aheadBehind', { ahead: upstream.ahead, behind: upstream.behind, name: upstream.name })}
+          ? t('packages.upstream.same')
+          : t('packages.upstream.aheadBehind', { ahead: upstream.ahead, behind: upstream.behind })}
       </Typography.Text>
       <Typography.Text type="secondary">
         {upstream.fetchedAt === null ? t('packages.upstream.neverFetched') : rich('packages.upstream.fetched', { age: <Age at={upstream.fetchedAt} now={at} /> })}
@@ -247,7 +253,7 @@ export function factsOf({ t }: Texts, state: PackageState, at: Date): NonNullabl
     { key: 'branch', label: t('packages.branch'), children: <BranchFact state={state} /> },
     { key: 'head', label: t('packages.lastCommit'), children: <CommitFact state={state} at={at} /> },
     { key: 'upstream', label: t('packages.upstream'), children: <UpstreamFact state={state} at={at} /> },
-    { key: 'deployed', label: t('packages.deployedOn', { host: state.deployed.host }), children: <DeployedFact state={state} at={at} withStatus={false} /> },
+    { key: 'deployed', label: t('packages.deployedOn'), children: <DeployedFact state={state} at={at} withStatus={false} /> },
     ...(state.deployed.node === 'answered' && state.deployed.pool !== undefined ? [{ key: 'pool', label: t('packages.pool'), children: <PoolFact state={state} /> }] : []),
   ];
 }
@@ -264,9 +270,10 @@ export function PackageAlerts({ state }: { state: PackageState }) {
 }
 
 /**
- * The files `changes` lists, dense, each row opening its readable change between the revisions `before` and `after`.
- * With `choice`, each row has a tick box, ticked when `choice.picked` holds its path, except a row whose index `differs`,
- * which cannot be ticked; `choice.onPick` gets the ticked paths after each tick.
+ * The files `changes` lists, dense, each row the artifact it is, by its name, folder and kind, opening its readable
+ * change between the revisions `before` and `after`. With `choice`, each row has a tick box, ticked when
+ * `choice.picked` holds its path, except a row whose index `differs`, which cannot be ticked; `choice.onPick` gets the
+ * ticked paths after each tick.
  */
 export function ChangesTable({ api, repository, changes, before, after, onStale, label, choice }: {
   api: PackagesApi;
@@ -280,6 +287,7 @@ export function ChangesTable({ api, repository, changes, before, after, onStale,
 }) {
   const texts = useText();
   const { t } = texts;
+  const shown = shownOf(texts, filesOf(changes));
   return (
     <ProTable<Change>
       aria-label={label}
@@ -295,13 +303,13 @@ export function ChangesTable({ api, repository, changes, before, after, onStale,
       rowSelection={
         choice && {
           selectedRowKeys: [...choice.picked],
-          getCheckboxProps: (change) => ({ disabled: change.index === 'differs', 'aria-label': t('packages.choose', { path: inside(change.path) }) }),
+          getCheckboxProps: (change) => ({ disabled: change.index === 'differs', 'aria-label': t('packages.choose', { path: shown.get(change.path)!.phrase }) }),
           onChange: (keys) => choice.onPick(keys.map(String)),
         }
       }
       expandable={{ expandedRowRender: (change) => <FileChange api={api} repository={repository} change={change} before={before} after={after} onStale={onStale} /> }}
       columns={[
-        { title: t('packages.file'), dataIndex: 'path', render: (_, c) => <ChangedPath change={c} /> },
+        { title: t('packages.name'), dataIndex: 'path', render: (_, c) => <ChangedName change={c} shown={shown} /> },
         { title: t('packages.kind'), dataIndex: 'kind', width: 128, render: (_, c) => say(texts, KIND[c.kind]) },
         {
           title: t('packages.change'),
@@ -325,34 +333,36 @@ export function CommitChanges({ api, repository, commit }: { api: PackagesApi; r
   const ignore = useCallback(() => {}, []);
   const { t } = useText();
   if (parent === undefined) return <Typography.Text type="secondary">{t('packages.commit.first')}</Typography.Text>;
-  if (read.kind === 'reading') return <ReadSpinner label={t('packages.commit.changes.reading', { commit: short(commit.id) })} />;
+  if (read.kind === 'reading') return <ReadSpinner label={t('packages.commit.changes.reading', { subject: commit.subject })} />;
   if (read.kind === 'failed') return <Alert type="error" showIcon title={t('packages.commit.changes.unread')} description={read.message} />;
   return (
     <Flex vertical gap="small">
       {read.truncated && <Alert type="warning" showIcon title={t('packages.commit.changes.truncated', { max: MAX_LISTED })} />}
-      <ChangesTable api={api} repository={repository} changes={read.changes} before={parent} after={commit.id} onStale={ignore} label={t('packages.commit.changes', { commit: short(commit.id) })} />
+      <ChangesTable api={api} repository={repository} changes={read.changes} before={parent} after={commit.id} onStale={ignore} label={t('packages.commit.changes', { subject: commit.subject })} />
     </Flex>
   );
 }
 
 /** The subject of a commit, marked when the node runs it. */
-export function CommitSubject({ commit, host }: { commit: Commit; host: string }) {
+export function CommitSubject({ commit }: { commit: Commit }) {
   const { t } = useText();
   return (
     <Flex gap="small" wrap align="center">
       <Typography.Text>{commit.subject}</Typography.Text>
-      {commit.deployed && <Badge status="success" text={t('packages.commit.runsOn', { host })} />}
+      {commit.deployed && <Badge status="success" text={t('packages.commit.runsOn')} />}
     </Flex>
   );
 }
 
-/** The commits of the branch, dense, each opening the files it changed, and each with Deploy this commit…, which calls `onDeploy`; the commit the node runs is marked. */
-export function HistoryTable({ api, repository, commits, loading, host, now, onDeploy }: {
+/**
+ * The commits of the branch, dense, each by its subject, author and age, opening the files it changed, and each with
+ * Deploy this commit…, which calls `onDeploy`; the commit the node runs is marked.
+ */
+export function HistoryTable({ api, repository, commits, loading, now, onDeploy }: {
   api: PackagesApi;
   repository: string;
   commits: Commit[];
   loading: boolean;
-  host: string;
   now: Date;
   onDeploy: (commit: Commit) => void;
 }) {
@@ -371,8 +381,7 @@ export function HistoryTable({ api, repository, commits, loading, host, now, onD
       cardProps={false}
       expandable={{ expandedRowRender: (commit) => <CommitChanges api={api} repository={repository} commit={commit} /> }}
       columns={[
-        { title: t('packages.commit'), key: 'subject', render: (_, c) => <CommitSubject commit={c} host={host} /> },
-        { title: t('packages.id'), key: 'id', width: 96, render: (_, c) => <Typography.Text code>{short(c.id)}</Typography.Text> },
+        { title: t('packages.commit'), key: 'subject', render: (_, c) => <CommitSubject commit={c} /> },
         { title: t('packages.author'), dataIndex: 'author', width: 160, ellipsis: true },
         { title: t('packages.date'), key: 'at', width: 128, render: (_, c) => <Age at={c.at} now={now} /> },
         {

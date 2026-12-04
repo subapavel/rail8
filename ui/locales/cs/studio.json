@@ -321,7 +321,6 @@
   "studio.pane.filter": "{side, select, source {Filtrovat zdrojová pole} other {Filtrovat cílová pole}}",
   "studio.pane.findField": "Najít pole",
   "studio.pane.findXsd": "Hledat v XSD",
-  "studio.pane.format": "{side, select, source {Vybrat formát zdrojové zprávy} other {Vybrat formát cílové zprávy}}",
   "studio.pane.loading": "{side, select, source {Načítá se zdrojová struktura…} other {Načítá se cílová struktura…}}",
   "studio.pane.mapping": "Mapování",
   "studio.pane.noMatch": "Žádná odpovídající pole.",

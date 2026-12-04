@@ -5,7 +5,7 @@ import type { Consumer, PinRelation, UsedBy } from './api';
 import { Age, short } from './parts';
 
 /** The commit a pin is related to: the clone's `HEAD`, or the commit the node runs of the package. */
-type Base = { head: true } | { runs: string };
+type Base = { head: true } | { runs: true };
 
 /**
  * How a pin relates to the commit `base`, as a status dot with its word and a hint for hover, in `texts`' language. The
@@ -19,11 +19,10 @@ function relationStatus({ t }: Texts, found: PinRelation, base: Base): { status:
     if (found.relation === 'ahead') return { status: 'processing', text: t('packages.run.ahead', { count }), hint: t('packages.usedBy.ahead.head', { count }) };
     return { status: 'default', text: t('packages.usedBy.otherLine'), hint: t('packages.usedBy.other.head') };
   }
-  const commit = base.runs;
-  if (found.relation === 'same') return { status: 'success', text: t('packages.usedBy.sameAsRunning'), hint: t('packages.usedBy.same.runs', { commit }) };
-  if (found.relation === 'behind') return { status: 'warning', text: t('packages.run.behind', { count }), hint: t('packages.usedBy.behind.runs', { count, commit }) };
-  if (found.relation === 'ahead') return { status: 'processing', text: t('packages.run.ahead', { count }), hint: t('packages.usedBy.ahead.runs', { count, commit }) };
-  return { status: 'default', text: t('packages.usedBy.otherLine'), hint: t('packages.usedBy.other.runs', { commit }) };
+  if (found.relation === 'same') return { status: 'success', text: t('packages.usedBy.sameAsRunning'), hint: t('packages.usedBy.same.runs') };
+  if (found.relation === 'behind') return { status: 'warning', text: t('packages.run.behind', { count }), hint: t('packages.usedBy.behind.runs', { count }) };
+  if (found.relation === 'ahead') return { status: 'processing', text: t('packages.run.ahead', { count }), hint: t('packages.usedBy.ahead.runs', { count }) };
+  return { status: 'default', text: t('packages.usedBy.otherLine'), hint: t('packages.usedBy.other.runs') };
 }
 
 /** How a pin relates to the commit `base`, or `-` when there is none to relate it to. */
@@ -48,14 +47,14 @@ export function UsedByCard({ usedBy, now }: { usedBy: UsedBy; now: Date }) {
   const { t } = useText();
   let content;
   if (usedBy.node === 'unreachable') {
-    content = <Alert type="warning" showIcon title={t('packages.node.silent', { node: usedBy.host })} description={usedBy.error} />;
+    content = <Alert type="warning" showIcon title={t('packages.node.silent')} description={usedBy.error} />;
   } else if (usedBy.consumers.length === 0) {
-    content = <Empty description={t('packages.usedBy.none', { node: usedBy.host })} />;
+    content = <Empty description={t('packages.usedBy.none')} />;
   } else {
     const runs = usedBy.runs;
     content = (
       <Flex vertical gap="small">
-        {runs === null && <Typography.Text type="secondary">{t('packages.usedBy.notRunning', { node: usedBy.host })}</Typography.Text>}
+        {runs === null && <Typography.Text type="secondary">{t('packages.usedBy.notRunning')}</Typography.Text>}
         <ProTable<Consumer>
           aria-label={t('packages.usedBy')}
           rowKey={(c) => `${c.name} ${c.repository}`}
@@ -100,7 +99,7 @@ export function UsedByCard({ usedBy, now }: { usedBy: UsedBy; now: Date }) {
               title: t('packages.usedBy.againstRuns'),
               key: 'runs',
               width: 160,
-              render: (_, c) => <Relation found={c.runs} base={runs === null ? null : { runs: short(runs) }} />,
+              render: (_, c) => <Relation found={c.runs} base={runs === null ? null : { runs: true }} />,
             },
             { title: t('packages.usedBy.againstHead'), key: 'head', width: 144, render: (_, c) => <Relation found={c.head} base={{ head: true }} /> },
           ]}
@@ -112,7 +111,7 @@ export function UsedByCard({ usedBy, now }: { usedBy: UsedBy; now: Date }) {
     <ProCard
       title={<h2>{t('packages.usedBy')}</h2>}
       headerBordered
-      extra={usedBy.node === 'answered' && <Typography.Text type="secondary">{t('packages.usedBy.extra', { node: usedBy.host })}</Typography.Text>}
+      extra={usedBy.node === 'answered' && <Typography.Text type="secondary">{t('packages.usedBy.extra')}</Typography.Text>}
     >
       {content}
     </ProCard>

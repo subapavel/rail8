@@ -1,5 +1,5 @@
 import { Button, Card, Flex, Input, Spin, Switch, type InputRef } from 'antd';
-import { DownOutlined, RightOutlined, CheckOutlined, BlockOutlined, WarningOutlined } from '@ant-design/icons';
+import { DownOutlined, RightOutlined, CheckOutlined, BlockOutlined, EditOutlined, WarningOutlined } from '@ant-design/icons';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useText } from '../../../language';
@@ -73,8 +73,8 @@ const variableRow = (path: FieldPath, depth: number): TreeRow => ({
 });
 
 /**
- * One message pane of the Definition tab, a card: the message's name, file and format, its Tree, Table and Text views
- * and their tools. The tree and the table are virtualised; the text is the XSD generated from the loaded structure, also
+ * One message pane of the Definition tab, a card: the message's name, the button that changes the message, its Tree,
+ * Table and Text views and their tools. The tree and the table are virtualised; the text is the XSD generated from the loaded structure, also
  * virtualised. A search shows the fields whose name matches and their ancestors; the filter the connected, unconnected,
  * directly or indirectly mapped or selected fields and their ancestors; both show every branch open. A click on a field
  * picks it; in edit mode a source row drags onto a target row, and a double click adds it to the selected target field
@@ -126,18 +126,11 @@ export function SchemaPane(props: SchemaPaneProps) {
             <BlockOutlined aria-hidden />
             <div>
               <small>{t('studio.pane.title', { side })}</small>
-              <h2>{structure ? stepName(structure.root.step) : fileName}</h2>
+              <h2>{structure ? stepName(structure.root.step) : 'element' in structureRef.root ? stepName(structureRef.root.element) : null}</h2>
             </div>
           </Flex>
         }
-        extra={
-          <Flex align="center" gap="small">
-            <small>{fileName}</small>
-            <Button size="small" disabled={!editing} aria-label={t('studio.pane.change', { side })} title={t('studio.pane.format', { side })} onClick={onAssign}>
-              {format}
-            </Button>
-          </Flex>
-        }
+        extra={<Button size="small" icon={<EditOutlined aria-hidden />} disabled={!editing} aria-label={t('studio.pane.change', { side })} title={t('studio.pane.change', { side })} onClick={onAssign} />}
       >
         {body}
       </Card>

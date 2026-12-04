@@ -321,7 +321,6 @@
   "studio.pane.filter": "{side, select, source {Фильтр исходных полей} other {Фильтр целевых полей}}",
   "studio.pane.findField": "Найти поле",
   "studio.pane.findXsd": "Найти в XSD",
-  "studio.pane.format": "{side, select, source {Выбрать формат исходного сообщения} other {Выбрать формат целевого сообщения}}",
   "studio.pane.loading": "{side, select, source {Загрузка исходной структуры…} other {Загрузка целевой структуры…}}",
   "studio.pane.mapping": "Маппинг",
   "studio.pane.noMatch": "Подходящих полей нет.",

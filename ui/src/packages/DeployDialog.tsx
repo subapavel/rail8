@@ -3,14 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useText, type Texts } from '../language';
 import { MountedModal } from '../MountedModal';
 import { PackagesError, type Commit, type DeployAnswer, type NodeDeploy, type PackagesApi, type PackageState } from './api';
-import { code, deployedStatus, short } from './parts';
+import { deployedStatus } from './parts';
 
 export interface DeployDialogProps {
   api: PackagesApi;
   repository: string;
   /** The commit to deploy, from the package's state or its history. */
   commit: Pick<Commit, 'id' | 'subject'>;
-  /** The package as its tab read it last: the node it names, and its uncommitted changes. */
+  /** The package as its tab read it last: its uncommitted changes. */
   state: PackageState;
   /** Whether the server takes writes; false under RAIL8_READ_ONLY=true, where only the check runs. */
   writable: boolean;
@@ -85,24 +85,23 @@ function RefusalAlert({ title, refused }: { title: string; refused: Refused }) {
   );
 }
 
-/** That the check passed, and what the commit the node runs now is, in `texts`' language. */
-const passed = ({ t }: Texts, replaces: string, host: string) =>
-  replaces === 'none' ? t('packages.deploy.passed.first', { host }) : t('packages.deploy.passed', { commit: short(replaces), host });
+/** That the check passed, and whether the commit replaces one the node runs now, in `texts`' language. */
+const passed = ({ t }: Texts, replaces: string) => (replaces === 'none' ? t('packages.deploy.passed.first') : t('packages.deploy.passed'));
 
 /**
- * The deploy dialog of a commit of a package: it checks the commit on the node first, and shows what the deploy would
- * add, swap and remove, and what it replaces, or every problem, which ends it with nothing changed on the node. Deploy
- * then deploys the commit, expecting the node to still run what the check found, and shows the node's answer. When
- * the node's commit changed since the check, it says so and offers to check again. When the outcome is unknown (504,
- * or no answer from the server at all), the dialog reads what the node runs before it offers to check again. Under
- * RAIL8_READ_ONLY=true only the check runs. Every answer that carries the package's state redraws the tab.
+ * The deploy dialog of a commit of a package, which names the commit by its subject and the node as this node: it
+ * checks the commit on the node first, and shows what the deploy would add, swap and remove, and whether it replaces a
+ * commit, or every problem, which ends it with nothing changed on the node. Deploy then deploys the commit, expecting
+ * the node to still run what the check found, and shows the node's answer. When the node's commit changed since the
+ * check, it says so and offers to check again. When the outcome is unknown (504, or no answer from the server at all),
+ * the dialog reads what the node runs before it offers to check again. Under RAIL8_READ_ONLY=true only the check runs.
+ * Every answer that carries the package's state redraws the tab.
  */
 export function DeployDialog({ api, repository, commit, state, writable, onState, onClose }: DeployDialogProps) {
   const [shown, setShown] = useState<Shown>({ kind: 'checking' });
   const [checks, setChecks] = useState(0);
-  const host = state.deployed.host;
   const texts = useText();
-  const { t, rich } = texts;
+  const { t } = texts;
   // the tab's latest onState, so that a new one on each of its renders starts no new check
   const latest = useRef(onState);
   useEffect(() => {
@@ -163,7 +162,7 @@ export function DeployDialog({ api, repository, commit, state, writable, onState
     setChecks((n) => n + 1);
   };
   const close = <Button key="close" onClick={onClose}>{t('packages.close')}</Button>;
-  const title = t('packages.deploy.title', { commit: short(commit.id), host });
+  const title = t('packages.deploy.title');
 
   let body;
   let footer;
@@ -172,7 +171,7 @@ export function DeployDialog({ api, repository, commit, state, writable, onState
       body = (
         <Flex gap="small" align="center">
           <Spin size="small" />
-          <Typography.Text>{t('packages.deploy.checking', { host })}</Typography.Text>
+          <Typography.Text>{t('packages.deploy.checking')}</Typography.Text>
         </Flex>
       );
       footer = [close];
@@ -190,7 +189,7 @@ export function DeployDialog({ api, repository, commit, state, writable, onState
           {shown.kind === 'deploy-refused' && (
             <RefusalAlert title={shown.refused.status === 412 ? t('packages.deploy.stale') : t('packages.deploy.refused')} refused={shown.refused} />
           )}
-          <Typography.Text>{passed(texts, answer.replaces, host)}</Typography.Text>
+          <Typography.Text>{passed(texts, answer.replaces)}</Typography.Text>
           <FlowChanges deploy={answer.deploy} done={false} />
           {state.changes.length > 0 && <Typography.Text type="secondary">{t('packages.deploy.uncommitted')}</Typography.Text>}
           {!writable && <Typography.Text type="secondary">{t('packages.deploy.readOnly')}</Typography.Text>}
@@ -217,17 +216,11 @@ export function DeployDialog({ api, repository, commit, state, writable, onState
           {now === null && shown.problem === undefined && (
             <Flex gap="small" align="center">
               <Spin size="small" />
-              <Typography.Text>{t('packages.deploy.lost.reading', { host })}</Typography.Text>
+              <Typography.Text>{t('packages.deploy.lost.reading')}</Typography.Text>
             </Flex>
           )}
-          {shown.problem !== undefined && <Alert type="error" showIcon title={t('packages.deploy.lost.unread', { host })} description={shown.problem} />}
-          {now !== null && (
-            <Typography.Text>
-              {now.deployed.node === 'answered' && now.deployed.relation !== 'none'
-                ? rich('packages.deploy.lost.running', { code, host, status: deployedStatus(texts, now).text, commit: short(now.deployed.commit) })
-                : t('packages.deploy.lost.reads', { host, status: deployedStatus(texts, now).text })}
-            </Typography.Text>
-          )}
+          {shown.problem !== undefined && <Alert type="error" showIcon title={t('packages.deploy.lost.unread')} description={shown.problem} />}
+          {now !== null && <Typography.Text>{t('packages.deploy.lost.reads', { status: deployedStatus(texts, now).text })}</Typography.Text>}
         </Flex>
       );
       footer = [close, <Button key="check" type="primary" disabled={now === null && shown.problem === undefined} onClick={checkAgain}>{t('packages.deploy.checkAgain')}</Button>];
@@ -238,9 +231,7 @@ export function DeployDialog({ api, repository, commit, state, writable, onState
       body = (
         <Flex vertical gap="middle">
           <Typography.Text>
-            {answer.replaces === 'none'
-              ? rich('packages.deploy.runs', { code, host, commit: short(commit.id) })
-              : rich('packages.deploy.runsInPlace', { code, host, commit: short(commit.id), replaced: short(answer.replaces) })}
+            {answer.replaces === 'none' ? t('packages.deploy.runs') : t('packages.deploy.runsInPlace')}
           </Typography.Text>
           <FlowChanges deploy={answer.deploy} done />
           {answer.package === null && <Alert type="warning" showIcon title={answer.problem ?? t('packages.deploy.unreadAfter')} />}

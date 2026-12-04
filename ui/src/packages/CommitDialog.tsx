@@ -4,9 +4,10 @@ import { useId, useState } from 'react';
 import { say, useText } from '../language';
 import { MountedModal } from '../MountedModal';
 import { useWorkingFiles, type WorkingFile } from '../workingFiles';
-import { PackagesError, type Change, type Commit, type CommitAnswer, type PackagesApi, type PackageState } from './api';
-import { CHANGE } from './data';
-import { code, short } from './parts';
+import { PackagesError, type Change, type Commit, type CommitAnswer, type Kind, type PackagesApi, type PackageState } from './api';
+import { CHANGE, KIND } from './data';
+import { filesOf, phrasesOf, shownOf } from './names';
+import { ChangedName } from './parts';
 
 export interface CommitDialogProps {
   api: PackagesApi;
@@ -22,9 +23,6 @@ export interface CommitDialogProps {
 
 /** The colour of the tag of each change. */
 const COLOR: Record<Change['status'], string> = { added: 'success', modified: 'warning', deleted: 'error', renamed: 'processing' };
-
-/** The path of `path` within its package: the working folder's path without its first segment. */
-const inside = (path: string) => path.slice(path.indexOf('/') + 1);
 
 /** Whether `change` is ticked until the author says otherwise: not while an open tab holds it unsaved, its index `differs`, or it is too large to compare. */
 const tickedAtFirst = (change: Change, open: ReadonlyMap<string, WorkingFile>) =>
@@ -47,8 +45,8 @@ function changedBeside(before: PackageState, after: PackageState | null, sent: r
 type Shown = { kind: 'choosing' } | { kind: 'refused'; error: string; output?: string } | { kind: 'committed'; answer: CommitAnswer; head: string | null; deploy: boolean };
 
 /**
- * The commit dialog of a package: the identity git commits as, a required message, and every change of the package,
- * each ticked except a path an open tab holds with unsaved changes (which offers Show tab), a path whose index
+ * The commit dialog of a package: the identity git commits as, a required message, and every change of the package by
+ * its name, folder and kind, each ticked except a path an open tab holds with unsaved changes (which offers Show tab), a path whose index
  * `differs` (which cannot be ticked) and a path too large to compare. Commit commits the ticked paths at the tags they
  * have in `state`, unless a ticked path got unsaved changes in an open tab since the dialog opened: that path is then
  * unticked, and a note says so. A refusal says why, with what git and the hooks said, and the tab reads the package
@@ -74,6 +72,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
 
   const ticked = (change: Change) => change.index !== 'differs' && (choices.get(change.path) ?? tickedAtFirst(change, open));
   const chosen = state.changes.filter(ticked);
+  const named = shownOf(texts, filesOf(state.changes));
   const identity = state.identity;
 
   const commit = async (deploy: boolean) => {
@@ -104,7 +103,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
       if (plain) {
         notification.success({
           key: `commit:${repository}`,
-          title: t('packages.commit.done', { commit: short(made.id), subject: made.subject }),
+          title: t('packages.commit.done', { subject: made.subject }),
           duration: 8,
           role: 'status',
           closable: { 'aria-label': t('packages.commit.dismiss') },
@@ -149,7 +148,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
           ];
     return (
       <MountedModal title={t('packages.commit.committed')} onCancel={onClose} footer={footer} width={720}>
-        <Committed answer={shown.answer} head={shown.head} />
+        <Committed answer={shown.answer} head={shown.head} known={filesOf(state.changes)} />
       </MountedModal>
     );
   }
@@ -179,7 +178,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
           <Alert
             type="warning"
             showIcon
-            title={t('packages.commit.dirtied', { paths: dirtied.map(inside).join(', '), count: dirtied.length })}
+            title={t('packages.commit.dirtied', { paths: phrasesOf(texts, dirtied, filesOf(state.changes)), count: dirtied.length })}
           />
         )}
         {shown.kind === 'refused' && (
@@ -212,7 +211,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
           pagination={false}
           rowSelection={{
             selectedRowKeys: chosen.map((change) => change.path),
-            getCheckboxProps: (change) => ({ disabled: change.index === 'differs', 'aria-label': t('packages.commit.path', { path: inside(change.path) }) }),
+            getCheckboxProps: (change) => ({ disabled: change.index === 'differs', 'aria-label': t('packages.commit.path', { path: named.get(change.path)!.phrase }) }),
             onSelect: (change, selected) => setChoices((current) => new Map(current).set(change.path, selected)),
             onSelectAll: (selected, _, changed) =>
               setChoices((current) => {
@@ -222,16 +221,8 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
               }),
           }}
           columns={[
-            {
-              title: t('packages.file'),
-              dataIndex: 'path',
-              render: (_, c) => (
-                <Flex vertical>
-                  <Typography.Text>{inside(c.path)}</Typography.Text>
-                  {c.renamedFrom !== undefined && <Typography.Text type="secondary">{t('packages.renamedFrom', { path: inside(c.renamedFrom) })}</Typography.Text>}
-                </Flex>
-              ),
-            },
+            { title: t('packages.name'), dataIndex: 'path', render: (_, c) => <ChangedName change={c} shown={named} /> },
+            { title: t('packages.kind'), dataIndex: 'kind', render: (_, c) => say(texts, KIND[c.kind]) },
             { title: t('packages.change'), dataIndex: 'status', render: (_, c) => <Tag color={COLOR[c.status]}>{say(texts, CHANGE[c.status].label)}</Tag> },
             {
               title: t('packages.commit.note'),
@@ -279,31 +270,20 @@ function Output({ text }: { text: string }) {
   );
 }
 
-/** A commit a hook or a terminal changed: how, and what git and the hooks said. */
-function Committed({ answer, head }: { answer: CommitAnswer; head: string | null }) {
+/** A commit a hook or a terminal changed: how, and what git and the hooks said; each file named as the list of `known` names it. */
+function Committed({ answer, head, known }: { answer: CommitAnswer; head: string | null; known: readonly { path: string; kind: Kind }[] }) {
   const made = answer.commit;
-  const { t, rich } = useText();
-  const list = (paths: string[]) => paths.map(inside).join(', ');
+  const texts = useText();
+  const { t } = texts;
+  const list = (paths: string[]) => phrasesOf(texts, paths, known);
   return (
     <Flex vertical gap="middle">
       {made === null ? (
         <Alert type="warning" showIcon title={answer.problem ?? t('packages.commit.unreadBack')} />
       ) : (
         <>
-          <Typography.Text>{rich('packages.commit.made', { code, commit: short(made.id), subject: made.subject })}</Typography.Text>
-          {(made.parents[0] ?? null) !== head && (
-            <Alert
-              type="info"
-              showIcon
-              title={t('packages.commit.between')}
-              description={t('packages.commit.between.description', {
-                parent: made.parents[0] === undefined ? '-' : short(made.parents[0]),
-                head: head === null ? '-' : short(head),
-                parentKind: made.parents[0] === undefined ? 'none' : 'commit',
-                headKind: head === null ? 'empty' : 'commit',
-              })}
-            />
-          )}
+          <Typography.Text>{t('packages.commit.made', { subject: made.subject })}</Typography.Text>
+          {(made.parents[0] ?? null) !== head && <Alert type="info" showIcon title={t('packages.commit.between')} description={t('packages.commit.between.description')} />}
           {made.staged.length > 0 && (
             <Alert type="warning" showIcon title={t('packages.commit.staged')} description={t('packages.commit.staged.description', { paths: list(made.staged) })} />
           )}
