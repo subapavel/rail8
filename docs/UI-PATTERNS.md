@@ -20,8 +20,9 @@ What a person wants to do in the UI is not refused because of how the thing is s
 
 - **Header**, 48 px high: the mark and the name at the left; at the right Quick open (Ctrl+K or ⌘K), the language
   switch, the theme switch, and room for the user. Quick open finds a screen, an open tab, and, once something is
-  typed, an artifact of the working folder by its name or its path: a flow, an endpoint, a mapping or a test, each
-  opening in its tab under the breadcrumb it has when it is opened from its package.
+  typed, an artifact of the working folder by its name or its package's name: a flow, an endpoint, a mapping or a test,
+  each shown with its kind and package and opening in its tab under the breadcrumb it has when it is opened from its
+  package.
 - **Side menu**, fixed under the header: the screens of the registry in their groups (Overview, Monitor, Design), each
   with its icon. Its control at the edge, or Ctrl+B or ⌘B, collapses it to the icons, each with its name as a tooltip.
   Below 1280 px wide it collapses by itself; from 1280 px the frame keeps its shape.

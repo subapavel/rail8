@@ -8,7 +8,7 @@ import type { Screen } from '../screens';
 import { useMay } from '../SessionGate';
 import { ageOf } from './age';
 import type { Artifact, Busy, Change, Commit, Deployed, PackageRow, PackagesApi, PackageState, PoolNode } from './api';
-import { CHANGE, inside, KIND, nameOf, useCommitChanges } from './data';
+import { CHANGE, inside, KIND, artifactName, useCommitChanges } from './data';
 import { FileChange } from './FileChange';
 import { MAX_LISTED } from './rules';
 
@@ -65,7 +65,7 @@ export function ChangedPath({ change }: { change: Change }) {
 /** The name of an artifact: its id, or its file's name; a link to its own screen's tab when a module owns its kind. */
 export function ArtifactName({ artifact, open }: { artifact: Artifact; open: (screen: Screen) => void }) {
   const kind = useContext(ArtifactKinds).get(artifact.kind);
-  const name = artifact.id ?? nameOf(artifact.path);
+  const name = artifactName(artifact);
   if (kind === undefined) return <Typography.Text>{name}</Typography.Text>;
   return (
     <Button type="link" className="rail8-link" onClick={() => open(kind.open(artifact.path))}>

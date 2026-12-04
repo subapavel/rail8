@@ -3,7 +3,7 @@ import type { ArtifactKind } from '../artifacts';
 import type { Found, Screen } from '../screens';
 import { msg, type Message } from '../language';
 import type { Kind, PackagesApi } from './api';
-import { nameOf } from './data';
+import { artifactName } from './data';
 import { FolderTab, listedArtifacts } from './FolderTab';
 import { PackageList } from './PackageList';
 import { PackageTab } from './PackageTab';
@@ -76,16 +76,16 @@ export async function findArtifacts(api: PackagesApi, kinds: ReadonlyMap<string,
   if (!list.configured) return [];
   const packages = packagesScreen(api, now);
   const found: Found[] = [];
-  const add = (path: string, kind: Kind, id: string | undefined, screen: Screen, trail: readonly Screen[]) =>
-    found.push({ name: id ?? nameOf(path), path, kind: KIND[kind]!, screen, trail });
+  const add = (path: string, kind: Kind, id: string | undefined, place: string, screen: Screen, trail: readonly Screen[]) =>
+    found.push({ name: artifactName({ path, kind, id }), path, kind: KIND[kind]!, place, screen, trail });
   await Promise.all(
     list.packages.map(async ({ repository }) => {
       const { artifacts } = await api.artifacts(repository, 'work');
       const tab = packageTab(api, repository, list.writable, now);
       for (const { path, kind, id } of artifacts) {
         const owner = kinds.get(kind);
-        if (owner !== undefined) add(path, kind, id, owner.open(path), [packages, tab]);
-        else if (kind === 'test') add(path, kind, id, packageTab(api, repository, list.writable, now, 'artifacts', path), [packages]);
+        if (owner !== undefined) add(path, kind, id, repository, owner.open(path), [packages, tab]);
+        else if (kind === 'test') add(path, kind, id, repository, packageTab(api, repository, list.writable, now, 'artifacts', path), [packages]);
       }
     }),
   );
@@ -93,7 +93,7 @@ export async function findArtifacts(api: PackagesApi, kinds: ReadonlyMap<string,
   for (const { path, kind, id } of others.size === 0 ? [] : await listedArtifacts(kinds)) {
     const owner = kinds.get(kind);
     const folder = path.slice(0, path.indexOf('/'));
-    if (owner !== undefined && others.has(folder)) add(path, kind, id, owner.open(path), [packages, folderTab(folder, list.writable)]);
+    if (owner !== undefined && others.has(folder)) add(path, kind, id, folder, owner.open(path), [packages, folderTab(folder, list.writable)]);
   }
   return found.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }

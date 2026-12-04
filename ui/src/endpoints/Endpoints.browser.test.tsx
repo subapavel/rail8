@@ -156,8 +156,12 @@ async function open(api: EndpointsApi, id = 'inbox') {
 }
 
 describe('Endpoints', () => {
-  test("opens read-only, with the platform's tabs around the adapter's own and the fields of the endpoint's direction", async () => {
+  test("opens read-only, with the platform's tabs around the adapter's own and the fields of the endpoint's direction, saying what it does and not where its file is", async () => {
     await open(fakeApi());
+    const tags = page.getByRole('group', { name: 'Endpoint' });
+    await expect.element(tags.getByText('Receives', { exact: true })).toBeVisible();
+    expect(tags.getByText('in', { exact: true }).elements()).toHaveLength(0);
+    expect(text('demo/endpoints/inbox.yaml').elements()).toHaveLength(0);
     for (const name of ['General', 'Polling', 'Retry', 'Recording', 'Security']) await expect.element(settingsTab(name)).toBeVisible();
     await expect.element(field('Host')).toHaveValue('sftp');
     await expect.element(field('Host')).toHaveAttribute('readonly');
@@ -201,7 +205,7 @@ describe('Endpoints', () => {
     await expect.element(field('Move to')).toBeVisible();
     await button('Check').click();
     await expect.element(text('Check found issues')).toBeVisible();
-    await expect.element(text('moveTo is required when afterSuccess is move').first()).toBeVisible();
+    await expect.element(text('Move to is required when afterSuccess is move').first()).toBeVisible();
     await field('Move to').fill('/done');
     await button('Check').click();
     await expect.element(page.getByRole('listitem').filter({ hasText: 'colour no such setting' })).toBeVisible();
@@ -330,14 +334,15 @@ describe('Endpoints', () => {
     await expect.element(field('Host')).toHaveValue('other');
   });
 
-  test("shows the connection's fields and the flow's in two titled groups, each field with its label, its name and its help", async () => {
+  test("shows the connection's fields and the flow's in two titled groups, each field with its label and its help, never its key", async () => {
     const erp: EndpointFile = { ...inbox, id: 'erp-out', path: 'demo/endpoints/erp-out.yaml', scheme: 'http', direction: 'out', config: { url: 'https://erp.example/idoc', path: '/orders' }, environments: [] };
     await open(fakeApi([erp]), 'erp-out');
     const connection = page.getByRole('form', { name: 'Connection' });
     const flow = page.getByRole('form', { name: 'In the flow' });
     await expect.element(page.getByRole('heading', { name: 'Connection', level: 2 })).toBeVisible();
     await expect.element(connection.getByRole('textbox', { name: 'URL' })).toHaveValue('https://erp.example/idoc');
-    await expect.element(connection.getByText('timeoutMs', { exact: true })).toBeVisible();
+    await expect.element(connection.getByRole('textbox', { name: 'Timeout (ms)' })).toBeVisible();
+    expect(connection.getByText('timeoutMs', { exact: true }).elements()).toHaveLength(0);
     await expect.element(connection.getByRole('textbox', { name: 'Largest reply' })).toBeVisible();
     await expect.element(connection.getByText('The largest reply body taken, in bytes.')).toBeVisible();
     await expect.element(flow.getByRole('textbox', { name: 'Path' })).toHaveValue('/orders');
@@ -361,9 +366,9 @@ describe('Endpoints', () => {
     await button('Edit').click();
     await button('Check').click();
     const issues = page.getByRole('list', { name: 'Issues' });
-    await expect.element(issues.getByText('path must match /.*')).toBeVisible();
-    await expect.element(issues.getByText('maxBodyBytes must be a whole number of at least 1')).toBeVisible();
-    expect(issues.getByText(/^url/).elements()).toHaveLength(0);
+    await expect.element(issues.getByText('Path must match /.*')).toBeVisible();
+    await expect.element(issues.getByText('Largest reply must be a whole number of at least 1')).toBeVisible();
+    expect(issues.getByText(/^URL/).elements()).toHaveLength(0);
   });
 
   test('an endpoint of a direction its component does not serve shows its settings as written, with a warning', async () => {

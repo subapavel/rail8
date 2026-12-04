@@ -20,6 +20,7 @@ import type { SimulationRange } from './simulationRange';
 import { BUILT_IN } from './steps';
 import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps } from './types';
 import { pointer, view } from './view';
+import { TabBreadcrumb } from '../../Page';
 import './flow-editor.css';
 
 /** The most texts undo goes back through. */
@@ -412,7 +413,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
     <div className="rail8-flow-header">
       <div className="rail8-flow-document">
         <div className="rail8-flow-name">
-          <Typography.Text type="secondary" title={path}>{path.split('/').slice(0, -1).join(' / ')}</Typography.Text>
+          <TabBreadcrumb />
           <Typography.Title level={1}>{title}</Typography.Title>
         </div>
         {!canEdit && <Tag>{t('endpoints.readOnly')}</Tag>}
@@ -684,12 +685,12 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
       </Modal>
       <DiscardDialog
         isOpen={discarding}
-        name={typeof value.id === 'string' ? value.id : path}
+        name={title}
         onDiscard={leaveEditing}
         onKeepEditing={() => setDiscarding(false)}
       />
       <Modal open={conflict} title={t('endpoints.conflict')} okText={t('endpoints.conflict.reload')} cancelText={t('frame.discard.keep')} onOk={reload} onCancel={() => setConflict(false)}>
-        <p>{rich('endpoints.conflict.hint', { path, strong: (chunks) => <strong>{chunks}</strong> })}</p>
+        <p>{rich('endpoints.conflict.hint', { name: title, strong: (chunks) => <strong>{chunks}</strong> })}</p>
       </Modal>
     </div>
   );

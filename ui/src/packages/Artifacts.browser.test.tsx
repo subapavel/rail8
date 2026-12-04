@@ -312,7 +312,7 @@ describe('a folder that is no package', () => {
 
   test('that holds flows and endpoints, as the folder of an adapter does, opens in a tab of their tree, with New flow', async () => {
     render({ plain: ['package', 'src'] });
-    await openFolder('package/flows/orders', 'package');
+    await openFolder('orders', 'package');
     await expect.element(page.getByRole('heading', { level: 1, name: 'package' })).toBeVisible();
     await expect.element(button('New flow in package within "flows"')).toBeVisible();
     await expect.poll(names).toEqual(['endpoints', '  in', 'flows', '  orders']);
@@ -323,20 +323,21 @@ describe('a folder that is no package', () => {
 });
 
 describe('the artifacts Quick open finds', () => {
-  test("are each package's flows, endpoints and mappings after its tab, its tests on its Artifacts, and the mappings of a folder that is no package, by path", async () => {
+  test("are each package's flows, endpoints and mappings after its tab, its tests on its Artifacts, and the mappings of a folder that is no package, by path, each with its package or folder, a test named without its file's ending", async () => {
     const { state } = fakeStateOf({
-      clones: [{ folder: 'orders', files: { 'flows/orders.yaml': FLOW, 'endpoints/in.yaml': ENDPOINT, 'tests/orders-test.yaml': TEST, 'mappings/total.mapping.json': '{}' } }],
+      clones: [{ folder: 'orders', files: { 'flows/orders.yaml': FLOW, 'endpoints/in.yaml': ENDPOINT, 'tests/orders-test.yaml': TEST, 'tests/refund.test.yaml': 'schemaVersion: 1\nkind: test\nflow: orders\n', 'mappings/total.mapping.json': '{}' } }],
       plain: ['mappings'],
     });
     const found = await findArtifacts(fakePackagesApi(state), kinds(), () => NOW);
     const texts = textsIn('en');
-    expect(found.map(({ name, path, kind, screen, trail }) => [name, path, say(texts, kind), screen.id, trail.map(({ id }) => id).join(' › ')])).toEqual([
-      ['order-total', 'mappings/deep/order-total.mapping.json', 'Mapping', 'mapping:mappings/deep/order-total.mapping.json', 'packages › folder:mappings'],
-      ['order-id-copy', 'mappings/order-id-copy.mapping.json', 'Mapping', 'mapping:mappings/order-id-copy.mapping.json', 'packages › folder:mappings'],
-      ['in', 'orders/endpoints/in.yaml', 'Endpoint', 'endpoint:orders/endpoints/in.yaml', 'packages › package:orders'],
-      ['orders', 'orders/flows/orders.yaml', 'Flow', 'flow:orders/flows/orders.yaml', 'packages › package:orders'],
-      ['total', 'orders/mappings/total.mapping.json', 'Mapping', 'mapping:orders/mappings/total.mapping.json', 'packages › package:orders'],
-      ['orders-test', 'orders/tests/orders-test.yaml', 'Test', 'package:orders', 'packages'],
+    expect(found.map(({ name, path, kind, place, screen, trail }) => [name, path, say(texts, kind), place, screen.id, trail.map(({ id }) => id).join(' › ')])).toEqual([
+      ['order-total', 'mappings/deep/order-total.mapping.json', 'Mapping', 'mappings', 'mapping:mappings/deep/order-total.mapping.json', 'packages › folder:mappings'],
+      ['order-id-copy', 'mappings/order-id-copy.mapping.json', 'Mapping', 'mappings', 'mapping:mappings/order-id-copy.mapping.json', 'packages › folder:mappings'],
+      ['in', 'orders/endpoints/in.yaml', 'Endpoint', 'orders', 'endpoint:orders/endpoints/in.yaml', 'packages › package:orders'],
+      ['orders', 'orders/flows/orders.yaml', 'Flow', 'orders', 'flow:orders/flows/orders.yaml', 'packages › package:orders'],
+      ['total', 'orders/mappings/total.mapping.json', 'Mapping', 'orders', 'mapping:orders/mappings/total.mapping.json', 'packages › package:orders'],
+      ['orders-test', 'orders/tests/orders-test.yaml', 'Test', 'orders', 'package:orders', 'packages'],
+      ['refund', 'orders/tests/refund.test.yaml', 'Test', 'orders', 'package:orders', 'packages'],
     ]);
   });
 
