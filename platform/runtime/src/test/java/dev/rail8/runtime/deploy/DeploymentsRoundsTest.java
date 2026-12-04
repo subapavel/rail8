@@ -25,6 +25,7 @@ import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.flow.SequentialIntake;
 import dev.rail8.core.flow.WorkSignals;
 import dev.rail8.core.flow.Workers;
+import dev.rail8.core.node.InMemoryMembership;
 import dev.rail8.core.queue.InMemoryWorkQueue;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.adapter.AdapterComponent;
@@ -58,11 +59,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A flow of {@code schemaVersion: 2} from an adapter that receives in rounds, deployed on a node that runs alone: the node builds
  * the part, holds the input's place for each round by the flow's schedule, and the round's messages reach the flow. The first
- * round runs at once, the next one a period later, and none in between.
+ * round runs at once, the next one a period later, and none in between. A redeploy keeps the input's pause and names it.
  */
 @Timeout(60)
 class DeploymentsRoundsTest {
@@ -72,6 +74,7 @@ class DeploymentsRoundsTest {
     final InMemoryEnvironment env = new InMemoryEnvironment("dev");
     final Doors doors = new Doors().describe(DeploymentsConnectionsTest.CONNECTION);
     final Ticks ticks = new Ticks();
+    final InMemoryMembership membership = new InMemoryMembership(rt.clock());
     Vertx vertx;
     GitRepos repos;
     Deployments deployments;
@@ -117,7 +120,7 @@ class DeploymentsRoundsTest {
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
         Workers workers = new Workers();
         deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, new InMemoryDlq(), queue,
-                () -> 0L, new InMemoryDeploymentStore(), new SequentialIntake(messages, queue, workers, "node-1"), new OneNodeInputs(rt.clock()),
+                () -> 0L, new InMemoryDeploymentStore(membership), new SequentialIntake(messages, queue, workers, "node-1"), new OneNodeInputs(rt.clock()),
                 new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), () -> true, workers, WorkSignals.NONE,
                 new InMemoryCache(rt.clock(), InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), 0, env, () -> 0L);
         env.connection("acme/erp/inbox", new ConnectionState.Values("tick", 1, Map.of("url", "rec://inbox"), Optional.empty()))
@@ -136,6 +139,10 @@ class DeploymentsRoundsTest {
 
     /** The package {@code shop}: the system {@code acme/erp} and the flow {@code orders} from its {@code inbox} every 30 s to its {@code rest}. */
     PackageDraft shop() {
+        return shop("1.0.0");
+    }
+
+    PackageDraft shop(String version) {
         JsonObject system = new JsonObject().put("schemaVersion", 1).put("kind", "system").put("partner", "acme").put("name", "erp")
                 .put("connections", new JsonObject().put("inbox", new JsonObject().put("adapter", "tick"))
                         .put("rest", new JsonObject().put("adapter", Doors.SCHEME)));
@@ -144,7 +151,7 @@ class DeploymentsRoundsTest {
                 .put("delivery", new JsonObject().put("mode", "at-most-once")).put("limits", new JsonObject().put("maxBodyBytes", 4096))
                 .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)
                         .put("connection", "acme/erp/rest").put("settings", new JsonObject().put("level", "high"))));
-        return PackageDraft.of("shop", "1.0.0").file("systems/acme-erp.yaml", system.encodePrettily()).file("flows/orders.yaml", flow.encodePrettily());
+        return PackageDraft.of("shop", version).file("systems/acme-erp.yaml", system.encodePrettily()).file("flows/orders.yaml", flow.encodePrettily());
     }
 
     /** Moves the fake clock by {@code step} until {@code done}, at most ten steps, each given a moment to settle. */
@@ -171,5 +178,18 @@ class DeploymentsRoundsTest {
         assertEquals(1, ticks.rounds.get(), "no round before the next slot");
         advancedUntil(Duration.ofSeconds(1), () -> doors.partner().sent().size() == 3, "the round of the next slot");
         assertEquals(2, ticks.rounds.get());
+    }
+
+    @Test
+    void aRedeployNamesTheFlowWhoseInputInRoundsIsPaused() throws Exception {
+        String first = repos.commit(shop());
+        DeployResult deployed = OnVirtualThread.call(() -> deployments.deploy("shop", first, Deployments.ANY, TestActors.named("test")));
+        assertEquals(List.of(), deployed.paused());
+        String place = "acme/erp/inbox ";
+        assertTrue(membership.inputs().has(place), "fixture: the deploy wrote the input's row");
+        membership.inputs().pause(place);
+        String second = repos.commit(shop("1.0.1"));
+        DeployResult redeployed = OnVirtualThread.call(() -> deployments.deploy("shop", second, Deployments.ANY, TestActors.named("test")));
+        assertEquals(List.of("shop/orders"), redeployed.paused(), "the pause the redeploy kept");
     }
 }

@@ -381,11 +381,11 @@ public interface DeploymentStore {
         Future<Long> delete(String name, Actor by, JsonObject detail);
 
         /**
-         * The flows of package {@code name} whose exclusive input is in use and paused, sorted, read on the lock's own connection.
-         * A store that keeps no rows answers none.
+         * The flows of the package whose exclusive input is in use and paused, sorted, as the last save on this lock that wrote the
+         * package's inputs read them in its own transaction; none before such a save. A store that keeps no rows answers none.
          */
-        default Future<List<String>> paused(String name) {
-            return Future.succeededFuture(List.of());
+        default List<String> paused() {
+            return List.of();
         }
 
         /** Frees the lock; never fails. */
