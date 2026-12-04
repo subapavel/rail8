@@ -18,7 +18,7 @@ export const mappingsTable = (page: Page) => page.getByRole('table', { name: 'Ar
  */
 export async function openMappings(page: Page) {
   await page.goto('/');
-  await quickOpen(page, 'order-id-copy', 'mappings/order-id-copy.mapping.json');
+  await quickOpen(page, 'order-id-copy', 'mappings');
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByText('mappings', { exact: true }).click();
   await expect(mappingsTable(page).getByRole('button').first()).toBeVisible();
 }
