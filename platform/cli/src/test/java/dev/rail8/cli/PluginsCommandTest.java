@@ -101,7 +101,7 @@ class PluginsCommandTest {
     }
 
     @Test
-    void pluginsANodeWouldRefuseAreOneLineAndUsage() throws IOException {
+    void pluginsANodeWouldRefuseAndAMissingPluginsDirectoryAreOneLine() throws IOException {
         plugin("xslt.jar", CliPlugins.ShippedStepType.class);
         for (String command : List.of("validate", "test")) {
             Ran ran = run(command, PACKAGE.toString(), "--plugins", plugins.toString());
@@ -110,9 +110,12 @@ class PluginsCommandTest {
                     ran.errLines());
             assertEquals("", ran.out());
         }
-        Ran missing = run("validate", PACKAGE.toString(), "--plugins", plugins.resolve("missing").toString());
-        assertEquals(2, missing.exit(), missing.toString());
-        assertTrue(missing.err().startsWith("rail8: validate: --plugins names no directory: "), missing.toString());
+        for (String command : List.of("validate", "test")) {
+            Ran missing = run(command, PACKAGE.toString(), "--plugins", plugins.resolve("missing").toString());
+            assertEquals(2, missing.exit(), missing.toString());
+            assertEquals(List.of("rail8: " + command + ": --plugins names no directory: " + plugins.resolve("missing")), missing.errLines(),
+                    "the reason alone, without the usage");
+        }
         Ran unloadable = run(Map.of("RAIL8_PLUGINS", plugins.resolve("missing").toString()), "validate", PACKAGE.toString());
         assertEquals(2, unloadable.exit(), unloadable.toString());
         assertEquals(List.of("rail8: plugins refused: RAIL8_PLUGINS names no directory: " + plugins.resolve("missing")), unloadable.errLines());

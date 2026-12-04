@@ -167,7 +167,7 @@ public final class Cli {
             };
         } catch (Usage wrong) {
             err.println("rail8: " + wrong.getMessage());
-            err.print(USAGE);
+            if (wrong.printsUsage) err.print(USAGE);
             return 2;
         } catch (Refused refused) {
             err.println("rail8: plugins refused: " + oneLine(refused.getMessage()));
@@ -288,10 +288,22 @@ public final class Cli {
         }
     }
 
-    /** A usage error: printed with the usage, exit 2, nothing done. */
+    /** A usage error: exit 2, nothing done; printed with the usage unless the arguments are right and a directory they name is missing. */
     static final class Usage extends RuntimeException {
+        final boolean printsUsage;
+
         Usage(String message) {
+            this(message, true);
+        }
+
+        private Usage(String message, boolean printsUsage) {
             super(message, null, false, false);
+            this.printsUsage = printsUsage;
+        }
+
+        /** A directory the arguments name is missing: printed without the usage, which the arguments follow. */
+        static Usage missing(String message) {
+            return new Usage(message, false);
         }
     }
 
@@ -313,10 +325,10 @@ public final class Cli {
         Options options = parse(command, args, allowed);
         Path dir = options.dir();
         if (dir == null) throw new Usage(command + ": the package directory is missing");
-        if (!Files.isDirectory(dir)) throw new Usage(command + ": no package directory at " + dir);
+        if (!Files.isDirectory(dir)) throw Usage.missing(command + ": no package directory at " + dir);
         for (String option : List.of("--deps", "--plugins")) {
             String value = options.values().get(option);
-            if (value != null && !Files.isDirectory(Path.of(value))) throw new Usage(command + ": " + option + " names no directory: " + value);
+            if (value != null && !Files.isDirectory(Path.of(value))) throw Usage.missing(command + ": " + option + " names no directory: " + value);
         }
         return options;
     }
