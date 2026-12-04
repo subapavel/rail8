@@ -11,7 +11,7 @@ const SYSTEMS: SystemList = {
     {
       key: 'acme/erp',
       instanceName: 'ACME-ERP-DEV',
-      connections: [{ key: 'acme/erp/rest', adapter: 'http', state: 'set', flows: [{ flow: 'demo/sftp-invoice', step: 'post-invoice' }] }],
+      connections: [{ key: 'acme/erp/rest', adapter: 'http', state: 'set', flows: [{ flow: 'demo/sftp-invoice', step: 'partner' }] }],
     },
     {
       key: 'billing',
