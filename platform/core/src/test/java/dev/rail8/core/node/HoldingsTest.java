@@ -80,6 +80,10 @@ class HoldingsTest {
             return answer(store.release(node, epoch, holding));
         }
 
+        @Override public Future<java.util.Optional<Duration>> barrier(String flow, String revision, String place) {
+            return store.barrier(flow, revision, place);
+        }
+
         <T> Future<T> answer(Future<T> landed) {
             if (!hold) return landed;
             Promise<T> later = Promise.promise();
@@ -207,6 +211,9 @@ class HoldingsTest {
                 return gate.tick(node, epoch, attempt, fence, claims, adopted);
             }
             @Override public Future<Boolean> release(String node, long epoch, Holding holding) { return Promise.<Boolean>promise().future(); }
+            @Override public Future<java.util.Optional<Duration>> barrier(String flow, String revision, String place) {
+                return gate.barrier(flow, revision, place);
+            }
         };
         Runs runs = new Runs();
         runs.places.add(new Claim(P, "r1"));
