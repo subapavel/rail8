@@ -9,9 +9,17 @@ const english = textsOf('en');
 /**
  * Texts whose English is one of the terms kept in English, translated all the same in every language: the heading of the
  * endpoint form's group of connection settings, translated like the heading of the flow's group beside it; the menu group
- * Configure; and Connection and Instance name as the Partners and Systems screens name them.
+ * Configure; Connection and Instance name as the Partners and Systems screens name them; and Sender and Receiver on the
+ * flow's canvas.
  */
-const TRANSLATED_TERMS = ['endpoints.form.group.connection', 'frame.group.configure', 'systems.connection', 'systems.instanceName'];
+const TRANSLATED_TERMS = [
+  'endpoints.form.group.connection',
+  'flows.canvas.receiver',
+  'flows.canvas.sender',
+  'frame.group.configure',
+  'systems.connection',
+  'systems.instanceName',
+];
 
 /** The names of the values a message takes, its tags included, in every branch of its plurals and selects. */
 function argumentsOf(elements: readonly MessageFormatElement[], into = new Set<string>()): Set<string> {

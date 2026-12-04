@@ -5,7 +5,7 @@ import { page, userEvent } from 'vitest/browser';
 import { Rail8Theme } from '../../theme';
 import { FlowCanvas } from './FlowCanvas';
 import { view } from './view';
-import { textsIn } from '../../language';
+import { chooseLanguage, textsIn } from '../../language';
 
 const en = textsIn('en');
 
@@ -185,6 +185,25 @@ it('selects only the clicked card when a send step and its receiver share the sa
     await expect.element(receiver).toHaveAttribute('aria-pressed', 'true');
     await expect.element(station).toHaveAttribute('aria-pressed', 'false');
   } finally {
+    root.unmount();
+    host.remove();
+  }
+});
+
+it('names the sender and the receiver in the language the user chose', async () => {
+  const host = document.createElement('div');
+  Object.assign(host.style, { width: '1000px', height: '480px' });
+  document.body.append(host);
+  const root = createRoot(host);
+  const picture = view('schemaVersion: 1\nkind: flow\nid: ship\nfrom: { endpoint: in }\nsteps:\n  - type: to\n    name: Deliver\n    endpoint: depot',
+    { endpoints: [], flows: [], steps: [] }, en);
+  chooseLanguage('cs');
+  try {
+    root.render(<ReactFlowProvider><FlowCanvas view={picture} selected={null} onSelect={vi.fn()} /></ReactFlowProvider>);
+    await expect.element(page.getByRole('button', { name: 'Prohlédnout in' })).toHaveTextContent('Odesílatelin');
+    await expect.element(page.getByRole('button', { name: 'Prohlédnout depot' })).toHaveTextContent('Příjemcedepot');
+  } finally {
+    chooseLanguage('en');
     root.unmount();
     host.remove();
   }
