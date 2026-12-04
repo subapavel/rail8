@@ -8,6 +8,7 @@ import io.vertx.core.Future;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 /**
  * The {@link Intake} of stores that share no transaction: the ingress body's persist in its own store
@@ -52,7 +53,8 @@ public final class SequentialIntake implements Intake {
     }
 
     @Override
-    public Future<String> save(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput, Future<?> abandoned) {
+    public Future<String> save(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput, Future<?> abandoned,
+                               BooleanSupplier holds) {
         Future<Void> persist;
         try {
             persist = arrived.body().store().persist(arrived.body().key());
@@ -66,9 +68,13 @@ public final class SequentialIntake implements Intake {
             record = Future.failedFuture(failure);
         }
         // the first failure decides at once, without waiting for the other save
-        return Future.all(persist, record).compose(saved -> abandoned.isComplete()
-                ? Future.<String>failedFuture(new IllegalStateException("the save of " + arrived.id() + " was abandoned before its enqueue: its answer was decided"))
-                : enqueue(arrived.id(), flow, partitionKey).map(arrived.id()));
+        return Future.all(persist, record).compose(saved -> {
+            if (abandoned.isComplete()) {
+                return Future.<String>failedFuture(new IllegalStateException("the save of " + arrived.id() + " was abandoned before its enqueue: its answer was decided"));
+            }
+            if (holds != null && !holds.getAsBoolean()) return Future.<String>failedFuture(Intake.notHeld());
+            return enqueue(arrived.id(), flow, partitionKey).map(arrived.id());
+        });
     }
 
     /** The item: handed off in a slot of the flow's worker, else a plain row and the worker woken (see the class comment). */
