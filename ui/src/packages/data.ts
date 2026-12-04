@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { msg, type Label, type Message } from '../language';
+import { msg, type Message } from '../language';
 import type { Artifact, Change, Commit, Kind, PackagesApi, PackageState } from './api';
 
 /** What reading a package gave: nothing yet, a refusal with its message, or the package and the time it was read at. */
@@ -15,15 +15,15 @@ export const CHANGE: Record<Change['status'], { label: Message; status: 'success
   renamed: { label: msg('packages.change.renamed'), status: 'processing' },
 };
 
-/** The name of each kind of file, as a column or a tag shows it: a word, or the file's own name. */
-export const KIND: Record<Kind, Label> = {
+/** The word of each kind of file, as a column or a tag shows it: the settings and the dependency versions of a package are of the package, a folder's settings of the folder. */
+export const KIND: Record<Kind, Message> = {
   flow: msg('packages.kind.flow'),
   endpoint: msg('packages.kind.endpoint'),
   mapping: msg('packages.kind.mapping'),
   test: msg('packages.kind.test'),
-  package: 'package.yaml',
-  lock: 'package.lock',
-  folder: 'folder.yaml',
+  package: msg('packages.kind.package'),
+  lock: msg('packages.kind.package'),
+  folder: msg('packages.tree.folder'),
   file: msg('packages.kind.file'),
 };
 
@@ -33,11 +33,24 @@ export const inside = (path: string) => path.slice(path.indexOf('/') + 1);
 /** The last segment of `path`. */
 export const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
-/** The name a person knows an artifact by: its id, a test's file name without its ending, or else its file's name. */
+/** The ending of the file of each kind that the kind's name leaves out; a kind without one is named by its file's whole name. */
+const ENDING: Partial<Record<Kind, RegExp>> = {
+  flow: /\.ya?ml$/,
+  endpoint: /\.ya?ml$/,
+  test: /(\.test)?\.ya?ml$/,
+  mapping: /\.mapping\.json$/,
+};
+
+/**
+ * The name a person knows an artifact by: its id; else its file's name without its kind's ending, such as `orders` for
+ * the flow `flows/orders.yaml` and the test `tests/orders.test.yaml`; else its file's whole name.
+ */
 export function artifactName({ path, kind, id }: Pick<Artifact, 'path' | 'kind' | 'id'>): string {
   if (id !== undefined) return id;
   const name = nameOf(path);
-  return kind === 'test' ? name.replace(/(\.test)?\.ya?ml$/, '') : name;
+  const ending = ENDING[kind];
+  const bare = ending === undefined ? name : name.replace(ending, '');
+  return bare === '' ? name : bare;
 }
 
 /** Calls `shown` each time the element of `ref` comes into view again after it was hidden, as a tab that is chosen again. */

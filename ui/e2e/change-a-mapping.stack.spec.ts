@@ -142,8 +142,8 @@ async function walk(page: Page, request: APIRequestContext) {
   await openDemo(page);
   await shown(page).getByRole('tab', { name: /^Artifacts/ }).click();
   const tree = shown(page).getByRole('table', { name: 'Artifacts' });
-  // the folder greeting with its namespace, and in it the mapping greeting, the one row of the kind Mapping
-  await expect(tree.getByLabel('Namespace urn:rail8:demo:greeting')).toBeVisible();
+  // the folder greeting at the top, and in it the mapping greeting, the one row of the kind Mapping
+  await expect(tree.getByRole('row').filter({ hasText: /^greetingFolder/ }).first()).toBeVisible();
   await tree.getByRole('row').filter({ hasText: /Mapping/ }).getByRole('button', { name: 'greeting', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'greeting' })).toBeVisible();
   await page.getByRole('button', { name: 'Close greeting', exact: true }).click();
@@ -166,11 +166,10 @@ async function walk(page: Page, request: APIRequestContext) {
   const commit = page.getByRole('dialog', { name: 'Commit to main' });
   await commit.getByLabel('Message', { exact: true }).fill('Greet with Hi');
   await commit.getByRole('button', { name: 'Commit and deploy' }).click();
-  const deploy = page.getByRole('dialog', { name: /^Deploy [0-9a-f]{7} to / });
+  const deploy = page.getByRole('dialog', { name: 'Deploy to this node' });
   await expect(deploy.getByRole('row', { name: /^Swaps/ })).toContainText('demo/greet');
   await deploy.getByRole('button', { name: 'Deploy', exact: true }).click();
-  const head = git('rev-parse', 'HEAD').toString().trim();
-  await expect(deploy).toContainText(`runs ${head.slice(0, 7)}, in place of`);
+  await expect(deploy).toContainText('This node runs the commit now, in place of the one it ran before.');
   await expect(deploy.getByRole('row', { name: /^Swapped/ })).toContainText('demo/greet');
   await deploy.getByText('Close', { exact: true }).click();
 

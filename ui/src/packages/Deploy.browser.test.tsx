@@ -39,7 +39,7 @@ async function openOrders(seed: Seed, { strict = false, wrap = (api: PackagesApi
 }
 
 const button = (name: string) => page.getByRole('button', { name, exact: true });
-const dialog = () => page.getByRole('dialog', { name: /^Deploy [0-9a-f]{7} to 127\.0\.0\.1:8081$/ });
+const dialog = () => page.getByRole('dialog', { name: 'Deploy to this node' });
 const deployed = () => page.getByLabelText('orders', { exact: true });
 
 afterEach(() => {
@@ -49,14 +49,14 @@ afterEach(() => {
 });
 
 describe('the deploy dialog', () => {
-  test('Deploy… checks HEAD first, shows what it adds, swaps and removes, then deploys it and shows the node’s answer', async () => {
+  test('Deploy… checks HEAD first, shows what it adds, swaps and removes, then deploys it and shows the node’s answer, with no commit id or node address', async () => {
     const { state, id } = await openOrders({ clones: [FLOWS], node: [{ repository: 'orders', commit: 'first' }] });
     await expect.element(deployed().getByText('Behind 1')).toBeVisible();
 
     await button('Deploy…').click();
 
     await expect.element(dialog()).toBeVisible();
-    await expect.element(dialog().getByText(`The check passed. It replaces ${id('first').slice(0, 7)}, which 127.0.0.1:8081 runs now.`)).toBeVisible();
+    await expect.element(dialog().getByText('The check passed. It replaces the commit this node runs now.')).toBeVisible();
     await expect.element(dialog().getByRole('row', { name: /^Adds/ })).toMatchTextContent('orders/c');
     await expect.element(dialog().getByRole('row', { name: /^Swaps/ })).toMatchTextContent('orders/a');
     await expect.element(dialog().getByRole('row', { name: /^Removes/ })).toMatchTextContent('orders/b');
@@ -64,7 +64,8 @@ describe('the deploy dialog', () => {
 
     await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
 
-    await expect.element(dialog().getByText(`127.0.0.1:8081 runs ${id('second').slice(0, 7)}, in place of ${id('first').slice(0, 7)}.`)).toBeVisible();
+    await expect.element(dialog().getByText('This node runs the commit now, in place of the one it ran before.')).toBeVisible();
+    for (const hidden of [id('first').slice(0, 7), id('second').slice(0, 7), '127.0.0.1']) expect(dialog().element().textContent).not.toContain(hidden);
     await expect.element(dialog().getByRole('row', { name: /^Added/ })).toMatchTextContent('orders/c');
     expect(state.sent[1]).toEqual({ check: false, body: { repository: 'orders', commit: id('second'), expect: id('first') }, actor: 'Ji?? Nov?k <jiri@example.com>' });
     await dialog().getByText('Close', { exact: true }).click();
@@ -75,7 +76,7 @@ describe('the deploy dialog', () => {
   test('under StrictMode, as the development server serves the UI, opening the dialog sends one check, never two at once', async () => {
     const { state } = await openOrders({ clones: [FLOWS] }, { strict: true });
     await button('Deploy…').click();
-    await expect.element(dialog().getByText('The check passed. 127.0.0.1:8081 runs nothing of this repository yet.')).toBeVisible();
+    await expect.element(dialog().getByText('The check passed. This node runs nothing of this repository yet.')).toBeVisible();
     expect(state.sent.map((s) => s.check)).toEqual([true]);
   });
 
@@ -94,14 +95,14 @@ describe('the deploy dialog', () => {
   test('a deploy after the node’s commit changed since the check says so, and Check again checks against what the node runs now', async () => {
     const { state, id } = await openOrders({ clones: [FLOWS] });
     await button('Deploy…').click();
-    await expect.element(dialog().getByText('The check passed. 127.0.0.1:8081 runs nothing of this repository yet.')).toBeVisible();
+    await expect.element(dialog().getByText('The check passed. This node runs nothing of this repository yet.')).toBeVisible();
     if (state.node.answers) state.node.running.push({ name: 'orders', version: '1.0.0', repository: 'orders', commit: id('first'), state: 'RUNNING', problems: [], deployedAt: '2026-11-23T09:00:00Z' });
 
     await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
 
     await expect.element(dialog().getByText('The node’s commit changed since the check: nothing was deployed')).toBeVisible();
     await dialog().getByRole('button', { name: 'Check again' }).click();
-    await expect.element(dialog().getByText(`The check passed. It replaces ${id('first').slice(0, 7)}, which 127.0.0.1:8081 runs now.`)).toBeVisible();
+    await expect.element(dialog().getByText('The check passed. It replaces the commit this node runs now.')).toBeVisible();
     await expect.element(dialog().getByText('changed since the check')).not.toBeInTheDocument();
   });
 
@@ -112,7 +113,7 @@ describe('the deploy dialog', () => {
     await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
 
     await expect.element(dialog().getByText('The outcome of the deploy is unknown')).toBeVisible();
-    await expect.element(dialog().getByText('127.0.0.1:8081 now reads: Not running on 127.0.0.1:8081.')).toBeVisible();
+    await expect.element(dialog().getByText('This node now reads: Not running on this node.')).toBeVisible();
     await expect.element(dialog().getByRole('button', { name: 'Check again' })).toBeEnabled();
   });
 
@@ -127,16 +128,16 @@ describe('the deploy dialog', () => {
     await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
 
     await expect.element(dialog().getByText('The outcome of the deploy is unknown')).toBeVisible();
-    await expect.element(dialog().getByText('127.0.0.1:8081 now reads: Not running on 127.0.0.1:8081.')).toBeVisible();
+    await expect.element(dialog().getByText('This node now reads: Not running on this node.')).toBeVisible();
     await expect.element(dialog().getByText('nothing was deployed')).not.toBeInTheDocument();
   });
 
   test('Deploy this commit… in History goes back to an earlier commit, and the package then reads Behind 1', async () => {
-    const { id } = await openOrders({ clones: [FLOWS], node: [{ repository: 'orders', commit: 'second' }] });
+    await openOrders({ clones: [FLOWS], node: [{ repository: 'orders', commit: 'second' }] });
     await page.getByRole('tab', { name: 'History' }).click();
 
     await page.getByRole('table', { name: 'History' }).getByRole('row').filter({ hasText: /^first/ }).getByRole('button', { name: 'Deploy this commit…' }).click();
-    await expect.element(dialog().getByText(`The check passed. It replaces ${id('second').slice(0, 7)}, which 127.0.0.1:8081 runs now.`)).toBeVisible();
+    await expect.element(dialog().getByText('The check passed. It replaces the commit this node runs now.')).toBeVisible();
     await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
     await expect.element(dialog().getByRole('row', { name: /^Removed/ })).toMatchTextContent('orders/c');
     await dialog().getByText('Close', { exact: true }).click();
@@ -163,7 +164,7 @@ describe('the deploy dialog', () => {
     await openOrders({ clones: [FLOWS], readOnly: true });
     await button('Deploy…').click();
 
-    await expect.element(dialog().getByText('The check passed. 127.0.0.1:8081 runs nothing of this repository yet.')).toBeVisible();
+    await expect.element(dialog().getByText('The check passed. This node runs nothing of this repository yet.')).toBeVisible();
     await expect.element(dialog().getByRole('button', { name: 'Deploy', exact: true })).toBeDisabled();
     await expect.element(dialog().getByText(/read-only \(RAIL8_READ_ONLY is true\)/)).toBeVisible();
   });

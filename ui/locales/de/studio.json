@@ -321,7 +321,6 @@
   "studio.pane.filter": "{side, select, source {Quellfelder filtern} other {Zielfelder filtern}}",
   "studio.pane.findField": "Feld suchen",
   "studio.pane.findXsd": "Im XSD suchen",
-  "studio.pane.format": "{side, select, source {Format der Quellnachricht wählen} other {Format der Zielnachricht wählen}}",
   "studio.pane.loading": "{side, select, source {Die Quellstruktur wird geladen…} other {Die Zielstruktur wird geladen…}}",
   "studio.pane.mapping": "Mapping",
   "studio.pane.noMatch": "Keine passenden Felder.",

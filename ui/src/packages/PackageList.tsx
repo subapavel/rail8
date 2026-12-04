@@ -9,7 +9,7 @@ import { ReadSpinner } from '../ReadSpinner';
 import type { PackageList as Listed, PackageRow, PackagesApi } from './api';
 import { GetPackageDialog } from './GetPackageDialog';
 import { NewPackageDialog } from './NewPackageDialog';
-import { Age, BranchFact, short } from './parts';
+import { Age, BranchFact } from './parts';
 import { MAX_PACKAGES } from './rules';
 
 export interface PackageListProps {
@@ -51,12 +51,12 @@ function PackageName({ row, onOpen }: { row: PackageRow; onOpen: () => void }) {
   );
 }
 
-/** Who made the last commit and when, in one line, with its id and subject on hover. */
+/** Who made the last commit and when, in one line, with its subject on hover. */
 function LastCommit({ row, at }: { row: PackageRow; at: Date }) {
   const { t, rich } = useText();
   if (row.head === null) return <Typography.Text type="secondary">{t('packages.commit.none')}</Typography.Text>;
   return (
-    <Tooltip title={`${short(row.head.id)} ${row.head.subject}`}>
+    <Tooltip title={row.head.subject}>
       <Typography.Text>{rich('packages.list.commit', { author: row.head.author, age: <Age at={row.head.at} now={at} /> })}</Typography.Text>
     </Tooltip>
   );

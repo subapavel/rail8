@@ -100,7 +100,7 @@ Reference: Pro's Advanced Profile; in Rail8, a package's tab (`package-*.png`).
   (`Row` with the `marginLG` gutter, `Col xs={24} xl={12}`).
 - Objects that live in folders, such as a package's artifacts, are one tree in one card: a `Table` with tree data,
   folders first, each row with its kind's icon and word. Above it, a `Segmented` filter by kind with each kind's count,
-  a search box, and Expand all and Collapse all. Choosing a folder's name (a text `Button` with `aria-pressed`) chooses
+  a search box that finds by the name of an artifact or a folder, and Expand all and Collapse all. Choosing a folder's name (a text `Button` with `aria-pressed`) chooses
   it for the New actions in the card's `extra`, where a closable `Tag` names the chosen folder; the chosen row has the
   primary background token.
 

@@ -24,6 +24,7 @@ import { ArtifactName, ChangeBadge } from './parts';
 import { refusedIn } from './refusals';
 import { filtered, filterOf, foldersOf, treeOf, type FolderNode, type KindFilter, type TreeNode } from './tree';
 import { KIND } from './data';
+import { nameIn } from './names';
 
 /** The icon of each kind of file, before its name. */
 const ICON: Record<Kind, ReactNode> = {
@@ -63,8 +64,8 @@ function folderOfKey(nodes: readonly TreeNode[], key: string | null): FolderNode
  * The artifacts of the folder `folder`, a package's or a folder that is no package, as one tree in a titled card: its
  * folders nested, folders first, each holding its artifacts of every kind and every other file, each with the icon
  * and the word of its kind, its name (an artifact opens in its editor's tab when a module owns its kind) and its change
- * since the last commit. A folder shows the namespace its `folder.yaml` gives, and for a package what its rules refuse
- * of it. Above the tree, a filter by kind and by text, and Expand all and Collapse all; the folders closed stay closed
+ * since the last commit; a file another artifact names lists that artifact by its kind, name and package. A folder
+ * shows its name, and for a package what its rules refuse of it. Above the tree, a filter by kind and by text, and Expand all and Collapse all; the folders closed stay closed
  * while the tab lives, and a new folder shows, the folders that hold it opened. Choosing a folder's name chooses it for the New actions in the card's corner:
  * on a server that takes writes, each kind whose module can write a new one, among `creates` when it is given, writes
  * into the chosen folder; with none chosen, into its own folder in a package, and in a folder that is no package into
@@ -87,7 +88,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
   const { t } = texts;
   const { token } = theme.useToken();
   const kinds = useContext(ArtifactKinds);
-  const tree = useMemo(() => treeOf(folder, artifacts, folders !== undefined), [folder, artifacts, folders]);
+  const tree = useMemo(() => treeOf(folder, artifacts, folders !== undefined, texts), [folder, artifacts, folders, texts]);
   const [kind, setKind] = useState<KindFilter>('all');
   const [text, setText] = useState('');
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
@@ -147,6 +148,14 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
   );
 
   const used = artifacts.some((a) => a.kind === 'file');
+  const byPath = new Map(artifacts.map((a) => [a.path, a]));
+  /** The artifact at `path` that names a file, as "Mapping greeting in demo". */
+  const user = (path: string) => {
+    const found = byPath.get(path);
+    const kind = found?.kind ?? 'file';
+    const name = nameIn(texts, found ?? { path, kind });
+    return t('packages.usedBy.artifact', { kind: say(texts, KIND[kind]), name, package: path.slice(0, path.indexOf('/')) });
+  };
   const nameOfRow = (row: Row) => {
     if (row.type === 'artifact') {
       return (
@@ -163,13 +172,6 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
         <Button type="text" size="small" aria-pressed={chosen === row.key} onClick={() => setChosen(chosen === row.key ? null : row.key)}>
           {row.name}
         </Button>
-        {row.settings?.namespace !== undefined && (
-          <Tooltip title={t('packages.tree.namespace')}>
-            <Tag variant="outlined" aria-label={t('packages.tree.namespaceOf', { namespace: row.settings.namespace })}>
-              {row.settings.namespace}
-            </Tag>
-          </Tooltip>
-        )}
         {problems.length > 0 && (
           <Tooltip title={problems.join(' ')}>
             <Typography.Text type="warning" role="img" aria-label={problems.join(' ')}>
@@ -229,7 +231,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
                       title: t('packages.usedBy'),
                       key: 'usedBy',
                       render: (_: unknown, row: Row) => (
-                        <span style={{ overflowWrap: 'anywhere' }}>{row.type === 'artifact' ? (row.artifact.usedBy ?? []).map((p) => p.slice(p.indexOf('/') + 1)).join(', ') || '-' : '-'}</span>
+                        <span style={{ overflowWrap: 'anywhere' }}>{row.type === 'artifact' ? (row.artifact.usedBy ?? []).map(user).join(', ') || '-' : '-'}</span>
                       ),
                     },
                   ]

@@ -30,10 +30,10 @@ const open = (seed: Seed) => {
 const packages = () => page.getByRole('table', { name: 'Packages' });
 const rowOf = (repository: string) => packages().getByRole('row').filter({ hasText: repository });
 /** The names the rows' links show, in their order. */
-/** Checks that the Last commit cell of the row `repository` shows, on hover, the commit `id` and its subject `subject`. */
-const subjectOf = async (repository: string, subject: string, id = '[0-9a-f]{7}') => {
+/** Checks that the Last commit cell of the row `repository` shows, on hover, the subject `subject` of its commit alone. */
+const subjectOf = async (repository: string, subject: string) => {
   await rowOf(repository).getByRole('cell').nth(3).getByText(/ ago$/).hover();
-  await expect.element(page.getByRole('tooltip').getByText(new RegExp(`^${id} ${subject}$`))).toBeVisible();
+  await expect.poll(() => page.getByRole('tooltip').elements().map((tip) => tip.textContent)).toEqual([subject]);
 };
 const listed = () => packages().getByRole('row').elements().slice(1).map((r) => r.querySelector('td button')?.textContent);
 
@@ -148,13 +148,14 @@ describe('the Packages screen', () => {
     await expect.element(rowOf('returns').getByText('Merge in progress')).toBeVisible();
   });
 
-  test('shows who made the last commit and when in one line, with its id and subject on hover', async () => {
+  test('shows who made the last commit and when in one line, with its subject and no id on hover', async () => {
     const subject = 'Rework the order mapping and its tests';
     const state = open({ clones: [{ folder: 'orders', commits: [subject] }] });
     const head = state.folders.find((f) => f.name === 'orders')!.commits.at(-1)!;
 
     await expect.element(rowOf('orders').getByRole('cell').nth(3)).toMatchTextContent(new RegExp(`^${head.author}, \\d+ \\w+ ago$`));
-    await subjectOf('orders', subject, head.id.slice(0, 7));
+    await subjectOf('orders', subject);
+    expect(page.getByRole('tooltip').element().textContent).not.toContain(head.id.slice(0, 7));
   });
 
   test('cuts a long description to its column, and shows it whole on hover', async () => {
