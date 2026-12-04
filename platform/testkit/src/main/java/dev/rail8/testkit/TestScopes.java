@@ -33,6 +33,7 @@ import dev.rail8.api.adapter.Arrival;
 import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.InputScope;
+import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
@@ -57,6 +58,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -67,6 +69,10 @@ import java.util.function.Function;
  * A stopped input refuses with {@link Refused} {@code BUSY}, and a body stored after its stop began is not handed on. Without
  * an HTTP port, {@link AdapterScope#http()} is {@link HttpIngress#NONE}; with one, such as a test's own loopback port, an
  * adapter mounts its inputs there under {@code "/" + type}, as on the node.
+ *
+ * <p>An input of a side in rounds admits a caller only while a round the case runs ({@link ReceiveRun#round}) runs and its
+ * window is open; a delivery of its arrival is counted by the round from its first check, so the round ends once it returned
+ * and each of them has its {@code Ack}, and an arrival delivered after its round ended is refused {@code BUSY}, nothing stored.
  *
  * <p>On the send side, {@link #send} builds the part with its {@link ConnectionScope} and starts its prepare in the
  * background. Each send hands the part the envelope with its message id header set, the flow's {@link Use} and one
@@ -112,7 +118,8 @@ public final class TestScopes implements Scopes {
     public ReceiveRun receive(Receives adapter, Description description, String flow, Map<String, Object> values, long maxBodyBytes,
                               Function<Envelope, Future<Ack>> delivery) {
         Set<CredentialKind> kinds = description.receive().map(ReceiveSide::presentedKinds).orElse(Set.of());
-        TestInput input = new TestInput(adapter(adapter, description), flow, maxBodyBytes, values, kinds, delivery);
+        boolean rounds = description.receive().map(side -> side.mode() == Mode.ROUNDS).orElse(false);
+        TestInput input = new TestInput(adapter(adapter, description), flow, maxBodyBytes, values, kinds, rounds, delivery);
         return new Run(adapter, input);
     }
 
@@ -172,12 +179,14 @@ public final class TestScopes implements Scopes {
         }
     }
 
-    /** One build of the receive part. */
+    /** One build of the receive part: a listener started and stopped, or a part in rounds whose rounds the case runs. */
     private static final class Run implements ReceiveRun {
         private final Receives adapter;
         private final TestInput input;
         private final Promise<Void> started = Promise.promise();
-        private volatile Receive.@Nullable Listener part;
+        private volatile @Nullable Receive part;
+        /** The last round run: the stop waits for it before it ends the part in rounds. */
+        private volatile Future<Void> lastRound = Future.succeededFuture();
 
         Run(Receives adapter, TestInput input) {
             this.adapter = adapter;
@@ -190,7 +199,14 @@ public final class TestScopes implements Scopes {
         public Future<Void> start() {
             Thread.ofVirtual().name("testkit-receive").start(() -> {
                 try {
-                    if (!(adapter.receive(input) instanceof Receive.Listener listener)) {
+                    Receive built = adapter.receive(input);
+                    if (input.rounds) {
+                        if (!(built instanceof Receive.Rounds)) throw new IllegalStateException("the receive part of a side in rounds is no Rounds");
+                        part = built;
+                        started.complete();   // a part in rounds opens nothing until its first round
+                        return;
+                    }
+                    if (!(built instanceof Receive.Listener listener)) {
                         throw new IllegalStateException("the receive part of a listening or connecting side is no Listener");
                     }
                     part = listener;
@@ -205,11 +221,41 @@ public final class TestScopes implements Scopes {
         @Override
         public Future<Void> stop() {
             Future<Void> drained = input.stop();
-            Future<Void> stopped = started.future().transform(settled -> {
-                Receive.Listener listener = part;
-                return listener == null ? Future.succeededFuture() : Future.<Void>future(done -> listener.stop().onComplete(done));
-            });
+            if (input.rounds) {   // the part ends once its last round returned and every Ack it was handed settled
+                return Future.join(drained, lastRound, started.future()).transform(settled -> part instanceof Receive.Rounds rounds
+                        ? Future.<Void>future(done -> rounds.stop().onComplete(done)) : Future.<Void>succeededFuture());
+            }
+            Future<Void> stopped = started.future().transform(settled -> part instanceof Receive.Listener listener
+                    ? Future.<Void>future(done -> listener.stop().onComplete(done)) : Future.<Void>succeededFuture());
             return Future.join(drained, stopped).mapEmpty();
+        }
+
+        @Override
+        public synchronized Future<Void> round(BooleanSupplier window) {
+            Objects.requireNonNull(window, "window");
+            if (!(part instanceof Receive.Rounds rounds) || !started.future().succeeded()) {
+                return Future.failedFuture(new IllegalStateException("no started part in rounds"));
+            }
+            if (input.stopping || !lastRound.isComplete()) return Future.failedFuture(new IllegalStateException("a round runs, or the stop began"));
+            TestRound round = new TestRound(window);
+            input.round = round;
+            Promise<Void> ran = Promise.promise();
+            lastRound = ran.future();
+            Thread.ofVirtual().name("testkit-round").start(() -> {
+                Throwable threw = null;
+                try {
+                    rounds.round();
+                } catch (Throwable failed) {   // an Error of the adapter's code fails its round, as on the node
+                    threw = failed;
+                }
+                Throwable failure = threw;
+                input.round = null;
+                round.close().onComplete(closed -> {
+                    if (failure == null) ran.complete();
+                    else ran.fail(failure);
+                });
+            });
+            return ran.future();
         }
 
         @Override public Future<Void> broken() { return input.broken.future(); }
@@ -226,9 +272,12 @@ public final class TestScopes implements Scopes {
         private final Promise<Void> broken = Promise.promise();
         private final Promise<Void> drained = Promise.promise();
         private final AtomicInteger inFlight = new AtomicInteger();
+        private final boolean rounds;
         private volatile boolean stopping;
+        /** The round that runs; null between rounds. */
+        private volatile @Nullable TestRound round;
 
-        TestInput(AdapterScope adapter, String flow, long maxBodyBytes, Map<String, Object> values, Set<CredentialKind> kinds,
+        TestInput(AdapterScope adapter, String flow, long maxBodyBytes, Map<String, Object> values, Set<CredentialKind> kinds, boolean rounds,
                      Function<Envelope, Future<Ack>> delivery) {
             this.adapter = adapter;
             this.flow = Objects.requireNonNull(flow, "flow");
@@ -236,6 +285,7 @@ public final class TestScopes implements Scopes {
             this.maxBodyBytes = maxBodyBytes;
             this.values = widened(values);
             this.kinds = Set.copyOf(kinds);
+            this.rounds = rounds;
             this.delivery = Objects.requireNonNull(delivery, "delivery");
         }
 
@@ -276,7 +326,10 @@ public final class TestScopes implements Scopes {
                 return Future.failedFuture(new IllegalStateException("the input presents no " + kind + ": its description declares " + kinds));
             }
             if (stopping) return Future.failedFuture(BUSY);
-            return Future.succeededFuture(new TestArrival(this));
+            if (!rounds) return Future.succeededFuture(new TestArrival(this, null));
+            TestRound running = round;
+            if (running == null || !running.admits()) return Future.failedFuture(BUSY);
+            return Future.succeededFuture(new TestArrival(this, running));
         }
 
         Future<Void> stop() {
@@ -308,14 +361,67 @@ public final class TestScopes implements Scopes {
         };
     }
 
-    /** One message. */
+    /**
+     * One round of a part in rounds: it admits an arrival while it runs and its window is open, and closes once the round
+     * returned and every delivery of its arrivals, counted from its first check, has its {@code Ack}.
+     */
+    private static final class TestRound {
+        private final BooleanSupplier window;
+        private final AtomicInteger pending = new AtomicInteger();
+        private final Promise<Void> settled = Promise.promise();
+        private volatile boolean closed;
+
+        TestRound(BooleanSupplier window) {
+            this.window = window;
+        }
+
+        boolean admits() {
+            return !closed && window.getAsBoolean();
+        }
+
+        /** Counts a delivery of one of its arrivals; false once the round closed, when the arrival lapsed. */
+        boolean enter() {
+            pending.incrementAndGet();
+            if (!closed) return true;
+            leave();
+            return false;
+        }
+
+        void leave() {
+            if (pending.decrementAndGet() == 0 && closed) settled.tryComplete();
+        }
+
+        Future<Void> close() {
+            closed = true;
+            if (pending.get() == 0) settled.tryComplete();
+            return settled.future();
+        }
+    }
+
+    /** One message; of a round when its input receives in rounds. */
     private final class TestArrival implements Arrival {
         private final TestInput input;
+        private final @Nullable TestRound round;
         private final AtomicBoolean taken = new AtomicBoolean();
         private @Nullable String id;
 
-        TestArrival(TestInput input) {
+        TestArrival(TestInput input, @Nullable TestRound round) {
             this.input = input;
+            this.round = round;
+        }
+
+        /** {@code delivery} counted by the arrival's round from now until it settles; BUSY when the round has closed. */
+        private Future<Ack> counted(java.util.function.Supplier<Future<Ack>> delivery) {
+            if (round == null) return delivery.get();
+            if (!round.enter()) return Future.failedFuture(BUSY);
+            Future<Ack> ack;
+            try {
+                ack = delivery.get();
+            } catch (RuntimeException thrown) {
+                round.leave();
+                throw thrown;
+            }
+            return ack.andThen(done -> round.leave());
         }
 
         @Override
@@ -333,6 +439,10 @@ public final class TestScopes implements Scopes {
             Objects.requireNonNull(body, "body");
             if (!taken.compareAndSet(false, true)) return Future.failedFuture(new IllegalStateException("an arrival delivers once"));
             if (input.stopping) return Future.failedFuture(BUSY);
+            return counted(() -> stream(headers, props, body));
+        }
+
+        private Future<Ack> stream(Headers headers, Props props, ReadStream<Buffer> body) {
             String messageId = messageId();
             Context context = Vertx.currentContext();
             Promise<Ack> answer = Promise.promise();
@@ -351,6 +461,10 @@ public final class TestScopes implements Scopes {
             Objects.requireNonNull(body, "body");
             if (!taken.compareAndSet(false, true)) return Future.failedFuture(new IllegalStateException("an arrival delivers once"));
             if (input.stopping) return Future.failedFuture(BUSY);
+            return counted(() -> referenced(headers, props, keys, body));
+        }
+
+        private Future<Ack> referenced(Headers headers, Props props, Keys keys, Body body) {
             if (body.store() != rt.blobs()) {
                 return Future.failedFuture(new BodyNotTaken(new IllegalArgumentException("the body " + body.key() + " is not in the runtime's blob store")));
             }
