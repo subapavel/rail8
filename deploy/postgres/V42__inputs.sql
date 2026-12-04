@@ -3,7 +3,9 @@
 -- (holder_node, holder_epoch, the node's row in nodes) under a token from input_holdings, which is never given twice, also after
 -- the row is deleted and made again. The holding has no lifetime of its own: it lasts until its holder releases it by its exact
 -- token, or a join of the same node id stamps it free (free_after: no grant before the old incarnation's lease end), or the
--- holder's row in nodes is released or replaced, after which another node may take it.
+-- holder's row in nodes is released or replaced, after which another node may take it. Only a voluntary release hands the place
+-- on at once: after a forced handoff (a stamp, or a holder released or replaced) the next grant answers handoff_ms, the old
+-- holder's fence at its longest, which the new holder waits on its own monotonic clock before it uses the place.
 create sequence input_holdings;
 
 create table inputs (
@@ -12,9 +14,12 @@ create table inputs (
     revision       text        not null,                -- that flow's hash in that deploy: a grant goes to a node that runs it
     mode           text        not null check (mode in ('connection', 'rounds')),
     gone           boolean     not null default false,  -- no deployed flow uses this place any more: never granted
-    holder_node    text,                                -- the holder, all three null when the row is free
+    holder_node    text,                                -- the holder, all five null when the row is free
     holder_epoch   bigint,
     holding        bigint,
+    holder_attempt bigint,                              -- the holder's call that granted it: a later call may release it unused
+    holder_fence_ms bigint,                             -- the holder's fence at its longest (half its lease), in ms
+    handoff_ms     bigint      not null default 0,      -- the wait the next grant answers: 0 after a voluntary release
     free_after     timestamptz,                         -- no grant before it
     schedule       text,                                -- rounds: the canonical schedule block
     plan           bigint      not null default 0,      -- rounds: raised by a schedule change, a pause or a resume
@@ -31,5 +36,6 @@ create table inputs (
     last_outcome   text,
     last_error     text        check (char_length(last_error) <= 1000),
     failures       int         not null default 0,      -- rounds that failed in a row
-    check ((holder_node is null) = (holder_epoch is null) and (holder_node is null) = (holding is null))
+    check ((holder_node is null) = (holder_epoch is null) and (holder_node is null) = (holding is null)
+           and (holder_node is null) = (holder_attempt is null) and (holder_node is null) = (holder_fence_ms is null))
 );

@@ -118,14 +118,14 @@ class PgInputsIT extends InputsContract {
                 .execute().await();
         admin.query("select pg_advisory_lock(655)").execute().await();
         try {
-            Future<Inputs.Tick> grant = inputs.tick("n-a", old, List.of(new Claim(P, REV)), Set.of());
+            Future<Inputs.Tick> grant = inputs.tick("n-a", old, 1, F, List.of(new Claim(P, REV)), Set.of());
             waitUntil("advisory");   // the grant holds its locks and waits in its last statement
             Future<Long> rejoin = members.join("n-a", L);
             waitUntil("tuple|transactionid");   // the join waits for the grant's lock on n-a's row
             assertFalse(rejoin.isComplete(), "the join waits for the grant");
             admin.query("select pg_advisory_unlock(655)").execute().await();
 
-            List<Holding> granted = await(grant).granted();
+            List<Holding> granted = await(grant).granted().stream().map(Inputs.Grant::holding).toList();
             assertEquals(1, granted.size(), "the grant committed first");
             long current = await(rejoin);
             assertEquals(old + 1, current);
@@ -146,10 +146,10 @@ class PgInputsIT extends InputsContract {
         long a = join("n-a");
         long b = join("n-b");
         for (int round = 0; round < 40; round++) {
-            Future<Inputs.Tick> first = inputs.tick("n-a", a, List.of(new Claim(P, REV)), Set.of());
-            Future<Inputs.Tick> second = inputs.tick("n-b", b, List.of(new Claim(P, REV)), Set.of());
-            List<Holding> byA = await(first).granted();
-            List<Holding> byB = await(second).granted();
+            Future<Inputs.Tick> first = inputs.tick("n-a", a, round, F, List.of(new Claim(P, REV)), Set.of());
+            Future<Inputs.Tick> second = inputs.tick("n-b", b, round, F, List.of(new Claim(P, REV)), Set.of());
+            List<Holding> byA = await(first).granted().stream().map(Inputs.Grant::holding).toList();
+            List<Holding> byB = await(second).granted().stream().map(Inputs.Grant::holding).toList();
             assertEquals(1, byA.size() + byB.size(), "round " + round + ": exactly one holds (a " + byA + ", b " + byB + ")");
             assertTrue(byA.isEmpty() ? release("n-b", b, byB.get(0)) : release("n-a", a, byA.get(0)), "round " + round + ": the holder releases");
         }
@@ -164,8 +164,8 @@ class PgInputsIT extends InputsContract {
         admin.query("begin").execute().await();
         try {
             admin.preparedQuery("select 1 from inputs where place = $1 for update").execute(Tuple.of(other)).await();
-            List<Holding> granted = await(inputs.tick("n-a", a, List.of(new Claim(P, REV), new Claim(other, REV)), Set.of())).granted();
-            assertEquals(List.of(P), granted.stream().map(Holding::place).toList(), "the free row only, while the other one is held");
+            List<Inputs.Grant> granted = await(inputs.tick("n-a", a, 1, F, List.of(new Claim(P, REV), new Claim(other, REV)), Set.of())).granted();
+            assertEquals(List.of(P), granted.stream().map(g -> g.holding().place()).toList(), "the free row only, while the other one is held");
         } finally {
             admin.query("rollback").execute().await();
         }
@@ -204,6 +204,82 @@ class PgInputsIT extends InputsContract {
             admin.query("drop trigger hold_joins on nodes").execute().await();
             admin.query("drop function hold_joins()").execute().await();
         }
+    }
+
+    @Test
+    void anOrphanAnotherTransactionHoldsIsSkippedNotWaitedForAndALaterTickReleasesIt() {
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        long a = join("n-a");
+        Holding lost = claim("n-a", a, P).get(0);   // its answer was lost: the node never adopted it
+        admin.query("begin").execute().await();
+        try {
+            admin.preparedQuery("select 1 from inputs where place = $1 for update").execute(Tuple.of(P)).await();   // as another node's tick
+            assertEquals(List.of(), tick("n-a", a, Set.of()).released(), "the orphan another transaction holds is skipped, not waited for");
+        } finally {
+            admin.query("rollback").execute().await();
+        }
+        assertEquals(List.of(lost), tick("n-a", a, Set.of()).released(), "a later tick releases it");
+    }
+
+    @Test
+    void aTickStalledInTheDatabaseIsEndedThereOnceItHasRunForTheFence() {
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        long a = join("n-a");
+        holdGrants();
+        try {
+            Future<Inputs.Tick> stalled = inputs.tick("n-a", a, 1, Duration.ofMillis(500), List.of(new Claim(P, REV)), Set.of());
+            waitUntil("advisory");   // the tick holds its locks and waits in its last statement, for longer than its fence
+            try {
+                stalled.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Exception expected) {
+                // the server ended the transaction: the call fails
+            }
+            assertTrue(stalled.failed(), "the server ended the stalled tick: " + stalled);
+            Row row = admin.preparedQuery("select holder_node from inputs where place = $1 for update nowait").execute(Tuple.of(P)).await()
+                    .iterator().next();
+            assertNull(row.getString(0), "its locks are gone and it granted nothing");
+        } finally {
+            releaseGrants();
+        }
+    }
+
+    @Test
+    void aPeersReleaseWaitsForAGrantToTheIncarnationItReleasesAndTheNextGrantWaitsForItsFence() {
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        long a = join("n-a");
+        long b = join("n-b");
+        time(L.plusSeconds(1));
+        assertTrue(await(membership().renew("n-b", b, L)).renewed(), "fixture: b is live, a expired");
+        holdGrants();
+        try {
+            Future<Inputs.Tick> grant = inputs.tick("n-a", a, 1, F, List.of(new Claim(P, REV)), Set.of());
+            waitUntil("advisory");   // a's grant holds a's row for key share and waits in its last statement
+            Future<List<String>> released = membership().release(List.of("n-a"));
+            waitUntil("tuple|transactionid");
+            assertFalse(released.isComplete(), "the peer's release waits for the grant to the incarnation it releases");
+            admin.query("select pg_advisory_unlock(655)").execute().await();
+            assertEquals(1, await(grant).granted().size(), "the grant committed first");
+            assertEquals(List.of("n-a"), await(released), "and the release after it");
+        } finally {
+            releaseGrants();
+        }
+        assertEquals(F, grant("n-b", b, F, P).handoff(), "the next holder waits for the released holder's fence");
+    }
+
+    /** From here every grant waits in its last statement, holding its locks, until {@link #releaseGrants} (advisory lock 655). */
+    void holdGrants() {
+        admin.query("""
+                create function hold_grants() returns trigger language plpgsql as $$
+                begin perform pg_advisory_xact_lock(655); return new; end $$""").execute().await();
+        admin.query("create trigger hold_grants before update on inputs for each row when (new.holder_node is not null) execute function hold_grants()")
+                .execute().await();
+        admin.query("select pg_advisory_lock(655)").execute().await();
+    }
+
+    void releaseGrants() {
+        admin.query("select pg_advisory_unlock_all()").execute().await();
+        admin.query("drop trigger hold_grants on inputs").execute().await();
+        admin.query("drop function hold_grants()").execute().await();
     }
 
     /** Waits, by asking the server, until another session of this database waits on a lock of one of {@code events}. */

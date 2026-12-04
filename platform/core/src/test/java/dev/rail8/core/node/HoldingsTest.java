@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -25,8 +27,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The node's queue in front of the {@link Inputs}, over the in-memory store on a fake clock and timer: one call at a time, each
- * bounded by half a lease; a holding adopted from its grant's answer until its release is sent; a tick at start and every period,
- * which leaves out the places held and releases the holdings never adopted.
+ * bounded by half a lease on the monotonic clock; a holding adopted from its grant's answer until its release is sent, and handed
+ * to the claimant once its handoff wait has passed; a tick at start and every period, which leaves out the places held and
+ * releases the holdings never adopted.
  */
 class HoldingsTest {
 
@@ -38,25 +41,39 @@ class HoldingsTest {
 
     final FakeClock clock = FakeClock.at(T0);
     final FakeTimer timer = new FakeTimer(clock);
+    /** How far the monotonic clock is ahead of the timer: a timer whose callbacks run late. */
+    final AtomicLong behind = new AtomicLong();
+    final LongSupplier nanos = () -> Duration.between(T0, clock.instant()).toNanos() + behind.get();
+    long outside;   // the calls made to the store by the test itself, as one queue
     final InMemoryMembership members = new InMemoryMembership(clock);
     final Gate gate = new Gate(members.inputs());
     final List<Holdings> queues = new ArrayList<>();
 
-    /** The store, whose calls are answered at once or, while {@link #hold} is set, kept until the test answers them. */
+    /**
+     * The store, whose calls are answered at once or, while {@link #hold} is set, kept until the test answers them; while
+     * {@link #stall} is set a tick does not even reach the store until the test lets it.
+     */
     static final class Gate implements Inputs {
         final Inputs store;
         final List<Runnable> held = new CopyOnWriteArrayList<>();
+        final List<Runnable> stalled = new CopyOnWriteArrayList<>();
         final List<Set<Long>> adopted = new CopyOnWriteArrayList<>();
         final List<List<Claim>> claims = new CopyOnWriteArrayList<>();
         final List<Tick> landed = new CopyOnWriteArrayList<>();
         volatile boolean hold;
+        volatile boolean stall;
 
         Gate(Inputs store) { this.store = store; }
 
-        @Override public Future<Tick> tick(String node, long epoch, List<Claim> claims, Set<Long> adopted) {
+        @Override public Future<Tick> tick(String node, long epoch, long attempt, Duration fence, List<Claim> claims, Set<Long> adopted) {
             this.adopted.add(Set.copyOf(adopted));
             this.claims.add(List.copyOf(claims));
-            return answer(store.tick(node, epoch, claims, adopted).onSuccess(landed::add));   // the step lands now; only its answer waits
+            if (stall) {
+                Promise<Tick> later = Promise.promise();
+                stalled.add(() -> store.tick(node, epoch, attempt, fence, claims, adopted).onSuccess(landed::add).onComplete(later));
+                return later.future();
+            }
+            return answer(store.tick(node, epoch, attempt, fence, claims, adopted).onSuccess(landed::add));   // the step lands now; only its answer waits
         }
 
         @Override public Future<Boolean> release(String node, long epoch, Holding holding) {
@@ -73,6 +90,12 @@ class HoldingsTest {
         void answerHeld() {
             List<Runnable> now = List.copyOf(held);
             held.clear();
+            now.forEach(Runnable::run);
+        }
+
+        void reachTheStore() {
+            List<Runnable> now = List.copyOf(stalled);
+            stalled.clear();
             now.forEach(Runnable::run);
         }
     }
@@ -97,13 +120,19 @@ class HoldingsTest {
     }
 
     Holdings queue(String node, long epoch, Inputs store, Runs runs) {
-        Holdings q = new Holdings(node, epoch, store, PERIOD, BOUND, timer, runs);
+        Holdings q = new Holdings(node, epoch, store, PERIOD, BOUND, nanos, timer, runs);
         queues.add(q);
         return q;
     }
 
     long join(String node) {
         return members.join(node, L).result();
+    }
+
+    /** What a claim of P by another node's queue is granted now, straight from the store. */
+    List<Holding> claimBy(String node, long epoch) {
+        return members.inputs().tick(node, epoch, ++outside, BOUND, List.of(new Claim(P, "r1")), Set.of()).result()
+                .granted().stream().map(Inputs.Grant::holding).toList();
     }
 
     @Test
@@ -122,7 +151,7 @@ class HoldingsTest {
         assertEquals(Set.of(h.token()), gate.adopted.get(1), "and its holding is adopted: the tick does not release it");
         assertEquals(1, runs.granted.size());
         long b = join("n-b");
-        assertEquals(List.of(), members.inputs().tick("n-b", b, List.of(new Claim(P, "r1")), Set.of()).result().granted(), "still held");
+        assertEquals(List.of(), claimBy("n-b", b), "still held");
     }
 
     @Test
@@ -136,12 +165,13 @@ class HoldingsTest {
         clock.advance(BOUND);                  // abandoned at its bound; the tick queued meanwhile is sent, its answer held too
         gate.hold = false;
         gate.answerHeld();                     // the late answer, then the next tick's
-        Holding late = gate.landed.get(0).granted().get(0);
+        Holding late = gate.landed.get(0).granted().get(0).holding();
         assertFalse(runs.granted.contains(late), "a late answer is ignored: the claimant never sees its holding");
         assertEquals(List.of(late), gate.landed.get(1).released(), "the next tick released it by its token");
-        assertEquals(gate.landed.get(1).granted(), runs.granted, "and granted the place again, under a new token the claimant has");
+        assertEquals(gate.landed.get(1).granted().stream().map(Inputs.Grant::holding).toList(), runs.granted,
+                "and granted the place again, under a new token the claimant has");
         long b = join("n-b");
-        assertEquals(List.of(), members.inputs().tick("n-b", b, List.of(new Claim(P, "r1")), Set.of()).result().granted(), "held by n-a");
+        assertEquals(List.of(), claimBy("n-b", b), "held by n-a");
         assertTrue(members.inputs().release("n-a", a, runs.granted.get(0)).result(), "under that token");
     }
 
@@ -173,7 +203,9 @@ class HoldingsTest {
         members.inputs().put(P, "shop/orders", "r1", Mode.CONNECTION);
         long a = join("n-a");
         Inputs lost = new Inputs() {   // its releases never answer and never reach the store
-            @Override public Future<Tick> tick(String node, long epoch, List<Claim> claims, Set<Long> adopted) { return gate.tick(node, epoch, claims, adopted); }
+            @Override public Future<Tick> tick(String node, long epoch, long attempt, Duration fence, List<Claim> claims, Set<Long> adopted) {
+                return gate.tick(node, epoch, attempt, fence, claims, adopted);
+            }
             @Override public Future<Boolean> release(String node, long epoch, Holding holding) { return Promise.<Boolean>promise().future(); }
         };
         Runs runs = new Runs();
@@ -188,8 +220,7 @@ class HoldingsTest {
         clock.advance(PERIOD);
         assertFalse(gate.adopted.getLast().contains(h.token()), "a holding whose release was sent is no longer adopted");
         long b = join("n-b");
-        assertEquals(1, members.inputs().tick("n-b", b, List.of(new Claim(P, "r1")), Set.of()).result().granted().size(),
-                "a tick after the abandoned release released the holding: the place is free");
+        assertEquals(1, claimBy("n-b", b).size(), "a tick after the abandoned release released the holding: the place is free");
     }
 
     @Test
@@ -201,8 +232,7 @@ class HoldingsTest {
         runs.refuse = true;
         queue("n-a", a, gate, runs).start();
         long b = join("n-b");
-        assertEquals(1, members.inputs().tick("n-b", b, List.of(new Claim(P, "r1")), Set.of()).result().granted().size(),
-                "the queue released the holding the claimant threw on");
+        assertEquals(1, claimBy("n-b", b).size(), "the queue released the holding the claimant threw on");
     }
 
     @Test
@@ -222,7 +252,102 @@ class HoldingsTest {
         queue("n-a", current, gate, again).start();
         assertEquals(List.of(), again.granted, "no grant before the old incarnation's lease end");
         clock.advance(L);
-        assertEquals(1, again.granted.size(), "a tick after it grants the place to the new incarnation");
+        assertEquals(List.of(), again.granted, "a tick after it grants the place, which waits for the old holder's fence: a forced handoff");
+        clock.advance(BOUND);
+        assertEquals(1, again.granted.size(), "handed to the new incarnation once that wait has passed");
         assertEquals(1, runs.granted.size(), "the old incarnation's queue is granted nothing");
+    }
+
+    @Test
+    void aTickThatReachesTheStoreAfterItWasAbandonedNeverReleasesTheHoldingALaterTickGranted() {
+        members.inputs().put(P, "shop/orders", "r1", Mode.CONNECTION);
+        long a = join("n-a");
+        Runs runs = new Runs();
+        runs.places.add(new Claim(P, "r1"));
+        gate.stall = true;
+        queue("n-a", a, gate, runs).start();   // the first tick has not reached the store yet
+        gate.stall = false;
+        clock.advance(BOUND);                  // abandoned at its bound; the next tick grants the place
+        Holding used = runs.granted.get(0);
+        gate.reachTheStore();                  // the abandoned tick lands now, with what the node had adopted when it was sent: nothing
+        long b = join("n-b");
+        assertEquals(List.of(), claimBy("n-b", b), "the place stays held");
+        assertTrue(members.inputs().release("n-a", a, used).result(), "under the token the node uses");
+    }
+
+    @Test
+    void aGrantAfterAForcedHandoffIsAdoptedAtOnceAndHandedToTheClaimantOnlyOnceItsWaitHasPassed() {
+        FakeClock storesClock = FakeClock.at(T0);   // the store's clock steps on its own; the node's timer does not see it
+        InMemoryMembership store = new InMemoryMembership(storesClock);
+        store.inputs().put(P, "shop/orders", "r1", Mode.CONNECTION);
+        long old = store.join("n-a", L).result();
+        store.inputs().tick("n-a", old, 1, BOUND, List.of(new Claim(P, "r1")), Set.of());   // the old incarnation reads P
+        storesClock.advance(Duration.ofSeconds(1));
+        long current = store.join("n-a", L).result();   // the node restarted: the join stamps the old holding
+        storesClock.advance(Duration.ofMinutes(1));     // and the store's clock steps forward past the old lease end
+        Gate seen = new Gate(store.inputs());
+        Runs runs = new Runs();
+        runs.places.add(new Claim(P, "r1"));
+        queue("n-a", current, seen, runs).start();
+        Inputs.Grant g = seen.landed.get(0).granted().get(0);
+        assertEquals(BOUND, g.handoff(), "a forced handoff: the old holder's fence may still be open");
+        assertEquals(List.of(), runs.granted, "not handed to the claimant yet");
+
+        clock.advance(BOUND.minusMillis(1));
+        assertTrue(seen.adopted.getLast().contains(g.holding().token()), "adopted meanwhile: a tick never releases it");
+        assertEquals(List.of(), seen.claims.getLast(), "and the place is left out of the claims");
+        assertEquals(List.of(), runs.granted, "a millisecond before the wait has passed, still not handed");
+        clock.advance(Duration.ofMillis(1));
+        assertEquals(List.of(g.holding()), runs.granted, "handed once the wait has passed on the node's own clock");
+    }
+
+    @Test
+    void aGrantAnsweredAtItsBoundIsIgnoredAlsoBeforeTheTimerOfItsBoundRan() {
+        members.inputs().put(P, "shop/orders", "r1", Mode.CONNECTION);
+        long a = join("n-a");
+        Runs runs = new Runs();
+        runs.places.add(new Claim(P, "r1"));
+        gate.hold = true;
+        queue("n-a", a, gate, runs).start();   // the grant lands in the store; its answer does not come
+        behind.set(BOUND.toNanos());           // the bound has passed on the monotonic clock; its timer has not run yet
+        gate.hold = false;
+        gate.answerHeld();
+        Holding late = gate.landed.get(0).granted().get(0).holding();
+        assertEquals(List.of(), runs.granted, "an answer at its bound is ignored, whatever its timer has done");
+        clock.advance(PERIOD);                 // the next tick goes out at once
+        assertEquals(List.of(late), gate.landed.get(1).released(), "and its holding is an orphan the next tick releases");
+        assertEquals(1, runs.granted.size(), "and grants again, to the claimant");
+    }
+
+    @Test
+    void aReleaseAnsweredAtItsBoundFailsAlsoBeforeTheTimerOfItsBoundRan() {
+        members.inputs().put(P, "shop/orders", "r1", Mode.CONNECTION);
+        long a = join("n-a");
+        Runs runs = new Runs();
+        runs.places.add(new Claim(P, "r1"));
+        Holdings q = queue("n-a", a, gate, runs);
+        q.start();
+        gate.hold = true;
+        Future<Boolean> released = q.release(runs.granted.get(0));
+        behind.set(BOUND.toNanos());
+        gate.hold = false;
+        gate.answerHeld();
+        assertInstanceOf(TimeoutException.class, released.cause(), "an answer at its bound is not reported as a release");
+    }
+
+    @Test
+    void answersThatComeAtOnceAreDrainedInALoopNotOnADeeperStack() throws InterruptedException {
+        long a = join("n-a");
+        Holdings q = queue("n-a", a, gate, new Runs());
+        q.start();
+        gate.hold = true;
+        clock.advance(PERIOD);   // a tick, its answer held
+        List<Future<Boolean>> releases = new ArrayList<>();
+        for (int i = 0; i < 20_000; i++) releases.add(q.release(new Holding(P, 1_000_000 + i)));   // each answered at once when sent
+        gate.hold = false;
+        Thread small = new Thread(null, gate::answerHeld, "small-stack", 256 * 1024);
+        small.start();
+        small.join(Duration.ofSeconds(30));
+        assertEquals(0, releases.stream().filter(f -> !f.isComplete()).count(), "every release behind the tick answered");
     }
 }

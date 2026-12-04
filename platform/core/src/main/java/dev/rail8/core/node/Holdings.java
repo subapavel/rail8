@@ -13,20 +13,25 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeoutException;
+import java.util.function.LongSupplier;
 
 /**
  * One node incarnation's queue in front of the {@link Inputs}: every tick and every release of the node goes through it, one
- * call at a time, each attempt bounded. An attempt still unanswered at its bound (half a lease) is abandoned: the queue goes on,
- * and the attempt's answer, if one ever comes, is ignored.
+ * call at a time, each attempt bounded. An attempt still unanswered at its bound (half a lease, on the node's monotonic clock) is
+ * abandoned: the queue goes on, and the attempt's answer, if one ever comes, is ignored, also when it comes before the timer of
+ * its bound has run.
  *
  * <p>A holding is <em>adopted</em> once a tick's answer granted it, before the queue sends anything else, and stays adopted until
- * its release is sent. A tick releases, by exact token, every holding of this incarnation that is not adopted: since one call
- * runs at a time, such a holding can only be the orphan of an answer that was abandoned or lost. So a holding that the node
- * uses is never released by a tick, and one it never took is released at the next tick.
+ * its release is sent. A tick releases, by exact token, every holding of this incarnation that is not adopted and that an earlier
+ * attempt granted: since one call is sent at a time, such a holding can only be the orphan of an answer that was abandoned or
+ * lost. So a holding that the node uses is never released by a tick, also by one that reaches the store late, and one it never
+ * took is released at the next tick.
  *
  * <p>{@link #start} runs a tick at once and then every {@code period}, on the timer, independent of anything the claimant
  * starts or stops. Each tick asks the {@link Claimant} which places it runs, leaves out those it holds, and hands each holding
- * granted to {@link Claimant#granted}. A tick that fails logs one WARNING until a tick succeeds again.
+ * granted to {@link Claimant#granted}: at once when its grant answered no wait, else once that wait has passed on the timer,
+ * counted from the answer (a forced handoff: the old holder's fence may still be open until then). A tick that fails logs one
+ * WARNING until a tick succeeds again.
  *
  * @since 0.1
  */
@@ -35,8 +40,8 @@ public final class Holdings implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(Holdings.class.getName());
 
     /**
-     * The places the node runs, as the queue's ticks see them. Both methods are called by the queue's ticks, on whichever thread
-     * runs them (the timer's, the store's answer, the caller of {@link #start} or {@link #release}), and must not block.
+     * The places the node runs, as the queue's ticks see them. Both methods are called by the queue, on whichever thread runs it
+     * (the timer's, the store's answer, the caller of {@link #start} or {@link #release}), and must not block.
      *
      * @since 0.1
      */
@@ -46,8 +51,8 @@ public final class Holdings implements AutoCloseable {
         List<Inputs.Claim> claims();
 
         /**
-         * A holding a tick granted, adopted already: the claimant uses it or hands it to {@link #release}. One that throws has its
-         * holding released by the queue.
+         * A holding a tick granted, adopted already, once its wait has passed: the claimant uses it or hands it to {@link #release}.
+         * One that throws has its holding released by the queue.
          */
         void granted(Inputs.Holding holding);
     }
@@ -64,6 +69,8 @@ public final class Holdings implements AutoCloseable {
     private final Inputs inputs;
     private final Duration period;
     private final Duration bound;
+    private final long boundNanos;
+    private final LongSupplier nanos;
     private final Timer timer;
     private final Claimant claimant;
 
@@ -72,7 +79,10 @@ public final class Holdings implements AutoCloseable {
     private final ArrayDeque<Call> queue = new ArrayDeque<>();           // guarded by lock
     private long attempts;                // guarded by lock: the id of the last attempt sent
     private long running;                 // guarded by lock: the attempt sent and neither answered nor abandoned, 0 for none
+    private long sentAt;                  // guarded by lock: the running attempt's send, on nanos
     private Timer.Cancellable deadline;   // guarded by lock: the running attempt's
+    private boolean pumping;              // guarded by lock: a thread is sending the queue's calls
+    private boolean again;                // guarded by lock: a call ended while that thread sent: it looks once more
     private boolean tickQueued;           // guarded by lock
     private boolean failing;              // guarded by lock: the last tick failed or was abandoned (its WARNING logged)
     private boolean closed;               // guarded by lock
@@ -82,15 +92,19 @@ public final class Holdings implements AutoCloseable {
      * @param node the node's id
      * @param epoch the incarnation's epoch, as its join answered it
      * @param period the time between two ticks
-     * @param bound the longest an attempt is waited for: half the node's lease
+     * @param bound half the node's lease: the longest an attempt is waited for, and the node's fence at its longest, which each
+     *              holding it is granted records
+     * @param nanos the node's monotonic clock, any origin
      */
-    public Holdings(String node, long epoch, Inputs inputs, Duration period, Duration bound, Timer timer, Claimant claimant) {
+    public Holdings(String node, long epoch, Inputs inputs, Duration period, Duration bound, LongSupplier nanos, Timer timer, Claimant claimant) {
         this.node = Objects.requireNonNull(node, "node");
         this.epoch = epoch;
         this.inputs = Objects.requireNonNull(inputs, "inputs");
         this.period = Objects.requireNonNull(period, "period");
         this.bound = Objects.requireNonNull(bound, "bound");
         if (!period.isPositive() || !bound.isPositive()) throw new IllegalArgumentException("period " + period + " and bound " + bound + " must be positive");
+        this.boundNanos = bound.toNanos();
+        this.nanos = Objects.requireNonNull(nanos, "nanos");
         this.timer = Objects.requireNonNull(timer, "timer");
         this.claimant = Objects.requireNonNull(claimant, "claimant");
     }
@@ -117,7 +131,10 @@ public final class Holdings implements AutoCloseable {
         return answer.future();
     }
 
-    /** Stops the ticks. Releases asked before or after go on, so a node that stops can still release what it held. */
+    /**
+     * Stops the ticks. Releases asked before or after go on, so a node that stops can still release what it held, and a holding
+     * still waiting for its handoff is still handed to the claimant.
+     */
     @Override public void close() {
         synchronized (lock) {
             closed = true;
@@ -136,27 +153,58 @@ public final class Holdings implements AutoCloseable {
         pump();
     }
 
-    /** Sends the next call when none runs. */
+    /**
+     * Sends the queue's calls, one at a time, on one thread at a time: a call that ends while it sends (its answer came at once)
+     * makes it look again, so answers that come at once are drained in a loop, never on a deeper stack.
+     */
     private void pump() {
+        synchronized (lock) {
+            if (pumping) {
+                again = true;
+                return;
+            }
+            pumping = true;
+        }
+        while (true) {
+            send();
+            synchronized (lock) {
+                if (!again) {
+                    pumping = false;
+                    return;
+                }
+                again = false;
+            }
+        }
+    }
+
+    /** Sends the next call when none runs. */
+    private void send() {
         Call call;
         long id;
-        Set<Long> used;
-        Set<String> held;
+        Set<Long> used = Set.of();
+        Set<String> held = Set.of();
         synchronized (lock) {
             if (running != 0 || queue.isEmpty()) return;
             call = queue.poll();
             id = ++attempts;
             running = id;
-            if (call instanceof TickCall) tickQueued = false;
-            if (call instanceof ReleaseCall r) adopted.remove(r.holding().token());
-            used = Set.copyOf(adopted.keySet());
-            held = Set.copyOf(adopted.values().stream().map(Inputs.Holding::place).toList());
+            sentAt = nanos.getAsLong();
+            switch (call) {
+                case TickCall t -> {
+                    tickQueued = false;
+                    used = Set.copyOf(adopted.keySet());
+                    held = Set.copyOf(adopted.values().stream().map(Inputs.Holding::place).toList());
+                }
+                case ReleaseCall r -> adopted.remove(r.holding().token());
+            }
             deadline = timer.schedule(bound, () -> abandon(id, call));
         }
+        Set<Long> adoptedNow = used;
+        Set<String> heldNow = held;
         switch (call) {
             case TickCall t -> Future.<List<Inputs.Claim>>future(p -> p.complete(claimant.claims()))
-                    .map(claims -> claims.stream().filter(c -> !held.contains(c.place())).toList())
-                    .compose(claims -> inputs.tick(node, epoch, claims, used))
+                    .map(claims -> claims.stream().filter(c -> !heldNow.contains(c.place())).toList())
+                    .compose(claims -> inputs.tick(node, epoch, id, bound, claims, adoptedNow))
                     .onComplete(answer -> ticked(id, answer));
             case ReleaseCall r -> Future.<Boolean>future(p -> inputs.release(node, epoch, r.holding()).onComplete(p))
                     .onComplete(answer -> released(id, r, answer));
@@ -166,41 +214,62 @@ public final class Holdings implements AutoCloseable {
     /** Attempt {@code id} reached its bound unanswered: abandoned, and the queue goes on. */
     private void abandon(long id, Call call) {
         synchronized (lock) {
-            if (running != id) return;   // answered in time: the cancel came too late
-            running = 0;
-            if (call instanceof TickCall) failing("was abandoned, unanswered after " + bound);
+            if (running != id) return;   // answered in time, or abandoned by a late answer: the cancel came too late
+            abandoned(call);
         }
+        failed(call);
+        pump();
+    }
+
+    /** Under the lock: the running attempt is abandoned at its bound. */
+    private void abandoned(Call call) {
+        running = 0;
+        deadline.cancel();
+        if (call instanceof TickCall) failing("was abandoned, unanswered after " + bound);
+    }
+
+    /** Outside the lock: what an abandoned release owes its caller. */
+    private void failed(Call call) {
         if (call instanceof ReleaseCall r) {
             LOG.log(System.Logger.Level.WARNING, "node " + node + " (epoch " + epoch + ") abandoned the release of " + r.holding()
                     + ", unanswered after " + bound + ": the next tick releases it");
             r.answer().fail(new TimeoutException("the release of " + r.holding() + " was unanswered after " + bound));
         }
-        pump();
+    }
+
+    /** Under the lock: whether the running attempt's answer comes at or after its bound, whatever its timer has done yet. */
+    private boolean late() {
+        return nanos.getAsLong() - sentAt >= boundNanos;
     }
 
     private void ticked(long id, AsyncResult<Inputs.Tick> answer) {
+        boolean late;
         synchronized (lock) {
             if (running != id) return;   // abandoned at its bound: what it granted is an orphan for the next tick
-            running = 0;
-            deadline.cancel();
-            if (answer.failed()) {
-                failing("failed: " + answer.cause());
+            late = late();
+            if (late) {
+                abandoned(new TickCall());
             } else {
-                failing = false;
-                for (Inputs.Holding h : answer.result().granted()) adopted.put(h.token(), h);   // before the queue sends anything else
+                running = 0;
+                deadline.cancel();
+                if (answer.failed()) {
+                    failing("failed: " + answer.cause());
+                } else {
+                    failing = false;
+                    for (Inputs.Grant g : answer.result().granted()) adopted.put(g.holding().token(), g.holding());   // before the queue sends anything else
+                }
             }
         }
-        if (answer.succeeded()) {
+        if (!late && answer.succeeded()) {
             for (Inputs.Holding h : answer.result().released()) {
                 LOG.log(System.Logger.Level.WARNING, "node " + node + " (epoch " + epoch + ") released " + h
                         + ": a holding granted by an answer it never took");
             }
-            for (Inputs.Holding h : answer.result().granted()) {
-                try {
-                    claimant.granted(h);
-                } catch (RuntimeException e) {
-                    LOG.log(System.Logger.Level.WARNING, "node " + node + " could not take " + h + ": it is released", e);
-                    release(h);
+            for (Inputs.Grant g : answer.result().granted()) {
+                if (g.handoff().isPositive()) {
+                    timer.schedule(g.handoff(), () -> hand(g.holding()));   // a forced handoff: the old holder's fence may be open until then
+                } else {
+                    hand(g.holding());
                 }
             }
         }
@@ -208,17 +277,37 @@ public final class Holdings implements AutoCloseable {
     }
 
     private void released(long id, ReleaseCall r, AsyncResult<Boolean> answer) {
+        boolean late;
         synchronized (lock) {
             if (running != id) return;   // abandoned at its bound, its answer failed already
-            running = 0;
-            deadline.cancel();
+            late = late();
+            if (late) {
+                abandoned(r);
+            } else {
+                running = 0;
+                deadline.cancel();
+            }
         }
-        if (answer.failed()) {
-            LOG.log(System.Logger.Level.WARNING, "node " + node + " (epoch " + epoch + ") could not release " + r.holding()
-                    + ": the next tick releases it", answer.cause());
+        if (late) {
+            failed(r);
+        } else {
+            if (answer.failed()) {
+                LOG.log(System.Logger.Level.WARNING, "node " + node + " (epoch " + epoch + ") could not release " + r.holding()
+                        + ": the next tick releases it", answer.cause());
+            }
+            r.answer().handle(answer);
         }
-        r.answer().handle(answer);
         pump();
+    }
+
+    /** Hands a holding granted to the claimant; one it throws on is released. */
+    private void hand(Inputs.Holding h) {
+        try {
+            claimant.granted(h);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "node " + node + " could not take " + h + ": it is released", e);
+            release(h);
+        }
     }
 
     private void failing(String what) {
