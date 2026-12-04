@@ -49,7 +49,7 @@
   "refusal.invalid": "The secret's {field} is not taken: its form or its size is wrong.",
   "refusal.invalid-reply": "A plugin's service did not answer as it must; the node's log says why.",
   "refusal.invalid-workspace-path": "The path is no path of the working folder.",
-  "refusal.keys-differ": "A live node does not hold the key {key}: try again once the key's roll has ended.",
+  "refusal.keys-differ": "A live node does not hold this node's key yet: try again once the key's roll has ended.",
   "refusal.kind-differs": "The secret {name} is of kind {kind}, not {asked}: delete it and create it again.",
   "refusal.kind-in-use": "The secret {name} is used as another kind than {kind}.",
   "refusal.last-administrator": "At least one unblocked person must hold the administrator role.",
