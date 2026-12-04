@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.logging.Level;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -190,8 +191,14 @@ class FlowWorkerCompleteUnkeyedTest {
         queued(null);
         IllegalStateException cause = new IllegalStateException("the batch statement failed");
         queue.answerEveryUnkeyed(Future.failedFuture(cause));
-        Future<Integer> round = worker(0).poll();
-        until(() -> !queue.entries.isEmpty(), () -> "the first try sent");
+        FlowWorkerTest.Logs logs = FlowWorkerTest.Logs.attach();
+        Future<Integer> round;
+        try {
+            round = worker(0).poll();
+            until(() -> !logs.at(Level.WARNING, "sent again under the same attempt").isEmpty(), () -> "the first try failed and the next armed");
+        } finally {
+            logs.detach();
+        }
         for (long s = 0; s <= LEASE.multipliedBy(2).toSeconds() && !round.isComplete(); s++) rt.clock().advance(Duration.ofSeconds(1));
         until(round::isComplete, () -> "the round ends");
         assertTrue(round.failed(), "a completion that fails for the whole window fails the round");

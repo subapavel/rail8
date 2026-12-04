@@ -36,8 +36,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -127,7 +129,9 @@ import java.util.function.Supplier;
  * One WARNING names the first failed or withheld try, one the end of the window: the settle is then given up and the item
  * left to its lease, the round failing with the last cause — a stop past the bound holds the item instead, sending that hold
  * once —, or, when the fence withheld the last try, left unsettled with the fence's WARNING and the round not failed.
- * {@link #resentSettles()} counts the tries sent again.
+ * Once the node closes past the drain of its flows ({@link Workers#closing()}), no try is sent again: a try that fails or is
+ * withheld gives its settle up at once, and a try armed and not started is dropped, its settle given up with the cause of the
+ * try before it, each as at the window's end. {@link #resentSettles()} counts the tries sent again.
  *
  * <p><b>Same-key fast path.</b> An item to complete that has a partition key is settled by
  * {@link WorkQueue#completeAndTakeNext}, while the worker is not stopped and its chain is shorter than
@@ -227,6 +231,7 @@ public final class FlowWorker {
     private final AtomicLong staleSettles = new AtomicLong();
     private final AtomicLong reclaims = new AtomicLong();
     private final AtomicLong resentSettles = new AtomicLong();
+    private final Set<Resend<?>> armedResends = ConcurrentHashMap.newKeySet();   // the settles with a try armed and not started
 
     FlowWorker(String flow, String workerId, int max, WorkerPolicy policy, RetryPolicy retries, WorkQueue queue, MessageStore store, BlobStore blobs,
                Pipeline pipeline, Parking parking, StepConfig firstStep, Clock clock, Timer timer, Producers producers, BooleanSupplier fence,
@@ -1108,8 +1113,10 @@ public final class FlowWorker {
         private final Supplier<Future<T>> again;
         private final Promise<Sent<T>> done = Promise.promise();
         private final List<Instant> failed = new ArrayList<>();
+        private final AtomicReference<Runnable> armed = new AtomicReference<>();   // the next try, armed and not started: taken once
         private Instant windowEnd;   // null until a try failed or was withheld
         private int waits;           // the tries armed after a failed or withheld one
+        private Throwable last;      // the cause of the try before the armed one: written before it is armed, read after it is taken
 
         Resend(Lease lease, int token, String what, Supplier<Future<T>> again) {
             this.lease = lease;
@@ -1154,10 +1161,23 @@ public final class FlowWorker {
                 boolean firstFailure = windowEnd == null;
                 if (firstFailure) windowEnd = now.plus(policy.lease().multipliedBy(2));
                 Duration wait = resendWait(waits);
-                if (again == null || now.plus(wait).isAfter(windowEnd)) return;   // given up in the finally
-                timer.schedule(wait, () -> send(again));   // the timer sends one queue call; the answer is handled where it completes
+                if (again == null || workers.isClosing() || now.plus(wait).isAfter(windowEnd)) return;   // given up in the finally
+                last = cause;
+                Runnable next = () -> send(again);
+                armed.set(next);
+                armedResends.add(this);
                 waits++;
                 end = null;
+                timer.schedule(wait, () -> {   // the timer sends one queue call; the answer is handled where it completes
+                    if (armed.compareAndSet(next, null)) {
+                        armedResends.remove(this);
+                        next.run();
+                    }
+                });
+                if (workers.isClosing()) {   // the node began to close while it was armed
+                    giveUp();
+                    return;
+                }
                 if (firstFailure) {
                     WorkQueue.Item item = lease.item;
                     LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " (work item " + item.seq() + ", attempt "
@@ -1165,12 +1185,25 @@ public final class FlowWorker {
                             + " attempt until " + windowEnd, cause);
                 }
             } catch (RuntimeException | Error refused) {   // the timer refused the next try: the settle is given up with its throw
+                if (armed.getAndSet(null) != null) armedResends.remove(this);
                 if (refused != cause) refused.addSuppressed(cause);
                 end = refused;
             } finally {
                 if (end != null) done.tryFail(end);
             }
         }
+
+        /** The node closes: a try armed and not started is not sent, and the settle is given up with the cause of the try before it. */
+        void giveUp() {
+            if (armed.getAndSet(null) == null) return;   // none armed, or its timer started it
+            armedResends.remove(this);
+            done.tryFail(last);
+        }
+    }
+
+    /** {@link Workers#closing()}: every settle of this worker with a try armed to be sent again is given up. */
+    void giveUpResends() {
+        for (Resend<?> settle : armedResends) settle.giveUp();
     }
 
     /**
