@@ -48,6 +48,12 @@ export const AUDIT_ACTIONS: readonly string[] = [
   'work.discard',
   'deploy',
   'undeploy',
+  'config.consent',
+  'config.activate',
+  'config.start',
+  'config.stop',
+  'config.mocks',
+  'config.import',
 ];
 
 /** The words of the act `id` in `texts`' language; an act the list does not know shows its id. */
@@ -66,14 +72,39 @@ export function AuditHow({ row }: { row: Pick<AuditRow, 'via'> }) {
 }
 
 /** The kinds of thing an audit row's subject names, each with the words of `audit.subject.<kind>`. */
+/** The kinds of subject named by one name after the kind, each with the text `audit.subject.<kind>`. */
 const SUBJECTS: readonly string[] = ['user', 'message', 'package', 'secret'];
 
 /**
- * What an audit row acted on, for people, in `texts`' language: a subject such as `user/anna` reads "User anna"; one of
- * another shape shows as it is.
+ * What an audit row acted on, for people, in `texts`' language. The node writes a subject as its kind and its key joined
+ * by slashes; each reads by its names and their relations:
+ * - `user/anna`, `message/m-1`, `package/orders`, `secret/bank.tls`: "User anna", and so on;
+ * - `repository/orders`, the repository a package is deployed from: "Package orders";
+ * - `artifact/orders/order-in`, a flow in its package: "Flow order-in in orders";
+ * - `config/connection/acme/erp/rest`, a connection of a system of a partner: "Connection rest of erp (acme)"; without
+ *   the partner, `config/connection/erp/rest`: "Connection rest of erp";
+ * - `config/system/acme/erp`, a system of a partner: "System erp (acme)"; without the partner: "System erp";
+ * - `config/mocks` and `config/import`: "Mocks" and "Configuration".
+ * A subject of another shape shows as it is.
  */
 export function auditSubject({ t }: Texts, subject: string): string {
-  const cut = subject.indexOf('/');
-  const kind = subject.slice(0, cut);
-  return cut > 0 && SUBJECTS.includes(kind) ? t(`audit.subject.${kind}`, { name: subject.slice(cut + 1) }) : subject;
+  const [kind, ...rest] = subject.split('/');
+  const key = rest.join('/');
+  if (kind === undefined || rest.length === 0) return subject;
+  if (SUBJECTS.includes(kind)) return t(`audit.subject.${kind}`, { name: key });
+  if (kind === 'repository') return t('audit.subject.package', { name: key });
+  if (kind === 'artifact' && rest.length === 2) return t('audit.subject.flowIn', { name: rest[1], package: rest[0] });
+  if (kind !== 'config') return subject;
+  const [config, ...segments] = rest;
+  if (config === 'mocks' && segments.length === 0) return t('audit.subject.mocks');
+  if (config === 'import' && segments.length === 0) return t('audit.subject.import');
+  if (config === 'connection' && (segments.length === 2 || segments.length === 3)) {
+    const [name, system, partner] = segments.reverse();
+    return partner === undefined ? t('audit.subject.connection', { name, system }) : t('audit.subject.connectionOfPartner', { name, system, partner });
+  }
+  if (config === 'system' && (segments.length === 1 || segments.length === 2)) {
+    const [name, partner] = segments.reverse();
+    return partner === undefined ? t('audit.subject.system', { name }) : t('audit.subject.systemOfPartner', { name, partner });
+  }
+  return subject;
 }
