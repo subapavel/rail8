@@ -177,3 +177,13 @@ body {
 .rail8-chosen .ant-btn[aria-pressed='true'] {
   font-weight: var(--ant-font-weight-strong);
 }
+/* the avatar of a user's initials */
+.rail8-avatar.ant-avatar {
+  background: var(--ant-color-primary-bg);
+  color: var(--ant-color-primary);
+  flex: none;
+}
+/* a column whose cells keep to one line, as wide as their content */
+.ant-table-cell.rail8-nowrap {
+  white-space: nowrap;
+}

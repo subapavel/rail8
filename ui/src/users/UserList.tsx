@@ -1,11 +1,11 @@
-import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { ProTable } from '@ant-design/pro-components';
-import { Alert, App, Badge, Button, Checkbox, Descriptions, Flex, Form, Input, Popconfirm, Radio, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Descriptions, Flex, Form, Input, Radio, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { instant, msg, say, useText, type Message, type Texts } from '../language';
 import { MountedModal } from '../MountedModal';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
+import { ActionIcon, KindWord, RowActions, StateTag, UserName, type RowAction } from '../rows';
 import { Allowed, useAccess, useMe, useSessionRefresh } from '../SessionGate';
 import { ROLES, type Grant, type Kind, type LiveSession, type LiveToken, type Role, type TokensApi, type User, type UsersApi } from './api';
 import { IssueTokenDialog } from './IssueTokenDialog';
@@ -112,70 +112,64 @@ export function UserList({ api, tokens }: { api: UsersApi; tokens: TokensApi }) 
   };
 
   const rolesMay = (['roles.change', 'administrators.change'] as const).map((action) => access(action));
-  const rolesAllowed = rolesMay.includes(true) ? true : rolesMay[0];
+  const rolesAllowed = rolesMay.includes(true) ? true : rolesMay[0]!;
 
-  const actions = (user: User): ReactNode => (
-    <Space size={0}>
-      <Tooltip title={rolesAllowed === true ? undefined : rolesAllowed}>
-        <Button type="link" size="small" disabled={rolesAllowed !== true} onClick={() => setDialog({ kind: 'roles', user })}>
-          {t('users.roles.change')}
-        </Button>
-      </Tooltip>
-      {/* each its own key, so the popover of one is never reused by the other */}
-      {user.blockedAt === null ? (
-        <Allowed key="block" action="user.block">
-          <ConfirmButton
-            label={t('users.block')}
-            title={t('users.block.question', { name: user.name })}
-            description={t('users.block.description')}
-            onConfirm={() => act(() => api.block(user.name), msg('users.block.done', { name: user.name }), msg('users.block.failed', { name: user.name }))}
-          />
-        </Allowed>
-      ) : (
-        <Allowed key="unblock" action="user.block">
-          <ConfirmButton
-            label={t('users.unblock')}
-            title={t('users.unblock.question', { name: user.name })}
-            onConfirm={() => act(() => api.unblock(user.name), msg('users.unblock.done', { name: user.name }), msg('users.unblock.failed', { name: user.name }))}
-          />
-        </Allowed>
-      )}
-      {user.kind === 'technical' && (
-        <Allowed action="token.issue">
-          <Button type="link" size="small" onClick={() => setDialog({ kind: 'token', name: user.name })}>
-            {t('users.token.issueTo')}
-          </Button>
-        </Allowed>
-      )}
-      {user.kind === 'person' && (
-        <Allowed action="user.password-reset">
-          <ConfirmButton
-            label={t('users.reset')}
-            title={t('users.reset.question', { name: user.name })}
-            description={t('users.reset.description')}
-            onConfirm={async () => {
-              setRefusal(null);
-              try {
-                const password = await api.resetPassword(user.name);
-                setDialog({ kind: 'password', name: user.name, password });
-              } catch (error) {
-                setRefusal({ title: msg('users.reset.failed', { name: user.name }), reason: reasonOf(error) });
-              }
-              refresh();
-            }}
-          />
-        </Allowed>
-      )}
-      <Allowed action="session.end">
-        <ConfirmButton
-          label={t('users.end')}
-          title={t('users.end.question', { name: user.name })}
-          description={t('users.end.description')}
-          onConfirm={() => act(() => api.endSessions(user.name), msg('users.end.done', { name: user.name }), msg('users.end.failed', { name: user.name }))}
-        />
-      </Allowed>
-    </Space>
-  );
+  const actions = (user: User): ReactNode => {
+    const blocked = user.blockedAt !== null;
+    const row: RowAction[] = [
+      { key: 'roles', icon: 'roles', label: t('users.roles.change'), may: rolesAllowed, run: () => setDialog({ kind: 'roles', user }) },
+      blocked
+        ? {
+            key: 'unblock',
+            icon: 'unblock',
+            label: t('users.unblock'),
+            may: access('user.block'),
+            confirm: { title: t('users.unblock.question', { name: user.name }) },
+            run: () => act(() => api.unblock(user.name), msg('users.unblock.done', { name: user.name }), msg('users.unblock.failed', { name: user.name })),
+          }
+        : {
+            key: 'block',
+            icon: 'block',
+            label: t('users.block'),
+            danger: true,
+            may: access('user.block'),
+            confirm: { title: t('users.block.question', { name: user.name }), description: t('users.block.description') },
+            run: () => act(() => api.block(user.name), msg('users.block.done', { name: user.name }), msg('users.block.failed', { name: user.name })),
+          },
+    ];
+    if (user.kind === 'technical') {
+      row.push({ key: 'token', icon: 'token', label: t('users.token.issueTo'), may: access('token.issue'), run: () => setDialog({ kind: 'token', name: user.name }) });
+    } else {
+      row.push({
+        key: 'password',
+        icon: 'password',
+        label: t('users.reset'),
+        rare: true,
+        may: access('user.password-reset'),
+        confirm: { title: t('users.reset.question', { name: user.name }), description: t('users.reset.description') },
+        run: async () => {
+          setRefusal(null);
+          try {
+            const password = await api.resetPassword(user.name);
+            setDialog({ kind: 'password', name: user.name, password });
+          } catch (error) {
+            setRefusal({ title: msg('users.reset.failed', { name: user.name }), reason: reasonOf(error) });
+          }
+          refresh();
+        },
+      });
+    }
+    row.push({
+      key: 'end',
+      icon: 'endSessions',
+      label: t('users.end'),
+      rare: true,
+      may: access('session.end'),
+      confirm: { title: t('users.end.question', { name: user.name }), description: t('users.end.description') },
+      run: () => act(() => api.endSessions(user.name), msg('users.end.done', { name: user.name }), msg('users.end.failed', { name: user.name })),
+    });
+    return <RowActions actions={row} />;
+  };
 
   let body: ReactNode;
   if (shown.kind === 'reading') {
@@ -194,11 +188,11 @@ export function UserList({ api, tokens }: { api: UsersApi; tokens: TokensApi }) 
         pagination={{ pageSize: PAGE_SIZE, hideOnSinglePage: true, showSizeChanger: false }}
         headerTitle={<h2>{t('users.screen.users')}</h2>}
         toolBarRender={() => [
-          <Button key="refresh" icon={<ReloadOutlined aria-hidden />} onClick={refresh}>
+          <Button key="refresh" icon={<ActionIcon name="refresh" />} onClick={refresh}>
             {t('users.refresh')}
           </Button>,
           <Allowed key="new" action="user.create">
-            <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setDialog({ kind: 'create' })}>
+            <Button type="primary" icon={<ActionIcon name="new" />} onClick={() => setDialog({ kind: 'create' })}>
               {t('users.new')}
             </Button>
           </Allowed>,
@@ -221,20 +215,20 @@ export function UserList({ api, tokens }: { api: UsersApi; tokens: TokensApi }) 
           {
             title: t('users.name'),
             dataIndex: 'name',
-            width: 160,
-            render: (_, user) => (
-              <Space size="small">
-                <Typography.Text>{user.name}</Typography.Text>
-                {user.name === me?.name && <Tag>{t('users.you')}</Tag>}
-              </Space>
-            ),
+            width: 220,
+            render: (_, user) => <UserName name={user.name}>{user.name === me?.name && <Tag>{t('users.you')}</Tag>}</UserName>,
           },
-          { title: t('users.kind'), dataIndex: 'kind', width: 150, render: (_, user) => t(user.kind === 'person' ? 'users.kind.person' : 'users.kind.technical') },
+          {
+            title: t('users.kind'),
+            dataIndex: 'kind',
+            width: 180,
+            render: (_, user) => <KindWord kind={user.kind} text={t(user.kind === 'person' ? 'users.kind.person' : 'users.kind.technical')} />,
+          },
           { title: t('users.roles'), key: 'roles', render: (_, user) => <Roles user={user} /> },
-          { title: t('users.status'), key: 'status', width: 150, render: (_, user) => <Status user={user} /> },
+          { title: t('users.status'), key: 'status', width: 170, render: (_, user) => <Status user={user} /> },
           { title: t('users.sessions'), key: 'sessions', align: 'right', width: 90, render: (_, user) => user.sessions.length },
-          { title: t('users.screen.tokens'), key: 'tokens', align: 'right', width: 80, render: (_, user) => user.tokens.length },
-          { title: t('users.actions'), key: 'actions', width: 360, render: (_, user) => actions(user) },
+          { title: t('users.screen.tokens'), key: 'tokens', align: 'right', width: 90, render: (_, user) => user.tokens.length },
+          { title: t('users.actions'), key: 'actions', width: 130, render: (_, user) => actions(user) },
         ]}
       />
     );
@@ -309,17 +303,6 @@ export function UserList({ api, tokens }: { api: UsersApi; tokens: TokensApi }) 
   );
 }
 
-/** A small link button that asks `title` before it runs `onConfirm`. */
-function ConfirmButton({ label, title, description, onConfirm, disabled }: { label: string; title: string; description?: string; onConfirm: () => Promise<void>; disabled?: boolean }) {
-  return (
-    <Popconfirm title={title} description={description} okText={label} onConfirm={onConfirm} disabled={disabled} destroyOnHidden>
-      <Button type="link" size="small" disabled={disabled}>
-        {label}
-      </Button>
-    </Popconfirm>
-  );
-}
-
 /** The user's roles as tags, each saying who granted it and how; a role the user gave themselves says so. */
 function Roles({ user }: { user: User }) {
   const texts = useText();
@@ -346,9 +329,9 @@ const granted = (texts: Texts, user: User, grant: Grant) =>
 
 function Status({ user }: { user: User }) {
   const { t } = useText();
-  if (user.blockedAt !== null) return <Badge status="error" text={t('users.status.blocked')} />;
-  if (user.firstPassword) return <Badge status="warning" text={t('users.firstPassword')} />;
-  return <Badge status="success" text={t('users.status.active')} />;
+  if (user.blockedAt !== null) return <StateTag status="error" text={t('users.status.blocked')} />;
+  if (user.firstPassword) return <StateTag status="warning" text={t('users.firstPassword')} />;
+  return <StateTag status="success" text={t('users.status.active')} />;
 }
 
 /**

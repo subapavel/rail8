@@ -1,7 +1,7 @@
-import { Button, Popconfirm } from 'antd';
 import type { ReactNode } from 'react';
 import { instant, useText, type Texts } from '../language';
-import { Allowed } from '../SessionGate';
+import { RowActions } from '../rows';
+import { useMay } from '../SessionGate';
 import type { LiveToken } from './api';
 
 /** The tokens on one page of a list. */
@@ -42,36 +42,26 @@ export function tokenColumns<T extends LiveToken>(
     columns.push({
       title: t('users.actions'),
       key: 'actions',
-      width: 100,
+      width: 140,
       render: (_, token) => (
-        <Allowed action={revoke.action}>
-          <RevokeButton
-            title={user === undefined ? t('users.token.revoke.question', { token: token.name }) : t('users.token.revoke.questionOf', { token: token.name, name: user(token) })}
-            onConfirm={() => revoke.run(token)}
-          />
-        </Allowed>
+        <Revoke
+          action={revoke.action}
+          title={user === undefined ? t('users.token.revoke.question', { token: token.name }) : t('users.token.revoke.questionOf', { token: token.name, name: user(token) })}
+          run={() => revoke.run(token)}
+        />
       ),
     });
   }
   return columns;
 }
 
-/** Revoke, which asks `title` before it runs `onConfirm`. */
-function RevokeButton({ title, onConfirm, disabled }: { title: string; onConfirm: () => Promise<void>; disabled?: boolean }) {
+/** Revoke, which asks `title` before it runs `run`, and is disabled, saying why, when the caller may not do `action`. */
+function Revoke({ action, title, run }: { action: string; title: string; run: () => Promise<void> }) {
   const { t } = useText();
+  const may = useMay(action);
   return (
-    <Popconfirm
-      title={title}
-      description={t('users.token.revoke.description')}
-      okText={t('users.token.revoke')}
-      okButtonProps={{ danger: true }}
-      onConfirm={onConfirm}
-      disabled={disabled}
-      destroyOnHidden
-    >
-      <Button type="link" size="small" disabled={disabled}>
-        {t('users.token.revoke')}
-      </Button>
-    </Popconfirm>
+    <RowActions
+      actions={[{ key: 'revoke', icon: 'revoke', label: t('users.token.revoke'), danger: true, may, confirm: { title, description: t('users.token.revoke.description') }, run }]}
+    />
   );
 }

@@ -135,7 +135,7 @@ describe('the Secrets screen', () => {
   test('shows a developer each secret with its kind, users, state and last change, a key pair’s facts, the names not stored, the key and the node, and no write', async () => {
     render(seed(), DEVELOPER);
     await expect.element(page.getByRole('heading', { level: 1, name: 'Secrets' })).toBeVisible();
-    await expect.element(rowOf('erp.token')).toMatchTextContent(/Plain value.*Installation.*Flow order-in in orders.*Readable.*sam, Nov 20, 2026, 09:00 UTC/);
+    await expect.element(rowOf('erp.token')).toMatchTextContent(/Plain value.*Installation.*Flow order-in in orders.*Readable.*sam.*Nov 20, 2026, 09:00 UTC/);
     await expect.element(rowOf('erp.token')).not.toHaveTextContent('orders/order-in');
     await expect.element(rowOf('partner.sftp')).toMatchTextContent(/Key pair.*Connection sftp of files \(acme\)/);
     expect(rowOf('partner.sftp').element().textContent).not.toContain('acme/files/sftp');
@@ -238,8 +238,8 @@ describe('the Secrets screen', () => {
     await expect.element(rowOf('bank.tls')).toMatchTextContent(/bank\.tlsCertificate ends Dec 5, 2026, 00:00 UTC/);
     await expect.element(rowOf('old.partner')).toMatchTextContent(/old\.partnerCertificate ended Nov 20, 2026, 12:00 UTC/);
     expect(rowOf('partner.sftp').element().textContent).not.toContain('Certificate');
-    expect(rowOf('bank.tls').element().querySelector('.ant-badge-status-warning')).not.toBeNull();
-    expect(rowOf('old.partner').element().querySelector('.ant-badge-status-error')).not.toBeNull();
+    expect(rowOf('bank.tls').element().querySelector('.ant-tag-warning')).not.toBeNull();
+    expect(rowOf('old.partner').element().querySelector('.ant-tag-error')).not.toBeNull();
   });
 
   test('lets a secret administrator create a secret of each kind, overwrite one and delete one with the confirmation', async () => {
@@ -255,7 +255,7 @@ describe('the Secrets screen', () => {
       kind: 'key-pair',
       certificates: ['-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----', '-----BEGIN CERTIFICATE-----\nBBB\n-----END CERTIFICATE-----'],
     });
-    await expect.element(rowOf('erp.login')).toMatchTextContent(/Credentials.*sam, Nov 26, 2026, 10:00 UTC/);
+    await expect.element(rowOf('erp.login')).toMatchTextContent(/Credentials.*sam.*Nov 26, 2026, 10:00 UTC/);
 
     await rowOf('erp.token').getByRole('button', { name: 'Overwrite…' }).click();
     await opened(dialog());
