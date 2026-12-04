@@ -1,9 +1,12 @@
 package dev.rail8.runtime;
 
+import dev.rail8.api.Ack;
 import dev.rail8.api.Component;
+import dev.rail8.api.Consumer;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Expressions;
 import dev.rail8.api.Headers;
+import dev.rail8.api.Inbound;
 import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
@@ -15,6 +18,7 @@ import dev.rail8.runtime.plugin.Plugins;
 import dev.rail8.runtime.plugin.fixture.PluginFixtures;
 import dev.rail8.testkit.FakeRuntime;
 import dev.rail8.testkit.PluginJars;
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.AfterAll;
@@ -27,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -68,14 +73,34 @@ class ShippedModulesTest {
         return dir;
     }
 
+    /** {@code rail8 test} builds the direct adapter again for each case: each build is an instance of its own. */
+    @Test
+    void anAdapterBuiltAloneIsAFreshInstanceEachTime() {
+        try (Plugins plugins = Plugins.fromEnv(Map.of())) {
+            List<Component> first = plugins.components("direct", context());
+            List<Component> second = plugins.components("direct", context());
+            assertEquals(List.of("direct"), schemes(first));
+            assertEquals(List.of("direct"), schemes(second));
+            Inbound orders = new Inbound("orders", Optional.empty(), Map.of("address", "/orders"), 1024);
+            Consumer one = first.getFirst().consumer(orders, e -> Future.succeededFuture(new Ack.Accepted(e.id())));
+            Consumer other = second.getFirst().consumer(orders, e -> Future.succeededFuture(new Ack.Accepted(e.id())));
+            one.start().await();
+            other.start().await();   // the address of one instance is free in the other
+            one.stop().await();
+            other.stop().await();
+            assertEquals(List.of(), plugins.components("none", context()), "nothing has that name");
+        }
+    }
+
     @Test
     void aPluginsContributionsFollowTheModules(@TempDir Path dir) throws IOException {
         try (Plugins plugins = Plugins.fromEnv(Map.of(Plugins.ENV, plugin(dir, PluginFixtures.Acme.class).toString()))) {
-            assertEquals(List.of("direct", "sftp", "acme", "http"), schemes(plugins.components(context())), "the modules, the plugin's, then the adapters");
+            assertEquals(List.of("sftp", "acme", "http", "direct"), schemes(plugins.components(context())), "the modules, the plugin's, then the adapters");
             assertEquals(List.of("jq", "mapping", "xsd", "xslt", "sign"), types(plugins.steps()));
             assertEquals(List.of("xpath", "upper"), plugins.languages().stream().map(Expressions::language).toList());
             List<String> described = plugins.describe();
-            assertTrue(described.get(described.size() - 2).startsWith("plugin acme 1.0 ") && described.getLast().startsWith("adapter http "), described.toString());
+            assertTrue(described.get(described.size() - 3).startsWith("plugin acme 1.0 ") && described.get(described.size() - 2).startsWith("adapter http ")
+                    && described.getLast().startsWith("adapter direct "), described.toString());
         }
     }
 

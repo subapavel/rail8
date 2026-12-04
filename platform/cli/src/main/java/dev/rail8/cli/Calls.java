@@ -33,8 +33,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
 /**
- * The {@code direct} component of a {@code rail8 test} node. A call between flows runs for real, on the direct module's
- * component: a call to an address a flow of the package or of a dependency serves runs that flow. An endpoint the case's mocks
+ * The {@code direct} component of a {@code rail8 test} node. A call between flows runs for real, on the direct adapter
+ * built for the case: a call to an address a flow of the package or of a dependency serves runs that flow. An endpoint the case's mocks
  * name is the mock's instead, in and out, as any other endpoint a case mocks. The flow form, the internal address and the health are the
  * real component's, so the deploy checks the addresses and the cycles of calls as a node does. For a test of
  * {@code schemaVersion: 1}, its forms reach a connection both ways, one that describes nothing, so every consumer and producer
@@ -70,7 +70,7 @@ final class Calls implements Component, FlowTests.Door {
     private final Map<String, Inbound> served = new ConcurrentHashMap<>();   // by in endpoint name: what its real consumer was built for
 
     /**
-     * @param real the calls that run: the direct module's component
+     * @param real the calls that run: the direct adapter as a component
      * @param byAddress whether the case is of a test of {@code schemaVersion: 2}: each use keyed by its address
      * @param mock the {@code direct} mock, bound to the case's behaviours
      * @param mocked the endpoints the case's mocks name: the mock's

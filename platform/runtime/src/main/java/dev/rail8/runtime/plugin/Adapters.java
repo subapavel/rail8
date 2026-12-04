@@ -38,10 +38,17 @@ final class Adapters {
      * @param loader  the class loader of its class, the context class loader of its describe, begin and end
      * @param from    the jar or the entry it came from; empty for a class without a location
      * @param version the {@code Implementation-Version} of its jar; empty when none
+     * @param provider makes a fresh instance of its class
      */
-    record Found(String where, Adapter adapter, Description description, ClassLoader loader, Optional<String> from, Optional<String> version) {
+    record Found(String where, Adapter adapter, Description description, ClassLoader loader, Optional<String> from, Optional<String> version,
+                 Supplier<Adapter> provider) {
         String type() {
             return description.type();
+        }
+
+        /** The same adapter found, with a fresh instance of its class; refused, naming it, when its constructor throws. */
+        Found again() {
+            return new Found(where, call(where, loader, "its constructor", provider), description, loader, from, version, provider);
         }
     }
 
@@ -70,7 +77,8 @@ final class Adapters {
             Description d = call(where, classLoader, "describe()", adapter::describe);
             if (d == null) throw new IllegalArgumentException(where + ": describe() answered null");
             check(where, adapter, d);
-            found.add(new Found(where, adapter, d, classLoader, jar, Optional.ofNullable(type.getPackage()).map(Package::getImplementationVersion)));
+            found.add(new Found(where, adapter, d, classLoader, jar, Optional.ofNullable(type.getPackage()).map(Package::getImplementationVersion),
+                    provider::get));
         }
         return found;
     }
