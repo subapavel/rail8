@@ -214,7 +214,7 @@ final class Validate {
             try {
                 List<Component> built;
                 try {
-                    built = plugins.components(new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE));
+                    built = plugins.components(new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE), false);
                     SharedHttpPort.prefixes(built);   // a prefix the node's start would refuse
                 } catch (IllegalStateException refused) {
                     return new DryBuild(List.of(String.valueOf(refused.getMessage())), Set.of());

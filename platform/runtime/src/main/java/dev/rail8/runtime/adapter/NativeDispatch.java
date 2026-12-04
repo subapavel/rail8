@@ -3,6 +3,7 @@ package dev.rail8.runtime.adapter;
 import dev.rail8.api.Body;
 import dev.rail8.api.Deadline;
 import dev.rail8.api.Envelope;
+import dev.rail8.api.Fault;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Keys;
 import dev.rail8.api.Props;
@@ -27,7 +28,7 @@ import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
  * {@link Exchange} allows; a second call, a call the exchange does not allow and a call after the send's future settled fail
  * with {@link IllegalStateException}. {@code sent} with the out envelope's own headers, props and keys gives that envelope
  * itself. {@link #outcome} completes as the part's future does, except that an envelope this dispatch did not produce fails it
- * with an {@link IllegalStateException}, an internal fault. Once the send settled, its producer is told, so its generation
+ * with an {@link IllegalStateException} that is a {@link Fault} of the kind {@link Fault.Kind#INTERNAL}. Once the send settled, its producer is told, so its generation
  * closes only after every send it took.
  */
 final class NativeDispatch implements Dispatch, Completable<Envelope> {
@@ -138,7 +139,7 @@ final class NativeDispatch implements Dispatch, Completable<Envelope> {
         } else if (result != null && result == produced) {
             outcome.tryComplete(result);
         } else {
-            outcome.tryFail(new IllegalStateException("adapter '" + from.type() + "': the send of message " + out.id()
+            outcome.tryFail(new InternalFault("adapter '" + from.type() + "': the send of message " + out.id()
                     + " completed with an envelope its dispatch did not produce; a send completes with what sent or reply gives"));
         }
     }
@@ -149,5 +150,14 @@ final class NativeDispatch implements Dispatch, Completable<Envelope> {
      */
     void settled() {
         if (STATE.getAndSet(this, SETTLED) != SETTLED) from.left();
+    }
+
+    /** An outcome the dispatch refuses: the adapter broke the contract of a send, a fault inside the node, not the partner's. */
+    static final class InternalFault extends IllegalStateException implements Fault {
+        InternalFault(String message) {
+            super(message);
+        }
+
+        @Override public Kind kind() { return Kind.INTERNAL; }
     }
 }

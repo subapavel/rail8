@@ -27,10 +27,12 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>Each send hands the part the envelope with its message id header set ({@link Envelope#withOutboundId()}), the step's
  * use, which a send step builds once per flow build, and one {@link NativeDispatch}. A caller that hands it a {@code Call}
  * instead, the legacy path, gets the use read from that call for each send. With no time left the part is not called and
- * the send fails retryably; a send without a deadline gets the flow's default timeout, counted from the send. Building it runs
- * the part's {@code prepare} in the background on a virtual thread; its failure writes one line to the connection's log while
- * the generation is live. {@link #close()} retires the generation and calls the part's close once, after every send the part
- * took and its prepare have settled.
+ * the send fails retryably. A flow's send always carries its message's deadline, the flow's own timeout; a send without a
+ * deadline, which only a caller outside a flow makes, gets {@link FlowDefinition#DEFAULT_TIMEOUT}, counted from the send.
+ * After its close was asked, a send fails retryably and the part is not called. Building it runs the part's {@code prepare}
+ * in the background on a virtual thread, unless the build only checks; its failure writes one line to the connection's log
+ * while the generation is live. {@link #close()} retires the generation and calls the part's close once, after every send
+ * the part took and its prepare have settled.
  */
 @SuppressWarnings("deprecation")   // the node's producer, which the node's sends run
 final class NativeProducer implements dev.rail8.api.Producer, UseProducer, SendGeneration {
@@ -83,6 +85,11 @@ final class NativeProducer implements dev.rail8.api.Producer, UseProducer, SendG
         });
     }
 
+    /** Leaves the part unprepared, for a build that only checks: its close need not wait for a prepare. Called once, right after the build. */
+    void unprepared() {
+        prepared.tryComplete();
+    }
+
     /** The connection's scope this generation was built with. */
     NativeConnection connection() {
         return connection;
@@ -109,8 +116,12 @@ final class NativeProducer implements dev.rail8.api.Producer, UseProducer, SendG
         if (!d.remaining().isPositive()) {
             return Future.failedFuture(new NackException("deadline passed: message " + e.id() + " not sent", true));
         }
+        open.incrementAndGet();   // before the close is read: a close asked meanwhile waits for this send, or this send sees it
+        if (closeAsked.get()) {
+            left();
+            return Future.failedFuture(new NackException("adapter '" + type + "': message " + e.id() + " not sent: its send part is closed", true));
+        }
         NativeDispatch dispatch = new NativeDispatch(this, e.withOutboundId(), use.maxReplyBytes(), d);
-        open.incrementAndGet();
         Future<Envelope> sent;
         try {
             sent = part.send(dispatch.out(), use, dispatch);
