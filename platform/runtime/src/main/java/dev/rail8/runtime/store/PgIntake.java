@@ -105,12 +105,13 @@ import java.util.function.Supplier;
  * answer is decided fails as abandoned and every other member runs again alone, in a transaction of its own ({@link
  * GroupStats#reruns}), so a poison member never fails its neighbours. An error reply to the commit whose SQLSTATE is of a
  * class a commit is refused with ({@link PgTx#commitRefused}), whatever language the server writes its messages in, is
- * checked by {@code pg_xact_status} of the transaction id their items' inserts answered, as some of those
- * classes also come after a commit landed: aborted, the commit was refused, and every member fails with its refusal, each out
- * of the open saves; committed, the group is saved as an acknowledged commit is, except that no slot runs its item from that late
- * knowledge: each item's hand-out is taken back uncounted and handed out again by the normal claim. The check runs on the
+ * checked, as some of those classes also come after a commit landed: a member's ingress record inserted by the transaction
+ * whose id their items' inserts answered, there, the group is saved as an acknowledged commit is, except that no slot runs its
+ * item from that late knowledge: each item's hand-out is taken back uncounted and handed out again by the normal claim; else
+ * {@code pg_xact_status} of that id answering aborted, the commit was refused, and every member fails with its refusal, each out
+ * of the open saves. The status alone never proves a commit: an id can be handed out again after a crash. The check runs on the
  * pool, not on the commit's connection. Any other outcome of a commit sent may have
- * landed: that check not answering aborted or committed, its reply never came (the connection lost), came as another error
+ * landed: that check finding neither, its reply never came (the connection lost), came as another error
  * (FATAL or PANIC among them: the session ended), or the call sending it threw. It fails every member but leaves them open, by
  * that transaction id, until {@code pg_xact_status} of it is known — asked at each {@link #openSaves} — or the node restarts.
  * A group none of whose items answered a transaction id (each body another store's) has no id to ask by: a failed commit
@@ -124,6 +125,13 @@ public final class PgIntake implements Intake {
 
     /** Each transaction id's status: committed, aborted, in progress, or null for one too old to be known. */
     static final String XACT_STATUS = "select x, pg_xact_status(x::xid8) from unnest($1::text[]) x";
+    /**
+     * Whether one of the ingress records ({@code $2} ids, {@code $3} steps, {@code $4} attempts) was inserted by transaction
+     * {@code $1}, and that transaction's status. A record is never updated, so its {@code xmin} stays the transaction that
+     * inserted it; a record visible to this statement is committed.
+     */
+    static final String WRITTEN = "select exists (select 1 from messages m join unnest($2::text[], $3::int[], $4::int[]) k(id, step, attempt) "
+            + "on m.id = k.id and m.step = k.step and m.attempt = k.attempt where m.xmin = $1::xid8::xid), pg_xact_status($1::xid8)";
 
     private static final System.Logger LOG = System.getLogger(PgIntake.class.getName());
 
@@ -192,7 +200,7 @@ public final class PgIntake implements Intake {
         final Map<Member, WorkQueue.Item> leased = new ConcurrentHashMap<>();   // a member whose item was written leased
         final Map<Member, String> elsewhere = new ConcurrentHashMap<>();       // a member whose copied ref lies in another node's journal
         final AtomicReference<String> xid = new AtomicReference<>();
-        /** Set: the commit failed, yet {@code pg_xact_status} said committed — learnt late, so no slot runs its item. */
+        /** Set: the commit failed, yet a record of the group carries its transaction id — learnt late, so no slot runs its item. */
         volatile boolean committedByStatus;
         /** Set: the transaction ended with its COMMIT or its ROLLBACK answered success, so its connection may serve the next group. */
         volatile boolean clean;
@@ -837,22 +845,41 @@ public final class PgIntake implements Intake {
 
     /**
      * The outcome of {@code g}'s commit, which failed with {@code failed} (its connection is dropped after): with no transaction
-     * id known, that failure itself. An error reply of a class a commit is refused with ({@link PgTx#commitRefused})
-     * is checked by {@code pg_xact_status} of the id on another connection of the pool: aborted fails {@link Refused}; committed
-     * succeeds, the commit landed after all, and marks {@code g} {@link Group#committedByStatus}. Anything else — that check
-     * failing or answering in progress, any other failure of the commit — fails {@link InDoubt}.
+     * id known, that failure itself. An error reply of a class a commit is refused with ({@link PgTx#commitRefused}) is checked
+     * on another connection of the pool, in one statement ({@link #WRITTEN}): a member's ingress record inserted by the
+     * transaction and visible succeeds, the commit landed after all, and marks {@code g} {@link Group#committedByStatus}; else
+     * {@code pg_xact_status} of the id saying aborted fails {@link Refused}. Anything else — committed with no such record, in
+     * progress, the check failing, any other failure of the commit — fails {@link InDoubt}.
+     *
+     * <p>The status alone never proves the commit: after a crash, Postgres can hand an id out again whose transaction never
+     * reached the disk, and "committed" then belongs to another transaction. Aborted is the transaction's own: a committed
+     * transaction is on the disk, so its id is never handed out again. Accepted: when every member's record was there before the
+     * transaction (a message saved again under its id, so its insert wrote nothing), a commit that landed reads in doubt — each
+     * member fails as for a lost reply, its message saved, and the sender's retry saves it once more.
      */
     private Future<Void> failedCommit(Group g, Throwable failed) {
         String xid = g.xid.get();
         if (xid == null) return Future.failedFuture(failed);
         if (!PgTx.commitRefused(failed)) return Future.failedFuture(new InDoubt(xid, failed));
-        return Future.<Void>succeededFuture().compose(start -> pool.preparedQuery(XACT_STATUS).execute(Tuple.tuple().addArrayOfString(new String[]{xid})))
+        int n = g.members.size();
+        String[] ids = new String[n];
+        Integer[] steps = new Integer[n];
+        Integer[] attempts = new Integer[n];
+        for (int i = 0; i < n; i++) {
+            Snapshot record = g.members.get(i).ingress();
+            ids[i] = record.messageId();
+            steps[i] = record.step();
+            attempts[i] = record.attempt();
+        }
+        return Future.<Void>succeededFuture().compose(start -> pool.preparedQuery(WRITTEN).execute(Tuple.of(xid, ids, steps, attempts)))
                 .transform(asked -> {
-                    String status = asked.succeeded() && asked.result().iterator().hasNext() ? asked.result().iterator().next().getString(1) : null;
-                    if ("aborted".equals(status)) return Future.<Void>failedFuture(new Refused(failed));
-                    if (!"committed".equals(status)) return Future.<Void>failedFuture(new InDoubt(xid, failed));
-                    g.committedByStatus = true;
-                    return Future.<Void>succeededFuture();
+                    Row row = asked.succeeded() && asked.result().iterator().hasNext() ? asked.result().iterator().next() : null;
+                    if (row != null && Boolean.TRUE.equals(row.getBoolean(0))) {
+                        g.committedByStatus = true;
+                        return Future.<Void>succeededFuture();
+                    }
+                    if (row != null && "aborted".equals(row.getString(1))) return Future.<Void>failedFuture(new Refused(failed));
+                    return Future.<Void>failedFuture(new InDoubt(xid, failed));
                 });
     }
 
