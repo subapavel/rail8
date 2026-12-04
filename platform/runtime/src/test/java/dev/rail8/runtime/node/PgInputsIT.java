@@ -35,8 +35,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * {@code PgInputs} on V42's {@code inputs}, on a pool of four, beside {@code PgMembership} on a dedicated connection, passes the
  * {@link InputsContract}. Time is the database's: {@link #time} moves every stored lease end and free_after the other way instead
- * of waiting. Beyond the contract: a grant whose lock a join of the same node id waits for is stamped by that join, and two
- * claimants on two connections race for one place again and again.
+ * of waiting. Beyond the contract: a grant whose lock a join of the same node id waits for is stamped by that join; two
+ * claimants on two connections race for one place again and again; and a claimed row another transaction holds is skipped by
+ * a tick, which neither waits for it nor grants it.
  */
 class PgInputsIT extends InputsContract {
 
@@ -151,6 +152,22 @@ class PgInputsIT extends InputsContract {
             List<Holding> byB = await(second).granted();
             assertEquals(1, byA.size() + byB.size(), "round " + round + ": exactly one holds (a " + byA + ", b " + byB + ")");
             assertTrue(byA.isEmpty() ? release("n-b", b, byB.get(0)) : release("n-a", a, byA.get(0)), "round " + round + ": the holder releases");
+        }
+    }
+
+    @Test
+    void aClaimedRowAnotherTransactionHoldsIsSkippedNotWaitedForAndNotGranted() {
+        String other = "partner-ftp|in";
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        put(other, "shop/orders", REV, Mode.CONNECTION);
+        long a = join("n-a");
+        admin.query("begin").execute().await();
+        try {
+            admin.preparedQuery("select 1 from inputs where place = $1 for update").execute(Tuple.of(other)).await();
+            List<Holding> granted = await(inputs.tick("n-a", a, List.of(new Claim(P, REV), new Claim(other, REV)), Set.of())).granted();
+            assertEquals(List.of(P), granted.stream().map(Holding::place).toList(), "the free row only, while the other one is held");
+        } finally {
+            admin.query("rollback").execute().await();
         }
     }
 
