@@ -100,7 +100,7 @@ final class NativeProducer implements dev.rail8.api.Producer, SendGeneration {
         Future<Envelope> sent;
         try {
             sent = part.send(dispatch.out(), dispatch, dispatch);
-        } catch (RuntimeException thrown) {
+        } catch (RuntimeException | Error thrown) {   // an Error of the adapter's code too: the send must still count as settled
             dispatch.settled();
             return Future.failedFuture(thrown);
         }
@@ -156,7 +156,7 @@ final class NativeProducer implements dev.rail8.api.Producer, SendGeneration {
         Future<Void> done;
         try {
             done = Objects.requireNonNullElse(part.close(), Future.succeededFuture());
-        } catch (RuntimeException thrown) {
+        } catch (RuntimeException | Error thrown) {
             done = Future.failedFuture(thrown);
         }
         done.onComplete(closed);
