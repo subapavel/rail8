@@ -577,4 +577,18 @@ class DirectAdapterTest {
         assertTrue(assertInstanceOf(NackException.class, failure(send(part, caller("x"), Map.of("address", "/orders"), () -> Duration.ZERO))).retryable());
         assertEquals(0, delivered.get());
     }
+
+    @Test
+    void aCallWhoseTimeRunsOutBeforeTheCalleeIsReachedHandsItNothing() {
+        AtomicInteger delivered = new AtomicInteger();
+        serve("fulfil", a -> {
+            delivered.incrementAndGet();
+            return Future.succeededFuture(new Ack.Accepted(a.id()));
+        });
+        AtomicInteger reads = new AtomicInteger();
+        Deadline lapsing = () -> reads.incrementAndGet() <= 2 ? Duration.ofSeconds(1) : Duration.ZERO;   // time left at the checks, none at the cut
+
+        assertTrue(assertInstanceOf(NackException.class, failure(send(part, caller("x"), Map.of("address", "/orders"), lapsing))).retryable());
+        assertEquals(0, delivered.get(), "the callee never got the message of a call already cut");
+    }
 }

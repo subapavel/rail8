@@ -202,6 +202,7 @@ public final class DirectAdapter implements Receives, Sends {
                 settle(outcome, armed, refusal(address, arrived.cause()));
                 return;
             }
+            if (outcome.future().isComplete()) return;   // cut before the arrival: nothing is handed to the callee
             Arrival arrival = arrived.result();
             String calleeId = arrival.messageId();
             arrival.deliver(out.headers(), Props.empty().with(DEPTH_KEY, depth), Keys.empty().with(REF, ref), out.body()).onComplete(done -> {
