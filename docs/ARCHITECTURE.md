@@ -1412,9 +1412,12 @@ The Audit screen lists the whole audit, newest first, with each row's actor, how
 their session or token, narrowed by user, action and time. Export CSV saves every row the filters keep, read page by
 page, as a UTF-8 file with every column, up to 100,000 rows; a longer list asks for a narrower time.
 
-The Systems screen, under Configure, is read-only: it lists every system of the node's environment with its instance
-name, and each of its connections with its adapter, the flows that can reach it and its state there (set, mocked,
-stopped or missing), never a value, as `GET /admin/systems` answers them.
+The Partners and Systems screens, under Configure, are read-only, over what `GET /admin/systems` answers. Systems lists
+every system of the node's environment with its partner, name, instance name and description; a system opens as a tab
+with its connections, each with its type (the adapter) and its state there (set, mocked, stopped or missing), never a
+value, and opens to its key, to copy into a flow file. Where used, on a system or a connection, opens a table of the
+flows that can reach it and how: as the flow's sender or at a step. Partners lists the partners the systems' keys name,
+each with its systems.
 
 The UI's end-to-end scenarios (`ui/e2e/`, Playwright) run nightly: the 20,128-field tree scrolled
 over a fake mapping service on a development-only page, and the `@stack` scenarios against the

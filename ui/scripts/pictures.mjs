@@ -105,6 +105,21 @@ const studio = found('order-id-copy');
 const orders = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('orders')];
 /** Opens the endpoint `name` of the package orders. */
 const endpointOf = (name) => [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact(name)];
+/** Opens the system `name` from the row of the Systems screen that holds `text`, as a developer. */
+const systemOf = (name, text) => [
+  visit('developer'),
+  menu('Systems'),
+  (page) => shown(page).getByRole('table', { name: 'Systems' }).getByRole('row').filter({ hasText: text }).getByRole('button', { name, exact: true }).click(),
+];
+/** Opens ACME's ERP. */
+const acmeErp = systemOf('erp', 'ACME-ERP-DEV');
+/** Opens billing. */
+const billing = systemOf('billing', 'BILLING-DEV');
+/** Presses Where used in the row of the shown system's connection that holds `text`. */
+const used = (text) => (page) =>
+  shown(page).getByRole('table', { name: 'Connections' }).getByRole('row').filter({ hasText: text }).getByRole('button', { name: 'Where used', exact: true }).click();
+/** Presses Where used in the corner of the shown system's page. */
+const systemUsed = (page) => shown(page).getByRole('button', { name: 'Where used', exact: true }).first().click();
 /** Selects the target field `name` on the studio's Definition tab, which shows its expression on the canvas. */
 const target = (name) => (page) =>
   shown(page).getByRole('region', { name: 'target message' }).getByRole('table', { name: 'target fields' }).getByRole('button', { name, exact: true }).click();
@@ -212,6 +227,13 @@ const SCENES = {
   'canvas-ru': [...studio, tab('Definition'), target('OrderId'), speak('Русский')],
   systems: [visit('developer'), menu('Systems')],
   'systems-cs': [visit('developer'), menu('Systems'), speak('Čeština')],
+  partners: [visit('developer'), menu('Partners')],
+  'partners-cs': [visit('developer'), menu('Partners'), speak('Čeština')],
+  system: [...acmeErp, expand('Connections', 'invoice API')],
+  'system-cs': [...acmeErp, expand('Connections', 'invoice API'), speak('Čeština')],
+  'system-where-used': [...acmeErp, systemUsed],
+  'system-where-used-cs': [...acmeErp, systemUsed, speak('Čeština')],
+  'connection-where-used': [...billing, used('outbox')],
   secrets: [visit('developer'), menu('Secrets'), expand('Secrets', 'partner.sftp')],
   'secrets-key': [visit('developer'), menu('Secrets'), reveal('Keys of the live nodes')],
   'secrets-new-value': [...secrets, press('New secret'), fill('Name', 'billing.api'), fill('Value', 'picture only')],
