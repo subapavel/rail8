@@ -45,13 +45,22 @@ public interface Inputs {
      * @param place the place: the connection's key and the input's place fields
      * @param revision the hash of the flow the node runs there: a row of another revision is not granted
      * @param mode the flow's mode there: a row of another mode is not granted
+     * @param schedule for {@code ROUNDS}, the schedule the flow there runs, or null; null for {@code CONNECTION}. A store that
+     *                 keeps the rows a deploy writes reads the schedule from the row; one with no such rows (a node alone) runs
+     *                 the rounds by this one
      * @since 0.1
      */
-    record Claim(String place, String revision, Mode mode) {
+    record Claim(String place, String revision, Mode mode, @Nullable Schedule schedule) {
         public Claim {
             Objects.requireNonNull(place, "place");
             Objects.requireNonNull(revision, "revision");
             if (Objects.requireNonNull(mode, "mode") == Mode.LISTENS) throw new IllegalArgumentException("a listening input is not exclusive: " + place);
+            if (schedule != null && mode != Mode.ROUNDS) throw new IllegalArgumentException("only an input in rounds has a schedule: " + place);
+        }
+
+        /** A claim of {@code place} in {@code mode}, with no schedule. */
+        public Claim(String place, String revision, Mode mode) {
+            this(place, revision, mode, null);
         }
 
         /** A claim of a place held by one lasting connection. */

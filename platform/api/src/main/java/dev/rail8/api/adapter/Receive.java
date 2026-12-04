@@ -35,8 +35,7 @@ public sealed interface Receive permits Receive.Listener, Receive.Rounds {
     }
 
     /**
-     * A part that works in rounds on a schedule the platform owns. Its shape is not final until the poll scheduler is
-     * designed; until then a node refuses at load an adapter that declares {@link Mode#ROUNDS}, naming it.
+     * A part that works in rounds on a schedule the platform owns. The adapter never sees a node, a holding or the schedule.
      *
      * @since 0.5
      */
@@ -45,12 +44,14 @@ public sealed interface Receive permits Receive.Listener, Receive.Rounds {
 
         /**
          * One round: lists what waits, then arrives, delivers and finishes its protocol for each message. Runs on a virtual
-         * thread and may block. Never two rounds at once for one input, and none after {@link #stop()}. A throw ends the
-         * round and is one failure of the input.
+         * thread and may block. The platform calls it when a round is due and this node holds the round: never two rounds of
+         * one input at once anywhere in the cluster, and none after {@link #stop()}. Its arrive calls are taken only while the
+         * round runs and its window is open; after that arrive fails with {@code Refused BUSY}, and the round should end. A
+         * throw ends the round as failed.
          */
         void round() throws Exception;
 
-        /** Ends the part; called once, after its last round. */
+        /** Ends the part; called once, after its last round has returned and every {@code Ack} it was handed has settled. */
         default Future<Void> stop() {
             return Future.succeededFuture();
         }
