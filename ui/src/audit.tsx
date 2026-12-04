@@ -1,4 +1,3 @@
-import { Typography } from 'antd';
 import { useText, type Texts } from './language';
 
 /** How a caller proved who it is, as the audit records it; `declared` for rows written before users existed. */
@@ -60,18 +59,21 @@ export function auditAction(texts: Texts, row: Pick<AuditRow, 'action' | 'detail
   return auditActionName(texts, row.action);
 }
 
-/** How the row's caller proved who they are, with the id of their session or token when they had one. */
-export function AuditHow({ row }: { row: Pick<AuditRow, 'via' | 'credential'> }) {
+/** How the row's caller proved who they are: in a session, with a token, and so on, never the id of either. */
+export function AuditHow({ row }: { row: Pick<AuditRow, 'via'> }) {
   const { t } = useText();
-  return (
-    <>
-      {VIAS.includes(row.via) ? t(`audit.via.${row.via}`) : row.via}
-      {row.credential !== null && (
-        <>
-          {' '}
-          <Typography.Text code>{row.credential}</Typography.Text>
-        </>
-      )}
-    </>
-  );
+  return <>{VIAS.includes(row.via) ? t(`audit.via.${row.via}`) : row.via}</>;
+}
+
+/** The kinds of thing an audit row's subject names, each with the words of `audit.subject.<kind>`. */
+const SUBJECTS: readonly string[] = ['user', 'message', 'package', 'secret'];
+
+/**
+ * What an audit row acted on, for people, in `texts`' language: a subject such as `user/anna` reads "User anna"; one of
+ * another shape shows as it is.
+ */
+export function auditSubject({ t }: Texts, subject: string): string {
+  const cut = subject.indexOf('/');
+  const kind = subject.slice(0, cut);
+  return cut > 0 && SUBJECTS.includes(kind) ? t(`audit.subject.${kind}`, { name: subject.slice(cut + 1) }) : subject;
 }

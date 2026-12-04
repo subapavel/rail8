@@ -141,10 +141,12 @@ describe('the Users screen', () => {
     await expect.element(page.getByRole('table', { name: 'Sessions of anna' })).toMatchTextContent('No live session');
 
     await rowOf('ci-deploy').getByRole('button', { name: /expand row/i }).click();
-    await expect.element(page.getByRole('table', { name: 'Tokens of ci-deploy' })).toMatchTextContent(/ci.*fedcba9876543210.*Feb 20, 2027, 10:01 UTC/);
+    await expect.element(page.getByRole('table', { name: 'Tokens of ci-deploy' })).toMatchTextContent(/ci.*Feb 20, 2027, 10:01 UTC/);
+    expect(page.getByRole('table', { name: 'Tokens of ci-deploy' }).element().textContent).not.toContain('fedcba9876543210');
     await rowOf('alice').getByRole('button', { name: /expand row/i }).click();
     await expect.element(page.getByRole('table', { name: 'Roles of alice' })).toMatchTextContent('with the emergency key');
-    await expect.element(page.getByRole('table', { name: 'Sessions of alice' })).toMatchTextContent(/0123456789abcdef.*Nov 24, 2026, 09:55 UTC/);
+    await expect.element(page.getByRole('table', { name: 'Sessions of alice' })).toMatchTextContent(/Nov 24, 2026, 09:00 UTC.*Nov 24, 2026, 09:55 UTC/);
+    expect(page.getByRole('table', { name: 'Sessions of alice' }).element().textContent).not.toContain('0123456789abcdef');
   });
 
   test('pages a list longer than one page', async () => {

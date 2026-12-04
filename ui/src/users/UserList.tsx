@@ -399,8 +399,7 @@ function UserDetails({ user, revoke }: { user: User; revoke: (token: LiveToken) 
         dataSource={user.sessions}
         locale={{ emptyText: t('users.sessions.none') }}
         columns={[
-          { title: t('users.session'), dataIndex: 'id', render: (_, s) => <Typography.Text code>{s.id}</Typography.Text> },
-          { title: t('users.session.started'), dataIndex: 'createdAt', width: 210, render: (_, s) => instant(texts, s.createdAt) },
+          { title: t('users.session.started'), dataIndex: 'createdAt', render: (_, s) => instant(texts, s.createdAt) },
           { title: t('users.session.lastSeen'), dataIndex: 'lastSeenAt', width: 210, render: (_, s) => instant(texts, s.lastSeenAt) },
           { title: t('users.session.ends'), dataIndex: 'expiresAt', width: 210, render: (_, s) => instant(texts, s.expiresAt) },
         ]}

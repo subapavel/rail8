@@ -1,4 +1,4 @@
-import { Button, Popconfirm, Typography } from 'antd';
+import { Button, Popconfirm } from 'antd';
 import type { ReactNode } from 'react';
 import { instant, useText, type Texts } from '../language';
 import { Allowed } from '../SessionGate';
@@ -33,7 +33,6 @@ export function tokenColumns<T extends LiveToken>(
   const { t } = texts;
   const columns: TokenColumn<T>[] = [
     { title: t('users.token'), key: 'name', render: (_, token) => token.name },
-    { title: t('users.token.id'), key: 'id', width: 190, render: (_, token) => <Typography.Text code>{token.id}</Typography.Text> },
     { title: t('users.token.issued'), key: 'createdAt', render: (_, token) => t('users.atBy', { at: instant(texts, token.createdAt), name: token.createdBy }) },
     { title: t('users.token.expires'), key: 'expiresAt', width: 210, render: (_, token) => instant(texts, token.expiresAt) },
     { title: t('users.token.lastUsed'), key: 'lastUsedAt', width: 210, render: (_, token) => (token.lastUsedAt === null ? '-' : instant(texts, token.lastUsedAt)) },
