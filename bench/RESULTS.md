@@ -1,5 +1,37 @@
 # Bench results — Phase 2 (P2-08), Phase 1 (gate P1-10, P1-01, P1-02) and Phase 0 (gate, spikes, baselines)
 
+## Inputs in rounds: the Postgres cost of 100 inputs at `every: 1s` on 3 nodes — Postgres 18.6, cloud VM, 4 vCPU @ 2.10 GHz
+
+Date 2026-12-04, commit 4b8bfab plus the bench itself. `RoundsCostMain` against the image `postgres:18.6` in Docker on the
+same host, with the image's settings (`shared_buffers` 128 MB, `synchronous_commit` on). Three nodes join, each with its own
+membership connection, and share one pool of 12 connections that prepares each statement once per connection, as the
+node's does. 100 places in rounds are deployed with `every: 1s`. At each slot every node sends the one tick a node's queue
+sends when its places come due, claiming all 100, and releases each round it was granted at once, as a round that found
+nothing does. Renewals of the leases are left out: they cost the same with no input. 10 s warm-up, then 60 s measured;
+Postgres's CPU is `docker stats` every 5 s.
+
+```sh
+docker run -d --name rounds-bench-pg -e POSTGRES_USER=rail8 -e POSTGRES_PASSWORD=rail8 -e POSTGRES_DB=rail8_bench_rounds \
+  -p 55432:5432 postgres:18.6
+mvn -pl bench -am package -DskipTests
+java -cp "bench/target/rail8-bench-0.1.0-SNAPSHOT.jar:bench/target/lib/*" dev.rail8.bench.RoundsCostMain --port 55432
+```
+
+| per second | run 1 | run 2 |
+|---|---|---|
+| rounds granted | 100 | 100 |
+| ticks (one per node) | 3 | 3 |
+| tick latency p50 / p99 / max | 5.3 / 17.8 / 21.3 ms | 5.3 / 13.1 / 26.8 ms |
+| releases | 100 | 100 |
+| release latency p50 / p99 / max | 0.69 / 1.58 / 15.6 ms | 0.64 / 1.49 / 8.7 ms |
+| commits | 103 | 101 |
+| updates of `inputs` rows (HOT) | 200 (200) | 198 (198) |
+| WAL | 46.8 KB | 44.6 KB |
+| Postgres CPU, of one core | 2.0–4.5 % | 1.7–4.0 % |
+
+Every slot ran each of the 100 rounds once. Each round costs one grant and one release, two HOT updates of its row, and
+the three ticks a slot are one transaction each. A message adds no statement.
+
 ## The counts by status at the new address, and what V37 costs intake — quickstart's Postgres 18.6, cloud VM, 4 vCPU @ 2.30 GHz
 
 Date 2026-11-30. The bench of the first build step of the counts by status: `bench/counts_bench.py`, which measures the
