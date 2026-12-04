@@ -2,6 +2,7 @@ package dev.rail8.components.http;
 
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
+import dev.rail8.api.NackException;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
@@ -29,7 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Every way a send of an http connection fails, as its failure reads down the whole cause chain: a partner nobody listens
  * for, one that closes the connection, one that speaks no TLS to an https url, a redirect, an answer of 500, 503 or 429, a
  * timeout, and a step's path with a query. None of them carries the query of the url or of the path, nor the value of a
- * header the message sends.
+ * header the message sends. A partner's non-2xx answer fails the send with its status and the connection's name, nothing of
+ * the answer's body.
  */
 @Timeout(60)
 class HttpConnectionFailureTextTest {
@@ -60,10 +62,14 @@ class HttpConnectionFailureTextTest {
     }
 
     String answering(int status, String location) {
+        return answering(status, location, "");
+    }
+
+    String answering(int status, String location, String body) {
         HttpServer s = vertx.createHttpServer().requestHandler(req -> req.body().onSuccess(b -> {
             var res = req.response().setStatusCode(status);
             if (location != null) res.putHeader("location", location);
-            res.end();
+            res.end(body);
         })).listen(0, "127.0.0.1").await();
         servers.add(s);
         return "http://127.0.0.1:" + s.actualPort();
@@ -119,6 +125,18 @@ class HttpConnectionFailureTextTest {
             leaked.addAll(leaks("the step's path " + path.substring(0, 3), failureOf(Map.of("url", answering(200, null)), path)));
         }
         assertEquals(List.of(), leaked);
+    }
+
+    @Test
+    void aFailedSendNamesTheStatusAndTheConnectionAndNothingOfThePartnersAnswer() throws Exception {
+        String answer = "ANSWER-3 of the partner";
+        List<String> texts = new ArrayList<>();
+        for (int status : List.of(400, 404, 429, 500, 502, 503)) {
+            Throwable failure = failureOf(Map.of("url", answering(status, null, answer)), null);
+            assertEquals("HTTP " + status + " from partner", failure instanceof NackException n ? n.reason() : failure.getMessage(), String.valueOf(failure));
+            for (Throwable t = failure; t != null; t = t.getCause()) texts.add(status + ": " + t);
+        }
+        assertEquals(List.of(), texts.stream().filter(t -> t.contains("ANSWER-3")).toList());
     }
 
     /** Each message down the chain of {@code failure} that carries the query key or the header value, named by {@code what}. */

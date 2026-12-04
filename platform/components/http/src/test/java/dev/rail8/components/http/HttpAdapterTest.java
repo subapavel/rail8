@@ -360,21 +360,20 @@ class HttpAdapterTest {
             Parts.Connection p = connectionTo(partner, "/" + status, Map.of());
             Future<Envelope> f = p.send(in, 4096);
             f.otherwiseEmpty().await();
-            assertTrue(f.cause() instanceof NackException n && n.retryable() && n.reason().contains("status " + status), String.valueOf(f.cause()));
+            assertTrue(f.cause() instanceof NackException n && n.retryable() && n.reason().equals("HTTP " + status + " from partner"), String.valueOf(f.cause()));
             p.close().await();
         }
         for (int status : List.of(400, 404, 500)) {
             Parts.Connection p = connectionTo(partner, "/" + status, Map.of());
             Future<Envelope> f = p.send(in, 4096);
             f.otherwiseEmpty().await();
-            assertTrue(f.cause() instanceof HttpStatusException x && x.status() == status && x.retryable() == (status >= 500) && x.getMessage().contains("status " + status + " body"), String.valueOf(f.cause()));
+            assertTrue(f.cause() instanceof HttpStatusException x && x.status() == status && x.retryable() == (status >= 500) && x.getMessage().equals("HTTP " + status + " from partner"), String.valueOf(f.cause()));
             p.close().await();
         }
         Parts.Connection p = connectionTo(partner, "/502", Map.of());
         Future<Envelope> big = p.send(in.withHeader("x-long", "1"), 4096);
         big.otherwiseEmpty().await();
-        assertTrue(big.cause() instanceof HttpStatusException x && x.status() == 502 && x.getMessage().startsWith("HTTP 502: status 502 eee"), String.valueOf(big.cause()));
-        assertTrue(big.cause().getMessage().length() < HttpAdapter.ERROR_BODY_BYTES + 32, "a 100 kB error page is cut at " + HttpAdapter.ERROR_BODY_BYTES + " bytes, never buffered whole: " + big.cause().getMessage().length());
+        assertTrue(big.cause() instanceof HttpStatusException x && x.status() == 502 && x.getMessage().equals("HTTP 502 from partner"), "a 100 kB error page is read to its end and dropped: " + big.cause());
         p.close().await();
         HttpStatusException e = new HttpStatusException(502, "");
         assertEquals("HTTP 502", e.getMessage());
