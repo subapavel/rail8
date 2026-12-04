@@ -65,9 +65,17 @@ public final class CountingQueue implements WorkQueue {
      */
     public boolean runsSettled() { return out.isEmpty(); }
 
-    /** The message ids of the rows handed out and not yet answered by a complete, defer, stop or hold: the runs that may still be going. */
+    /**
+     * The message ids of the runs that may still be going: the rows handed out and not yet answered by a complete, defer, stop or
+     * hold, and the rows under a live lease that are not held (a claim leases its rows before it records them here).
+     */
     public java.util.Set<String> unanswered() {
-        return inner.snapshot().stream().filter(i -> out.contains(i.seq())).map(Item::messageId).collect(java.util.stream.Collectors.toSet());
+        java.util.Set<Long> held = inner.held(Optional.empty(), 500).result().items().stream().map(h -> h.item().seq())
+                .collect(java.util.stream.Collectors.toSet());
+        inner.stopped(Optional.empty(), 500).result().items().forEach(s -> held.add(s.item().seq()));
+        return inner.snapshot().stream()
+                .filter(i -> out.contains(i.seq()) || inner.leaseHolder(i.seq()).isPresent() && !held.contains(i.seq()))
+                .map(Item::messageId).collect(java.util.stream.Collectors.toSet());
     }
 
     /** The items queued and not completed (FIX-30: an item completed by its own success leaves none). */
