@@ -185,7 +185,7 @@ walks the router and fails for any `/admin` route mounted otherwise. The login a
 exceptions.
 
 **The order of every `/admin` request:**
-1. The browser guard: a request with an `Origin` header or a `Sec-Fetch-Site` other than `none` is 403, as today.
+1. The browser guard: a request with an `Origin` or a `Referer` header, or a `Sec-Fetch-Site` other than `none`, is 403: the signs the node's HTTP port reads.
 2. `POST /admin/sessions` goes to the login.
 3. Every other request is authenticated: 401 or 503. An unknown path is authenticated too, so a caller without a
    credential learns nothing of the routes. No body has been read yet.

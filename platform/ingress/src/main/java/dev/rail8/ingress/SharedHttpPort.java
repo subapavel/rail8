@@ -356,11 +356,20 @@ public final class SharedHttpPort implements HttpIngress {
         SocketAddress peer = request.remoteAddress();
         String remote = peer == null || peer.hostAddress() == null ? "" : peer.hostAddress();
         MultiMap head = request.headers();
-        boolean browser = head.contains("origin") || head.contains("referer")
-                || head.contains("sec-fetch-site") && head.getAll("sec-fetch-site").stream().anyMatch(site -> !"none".equalsIgnoreCase(site.strip()));
+        boolean browser = fromBrowser(head);
         List<String> sender = head.getAll("rail8-sender");
         Optional<String> choice = sender.size() == 1 ? Optional.of(sender.getFirst().strip()) : Optional.empty();
         return new Presented.Via(remote, request.isSSL() || loopback(remote), browser, choice);
+    }
+
+    /**
+     * Whether a browser sent the request with {@code head}: it carries {@code Origin} or {@code Referer}, whatever their value,
+     * or a {@code Sec-Fetch-Site} with any value but {@code none} (in any letter case, spaces around it ignored), each copy of
+     * a repeated one read. A typed URL sends {@code Sec-Fetch-Site: none}; curl and the CLI send none of them.
+     */
+    public static boolean fromBrowser(MultiMap head) {
+        return head.contains("origin") || head.contains("referer")
+                || head.getAll("sec-fetch-site").stream().anyMatch(site -> !"none".equalsIgnoreCase(site.strip()));
     }
 
     /** Whether {@code address}, a literal IPv4 or IPv6 address, is a loopback address; false for anything else. */

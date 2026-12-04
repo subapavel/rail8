@@ -260,6 +260,21 @@ class AdminServerBrowserGuardTest {
     }
 
     /**
+     * The guard reads the signs the node's HTTP port reads: a {@code Referer} is 403 on every method, and a
+     * {@code Sec-Fetch-Site} of {@code none} in any letter case passes.
+     */
+    @Test
+    void theGuardReadsTheSameSignsAsTheNodesPort() throws Exception {
+        int port = serve(Optional.of(TOKEN));
+        for (Route r : routes()) {
+            assertRefused(send(port, r.method(), r.path(), headers("Authorization", AUTH, "Referer", EVIL + "/page"), r.body()), r + " with Referer");
+        }
+        assertNothingReached("Referer");
+        assertEquals(404, send(port, HttpMethod.GET, "/admin/messages/m-404", headers("Authorization", AUTH, "Sec-Fetch-Site", "NONE"), null).status(),
+                "Sec-Fetch-Site: NONE passes");
+    }
+
+    /**
      * What curl and the CLI send — no Origin, no Sec-Fetch-Site — and {@code Sec-Fetch-Site: none} (a typed URL) pass the guard:
      * the token check and the routes answer as before (GET a timeline 404, POST a deploy 200, POST a release 200, POST a retry 404).
      */
