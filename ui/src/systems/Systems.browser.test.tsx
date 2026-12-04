@@ -243,13 +243,16 @@ describe('the Systems screen', () => {
     expect(reads.count).toBe(2);
   });
 
-  test('speaks Czech in its sentences and keeps the agreed names in English in its headers', async () => {
+  test('speaks Czech, its menu, headings and headers included', async () => {
     chooseLanguage('cs');
     render('systems', DEMO);
-    await expect.element(page.getByRole('columnheader', { name: 'Instance name' })).toBeVisible();
-    await expect.element(page.getByRole('columnheader', { name: 'Partner' })).toBeVisible();
-    await expect.element(rowIn('Systems', 'crm')).toMatchTextContent(/Nenastaveno/);
-    await openSystem('billing');
+    await expect.element(page.getByRole('navigation', { name: 'Obrazovky' }).getByText('Konfigurace', { exact: true })).toBeVisible();
+    await expect.element(heading('Systémy (4)')).toBeVisible();
+    for (const header of ['Partner', 'Název', 'Název instance', 'Spojení', 'Popis'])
+      await expect.element(page.getByRole('columnheader', { name: header, exact: true })).toBeVisible();
+    await expect.element(rowIn('Systémy', 'crm')).toMatchTextContent(/Nenastaveno/);
+    await rowIn('Systémy', 'billing').getByRole('button', { name: 'billing', exact: true }).click();
+    await expect.element(page.getByRole('heading', { level: 2, name: 'Spojení' })).toBeVisible();
     await page.getByRole('button', { name: 'Kde se používá', exact: true }).first().click();
     await expect.element(rowIn('Kde se používá', 'sftp-invoice')).toMatchTextContent(/Jako odesílatel toku$/);
   });

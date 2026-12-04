@@ -37,3 +37,4 @@ and does not inflect them; the sentence around them is built so that it needs no
 - Secret administrator
 
 The heading of the endpoint form's group of connection settings is translated all the same: "Spojení", like "V toku" beside it.
+The menu group Configure ("Konfigurace"), and Connection ("Spojení") and Instance name ("Název instance") on the Partners and Systems screens, are translated all the same.

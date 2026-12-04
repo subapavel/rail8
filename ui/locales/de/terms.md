@@ -37,3 +37,4 @@ and does not inflect them; the sentence around them is built so that it needs no
 - Secret administrator
 
 The heading of the endpoint form's group of connection settings is translated all the same: "Verbindung", like "Im Flow" beside it.
+The menu group Configure ("Konfiguration"), and Connection ("Verbindung") and Instance name ("Instanzname") on the Partners and Systems screens, are translated all the same.
