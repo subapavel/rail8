@@ -2,6 +2,7 @@ package dev.rail8.core.node;
 
 import dev.rail8.api.adapter.Mode;
 import io.vertx.core.Future;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -9,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -131,6 +133,24 @@ public final class InMemoryInputs implements Inputs {
             if (r == null || !node.equals(r.holder()) || r.epoch() != epoch || r.token() != holding.token()) return Future.succeededFuture(false);
             rows.put(holding.place(), r.free(Duration.ZERO, r.freeAfter()));
             return Future.succeededFuture(true);
+        }
+    }
+
+    @Override public Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place) {
+        Objects.requireNonNull(flow, "flow");
+        Objects.requireNonNull(revision, "revision");
+        synchronized (members) {
+            if (place != null) {
+                Row mine = rows.get(place);
+                if (mine == null || mine.gone() || !mine.flow().equals(flow) || !mine.revision().equals(revision)) return Future.succeededFuture(Optional.empty());
+            }
+            Duration wait = Duration.ZERO;
+            for (Row r : rows.values()) {
+                if (!r.flow().equals(flow) || r.revision().equals(revision)) continue;
+                if (!r.gone() || (r.holder() != null && members.holds(r.holder(), r.epoch()))) return Future.succeededFuture(Optional.empty());
+                wait = later(wait, r.forced());
+            }
+            return Future.succeededFuture(Optional.of(wait));
         }
     }
 
