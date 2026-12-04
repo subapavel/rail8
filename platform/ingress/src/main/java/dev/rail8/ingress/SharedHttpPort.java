@@ -263,8 +263,9 @@ public final class SharedHttpPort implements HttpIngress {
      * copy, a basic value that does not decode, another scheme) still presents a credential, one that no credential matches:
      * an empty basic user and password, or an empty token or key. The request's {@link Presented.Via}: its remote address is
      * the socket's peer, it is secure over TLS or from loopback, it comes from a browser when it carries {@code Origin} or
-     * {@code Referer}, or {@code Sec-Fetch-Site} with any value but {@code none}, and its sender choice is its one
-     * {@code Rail8-Sender}.
+     * {@code Referer}, or a {@code Sec-Fetch-Site} with any value but {@code none}, each copy of a repeated one read, and its
+     * sender choice is its one {@code Rail8-Sender}: a request with more than one is refused {@code sender-needed} by the port
+     * before any mount sees it.
      *
      * <p>While a mount's handler handles {@code request}, it answers what the port read before it removed the
      * {@link #PROOF_HEADERS}. At any other time, and for a request the port did not hand on, it answers {@link Presented.Nothing}
@@ -354,10 +355,10 @@ public final class SharedHttpPort implements HttpIngress {
     private static Presented.Via via(HttpServerRequest request) {
         SocketAddress peer = request.remoteAddress();
         String remote = peer == null || peer.hostAddress() == null ? "" : peer.hostAddress();
-        String fetchSite = request.getHeader("sec-fetch-site");
-        boolean browser = request.getHeader("origin") != null || request.getHeader("referer") != null
-                || fetchSite != null && !"none".equalsIgnoreCase(fetchSite.strip());
-        List<String> sender = request.headers().getAll("rail8-sender");
+        MultiMap head = request.headers();
+        boolean browser = head.contains("origin") || head.contains("referer")
+                || head.contains("sec-fetch-site") && head.getAll("sec-fetch-site").stream().anyMatch(site -> !"none".equalsIgnoreCase(site.strip()));
+        List<String> sender = head.getAll("rail8-sender");
         Optional<String> choice = sender.size() == 1 ? Optional.of(sender.getFirst().strip()) : Optional.empty();
         return new Presented.Via(remote, request.isSSL() || loopback(remote), browser, choice);
     }
@@ -393,11 +394,16 @@ public final class SharedHttpPort implements HttpIngress {
 
     /**
      * Routes {@code req} by its path; on the connection's event loop. A request for a mount has what its caller presented
-     * read, and its proof removed from its head, before the mount takes it.
+     * read, and its proof removed from its head, before the mount takes it; one with more than one {@code Rail8-Sender} is
+     * refused {@code sender-needed} instead, and no mount sees it.
      */
     private void dispatch(HttpServerRequest req) {
         String path = req.path();
         Mounted mounted = path == null ? null : mounts.get(path);
+        if (mounted != null && req.headers().contains("rail8-sender") && req.headers().getAll("rail8-sender").size() > 1) {
+            refuse(req, new Refused(Refused.Reason.SENDER_NEEDED, Optional.empty()));
+            return;
+        }
         if (mounted != null) {
             boolean taken = false;
             try {

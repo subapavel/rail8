@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -132,7 +133,13 @@ class SharedHttpPortEntryTest {
         assertTrue(presenting("Sec-Fetch-Site", "cross-site").via().browser());
         assertFalse(presenting("Sec-Fetch-Site", "none").via().browser(), "typed into the address bar: no other site sent it");
         assertEquals(Optional.of("eshop"), presenting("Rail8-Sender", " eshop ").via().senderChoice());
-        assertEquals(Optional.empty(), presenting("Rail8-Sender", "a", "Rail8-Sender", "b").via().senderChoice(), "two copies name none");
+        assertTrue(presenting("Sec-Fetch-Site", "none", "sec-fetch-site", "cross-site").via().browser(), "any copy other than none");
+        assertFalse(presenting("Sec-Fetch-Site", "none", "Sec-Fetch-Site", " NONE ").via().browser(), "every copy none");
+        read.set(null);
+        assertEquals("400 www-authenticate=null retry-after=null connection=null content-type=application/json"
+                + " {\"code\":\"sender-needed\",\"error\":\"the request must name one sending system\"}",
+                send(null, "Rail8-Sender", "a", "rail8-sender", "b"), "two copies are refused by the port");
+        assertNull(read.get(), "before the mount sees the request");
     }
 
     @Test
