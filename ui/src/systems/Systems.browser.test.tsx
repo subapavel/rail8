@@ -94,16 +94,21 @@ describe('the Systems screen', () => {
     await search().fill('mocked');
     await expect.element(rowOf('globex/erp/rest')).toBeVisible();
     await expect.element(rowOf('acme/erp')).not.toBeInTheDocument();
+    await search().fill('step send');
+    await expect.element(rowOf('acme/erp/rest')).toBeVisible();
+    await expect.element(rowOf('billing/sftp')).not.toBeInTheDocument();
     await search().fill('nowhere');
     await expect.element(page.getByText('No system or connection matches “nowhere”')).toBeVisible();
   });
 
   test('closes a system to hide its connections, and keeps it closed when read again', async () => {
-    render(DEMO);
+    const crm: SystemList = { ...DEMO, systems: [...DEMO.systems, { key: 'crm', instanceName: 'CRM-DEV', connections: [{ key: 'crm/api', adapter: 'http', state: 'set', flows: [] }] }] };
+    const reads = render(DEMO, crm);
     await rowOf('billing').getByRole('button', { name: /collapse/i }).click();
     await expect.element(rowOf('billing/sftp')).not.toBeInTheDocument();
     await page.getByRole('button', { name: 'Refresh' }).click();
-    await expect.element(rowOf('acme/erp/rest')).toBeVisible();
+    await expect.element(rowOf('crm/api')).toBeVisible();
+    expect(reads.count).toBe(2);
     await expect.element(rowOf('billing/sftp')).not.toBeInTheDocument();
   });
 
