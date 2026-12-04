@@ -115,7 +115,9 @@ class NativeProducerTest {
                 "a host name with _");
         assertEquals(Optional.of("https://my_erp.example:443"), post.target(connection(Map.of("url", "https://user:pw@my_erp.example/orders"))),
                 "a host name with _ after user information, the scheme's default port filled in");
-        assertThrows(IllegalArgumentException.class, () -> post.target(connection(Map.of("url", "http://my_erp.example:80x/"))), "a port that is no number");
+        for (String port : List.of("80x", "-5", "+80", "65536")) {
+            assertThrows(IllegalArgumentException.class, () -> post.target(connection(Map.of("url", "http://my_erp.example:" + port + "/"))), port);
+        }
 
         AdapterComponent queue = component(byHost(), SENT);
         assertEquals(Optional.of("amqp://broker.example:9000"), queue.target(connection(Map.of("host", "Broker.Example"))), "the port's default filled in");
