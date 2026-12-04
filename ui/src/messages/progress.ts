@@ -1,4 +1,5 @@
 import type { Texts } from '../language';
+import { flowParts } from '../keys';
 import type { Outcome, StepRecord } from './admin';
 
 /** The recorded steps of one attempt, in step order. */
@@ -122,4 +123,10 @@ export function account(steps: readonly StepRecord[]): Account {
     return { attempt, rows: out };
   });
   return { attempts: rows, otherNanos: totalNanos - shown, totalNanos };
+}
+
+/** A flow by its name and its package, such as "orders in demo"; a key of another shape as it is. */
+export function flowWords({ t }: Texts, key: string): string {
+  const flow = flowParts(key);
+  return flow === null ? key : t('messages.flowIn', flow);
 }
