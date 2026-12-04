@@ -13,6 +13,7 @@ import dev.rail8.runtime.config.ConnectionState;
 import dev.rail8.runtime.config.Environment;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -32,7 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * builds a new producer from the snapshot's values and the old one closes once every attempt that took it settled; at most
  * {@value #MAX_CLOSING} old producers of one connection close at once, and an attempt that would need one more waits for one to close, at most its own time. An activation that changes or removes a connection
  * retires its producer at once, within that limit. A connection that cannot serve fails the attempt retryably, naming the
- * connection and the reason ({@link Serving#problem}).
+ * connection and the reason ({@link Serving#problem}). Once a deploy has started its flows, the producer of each connection
+ * they send through is built ahead of their first send, in the background ({@link #prebuild}).
  */
 final class EnvironmentSends implements ConnectionSends {
 
@@ -45,6 +47,7 @@ final class EnvironmentSends implements ConnectionSends {
     private final Secrets secrets;
     private final Timer timer;
     private final Map<String, Pool> pools = new ConcurrentHashMap<>();
+    private volatile boolean shut;
     private final java.util.function.Consumer<String> handed;
 
     EnvironmentSends(Environment environment, Map<String, Component> components, Secrets secrets, Timer timer) {
@@ -75,14 +78,8 @@ final class EnvironmentSends implements ConnectionSends {
             while (true) {
                 Promise<Void> closed;
                 synchronized (pool) {
-                    Held current = pool.current;
-                    if (current != null && current.version == values.version() && !current.broken()) return current.take();
-                    if (current == null || pool.closing.size() < MAX_CLOSING) {
-                        Held built = build(key, adapter, values, pool);
-                        if (current != null) pool.retire(current);
-                        pool.current = built;
-                        return built.take();
-                    }
+                    Held held = inForce(pool, key, adapter, values);
+                    if (held != null) return held.take();
                     closed = Promise.promise();
                     pool.waiting.add(closed);
                 }
@@ -101,8 +98,37 @@ final class EnvironmentSends implements ConnectionSends {
         }
     }
 
-    /** Closes every producer this holds; once closed, no attempt may follow. */
+    /**
+     * Builds in the background, on a virtual thread of its own, the producer of the connection {@code key} for {@code adapter}
+     * at the version the environment holds now, when none of that version is there, so that the first send does not wait for
+     * the build; the caller never waits. It builds nothing while the connection's old producers that are closing are as many as
+     * allowed, or once this is closed; a connection that cannot serve is left to the send that needs it. The future completes
+     * once it is done, never failed.
+     */
+    Future<Void> prebuild(String key, String adapter) {
+        Promise<Void> done = Promise.promise();
+        Thread.ofVirtual().name("rail8-prebuild-" + key).start(() -> {
+            try {
+                Environment.Snapshot snapshot = environment.current();
+                if (Serving.problem(snapshot, key, adapter, Direction.OUT, components, secrets, true).isEmpty()) {
+                    ConnectionState.Values values = (ConnectionState.Values) snapshot.connection(key).orElseThrow();
+                    Pool pool = pools.computeIfAbsent(key, k -> new Pool());
+                    synchronized (pool) {
+                        if (!shut) inForce(pool, key, adapter, values);
+                    }
+                }
+            } catch (RuntimeException cannot) {   // the send that needs the connection reports it
+                LOG.log(System.Logger.Level.DEBUG, "connection '" + key + "': not built ahead of its first send (" + cannot.getMessage() + ")");
+            } finally {
+                done.complete();
+            }
+        });
+        return done.future();
+    }
+
+    /** Closes every producer this holds; once closed, no attempt may follow and a prebuild builds nothing. */
     Future<Void> close() {
+        shut = true;
         List<Future<Void>> closing = new ArrayList<>();
         for (Pool pool : pools.values()) {
             synchronized (pool) {
@@ -112,6 +138,21 @@ final class EnvironmentSends implements ConnectionSends {
             }
         }
         return Future.join(closing).mapEmpty();
+    }
+
+    /**
+     * The producer an attempt of {@code key} at the version of {@code values} takes now, under the pool's lock: the one in force
+     * when it is of that version and not broken, else one built now, the old one retired; null when it would be one more old
+     * producer closing than allowed.
+     */
+    private @Nullable Held inForce(Pool pool, String key, String adapter, ConnectionState.Values values) {
+        Held current = pool.current;
+        if (current != null && current.version == values.version() && !current.broken()) return current;
+        if (current != null && pool.closing.size() >= MAX_CLOSING) return null;
+        Held built = build(key, adapter, values, pool);
+        if (current != null) pool.retire(current);
+        pool.current = built;
+        return built;
     }
 
     /** The producer of {@code key} at the version of {@code values}, built now. */

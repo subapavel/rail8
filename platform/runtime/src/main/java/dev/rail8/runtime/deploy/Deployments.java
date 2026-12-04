@@ -3598,6 +3598,8 @@ public final class Deployments {
      * {@code retry} a consumer start that failed is no failure of the flow: its consumer is tried again
      * ({@link RestartingConsumer#retry}; the flow is listed RESTARTING meanwhile) and its worker starts all the same. A consumer
      * whose start had not completed at the deadline is stopped once that start completes: no stop meets a consumer still starting.
+     * Once every start settled, the producer of each connection a flow that started sends through is built in the background
+     * ({@link EnvironmentSends#prebuild}), never waited for.
      */
     private List<Start> start(List<Flow> flows, boolean retry) {
         List<Future<Void>> calls = new ArrayList<>(flows.size());
@@ -3621,6 +3623,10 @@ public final class Deployments {
             Future<Void> call = calls.get(i);
             boolean again = retry || call.cause() instanceof CannotServe;
             outcome.add(new Start(flows.get(i), started.get(i).cause(), again && call.failed() ? call.cause() : null));
+        }
+        for (Start s : outcome) {
+            if (s.failure() != null || s.flow().recipe() == null) continue;
+            for (AdapterUse use : s.flow().recipe().def().sends()) use.connection().ifPresent(key -> sends.prebuild(key, use.adapter()));
         }
         return outcome;
     }
