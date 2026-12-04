@@ -41,7 +41,10 @@
   "systems.use.step": "V kroku {step}",
   "systems.whereUsed": "Kde se používá",
   "systems.whereUsed.count": "Kde se používá: {name} ({count})",
+  "systems.whereUsed.gone": "Prostředí už ho nemá",
   "systems.whereUsed.none": "Žádný tok uzlu ho nepoužívá",
   "systems.whereUsed.of": "Kde se používá: {name}",
+  "systems.whereUsed.search": "Hledat toky",
+  "systems.whereUsed.search.placeholder": "Balíček, tok, spojení nebo krok",
   "systems.withPartner": "{name} ({partner})"
 }

@@ -41,7 +41,10 @@
   "systems.use.step": "At step {step}",
   "systems.whereUsed": "Where used",
   "systems.whereUsed.count": "Where used: {name} ({count})",
+  "systems.whereUsed.gone": "The environment no longer holds it",
   "systems.whereUsed.none": "No flow of the node uses it",
   "systems.whereUsed.of": "Where used: {name}",
+  "systems.whereUsed.search": "Search the flows",
+  "systems.whereUsed.search.placeholder": "Package, flow, connection or step",
   "systems.withPartner": "{name} ({partner})"
 }
