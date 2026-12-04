@@ -15,6 +15,8 @@ import dev.rail8.runtime.admin.AdminServer;
 import dev.rail8.runtime.db.Migrations;
 import dev.rail8.runtime.journal.TestJournals;
 import dev.rail8.testkit.SharedPostgres;
+import dev.rail8.testkit.OneContext;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
@@ -219,13 +221,14 @@ class PgBodiesIT {
                 new AdminServer.HealthProbe(Map.of("postgres", () -> Future.succeededFuture(Health.up())), () -> 0L));
         int port = admin.start(vertx).await();
         HttpClientAgent client = vertx.createHttpClient();
+        Context calls = vertx.getOrCreateContext();   // every call of client starts on it
         try {
-            Answer missing = get(client, port, token, "/admin/messages/m-admin/steps/1/body");
+            Answer missing = get(client, calls, port, token, "/admin/messages/m-admin/steps/1/body");
             assertEquals(404, missing.status(), "a key with neither an index entry nor a row is a 404 (D-057), not a 500: " + missing.body());
             assertTrue(String.valueOf(missing.contentType()).startsWith("application/json"), "a json {error}: " + missing.contentType());
             String says = new JsonObject(missing.body()).getString("error");
             assertTrue(says != null && says.contains("no longer stored"), "says the bytes are no longer stored: " + missing.body());
-            Answer durable = get(client, port, token, "/admin/messages/m-admin/steps/0/body");
+            Answer durable = get(client, calls, port, token, "/admin/messages/m-admin/steps/0/body");
             assertEquals(200, durable.status(), "the pre-V12 body streams from its row through the same route");
             assertEquals(xml, durable.body(), "every byte of the row");
         } finally {
@@ -331,10 +334,10 @@ class PgBodiesIT {
 
     record Answer(int status, String contentType, Buffer body) {}
 
-    static Answer get(HttpClientAgent client, int port, String token, String path) {
-        return client.request(new RequestOptions().setMethod(HttpMethod.GET).setAbsoluteURI("http://127.0.0.1:" + port + path))
+    static Answer get(HttpClientAgent client, Context calls, int port, String token, String path) {
+        return OneContext.call(calls, () -> client.request(new RequestOptions().setMethod(HttpMethod.GET).setAbsoluteURI("http://127.0.0.1:" + port + path))
                 .compose(req -> req.putHeader("Authorization", "Bearer " + token).send())
-                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.getHeader("content-type"), b)))
+                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.getHeader("content-type"), b))))
                 .await();
     }
 
