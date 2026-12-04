@@ -13,7 +13,7 @@ import { sessionClient, type Me } from '../../src/session';
 import { SessionGate } from '../../src/SessionGate';
 import { Shell } from '../../src/Shell';
 import { secretsScreen } from '../../src/secrets/screen';
-import { systemsScreen } from '../../src/systems/screen';
+import { partnersScreen, systemsScreen } from '../../src/systems/screen';
 import { auditScreen, myTokensScreen, tokensScreen, usersScreen } from '../../src/users/screen';
 import { pictureAudit } from './audit';
 import { pictureEndpoints, pictureFlows } from './flows';
@@ -35,6 +35,7 @@ const world = pictureWorld(query.get('workspace') === 'empty');
 const kinds = new Map(
   [...flowKinds(pictureFlows(), pictureEndpoints()), mappingKind(fakeApiClient(), storageBrowserState(window.sessionStorage))].map((kind) => [kind.kind, kind]),
 );
+const systems = pictureSystems();
 const fakes: Record<string, Screen> = {
   packages: packagesScreen(world, () => NOW),
   // with ?counts=bound, ended or no-route, the node counts past its limit, its database ends the count, or it is older than the page
@@ -44,7 +45,8 @@ const fakes: Record<string, Screen> = {
   audit: auditScreen(pictureAudit()),
   'my-tokens': myTokensScreen(people.tokens),
   secrets: secretsScreen(pictureSecrets(() => NOW)),
-  systems: systemsScreen(pictureSystems()),
+  partners: partnersScreen(systems),
+  systems: systemsScreen(systems),
 };
 const screens = screenList(home, modules).map((screen) => fakes[screen.id] ?? screen);
 
