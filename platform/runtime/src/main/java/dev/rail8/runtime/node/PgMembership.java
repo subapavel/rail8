@@ -28,12 +28,13 @@ import java.util.function.Supplier;
  * pool's: a renew never waits behind the node's own statements for a pooled connection, and the pool's load never delays it. The
  * leases are measured by the database clock. A renew is one statement — the renew and what it found together — and releases
  * nothing; a release asks for expired rows only, so a renew and a release racing on two connections are serialised by the row
- * lock and exactly one of them wins. A join is one transaction: the old row locked {@code for update}, the node's own unheld
- * work items moved to no earlier than the previous incarnation's lease end ({@code old lease_until}: its fence closed by then
- * whatever lease it ran under), the old incarnation's holdings of exclusive inputs (V42) stamped free with no grant before that
- * end, the row's epoch bumped and its lease started. A grant to the old incarnation locks this row {@code for key share}, which
- * the join's lock waits for: the stamp, a later statement, sees every grant that committed before it, and a grant that came
- * after finds the new epoch and grants nothing.
+ * lock and exactly one of them wins. A join is one transaction. A node id never seen is inserted as epoch 1, and that is all;
+ * when the row exists already (also one another join inserted meanwhile), the old row is locked {@code for update}, the node's
+ * own unheld work items moved to no earlier than the previous incarnation's lease end ({@code old lease_until}: its fence closed
+ * by then whatever lease it ran under), the old incarnation's holdings of exclusive inputs (V42) stamped free with no grant
+ * before that end, the row's epoch bumped and its lease started. A grant to the old incarnation locks this row {@code for key
+ * share}, which the join's lock waits for: the stamp, a later statement, sees every grant that committed before it, and a grant
+ * that came after finds the new epoch and grants nothing.
  *
  * <p>{@link #PgMembership(SqlConnection)} works on the connection it is given, its caller's to close; {@link #connecting} opens
  * its own on the first call and again on the call after it closed (Postgres restarted, the connection reset), so a node whose
@@ -67,9 +68,16 @@ public final class PgMembership implements Membership {
             update work set available_at = greatest(available_at, (select lease_until from old))
              where locked_by = $1 and held_at is null and exists (select 1 from old where lease_until is not null)""";
 
-    /** The row's epoch bumped and its lease started; its peer address ($3, null: none) written, a rejoin's overwriting the last (V18). */
-    private static final String UPSERT = "insert into nodes(node, epoch, lease_until, peer_address) values ($1, 1, now() + make_interval(secs => $2), $3)"
-            + " on conflict (node) do update set epoch = nodes.epoch + 1, lease_until = excluded.lease_until, peer_address = excluded.peer_address returning epoch";
+    /**
+     * A node id never seen: its row inserted as epoch 1, its lease started, its peer address ($3, null: none) written (V18). No row
+     * answered: the row exists, also when another join inserted it meanwhile (the insert waited for that join's commit).
+     */
+    private static final String FIRST = "insert into nodes(node, epoch, lease_until, peer_address) values ($1, 1, now() + make_interval(secs => $2), $3)"
+            + " on conflict (node) do nothing returning epoch";
+
+    /** The locked row's epoch bumped and its lease started; its peer address ($3, null: none) overwriting the last (V18). */
+    private static final String BUMP = "update nodes set epoch = epoch + 1, lease_until = now() + make_interval(secs => $2), peer_address = $3"
+            + " where node = $1 returning epoch";
 
     /**
      * Renews and reports in one statement: the SELECT reads the rows as they were before the UPDATE, so the renewing row is counted
@@ -152,10 +160,12 @@ public final class PgMembership implements Membership {
     }
 
     @Override public Future<Long> join(String node, Duration lease) {
-        return call("the join", conn -> conn.begin().compose(tx -> conn.preparedQuery(LOCK_OLD).execute(Tuple.of(node))
-                .compose(locked -> conn.preparedQuery(RERUN_AFTER_OLD_LEASE).execute(Tuple.of(node)))
-                .compose(moved -> conn.preparedQuery(STAMP).execute(Tuple.of(node)))
-                .compose(stamped -> conn.preparedQuery(UPSERT).execute(Tuple.of(node, seconds(lease), peerAddress)))
+        Tuple joining = Tuple.of(node, seconds(lease), peerAddress);
+        return call("the join", conn -> conn.begin().compose(tx -> conn.preparedQuery(FIRST).execute(joining)
+                .compose(first -> first.size() == 1 ? Future.succeededFuture(first) : conn.preparedQuery(LOCK_OLD).execute(Tuple.of(node))
+                        .compose(locked -> conn.preparedQuery(RERUN_AFTER_OLD_LEASE).execute(Tuple.of(node)))
+                        .compose(moved -> conn.preparedQuery(STAMP).execute(Tuple.of(node)))
+                        .compose(stamped -> conn.preparedQuery(BUMP).execute(joining)))
                 .compose(rows -> tx.commit().map(rows.iterator().next().getLong(0)).onSuccess(e -> epoch = e),
                         failure -> tx.rollback().transform(rolledBack -> Future.<Long>failedFuture(failure)))));
     }

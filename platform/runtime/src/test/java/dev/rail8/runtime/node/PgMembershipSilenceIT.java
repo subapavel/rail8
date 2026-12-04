@@ -97,7 +97,7 @@ class PgMembershipSilenceIT {
         try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
             PgMembership membership = PgMembership.connecting(vertx, through(wire), null, new FakeTimer(clock), BOUND);
             try {
-                PgWire.Held held = wire.holdNext(PgWire.statementStarting("with old as"));
+                PgWire.Held held = wire.holdNext(PgWire.statementStarting("insert into nodes"));
                 Future<Long> join = membership.join("silent-2", LEASE);
                 held.awaitReached();
 
