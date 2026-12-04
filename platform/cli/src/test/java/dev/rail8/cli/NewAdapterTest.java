@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -141,6 +142,32 @@ class NewAdapterTest {
             assertEquals("org.acme.rail8.adapter.AcmeAdapter\n", Files.readString(dir.resolve("src/main/resources/META-INF/services/dev.rail8.api.adapter.Adapter")));
             assertTrue(Files.readString(dir.resolve(main + "AcmeAdapter." + ext)).contains(typeLines.get(language)), language);
             assertTrue(Files.readString(dir.resolve("pom.xml")).contains("<groupId>org.acme.rail8.adapter</groupId>"), language);
+        }
+    }
+
+    /**
+     * Each template the build puts on the class path holds the sample's files and nothing else: its build, its sources and the
+     * Java sample's package. A file the sample no longer has is gone from the template, even when the build ran without
+     * {@code clean}.
+     */
+    @Test
+    void eachTemplateIsExactlyTheSamplesFiles() throws Exception {
+        Path examples = Path.of("../../examples");
+        Predicate<String> build = f -> f.equals("pom.xml") || f.startsWith("src/");
+        Predicate<String> pkg = f -> f.startsWith("package/");
+        Map<String, Map<Path, Predicate<String>>> samples = Map.of(
+                "java", Map.of(examples.resolve("webhook-plugin"), build.or(pkg)),
+                "kotlin", Map.of(examples.resolve("webhook-kotlin"), build, examples.resolve("webhook-plugin"), pkg),
+                "groovy", Map.of(examples.resolve("webhook-groovy"), build, examples.resolve("webhook-plugin"), pkg));
+        for (Map.Entry<String, String> template : NewAdapter.TEMPLATES.entrySet()) {
+            URL marker = NewAdapter.class.getResource(template.getValue() + "/pom.xml");
+            assertTrue(marker != null, "the template " + template.getValue() + " is on the class path");
+            Path copied = Path.of(marker.toURI()).getParent();
+            List<String> expected = new ArrayList<>();
+            for (Map.Entry<Path, Predicate<String>> sample : samples.get(template.getKey()).entrySet()) {
+                expected.addAll(files(sample.getKey()).stream().filter(sample.getValue()).toList());
+            }
+            assertEquals(expected.stream().sorted().toList(), files(copied), template.getKey());
         }
     }
 

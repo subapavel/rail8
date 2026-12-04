@@ -18,6 +18,28 @@
   <build>
     <plugins>
       <plugin>
+        <!-- the templates' folders below emptied on every build before they are copied, so a build without `clean` keeps no
+             file the sample no longer has; Apache-2.0 -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-clean-plugin</artifactId>
+        <version>3.5.0</version>
+        <executions>
+          <execution>
+            <id>adapter-templates</id>
+            <phase>generate-resources</phase>
+            <goals><goal>clean</goal></goals>
+            <configuration>
+              <excludeDefaultDirectories>true</excludeDefaultDirectories>
+              <filesets>
+                <fileset><directory>${project.build.outputDirectory}/adapter-template</directory></fileset>
+                <fileset><directory>${project.build.outputDirectory}/adapter-template-kotlin</directory></fileset>
+                <fileset><directory>${project.build.outputDirectory}/adapter-template-groovy</directory></fileset>
+              </filesets>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
         <!-- the templates of `rail8 new-adapter`: the sample adapter's build, sources and package, in the jar under
              adapter-template/, and the same adapter in Kotlin and in Groovy, with the Java sample's package, under
              adapter-template-kotlin/ and adapter-template-groovy/; their target folders are left out -->

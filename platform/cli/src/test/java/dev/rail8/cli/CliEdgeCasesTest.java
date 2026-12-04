@@ -174,7 +174,8 @@ class CliEdgeCasesTest {
 
     /**
      * {@code --deps} without a value, naming no directory (missing or a plain file) or given twice, and lock's own usage errors
-     * (no dir, a missing dir, an option it does not take, two dirs): exit 2, nothing on stdout, no lock written.
+     * (no dir, a missing dir, an option it does not take, two dirs): exit 2, nothing on stdout, no lock written. A directory
+     * that is not there is the one line of its reason; any other usage error is followed by the usage.
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("depsUsageErrors")
@@ -191,6 +192,8 @@ class CliEdgeCasesTest {
         assertEquals(2, ran.exit(), ran.toString());
         assertEquals("", ran.out(), ran.toString());
         assertTrue(ran.err().startsWith("rail8: "), ran.toString());
+        boolean missing = args.contains("MISSING") || args.contains("FILE");
+        assertEquals(missing, ran.errLines().size() == 1, "the usage follows unless a directory is missing: " + ran);
         assertFalse(Files.exists(pkg.resolve("package.lock")), "nothing written: " + ran);
     }
 }
