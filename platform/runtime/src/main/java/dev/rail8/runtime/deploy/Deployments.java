@@ -2331,11 +2331,7 @@ public final class Deployments {
                 }
                 record = saving;
                 applied = saved.result();
-                Future<List<String>> pausedRead = pool.paused(name);   // the inputs whose pause the deploy kept, for its answer
-                pausedRead.otherwiseEmpty().await();
-                if (pausedRead.succeeded()) paused = pausedRead.result();
-                else log(System.Logger.Level.WARNING, "package '" + name + "': its paused inputs could not be read for the deploy's answer: "
-                        + reason(pausedRead.cause()), pausedRead.cause());
+                paused = pool.paused();   // the inputs whose pause the deploy kept, read in its save's own transaction
             }
             String previous = null;   // the directory of the last other content the package ran: none on a first deploy
             if (running != null) {
