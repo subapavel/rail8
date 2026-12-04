@@ -84,7 +84,7 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
 
     @Override
     public synchronized Future<Boolean> ensureInput(String name, String content, ExclusiveInput input) {
-        if (membership == null) return Future.succeededFuture(true);
+        if (membership == null || membership.inputs().has(input.place())) return Future.succeededFuture(true);
         if (holder != null) return Future.succeededFuture(false);
         DeploymentRecord r = rows.get(name);
         if (r != null && r.content().equals(content)) membership.inputs().putIfAbsent(input.place(), input.flow(), input.revision(), Mode.CONNECTION);

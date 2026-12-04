@@ -97,6 +97,13 @@ public final class InMemoryInputs implements Inputs {
         }
     }
 
+    /** Whether {@code place} has a row, gone or not. */
+    public boolean has(String place) {
+        synchronized (members) {
+            return rows.containsKey(Objects.requireNonNull(place, "place"));
+        }
+    }
+
     /** Makes the row of {@code place}, as {@link #put} does, only when it has none; answers whether it made one. */
     public boolean putIfAbsent(String place, String flow, String revision, Mode mode) {
         synchronized (members) {

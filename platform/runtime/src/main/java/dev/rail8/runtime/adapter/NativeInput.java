@@ -73,8 +73,10 @@ final class NativeInput implements InputScope {
     private final AtomicInteger inFlight = new AtomicInteger();
     private final Promise<Void> drained = Promise.promise();
     private volatile boolean stopping;
-    /** Whether a new message may enter, besides the generation being live: always true for an input that listens. */
+    /** Whether a new message of an exclusive input may enter, besides the generation being live: closed until the node sets it. */
     private volatile BooleanSupplier gate;
+    /** Whether the input receives on one node at a time; one that does not never asks its gate. */
+    private final boolean exclusive;
 
     /**
      * @param values   the value of each field of either form that serves in and is set, defaults filled in, a secret field's as
@@ -95,7 +97,8 @@ final class NativeInput implements InputScope {
         this.delivery = Objects.requireNonNull(delivery, "delivery");
         this.blobs = Objects.requireNonNull(blobs, "blobs");
         this.ids = Objects.requireNonNull(ids, "ids");
-        this.gate = exclusive ? () -> false : () -> true;
+        this.exclusive = exclusive;
+        this.gate = () -> false;
         this.threadName = "rail8-in-" + flow;
     }
 
@@ -143,7 +146,7 @@ final class NativeInput implements InputScope {
 
     /** Whether a new message may enter now: the generation is live and the gate is open. */
     private boolean takes() {
-        return !stopping && gate.getAsBoolean();
+        return !stopping && (!exclusive || gate.getAsBoolean());
     }
 
     @Override

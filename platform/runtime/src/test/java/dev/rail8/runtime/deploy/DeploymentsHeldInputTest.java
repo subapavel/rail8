@@ -14,6 +14,7 @@ import dev.rail8.api.Runtime;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.core.admission.Targets;
 import dev.rail8.core.dlq.InMemoryDlq;
+import dev.rail8.core.flow.Intake;
 import dev.rail8.core.flow.SequentialIntake;
 import dev.rail8.core.flow.WorkSignals;
 import dev.rail8.core.flow.Workers;
@@ -68,7 +69,6 @@ class DeploymentsHeldInputTest {
 
     static final String PLACE = "drop";
     static final Duration NODE_LEASE = Duration.ofSeconds(30);
-    /** Longer than the poller lease's ttl was (30 s): what that lease let another node read beside a draining one. */
     /** How long an input's start may take (the node's stop deadline): well over a few ticks, well under {@link #TWO_MINUTES}. */
     static final Duration START_BOUND = Duration.ofMinutes(1);
     static final Duration TWO_MINUTES = Duration.ofMinutes(2);
@@ -154,10 +154,19 @@ class DeploymentsHeldInputTest {
         final Doors partner = new Doors();
         final AtomicBoolean fence = new AtomicBoolean(true);
         final Calls inputs = new Calls(membership.inputs());
+        /** When set, the node's fence closes as a save reaches the intake: after the message entered, before the save's last write. */
+        final AtomicBoolean closeAtSave = new AtomicBoolean();
+        /** The saves the intake completed. */
+        final java.util.concurrent.atomic.AtomicInteger saved = new java.util.concurrent.atomic.AtomicInteger();
         final Deployments deployments;
         volatile boolean closed;
 
         Node(String id, Clock wall) {
+            this(id, wall, new InMemoryDeploymentStore(membership));
+        }
+
+        /** A node whose deploy records are {@code records}, which other nodes may share. */
+        Node(String id, Clock wall, InMemoryDeploymentStore records) {
             this.id = id;
             this.doors = polled.inner;
             long epoch = membership.join(id, NODE_LEASE).result();
@@ -169,8 +178,13 @@ class DeploymentsHeldInputTest {
             Runtime runtime = new Runtime(wall, rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), components);
             InMemoryMessageStore messages = new InMemoryMessageStore();
             InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
+            Intake sequential = new SequentialIntake(messages, queue);
+            Intake intake = (arrived, ingress, flow, partitionKey, keepInput, abandoned, holds) -> {
+                if (closeAtSave.get()) fence.set(false);
+                return sequential.save(arrived, ingress, flow, partitionKey, keepInput, abandoned, holds).onSuccess(saveId -> saved.incrementAndGet());
+            };
             deployments = new Deployments(config, runtime, components, wall, rt.timer(), List.of(), List.of(), messages, new InMemoryDlq(), queue,
-                    () -> 0L, new InMemoryDeploymentStore(membership), new SequentialIntake(messages, queue), inputs,
+                    () -> 0L, records, intake, inputs,
                     new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), fence::get, new Workers(), WorkSignals.NONE,
                     new dev.rail8.core.cache.InMemoryCache(wall, dev.rail8.core.cache.InMemoryCache.MAX_ENTRIES, dev.rail8.core.cache.InMemoryCache.MAX_BYTES), epoch);
             nodes.add(this);
@@ -220,6 +234,15 @@ class DeploymentsHeldInputTest {
                 .endpoint("partner", "out", new JsonObject().put("url", "rec://partner"));
         for (String f : flows) p = p.flow(f, version, "sync", PLACE, 4096, PackageDraft.toPartner());
         return repos.commit(p);
+    }
+
+    /** The commit of {@code shop} at {@code version}: the at-least-once flow {@code flow} from the polled endpoint {@value #PLACE} to the partner. */
+    String acknowledged(String version, String flow) {
+        if (repos == null) repos = new GitRepos(tmp.resolve("repos"));
+        return commits.computeIfAbsent(version + " at-least-once " + flow, k -> repos.commit(PackageDraft.of("shop", version)
+                .endpoint(PLACE, "poll", "in", new JsonObject().put("path", "/" + PLACE))
+                .endpoint("partner", "out", new JsonObject().put("url", "rec://partner"))
+                .flow(flow, version, "at-least-once", PLACE, 4096, PackageDraft.toPartner())));
     }
 
     /** The commit of {@code shop} at {@code version}: the flow {@code flow} from the {@value Doors#SCHEME} endpoint {@code hook}, which listens, to the partner. */
@@ -428,6 +451,42 @@ class DeploymentsHeldInputTest {
     }
 
     /** The started doors of {@code n}'s listening input of {@code shop/feed}. */
+    @Test
+    void anInputDeployedBeforeDeploysWroteRowsGetsItsRowAndRunsOnTheNodeThatFollowsItsRecord() throws Exception {
+        InMemoryDeploymentStore records = new InMemoryDeploymentStore(membership);
+        Node a = new Node("node-a", rt.clock(), records);
+        a.deploy(shop("1.0.0", "feed"));
+        runs(a, "shop/feed", a);
+        a.closing().join();
+        membership.inputs().gone(PLACE);
+        until(() -> {
+            tick();
+            return membership.inputs().delete(PLACE);
+        }, "the row of " + PLACE + " is deleted, as if the record were written before deploys wrote rows");
+
+        Node b = new Node("node-b", rt.clock(), records);
+        OnVirtualThread.call(() -> {
+            b.deployments.follow();
+            return null;
+        });
+        Doors.Door door = runs(b, "shop/feed", b);
+        assertInstanceOf(Ack.Reply.class, send(door, "shop/feed"), "the input deployed before rows receives on the node that made its row");
+    }
+
+    @Test
+    void anAtLeastOnceSaveWhoseGateClosedAfterTheMessageEnteredIsRefusedBusyAndSavesNothing() throws Exception {
+        Node a = new Node("node-a");
+        a.deploy(acknowledged("1.0.0", "feed"));
+        Doors.Door door = runs(a, "shop/feed", a);
+        assertInstanceOf(Ack.Accepted.class, send(door, "shop/feed"), "the holder's save is accepted");
+        assertEquals(1, a.saved.get());
+
+        a.closeAtSave.set(true);
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, refusal(door, "shop/feed")).reason(),
+                "the gate closed between the message's entry and its save's last write: refused, never accepted");
+        assertEquals(1, a.saved.get(), "nothing saved for the refused message");
+    }
+
     static List<Doors.Door> listens(Node n) {
         return n.partner.doors().stream().filter(d -> d.flow().equals("shop/feed") && d.history().contains("start")).toList();
     }
