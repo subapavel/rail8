@@ -418,7 +418,7 @@ check_adapter_kit() {
   need_docker
   command -v mvn > /dev/null 2>&1 || cannot "mvn is not installed: docs/ADAPTERS.md builds the adapter with it"
   # the commands of docs/ADAPTERS.md, in its order
-  mvnw -q install -DskipTests -pl :rail8-cli -am
+  mvnw -q clean install -DskipTests -pl :rail8-cli -am
   (cd ui && npm ci)
   rm -rf ~/acme-adapter
   bin/rail8 new-adapter ~/acme-adapter --scheme acme --package com.acme.rail8

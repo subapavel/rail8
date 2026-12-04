@@ -19,7 +19,7 @@ The Rail8 UI's development server answers the studio's `/api` over its working f
 the engine. The node runs in Docker with its admin API published on `127.0.0.1:8081` only. Build and start it:
 
 ```bash
-./mvnw -B -ntp -q package -DskipTests -pl :rail8-node,:rail8-cli -am
+./mvnw -B -ntp -q clean package -DskipTests -pl :rail8-node,:rail8-cli -am
 export RAIL8_ADMIN_TOKEN=$(bin/rail8 key new)
 [ -s ~/.rail8-secrets-key ] || { t=$(mktemp ~/.rail8-secrets-key.XXXXXX) && openssl rand -base64 32 > "$t" && ln "$t" ~/.rail8-secrets-key; rm -f "$t"; }
 export RAIL8_SECRETS_KEY=$(cat ~/.rail8-secrets-key)   # the secret store's key, made once and kept (docs/QUICKSTART.md)

@@ -6,7 +6,7 @@ A demo stack for GATE checks 1-2 (D-085), not production: the node runs `RAIL8_E
 `kafka` profile, off by default and not wired: a plain `up` does not start it.
 
 ```sh
-./mvnw -B -ntp -q package -DskipTests -pl :rail8-node,:rail8-cli -am   # the jars the node image and `deploy` use, with the engines they need
+./mvnw -B -ntp -q clean package -DskipTests -pl :rail8-node,:rail8-cli -am   # the jars the node image and `deploy` use, with the engines they need
 cd deploy/compose
 export RAIL8_ADMIN_TOKEN=$(../../bin/rail8 key new)    # the node's emergency key, required: compose refuses to start without it
 [ -s ~/.rail8-stack-secrets-key ] || { t=$(mktemp ~/.rail8-stack-secrets-key.XXXXXX) && openssl rand -base64 32 > "$t" && ln "$t" ~/.rail8-stack-secrets-key; rm -f "$t"; }
