@@ -126,9 +126,9 @@ public final class PgIntake implements Intake {
     /** Each transaction id's status: committed, aborted, in progress, or null for one too old to be known. */
     static final String XACT_STATUS = "select x, pg_xact_status(x::xid8) from unnest($1::text[]) x";
     /**
-     * Whether one of the ingress records ({@code $2} ids, {@code $3} steps, {@code $4} attempts) was inserted by transaction
-     * {@code $1}, and that transaction's status. A record is never updated, so its {@code xmin} stays the transaction that
-     * inserted it; a record visible to this statement is committed.
+     * One row: whether one of the ingress records ({@code $2} ids, {@code $3} steps, {@code $4} attempts) is visible with an
+     * {@code xmin} equal to the low 32 bits of transaction id {@code $1}; and that transaction's status. A record is never
+     * updated, so its {@code xmin} stays the transaction that inserted it, but 32 bits match an id of an earlier epoch too.
      */
     static final String WRITTEN = "select exists (select 1 from messages m join unnest($2::text[], $3::int[], $4::int[]) k(id, step, attempt) "
             + "on m.id = k.id and m.step = k.step and m.attempt = k.attempt where m.xmin = $1::xid8::xid), pg_xact_status($1::xid8)";
@@ -847,15 +847,21 @@ public final class PgIntake implements Intake {
      * The outcome of {@code g}'s commit, which failed with {@code failed} (its connection is dropped after): with no transaction
      * id known, that failure itself. An error reply of a class a commit is refused with ({@link PgTx#commitRefused}) is checked
      * on another connection of the pool, in one statement ({@link #WRITTEN}): a member's ingress record inserted by the
-     * transaction and visible succeeds, the commit landed after all, and marks {@code g} {@link Group#committedByStatus}; else
-     * {@code pg_xact_status} of the id saying aborted fails {@link Refused}. Anything else — committed with no such record, in
-     * progress, the check failing, any other failure of the commit — fails {@link InDoubt}.
+     * transaction, and {@code pg_xact_status} of the id saying committed, succeeds — the commit landed after all — and marks
+     * {@code g} {@link Group#committedByStatus}; else that status saying aborted fails {@link Refused}. Anything else —
+     * committed with no such record, a record with any other status, in progress, the check failing, any other failure of the
+     * commit — fails {@link InDoubt}.
      *
      * <p>The status alone never proves the commit: after a crash, Postgres can hand an id out again whose transaction never
      * reached the disk, and "committed" then belongs to another transaction. Aborted is the transaction's own: a committed
-     * transaction is on the disk, so its id is never handed out again. Accepted: when every member's record was there before the
-     * transaction (a message saved again under its id, so its insert wrote nothing), a commit that landed reads in doubt — each
-     * member fails as for a lost reply, its message saved, and the sender's retry saves it once more.
+     * transaction is on the disk, so its id is never handed out again. The record alone never proves it either: it carries only
+     * the low 32 bits of the id, which a record written an epoch earlier (about four billion transactions) can share.
+     *
+     * <p>Accepted: when every member's record was there before the transaction (a message saved again under its id, so its
+     * insert wrote nothing), a commit that landed reads in doubt — each member fails as for a lost reply, its message saved, and
+     * the sender's retry saves it once more. Left open: such a message whose record from an earlier epoch shares those 32 bits,
+     * and whose id was handed out again after a crash to a transaction that committed, is answered saved though its transaction
+     * never landed.
      */
     private Future<Void> failedCommit(Group g, Throwable failed) {
         String xid = g.xid.get();
@@ -874,7 +880,7 @@ public final class PgIntake implements Intake {
         return Future.<Void>succeededFuture().compose(start -> pool.preparedQuery(WRITTEN).execute(Tuple.of(xid, ids, steps, attempts)))
                 .transform(asked -> {
                     Row row = asked.succeeded() && asked.result().iterator().hasNext() ? asked.result().iterator().next() : null;
-                    if (row != null && Boolean.TRUE.equals(row.getBoolean(0))) {
+                    if (row != null && Boolean.TRUE.equals(row.getBoolean(0)) && "committed".equals(row.getString(1))) {
                         g.committedByStatus = true;
                         return Future.<Void>succeededFuture();
                     }
@@ -950,8 +956,8 @@ public final class PgIntake implements Intake {
 
     /**
      * Once {@code g} committed and its members answered: each member's reserved slot runs its item written leased, or is
-     * given back (its key busy: the key's holder hands it on) — each call {@link #isolated}; a commit learnt from its status
-     * ({@link Group#committedByStatus}) takes a slot's item back uncounted and gives the slot back ({@link #uncounted}), the
+     * given back (its key busy: the key's holder hands it on) — each call {@link #isolated}; a commit learnt late, after an error
+     * reply ({@link Group#committedByStatus}) takes a slot's item back uncounted and gives the slot back ({@link #uncounted}), the
      * flow's worker woken to claim it; each flow with a member saved without
      * a slot has its worker woken, once; each member whose item copied a ref of another node's journal is announced to that node, each call {@link
      * #announce}.
@@ -992,7 +998,7 @@ public final class PgIntake implements Intake {
     }
 
     /**
-     * The hand-off of {@code item}, written leased for {@code slot} by a commit learnt from its status: never run from that late
+     * The hand-off of {@code item}, written leased for {@code slot} by a commit learnt after an error reply: never run from that late
      * knowledge. Its hand-out is taken back uncounted ({@link PgWorkQueue#uncount}) and the slot given back; the flow's worker
      * woken, the normal claim hands the row out as its first attempt; taken by another hand-out since, that one runs it, and the
      * worker is woken all the same, for the room the slot gives back may be what a waiting row needs. Accepted:
