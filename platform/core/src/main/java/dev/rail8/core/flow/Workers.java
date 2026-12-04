@@ -70,6 +70,15 @@ public final class Workers {
         return closing;
     }
 
+    /** The items the node's workers still hold, over every flow: {@link FlowWorker#unsettled()} of each holder, summed. */
+    public int unsettled() {
+        int items = 0;
+        for (Set<FlowWorker> of : holders.values()) {
+            for (FlowWorker worker : of) items += worker.unsettled();
+        }
+        return items;
+    }
+
     /** {@code worker} runs {@code flow} here from now on, in the place of any worker started for it before, and is one of its holders. */
     void register(String flow, FlowWorker worker) {
         holders.computeIfAbsent(flow, f -> ConcurrentHashMap.newKeySet()).add(worker);

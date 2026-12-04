@@ -104,7 +104,9 @@ import java.util.function.Supplier;
  * go of it — its settle answered or was given up, or it was left to its lease. Renewals end with the run, so an item's lease can run out before
  * its settle answers; no claim of this node hands it out again meanwhile, the settle lands under the token it read and the
  * message runs once. A settle that answers after the lease ran out (the send of its hand-out or of its last renewal that
- * answered renewed, plus the lease) logs one WARNING. The queue asks for the items to skip as late as it can, so a claim
+ * answered renewed, plus the lease) logs one WARNING. A deferred row that may be due by the time its chain lets go — the defer
+ * answered late, or the retry wake fired before the let-go — may have been skipped by a claim: the worker claims once its chain
+ * lets go, as with a known backlog. The queue asks for the items to skip as late as it can, so a claim
  * returns a running item only when the item was handed out after that and its lease ran out before the claim read the rows.
  * Such a claim is counted ({@link #reclaims()}), logged at WARNING, and starts no second run: the run adopts it — its attempts
  * become the token by which the lease is renewed and the item settled, and a renewal stopped as lost resumes —, or, once the
@@ -934,12 +936,14 @@ public final class FlowWorker {
         Duration wait = verdict.delay();
         if (wait != null) {
             Supplier<Future<Boolean>> defer = () -> queue.defer(item.seq(), token, wait);
+            Instant sent = clock.instant();   // a defer that lands makes the row due no earlier than this plus the wait
             return sendSettle(lease, token, "deferred", defer, defer).transform(answer -> {
                 if (answer.failed()) return gaveUp(lease, token, "deferred", answer.cause());
                 Sent<Boolean> deferred = answer.result();
                 Instant now = clock.instant();
                 if (deferred.answer()) {
                     late(lease, token, "deferred");
+                    lease.dueAt(sent.plus(wait));
                     deferredUntil(now.plus(wait), wait);   // the queue's due is no later: its now() came first
                 } else {
                     stale(item, token, "deferred", deferred.resent());
@@ -1209,10 +1213,11 @@ public final class FlowWorker {
     /**
      * A chain's end, its last run {@code lease}'s: out of the running items, or replaced by the lease of a claim of the same item
      * that came once its settle had read the token, returned for the caller to run; null when there is none. A claim while a
-     * backlog is known.
+     * backlog is known, or when a defer of the item landed and the row may be due already: a claim skipped it while it was held.
      */
     private Lease finished(Lease lease) {
         WorkQueue.Item item = lease.item;
+        boolean skipped = lease.dueBy(clock.instant());
         Lease again = null;
         Promise<Void> due;
         boolean claim;
@@ -1224,7 +1229,7 @@ public final class FlowWorker {
                 running.put(item.seq(), again);
             }
             due = closeDue();
-            claim = backlog;
+            claim = backlog || skipped;
         }
         closeProducers(due);
         if (claim) pollFor("after message " + item.messageId() + " finished");
@@ -1290,6 +1295,7 @@ public final class FlowWorker {
         private WorkQueue.Item reclaimed;   // guarded by this: the claim of the item that came once the settle read the token
         private Instant reclaimedAt;        // guarded by this: when that claim was sent
         private Instant until;              // guarded by this: when the lease runs out at the latest
+        private Instant due;                // guarded by this: the earliest its row may be due by a defer that landed, null: none
 
         /** The lease of {@code item}, handed out by a call sent at {@code sent}. */
         Lease(WorkQueue.Item item, Instant sent) {
@@ -1300,6 +1306,19 @@ public final class FlowWorker {
         }
 
         synchronized Instant until() { return until; }
+
+        /** A defer of the item landed: its row may be due from {@code at} on. */
+        synchronized void dueAt(Instant at) {
+            if (due == null || at.isBefore(due)) due = at;
+        }
+
+        /**
+         * Whether the item's row may be due at {@code now} by a defer that landed, while this node still held it: a claim of the node
+         * (the retry wake's, the tick's) skipped it meanwhile, so the worker claims again once it lets go.
+         */
+        synchronized boolean dueBy(Instant now) {
+            return due != null && !due.isAfter(now);
+        }
 
         /**
          * A renewal sent at {@code sent} answered renewed: the lease holds at least until then plus the policy's lease. A renewal
