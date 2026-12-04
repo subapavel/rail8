@@ -4,17 +4,17 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <!-- An adapter plugin, built with the development kit alone: rail8-api for the contract, rail8-testkit for the
-       contract suite and the mock, rail8-ingress for the node's HTTP port in the tests. It has no parent; the node provides rail8-api and Vert.x core at run time, so the plugin
-       jar holds only the plugin's own classes. `mvn package` writes the jar into target/plugin, a directory a node can load
-       as RAIL8_PLUGINS. -->
+  <!-- An adapter, built with the development kit alone: rail8-api for the contract, rail8-testkit for the contract
+       suite, rail8-ingress for the node's HTTP port in the tests. It has no parent; the node provides rail8-api and Vert.x
+       core at run time, so the jar holds only the adapter's own classes. `mvn package` writes the jar into target/plugin,
+       a directory a node can load as RAIL8_PLUGINS. -->
   <groupId>dev.rail8.examples</groupId>
   <artifactId>rail8-plugin-webhook</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
 
   <name>Rail8 plugin :: webhook</name>
-  <description>An adapter plugin: the webhook component, an HTTP consumer and producer, and its contract tests.</description>
+  <description>The webhook adapter: HTTP inputs on the node's port, connections that post to a URL, and its contract tests.</description>
   <licenses>
     <license>
       <name>Apache-2.0</name>
@@ -30,21 +30,21 @@
   </properties>
 
   <dependencies>
-    <!-- The plugin contract and Vert.x core; the node has both, so the plugin does not bring them -->
+    <!-- The adapter contract and Vert.x core; the node has both, so the adapter does not bring them -->
     <dependency>
       <groupId>dev.rail8</groupId>
       <artifactId>rail8-api</artifactId>
       <version>${rail8.version}</version>
       <scope>provided</scope>
     </dependency>
-    <!-- The contract suites, the fakes and the mock -->
+    <!-- The contract suite and the fakes -->
     <dependency>
       <groupId>dev.rail8</groupId>
       <artifactId>rail8-testkit</artifactId>
       <version>${rail8.version}</version>
       <scope>test</scope>
     </dependency>
-    <!-- The node's shared HTTP port, which the tests mount the consumers on -->
+    <!-- The node's shared HTTP port, which the tests mount the inputs on -->
     <dependency>
       <groupId>dev.rail8</groupId>
       <artifactId>rail8-ingress</artifactId>
@@ -79,7 +79,7 @@
           <outputDirectory>${project.build.directory}/plugin</outputDirectory>
           <archive>
             <manifest>
-              <!-- Implementation-Version: the version the node logs for the plugin -->
+              <!-- Implementation-Version: the version the node logs for the adapter's jar -->
               <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
             </manifest>
           </archive>

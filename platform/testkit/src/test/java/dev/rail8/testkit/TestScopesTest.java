@@ -19,6 +19,7 @@ import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Send;
 import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.adapter.Use;
+import dev.rail8.api.plugin.HttpIngress;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
@@ -145,6 +146,30 @@ class TestScopesTest {
             delivered.otherwiseEmpty().await();
 
             assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, delivered.cause()).reason(), "as on the node");
+        } finally {
+            vertx.close().await();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void withAnHttpPortAnInputMountsUnderTheAdaptersTypeWithItsFlowAddressAndLimit() {
+        Vertx vertx = Vertx.vertx();
+        try {
+            List<String> mounted = new CopyOnWriteArrayList<>();
+            HttpIngress port = (scheme, in, requests) -> {
+                mounted.add(scheme + " " + in.flow() + " " + in.settings() + " " + in.maxBodyBytes());
+                return Future.failedFuture(new IllegalStateException("only recorded"));
+            };
+            InMemoryAdapter adapter = new InMemoryAdapter();
+            ReceiveRun run = new TestScopes(FakeRuntime.create(), vertx, port).receive(adapter, adapter.describe(), "a/b",
+                    Map.of("queue", "q", HttpIngress.ADDRESS.name(), "/orders"), 64, e -> null);
+
+            run.input().adapter().http().mount(run.input(), req -> {}).otherwiseEmpty().await();
+
+            assertEquals(List.of("memory a/b {address=/orders} 64"), mounted);
+            assertEquals(HttpIngress.NONE, new TestScopes(FakeRuntime.create(), vertx).adapter(adapter, adapter.describe()).http(),
+                    "with no port, an input mounts nothing");
         } finally {
             vertx.close().await();
         }

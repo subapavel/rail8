@@ -112,7 +112,7 @@ package is not listed, and Ctrl+K finds its mappings, whose breadcrumb opens the
 node; opening, saving, compiling and testing a mapping ask the node, so they need it running. With
 `RAIL8_READ_ONLY=true` the studio saves and creates nothing.
 
-An endpoint's form is drawn from its component's settings description, which the node serves, so it needs the node
+An endpoint's form is drawn from the forms its adapter describes, which the node serves, so it needs the node
 running. It opens read-only; Edit, change a setting, Check, and Save writes the file in the working folder, changing only
 the lines of the settings you changed. Commit the change and deploy it, from the repository root in another terminal
 where `RAIL8_TOKEN` is exported:

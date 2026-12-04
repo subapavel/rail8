@@ -46,7 +46,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * to a queue nothing listens on fails. On the send side a connection sends to the partner its {@link #PARTNER} names
  * ({@link #partner}): each send streams the message's body to the partner, ends with the partner's reply or one way when it
  * gives none, and is cut, failing retryably, once its deadline has no time left, re-read on the adapter's timer. It shows the
- * smallest receive side and send side, and the tests of the platform run the contract suite over it.
+ * smallest receive side and send side, and the tests of the platform run the contract suite over it. Built with another
+ * adapter's description, it is that adapter's mock.
  *
  * @since 0.5
  */
@@ -62,13 +63,29 @@ public final class InMemoryAdapter implements Receives, Sends {
             Map.of(Direction.IN, Forms.Reach.NO_CONNECTION, Direction.OUT, Forms.Reach.CONNECTION));
 
     private final Description description;
+    private final Field<String> queueField;
+    private final Field<String> partnerField;
     private final Map<String, InputScope> listening = new ConcurrentHashMap<>();
     private final Map<String, InMemoryPartner> partners = new ConcurrentHashMap<>();
 
     /** An in-memory adapter whose callers present {@code kinds}. */
     public InMemoryAdapter(CredentialKind... kinds) {
-        this.description = Description.of("memory", Adapter.API).forms(FORMS)
-                .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).presents(kinds)).send(SendSide.of(Exchange.BOTH)).build();
+        this(Description.of("memory", Adapter.API).forms(FORMS)
+                .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).presents(kinds)).send(SendSide.of(Exchange.BOTH)).build(), QUEUE, PARTNER);
+    }
+
+    /**
+     * The mock of another adapter: it describes itself with that adapter's {@code description}, so it passes the same contract
+     * test as the adapter, and keeps its partners in memory. An input listens on the queue its flow-form field {@code queue}
+     * names, and a connection sends to the partner its connection-form field {@code partner} names; each field is one the
+     * form always sets, required or with a default. It takes no message on the adapter's own transport.
+     *
+     * @since 0.5
+     */
+    public InMemoryAdapter(Description description, Field<String> queue, Field<String> partner) {
+        this.description = Objects.requireNonNull(description, "description");
+        this.queueField = Objects.requireNonNull(queue, "queue");
+        this.partnerField = Objects.requireNonNull(partner, "partner");
     }
 
     @Override
@@ -78,7 +95,7 @@ public final class InMemoryAdapter implements Receives, Sends {
 
     @Override
     public Receive receive(InputScope input) {
-        String queue = input.get(QUEUE);
+        String queue = input.get(queueField);
         return new Receive.Listener() {
             @Override
             public Future<Void> start() {
@@ -115,7 +132,7 @@ public final class InMemoryAdapter implements Receives, Sends {
 
     @Override
     public Send send(ConnectionScope connection) {
-        String name = connection.get(PARTNER);
+        String name = connection.get(partnerField);
         Timer timer = connection.adapter().timer();
         return (out, use, message) -> new Sending(partner(name), timer, out, message).start();
     }

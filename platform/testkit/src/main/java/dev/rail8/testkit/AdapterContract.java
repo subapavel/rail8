@@ -3,7 +3,11 @@ package dev.rail8.testkit;
 import dev.rail8.api.Ack;
 import dev.rail8.api.Deadline;
 import dev.rail8.api.NackException;
+import dev.rail8.api.Body;
+import dev.rail8.api.Keys;
 import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.AdapterScope;
+import dev.rail8.api.settings.Field;
 import dev.rail8.api.adapter.ConnectionScope;
 import dev.rail8.api.adapter.Dispatch;
 import dev.rail8.api.adapter.Exchange;
@@ -72,9 +76,11 @@ import static org.junit.jupiter.api.Assertions.fail;
  * part in the adapter's protocol ({@link #send}); for the send side the values of its connection, the flow's settings
  * ({@link #sendSettings()}) and its partner ({@link #partner}). The cases of a side the adapter does not declare are skipped.
  *
- * <p>The cases: a build opens nothing and takes no message before its start; each message of the partner reaches the flow
- * once, with its body intact, and the partner gets the flow's {@link Ack}; each kind of credential the receive side presents
- * is received, and an input fails a kind it does not present; an arrival delivers once, also under two calls at once; a
+ * <p>The cases: the connection form only adds to the one recorded in the test resources; the forms' texts are ICU messages
+ * and each translation the jar carries keeps their keys and arguments; a build opens nothing and takes no
+ * message before its start; each message of the partner reaches the flow once, with its body intact, and the partner gets the
+ * flow's {@link Ack}; each kind of credential the receive side presents is received (a certificate on the node's HTTP port
+ * aside, which the port reads from the TLS session), and an input fails a kind it does not present; an arrival delivers once, also under two calls at once; a
  * body over the limit is not taken ({@link BodyNotTaken}) while the flow's own failure reaches the adapter as the flow's; a
  * body above the store's tree limit streams in; once stop began a caller is refused {@link Refused} {@code BUSY} and nothing
  * is stored; an arrival never delivered does not hold the stop; a body still streaming in when stop began is not handed to the
@@ -138,7 +144,8 @@ public abstract class AdapterContract {
     /**
      * For an adapter that receives, the partner: sends one message whose caller presented {@code presented}, its body
      * {@code body}, to the receive part of {@code started} in {@code adapter}'s protocol, and completes as the adapter answered
-     * it: with the {@link Ack} it gave its caller, or failed with the cause it answered.
+     * it: with the {@link Ack} it gave its caller, or failed when it answered a failure, with the cause it answered or, over a
+     * wire, with what the partner heard.
      */
     protected Future<Ack> send(Receives adapter, ReceiveRun started, Presented presented, ReadStream<Buffer> body) {
         throw new UnsupportedOperationException("an adapter that receives gives its partner's send");
@@ -217,14 +224,18 @@ public abstract class AdapterContract {
         Set<CredentialKind> declared = side(adapter).presentedKinds();
         Flow flow = new Flow();
         ReceiveRun run = started(receive(adapter, flow));
+        int sent = 0;
         for (CredentialKind kind : declared) {
+            // the node's HTTP port reads a certificate from the TLS session, which the port's own tests present
+            if (kind == CredentialKind.CERTIFICATE && side(adapter).isOnNodePort()) continue;
             assertTrue(settled(send(adapter, run, presented(kind), body(kind.name()))).succeeded(), kind + " is received");
+            sent++;
         }
         assertTrue(settled(run.input().arrive(nothing())).succeeded(), "a caller who presented nothing arrives");
         for (CredentialKind kind : EnumSet.complementOf(enumSet(declared))) {
             assertInstanceOf(IllegalStateException.class, settled(run.input().arrive(presented(kind))).cause(), kind + " is not presented");
         }
-        assertEquals(declared.size(), flow.got.size());
+        assertEquals(sent, flow.got.size());
         stopped(run);
     }
 
@@ -246,20 +257,54 @@ public abstract class AdapterContract {
         stopped(run);
     }
 
+    /**
+     * What a delivery hands the adapter is read where the adapter gets it, from {@code deliver}, so a partner that hears the
+     * adapter's answer only in its protocol (a status, say) still shows that the adapter answered a failure.
+     */
     @Test
     public void aBodyOverTheLimitIsNotTakenWhileTheFlowsOwnFailureIsTheFlows() {
         Receives adapter = begun();
         BodyTooLargeException flowsOwn = new BodyTooLargeException(dev.rail8.api.BlobKey.body("elsewhere", 1), 10, 5);
         Flow flow = new Flow();
-        ReceiveRun run = started(receive(adapter, flow));
-        Throwable store = settled(send(adapter, run, nothing(), new GeneratedReadStream(MAX_BYTES + 1, 64 * 1024))).cause();
+        List<Future<Ack>> delivered = new CopyOnWriteArrayList<>();
+        ReceiveRun run = started(scopes.receive(new Watched(adapter, delivered), adapter.describe(), FLOW, values(), MAX_BYTES, flow::deliver));
+        assertTrue(settled(send(adapter, run, nothing(), new GeneratedReadStream(MAX_BYTES + 1, 64 * 1024))).failed(),
+                "the partner hears a failure");
+        assertEquals(1, delivered.size(), "one delivery");
+        Throwable store = settled(delivered.getFirst()).cause();
         assertInstanceOf(BodyNotTaken.class, store, "the input store's limit: the body was not taken");
         assertInstanceOf(BodyTooLargeException.class, store.getCause());
         assertTrue(flow.got.isEmpty(), "nothing reached the flow");
         flow.failing = flowsOwn;
-        Throwable flows = settled(send(adapter, run, nothing(), body("small"))).cause();
-        assertSame(flowsOwn, flows, "the flow's own failure reaches the adapter as the flow's");
+        assertTrue(settled(send(adapter, run, nothing(), body("small"))).failed(), "the partner hears a failure");
+        assertEquals(2, delivered.size(), "one delivery more");
+        assertSame(flowsOwn, settled(delivered.getLast()).cause(), "the flow's own failure reaches the adapter as the flow's");
         stopped(run);
+    }
+
+    /**
+     * The connection form only adds to the one recorded in the test resources, {@code forms/<type>.json}: no field gone, of
+     * another type, with its {@code server()} mark or its default changed, made required or narrowed, and no new field
+     * required. Stored connection values, exports and consents outlive a release. A test without the file fails and prints
+     * what to write in it, once, for a new adapter.
+     */
+    @Test
+    public void theConnectionFormOnlyAddsToTheRecordedOne() {
+        Description d = adapter().describe();
+        RecordedForm.assertOnlyAdds(getClass(), d.type(), d.forms());
+    }
+
+    /**
+     * Every English text of the forms is an ICU message, and each file of translations the adapter's jar carries,
+     * {@code META-INF/rail8/texts/<type>/<language>.json}, holds only keys the forms declare, each an ICU message with the
+     * same argument names as its English, each of the same type; a failure names the type, the language and the key.
+     */
+    @Test
+    public void theTextsAreIcuMessagesAndEachTranslationKeepsTheKeysAndArgumentsOfTheEnglish() {
+        Adapter adapter = adapter();
+        Description d = adapter.describe();
+        assertEquals(List.of(), Translations.problems(d.type(), d.forms(), Translations.location(adapter.getClass())),
+                "the texts of adapter " + d.type() + " and its translations");
     }
 
     @Test
@@ -773,6 +818,61 @@ public abstract class AdapterContract {
                     return Future.succeededFuture();
                 }
             };
+        }
+    }
+
+    /** {@code adapter}, each of whose parts' deliveries is kept in {@code delivered} as the adapter gets it. */
+    private static final class Watched implements Receives {
+        final Receives adapter;
+        final List<Future<Ack>> delivered;
+
+        Watched(Receives adapter, List<Future<Ack>> delivered) {
+            this.adapter = adapter;
+            this.delivered = delivered;
+        }
+
+        @Override public Description describe() { return adapter.describe(); }
+
+        @Override
+        public Receive receive(InputScope input) {
+            return adapter.receive(new InputScope() {
+                @Override public AdapterScope adapter() { return input.adapter(); }
+                @Override public String key() { return input.key(); }
+                @Override public String flow() { return input.flow(); }
+                @Override public long maxBodyBytes() { return input.maxBodyBytes(); }
+                @Override public <T> T get(Field<T> field) { return input.get(field); }
+                @Override public <T> @Nullable T find(Field<T> field) { return input.find(field); }
+                @Override public void broken(Throwable cause) { input.broken(cause); }
+                @Override public Future<Arrival> arrive(Presented presented) { return input.arrive(presented).map(WatchedArrival::new); }
+            });
+        }
+
+        /** One arrival, its deliveries kept. */
+        private final class WatchedArrival implements Arrival {
+            private final Arrival arrival;
+
+            WatchedArrival(Arrival arrival) {
+                this.arrival = arrival;
+            }
+
+            @Override public String messageId() { return arrival.messageId(); }
+
+            @Override public String flow() { return arrival.flow(); }
+
+            @Override
+            public Future<Ack> deliver(Headers headers, Props props, ReadStream<Buffer> body) {
+                return kept(arrival.deliver(headers, props, body));
+            }
+
+            @Override
+            public Future<Ack> deliver(Headers headers, Props props, Keys keys, Body body) {
+                return kept(arrival.deliver(headers, props, keys, body));
+            }
+
+            private Future<Ack> kept(Future<Ack> delivery) {
+                delivered.add(delivery);
+                return delivery;
+            }
         }
     }
 

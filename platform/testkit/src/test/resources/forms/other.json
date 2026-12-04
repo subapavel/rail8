@@ -1,0 +1,56 @@
+{
+  "format" : 2,
+  "reach" : {
+    "in" : "none",
+    "out" : "connection"
+  },
+  "described" : {
+    "connection" : true,
+    "flow" : true
+  },
+  "tabs" : [ {
+    "id" : "general",
+    "label" : "General",
+    "labelKey" : "rail8.tab.general",
+    "common" : true
+  }, {
+    "id" : "retry",
+    "label" : "Retry",
+    "labelKey" : "rail8.tab.retry",
+    "common" : true
+  }, {
+    "id" : "recording",
+    "label" : "Recording",
+    "labelKey" : "rail8.tab.recording",
+    "common" : true
+  }, {
+    "id" : "security",
+    "label" : "Security",
+    "labelKey" : "rail8.tab.security",
+    "common" : true
+  } ],
+  "connection" : [ {
+    "name" : "host",
+    "type" : "text",
+    "label" : "Host",
+    "labelKey" : "other.field.host.label",
+    "help" : "The host the connection sends to.",
+    "helpKey" : "other.field.host.help",
+    "tab" : "general",
+    "required" : true,
+    "directions" : [ "out" ],
+    "server" : true
+  } ],
+  "flow" : [ {
+    "name" : "path",
+    "type" : "text",
+    "label" : "Path",
+    "labelKey" : "other.field.path.label",
+    "help" : "Where the input's callers reach it.",
+    "helpKey" : "other.field.path.help",
+    "tab" : "general",
+    "required" : true,
+    "directions" : [ "in" ]
+  } ],
+  "rules" : [ ]
+}
