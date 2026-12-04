@@ -18,7 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -40,12 +40,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * no rows (it claims nothing), then the connection's only protocol-level prepared statement ({@code pg_prepared_statements}) is
  * executed by its name — the node's SQL text and the parameter types the client prepared it with, no copy of the SQL here.
  * Assumptions: {@code claim} prepares exactly one statement, whose parameters stay $1 worker, $2 flow, $3 room, $4 lease seconds,
- * $5 node.
+ * $5 node, $6 the seqs the node holds.
+ *
+ * <p>Each plan runs twice: with nothing to skip, and with a full skip set (the 200 leased rows and the first 200 claimable ones, as
+ * a node holds rows whose leases ran out while it still runs them). With the full set the claim takes the rows after those, the
+ * UPDATE still finds them by the primary key's index condition {@code seq = any(..)}, and the skip set is only a filter in the
+ * subselect that picks them.
  *
  * <p>The bound: a claimed row costs about 15 buffers in today's custom plan on PG 17 (16 per row at room 10 and at room 64):
  * its entry in the seq-ordered index and its heap page, the re-fetch by primary key (root, leaf, heap), the new row version (heap
  * and free-space map) and an entry in each of the two indexes. 20 per row leaves headroom; the 50 fixed buffers cover the index
- * descents and the 400 leased and held rows the claim steps over at the head (under 10 heap pages). A scan of the 50 400 rows
+ * descents and the up to 600 leased, held and skipped rows the claim steps over at the head (under 10 heap pages). A scan of the 50 400 rows
  * reads every heap page of the table (over 600), above the bound at room {@value #ROOM} (250): the bound fails with the depth.
  * A Seq Scan counts when it ran (its loops above 0): a scan the plan never executes reads nothing of the queue.
  */
@@ -56,6 +61,7 @@ class PgWorkQueueClaimPlanIT {
     static final int LEASED = 200;
     static final int HELD = 200;
     static final int ROOM = 10;
+    static final int SKIPPED = 200;
     static final long BUFFERS_PER_ROW = 20;
     static final long BUFFERS_FIXED = 50;
     static final String NODE = "n1";
@@ -97,9 +103,11 @@ class PgWorkQueueClaimPlanIT {
     @AfterEach
     void closeNodePool() { nodePool.close().await(); }
 
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"force_generic_plan", "force_custom_plan"})
-    void theNodesPreparedClaimOnAFiftyThousandRowQueueScansNoTableCompilesNoJitAndReadsBuffersBoundedByItsRoom(String planCacheMode) {
+    @ParameterizedTest(name = "{0}, skipping {1}")
+    @CsvSource({"force_generic_plan, nothing", "force_generic_plan, held rows", "force_custom_plan, nothing", "force_custom_plan, held rows"})
+    void theNodesPreparedClaimOnAFiftyThousandRowQueueScansNoTableCompilesNoJitAndReadsBuffersBoundedByItsRoom(String planCacheMode, String skipping) {
+        String skip = "nothing".equals(skipping) ? "{}" : plain.query("select array_agg(seq order by seq)::text from work where id like 'l-%'"
+                + " or (id like 'm-%' and substr(id, 3)::int <= " + SKIPPED + ")").execute().await().iterator().next().getString(0);
         assertTrue(jitAvailable(), "witness: this server compiles JIT when a session allows it, so a plan without JIT is the node's doing");
         assertTrue(new PgWorkQueue(nodePool, NODE).claim("prepare", "no-such-flow", ROOM, LEASE).await().isEmpty(),
                 "the preparing claim is on a flow without rows: it takes nothing");
@@ -114,7 +122,7 @@ class PgWorkQueueClaimPlanIT {
             try {
                 conn.query("set local plan_cache_mode = " + planCacheMode).execute().await();
                 Row row = conn.query("explain (analyze, buffers, format json) execute \"" + prepared.get(0).replace("\"", "\"\"")
-                        + "\"('fix130', 't', " + ROOM + ", " + LEASE.toSeconds() + ".0, '" + NODE + "')").execute().await().iterator().next();
+                        + "\"('fix130', 't', " + ROOM + ", " + LEASE.toSeconds() + ".0, '" + NODE + "', '" + skip + "')").execute().await().iterator().next();
                 explain = row.getJsonArray(0).getJsonObject(0);
             } finally {
                 conn.query("rollback").execute().await();
@@ -136,7 +144,18 @@ class PgWorkQueueClaimPlanIT {
         long read = nodes.stream().mapToLong(PgWorkQueueClaimPlanIT::buffers).max().orElseThrow();
         long bound = BUFFERS_PER_ROW * ROOM + BUFFERS_FIXED;
 
-        assertAll(planCacheMode,
+        List<String> takes = nodes.stream().filter(n -> "w".equals(n.getString("Alias")))
+                .map(n -> n.getString("Node Type") + " " + n.getString("Index Cond", "")).toList();
+        List<String> picks = nodes.stream().filter(n -> "w1".equals(n.getString("Alias")))
+                .map(n -> n.getString("Node Type") + " cond " + n.getString("Index Cond", "") + " filter " + n.getString("Filter", "")).toList();
+
+        assertAll(planCacheMode + ", skipping " + skipping,
+                () -> assertTrue(takes.stream().anyMatch(t -> t.startsWith("Index Scan") && t.contains("= ANY")),
+                        "the UPDATE finds its rows by the primary key's seq = any(..): " + takes),
+                () -> assertTrue(picks.stream().noneMatch(p -> p.substring(p.indexOf(" cond "), p.indexOf(" filter ")).contains("<> ALL")),
+                        "the skip set, which the planner writes seq <> ALL (..), is no index condition of the subselect: " + picks),
+                () -> assertTrue(picks.stream().anyMatch(p -> p.substring(p.indexOf(" filter ")).contains("<> ALL")),
+                        "the skip set is a filter of the subselect: " + picks),
                 () -> assertEquals(ROOM, plan.getLong("Actual Rows"), "the claim took its room's worth of rows (the measurement is of a real claim)"),
                 () -> assertEquals(List.of(), seqScans, "no Seq Scan of work ran"),
                 () -> assertEquals(0L, jitFunctions, "no JIT compiled: " + jit),

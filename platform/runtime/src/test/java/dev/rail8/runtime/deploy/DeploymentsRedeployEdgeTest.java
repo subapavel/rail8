@@ -39,8 +39,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -99,7 +101,7 @@ class DeploymentsRedeployEdgeTest {
     /** {@link #counting} at the store boundary, but hasItems fails from call {@link #failHasItemsFrom} on: a queue that cannot answer. */
     final class Faulty implements WorkQueue {
         @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) { return counting.enqueue(messageId, flow, step, partitionKey); }
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) { return counting.claim(workerId, flow, max, lease); }
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) { return counting.claim(workerId, flow, max, lease, holding); }
         @Override public Future<Boolean> complete(long seq, int attempts) { return counting.complete(seq, attempts); }
         @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
             return counting.completeAndTakeNext(seq, attempts, workerId, lease);

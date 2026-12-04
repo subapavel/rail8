@@ -163,9 +163,9 @@ class PgWorkSignalsIT {
         @Override public String toString() { return claims.get() + " claims"; }
 
         @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) { return inner.enqueue(messageId, flow, step, partitionKey); }
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
             claims.incrementAndGet();
-            return inner.claim(workerId, flow, max, lease);
+            return inner.claim(workerId, flow, max, lease, holding);
         }
         @Override public Future<Boolean> complete(long seq, int attempts) { return inner.complete(seq, attempts); }
         @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {

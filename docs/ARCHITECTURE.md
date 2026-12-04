@@ -119,7 +119,9 @@ a forwarded header. A reply's `Set-Cookie` of one of those cookies is never sent
 A **worker** claims the row and runs the steps. Work is found in three ways: the node that saved the
 message hands it straight to a free worker on the same node; other nodes get a Postgres `NOTIFY` after
 the commit; and every worker also checks the table every 30 s in case a signal was lost. A claim uses
-`FOR UPDATE SKIP LOCKED` and takes a 30 s lease that the worker renews.
+`FOR UPDATE SKIP LOCKED` and takes a 30 s lease that the worker renews. A claim skips the rows that
+the node's own workers still hold, so a run whose lease ran out before it answered is not started
+again on that node; its late answer still settles the row, and a WARNING names it.
 
 ### Retry after a failure
 

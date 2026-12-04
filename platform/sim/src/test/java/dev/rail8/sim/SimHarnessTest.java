@@ -12,10 +12,12 @@ import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.function.Supplier;
 
 import static dev.rail8.sim.Check.DRAINED;
 import static dev.rail8.sim.Check.KEY_ORDER;
@@ -177,7 +179,7 @@ class SimHarnessTest {
         @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) {
             return sim.enqueue(messageId, flow, step, partitionKey);
         }
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) { return sim.claim(workerId, flow, max, lease); }
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) { return sim.claim(workerId, flow, max, lease, holding); }
         @Override public Future<Boolean> complete(long seq, int attempts) { return sim.complete(seq, attempts); }
         @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
             return sim.completeAndTakeNext(seq, attempts, workerId, lease);

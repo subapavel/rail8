@@ -16,7 +16,9 @@ import org.junit.jupiter.api.Timeout;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 import static dev.rail8.core.flow.FlowWorkerTest.LEASE;
@@ -76,7 +78,7 @@ class FlowWorkerLifecycleTest {
         DeferredRenewals(WorkQueue delegate) { this.delegate = delegate; }
 
         @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) { return delegate.enqueue(messageId, flow, step, partitionKey); }
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) { return delegate.claim(workerId, flow, max, lease); }
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) { return delegate.claim(workerId, flow, max, lease, holding); }
         @Override public Future<Boolean> complete(long seq, int attempts) { return delegate.complete(seq, attempts); }
         @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
             return delegate.completeAndTakeNext(seq, attempts, workerId, lease);
@@ -244,9 +246,10 @@ class FlowWorkerLifecycleTest {
     }
 
     /**
-     * Q-1 (D-074): a renewal fenced by attempt 1 is in flight when the claim's lease runs out and w1 claims its own item again
-     * (attempt 2), adopting the claim. The renewal then answers false — for a superseded claim, not a lost lease: nothing is
-     * logged, one renewal is scheduled a third of the lease later, fenced by attempt 2, and the item completes under attempt 2.
+     * A renewal fenced by attempt 1 is in flight when the hand-out's lease runs out, and a claim of w1 that asked what
+     * to skip before the item entered its slot returns it (attempt 2): w1 adopts it. The renewal then answers false — for a
+     * superseded claim, not a lost lease: nothing is logged about the message's lease, one renewal is scheduled a third of the
+     * lease later, fenced by attempt 2, and the item completes under attempt 2.
      */
     @Test
     void aRenewalAnsweredForASupersededClaimIsNotALoss() throws Exception {
@@ -254,23 +257,24 @@ class FlowWorkerLifecycleTest {
         FlowDefinition def = FlowDefinition.from(flow(4, List.of(RunGate.STEP, TO_PARTNER)));
         FlowBuilder b = new FlowBuilder(w.rt.runtime(), List.of(w.gate, w.crash), List.of(BuiltInStepsTest.HEADERS), w.endpoints)
                 .recording(w.store, Meter.system()).queue(queue).dlq(w.dlq).runs(w.runs);
-        Envelope in = w.accept(b.delivery(def, NO_FILES));
         FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, 5));
+        assertEquals(0, w1.poll().await(5, SECONDS), "fixture: nothing to claim, no backlog known");
+        Envelope in = w.accept(b.delivery(def, NO_FILES));
 
-        Future<Integer> round = w1.poll();
+        Future<Integer> round = w.claimBehindAHandOff(w1, "w1");
         until(() -> w.gate.entered() == 1 && w.rt.timer().pending() == 1, () -> "the run at the gate with its renewal scheduled");
-        long seq = w.queue.claimsBy("w1").get(0).items.get(0).seq();
+        long seq = w.rows.snapshot().get(0).seq();
         w.rt.clock().advance(LEASE.dividedBy(3));
         assertEquals(List.of(new DeferredRenewals.Asked(seq, 1)), queue.asked, "fixture: the renewal is in flight, fenced by attempt 1");
         assertEquals(0, w.rt.timer().pending(), "fixture: nothing scheduled while it is in flight");
-        w.rt.clock().advance(LEASE.minus(LEASE.dividedBy(3)));   // nobody extended the claim's lease: it ran out
-        w1.poll();
-        until(() -> w.queue.claimsBy("w1").size() == 2 && w.queue.claimsInFlight() == 0, () -> "w1's re-claim: " + w.queue.claims());
-        assertEquals(List.of(seq), w.queue.claimsBy("w1").get(1).items.stream().map(WorkQueue.Item::seq).toList(), "fixture: w1 claims its own item again");
+        w.rt.clock().advance(LEASE.minus(LEASE.dividedBy(3)));   // nobody extended the hand-out's lease: it ran out
+        w.queue.releaseHeld();
+        until(() -> w.queue.claimsInFlight() == 0, () -> "the held claim answered: " + w.queue.claims());
+        assertEquals(List.of(seq), w.queue.claimsBy("w1").get(1).items.stream().map(WorkQueue.Item::seq).toList(), "fixture: the claim returns w1's running item");
         assertEquals(2, w.queue.claimsBy("w1").get(1).items.get(0).attempts(), "fixture: attempt 2");
 
-        queue.open.get(0).complete(false);   // fenced by attempt 1, which w1's own claim superseded
-        assertEquals(List.of(), logs.at(Level.WARNING, in.id()), "a renewal refused for a superseded claim is no lost lease: " + logs.all());
+        queue.open.get(0).complete(false);   // fenced by attempt 1, which the adopted claim superseded
+        assertEquals(List.of(), logs.at(Level.WARNING, "lease lost"), "a renewal refused for a superseded claim is no lost lease: " + logs.all());
         assertEquals(1, w.rt.timer().pending(), "renewing goes on: one renewal scheduled");
         assertEquals(LEASE.dividedBy(3), w.rt.timer().nextDelay(), "a third of the lease on");
         w.rt.clock().advance(LEASE.dividedBy(3));

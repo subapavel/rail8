@@ -61,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -189,9 +190,9 @@ class AdminDlqRestartTest {
     /** The in-memory queue, its claims counted. */
     final WorkQueue queue = new WorkQueue() {
         @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) { return rows.enqueue(messageId, flow, step, partitionKey); }
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
             claims.incrementAndGet();
-            return rows.claim(workerId, flow, max, lease);
+            return rows.claim(workerId, flow, max, lease, holding);
         }
         @Override public Future<Boolean> complete(long seq, int attempts) { return rows.complete(seq, attempts); }
         @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {

@@ -8,7 +8,9 @@ import io.vertx.core.Future;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 
 /**
  * The simulation's claim cap over the world's queue: a claim asks for at most one item and only the driver's claim
@@ -34,9 +36,9 @@ final class ClaimCap implements WorkQueue {
         return queue.enqueue(messageId, flow, step, partitionKey);
     }
 
-    @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+    @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
         if (!runs.onDriver()) return Future.succeededFuture(List.of());
-        return queue.claim(workerId, flow, Math.min(max, 1), lease).onSuccess(items -> items.forEach(i -> claimed.accept(i, workerId)));
+        return queue.claim(workerId, flow, Math.min(max, 1), lease, holding).onSuccess(items -> items.forEach(i -> claimed.accept(i, workerId)));
     }
 
     @Override public Future<Boolean> complete(long seq, int attempts) {
