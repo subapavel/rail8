@@ -119,7 +119,6 @@ class PgIntakeHandoffIT {
     static final class Claims implements WorkQueue {
         final WorkQueue inner;
         final AtomicInteger calls = new AtomicInteger();
-        final AtomicInteger answered = new AtomicInteger();
         final List<Item> items = new CopyOnWriteArrayList<>();
 
         Claims(WorkQueue inner) { this.inner = inner; }
@@ -132,7 +131,6 @@ class PgIntakeHandoffIT {
             calls.incrementAndGet();
             return inner.claim(workerId, flow, max, lease).onComplete(done -> {
                 if (done.succeeded()) items.addAll(done.result());
-                answered.incrementAndGet();
             });
         }
         @Override public Future<Boolean> complete(long seq, int attempts) { return inner.complete(seq, attempts); }
@@ -191,6 +189,19 @@ class PgIntakeHandoffIT {
         }
     }
 
+    /**
+     * Waits until {@code workers}' worker of the flow has taken in the answer to every claim it sent: a slot of its room can be
+     * reserved, and is given straight back. While a claim is out, and until the worker has read its answer, it reserves nothing;
+     * the queue answering is not enough, the worker reads the answer after it. For a worker whose room no item fills.
+     */
+    static void claimsTakenIn(Workers workers, java.util.function.Supplier<String> what) {
+        until(() -> {
+            Optional<FlowWorker.Slot> slot = workers.reserve(FLOW);
+            slot.ifPresent(s -> s.cancel(false));
+            return slot.isPresent();
+        }, what);
+    }
+
     static FlowDefinition flow() {
         Map<String, Object> doc = new HashMap<>();
         doc.put("schemaVersion", 1);
@@ -218,7 +229,8 @@ class PgIntakeHandoffIT {
         worker = new FlowBuilder(runtime, List.of(hold), List.of(), Map.of()).recording(a.messages, Meter.system()).queue(claims)
                 .dlq(new InMemoryDlq()).workers(workers).worker(flow(), Path.of(""), NODE, new WorkerPolicy(LEASE, Duration.ofMinutes(10)));
         worker.start();
-        until(() -> claims.calls.get() == 1 && claims.answered.get() == 1, () -> "the worker's one start claim answered (A6)");
+        assertEquals(1, claims.calls.get(), "the worker's one start claim");
+        claimsTakenIn(workers, () -> "the worker took in its start claim's answer");
     }
 
     @AfterEach
@@ -373,7 +385,8 @@ class PgIntakeHandoffIT {
         until(() -> rt.timer().nextDelay().equals(LEASE), () -> "the lease-end wake armed at now + lease; next due in " + rt.timer().nextDelay());
 
         rt.clock().advance(LEASE.minusMillis(1));
-        until(() -> claims.calls.get() == 2 && claims.answered.get() == 2, () -> "the worker woken once its slot was given back; claims " + claims.calls);
+        until(() -> claims.calls.get() == 2, () -> "the worker woken once its slot was given back; claims " + claims.calls);
+        claimsTakenIn(workers, () -> "the worker took in the wake's answer");
         assertEquals(List.of(), claims.items, "nothing claims it before its lease end: still leased");
         assertEquals(List.of(), hold.entries("m-doubt"), "the in-doubt slot was cancelled, not run");
         db.pool().query("update work set locked_until = now() - interval '1 second' where id = 'm-doubt'").execute().await();   // the lease ends on the database clock

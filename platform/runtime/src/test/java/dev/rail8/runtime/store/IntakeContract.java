@@ -251,7 +251,6 @@ public abstract class IntakeContract {
     static final class CountedClaims implements WorkQueue {
         final WorkQueue inner;
         final AtomicInteger claims = new AtomicInteger();
-        final AtomicInteger answered = new AtomicInteger();
 
         CountedClaims(WorkQueue inner) { this.inner = inner; }
 
@@ -261,7 +260,7 @@ public abstract class IntakeContract {
         }
         @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
             claims.incrementAndGet();
-            return inner.claim(workerId, flow, max, lease).onComplete(done -> answered.incrementAndGet());
+            return inner.claim(workerId, flow, max, lease);
         }
         @Override public Future<Boolean> complete(long seq, int attempts) { return inner.complete(seq, attempts); }
         @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
@@ -333,7 +332,14 @@ public abstract class IntakeContract {
                 .worker(def, java.nio.file.Path.of(""), world.node(), new WorkerPolicy(Duration.ofSeconds(30), Duration.ofMinutes(10)));
         try {
             worker.start();
-            until(() -> queue.claims.get() == 1 && queue.answered.get() == 1, () -> "the worker's start claim answered: " + queue.claims + " claims");
+            assertEquals(1, queue.claims.get(), "the worker's start claim");
+            // the worker has taken in its answer once a slot of its room can be reserved (and is given straight back): until then
+            // it reserves nothing, and the save would not hand the item off; the queue answering is not enough, the worker reads after it
+            until(() -> {
+                Optional<FlowWorker.Slot> slot = world.workers().reserve(FLOW);
+                slot.ifPresent(s -> s.cancel(false));
+                return slot.isPresent();
+            }, () -> "the worker took in its start claim's answer");
 
             Envelope in = arrive("m-handoff", bytes(300, 7));
             Future<String> saved = save(in, "K-1", Promise.promise().future());
