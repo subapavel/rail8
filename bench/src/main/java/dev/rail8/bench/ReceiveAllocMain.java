@@ -160,7 +160,7 @@ public final class ReceiveAllocMain {
      * Runs {@code messages} messages through {@code path} on {@code context}, {@code batch} at a time, and answers the heap bytes
      * the process allocated meanwhile.
      */
-    private static long drive(Context context, Supplier<Future<Ack>> path, int messages, int batch) throws InterruptedException {
+    static long drive(Context context, Supplier<? extends Future<?>> path, int messages, int batch) throws InterruptedException {
         long start = allocated();
         for (int sent = 0; sent < messages; sent += batch) {
             int n = Math.min(batch, messages - sent);
@@ -178,7 +178,7 @@ public final class ReceiveAllocMain {
         return allocated() - start;
     }
 
-    private static long median(long[] values) {
+    static long median(long[] values) {
         long[] sorted = values.clone();
         Arrays.sort(sorted);
         return sorted[sorted.length / 2];

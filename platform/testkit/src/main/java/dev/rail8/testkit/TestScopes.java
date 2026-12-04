@@ -1,6 +1,19 @@
 package dev.rail8.testkit;
 
 import dev.rail8.api.Ack;
+import dev.rail8.api.Deadline;
+import dev.rail8.api.NackException;
+import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.ConnectionScope;
+import dev.rail8.api.adapter.Dispatch;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.Send;
+import dev.rail8.api.adapter.SendSide;
+import dev.rail8.api.adapter.Sends;
+import dev.rail8.api.adapter.Use;
+import io.vertx.core.AsyncResult;
+import io.vertx.core.Handler;
+import java.net.URI;
 import dev.rail8.api.BlobKey;
 import dev.rail8.api.Body;
 import dev.rail8.api.BodyTooLargeException;
@@ -52,6 +65,12 @@ import java.util.function.Function;
  * A stopped input refuses with {@link Refused} {@code BUSY}, and a body stored after its stop began is not handed on. There
  * is no HTTP port: {@link AdapterScope#http()} is {@link HttpIngress#NONE}.
  *
+ * <p>On the send side, {@link #send} builds the part with its {@link ConnectionScope} and starts its prepare in the
+ * background. Each send hands the part the envelope with its message id header set, the flow's {@link Use} and one
+ * {@link Dispatch}, which takes one of {@code sent} or {@code reply}, once, as the side's exchange allows; a reply is
+ * written under the envelope's next key within the use's largest reply. An outcome the dispatch did not produce fails the
+ * send. The part is closed once every send it took and its prepare have settled.
+ *
  * @since 0.5
  */
 public final class TestScopes implements Scopes {
@@ -60,7 +79,7 @@ public final class TestScopes implements Scopes {
 
     private final FakeRuntime rt;
     private final Vertx vertx;
-    private final Map<Receives, AdapterScope> scopes = new HashMap<>();
+    private final Map<Adapter, AdapterScope> scopes = new HashMap<>();
 
     /** Scopes over {@code rt}, their Vert.x {@code vertx}. */
     public TestScopes(FakeRuntime rt, Vertx vertx) {
@@ -69,7 +88,7 @@ public final class TestScopes implements Scopes {
     }
 
     @Override
-    public synchronized AdapterScope adapter(Receives adapter, Description description) {
+    public synchronized AdapterScope adapter(Adapter adapter, Description description) {
         return scopes.computeIfAbsent(adapter, a -> new TestAdapterScope(rt.clock(), rt.timer(), rt.ids(), vertx, HttpIngress.NONE));
     }
 
@@ -82,8 +101,29 @@ public final class TestScopes implements Scopes {
     }
 
     @Override
+    public SendRun send(Sends adapter, Description description, String key, Map<String, Object> connection) {
+        SendSide side = description.send().orElseThrow(() -> new IllegalArgumentException("adapter '" + description.type() + "' has no send side"));
+        Map<String, Object> values = new HashMap<>(description.forms().connection().defaults(Direction.OUT));
+        values.putAll(connection);
+        TestConnection scope = new TestConnection(adapter(adapter, description), key, widened(values));
+        Send part = adapter.send(scope);
+        if (part == null) throw new IllegalStateException("adapter '" + description.type() + "' built no send part");
+        TestSendRun run = new TestSendRun(description, part, scope, side.exchange());
+        run.prepare();
+        return run;
+    }
+
+    @Override
     public InMemoryBlobStore blobs() {
         return rt.blobs();
+    }
+
+    /** {@code values} without its nulls, a whole number as a {@link Long}, as the node reads a form's values. */
+    private static Map<String, Object> widened(Map<String, Object> values) {
+        Map<String, Object> typed = new HashMap<>(values);
+        typed.replaceAll((name, value) -> value instanceof Integer || value instanceof Short || value instanceof Byte ? ((Number) value).longValue() : value);
+        typed.values().removeIf(Objects::isNull);
+        return Map.copyOf(typed);
     }
 
     /** The adapter's scope: the runtime's clock, timer and ids, Vert.x, and no HTTP port. */
@@ -151,9 +191,7 @@ public final class TestScopes implements Scopes {
             this.flow = Objects.requireNonNull(flow, "flow");
             if (maxBodyBytes < 1) throw new IllegalArgumentException("maxBodyBytes must be at least 1, was " + maxBodyBytes);
             this.maxBodyBytes = maxBodyBytes;
-            Map<String, Object> typed = new HashMap<>(values);
-            typed.replaceAll((name, value) -> value instanceof Integer || value instanceof Short || value instanceof Byte ? ((Number) value).longValue() : value);
-            this.values = Map.copyOf(typed);
+            this.values = widened(values);
             this.kinds = Set.copyOf(kinds);
             this.delivery = Objects.requireNonNull(delivery, "delivery");
         }
@@ -292,6 +330,229 @@ public final class TestScopes implements Scopes {
                         input.leave();
                         answer.handle(done);
                     }));
+        }
+    }
+
+    /** One connection of one build of the send part. */
+    private static final class TestConnection implements ConnectionScope {
+        private final AdapterScope adapter;
+        private final String key;
+        private final Map<String, Object> values;
+        private final AtomicBoolean broken = new AtomicBoolean();
+        private volatile boolean retired;
+
+        TestConnection(AdapterScope adapter, String key, Map<String, Object> values) {
+            this.adapter = adapter;
+            this.key = Objects.requireNonNull(key, "key");
+            this.values = values;
+        }
+
+        @Override public AdapterScope adapter() { return adapter; }
+
+        @Override public String key() { return key; }
+
+        @Override
+        public <T> T get(Field<T> field) {
+            if (!field.alwaysSet()) throw new IllegalStateException("field '" + field.name() + "' may be unset: read it with find");
+            T value = find(field);
+            if (value == null) throw new IllegalStateException("field '" + field.name() + "' is not a field of this connection");
+            return value;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> @Nullable T find(Field<T> field) {
+            if (!field.serves(Direction.OUT)) throw new IllegalStateException("field '" + field.name() + "' does not serve the out direction");
+            return (T) values.get(field.name());
+        }
+
+        @Override
+        public void broken(Throwable cause) {
+            Objects.requireNonNull(cause, "cause");
+            if (!retired) broken.set(true);
+        }
+    }
+
+    /** One build of the send part. */
+    private final class TestSendRun implements SendRun {
+        private final Description description;
+        private final Send part;
+        private final TestConnection connection;
+        private final Exchange exchange;
+        private final Promise<Void> prepared = Promise.promise();
+        private final AtomicInteger open = new AtomicInteger();
+        private final AtomicBoolean closeAsked = new AtomicBoolean();
+        private final AtomicBoolean closing = new AtomicBoolean();
+        private final Promise<Void> closed = Promise.promise();
+
+        TestSendRun(Description description, Send part, TestConnection connection, Exchange exchange) {
+            this.description = description;
+            this.part = part;
+            this.connection = connection;
+            this.exchange = exchange;
+        }
+
+        void prepare() {
+            Thread.ofVirtual().name("testkit-prepare").start(() -> {
+                Future<Void> preparing;
+                try {
+                    preparing = Objects.requireNonNull(part.prepare(), "prepare answered no future");
+                } catch (Throwable failed) {   // an Error of the adapter's code too: the part must still close, as on the node
+                    preparing = Future.failedFuture(failed);
+                }
+                preparing.onComplete(done -> {
+                    prepared.tryComplete();
+                    closeIfDone();
+                });
+            });
+        }
+
+        @Override public ConnectionScope connection() { return connection; }
+
+        @Override
+        public Future<Envelope> send(Envelope e, String step, Map<String, Object> settings, long maxReplyBytes, Deadline deadline) {
+            if (!deadline.remaining().isPositive()) return Future.failedFuture(new NackException("deadline passed: message " + e.id() + " not sent", true));
+            Map<String, Object> values = new HashMap<>(description.forms().flow().defaults(Direction.OUT));
+            values.putAll(settings);
+            TestUse use = new TestUse(e.flow(), step, widened(values), maxReplyBytes);
+            TestDispatch dispatch = new TestDispatch(this, e.withOutboundId(), use, deadline);
+            open.incrementAndGet();
+            Future<Envelope> sent;
+            try {
+                sent = part.send(dispatch.out, use, dispatch);
+            } catch (RuntimeException thrown) {
+                dispatch.settled();
+                return Future.failedFuture(thrown);
+            }
+            if (sent == null) {
+                dispatch.settled();
+                return Future.failedFuture(new IllegalStateException("the send of message " + e.id() + " answered no future"));
+            }
+            sent.onComplete(dispatch);
+            return dispatch.outcome.future();
+        }
+
+        void left() {
+            if (open.decrementAndGet() == 0) closeIfDone();
+        }
+
+        @Override
+        public Future<Void> close() {
+            connection.retired = true;
+            closeAsked.set(true);
+            closeIfDone();
+            return closed.future();
+        }
+
+        private void closeIfDone() {
+            if (!closeAsked.get() || open.get() != 0 || !prepared.future().isComplete() || !closing.compareAndSet(false, true)) return;
+            Future<Void> done;
+            try {
+                done = Objects.requireNonNullElse(part.close(), Future.succeededFuture());
+            } catch (RuntimeException thrown) {
+                done = Future.failedFuture(thrown);
+            }
+            done.onComplete(closed);
+        }
+
+        @Override public boolean broken() { return connection.broken.get(); }
+    }
+
+    /** One flow's use of the send side. */
+    private record TestUse(String flow, String step, Map<String, Object> values, long maxReplyBytes) implements Use {
+        @Override
+        public <T> T get(Field<T> field) {
+            if (!field.alwaysSet()) throw new IllegalStateException("field '" + field.name() + "' may be unset: read it with find");
+            T value = find(field);
+            if (value == null) throw new IllegalStateException("field '" + field.name() + "' is not a field of this flow's send");
+            return value;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> @Nullable T find(Field<T> field) {
+            if (!field.serves(Direction.OUT)) throw new IllegalStateException("field '" + field.name() + "' does not serve the out direction");
+            return (T) values.get(field.name());
+        }
+
+        @Override public Optional<URI> address() { return Optional.empty(); }
+    }
+
+    /** One send. */
+    private final class TestDispatch implements Dispatch, Handler<AsyncResult<Envelope>> {
+        private static final int OPEN = 0;
+        private static final int ANSWERED = 1;
+        private static final int SETTLED = 2;
+
+        private final TestSendRun run;
+        private final Envelope out;
+        private final TestUse use;
+        private final Deadline deadline;
+        private final AtomicInteger state = new AtomicInteger();
+        private final Promise<Envelope> outcome = Promise.promise();
+        private volatile @Nullable Envelope produced;
+
+        TestDispatch(TestSendRun run, Envelope out, TestUse use, Deadline deadline) {
+            this.run = run;
+            this.out = out;
+            this.use = use;
+            this.deadline = deadline;
+        }
+
+        @Override public String messageId() { return out.id(); }
+
+        @Override public String flow() { return use.flow(); }
+
+        @Override public Deadline deadline() { return deadline; }
+
+        @Override
+        public Envelope sent(Headers headers, Props props, Keys keys) {
+            Objects.requireNonNull(headers, "headers");
+            Objects.requireNonNull(props, "props");
+            Objects.requireNonNull(keys, "keys");
+            if (run.exchange == Exchange.REQUEST_REPLY) throw new IllegalStateException("the side sends request-reply: a send ends with reply");
+            answer();
+            Envelope e = new Envelope(out.id(), out.flow(), out.step(), headers, props, keys, out.body(), out.attachments(), out.views());
+            produced = e;
+            return e;
+        }
+
+        @Override
+        public Future<Envelope> reply(Headers headers, Props props, Keys keys, ReadStream<Buffer> body) {
+            Objects.requireNonNull(headers, "headers");
+            Objects.requireNonNull(props, "props");
+            Objects.requireNonNull(keys, "keys");
+            Objects.requireNonNull(body, "body");
+            if (run.exchange == Exchange.ONE_WAY) return Future.failedFuture(new IllegalStateException("the side sends one way: a send ends with sent"));
+            try {
+                answer();
+            } catch (IllegalStateException twice) {
+                return Future.failedFuture(twice);
+            }
+            return rt.blobs().write(out.nextKey(), body, use.maxReplyBytes()).map(written -> {
+                Envelope e = new Envelope(out.id(), out.flow(), out.step() + 1, headers, props, keys, written, out.attachments(), new Views());
+                produced = e;
+                return e;
+            });
+        }
+
+        private void answer() {
+            if (state.compareAndSet(OPEN, ANSWERED)) return;
+            throw new IllegalStateException("message " + out.id() + (state.get() == SETTLED ? ": its send settled" : ": its send was answered already")
+                    + "; a send ends with one of sent or reply, once");
+        }
+
+        @Override
+        public void handle(AsyncResult<Envelope> settled) {
+            settled();
+            if (settled.failed()) outcome.fail(settled.cause());
+            else if (settled.result() != null && settled.result() == produced) outcome.complete(settled.result());
+            else outcome.fail(new IllegalStateException("the send of message " + out.id() + " completed with an envelope its dispatch did not produce"));
+        }
+
+        void settled() {
+            state.set(SETTLED);
+            run.left();
         }
     }
 

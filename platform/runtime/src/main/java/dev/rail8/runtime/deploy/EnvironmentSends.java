@@ -8,6 +8,7 @@ import dev.rail8.api.Outbound;
 import dev.rail8.api.Producer;
 import dev.rail8.api.Timer;
 import dev.rail8.core.flow.ConnectionSends;
+import dev.rail8.runtime.adapter.SendGeneration;
 import dev.rail8.runtime.config.ConnectionState;
 import dev.rail8.runtime.config.Environment;
 import io.vertx.core.Future;
@@ -27,9 +28,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * The sends through connections over the node's {@link Environment}: one producer per connection and version, shared by every
  * flow and step that sends through it. Each attempt reads one snapshot. When the connection's version there differs from its
- * producer's, higher or lower, the attempt builds a new producer from the snapshot's values and the old one closes once every
- * attempt that took it settled; at most {@value #MAX_CLOSING} old producers of one connection close at once, and an attempt
- * that would need one more waits for one to close, at most its own time. An activation that changes or removes a connection
+ * producer's, higher or lower, or when its producer, an adapter's send part, reported the connection broken, the attempt
+ * builds a new producer from the snapshot's values and the old one closes once every attempt that took it settled; at most
+ * {@value #MAX_CLOSING} old producers of one connection close at once, and an attempt that would need one more waits for one to close, at most its own time. An activation that changes or removes a connection
  * retires its producer at once, within that limit. A connection that cannot serve fails the attempt retryably, naming the
  * connection and the reason ({@link Serving#problem}).
  */
@@ -75,7 +76,7 @@ final class EnvironmentSends implements ConnectionSends {
                 Promise<Void> closed;
                 synchronized (pool) {
                     Held current = pool.current;
-                    if (current != null && current.version == values.version()) return current.take();
+                    if (current != null && current.version == values.version() && !current.broken()) return current.take();
                     if (current == null || pool.closing.size() < MAX_CLOSING) {
                         Held built = build(key, adapter, values, pool);
                         if (current != null) pool.retire(current);
@@ -159,6 +160,7 @@ final class EnvironmentSends implements ConnectionSends {
         void retire(Held held) {
             if (held.retired) return;
             held.retired = true;
+            if (held.producer instanceof SendGeneration generation) generation.retire();
             closing.add(held);
             if (held.open == 0) held.close();
         }
@@ -193,6 +195,11 @@ final class EnvironmentSends implements ConnectionSends {
             this.version = version;
             this.producer = producer;
             this.target = target;
+        }
+
+        /** Whether its producer, an adapter's send part, reported its connection broken: an attempt then needs a fresh one. */
+        boolean broken() {
+            return producer instanceof SendGeneration generation && generation.broken();
         }
 
         /** One more attempt holds it. Under the pool's lock. */

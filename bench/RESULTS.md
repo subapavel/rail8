@@ -1670,3 +1670,22 @@ Java 25.0.5.
 The first cut asked the flow's virtual thread for its Vert.x context to answer the caller, which builds that thread's locals for
 every message, and built the flow thread's name per message. The endpoint now names the thread once and hands the answer to the
 caller's context without asking.
+
+## Send path allocation — an adapter's send part against a legacy producer
+
+`SendAllocMain` (`java -cp bench/target/rail8-bench-*.jar:bench/target/lib/* dev.rail8.bench.SendAllocMain`): heap bytes the
+process allocates per send, over every thread. The legacy path is a plugin's producer that sets the message id header, the work
+the node now does for an adapter, and answers the envelope as sent. The native path is the node's producer of a connection: the
+envelope with its message id header, one object that is the send's dispatch and the flow's use, the part answering `sent` at
+once, and the outcome checked against what the dispatch produced. Neither reads the body or touches a socket. 500 sends at a time
+on one event-loop context; 50 000 warm-up sends each, then 9 rounds of 200 000, the two paths taking turns to go first. 4 cores,
+Java 25.0.5.
+
+| path | B/send, median of 9 rounds |
+|---|---|
+| legacy producer | 472 |
+| adapter send part | 624 |
+
+The 152 B more are the dispatch, the promise of the checked outcome and the envelope `sent` builds. Before this, no adapter with
+a send side ran; the legacy producers' path is unchanged but for one check per attempt of whether the connection's part reported
+it broken.
