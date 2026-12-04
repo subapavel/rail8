@@ -18,6 +18,8 @@ import java.util.TreeMap;
  * In-memory {@link Membership} with the rules of the Postgres one, its leases on an injected {@link Clock}: a lease is live
  * up to and including its end, expired after it. Single process only; for tests and for {@code InMemoryWorkQueue}, which asks
  * it whether a holder is {@link #live} and whether a restarted node's old items {@link #waits wait} for its old lease to end.
+ * Its {@link #inputs()} are the holdings of exclusive inputs beside its rows: a join stamps the old incarnation's holdings free
+ * after its lease end, under the same lock, so a grant to that incarnation lands before the join or not at all.
  *
  * @since 0.1
  */
@@ -32,9 +34,16 @@ public final class InMemoryMembership implements Membership {
 
     private final Clock clock;
     private final Map<String, Member> members = new TreeMap<>();   // by node id: the expired peers come in that order
+    private final InMemoryInputs inputs;
 
     public InMemoryMembership(Clock clock) {
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.inputs = new InMemoryInputs(this);
+    }
+
+    /** The holdings of exclusive inputs kept beside these rows, on the same clock and lock. */
+    public InMemoryInputs inputs() {
+        return inputs;
     }
 
     @Override public synchronized Future<Long> join(String node, Duration lease) {
@@ -48,6 +57,7 @@ public final class InMemoryMembership implements Membership {
             fence = old.oldFence();
             if (old.leaseUntil() != null) fence = later(fence, old.leaseUntil());
         }
+        inputs.stamp(node, old == null ? null : old.leaseUntil());   // the old incarnation's holdings: free after its lease end
         members.put(node, new Member(epoch, now.plus(lease), fence));
         return Future.succeededFuture(epoch);
     }
@@ -79,6 +89,17 @@ public final class InMemoryMembership implements Membership {
             released.add(e.getKey());
         }
         return Future.succeededFuture(released);
+    }
+
+    /** {@code node}'s incarnation {@code epoch} has a row nobody released: whether its lease ran out or not. */
+    synchronized boolean holds(String node, long epoch) {
+        Member m = members.get(node);
+        return m != null && m.epoch() == epoch && m.leaseUntil() != null;
+    }
+
+    /** The clock the leases are measured by. */
+    Instant now() {
+        return clock.instant();
     }
 
     /** {@code node} has a row nobody released: its items are its own, whether its lease ran out or not. */
