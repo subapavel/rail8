@@ -315,11 +315,11 @@ public final class InMemoryInputs implements Inputs {
 
     /**
      * The membership's join of {@code node}: every holding of its earlier incarnations is freed, no grant before {@code oldLeaseEnd},
-     * and the next grant waits for the old holder's fence: a forced handoff.
+     * and the next grant waits for the old holder's fence: a forced handoff. A run now a round's grant consumed is pending again.
      */
     void stamp(String node, Instant oldLeaseEnd) {
         synchronized (members) {
-            rows.replaceAll((place, r) -> node.equals(r.holder()) ? r.free(r.forced(), oldLeaseEnd) : r);
+            rows.replaceAll((place, r) -> node.equals(r.holder()) ? r.unused(r.forced(), oldLeaseEnd) : r);
         }
     }
 
