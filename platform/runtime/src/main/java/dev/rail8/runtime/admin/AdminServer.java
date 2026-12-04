@@ -25,6 +25,7 @@ import dev.rail8.core.record.Page;
 import dev.rail8.core.record.Snapshot;
 import dev.rail8.core.record.StepCpu;
 import dev.rail8.ingress.ServerCertificate;
+import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.runtime.access.Access;
 import dev.rail8.runtime.access.AccessRefused;
 import dev.rail8.runtime.access.Action;
@@ -237,7 +238,7 @@ import java.util.stream.Collectors;
  * when it brings a command of the command line, and {@code items} empty without modules.
  *
  * <p>Every {@code /admin/**} request goes in one order. First the browser guard: a request that carries an {@code Origin}
- * header, or a {@code Sec-Fetch-Site} other than {@code none}, is 403 {@code {error, code: "browser"}}: what a browser sends,
+ * or a {@code Referer} header, or a {@code Sec-Fetch-Site} other than {@code none}, is 403 {@code {error, code: "browser"}}: what a browser sends,
  * never the CLI. Then {@code POST /admin/sessions}, the login, takes no credential; on a listener that refuses logins
  * ({@link Config#refusesLogins}: plain HTTP on a bind other than loopback, without {@code RAIL8_ADMIN_TLS=off}) it is 403
  * {@code {error, code: "tls-required"}} before its body is read, and so is any request that presents a session's credential
@@ -1099,17 +1100,16 @@ public final class AdminServer {
     }
 
     /**
-     * Lets the request on unless a browser sent it: an {@code Origin} header, whatever its value, or a {@code Sec-Fetch-Site}
-     * other than {@code none} (a typed URL), each copy of a repeated one read, is 403 {@code {error, code: "browser"}}. The CLI
-     * and curl send neither.
+     * Lets the request on unless a browser sent it, read as the node's HTTP port reads it ({@link SharedHttpPort#fromBrowser}):
+     * an {@code Origin} or a {@code Referer} header, whatever its value, or a {@code Sec-Fetch-Site} other than {@code none} (a
+     * typed URL), each copy of a repeated one read, is 403 {@code {error, code: "browser"}}. The CLI and curl send none of them.
      */
     private static void browserGuard(RoutingContext ctx) {
-        HttpServerRequest req = ctx.request();
-        if (req.getHeader(HttpHeaders.ORIGIN) == null && req.headers().getAll("Sec-Fetch-Site").stream().allMatch("none"::equals)) {
+        if (!SharedHttpPort.fromBrowser(ctx.request().headers())) {
             ctx.next();
         } else {
             answer(ctx.response(), refusal(AccessRefused.forbidden(RefusalCode.BROWSER,
-                    "the admin API does not answer a browser: a request with Origin or Sec-Fetch-Site other than none is refused", Map.of(), Set.of()), false));
+                    "the admin API does not answer a browser: a request with Origin, Referer or Sec-Fetch-Site other than none is refused", Map.of(), Set.of()), false));
         }
     }
 
