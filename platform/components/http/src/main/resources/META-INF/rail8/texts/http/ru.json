@@ -2,7 +2,7 @@
   "http.field.url.label": "URL",
   "http.field.url.help": "URL http или https, на который отправляются запросы: схема, хост, порт и префикс пути, например https://partner.example/api. Без имени пользователя и пароля.",
   "http.field.timeoutMs.label": "Тайм-аут (мс)",
-  "http.field.timeoutMs.help": "Сколько может длиться запрос, в миллисекундах.",
+  "http.field.timeoutMs.help": "Сколько может длиться запрос, в миллисекундах, включая ожидание соединения.",
   "http.field.poolSize.label": "Размер пула",
   "http.field.poolSize.help": "Сколько соединений с партнёром держится открытыми самое большее.",
   "http.field.address.label": "Адрес",

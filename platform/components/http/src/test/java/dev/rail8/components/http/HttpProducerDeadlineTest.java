@@ -102,7 +102,11 @@ class HttpProducerDeadlineTest {
             NackException bounded = assertInstanceOf(NackException.class, failureOf(p.send(tagged("bounded"), CALL, () -> Duration.ofMinutes(1))),
                     "a bounded send with a minute left still times out after timeoutMs");
             assertTrue(bounded.retryable(), bounded.toString());
-            assertEquals(List.of("plain", "bounded"), tags, "both reached the partner");
+            // timeoutMs covers the wait for a connection as well as the answer: a send can time out before its request is
+            // written, so the partner sees the sends in order, possibly without the last ones, and nothing else
+            List<String> seen = List.copyOf(tags);
+            assertTrue(seen.size() <= 2 && seen.equals(List.of("plain", "bounded").subList(0, seen.size())),
+                    "the partner saw a prefix of [plain, bounded]: " + seen);
         } finally {
             p.close().await();
         }
