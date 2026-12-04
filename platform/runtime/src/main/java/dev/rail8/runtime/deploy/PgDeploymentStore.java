@@ -59,8 +59,9 @@ import java.util.function.Supplier;
  * <p>The exclusive inputs a package's flows run are rows of {@code inputs}, one per place: a save given them marks the package's
  * other rows gone and upserts its own (flow, revision and mode replaced, the gone mark cleared, the holding never touched), and a
  * delete marks every row of the package's flows gone, each in the write's transaction. {@link #ensureInput} makes the row of an
- * input deployed before deploys wrote them, on {@code pool} under {@code pg_try_advisory_xact_lock(294, 0)}, which conflicts with
- * the pool's lock, and only while the package's record still has the content that runs it.
+ * input deployed before deploys wrote them, on {@code pool}: only when its place has none, then under
+ * {@code pg_try_advisory_xact_lock(294, 0)}, which conflicts with the pool's lock, and only while the package's record still has
+ * the content that runs it.
  *
  * <p>The pool's lock is the session advisory lock {@code (294, 0)} ({@code 0x0126}), taken with {@code pg_try_advisory_lock} on
  * a connection of its own, opened for the one holder and never pooled: its writes run on that connection, and closing it frees
@@ -118,6 +119,7 @@ public final class PgDeploymentStore implements DeploymentStore {
     /** Whether the pool's lock was free, taken until the transaction ends. */
     private static final String TRY_LOCK_TX = "select pg_try_advisory_xact_lock(294, 0)";
     /** The row of an exclusive input ($1 place, $2 flow, $3 revision) when it has none and package $4's record has content $5. */
+    private static final String HAS_ROW = "select exists (select 1 from inputs where place = $1)";
     private static final String INPUT_MISSING = "insert into inputs (place, flow, revision, mode) select $1, $2, $3, 'connection' "
             + "where exists (select 1 from deployments where package = $4 and content = $5) on conflict (place) do nothing";
     /** Marks each flow package $1's row runs at-least-once that is not in $2, with a copy of the row. */
@@ -255,9 +257,12 @@ public final class PgDeploymentStore implements DeploymentStore {
 
     @Override
     public Future<Boolean> ensureInput(String name, String content, ExclusiveInput input) {
-        return PgTx.inTransaction(pool, conn -> conn.query(TRY_LOCK_TX).execute().compose(taken -> {
-            if (!taken.iterator().next().getBoolean(0)) return Future.succeededFuture(false);
-            return conn.preparedQuery(INPUT_MISSING).execute(Tuple.of(input.place(), input.flow(), input.revision(), name, content)).map(true);
+        return PgTx.inTransaction(pool, conn -> conn.preparedQuery(HAS_ROW).execute(Tuple.of(input.place())).compose(has -> {
+            if (has.iterator().next().getBoolean(0)) return Future.succeededFuture(true);   // nothing to write: a deploy's lock is left alone
+            return conn.query(TRY_LOCK_TX).execute().compose(taken -> {
+                if (!taken.iterator().next().getBoolean(0)) return Future.succeededFuture(false);
+                return conn.preparedQuery(INPUT_MISSING).execute(Tuple.of(input.place(), input.flow(), input.revision(), name, content)).map(true);
+            });
         }));
     }
 
