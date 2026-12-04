@@ -23,6 +23,7 @@
   "frame.git.refused.descriptionAt": "Bis RAIL8_GIT_USER und RAIL8_GIT_TOKEN wieder funktionieren, schlägt ein Deployment fehl, und ein Knoten, der mit leerem Git-Cache neu startet, kommt ohne seine Pakete hoch. Nachrichten fließen weiter. Letzte Prüfung des Knotens: {reason} um {at}.",
   "frame.group.account": "Konto",
   "frame.group.administration": "Verwaltung",
+  "frame.group.configure": "Configure",
   "frame.group.design": "Design",
   "frame.group.monitor": "Monitor",
   "frame.group.overview": "Übersicht",

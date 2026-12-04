@@ -23,6 +23,7 @@
   "frame.git.refused.descriptionAt": "Пока RAIL8_GIT_USER и RAIL8_GIT_TOKEN снова не заработают, развёртывание не удаётся, а узел, перезапущенный с пустым кешем git, поднимается без своих пакетов. Сообщения продолжают идти. Последняя проверка узла: {reason} в {at}.",
   "frame.group.account": "Учётная запись",
   "frame.group.administration": "Администрирование",
+  "frame.group.configure": "Configure",
   "frame.group.design": "Design",
   "frame.group.monitor": "Monitor",
   "frame.group.overview": "Обзор",

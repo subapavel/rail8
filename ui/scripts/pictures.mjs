@@ -210,6 +210,8 @@ const SCENES = {
   'canvas-de': [...studio, tab('Definition'), target('OrderId'), speak('Deutsch')],
   'canvas-cs': [...studio, tab('Definition'), target('OrderId'), speak('Čeština')],
   'canvas-ru': [...studio, tab('Definition'), target('OrderId'), speak('Русский')],
+  systems: [visit('developer'), menu('Systems')],
+  'systems-cs': [visit('developer'), menu('Systems'), speak('Čeština')],
   secrets: [visit('developer'), menu('Secrets'), expand('Secrets', 'partner.sftp')],
   'secrets-key': [visit('developer'), menu('Secrets'), reveal('Keys of the live nodes')],
   'secrets-new-value': [...secrets, press('New secret'), fill('Name', 'billing.api'), fill('Value', 'picture only')],
