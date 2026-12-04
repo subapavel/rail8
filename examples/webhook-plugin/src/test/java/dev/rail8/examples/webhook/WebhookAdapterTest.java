@@ -158,7 +158,7 @@ class WebhookAdapterTest {
                 sent.otherwiseEmpty().await();
                 NackException nack = assertInstanceOf(NackException.class, sent.cause(), status + ": " + sent.cause());
                 assertEquals(status == 429 || status >= 500, nack.retryable(), status + ": " + nack);
-                assertTrue(nack.reason().contains("why: " + status), "the partner's reason travels: " + nack.reason());
+                assertEquals("HTTP " + status + " from partner", nack.reason(), "the status and the connection, nothing of the partner's answer");
             } finally {
                 run.close().await();
                 partner.close().await();

@@ -62,8 +62,8 @@ import java.util.concurrent.TimeoutException
  * flow's {@code path}, optional, added to the URL). A send POSTs the message's body, streamed from a fresh {@code open()}, with
  * its headers, among them its id in {@code x-message-id}. A 204 means the partner took the message, which goes on as it was
  * ({@link Dispatch#sent}); any other 2xx is the reply, whose body goes on as the next step's ({@link Dispatch#reply}). Any
- * other status fails the send with a {@link NackException} whose reason holds the start of the response's body: retryable for
- * 429 and 5xx, final otherwise. A send that times out fails retryably, and so does one still open when the message's
+ * other status fails the send with a {@link NackException} whose reason names the status and the connection only, never the
+ * response's body, which may hold what the partner tells only of the message: retryable for 429 and 5xx, final otherwise. A send that times out fails retryably, and so does one still open when the message's
  * deadline runs out: its request is reset.
  *
  * <p><b>What is HTTP here.</b> The parts marked {@code HTTP:} are this adapter's protocol, which an adapter of another protocol
@@ -120,9 +120,6 @@ final class WebhookAdapter implements Receives, Sends {
     /** Headers that describe one connection, never copied from a message to a request or a response, or back. */
     private static final Set<String> HOP_BY_HOP =
             Set.of('content-length', 'transfer-encoding', 'connection', 'host', 'keep-alive', 'upgrade', 'expect', 'te', 'trailer')
-
-    /** How much of a refusal's response body the send's failure names. */
-    static final int REASON_BYTES = 512
 
     @Override
     Description describe() {
@@ -307,19 +304,15 @@ final class WebhookAdapter implements Receives, Sends {
             }
             if (status.intdiv(100) == 2) return message.reply(headers(res.headers()), out.props(), out.keys(), res)
             boolean retryable = status == 429 || status.intdiv(100) == 5
-            head(res).compose { String reason -> Future.<Envelope> failedFuture(new NackException("HTTP $status from $name: $reason", retryable)) }
+            drain(res).compose { Void drained -> Future.<Envelope> failedFuture(new NackException("HTTP $status from $name", retryable)) }
         }
 
-        /** The first {@value #REASON_BYTES} bytes of the response body as text; the rest is read and dropped. */
-        private static Future<String> head(HttpClientResponse res) {
-            Promise<String> done = Promise.promise()
-            Buffer kept = Buffer.buffer()
-            res.exceptionHandler { Throwable failure -> done.tryComplete(kept.toString()) }
-            res.endHandler { Void end -> done.tryComplete(kept.toString()) }
-            res.handler { Buffer chunk ->
-                int room = REASON_BYTES - kept.length()
-                if (room > 0) kept.appendBuffer(chunk, 0, Math.min(room, chunk.length()))
-            }
+        /** The response body read to its end and dropped, so the connection can carry the next request. */
+        private static Future<Void> drain(HttpClientResponse res) {
+            Promise<Void> done = Promise.promise()
+            res.exceptionHandler { Throwable failure -> done.tryComplete() }
+            res.endHandler { Void end -> done.tryComplete() }
+            res.handler { Buffer chunk -> }
             res.resume()
             done.future()
         }
