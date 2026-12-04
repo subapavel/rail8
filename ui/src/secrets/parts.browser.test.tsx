@@ -10,9 +10,14 @@ describe('a user of a secret in words', () => {
     expect(userWords(textsIn('cs'), { kind: 'flow', id: 'orders/order-in', kinds: [] })).toBe('Tok order-in v balíčku orders');
   });
 
-  test('names a flow of no package by its name alone, and a connection by its name', () => {
+  test('names a flow of no package by its name alone', () => {
+    expect(userWords(textsIn('en'), { kind: 'flow', id: 'order-in', kinds: [] })).toBe('Flow order-in');
+  });
+
+  test('names a connection by its name, its system and its system\'s partner, never by the key that joins them', () => {
     const en = textsIn('en');
-    expect(userWords(en, { kind: 'flow', id: 'order-in', kinds: [] })).toBe('Flow order-in');
-    expect(userWords(en, { kind: 'connection', id: 'erp', kinds: [] })).toBe('Connection erp');
+    expect(userWords(en, { kind: 'connection', id: 'erp/rest', kinds: [] })).toBe('Connection rest of erp');
+    expect(userWords(en, { kind: 'connection', id: 'acme/erp/rest', kinds: [] })).toBe('Connection rest of erp (acme)');
+    expect(userWords(textsIn('cs'), { kind: 'connection', id: 'acme/erp/rest', kinds: [] })).toBe('Connection rest, System erp (acme)');
   });
 });

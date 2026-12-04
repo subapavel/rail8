@@ -26,12 +26,18 @@ const IN_PACKAGE_WORDS: Record<string, string> = {
 
 /**
  * A user of a secret in words: a flow, whose id is its package and its name joined by a slash, reads "Flow order-in in
- * orders"; any other user, such as a connection, reads by its id; a kind of user the screen does not know shows its id.
+ * orders"; a connection, whose id is its system's partner if it has one, its system and its name joined by slashes, reads
+ * "Connection rest of erp (acme)"; any other user reads by its id; a kind of user the screen does not know shows its id.
  */
 export function userWords({ t }: Texts, user: SecretUser): string {
   const cut = user.id.lastIndexOf('/');
   if (Object.hasOwn(IN_PACKAGE_WORDS, user.kind) && cut > 0) {
     return t(IN_PACKAGE_WORDS[user.kind]!, { name: user.id.slice(cut + 1), package: user.id.slice(0, cut) });
+  }
+  const segments = user.id.split('/');
+  if (user.kind === 'connection' && (segments.length === 2 || segments.length === 3)) {
+    const [name, system, partner] = segments.reverse();
+    return partner === undefined ? t('secrets.user.connectionOf', { name, system }) : t('secrets.user.connectionOfPartner', { name, system, partner });
   }
   return Object.hasOwn(USER_WORDS, user.kind) ? t(USER_WORDS[user.kind]!, { id: user.id }) : `${user.kind} ${user.id}`;
 }
