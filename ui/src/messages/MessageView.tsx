@@ -2,13 +2,14 @@ import { ReloadOutlined } from '@ant-design/icons';
 import { ProCard } from '@ant-design/pro-components';
 import { Alert, Badge, Button, Descriptions, Empty, Flex, Statistic, Table, theme, Typography, type TableColumnsType } from 'antd';
 import { useEffect, useState } from 'react';
-import { auditAction, AuditHow } from '../audit';
+import { auditAction, auditActor, AuditHow } from '../audit';
+import { connectionParts } from '../keys';
 import { msg, say, useText, type Message } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
-import { account, byAttempt, duration, INGRESS, latestState, type Row, type WaitReason } from './progress';
+import { account, byAttempt, duration, flowWords, INGRESS, latestState, type Row, type WaitReason } from './progress';
 
 export interface MessageViewProps {
   api: AdminApi;
@@ -168,7 +169,7 @@ export function MessageView({ api, id }: MessageViewProps) {
             size="small"
             column={2}
             items={[
-              { key: 'flow', label: t('messages.flow'), children: timeline.flow },
+              { key: 'flow', label: t('messages.flow'), children: flowWords(texts, timeline.flow) },
               { key: 'started', label: t('messages.startedAt'), children: timeline.steps.length === 0 ? '-' : byStart(timeline.steps)[0]!.startedAt },
               { key: 'attempts', label: t('messages.attempts'), children: accounted.attempts.length },
               ...(accounted.otherNanos > 0 ? [{ key: 'other', label: t('messages.otherTime'), children: duration(texts, accounted.otherNanos) }] : []),
@@ -268,15 +269,23 @@ function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; o
   );
 }
 
-/** A step's name, and below it the connection a send went through, when it went through one. */
+/**
+ * A step's name, and below it the connection a send went through, when it went through one: by its name, its system and
+ * the system's partner, or by its key when the key has another shape.
+ */
 function StepName({ step }: { step: StepRecord }) {
   const { t } = useText();
   const connection = step.versions?.connection;
   if (connection === undefined) return step.name;
+  const parts = connectionParts(connection);
+  let words = t('messages.step.connection', { connection });
+  if (parts !== null) {
+    words = parts.partner === undefined ? t('messages.step.connectionOf', parts) : t('messages.step.connectionOfPartner', { ...parts, partner: parts.partner });
+  }
   return (
     <Flex vertical>
       {step.name}
-      <Typography.Text type="secondary">{t('messages.step.connection', { connection })}</Typography.Text>
+      <Typography.Text type="secondary">{words}</Typography.Text>
     </Flex>
   );
 }
@@ -446,7 +455,7 @@ function MessageAudit({ api, id }: { api: AdminApi; id: string }) {
             columns={[
               { title: t('messages.audit.when'), dataIndex: 'at', width: 240 },
               { title: t('audit.action'), key: 'action', render: (_, row) => auditAction(texts, row) },
-              { title: t('audit.who'), dataIndex: 'actor' },
+              { title: t('audit.who'), dataIndex: 'actor', render: (_, row) => auditActor(texts, row) },
               { title: t('messages.audit.how'), key: 'how', render: (_, row) => <AuditHow row={row} /> },
             ]}
           />

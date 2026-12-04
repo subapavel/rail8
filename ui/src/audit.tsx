@@ -1,4 +1,5 @@
 import { useText, type Texts } from './language';
+import { connectionParts, flowParts } from './keys';
 
 /** How a caller proved who it is, as the audit records it; `declared` for rows written before users existed. */
 export type Via = 'session' | 'token' | 'emergency-key' | 'shared-token' | 'local' | 'declared';
@@ -71,40 +72,51 @@ export function AuditHow({ row }: { row: Pick<AuditRow, 'via'> }) {
   return <>{VIAS.includes(row.via) ? t(`audit.via.${row.via}`) : row.via}</>;
 }
 
-/** The kinds of thing an audit row's subject names, each with the words of `audit.subject.<kind>`. */
 /** The kinds of subject named by one name after the kind, each with the text `audit.subject.<kind>`. */
 const SUBJECTS: readonly string[] = ['user', 'message', 'package', 'secret'];
 
+/** The subjects that are one thing of their own, each with the text `audit.subject.<id>`. */
+const SINGLE_SUBJECTS: Record<string, string> = {
+  'token-ceiling': 'audit.subject.tokenCeiling',
+  'emergency-key': 'audit.subject.emergencyKey',
+  'config/mocks': 'audit.subject.mocks',
+  'config/import': 'audit.subject.import',
+};
+
 /**
  * What an audit row acted on, for people, in `texts`' language. The node writes a subject as its kind and its key joined
- * by slashes; each reads by its names and their relations:
+ * by slashes, or as the id of a thing of its own; each reads by its names and their relations:
  * - `user/anna`, `message/m-1`, `package/orders`, `secret/bank.tls`: "User anna", and so on;
- * - `repository/orders`, the repository a package is deployed from: "Package orders";
+ * - `repository/orders`, the repository a package is deployed from: "Repository orders";
  * - `artifact/orders/order-in`, a flow in its package: "Flow order-in in orders";
  * - `config/connection/acme/erp/rest`, a connection of a system of a partner: "Connection rest of erp (acme)"; without
  *   the partner, `config/connection/erp/rest`: "Connection rest of erp";
  * - `config/system/acme/erp`, a system of a partner: "System erp (acme)"; without the partner: "System erp";
- * - `config/mocks` and `config/import`: "Mocks" and "Configuration".
+ * - `token-ceiling`, `emergency-key`, `config/mocks` and `config/import`: "The longest life of a token", "Emergency key",
+ *   "Mocks" and "Configuration".
  * A subject of another shape shows as it is.
  */
 export function auditSubject({ t }: Texts, subject: string): string {
-  const [kind, ...rest] = subject.split('/');
-  const key = rest.join('/');
-  if (kind === undefined || rest.length === 0) return subject;
-  if (SUBJECTS.includes(kind)) return t(`audit.subject.${kind}`, { name: key });
-  if (kind === 'repository') return t('audit.subject.package', { name: key });
-  if (kind === 'artifact' && rest.length === 2) return t('audit.subject.flowIn', { name: rest[1], package: rest[0] });
-  if (kind !== 'config') return subject;
-  const [config, ...segments] = rest;
-  if (config === 'mocks' && segments.length === 0) return t('audit.subject.mocks');
-  if (config === 'import' && segments.length === 0) return t('audit.subject.import');
-  if (config === 'connection' && (segments.length === 2 || segments.length === 3)) {
-    const [name, system, partner] = segments.reverse();
+  if (Object.hasOwn(SINGLE_SUBJECTS, subject)) return t(SINGLE_SUBJECTS[subject]!);
+  const cut = subject.indexOf('/');
+  const kind = subject.slice(0, cut);
+  const key = subject.slice(cut + 1);
+  if (cut <= 0) return subject;
+  if (SUBJECTS.includes(kind) || kind === 'repository') return t(`audit.subject.${kind}`, { name: key });
+  const flow = kind === 'artifact' ? flowParts(key) : null;
+  if (flow !== null) return t('audit.subject.flowIn', flow);
+  const connection = key.startsWith('connection/') && kind === 'config' ? connectionParts(key.slice('connection/'.length)) : null;
+  if (connection !== null) return connectionWords(connection);
+  const system = key.startsWith('system/') && kind === 'config' ? key.slice('system/'.length).split('/') : [];
+  if (system.length === 1) return t('audit.subject.system', { name: system[0] });
+  if (system.length === 2) return t('audit.subject.systemOfPartner', { name: system[1], partner: system[0] });
+  return subject;
+
+  function connectionWords({ name, system, partner }: { name: string; system: string; partner?: string }) {
     return partner === undefined ? t('audit.subject.connection', { name, system }) : t('audit.subject.connectionOfPartner', { name, system, partner });
   }
-  if (config === 'system' && (segments.length === 1 || segments.length === 2)) {
-    const [name, partner] = segments.reverse();
-    return partner === undefined ? t('audit.subject.system', { name }) : t('audit.subject.systemOfPartner', { name, partner });
-  }
-  return subject;
 }
+
+/** Who acted, for people: the emergency key in words, anyone else by their name. */
+export const auditActor = ({ t }: Texts, row: Pick<AuditRow, 'actor' | 'via'>): string =>
+  row.via === 'emergency-key' && row.actor === 'emergency-key' ? t('audit.via.emergency-key') : row.actor;

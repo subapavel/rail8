@@ -9,7 +9,9 @@ describe('what an audit row acted on, in words', () => {
     expect(auditSubject(en, 'message/m-1')).toBe('Message m-1');
     expect(auditSubject(en, 'package/orders')).toBe('Package orders');
     expect(auditSubject(en, 'secret/bank.tls')).toBe('Secret bank.tls');
-    expect(auditSubject(en, 'repository/orders')).toBe('Package orders');
+    expect(auditSubject(en, 'repository/orders')).toBe('Repository orders');
+    expect(auditSubject(en, 'token-ceiling')).toBe('The longest life of a token');
+    expect(auditSubject(en, 'emergency-key')).toBe('Emergency key');
     expect(auditSubject(en, 'artifact/orders/order-in')).toBe('Flow order-in in orders');
     expect(auditSubject(en, 'config/connection/erp/rest')).toBe('Connection rest of erp');
     expect(auditSubject(en, 'config/connection/acme/erp/rest')).toBe('Connection rest of erp (acme)');
