@@ -124,7 +124,10 @@ class PluginsCommandTest {
         plugin("http.jar", CliPlugins.ShippedScheme.class);
         Ran ran = run("validate", PACKAGE.toString(), "--plugins", plugins.toString());
         assertEquals(1, ran.exit(), ran.toString());
-        assertEquals(List.of("problem: plugin shipped-scheme: the scheme http is module http's already; a plugin adds and never replaces"), ran.problems());
+        assertEquals(1, ran.problems().size(), ran.toString());
+        String problem = ran.problems().getFirst();
+        assertTrue(problem.startsWith("problem: adapter dev.rail8.components.http.HttpAdapter of ")
+                && problem.endsWith(": the type http is plugin shipped-scheme's scheme already"), problem);
     }
 
     /** A plugin's component whose HTTP prefix a node's start would refuse, the platform's own or a shipped component's, is the one problem. */
