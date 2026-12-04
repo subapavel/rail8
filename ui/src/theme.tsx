@@ -22,7 +22,7 @@ export const useRail8Mode = () => useContext(ModeContext);
 const preference = 'rail8.theme';
 
 /** The global tokens of both modes, which differ only in colour. */
-const TOKEN = { fontFamily: 'Inter, "Segoe UI", sans-serif', fontSize: 16, borderRadius: 5 };
+const TOKEN = { fontFamily: 'Inter, "Segoe UI", sans-serif', fontSize: 16, borderRadius: 5 }; // untranslated: the names of fonts
 
 /** A table's rows stand as tall as a control with its label: the compact size's small cells, padded by `paddingSM` above and below. */
 const ROW_PADDING = theme.getDesignToken({ algorithm: theme.compactAlgorithm, token: TOKEN }).paddingSM;
