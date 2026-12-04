@@ -89,10 +89,14 @@ public final class NodeLease implements Fence, AutoCloseable {
     /**
      * What the fence has left, live: {@code fenceUntil - now} while joined and not superseded (negative once past it), else 0.
      * It is open — {@link #getAsBoolean} — while the node is not superseded and its last renewed send is less than half a lease ago.
-     * A read takes no lock: the message path reads the fence at each claim, send and settle.
+     * A read takes no lock: the message path reads the fence at each claim, send and settle. It reads the fields first and the
+     * clock after them, so a renew answered during the read, whose fence may already have ended, is never set against a time read
+     * before it.
      */
     @Override public long openNanos() {
-        return openNanos(nanos.getAsLong());
+        if (!joined || superseded) return 0;
+        long until = fenceUntil;
+        return until - nanos.getAsLong();
     }
 
     /** Stops the renewals; an answer in flight is ignored and its deadline cancelled. The fence closes as it would without renewals. */
