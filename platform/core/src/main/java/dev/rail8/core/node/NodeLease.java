@@ -47,10 +47,10 @@ public final class NodeLease implements Fence, AutoCloseable {
 
     private final Object lock = new Object();
     private long epoch;                  // guarded by lock: the join's
-    private boolean joined;              // guarded by lock
-    private long fenceUntil;             // guarded by lock: on nanos; meaningful once joined
+    private volatile boolean joined;     // written under lock, read without it
+    private volatile long fenceUntil;    // written under lock, read without it: on nanos; meaningful once joined
     private long openSince;              // guarded by lock: the start of the fence's current open stretch
-    private boolean superseded;          // guarded by lock
+    private volatile boolean superseded; // written under lock, read without it
     private long renews;                 // guarded by lock: the renews sent
     private long outstanding;            // guarded by lock: the number of the renew sent and neither answered nor abandoned, 0 for none
     private boolean failing;             // guarded by lock: the last renew failed or was abandoned (its WARNING logged)
@@ -77,8 +77,8 @@ public final class NodeLease implements Fence, AutoCloseable {
         return Future.<Long>future(p -> membership.join(node, lease).onComplete(p)).map(joinedAs -> {
             synchronized (lock) {
                 epoch = joinedAs;
+                fenceUntil = s + halfNanos;   // before joined: a reader that sees joined sees this fence
                 joined = true;
-                fenceUntil = s + halfNanos;
                 openSince = s;
                 if (!closed) tick = timer.schedule(renew, this::tick);
             }
@@ -89,11 +89,10 @@ public final class NodeLease implements Fence, AutoCloseable {
     /**
      * What the fence has left, live: {@code fenceUntil - now} while joined and not superseded (negative once past it), else 0.
      * It is open — {@link #getAsBoolean} — while the node is not superseded and its last renewed send is less than half a lease ago.
+     * A read takes no lock: the message path reads the fence at each claim, send and settle.
      */
     @Override public long openNanos() {
-        synchronized (lock) {
-            return openNanos(nanos.getAsLong());
-        }
+        return openNanos(nanos.getAsLong());
     }
 
     /** Stops the renewals; an answer in flight is ignored and its deadline cancelled. The fence closes as it would without renewals. */
