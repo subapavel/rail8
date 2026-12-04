@@ -516,8 +516,10 @@ describe('Messages', () => {
 
     const audit = page.getByRole('table', { name: 'Audit of the message' });
     const rows = audit.getByRole('row');
-    await expect.element(rows.nth(1)).toHaveTextContent('2026-11-17T10:05:00ZViewed the payload after step 1annaSession 0123456789abcdef');
-    await expect.element(rows.nth(2)).toHaveTextContent('2026-11-17T10:02:00ZRetriedci-deployToken fedcba9876543210');
+    await expect.element(rows.nth(1)).toHaveTextContent('2026-11-17T10:05:00ZViewed the payload after step 1annaSession');
+    expect(rows.nth(1).element().textContent).not.toContain('0123456789abcdef');
+    await expect.element(rows.nth(2)).toHaveTextContent('2026-11-17T10:02:00ZRetriedci-deployToken');
+    expect(rows.nth(2).element().textContent).not.toContain('fedcba9876543210');
     expect(api.audit).toHaveBeenCalledWith('m-1');
 
     await page.getByRole('button', { name: 'Show older' }).click();

@@ -2,7 +2,7 @@ import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns } from '@ant-design/pro-components';
 import { Alert, Button, Flex, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AUDIT_ACTIONS, auditAction, auditActionName, AuditHow } from '../audit';
+import { AUDIT_ACTIONS, auditAction, auditActionName, AuditHow, auditSubject } from '../audit';
 import { useText, type Texts } from '../language';
 import { Page } from '../Page';
 import type { AuditApi, AuditEntry, AuditQuery } from './api';
@@ -82,7 +82,7 @@ const columnsIn = (texts: Texts): ProColumns<AuditEntry>[] => [
     fieldProps: { showSearch: true, virtual: false, placeholder: texts.t('audit.anyAction') },
     render: (_, row) => auditAction(texts, row),
   },
-  { title: texts.t('audit.subject'), dataIndex: 'subject', search: false, render: (_, row) => row.subject },
+  { title: texts.t('audit.subject'), dataIndex: 'subject', search: false, render: (_, row) => auditSubject(texts, row.subject) },
   { title: texts.t('audit.who'), dataIndex: 'actor', search: false, render: (_, row) => row.actor },
   { title: texts.t('users.how'), key: 'how', search: false, render: (_, row) => <AuditHow row={row} /> },
   {
@@ -97,7 +97,7 @@ const columnsIn = (texts: Texts): ProColumns<AuditEntry>[] => [
 /**
  * The administrator's Audit screen: the whole audit, newest first, a page at a time with Load more, narrowed by a user's
  * name, an action and a time when the search form is submitted. Each row shows when, what was done to what, who did it, and
- * how they proved who they are with the id of their session or token. Export CSV reads every page of the rows the form keeps,
+ * how they proved who they are. Export CSV reads every page of the rows the form keeps,
  * up to 100,000, and saves them as a CSV file; a longer list asks for a narrower time.
  */
 export function AuditList({ api, now = BROWSER_CLOCK, save = saveWithLink }: AuditListProps) {

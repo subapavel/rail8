@@ -99,7 +99,8 @@ describe('the My tokens screen', () => {
     render('my-tokens', { ...seed(), maxDays: 120 });
     await expect.element(page.getByRole('heading', { level: 1, name: 'My tokens' })).toBeVisible();
     await expect.element(page.getByText(/The tokens of alice for the command line.*A token lives at most 120 days\./)).toBeVisible();
-    await expect.element(rowIn('Your tokens', 'laptop')).toMatchTextContent(/laptop.*aaaa000000000001.*Nov 1, 2026, 10:00 UTC by alice.*Jan 30, 2027, 10:00 UTC.*Nov 24, 2026, 08:00 UTC/);
+    await expect.element(rowIn('Your tokens', 'laptop')).toMatchTextContent(/laptop.*Nov 1, 2026, 10:00 UTC by alice.*Jan 30, 2027, 10:00 UTC.*Nov 24, 2026, 08:00 UTC/);
+    expect(page.getByRole('table', { name: 'Your tokens' }).element().textContent).not.toContain('aaaa000000000001');
     expect(rowIn('Your tokens', 'cli').query()).toBeNull();
   });
 
@@ -171,7 +172,8 @@ describe('the Tokens screen', () => {
     await expect.element(page.getByText('365 days')).toBeVisible();
     await expect.element(page.getByText('90 days')).toBeVisible();
     const table = page.getByRole('table', { name: 'Tokens that expire soon' });
-    await expect.element(table).toMatchTextContent(/anna.*cli.*bbbb000000000001.*Nov 30, 2026, 10:00 UTC.*ci-deploy.*nightly.*Dec 8, 2026, 09:00 UTC/);
+    await expect.element(table).toMatchTextContent(/anna.*cli.*Nov 30, 2026, 10:00 UTC.*ci-deploy.*nightly.*Dec 8, 2026, 09:00 UTC/);
+    expect(table.element().textContent).not.toContain('bbbb000000000001');
     expect(rowIn('Tokens that expire soon', 'later').query()).toBeNull();
     expect(rowIn('Tokens that expire soon', 'laptop').query()).toBeNull();
     expect(rowIn('Tokens that expire soon', 'gone').query()).toBeNull();
