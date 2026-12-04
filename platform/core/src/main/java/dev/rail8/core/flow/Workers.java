@@ -23,6 +23,7 @@ public final class Workers {
 
     private final Map<String, FlowWorker> started = new ConcurrentHashMap<>();
     private final Map<String, Set<FlowWorker>> holders = new ConcurrentHashMap<>();
+    private volatile boolean closing;
 
     /** A registry with no worker in it. */
     public Workers() {
@@ -50,6 +51,23 @@ public final class Workers {
     /** {@link #wake} for every flow with a started worker here. */
     public void wakeAll() {
         for (FlowWorker worker : started.values()) worker.wake("on a wake of every flow");
+    }
+
+    /**
+     * The node closes past the drain of its flows: from now on its workers send no settle again. A settle whose try fails or is
+     * withheld is given up at once, and a settle with a try armed to be sent again is given up with the cause of the try before it,
+     * so no worker waits on the timer or the stores the node closes next. Each given-up settle takes the path of a failed one.
+     */
+    public void closing() {
+        closing = true;
+        for (Set<FlowWorker> of : holders.values()) {
+            for (FlowWorker worker : of) worker.giveUpResends();
+        }
+    }
+
+    /** Whether {@link #closing()} was called: a worker reads it before it arms a settle's next try. */
+    boolean isClosing() {
+        return closing;
     }
 
     /** {@code worker} runs {@code flow} here from now on, in the place of any worker started for it before, and is one of its holders. */

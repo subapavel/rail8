@@ -46,6 +46,7 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -717,6 +718,60 @@ class FlowWorkerLateSettleTest {
         assertEquals(1, queue.count("unkeyed"), queue.calls.toString());
         assertEquals(1, w.resentSettles());
         assertEquals(1, gate.entered(), "the message ran once");
+    }
+
+    /**
+     * The node closes past its drain before the complete fails: the settle is given up at once, with no try armed after it — the
+     * timer would refuse one. The item leaves the running ones, the round fails with the complete's failure, and nothing was sent
+     * again.
+     */
+    @Test
+    void aCompleteThatFailsOnceTheNodeClosesIsGivenUpAtOnce() {
+        queued(null);
+        IllegalStateException failed = new IllegalStateException("the batch statement failed");
+        queue.failNext("unkeyed", failed);
+        timer.refuse(Duration.ofSeconds(1));   // a try armed after the failed one would end the round with the timer's throw
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP), RETRY, Duration.ofHours(1));
+        workers.closing();
+        gate.open();
+
+        Future<Integer> round = w.poll();
+        until(round::isComplete, () -> "the round ended: " + queue.calls);
+        assertTrue(round.failed());
+        assertSame(failed, round.cause());
+        assertEquals(0, w.unsettled());
+        assertEquals(List.of(), resendWarnings(), "no try armed: " + logs.all());
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        assertEquals(1, queue.count("unkeyed"), "sent once: " + queue.calls);
+        assertEquals(0, w.resentSettles());
+    }
+
+    /**
+     * The complete fails and its next try is armed; the node then closes past its drain. The armed try is dropped and the settle given
+     * up with the complete's failure, as at its window's end: the item leaves the running ones with the give-up's WARNING, and when the
+     * try's second comes nothing is sent.
+     */
+    @Test
+    void aTryArmedWhenTheNodeClosesIsDroppedAndTheSettleGivenUp() {
+        queued(null);
+        queue.failNext("unkeyed", new IllegalStateException("the batch statement failed"));
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP), RETRY, Duration.ofHours(1));
+        gate.open();
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the complete failed: " + queue.calls);
+        assertEquals(1, w.unsettled(), "the item is kept while its next try is armed");
+        assertEquals(List.of(), giveUpWarnings());
+
+        workers.closing();
+        until(() -> w.unsettled() == 0, () -> "given up: " + queue.calls);
+        List<String> gaveUp = giveUpWarnings();
+        assertEquals(1, gaveUp.size(), logs.all().toString());
+        assertTrue(gaveUp.get(0).contains("the batch statement failed"), gaveUp.get(0));
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        assertEquals(1, queue.count("unkeyed"), "the armed try was not sent: " + queue.calls);
+        assertEquals(0, w.resentSettles());
     }
 
     /**
