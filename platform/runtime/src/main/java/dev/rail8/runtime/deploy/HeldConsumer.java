@@ -2,10 +2,12 @@ package dev.rail8.runtime.deploy;
 
 import dev.rail8.api.Consumer;
 import dev.rail8.api.Timer;
+import dev.rail8.api.adapter.Mode;
 import dev.rail8.core.node.Inputs;
 import dev.rail8.runtime.adapter.InputGate;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.Objects;
@@ -42,7 +44,7 @@ import java.util.function.UnaryOperator;
  * <p>{@link #stop} gives the place up: it closes the gate, stops the inner once its start settled, releases the holding once
  * that stop settled, and completes as that stop did; while it claims and holds nothing it completes at once.
  */
-final class HeldConsumer implements Consumer {
+final class HeldConsumer implements Consumer, Claimer {
 
     private static final System.Logger LOG = System.getLogger(HeldConsumer.class.getName());
 
@@ -53,17 +55,21 @@ final class HeldConsumer implements Consumer {
     interface Places {
 
         /** Takes {@code place} for {@code consumer}: false while another consumer of this node has it. */
-        boolean take(String place, HeldConsumer consumer);
+        boolean take(String place, Claimer consumer);
 
         /** Gives {@code place} up, when {@code consumer} has it. */
-        void leave(String place, HeldConsumer consumer);
+        void leave(String place, Claimer consumer);
 
         /** The consumer that has {@code place} now, if any. */
-        Optional<HeldConsumer> of(String place);
+        Optional<Claimer> of(String place);
 
         /** Releases {@code holding} through the node's queue; completes once that settled, never failed. */
         Future<Void> release(Inputs.Holding holding);
+
+        /** Releases {@code holding} after its {@code round} ran, with its {@code result}, through the node's queue; completes once that settled, never failed. */
+        Future<Void> release(Inputs.Holding holding, Inputs.Round round, Inputs.Result result);
     }
+
 
     /** Why a generation does not take its place: another one of this node still has it, and why. */
     static final class StillHeld extends IllegalStateException {
@@ -147,16 +153,16 @@ final class HeldConsumer implements Consumer {
                 state = State.DONE;
                 left.tryComplete();
                 return Future.failedFuture(taken ? new IllegalStateException("flow '" + flow + "': its input was stopped as it started")
-                        : still(places.of(place).orElse(null)));
+                        : still(node, place, places.of(place).orElse(null)));
             }
             next = timer.schedule(Duration.ZERO, this::ask);
         }
         return Future.succeededFuture();
     }
 
-    /** Why the place is not taken: the cause the consumer that has it gives, or that one is being stopped. */
-    private StillHeld still(HeldConsumer other) {
-        String why = other == null ? null : other.stalled;
+    /** Why {@code node} did not take {@code place}: the cause the consumer {@code other} that has it gives, or that one is being stopped. */
+    static StillHeld still(String node, String place, @Nullable Claimer other) {
+        String why = other == null ? null : other.stalled();
         return new StillHeld(why != null ? why : "node " + node + " still holds input '" + place + "' for a generation that is being stopped");
     }
 
@@ -165,14 +171,25 @@ final class HeldConsumer implements Consumer {
         return broken.future();
     }
 
-    /** The revision this generation claims. */
-    String revision() {
+    @Override public String revision() {
         return revision;
     }
 
-    /** Whether it claims its place now: a tick lists it. */
-    synchronized boolean claiming() {
+    @Override public Mode mode() {
+        return Mode.CONNECTION;
+    }
+
+    @Override public synchronized boolean claiming() {
         return state == State.CLAIMING && !stopping;
+    }
+
+    @Override public @Nullable String stalled() {
+        return stalled;
+    }
+
+    /** Never: a lasting holding is granted with no round. */
+    @Override public void granted(Inputs.Holding granted, Inputs.Round round) {
+        throw new IllegalStateException("flow '" + flow + "': input '" + place + "' is held by one lasting connection, not in rounds");
     }
 
     /** The timer's task while barred: the barrier asked on a virtual thread, never on the timer's thread. */
@@ -207,7 +224,7 @@ final class HeldConsumer implements Consumer {
      *
      * @throws IllegalStateException when it no longer claims: the queue releases the holding
      */
-    void granted(Inputs.Holding granted) {
+    @Override public void granted(Inputs.Holding granted) {
         synchronized (this) {
             if (stopping || state != State.CLAIMING) throw new IllegalStateException("flow '" + flow + "' no longer claims input '" + place + "'");
             state = State.HELD;

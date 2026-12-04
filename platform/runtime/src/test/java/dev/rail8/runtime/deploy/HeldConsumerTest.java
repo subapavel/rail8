@@ -87,13 +87,18 @@ class HeldConsumerTest {
 
     /** The node's places: one consumer per place, every release logged and answered at once. */
     final class Places implements HeldConsumer.Places {
-        final Map<String, HeldConsumer> held = new ConcurrentHashMap<>();
+        final Map<String, Claimer> held = new ConcurrentHashMap<>();
 
-        @Override public boolean take(String place, HeldConsumer consumer) { return held.putIfAbsent(place, consumer) == null; }
+        @Override public boolean take(String place, Claimer consumer) { return held.putIfAbsent(place, consumer) == null; }
 
-        @Override public void leave(String place, HeldConsumer consumer) { held.remove(place, consumer); }
+        @Override public void leave(String place, Claimer consumer) { held.remove(place, consumer); }
 
-        @Override public Optional<HeldConsumer> of(String place) { return Optional.ofNullable(held.get(place)); }
+        @Override public Optional<Claimer> of(String place) { return Optional.ofNullable(held.get(place)); }
+
+        @Override
+        public Future<Void> release(Inputs.Holding holding, Inputs.Round round, Inputs.Result result) {
+            throw new AssertionError("a lasting holding runs no round");
+        }
 
         @Override
         public Future<Void> release(Inputs.Holding holding) {
