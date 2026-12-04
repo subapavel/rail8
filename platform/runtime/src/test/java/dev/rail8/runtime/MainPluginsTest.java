@@ -127,7 +127,7 @@ class MainPluginsTest {
     void aPluginsComponentOfAShippedSchemeStopsTheStart() throws IOException {
         Run run = start(plugin("http.jar", PluginFixtures.ShippedScheme.class));
         assertEquals(1, run.started().code());
-        assertTrue(run.err().startsWith("rail8: the node did not start: ") && run.err().contains("plugin shipped-scheme: the scheme http is module http's already"),
+        assertTrue(run.err().startsWith("rail8: the node did not start: ") && run.err().contains("the type http is plugin shipped-scheme's scheme already"),
                 run.err());
     }
 }

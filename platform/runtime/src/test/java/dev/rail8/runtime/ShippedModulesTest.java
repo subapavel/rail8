@@ -74,7 +74,8 @@ class ShippedModulesTest {
             assertEquals(List.of("direct", "sftp", "acme", "http"), schemes(plugins.components(context())), "the modules, the plugin's, then the adapters");
             assertEquals(List.of("jq", "mapping", "xsd", "xslt", "sign"), types(plugins.steps()));
             assertEquals(List.of("xpath", "upper"), plugins.languages().stream().map(Expressions::language).toList());
-            assertTrue(plugins.describe().getLast().startsWith("plugin acme 1.0 "), plugins.describe().toString());
+            List<String> described = plugins.describe();
+            assertTrue(described.get(described.size() - 2).startsWith("plugin acme 1.0 ") && described.getLast().startsWith("adapter http "), described.toString());
         }
     }
 
