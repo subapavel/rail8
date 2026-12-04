@@ -106,16 +106,14 @@ public final class OneNodeInputs implements Inputs {
         if (r == null || !held.remove(holding.place(), holding.token())) return Future.succeededFuture(Optional.empty());
         Instant now = clock.instant();
         r.failures = result.outcome() == Outcome.FAILED ? r.failures + 1 : 0;
-        if (r.plan == round.plan()) {
-            Instant next = round.nextSlot();
-            Instant earlier = switch (result.outcome()) {
-                case DONE -> next;
-                case CUT -> now;
-                case FAILED -> now.plus(Inputs.retryAfter(r.failures));
-            };
-            r.lastSlot = round.consumed();
-            r.nextAt = earlier.isBefore(next) ? earlier : next;
-        }
+        Instant next = round.nextSlot();   // the plan is the grant's: no tick changes a place's schedule while it is held
+        Instant earlier = switch (result.outcome()) {
+            case DONE -> next;
+            case CUT -> now;
+            case FAILED -> now.plus(Inputs.retryAfter(r.failures));
+        };
+        r.lastSlot = round.consumed();
+        r.nextAt = earlier.isBefore(next) ? earlier : next;
         Duration wait = r.nextAt.isAfter(now) ? Duration.between(now, r.nextAt) : Duration.ZERO;
         return Future.succeededFuture(Optional.of(new Due(holding.place(), wait, false, false)));
     }
