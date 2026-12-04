@@ -34,20 +34,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
- * A failed handler future is answered by the failure's {@link Fault.Kind}; anything that is no fault is a 500, a checked
- * exception a handler throws (sneakily, as an interrupted {@code await} does) included. The answer carries a fixed text per
+ * A failed flow is answered by the failure's {@link Fault.Kind}; anything that is no fault is a 500, a checked
+ * exception the flow throws (sneakily, as an interrupted {@code await} does) included. The answer carries a fixed text per
  * status and the message's id; the failure's own message is in the log only.
  */
 @Timeout(30)
-class HttpConsumerStatusTest {
+class HttpInputStatusTest {
 
     static Vertx vertx;
     static HttpClientAgent raw;
     static Context rawContext;   // every call of raw starts on it
     static SharedHttpPort port;
     final FakeRuntime rt = FakeRuntime.create();
-    final HttpComponent http = new HttpComponent(vertx, rt.blobs(), rt.ids(), rt.timer(), port);
-    HttpComponent.HttpConsumer consumer;
+    final Parts parts = new Parts(vertx, rt.blobs(), rt.ids(), rt.timer(), port);
+    Parts.Input input;
 
     /** A failure that says what kind it is and nothing else. */
     static final class TestFault extends RuntimeException implements Fault {
@@ -61,7 +61,7 @@ class HttpConsumerStatusTest {
         vertx = Vertx.vertx();
         raw = vertx.createHttpClient();
         rawContext = vertx.getOrCreateContext();
-        port = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
+        port = SharedHttpPort.loopback(vertx, Map.of("http", HttpAdapter.PREFIX)).await();
     }
 
     @AfterAll
@@ -73,19 +73,19 @@ class HttpConsumerStatusTest {
 
     @AfterEach
     void down() {
-        if (consumer != null) consumer.stop().await();
+        if (input != null) input.stop().await();
     }
 
     record Answer(int status, MultiMap headers, String body) {}
 
     Answer post(String failureCase) {
-        return OneContext.call(rawContext, () -> raw.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(consumer.url().orElseThrow().toString()))
+        return OneContext.call(rawContext, () -> raw.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(input.url().orElseThrow().toString()))
                 .compose(req -> { req.putHeader("x-case", failureCase); return req.send(Buffer.buffer("<x/>")); })
                 .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.headers(), b.toString())))).await();
     }
 
     @Test
-    void aFaultFromTheHandlerIsAnsweredByItsKind() {
+    void aFaultOfTheFlowIsAnsweredByItsKind() {
         Map<String, RuntimeException> failures = new LinkedHashMap<>();
         failures.put("malformed", new TestFault(Fault.Kind.MALFORMED, "the body is not xml"));
         failures.put("invalid", new TestFault(Fault.Kind.INVALID, "validation failed at step 'validate': no Id"));
@@ -95,8 +95,8 @@ class HttpConsumerStatusTest {
         failures.put("no-fault", new IllegalStateException("boom"));
         failures.put("partner-5xx", new HttpStatusException(500, "partner exploded"));
         failures.put("partner-4xx", new HttpStatusException(404, "no such partner path"));
-        consumer = (HttpComponent.HttpConsumer) http.consumer(Uses.in("orders", "/in", 1024), (Envelope e) -> Future.<Ack>failedFuture(failures.get(e.headers().get("x-case"))));
-        consumer.start().await();
+        input = parts.input("orders", "/in", 1024, (Envelope e) -> Future.<Ack>failedFuture(failures.get(e.headers().get("x-case"))));
+        input.start().await();
 
         Map<String, Integer> expected = new LinkedHashMap<>();
         expected.put("malformed", 400);
@@ -118,7 +118,7 @@ class HttpConsumerStatusTest {
             }
             assertEquals(c.getValue(), a.status(), c.getKey() + ": " + a.body());
             assertEquals(texts.get(c.getValue()), a.body(), c.getKey() + ": the body is the fixed text of its status, never the failure's message");
-            String id = a.headers().get(HttpComponent.H_MESSAGE_ID);
+            String id = a.headers().get(HttpAdapter.H_MESSAGE_ID);
             assertTrue(id != null && id.startsWith("m-"), c.getKey() + ": the answer names the message: " + id);
             String detail = failures.get(c.getKey()).getMessage();
             assertTrue(lines.stream().anyMatch(line -> line.contains("message " + id + " of flow orders answered " + c.getValue()) && line.contains(detail)),
@@ -137,14 +137,14 @@ class HttpConsumerStatusTest {
     }
 
     @Test
-    void aHandlerThrowingACheckedExceptionIsAnswered500() throws Exception {
+    void aFlowThrowingACheckedExceptionIsAnswered500() throws Exception {
         Map<String, Exception> thrown = new LinkedHashMap<>();
         thrown.put("io", new IOException("disk gone"));
         thrown.put("interrupted", new InterruptedException("woken by the stop deadline"));
-        consumer = (HttpComponent.HttpConsumer) http.consumer(Uses.in("orders", "/in", 1024), (Envelope e) -> { throw sneaky(thrown.get(e.headers().get("x-case"))); });
-        consumer.start().await();
+        input = parts.input("orders", "/in", 1024, (Envelope e) -> { throw sneaky(thrown.get(e.headers().get("x-case"))); });
+        input.start().await();
         for (Map.Entry<String, Exception> c : thrown.entrySet()) {
-            Future<Answer> answered = OneContext.call(rawContext, () -> raw.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(consumer.url().orElseThrow().toString()).setTimeout(5_000))
+            Future<Answer> answered = OneContext.call(rawContext, () -> raw.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(input.url().orElseThrow().toString()).setTimeout(5_000))
                     .compose(req -> { req.putHeader("x-case", c.getKey()); return req.send(Buffer.buffer("<x/>")); })
                     .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.headers(), b.toString()))));
             try {
@@ -152,7 +152,7 @@ class HttpConsumerStatusTest {
             } catch (TimeoutException pending) {
                 fail(c.getKey() + ": no answer within 10 s");
             }
-            assertTrue(answered.succeeded(), c.getKey() + ": a handler that throws a checked exception is answered, not left hanging: " + answered.cause());
+            assertTrue(answered.succeeded(), c.getKey() + ": a flow that throws a checked exception is answered, not left hanging: " + answered.cause());
             Answer a = answered.result();
             assertEquals(500, a.status(), c.getKey() + ": " + a.body());
             assertEquals("the flow failed", a.body(), c.getKey() + ": the body is the fixed text, never the failure's message");

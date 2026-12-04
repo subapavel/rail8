@@ -1,7 +1,8 @@
 package dev.rail8.runtime;
 
 import dev.rail8.api.BlobKey;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.deploy.GitRepos;
 import dev.rail8.runtime.journal.Journal;
 import dev.rail8.runtime.journal.JournalIndexEntry;
@@ -137,7 +138,7 @@ class AtLeastOnceIntakeIT {
     Node startNode(Map<String, String> env) throws Exception {
         SaxonXml xml = new SaxonXml();
         NodeConfig config = NodeConfig.from(env);
-        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())),
+        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)),
                 Stream.concat(xml.steps().stream(), new XsdValidate().steps().stream()).toList(), xml.languages()));
         nodes.add(node);
         return node;
@@ -176,7 +177,7 @@ class AtLeastOnceIntakeIT {
             db.query("drop trigger refuse_work on work").execute().await();
             HttpResponse<String> accepted = NodeIT.send(client, "POST", node.httpPort(), "/http/in", InvoiceAsyncIT.invoice("INV-1", "S1"), "application/xml");
             assertEquals(202, accepted.statusCode(), "the retry is accepted once the enqueue succeeds: " + accepted.body());
-            String id = accepted.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow();
+            String id = accepted.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow();
             assertEquals(1, count("select count(*) from messages where id = $1 and step = 0", id), "its ingress row is committed at the 202");
             assertEquals(1, count("select count(*) from body_refs where message_id = $1 and step = 0 and node = 'node-a'", id), "so is its body's ref, on this node");
             assertEquals(0, count("select count(*) from bodies"), "and no bodies row: the body is a journal record (CORE-4c2)");

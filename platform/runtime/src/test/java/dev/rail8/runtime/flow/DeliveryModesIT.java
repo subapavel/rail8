@@ -10,7 +10,10 @@ import dev.rail8.api.Headers;
 import dev.rail8.api.Keys;
 import dev.rail8.api.Props;
 import dev.rail8.api.Runtime;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
+import dev.rail8.api.plugin.ComponentContext;
+import dev.rail8.api.Consumer;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.runtime.time.VertxTimer;
 import dev.rail8.core.batch.BatchingWriter;
@@ -126,7 +129,7 @@ class DeliveryModesIT {
     PgMessageStore store;
     PgWorkQueue queue;
     PgDlq dlq;
-    HttpComponent.HttpConsumer consumer;
+    Consumer consumer;
     FlowDefinition def;
     FlowWorker worker;
 
@@ -136,7 +139,7 @@ class DeliveryModesIT {
         vertx = Vertx.vertx();
         caller = vertx.createHttpClient();
         callerContext = vertx.getOrCreateContext();
-        httpPort = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
+        httpPort = SharedHttpPort.loopback(vertx, Map.of("http", HttpAdapter.PREFIX)).await();
         PgConnectOptions connect = new PgConnectOptions().setHost(pg.getHost()).setPort(pg.getMappedPort(5432))
                 .setDatabase(pg.getDatabaseName()).setUser(pg.getUsername()).setPassword(pg.getPassword()).setCachePreparedStatements(true);
         pool = PgBuilder.pool().connectingTo(connect).with(new PoolOptions().setMaxSize(8)).using(vertx).build();
@@ -175,10 +178,10 @@ class DeliveryModesIT {
         FlowBuilder builder = builder(blobs, store, queue, dlq);
         Function<Envelope, Future<Ack>> delivery = builder.delivery(def, DEMO);
         worker = builder.worker(def, DEMO, "w1");
-        HttpComponent http = new HttpComponent(vertx, blobs, ids, new VertxTimer(vertx), httpPort);
+        AdapterComponent http = AdapterComponent.begun(new HttpAdapter(), new ComponentContext(vertx, blobs, ids, new VertxTimer(vertx), java.time.Clock.systemUTC(), httpPort));
         EndpointConfig in = new EndpointConfig("http-in", URI.create("http://127.0.0.1:0/in"),
                 Map.of("address", "/in", "flow", def.id(), "maxBodyBytes", def.maxBodyBytes()));
-        consumer = (HttpComponent.HttpConsumer) http.consumer(EndpointUse.inbound(http.forms(), in, def.id(), def.maxBodyBytes()), delivery);
+        consumer = http.consumer(EndpointUse.inbound(http.forms(), in, def.id(), def.maxBodyBytes()), delivery);
         consumer.start().await();
     }
 
@@ -216,9 +219,9 @@ class DeliveryModesIT {
 
     /** Posts the order; the answer, whenever it comes. */
     Future<Answer> post() {
-        return OneContext.call(callerContext, () -> caller.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(consumer.url().orElseThrow().toString()))
+        return OneContext.call(callerContext, () -> caller.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI("http://127.0.0.1:" + httpPort.port() + HttpAdapter.PREFIX + "/in"))
                 .compose(req -> { req.putHeader("content-type", "application/xml"); return req.send(ORDER); })
-                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.getHeader(HttpComponent.H_MESSAGE_ID)))));
+                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.getHeader(HttpAdapter.H_MESSAGE_ID)))));
     }
 
     /** Posts the order; the 202's message id. */

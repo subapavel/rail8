@@ -12,7 +12,7 @@ import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.dlq.Parked;
 import dev.rail8.core.record.InMemoryMessageStore;
@@ -303,7 +303,7 @@ class DeploymentsCustomCodeTest {
         String body = String.valueOf(failure.getMessage());   // what the http door answers the sender with
         assertFalse(body.contains(VALUE), body);
         assertTrue(body.contains(REFERENCE), body);
-        assertEquals(503, HttpComponent.status(null, failure), "the retry answer is kept: " + failure);
+        assertEquals(503, HttpAdapter.status(null, failure), "the retry answer is kept: " + failure);
 
         Snapshot failed = messages.timeline(e.id()).await().stream().filter(s -> s.outcome() == Snapshot.Outcome.FAILED).findFirst().orElseThrow();
         assertFalse(failed.error().orElseThrow().contains(VALUE), failed.error().orElseThrow());

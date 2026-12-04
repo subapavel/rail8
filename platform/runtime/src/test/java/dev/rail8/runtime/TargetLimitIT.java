@@ -1,6 +1,7 @@
 package dev.rail8.runtime;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.deploy.GitRepos;
 import dev.rail8.runtime.deploy.PackageDraft;
 import dev.rail8.runtime.node.Node;
@@ -167,7 +168,7 @@ class TargetLimitIT {
 
     Node start(Map<String, String> env) throws Exception {
         NodeConfig config = NodeConfig.from(env);
-        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())), List.of(), List.of()));
+        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)), List.of(), List.of()));
         nodes.add(node);
         return node;
     }

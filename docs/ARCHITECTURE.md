@@ -26,7 +26,7 @@ Valkey (optional), and git repositories the packages are deployed from. Licence 
 | **Flow** | One file: where messages come from, how they are delivered, and the steps they pass. | iFlow; integrated configuration in PO |
 | **Process** | A named block of steps in a flow file, run inside the same message where a `process` step calls it. | Local Process Call in CPI |
 | **Endpoint** | One file: a named inbound or outbound connection (scheme, direction, options). **Replaced** by System and Connection (below); the word leaves Rail8 when they are built. | communication channel |
-| **Component** | The code for one scheme (`http`, `sftp`, `mock`): a consumer for inbound endpoints and a producer for outbound ones. All contact with the outside world goes through a component. | adapter |
+| **Component** | The code for one scheme (`sftp`, `direct`, `mock`): a consumer for inbound endpoints and a producer for outbound ones. All contact with the outside world goes through a component. | adapter |
 | **Package** | A folder of flows, endpoints and their files, deployed together under one name and version. | integration package in CPI; software component version in PO |
 | **Node** | One running Rail8 process. Several nodes share one Postgres. | server node of a PO cluster |
 
@@ -779,9 +779,10 @@ producer calls.
   attempt, and `GET /admin/flows` adds the cause. The first failure in a row is logged as a WARNING,
   those after it as DEBUG, and a consumer that runs again as INFO.
 
-Components today: `http` (consumer and producer), `sftp` (polling consumer; deletes or moves a file
-only after the flow's answer; a round that cannot connect, log in or list breaks the consumer; no
-producer), `direct` (consumer and producer, between the flows of one node), and `mock`.
+Components today: `sftp` (polling consumer; deletes or moves a file only after the flow's answer; a
+round that cannot connect, log in or list breaks the consumer; no producer), `direct` (consumer and
+producer, between the flows of one node), and `mock`. `http` is an adapter: its inputs are served on
+the node's HTTP port under `/http`, and each send of its connections ends with the partner's reply.
 
 ### Steps
 
@@ -807,9 +808,10 @@ build reads files of the same names and the same bytes.
 
 A plugin adds components, step factories and expression languages to the node's built-in steps;
 a module may also bring services of the admin API and a command of the command line.
-The components and step modules that ship with the platform (`direct`, `http`, `sftp`, `jq`,
-`mapping`, `xsd`, `xslt`) are plugins on the node's class path, called modules; the node names none
-of them in code. The node's distribution is a build of its own, `platform/node`, with no code: its
+The components and step modules that ship with the platform (`direct`, `sftp`, `jq`, `mapping`,
+`xsd`, `xslt`) are plugins on the node's class path, called modules; the node names none of them in
+code. The `http` adapter ships on the class path too, named in its jar's
+`META-INF/services/dev.rail8.api.adapter.Adapter`; the node builds it after the plugins' components. The node's distribution is a build of its own, `platform/node`, with no code: its
 jar's manifest names `Main` and a class path in the `lib/` folder beside it, which holds the runtime
 and the shipped modules. The runtime's build brings the modules for its tests only, and the CLI gets
 them from the node's build. Other plugins are jars, or folders of jars, in the folder that
@@ -837,7 +839,7 @@ start; building them opens nothing.
   it.
 - **Add, never replace.** A name, scheme, step type or language the node already has (a module's,
   a built-in step's, or another plugin's) refuses the start and names both owners, such as
-  `module http` and `plugin acme.jar`; so does the scheme `mock`. A plugin
+  `module direct` and `plugin acme.jar`; so does the scheme `mock`. A plugin
   brings no mock: `rail8 test` stands the platform's mock in for its schemes.
 - **Acknowledgement and back-pressure** are a consumer's `Future<Ack>`: accepted, reply, or refused
   (retryable or for good). A sealed type such as `Ack` never gains a variant a plugin did not opt

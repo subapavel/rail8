@@ -4,7 +4,7 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
-import dev.rail8.cli.violation.CliNamesTheMockAndTheHttpComponent;
+import dev.rail8.cli.violation.CliNamesTheMockAndTheHttpAdapter;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -151,14 +151,14 @@ class ModuleBoundaryViolationTest {
 
     @Test void runtimeDependingOnAComponentIsCaught() { assertFails(Rules.RUNTIME_NAMES_NO_COMPONENT_OR_STEP, "RuntimeDependsOnAComponent"); }
     @Test void runtimeDependingOnAStepIsCaught() { assertFails(Rules.RUNTIME_NAMES_NO_COMPONENT_OR_STEP, "RuntimeDependsOnAStep"); }
-    @Test void theCliNamingAComponentOtherThanTheHttpComponentIsCaught() { assertFails(Rules.CLI_NAMES_NO_COMPONENT_OR_STEP, "CliNamesAComponent"); }
+    @Test void theCliNamingAComponentOtherThanTheHttpAdapterIsCaught() { assertFails(Rules.CLI_NAMES_NO_COMPONENT_OR_STEP, "CliNamesAComponent"); }
     @Test void aCliClassMakingItsOwnHttpClientIsCaught() { assertFails(Rules.ONLY_THE_ADMIN_API_MAKES_AN_HTTP_CLIENT, "CliMakesAnHttpClient"); }
     @Test void theCliNamingAStepIsCaught() { assertFails(Rules.CLI_NAMES_NO_COMPONENT_OR_STEP, "CliNamesAStep"); }
-    @Test void theCliMayNameTheMockAndTheHttpComponent() {
+    @Test void theCliMayNameTheMockAndTheHttpAdapter() {
         JavaClasses allowedOnly = new ClassFileImporter()
                 .withImportOption(new ImportOption.OnlyIncludeTests())
-                .importClasses(CliNamesTheMockAndTheHttpComponent.class);
-        assertDoesNotThrow(() -> Rules.CLI_NAMES_NO_COMPONENT_OR_STEP.check(allowedOnly), "the mock and the http component");
+                .importClasses(CliNamesTheMockAndTheHttpAdapter.class);
+        assertDoesNotThrow(() -> Rules.CLI_NAMES_NO_COMPONENT_OR_STEP.check(allowedOnly), "the mock and the http adapter");
     }
     @Test void aRuntimeClassMakingAnActorIsCaught() { assertFails(Rules.ONLY_THE_DECISION_POINT_MAKES_AN_ACTOR, "RuntimeMakesAnActor"); }
     @Test void runtimeDependingOnTheMockIsCaught() { assertFails(Rules.RUNTIME_NEVER_NAMES_THE_MOCK, "RuntimeDependsOnTheMock"); }

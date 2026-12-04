@@ -1,6 +1,7 @@
 package dev.rail8.runtime;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.deploy.GitRepos;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
@@ -213,7 +214,7 @@ class OrderedDeliveryIT {
     Node startNode(String nodeId) throws Exception {
         SaxonXml xml = new SaxonXml();
         NodeConfig config = NodeConfig.from(env(nodeId));
-        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())),
+        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)),
                 Stream.concat(xml.steps().stream(), new XsdValidate().steps().stream()).toList(), xml.languages()));
         nodes.add(node);
         return node;
@@ -223,7 +224,7 @@ class OrderedDeliveryIT {
     static String accept(HttpClient client, int httpPort, String key, String sku) throws Exception {
         HttpResponse<String> r = NodeIT.send(client, "POST", httpPort, "/http/in", InvoiceAsyncIT.invoice(key, sku), "application/xml");
         assertEquals(202, r.statusCode(), key + "/" + sku + " is accepted: " + r.body());
-        return r.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow();
+        return r.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow();
     }
 
     /** The work row of message {@code id} as {@code locked_by@attempts}, or {@code gone}. */

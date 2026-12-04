@@ -88,10 +88,10 @@ public final class MockComponent implements Component {
     static final Forms FORMS = new Forms(Settings.NONE, Settings.NONE, Map.of(Direction.IN, Forms.Reach.CONNECTION, Direction.OUT, Forms.Reach.CONNECTION));
     /** How often a consumer polls the files dropped on its endpoint. */
     static final Duration ROUND = Duration.ofSeconds(1);
-    /** The props an http consumer sets on what it takes in (HttpComponent.METHOD / PATH): the mock depends on the api only. */
+    /** The props an http input sets on what it takes in (HttpAdapter.METHOD / PATH): the mock depends on the api only. */
     private static final Key<String> HTTP_METHOD = new Key<>("http.method");
     private static final Key<String> HTTP_PATH = new Key<>("http.path");
-    /** The http component's prefix on the node's HTTP port (HttpComponent.PREFIX): an http consumer's path is it and the address. */
+    /** The http adapter's prefix on the node's HTTP port (HttpAdapter.PREFIX): an http input's path is it and the address. */
     private static final String HTTP_PREFIX = "/http";
     /** The cookies of the node's UI, which an http mock's consumer keeps out of a flow as the node's HTTP port does. */
     static final Set<String> PLATFORM_COOKIES = HttpIngress.PLATFORM_COOKIES;

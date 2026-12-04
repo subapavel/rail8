@@ -6,10 +6,10 @@ import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
-/** The records the component's logger writes while it is open: each one's level, its message and its thrown failure's message. */
+/** The records the adapter's logger writes while it is open: each one's level, its message and its thrown failure's message. */
 final class Logged implements AutoCloseable {
 
-    private final Logger logger = Logger.getLogger(HttpComponent.class.getName());
+    private final Logger logger = Logger.getLogger(HttpAdapter.class.getName());
     private final List<LogRecord> records = new CopyOnWriteArrayList<>();
     private final Handler capture = new Handler() {
         @Override public void publish(LogRecord r) { records.add(r); }

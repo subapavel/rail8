@@ -1,7 +1,8 @@
 package dev.rail8.runtime.node;
 
 import dev.rail8.api.Component;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.components.mock.DisguisedMock;
 import dev.rail8.components.mock.nested.NestedMock;
 import dev.rail8.testkit.Ports;
@@ -90,9 +91,9 @@ class NodeTest {
                 "RAIL8_PG_HOST", "127.0.0.1", "RAIL8_PG_PORT", String.valueOf(closedPort())));
         Set<String> before = Set.copyOf(vertx.deploymentIDs());
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> OnVirtualThread.call(() -> Node.start(config, vertx,
-                ctx -> List.of(new PlainComponent("jms"), new PlainComponent("http"), new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())), List.of(), List.of())));
+                ctx -> List.of(new PlainComponent("jms"), new PlainComponent("http"), AdapterComponent.begun(new HttpAdapter(), ctx)), List.of(), List.of())));
         String message = String.valueOf(refused.getMessage());
-        assertTrue(message.contains(PlainComponent.class.getName()) && message.contains(HttpComponent.class.getName()),
+        assertTrue(message.contains(PlainComponent.class.getName()) && message.contains(AdapterComponent.class.getName()),
                 "the refusal names both classes bound to http: " + message);
         assertEquals(before, Set.copyOf(vertx.deploymentIDs()), "nothing left listening");
     }
