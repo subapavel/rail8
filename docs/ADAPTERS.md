@@ -19,7 +19,7 @@ Commands run from the root of a Rail8 checkout.
 ## Prerequisites
 
 A JDK 25, Maven 3.9 for the adapter's own build (the checkout builds itself with its `./mvnw`), Node.js 22.19 or newer
-with npm, Docker, git, `curl` and `openssl`. On Windows run everything inside WSL 2 (Ubuntu): keep the checkout and the
+with npm, Docker, git, `curl` and `openssl`. A node runs on PostgreSQL 17 or newer; the kit starts one in Docker. On Windows run everything inside WSL 2 (Ubuntu): keep the checkout and the
 adapter in the Linux file system, under `~`, not under `/mnt/c`, and give WSL a Docker, either Docker Desktop with its WSL
 integration turned on for the distribution or Docker Engine installed in it.
 

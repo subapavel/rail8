@@ -253,7 +253,8 @@ with `partitionBy`, this one refuses it. Upgrade every node, then deploy such pa
 
 ### Postgres
 
-Postgres holds everything whose loss would lose a message, and the message history:
+Postgres holds everything whose loss would lose a message, and the message history. A node needs
+Postgres 17 or newer: it bounds a transaction of the `inputs` table with `transaction_timeout`.
 
 | Table | Holds |
 | --- | --- |
@@ -262,7 +263,7 @@ Postgres holds everything whose loss would lose a message, and the message histo
 | `dlq` | parked messages, by reference |
 | `body_refs`, `journal_segments`, `journal_keys`, `journal_nodes`, `journal_losses` | where each durable body is, the journal files, their wrapped encryption keys, and losses an operator accepted |
 | `nodes` | node membership and leases, and what each node holds of the configuration of the environment: the generation and stamp it read, in which epoch, when, and the objects it left out; only the admin API's answers read those columns |
-| `inputs` | the right to receive on an input that runs on one node at a time: one row per place, held by one incarnation of one node under a token from the sequence `input_holdings`, never given twice; a join of the same node id frees the old incarnation's holdings after its lease end, and after such a forced handoff, or a holder released by a peer, the next holder first waits out the old holder's fence on its own monotonic clock. No input uses it yet: polling still holds its lease in Valkey |
+| `inputs` | the right to receive on an input that runs on one node at a time: one row per place, held by one incarnation of one node under a token from the sequence `input_holdings`, never given twice; a join of the same node id frees the old incarnation's holdings after its lease end, and after such a forced handoff, or a holder released by a peer, the next holder first waits out the old holder's fence on its own monotonic clock. A lasting connection and a legacy polling consumer hold their input here (part 6) |
 | `deployments` | which commit of which repository each package runs, its content digest and the pins of its dependencies |
 | `node_packages` | what each node of the pool runs, written by that node alone as the epoch it joined with: each package's version, repository, commit, state and why it runs behind; nothing decides by it, and its loss loses no message |
 | `audit` | operator acts and the acts on users and sessions, each with who acted, how they proved it and the id of their session |
@@ -338,11 +339,10 @@ node that holds the body (see part 6).
 
 ### Valkey, S3, ClickHouse
 
-- **Valkey** holds the poller leases (part 6) and the cache of custom code that the nodes share
-  (part 5), each over a client of its own, so the leases never wait behind the cache. Valkey's own
+- **Valkey** holds only the cache of custom code that the nodes share (part 5). Valkey's own
   eviction stays off (`noeviction`, its default); the cache keeps its own limits. It is optional; a
-  node without it warns at start that two nodes would both poll and that each keeps the cache in its
-  own memory.
+  node without it warns at start that it keeps the cache in its own memory. Which node receives on an
+  input is held in Postgres (part 6), never in Valkey.
 - **S3** is not used: packages are deployed from git.
 - **ClickHouse** is in the compose file but not used by any code. Kafka likewise: a flow asking for a
   Kafka queue is refused.
@@ -933,8 +933,11 @@ What a component promises the node:
   `Connection.secret(..)` when it is used, never kept as text.
 - **Api version.** A node loads only plugins built against its own `rail8-api`; one built on api
   0.3 is refused with a line that names its version and says to build it again on the node's.
-- **Upgrade.** Every node is upgraded before polling flows run: a node of the release before takes
-  another poller lease key, so it and a node of this release would poll one directory together.
+- **Upgrade.** Every node is upgraded before flows that poll or hold a lasting connection run: a node of
+  the release before holds its input in Valkey, so it and a node of this release would receive on one
+  input together. `RAIL8_POLLER_LEASE_TTL` and `RAIL8_POLLER_LEASE_RENEW` are no longer read. A
+  node needs Postgres 17 or newer: on an older one, an input that runs on one node at a time is never
+  granted.
 - **Endpoint files.** An `http` out endpoint without `url` and an `sftp` endpoint without `host` are refused with
   `is required`; both took the endpoint's id as the host before. An out endpoint's `maxBodyBytes` is optional: without
   it, the reply's limit is the flow's `limits.maxBodyBytes`.
@@ -1078,11 +1081,24 @@ so it cannot act after others think it dead. A node replaced by a newer start of
   key derived from the master key. A node reads a record from a live node's journal and checks it
   itself. A body on a dead node cannot be read until the node returns. If the node's disk is lost,
   its bodies are lost, and an operator must accept the loss before the work can move on.
-- **Polling.** A polling consumer (SFTP) runs only on the node that holds the flow's lease in
-  Valkey, so one file is read by one node. The lease key is `<package>/<flow>/from`: it names the
-  flow alone, so it stays the same when the endpoint's id or URI changes and holds no value of its
-  connection. A node of the release before takes another key, `<package>/<flow>/<endpoint uri>`, so
-  every node is upgraded before polling flows run.
+- **Inputs that receive on one node at a time.** A lasting connection (an adapter's `CONNECTION`
+  input) and a legacy component that polls (SFTP) run only on the node that holds the input's place
+  in the `inputs` table, so one file or one message is read by one node. Every 5 s each node asks for
+  the places its flows claim; a free place is granted to one node, and stays with it until that node
+  releases it. The holding has no lifetime of its own: a node that drains keeps it however long the
+  drain takes. The node's consumer is built and started only once a tick granted the place, and it
+  takes a message only while its gate is open: its generation was not given up, and the node's fence
+  is open (the fence is read on the node's monotonic clock, so a wall clock stepped back never opens
+  it again). A start, a break and a stop each close the gate, stop the consumer once its start settled,
+  and release the holding once that stop settled. A start is bounded by `RAIL8_STOP_DEADLINE`; one
+  that does not settle by then keeps the holding with its gate closed, so no node receives on the
+  input until it settles: an ERROR and the flow's restart cause name the node, and say that
+  restarting it frees the input. A node whose lease ended loses its holdings once a live peer
+  releases it, or once it joins again; the next holder first waits out the old holder's fence on its
+  own monotonic clock. A new generation of a flow (a
+  redeploy, a changed place, a source moved to another flow) claims its place only once the deploy
+  record that made it committed and no older generation of the flow holds a place, so the old reader
+  drains and releases first. An input that listens (`LISTENS`, `http`) runs on every node.
 - **Deploys** (part 4). One deploy or undeploy at a time per pool, under a Postgres advisory lock that
   a dead node frees with its connection. Every node follows the records every 5 s and writes what it
   runs, which any node answers for the pool; a node whose lease ended drops out of that answer. A removed
@@ -1094,8 +1110,8 @@ so it cannot act after others think it dead. A node replaced by a newer start of
   node warns at start that it keeps one copy.
 
 **Planned**
-- Polling and lasting connections hold their input in the `inputs` table instead of a Valkey lease: a holding
-  that lasts until its holder releases it, with no lifetime of its own, so a node that drains keeps it.
+- A `gone` row is deleted once nothing holds it: until then a flow whose old place had a forced handoff
+  waits out that fence again at each new generation's start.
 - Level 1, as today: one copy of a body on the node's disk; when the node returns, its messages go on.
 - Level 2, only after it is measured: a second copy on another node before the sender gets its answer.
   Without a reachable second node the node keeps accepting and warns. Takeover of a dead node's
