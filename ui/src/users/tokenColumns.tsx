@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { instant, useText, type Texts } from '../language';
-import { RowActions } from '../rows';
+import { RowActions, UserName } from '../rows';
 import { useMay } from '../SessionGate';
 import type { LiveToken } from './api';
 
@@ -37,7 +37,7 @@ export function tokenColumns<T extends LiveToken>(
     { title: t('users.token.expires'), key: 'expiresAt', width: 210, render: (_, token) => instant(texts, token.expiresAt) },
     { title: t('users.token.lastUsed'), key: 'lastUsedAt', width: 210, render: (_, token) => (token.lastUsedAt === null ? '-' : instant(texts, token.lastUsedAt)) },
   ];
-  if (user !== undefined) columns.unshift({ title: t('users.user'), key: 'user', render: (_, token) => user(token) });
+  if (user !== undefined) columns.unshift({ title: t('users.user'), key: 'user', render: (_, token) => <UserName name={user(token)} /> });
   if (revoke !== undefined) {
     columns.push({
       title: t('users.actions'),
