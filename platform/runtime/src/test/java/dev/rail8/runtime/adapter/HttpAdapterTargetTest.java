@@ -154,6 +154,15 @@ class HttpAdapterTargetTest {
         }
     }
 
+    /** A target read from its authority whose port is no number from 0 to 65535 is refused for its port, never quoting it. */
+    @Test
+    void aTargetPortThatIsNoNumberIsRefusedForItsPort() {
+        for (String url : List.of("http://my_host:80x/", "http://my_host:-5/", "https://u:Secret@my_host:70000/x", "http://my_host:+80/")) {
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> target(url), url);
+            assertEquals("adapter 'http': the target URL's port is no number from 0 to 65535", refused.getMessage(), url);
+        }
+    }
+
     private static void assertNoSecret(String url, Throwable refused) {
         for (Throwable c = refused; c != null; c = c.getCause()) {
             assertFalse(String.valueOf(c.getMessage()).contains("Secret"), url + ": no password down the cause chain: " + c);
