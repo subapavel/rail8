@@ -43,7 +43,7 @@ describe('the secrets of the admin API', () => {
       const { send } = fakeFetch(json(409, body));
       const refused = await httpSecretsApi(send).create('x', { kind: 'value', value: 'v' }).catch((error: unknown) => error);
       expect(refused).toBeInstanceOf(SecretsError);
-      expect(refused).toMatchObject({ status: 409, code: 'keys-differ', body, message: 'Ein laufender Knoten hat den Schlüssel ab12 nicht: versuchen Sie es nach dem Schlüsselwechsel erneut.' });
+      expect(refused).toMatchObject({ status: 409, code: 'keys-differ', body, message: 'Ein laufender Knoten hat den Schlüssel dieses Knotens noch nicht: versuchen Sie es nach dem Schlüsselwechsel erneut.' });
     } finally {
       chooseLanguage('en');
       vi.unstubAllGlobals();
