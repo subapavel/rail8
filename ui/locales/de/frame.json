@@ -79,6 +79,7 @@
   "frame.quickOpen.reading": "Die Artefakte des Arbeitsordners werden gelesen",
   "frame.quickOpen.shortcut": "Schnell öffnen (Strg+K oder ⌘K)",
   "frame.quickOpen.unread": "Die Artefakte konnten nicht gelesen werden: {reason}",
+  "frame.row.more": "Weitere Aktionen",
   "frame.screens": "Ansichten",
   "frame.session.answered": "der UI-Server antwortete mit {status}",
   "frame.session.late": "der UI-Server hat nicht innerhalb von {seconds} s geantwortet",
