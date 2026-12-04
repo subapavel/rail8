@@ -262,6 +262,7 @@ Postgres holds everything whose loss would lose a message, and the message histo
 | `dlq` | parked messages, by reference |
 | `body_refs`, `journal_segments`, `journal_keys`, `journal_nodes`, `journal_losses` | where each durable body is, the journal files, their wrapped encryption keys, and losses an operator accepted |
 | `nodes` | node membership and leases, and what each node holds of the configuration of the environment: the generation and stamp it read, in which epoch, when, and the objects it left out; only the admin API's answers read those columns |
+| `inputs` | the right to receive on an input that runs on one node at a time: one row per place, held by one incarnation of one node under a token from the sequence `input_holdings`, never given twice; a join of the same node id frees the old incarnation's holdings after its lease end. No input uses it yet: polling still holds its lease in Valkey |
 | `deployments` | which commit of which repository each package runs, its content digest and the pins of its dependencies |
 | `node_packages` | what each node of the pool runs, written by that node alone as the epoch it joined with: each package's version, repository, commit, state and why it runs behind; nothing decides by it, and its loss loses no message |
 | `audit` | operator acts and the acts on users and sessions, each with who acted, how they proved it and the id of their session |
@@ -1089,6 +1090,8 @@ so it cannot act after others think it dead. A node replaced by a newer start of
   node warns at start that it keeps one copy.
 
 **Planned**
+- Polling and lasting connections hold their input in the `inputs` table instead of a Valkey lease: a holding
+  that lasts until its holder releases it, with no lifetime of its own, so a node that drains keeps it.
 - Level 1, as today: one copy of a body on the node's disk; when the node returns, its messages go on.
 - Level 2, only after it is measured: a second copy on another node before the sender gets its answer.
   Without a reachable second node the node keeps accepting and warns. Takeover of a dead node's

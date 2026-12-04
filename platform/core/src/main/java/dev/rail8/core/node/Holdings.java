@@ -35,8 +35,8 @@ public final class Holdings implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(Holdings.class.getName());
 
     /**
-     * The places the node runs, as the queue's ticks see them. Both methods are called on the thread that answers the queue's
-     * calls and must not block.
+     * The places the node runs, as the queue's ticks see them. Both methods are called by the queue's ticks, on whichever thread
+     * runs them (the timer's, the store's answer, the caller of {@link #start} or {@link #release}), and must not block.
      *
      * @since 0.1
      */
