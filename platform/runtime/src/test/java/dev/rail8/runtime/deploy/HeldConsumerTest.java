@@ -465,4 +465,30 @@ class HeldConsumerTest {
         assertEquals(List.of("release 41"), log);
         assertEquals(Optional.empty(), places.of(PLACE));
     }
+
+    @Test
+    void aStopThatCameWhileTheInnerWasBuildingReleasesTheHoldingWhenThatBuildThrows() throws InterruptedException {
+        java.util.concurrent.CountDownLatch building = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch fail = new java.util.concurrent.CountDownLatch(1);
+        HeldConsumer g = claiming(new HeldConsumer(FLOW, NODE, PLACE, REVISION, places, () -> {
+            asked.incrementAndGet();
+            return barrier.get();
+        }, open -> {
+            building.countDown();
+            try {
+                fail.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalArgumentException("the connection cannot serve");
+        }, fence::get, BOUND, PERIOD, timer, UnaryOperator.identity()));
+        g.granted(new Inputs.Holding(PLACE, 43));
+        building.await();
+        Future<Void> stop = g.stop();
+        assertFalse(stop.isComplete(), "granted and still building: the build's end releases the holding");
+        fail.countDown();
+        until(stop::isComplete, "the stop completes once the holding was released");
+        assertEquals(List.of("release 43"), log);
+        assertEquals(Optional.empty(), places.of(PLACE), "the place is left, so a next generation can take it");
+    }
 }

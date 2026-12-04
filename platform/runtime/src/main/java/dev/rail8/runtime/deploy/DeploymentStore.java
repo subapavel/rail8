@@ -293,9 +293,9 @@ public interface DeploymentStore {
 
     /**
      * Writes the row of {@code input}, whose flow is of package {@code name}, when its place has none and the package's record
-     * still has the content {@code content}: the row of an input deployed before deploys wrote them. Under the pool's lock taken
-     * without waiting: answers false, writing nothing, while another holds that lock, else true. A store that keeps no rows
-     * answers true.
+     * still has the content {@code content}: the row of an input deployed before deploys wrote them. Answers true at once when
+     * the place has a row; else writes under the pool's lock taken without waiting: answers false, writing nothing, while another
+     * holds that lock, else true. A store that keeps no rows answers true.
      */
     default Future<Boolean> ensureInput(String name, String content, ExclusiveInput input) {
         return Future.succeededFuture(true);

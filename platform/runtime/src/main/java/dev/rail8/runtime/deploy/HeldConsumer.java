@@ -285,13 +285,18 @@ final class HeldConsumer implements Consumer {
     }
 
     /**
-     * Gives this generation up for {@code cause}, unless it is stopping (its stop does the same): the gate closed, the inner stopped once its
-     * start {@code call} settled, the holding released once that stop settled, then {@link #broken} failed.
+     * Gives this generation up for {@code cause}: the gate closed, the inner stopped once its start {@code call} settled, the holding released
+     * once that stop settled, then {@link #broken} failed. A stopping generation is left to its stop, except one whose stop came before its
+     * inner was built ({@code c} null): that stop waits for this run, which releases the holding and completes it.
      */
     private void giveUp(Consumer c, Future<Void> call, Throwable cause) {
         synchronized (this) {
             open = false;
-            if (stopping || state != State.HELD) return;
+            if (stopping) {   // a stop that came while the inner was being built left the release to this run
+                if (c == null && state == State.HELD) finish();
+                return;
+            }
+            if (state != State.HELD) return;
             state = State.DONE;
         }
         stopInner(c, call).otherwiseEmpty().await();

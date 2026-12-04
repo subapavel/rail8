@@ -653,5 +653,13 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
         assertEquals(true, s.ensureInput("shop", SHA_1, new DeploymentStore.ExclusiveInput("a", "shop/orders", "r9")).await());
         assertEquals(List.of("a shop/orders r1 gone free"), inputRows(), "an existing row is left as it is");
         assertTrue(s.lock().await().map(l -> { l.close().await(); return true; }).orElse(false), "the write freed the lock");
+
+        DeploymentStore.PoolLock deploying = s.lock().await().orElseThrow();
+        try {
+            assertEquals(true, s.ensureInput("shop", SHA_1, orders).await(), "a place with a row needs no lock: nothing to write");
+        } finally {
+            deploying.close().await();
+        }
+        assertEquals(List.of("a shop/orders r1 gone free"), inputRows());
     }
 }
