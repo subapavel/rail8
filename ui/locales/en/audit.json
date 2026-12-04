@@ -62,6 +62,7 @@
   "audit.detail.notAllowed": "Refused.",
   "audit.detail.note": "Note: {note}.",
   "audit.detail.ownRoles": "Their own roles.",
+  "audit.detail.package": "Package {name}.",
   "audit.detail.reason": "Reason: {reason}.",
   "audit.detail.refused": "{reason, select, unknown_name {The name is not known} technical {A technical user cannot log in} blocked {The user is blocked} wrong_password {The password was wrong} first_password_expired {The first password had expired} account_changed {The account changed meanwhile} other {Refused}}.",
   "audit.detail.remote": "From {remote}.",

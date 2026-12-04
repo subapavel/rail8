@@ -6,7 +6,8 @@ import { msg, say, useText, type Message, type Texts } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import { AdminError, type AdminApi, type Counts, type Listed, type ListQuery, type Status } from './admin';
-import { duration, flowWords } from './progress';
+import { flowWords } from '../keys';
+import { duration } from './progress';
 
 export interface MessageListProps {
   api: AdminApi;

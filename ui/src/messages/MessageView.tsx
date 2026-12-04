@@ -9,7 +9,8 @@ import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
-import { account, byAttempt, duration, flowWords, INGRESS, latestState, mediaWords, type Row, type WaitReason } from './progress';
+import { flowWords } from '../keys';
+import { account, byAttempt, duration, INGRESS, latestState, mediaWords, type Row, type WaitReason } from './progress';
 
 export interface MessageViewProps {
   api: AdminApi;

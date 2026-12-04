@@ -1,3 +1,5 @@
+import type { Texts } from './language';
+
 /**
  * The parts of the keys the node names flows and connections by, so that a screen can show each by its names and their
  * relations instead of the key that joins them.
@@ -18,4 +20,10 @@ export function connectionParts(key: string): { name: string; system: string; pa
   if (segments.length === 2) return { name: segments[1]!, system: segments[0]! };
   if (segments.length === 3) return { name: segments[2]!, system: segments[1]!, partner: segments[0]! };
   return null;
+}
+
+/** A flow by its name and its package, such as "orders in demo"; a key of another shape as it is. */
+export function flowWords({ t }: Texts, key: string): string {
+  const flow = flowParts(key);
+  return flow === null ? key : t('messages.flowIn', flow);
 }

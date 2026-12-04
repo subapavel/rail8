@@ -62,6 +62,7 @@
   "audit.detail.notAllowed": "Отказано.",
   "audit.detail.note": "Примечание: {note}.",
   "audit.detail.ownRoles": "Свои собственные роли.",
+  "audit.detail.package": "Пакет {name}.",
   "audit.detail.reason": "Причина: {reason}.",
   "audit.detail.refused": "{reason, select, unknown_name {Имя неизвестно} technical {Технический пользователь не может войти} blocked {Пользователь заблокирован} wrong_password {Пароль неверен} first_password_expired {Первый пароль истёк} account_changed {Учётная запись тем временем изменилась} other {Отказано}}.",
   "audit.detail.remote": "С адреса {remote}.",
