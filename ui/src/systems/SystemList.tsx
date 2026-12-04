@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useText, type Texts } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
-import type { SystemConnection, SystemEntry, SystemList as Listed, SystemsApi } from './api';
+import type { ConnectionUse, SystemConnection, SystemEntry, SystemList as Listed, SystemsApi } from './api';
 
 /** The systems on one page of the list. */
 const PAGE_SIZE = 50;
@@ -25,9 +25,15 @@ const STATES: Readonly<Record<string, { status: 'success' | 'warning' | 'default
 /** The word of a connection's state in the language shown; a state the UI does not know yet as the node names it. */
 const stateWord = ({ t }: Texts, state: string) => (STATES[state] === undefined ? state : t(STATES[state].word));
 
+/** The line of a flow that can reach a connection as plain text, as the Flows column shows it. */
+const flowLine = ({ intl }: Texts, use: ConnectionUse) =>
+  use.step === 'from'
+    ? intl.formatMessage({ id: 'systems.flow.sender' }, { flow: use.flow, code: (chunks: string[]) => chunks.join('') })
+    : intl.formatMessage({ id: 'systems.flow.step' }, { flow: use.flow, step: use.step, code: (chunks: string[]) => chunks.join('') });
+
 /** Whether one of the texts the connection's row shows holds `term`, which is lower case. */
 const connectionHolds = (texts: Texts, c: SystemConnection, term: string) =>
-  [c.key, c.adapter, stateWord(texts, c.state), ...c.flows.map((f) => f.flow)].some((text) => text.toLowerCase().includes(term));
+  [c.key, c.adapter, stateWord(texts, c.state), ...c.flows.map((f) => flowLine(texts, f))].some((text) => text.toLowerCase().includes(term));
 
 /**
  * The rows of `systems` that `term` keeps, which is lower case: a system whose key or instance name holds it with all its
