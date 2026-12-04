@@ -10,8 +10,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
  * Why a test's HTTP call starts on one context: the Vert.x client keeps no chunk that reaches a response before its
@@ -52,9 +54,12 @@ class OneContextTest {
         HttpClientAgent client = vertx.createHttpClient();
         Context calls = vertx.getOrCreateContext();
         for (int i = 0; i < 50; i++) {
-            String got = OneContext.call(calls, () -> client.request(options).compose(req -> req.send("<x/>"))
-                    .compose(res -> res.body().map(b -> res.statusCode() + " " + b)))
-                    .toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+            AtomicReference<Context> wiredOn = new AtomicReference<>();
+            String got = OneContext.call(calls, () -> {
+                wiredOn.set(Vertx.currentContext());
+                return client.request(options).compose(req -> req.send("<x/>")).compose(res -> res.body().map(b -> res.statusCode() + " " + b));
+            }).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+            assertSame(calls, wiredOn.get(), "call " + i + " is wired in a task on the given context");
             assertEquals("401 " + ANSWER, got, "call " + i);
         }
     }
