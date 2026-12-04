@@ -182,13 +182,29 @@ describe('the Secrets screen', () => {
       previousSet: true,
     };
     render(state);
-    await expect.element(page.getByText('Differs on node-c')).toBeVisible();
+    await expect.element(page.getByText('Differs on node-c, node-d')).toBeVisible();
     const keys = page.getByRole('table', { name: 'Keys of the live nodes' });
     await expect.element(keys.getByRole('row').filter({ hasText: 'node-a' })).toMatchTextContent('node-aSameSet');
     await expect.element(keys.getByRole('row').filter({ hasText: 'node-c' })).toMatchTextContent('node-cDiffersNot set');
     await expect.element(keys.getByRole('row').filter({ hasText: 'node-d' })).toMatchTextContent('node-dNot joinedNot set');
     expect(document.body.textContent).not.toContain(KEY);
     expect(document.body.textContent).not.toContain('ffee0011');
+  });
+
+  test('names a live node that has not joined as the one that differs', async () => {
+    const state = seed();
+    state.key = {
+      nodes: [
+        { node: 'node-a', joined: true, key: KEY, previous: null },
+        { node: 'node-b', joined: true, key: KEY, previous: null },
+        { node: 'node-c', joined: false, key: null, previous: null },
+      ],
+      common: null,
+      rowsUnderAnotherKey: 0,
+      previousSet: false,
+    };
+    render(state);
+    await expect.element(page.getByText('Differs on node-c')).toBeVisible();
   });
 
   test('says the nodes differ without naming one when no key is held by most of them', async () => {
