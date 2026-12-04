@@ -5,6 +5,8 @@ import dev.rail8.api.Presented;
 import dev.rail8.api.Refused;
 import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeTimer;
+import dev.rail8.testkit.OneContext;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
 import io.vertx.core.Vertx;
@@ -44,6 +46,7 @@ class SharedHttpPortEntryTest {
     final FakeTimer timer = new FakeTimer(FakeClock.at(Instant.parse("2026-01-01T00:00:00Z")));
     final SharedHttpPort port = new SharedHttpPort(vertx, timer, "127.0.0.1", 0, Duration.ofSeconds(5));
     final HttpClientAgent client = vertx.createHttpClient(new PoolOptions().setHttp1MaxSize(1));
+    final Context calls = vertx.getOrCreateContext();   // every client call is wired in one task on this context, so its body() is set before the response comes
     final AtomicReference<Presented> read = new AtomicReference<>();
     final AtomicReference<Refused> refusing = new AtomicReference<>();
     final Set<HttpConnection> connections = ConcurrentHashMap.newKeySet();
@@ -75,10 +78,10 @@ class SharedHttpPortEntryTest {
         MultiMap h = MultiMap.caseInsensitiveMultiMap();
         for (int i = 0; i < headers.length; i += 2) h.add(headers[i], headers[i + 1]);
         RequestOptions options = new RequestOptions().setMethod(HttpMethod.POST).setHost("127.0.0.1").setPort(port.port()).setURI("/http/orders").setHeaders(h);
-        Future<String> answer = client.request(options).compose(req -> (body == null ? req.send() : req.send(body))
+        Future<String> answer = OneContext.call(calls, () -> client.request(options).compose(req -> (body == null ? req.send() : req.send(body))
                 .compose(res -> res.body().map(b -> res.statusCode()
                         + " www-authenticate=" + res.getHeader("www-authenticate") + " retry-after=" + res.getHeader("retry-after")
-                        + " connection=" + res.getHeader("connection") + " content-type=" + res.getHeader("content-type") + " " + b)));
+                        + " connection=" + res.getHeader("connection") + " content-type=" + res.getHeader("content-type") + " " + b))));
         try {
             return answer.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
         } catch (Exception failed) {
@@ -190,8 +193,8 @@ class SharedHttpPortEntryTest {
             port.refuse(req, new Refused(Refused.Reason.NOT_ALLOWED, Optional.empty()));
             req.response().end(" and ended");
         }).await();
-        Future<String> answer = client.request(HttpMethod.POST, port.port(), "127.0.0.1", "/http/begun")
-                .compose(req -> req.send().compose(res -> res.body().map(b -> res.statusCode() + " " + b)));
+        Future<String> answer = OneContext.call(calls, () -> client.request(HttpMethod.POST, port.port(), "127.0.0.1", "/http/begun")
+                .compose(req -> req.send().compose(res -> res.body().map(b -> res.statusCode() + " " + b))));
         assertEquals("200 begun and ended", answer.await());
     }
 }
