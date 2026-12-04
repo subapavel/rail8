@@ -41,6 +41,7 @@ import dev.rail8.core.flow.WorkSignals;
 import dev.rail8.core.flow.WorkerPolicy;
 import dev.rail8.core.node.Holdings;
 import dev.rail8.core.node.Inputs;
+import dev.rail8.core.node.Schedule;
 import dev.rail8.core.flow.Workers;
 import dev.rail8.core.queue.WorkQueue;
 import dev.rail8.core.record.Meter;
@@ -2253,7 +2254,7 @@ public final class Deployments {
                 built.clear();
                 for (Path p : written) quietly("package '" + name + "': the directory " + p.getFileName() + " its check wrote could not be deleted", () -> deleteWritten(p));
                 quietly("package '" + name + "': its directory could not be deleted after its check", () -> deleteIfEmpty(packageDir));
-                return new DeployResult(deployedPackage, added, swapped, List.copyOf(gone.keySet()), origin.map(Origin::replaces));
+                return new DeployResult(deployedPackage, added, swapped, List.copyOf(gone.keySet()), origin.map(Origin::replaces), List.of());
             }
             for (Flow f : now) {   // its own worker takes the items of a flow it runs at-least-once again
                 Flow drain = AT_LEAST_ONCE.equals(f.flow().delivery()) ? draining.remove(f.id()) : null;
@@ -2277,6 +2278,7 @@ public final class Deployments {
                 unstarted(name, failed, now);   // a restore: those are listed FAILED, the others run
             }
             DeploymentRecord record = restoring;   // a restore or a follow installs the record it read
+            List<String> paused = List.of();
             if (restoring == null && origin.isPresent()) {   // a deploy with no origin has none to write
                 // the commit point: the package's record, written once every flow started; the listing and the pruning follow it
                 DeploymentRecord saving = new DeploymentRecord(name, version, origin.get().repository(), origin.get().commit(), deployedPackage.content(),
@@ -2288,7 +2290,7 @@ public final class Deployments {
                                 .put("replaces", from.replaces()));
                 Map<String, Map<String, Set<Secret.Kind>>> uses = uses(now);
                 DeploymentStore.Configuration configuration = checked.configuration();
-                List<DeploymentStore.ExclusiveInput> held = exclusive(now);
+                List<Inputs.Placed> held = exclusive(now);
                 Future<Long> saved = armedFirst(() -> pool.save(saving, uses, configuration, held, from.by(), audited), recordWait(),
                         "the write of the deploy record did not complete within");
                 saved.otherwiseEmpty().await();
@@ -2314,6 +2316,11 @@ public final class Deployments {
                 }
                 record = saving;
                 applied = saved.result();
+                Future<List<String>> pausedRead = pool.paused(name);   // the inputs whose pause the deploy kept, for its answer
+                pausedRead.otherwiseEmpty().await();
+                if (pausedRead.succeeded()) paused = pausedRead.result();
+                else log(System.Logger.Level.WARNING, "package '" + name + "': its paused inputs could not be read for the deploy's answer: "
+                        + reason(pausedRead.cause()), pausedRead.cause());
             }
             String previous = null;   // the directory of the last other content the package ran: none on a first deploy
             if (running != null) {
@@ -2325,7 +2332,7 @@ public final class Deployments {
             if (previous != null) kept.put(previous, running.kept().get(previous));
             now.forEach(f -> kept.computeIfAbsent(f.dir(), d -> running.kept().get(d)));   // in use: an old flow's was kept with it
             next = new Deployed(deployedPackage, List.copyOf(now), Map.copyOf(kept), previous, pins, record);
-            result = new DeployResult(deployedPackage, added, swapped, List.copyOf(gone.keySet()), origin.map(Origin::replaces));
+            result = new DeployResult(deployedPackage, added, swapped, List.copyOf(gone.keySet()), origin.map(Origin::replaces), paused);
         } catch (Throwable failure) {
             unsaved = Set.of();
             revived.forEach(f -> undrained.put(f.id(), f));   // their flows are still to drain: the next tick starts them again
@@ -3556,7 +3563,8 @@ public final class Deployments {
                     String held = place.get();
                     String revision = f.flow().hash();
                     Function<BooleanSupplier, Consumer> build = open -> consumerOf(component, def.id(), gated(component, f.delivery(), open)).apply(inbound.get());
-                    fresh = () -> new HeldConsumer(f.id(), config.nodeId(), held, revision, places, () -> barrier(f.id(), revision, held, "sha256:" + f.dir()), build, fence,
+                    Inputs.Placed row = placed(f, held);
+                    fresh = () -> new HeldConsumer(f.id(), config.nodeId(), held, revision, places, () -> barrier(row, "sha256:" + f.dir()), build, fence,
                             config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t));
                     first = fresh.get();
                 } else {
@@ -3588,16 +3596,15 @@ public final class Deployments {
     }
 
     /**
-     * The start barrier of the generation of the flow {@code flow} at {@code revision} ({@link Inputs#barrier}), with the place of
-     * its exclusive input or null; while it is barred, the row of {@code place} is made when it has none and the package's record
-     * has the {@code content} the generation was built from ({@link DeploymentStore#ensureInput}): an input deployed before deploys
-     * wrote them.
+     * The start barrier of the generation of a flow whose exclusive input is {@code input} ({@link Inputs#barrier}); while it is
+     * barred, the row of its place is made when it has none and the package's record has the {@code content} the generation was
+     * built from ({@link DeploymentStore#ensureInput}): an input deployed before deploys wrote them.
      */
-    private Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place, String content) {
-        return inputs.barrier(flow, revision, place).compose(answer -> {
-            if (answer.isPresent() || place == null) return Future.succeededFuture(answer);
-            String name = flow.substring(0, flow.indexOf('/'));
-            return records.ensureInput(name, content, new DeploymentStore.ExclusiveInput(place, flow, revision)).map(answer);
+    private Future<Optional<Duration>> barrier(Inputs.Placed input, String content) {
+        return inputs.barrier(input.flow(), input.revision(), input.place()).compose(answer -> {
+            if (answer.isPresent()) return Future.succeededFuture(answer);
+            String name = input.flow().substring(0, input.flow().indexOf('/'));
+            return records.ensureInput(name, content, input).map(answer);
         });
     }
 
@@ -3762,12 +3769,21 @@ public final class Deployments {
     }
 
     /** The exclusive input of each flow of {@code flows} that runs one, a place once: the rows a deploy's record writes. */
-    private static List<DeploymentStore.ExclusiveInput> exclusive(List<Flow> flows) {
-        Map<String, DeploymentStore.ExclusiveInput> byPlace = new LinkedHashMap<>();
+    private static List<Inputs.Placed> exclusive(List<Flow> flows) {
+        Map<String, Inputs.Placed> byPlace = new LinkedHashMap<>();
         for (Flow f : flows) {
-            if (f.place() != null && f.runs()) byPlace.putIfAbsent(f.place(), new DeploymentStore.ExclusiveInput(f.place(), f.id(), f.flow().hash()));
+            if (f.place() != null && f.runs()) byPlace.putIfAbsent(f.place(), placed(f, f.place()));
         }
         return List.copyOf(byPlace.values());
+    }
+
+    /**
+     * The row of the flow {@code f}'s exclusive input at {@code place}: in rounds when its sender gives a schedule, which a flow
+     * gives exactly for an adapter that receives in rounds; else one lasting connection.
+     */
+    private static Inputs.Placed placed(Flow f, String place) {
+        Schedule schedule = f.recipe().def().sender().flatMap(AdapterUse::schedule).orElse(null);
+        return new Inputs.Placed(place, f.id(), f.flow().hash(), schedule == null ? Mode.CONNECTION : Mode.ROUNDS, schedule);
     }
 
     /**

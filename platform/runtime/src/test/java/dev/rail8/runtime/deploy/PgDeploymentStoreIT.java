@@ -1,7 +1,10 @@
 package dev.rail8.runtime.deploy;
 
 import dev.rail8.api.Secret;
+import dev.rail8.api.adapter.Mode;
 import dev.rail8.core.audit.Actor;
+import dev.rail8.core.node.Inputs;
+import dev.rail8.core.node.Schedule;
 import dev.rail8.runtime.db.Migrations;
 import dev.rail8.runtime.queue.NotAdmittedException;
 import dev.rail8.runtime.queue.PgWorkQueue;
@@ -37,6 +40,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -425,7 +429,7 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
 
             Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-            assertEquals("42", r.schemaVersion(), "the migrations after V26 applied over the V26 database");
+            assertEquals("43", r.schemaVersion(), "the migrations after V26 applied over the V26 database");
             PgDeploymentStore store = store(own, options);
             assertEquals(new DeploymentStore.Snapshot(0, List.of()), store.read().await(), "the row is deleted; the generation starts at 0");
             DeploymentRecord shop = record("shop", "1.0.0", C_1, SHA_1, AT);
@@ -595,19 +599,19 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
         DeploymentStore.PoolLock lock = s.lock().await().orElseThrow();
         try {
             lock.save(record("shop", "1.0.0", C_1, SHA_1, AT), Map.of(), null,
-                    List.of(new DeploymentStore.ExclusiveInput("a", "shop/orders", "r1"), new DeploymentStore.ExclusiveInput("b", "shop/stock", "r1")),
+                    List.of(connection("a", "shop/orders", "r1"), connection("b", "shop/stock", "r1")),
                     BY, new JsonObject()).await();
             assertEquals(List.of("a shop/orders r1 live free", "b shop/stock r1 live free", "other billing/in r1 live free"), inputRows());
 
             pool.query("update inputs set holder_node = 'node-1', holder_epoch = 1, holding = 7, holder_attempt = 1, holder_fence_ms = 5000"
                     + " where place in ('a', 'b')").execute().await();
             lock.save(record("shop", "2.0.0", C_2, SHA_2, AT), Map.of(), null,
-                    List.of(new DeploymentStore.ExclusiveInput("a", "shop/orders", "r2")), BY, new JsonObject()).await();
+                    List.of(connection("a", "shop/orders", "r2")), BY, new JsonObject()).await();
             assertEquals(List.of("a shop/orders r2 live node-1", "b shop/stock r1 gone node-1", "other billing/in r1 live free"), inputRows(),
                     "a: the new revision, its holding kept; b: no longer named, gone, its holding kept");
 
             lock.save(record("shop", "3.0.0", C_1, SHA_1, AT), Map.of(), null,
-                    List.of(new DeploymentStore.ExclusiveInput("b", "shop/stock", "r3")), BY, new JsonObject()).await();
+                    List.of(connection("b", "shop/stock", "r3")), BY, new JsonObject()).await();
             assertEquals(List.of("a shop/orders r2 gone node-1", "b shop/stock r3 live node-1", "other billing/in r1 live free"), inputRows(),
                     "b named again: its gone mark cleared");
 
@@ -633,7 +637,7 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
         DeploymentStore s = emptyStore();
         pool.query("delete from inputs").execute().await();
         save(record("shop", "1.0.0", C_1, SHA_1, AT));
-        DeploymentStore.ExclusiveInput orders = new DeploymentStore.ExclusiveInput("a", "shop/orders", "r1");
+        Inputs.Placed orders = connection("a", "shop/orders", "r1");
 
         DeploymentStore.PoolLock held = s.lock().await().orElseThrow();
         try {
@@ -650,7 +654,7 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
         assertEquals(List.of("a shop/orders r1 live free"), inputRows());
 
         pool.query("update inputs set gone = true").execute().await();
-        assertEquals(true, s.ensureInput("shop", SHA_1, new DeploymentStore.ExclusiveInput("a", "shop/orders", "r9")).await());
+        assertEquals(true, s.ensureInput("shop", SHA_1, connection("a", "shop/orders", "r9")).await());
         assertEquals(List.of("a shop/orders r1 gone free"), inputRows(), "an existing row is left as it is");
         assertTrue(s.lock().await().map(l -> { l.close().await(); return true; }).orElse(false), "the write freed the lock");
 
@@ -661,5 +665,53 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
             deploying.close().await();
         }
         assertEquals(List.of("a shop/orders r1 gone free"), inputRows());
+    }
+
+    static Inputs.Placed connection(String place, String flow, String revision) {
+        return new Inputs.Placed(place, flow, revision, Mode.CONNECTION, null);
+    }
+
+    /**
+     * A save writes each exclusive input's mode and schedule, its slots from the database's clock; the lock reads the package's
+     * paused inputs for the deploy's answer; a missing row in rounds is made with its schedule and slots; a delete ends the pause.
+     */
+    @Test
+    void aSaveWritesTheModeAndScheduleOfEachInputAndTheLockNamesThePausedOnes() {
+        DeploymentStore s = emptyStore();
+        pool.query("delete from inputs").execute().await();
+        Schedule every = Schedule.parse(Map.of("every", "5m"));
+        DeploymentStore.PoolLock lock = s.lock().await().orElseThrow();
+        try {
+            lock.save(record("shop", "1.0.0", C_1, SHA_1, AT), Map.of(), null,
+                    List.of(new Inputs.Placed("a", "shop/orders", "r1", Mode.ROUNDS, every), connection("b", "shop/stock", "r1")), BY, new JsonObject()).await();
+            Row a = pool.query("select mode, schedule, extract(epoch from (next_at - last_slot)) as period, next_at <= now() as due, paused from inputs where place = 'a'")
+                    .execute().await().iterator().next();
+            assertEquals("rounds", a.getString("mode"));
+            assertEquals(every.canonical(), a.getString("schedule"));
+            assertEquals(300, a.getNumeric("period").intValue(), "the last slot one period before the deploy's time");
+            assertTrue(a.getBoolean("due"), "the first round is due at once");
+            Row b = pool.query("select mode, schedule, next_at from inputs where place = 'b'").execute().await().iterator().next();
+            assertEquals("connection", b.getString("mode"));
+            assertEquals(null, b.getString("schedule"));
+            assertEquals(List.of(), lock.paused("shop").await());
+
+            pool.query("update inputs set paused = true where place = 'a'").execute().await();
+            assertEquals(List.of("shop/orders"), lock.paused("shop").await(), "the paused inputs of the package");
+            assertEquals(List.of(), lock.paused("billing").await(), "and of no other");
+            lock.delete("shop", BY, new JsonObject()).await();
+            assertEquals(List.of(), lock.paused("shop").await(), "the undeploy ended the pause");
+            assertFalse(pool.query("select paused from inputs where place = 'a'").execute().await().iterator().next().getBoolean(0));
+        } finally {
+            lock.close().await();
+        }
+        pool.query("delete from inputs").execute().await();
+        save(record("shop", "1.0.0", C_1, SHA_1, AT));
+        Schedule daily = Schedule.parse(Map.of("at", List.of("06:00"), "zone", "UTC"));
+        assertEquals(true, s.ensureInput("shop", SHA_1, new Inputs.Placed("a", "shop/orders", "r1", Mode.ROUNDS, daily)).await());
+        Row made = pool.query("select mode, schedule, last_slot <= now() and next_at > now() and next_at <= now() + interval '1 day' as next from inputs where place = 'a'")
+                .execute().await().iterator().next();
+        assertEquals("rounds", made.getString("mode"));
+        assertEquals(daily.canonical(), made.getString("schedule"));
+        assertTrue(made.getBoolean("next"), "at: the next listed time after the database's clock");
     }
 }

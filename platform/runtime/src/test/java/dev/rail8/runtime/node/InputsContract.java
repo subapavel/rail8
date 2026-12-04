@@ -5,12 +5,15 @@ import dev.rail8.core.node.Inputs;
 import dev.rail8.core.node.Inputs.Claim;
 import dev.rail8.core.node.Inputs.Grant;
 import dev.rail8.core.node.Inputs.Holding;
+import dev.rail8.core.node.Inputs.Placed;
 import dev.rail8.core.node.Membership;
+import dev.rail8.core.node.Schedule;
 import io.vertx.core.Future;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -18,6 +21,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -44,6 +48,18 @@ abstract class InputsContract {
 
     /** What a deploy writes for an exclusive place: the row made, or its flow, revision and mode replaced, gone cleared. */
     abstract void put(String place, String flow, String revision, Mode mode);
+
+    /**
+     * What a deploy of package {@code pkg} writes: the rows of {@code inputs} made or replaced (a changed schedule raising the plan
+     * and setting the next slots from the store's clock), every other row of the package gone, a pause moved with its flow.
+     */
+    abstract void deploy(String pkg, Placed... inputs);
+
+    /** What an operator's run now writes: a run now is pending. */
+    abstract void runNow(String place);
+
+    /** What an operator's pause writes: the input is paused and its plan raised. */
+    abstract void pause(String place);
 
     /** What an undeploy writes: the place is gone. */
     abstract void gone(String place);
@@ -224,7 +240,7 @@ abstract class InputsContract {
     @Test
     void aGoneRowAnotherRevisionAndARoundsRowAreNeverGrantedByATick() {
         put(P, "shop/orders", REV, Mode.CONNECTION);
-        put("rounds|in", "shop/polled", REV, Mode.ROUNDS);
+        deploy("polled", rounds("rounds|in", "polled/files", HOURLY));
         put("moved|in", "shop/moved", "rev-2", Mode.CONNECTION);
         long a = join("n-a");
         gone(P);
@@ -365,5 +381,252 @@ abstract class InputsContract {
         assertTrue(await(membership().renew("n-b", b, L)).renewed(), "fixture: b is live");
         assertEquals(List.of("n-a"), await(membership().release(List.of("n-a"))), "a peer releases a's row");
         assertEquals(Optional.of(longer), barrier("shop/orders", "rev-2", P), "clear once the old holder's own fence has passed");
+    }
+
+    // --- rounds
+
+    static final Schedule HOURLY = Schedule.parse(Map.of("every", "1h"));
+    static final String Q = "partner-sftp|archive";
+    static final Inputs.Result DONE = new Inputs.Result(2, 2, Inputs.Outcome.DONE, null);
+    static final Inputs.Result CUT = new Inputs.Result(5, 5, Inputs.Outcome.CUT, null);
+    static final Inputs.Result FAILED = new Inputs.Result(0, 0, Inputs.Outcome.FAILED, "the partner refused the login");
+
+    static Placed rounds(String place, String flow, Schedule schedule) {
+        return new Placed(place, flow, REV, Mode.ROUNDS, schedule);
+    }
+
+    /** A tick that claims {@code places} as rounds, as the next call of a node's queue. */
+    Inputs.Tick roundTick(String node, long epoch, Set<Long> adopted, String... places) {
+        return await(inputs().tick(node, epoch, ++attempts, F, java.util.Arrays.stream(places).map(p -> new Claim(p, REV, Mode.ROUNDS)).toList(), adopted));
+    }
+
+    /** The one round of {@code place} granted to {@code node}. */
+    Grant round(String node, long epoch, String place) {
+        List<Grant> granted = roundTick(node, epoch, Set.of(), place).granted();
+        assertEquals(1, granted.size(), "a round of " + place + " is granted");
+        assertNotNull(granted.get(0).round(), "a grant of a place in rounds starts a round");
+        return granted.get(0);
+    }
+
+    /** The tick's reading of {@code place}, claimed as rounds and not granted. */
+    Inputs.Due due(String node, long epoch, String place) {
+        Inputs.Tick t = roundTick(node, epoch, Set.of(), place);
+        assertEquals(List.of(), t.granted(), "no round of " + place + " is due");
+        assertEquals(1, t.due().size(), "its next round is read: " + t);
+        return t.due().get(0);
+    }
+
+    Inputs.Due finish(String node, long epoch, Grant g, Inputs.Result result) {
+        return await(inputs().release(node, epoch, g.holding(), g.round(), result)).orElseThrow(() -> new AssertionError("the holding was released"));
+    }
+
+    /** {@code actual} is {@code expected} less the little real time a store whose clock runs may have taken since. */
+    static void near(Duration expected, Duration actual, String why) {
+        assertTrue(!actual.isNegative() && actual.compareTo(expected) <= 0 && actual.compareTo(expected.minusSeconds(2)) > 0,
+                why + ": expected about " + expected + ", was " + actual);
+    }
+
+    @Test
+    void aRoundIsGrantedWhenItIsDueAndItsReleaseSetsTheNextOneOnTheGrid() {
+        long a = join("n-a");
+        long b = join("n-b");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        Grant first = round("n-a", a, P);
+        assertTrue(first.round().regular(), "the first slot is the deploy's time: a regular round, at once");
+        assertFalse(first.round().runNow());
+        assertEquals(Duration.ofHours(1), Duration.between(first.round().lastSlot(), first.round().consumed()), "it consumes that one slot");
+        assertEquals(List.of(), roundTick("n-b", b, Set.of(), P).granted(), "held by a live incarnation: another node gets nothing");
+        Inputs.Due next = finish("n-a", a, first, DONE);
+        near(Duration.ofHours(1), next.in(), "the next slot is an hour after the one consumed");
+        assertFalse(next.paused());
+        assertFalse(next.runNow());
+        assertEquals(Optional.empty(), await(inputs().release("n-a", a, first.holding(), first.round(), DONE)), "released once");
+        near(Duration.ofHours(1), due("n-b", b, P).in(), "not due: the tick reads its wait");
+        time(Duration.ofHours(1));
+        Grant second = round("n-b", b, P);
+        assertTrue(second.round().regular());
+        assertEquals(Duration.ofHours(1), Duration.between(second.round().lastSlot(), second.round().consumed()), "one slot on, on the grid");
+    }
+
+    @Test
+    void aClaimOfAnotherModeIsNeverGranted() {
+        long a = join("n-a");
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        deploy("polled", rounds(Q, "polled/files", HOURLY));
+        assertEquals(List.of(), roundTick("n-a", a, Set.of(), P).granted(), "a connection's row is not granted for rounds");
+        assertEquals(List.of(), roundTick("n-a", a, Set.of(), P).due(), "nor read as one");
+        assertEquals(List.of(), claim("n-a", a, Q), "a row in rounds is not granted for a connection");
+    }
+
+    @Test
+    void aPausedInputRunsOnlyARunNowWhichConsumesNoRegularSlot() {
+        long a = join("n-a");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        finish("n-a", a, round("n-a", a, P), DONE);
+        pause(P);
+        time(Duration.ofHours(2));
+        Inputs.Due paused = due("n-a", a, P);
+        assertTrue(paused.paused(), "two slots passed while paused: nothing granted");
+        runNow(P);
+        Grant now = round("n-a", a, P);
+        assertTrue(now.round().runNow(), "a run now runs while paused");
+        assertFalse(now.round().regular(), "and is no regular round");
+        assertEquals(now.round().lastSlot(), now.round().consumed(), "it consumes no slot");
+        Inputs.Due after = finish("n-a", a, now, DONE);
+        assertTrue(after.paused(), "the input stays paused");
+        assertFalse(after.runNow(), "the run now was consumed");
+        assertEquals(List.of(), roundTick("n-a", a, Set.of(), P).granted());
+    }
+
+    @Test
+    void aRunNowConsumedByAHoldingReleasedWithoutARoundIsPendingAgain() {
+        long a = join("n-a");
+        long b = join("n-b");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        finish("n-a", a, round("n-a", a, P), DONE);
+        runNow(P);
+        Grant consumed = round("n-a", a, P);
+        assertTrue(consumed.round().runNow());
+        assertTrue(release("n-a", a, consumed.holding()), "released with no round: the fence closed before it started");
+        Grant retried = round("n-b", b, P);   // its next slot is an hour away: only a pending run now is granted
+        assertTrue(retried.round().runNow(), "the run now was pending again, and the next grant consumes it");
+    }
+
+    @Test
+    void anOrphanedRoundHoldingIsReleasedByATickAndItsRunNowIsPendingAgain() {
+        long a = join("n-a");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        finish("n-a", a, round("n-a", a, P), DONE);
+        runNow(P);
+        Grant lost = round("n-a", a, P);   // its answer was lost: the node never adopted it
+        Inputs.Tick t = roundTick("n-a", a, Set.of(), P);
+        assertEquals(List.of(lost.holding()), t.released(), "the orphan is released");
+        assertEquals(1, t.granted().size(), "and granted again in the same tick");
+        assertTrue(t.granted().get(0).round().runNow(), "for the run now its grant had consumed");
+    }
+
+    @Test
+    void aRunNowRequestedDuringARoundMakesOneMoreRoundAfterIt() {
+        long a = join("n-a");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        finish("n-a", a, round("n-a", a, P), DONE);
+        runNow(P);
+        Grant running = round("n-a", a, P);
+        runNow(P);   // requested while it runs
+        Inputs.Due after = finish("n-a", a, running, DONE);
+        assertTrue(after.runNow(), "the request made during the round is pending");
+        assertEquals(Duration.ZERO, after.in(), "and due at once");
+        Grant more = round("n-a", a, P);
+        assertTrue(more.round().runNow());
+        Inputs.Due last = finish("n-a", a, more, DONE);
+        assertFalse(last.runNow(), "one more round, not two");
+        near(Duration.ofHours(1), last.in(), "then the next slot");
+    }
+
+    @Test
+    void aScheduleChangeOrAPauseDuringARoundIsNotUndoneByItsRelease() {
+        long a = join("n-a");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        Grant running = round("n-a", a, P);
+        deploy("polled", rounds(P, "polled/files", Schedule.parse(Map.of("every", "30s"))));   // during the round
+        near(Duration.ZERO, finish("n-a", a, running, DONE).in(), "the new schedule's first slot, the deploy's time, stays: not the old one's next");
+        Grant changed = round("n-a", a, P);
+        assertTrue(changed.round().regular());
+        assertEquals(Duration.ofSeconds(30), Duration.between(changed.round().lastSlot(), changed.round().consumed()), "on the new grid");
+        deploy("polled", rounds(P, "polled/files", Schedule.parse(Map.of("every", "30s"))));   // the same schedule: no change
+        near(Duration.ofSeconds(30), finish("n-a", a, changed, DONE).in(), "a deploy that kept the schedule leaves the release its slots");
+
+        time(Duration.ofSeconds(30));
+        Grant paused = round("n-a", a, P);
+        pause(P);   // during the round
+        Inputs.Due after = finish("n-a", a, paused, DONE);
+        assertTrue(after.paused());
+        near(Duration.ZERO, after.in(), "the release left the slots as the pause found them");
+    }
+
+    @Test
+    void noRegularSlotRunsTwiceAfterARunNowOrADatabaseClockSteppedBack() {
+        long a = join("n-a");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        finish("n-a", a, round("n-a", a, P), DONE);
+        runNow(P);
+        Grant manual = round("n-a", a, P);
+        assertFalse(manual.round().regular(), "a run now between slots is no regular round");
+        near(Duration.ofHours(1), finish("n-a", a, manual, DONE).in(), "and moves no slot");
+        time(Duration.ofMinutes(-30));   // the database's clock steps back
+        near(Duration.ofMinutes(90), due("n-a", a, P).in(), "the slot consumed is not due again");
+        runNow(P);
+        Grant behind = round("n-a", a, P);
+        assertFalse(behind.round().regular(), "a run now before the last slot consumed is no regular round");
+        assertEquals(behind.round().lastSlot(), behind.round().consumed());
+        near(Duration.ofMinutes(90), finish("n-a", a, behind, DONE).in(), "the next slot is still the one after the last consumed");
+        time(Duration.ofMinutes(90));
+        Grant regular = round("n-a", a, P);
+        assertTrue(regular.round().regular());
+        assertEquals(Duration.ofHours(1), Duration.between(regular.round().lastSlot(), regular.round().consumed()), "exactly the one slot after");
+    }
+
+    @Test
+    void aRoundCutByItsLimitContinuesAtOnceAndAFailedOneBacksOffUntilOneReturns() {
+        long a = join("n-a");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        near(Duration.ZERO, finish("n-a", a, round("n-a", a, P), CUT).in(), "a continuation is due at once");
+        Grant continuation = round("n-a", a, P);
+        assertFalse(continuation.round().regular(), "it consumes no slot: the cut round did");
+        Grant g = continuation;
+        long elapsed = 0;
+        for (long wait : new long[] {1, 2, 4, 8, 16, 30, 30}) {
+            near(Duration.ofSeconds(wait), finish("n-a", a, g, FAILED).in(), "the retry backs off");
+            assertEquals(List.of(), roundTick("n-a", a, Set.of(), P).granted(), "not before its wait");
+            time(Duration.ofSeconds(wait));
+            elapsed += wait;
+            g = round("n-a", a, P);
+        }
+        near(Duration.ofHours(1).minusSeconds(elapsed), finish("n-a", a, g, DONE).in(), "a round that returns: the next slot");
+        runNow(P);
+        near(Duration.ofSeconds(1), finish("n-a", a, round("n-a", a, P), FAILED).in(), "the failures in a row counted again from one");
+    }
+
+    @Test
+    void aRetryIsDueNoLaterThanTheNextRegularSlot() {
+        long a = join("n-a");
+        deploy("polled", rounds(P, "polled/files", Schedule.parse(Map.of("every", "3s"))));
+        near(Duration.ofSeconds(1), finish("n-a", a, round("n-a", a, P), FAILED).in(), "first retry");
+        time(Duration.ofSeconds(1));
+        near(Duration.ofSeconds(2), finish("n-a", a, round("n-a", a, P), FAILED).in(), "second retry, at the next slot");
+        time(Duration.ofSeconds(2));
+        Grant slot = round("n-a", a, P);
+        assertTrue(slot.round().regular(), "the slot runs as a regular round");
+        near(Duration.ofSeconds(3), finish("n-a", a, slot, FAILED).in(), "the next slot comes before a retry of 4 s");
+    }
+
+    @Test
+    void aDeployThatKeepsTheScheduleKeepsTheSlotsAndOneThatChangesItStartsAgain() {
+        long a = join("n-a");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        finish("n-a", a, round("n-a", a, P), DONE);
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        near(Duration.ofHours(1), due("n-a", a, P).in(), "the same schedule: its slots stay");
+        Schedule daily = Schedule.parse(Map.of("at", List.of("00:00"), "zone", "UTC"));
+        deploy("polled", rounds(P, "polled/files", daily));
+        Duration toMidnight = due("n-a", a, P).in();
+        assertTrue(toMidnight.compareTo(Duration.ZERO) > 0 && toMidnight.compareTo(Duration.ofDays(1)) <= 0, "at: the next listed time after the deploy: " + toMidnight);
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        assertTrue(round("n-a", a, P).round().regular(), "every: changed back, its first slot is the deploy's time");
+    }
+
+    @Test
+    void aPauseMovesWithItsFlowToANewPlaceAndEndsWithTheFlowsLastExclusiveInput() {
+        long a = join("n-a");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        pause(P);
+        deploy("polled", rounds(Q, "polled/files", HOURLY));   // the flow's place changed
+        assertTrue(due("n-a", a, Q).paused(), "the pause moved to the new place");
+        assertEquals(List.of(), roundTick("n-a", a, Set.of(), P).due(), "the old place is gone");
+        deploy("polled", rounds(P, "polled/files", HOURLY));   // and back
+        assertTrue(due("n-a", a, P).paused(), "and back again, once");
+        deploy("polled");   // the flow listens now, or is gone
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        assertFalse(round("n-a", a, P).round().runNow(), "due, and granted with no run now: the pause ended with the flow's last exclusive input");
     }
 }

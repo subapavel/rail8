@@ -2255,7 +2255,7 @@ public final class AdminServer {
             return Json.of(200, new JsonObject().put("package", p.name()).put("version", p.version()).put("repository", p.repository().orElse(null))
                     .put("commit", p.commit().orElse(null)).put("flows", new JsonArray(p.flows()))
                     .put("added", new JsonArray(r.added())).put("swapped", new JsonArray(r.swapped())).put("removed", new JsonArray(r.removed()))
-                    .put("replaces", r.replaces().orElse(null)));
+                    .put("replaces", r.replaces().orElse(null)).put("paused", new JsonArray(r.paused())));
         } catch (DeployRefusedException refused) {
             return refusal(refused);
         }
