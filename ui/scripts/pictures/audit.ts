@@ -15,14 +15,16 @@ const row = (id: number, at: string, action: string, actor: string, subject: str
 
 /**
  * The audit of the pictures, newest first: the emergency key creating alice, alice setting up the others, their logins,
- * anna retrying a message and dirk reading its payload, a token of the technical account, and a refused login.
+ * anna retrying a message and dirk reading its payload, a token of the technical account, a refused login, and alice
+ * activating a change of a connection.
  */
 export function pictureAudit() {
   const rows: AuditEntry[] = [
+    row(25, '2026-11-23T10:02:00Z', 'config.activate', 'alice', 'config/connection/acme/erp/rest'),
     row(24, '2026-11-23T09:58:12Z', 'token.issue', 'alice', 'user/ci-deploy', { detail: { token: 'fedcba9876543210', name: 'ci' } }),
     row(23, '2026-11-23T09:44:40Z', 'message.body.view', 'dirk', 'message/m-7f3a', { credential: '2b3c4d5e6f708192', detail: { step: 2 } }),
     row(22, '2026-11-23T09:41:05Z', 'message.retry', 'anna', 'message/m-7f3a'),
-    row(21, '2026-11-23T09:12:30Z', 'deploy', 'ci-deploy', 'package/orders', { via: 'token', credential: 'fedcba9876543210', detail: { version: 'v12' } }),
+    row(21, '2026-11-23T09:12:30Z', 'deploy', 'ci-deploy', 'repository/orders', { via: 'token', credential: 'fedcba9876543210', detail: { version: 'v12' } }),
     row(20, '2026-11-23T08:20:00Z', 'login', 'dirk', 'user/dirk', { credential: '2b3c4d5e6f708192', detail: { remote: '10.0.4.12' } }),
     row(19, '2026-11-23T08:10:00Z', 'login', 'alice', 'user/alice', { detail: { remote: '10.0.4.7' } }),
     row(18, '2026-11-23T08:02:51Z', 'login.refused', 'carla', 'user/carla', { via: 'local', credential: null, detail: { reason: 'blocked', remote: '10.0.4.31' } }),
