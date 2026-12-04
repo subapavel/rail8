@@ -112,11 +112,11 @@ class HttpConnectionDeadlineTest {
     /** A timed-out send's Nack names the connection, never the request's path or query. */
     @Test
     void aTimedOutSendNamesTheConnectionNotTheRequest() throws Exception {
-        Parts.Connection p = connection(Map.of("timeoutMs", 200));
+        Parts.Connection p = connection(Map.of("timeoutMs", 200, "url", partner() + "/orders?ref=r-17"));
         try {
-            NackException timedOut = assertInstanceOf(NackException.class, failureOf(p.send(tagged("named"), "/orders?ref=r-17", 4096)), "the partner never answers");
+            NackException timedOut = assertInstanceOf(NackException.class, failureOf(p.send(tagged("named"), 4096)), "the partner never answers");
             assertEquals(List.of("named"), tags, "fixture: the request reached the partner");
-            assertEquals("HTTP request to partner timed out", timedOut.getMessage());
+            assertEquals("HTTP request to partner timed out", timedOut.reason());
         } finally {
             p.close().await();
         }

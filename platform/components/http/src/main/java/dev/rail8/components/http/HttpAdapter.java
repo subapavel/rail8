@@ -448,7 +448,7 @@ public final class HttpAdapter implements Receives, Sends {
             if (path == null) return options.setAbsoluteURI(url);
             String who = "connection '" + name + "', flow '" + use.flow() + "', step '" + use.step() + "': ";
             if (!path.startsWith("/") || path.indexOf('?') >= 0 || path.indexOf('#') >= 0) {
-                throw new PathRefused(who + "the setting 'path' must be a path from /, without a query or fragment, was " + path);
+                throw new PathRefused(who + "the setting 'path' must be a path from /, without a query or fragment");
             }
             URI base = this.base;
             if (base == null) throw new PathRefused(who + "the setting 'url' takes no path: it does not parse as a URI with a host");
