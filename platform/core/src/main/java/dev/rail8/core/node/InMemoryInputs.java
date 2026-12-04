@@ -86,6 +86,26 @@ public final class InMemoryInputs implements Inputs {
         }
     }
 
+    /**
+     * What a deploy of a package writes for the rows it does not name: every row whose flow starts with {@code prefix} and
+     * whose place is not among {@code kept} is gone; its holding stays.
+     */
+    public void goneUnless(String prefix, Set<String> kept) {
+        Objects.requireNonNull(prefix, "prefix");
+        synchronized (members) {
+            rows.replaceAll((place, r) -> r.flow().startsWith(prefix) && !kept.contains(place) ? r.undeployed() : r);
+        }
+    }
+
+    /** Makes the row of {@code place}, as {@link #put} does, only when it has none; answers whether it made one. */
+    public boolean putIfAbsent(String place, String flow, String revision, Mode mode) {
+        synchronized (members) {
+            if (rows.containsKey(Objects.requireNonNull(place, "place"))) return false;
+            put(place, flow, revision, mode);
+            return true;
+        }
+    }
+
     /** Deletes the row of {@code place} when it is gone, free, and its {@code freeAfter} is null or past; answers whether it did. */
     public boolean delete(String place) {
         synchronized (members) {
