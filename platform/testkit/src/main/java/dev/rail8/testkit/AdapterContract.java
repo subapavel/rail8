@@ -1,6 +1,22 @@
 package dev.rail8.testkit;
 
 import dev.rail8.api.Ack;
+import dev.rail8.api.Deadline;
+import dev.rail8.api.NackException;
+import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.ConnectionScope;
+import dev.rail8.api.adapter.Dispatch;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.Send;
+import dev.rail8.api.adapter.Sends;
+import dev.rail8.api.adapter.Use;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import dev.rail8.api.BodyTooLargeException;
 import dev.rail8.api.CredentialKind;
 import dev.rail8.api.Envelope;
@@ -50,9 +66,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
- * The cases every adapter that receives passes, real or mock, over the scopes it is given: {@link TestScopes} by default, the
- * node's own when the node's tests run it. A test extends this class and supplies the adapter, the values of its input and
- * its partner: what sends one message to a started receive part in the adapter's protocol ({@link #send}).
+ * The cases every adapter passes, real or mock, over the scopes it is given: {@link TestScopes} by default, the node's own
+ * when the node's tests run it. A test extends this class and supplies the adapter and, for each side it declares, what that
+ * side needs: for the receive side the values of its input and its partner, what sends one message to a started receive
+ * part in the adapter's protocol ({@link #send}); for the send side the values of its connection, the flow's settings
+ * ({@link #sendSettings()}) and its partner ({@link #partner}). The cases of a side the adapter does not declare are skipped.
  *
  * <p>The cases: a build opens nothing and takes no message before its start; each message of the partner reaches the flow
  * once, with its body intact, and the partner gets the flow's {@link Ack}; each kind of credential the receive side presents
@@ -63,6 +81,14 @@ import static org.junit.jupiter.api.Assertions.fail;
  * flow; an {@code Ack} not yet given holds the stop; a break is reported once and never during a stop; and a fresh part works
  * once the last one stopped.
  *
+ * <p>The send cases: a build sends nothing; each send reaches the partner with the message id and its body, and its outcome
+ * keeps the message's identity; with no time left nothing reaches the partner; a send still open at its deadline is cut and
+ * fails retryably; a send open when its generation is closed is not cut, and the part closes after it settled and after its
+ * prepare settled, once; a break is reported once, never after the close, and a fresh part works; a send ends with one
+ * {@code sent} or one {@code reply}, as the side's exchange allows, and a second, a wrong or a late answer fails, as does an
+ * outcome its dispatch did not produce; a reply is written under the next key of its attempt, so two attempts keep each
+ * reply under its own key; and a reply over the limit fails as the store refuses it.
+ *
  * @since 0.5
  */
 @Timeout(60)
@@ -71,8 +97,17 @@ public abstract class AdapterContract {
     /** The flow every case's input belongs to. */
     protected static final String FLOW = "contract/in";
 
-    /** The body limit of every case's input. */
+    /** The body limit of every case's input, and the largest reply of every send case. */
     protected static final long MAX_BYTES = 8L * 1024 * 1024;
+
+    /** The flow every send case sends from. */
+    protected static final String SEND_FLOW = "contract/out";
+
+    /** The send step of every send case. */
+    protected static final String STEP = "send";
+
+    /** The key of every send case's connection. */
+    protected static final String CONNECTION = "contract-connection";
 
     private static Vertx vertx;
 
@@ -92,18 +127,37 @@ public abstract class AdapterContract {
         this.scopesOf = scopes;
     }
 
-    /** A fresh adapter under test, which receives; called once per case. */
-    protected abstract Receives adapter();
+    /** A fresh adapter under test; called once per case. */
+    protected abstract Adapter adapter();
 
-    /** The values of the fields of both forms that serve in, for the input of every case. */
-    protected abstract Map<String, Object> values();
+    /** For an adapter that receives: the values of the fields of both forms that serve in, for the input of every case. */
+    protected Map<String, Object> values() {
+        throw new UnsupportedOperationException("an adapter that receives gives the values of its input");
+    }
 
     /**
-     * The partner: sends one message whose caller presented {@code presented}, its body {@code body}, to the receive part of
-     * {@code started} in {@code adapter}'s protocol, and completes as the adapter answered it: with the {@link Ack} it gave its
-     * caller, or failed with the cause it answered.
+     * For an adapter that receives, the partner: sends one message whose caller presented {@code presented}, its body
+     * {@code body}, to the receive part of {@code started} in {@code adapter}'s protocol, and completes as the adapter answered
+     * it: with the {@link Ack} it gave its caller, or failed with the cause it answered.
      */
-    protected abstract Future<Ack> send(Receives adapter, ReceiveRun started, Presented presented, ReadStream<Buffer> body);
+    protected Future<Ack> send(Receives adapter, ReceiveRun started, Presented presented, ReadStream<Buffer> body) {
+        throw new UnsupportedOperationException("an adapter that receives gives its partner's send");
+    }
+
+    /** For an adapter that sends: the values of the connection form's fields that serve out, for every send case. */
+    protected Map<String, Object> connectionValues() {
+        throw new UnsupportedOperationException("an adapter that sends gives the values of its connection");
+    }
+
+    /** For an adapter that sends: the flow's settings of every send case, the flow form's fields that serve out; none by default. */
+    protected Map<String, Object> sendSettings() {
+        return Map.of();
+    }
+
+    /** For an adapter that sends: the partner its connection of {@link #connectionValues()} sends to. */
+    protected SendPartner partner(Sends adapter) {
+        throw new UnsupportedOperationException("an adapter that sends gives its partner");
+    }
 
     /** How long a case waits for an asynchronous outcome before it fails. */
     protected Duration patience() {
@@ -302,7 +356,7 @@ public abstract class AdapterContract {
 
     @Test
     public void aStartThatEndsAfterTheStopWasAskedIsStoppedOnce() {
-        Held held = new Held(adapter().describe());
+        Held held = new Held(receiving());
         ReceiveRun run = receive(held, new Flow());
         Future<Void> start = run.start();
         waitFor(() -> held.starting.future().isComplete(), "the part's start was called");
@@ -316,7 +370,7 @@ public abstract class AdapterContract {
 
     @Test
     public void aBreakReportedWhileTheStartRunsIsKept() {
-        Held held = new Held(adapter().describe());
+        Held held = new Held(receiving());
         ReceiveRun run = receive(held, new Flow());
         Future<Void> start = run.start();
         waitFor(() -> held.starting.future().isComplete(), "the part's start was called");
@@ -328,11 +382,302 @@ public abstract class AdapterContract {
         stopped(run);
     }
 
-    /** A fresh adapter, begun over the case's scope. */
+    @Test
+    public void aSendBuildSendsNothing() {
+        Sends adapter = sendsBegun();
+        SendPartner partner = partner(adapter);
+        SendRun run = build(adapter);
+        assertTrue(partner.received().isEmpty(), "building the part sent nothing");
+        closed(run);
+    }
+
+    @Test
+    public void eachSendReachesThePartnerWithItsMessageIdAndItsBody() {
+        Sends adapter = sendsBegun();
+        SendPartner partner = partner(adapter);
+        SendRun run = build(adapter);
+        for (String text : List.of("one", "two", "three")) {
+            Envelope e = message(text);
+            Envelope outcome = succeeded(dispatched(run, e));
+            SendPartner.Received got = partner.received().getLast();
+            assertEquals(e.id(), got.headers().get(Envelope.H_MESSAGE_ID), "the message id reaches the partner");
+            assertEquals(text, got.body().toString(), "the body reaches the partner intact");
+            assertEquals(e.id(), outcome.id(), "the outcome is the same message");
+            assertEquals(e.flow(), outcome.flow());
+        }
+        assertEquals(3, partner.received().size(), "one message per send");
+        closed(run);
+    }
+
+    @Test
+    public void withNoTimeLeftNothingReachesThePartner() {
+        Sends adapter = sendsBegun();
+        SendPartner partner = partner(adapter);
+        SendRun run = build(adapter);
+        Throwable late = settled(run.send(message("late"), STEP, sendSettings(), MAX_BYTES, () -> Duration.ZERO)).cause();
+        assertTrue(assertInstanceOf(NackException.class, late).retryable(), "it fails retryably");
+        assertTrue(partner.received().isEmpty(), "nothing reached the partner");
+        closed(run);
+    }
+
+    @Test
+    public void aSendStillOpenAtItsDeadlineIsCutAndFailsRetryably() {
+        Sends adapter = sendsBegun();
+        SendPartner partner = partner(adapter);
+        SendRun run = build(adapter);
+        partner.hold();
+        Future<Envelope> sent = run.send(message("held"), STEP, sendSettings(), MAX_BYTES, within(Duration.ofSeconds(5)));
+        waitFor(() -> partner.received().size() == 1, "the send reached the partner");
+        assertFalse(sent.isComplete(), "the partner holds the send");
+        rt.clock().advance(Duration.ofSeconds(6));
+        assertTrue(assertInstanceOf(NackException.class, settled(sent).cause()).retryable(), "the cut send fails retryably");
+        partner.release();
+        closed(run);
+    }
+
+    @Test
+    public void aSendOpenWhenItsGenerationIsClosedIsNotCutAndThePartClosesAfterIt() {
+        Sends adapter = sendsBegun();
+        SendPartner partner = partner(adapter);
+        SendRun run = build(adapter);
+        partner.hold();
+        Future<Envelope> sent = dispatched(run, message("open"));
+        waitFor(() -> partner.received().size() == 1, "the send reached the partner");
+        Future<Void> close = run.close();
+        assertFalse(close.isComplete(), "the part closes only after its open send settled");
+        partner.release();
+        assertTrue(settled(sent).succeeded(), "closing the generation cut no live send");
+        assertTrue(settled(close).succeeded());
+    }
+
+    @Test
+    public void aBreakIsReportedOnceNeverAfterTheCloseAndAFreshPartWorks() {
+        Sends adapter = sendsBegun();
+        SendRun run = build(adapter);
+        run.connection().broken(new IllegalStateException("dropped"));
+        run.connection().broken(new IllegalStateException("dropped again"));
+        assertTrue(run.broken(), "the break counts");
+        closed(run);
+        SendRun next = build(adapter);
+        assertFalse(next.broken(), "a fresh part is not broken");
+        assertTrue(settled(dispatched(next, message("again"))).succeeded(), "and works");
+        closed(next);
+        next.connection().broken(new IllegalStateException("after its close"));
+        assertFalse(next.broken(), "a break of a retired generation changes nothing");
+    }
+
+    @Test
+    public void twoAttemptsKeepEachReplyUnderItsOwnKey() {
+        Sends adapter = sendsBegun();
+        assumeTrue(exchange(adapter) != Exchange.ONE_WAY, "the side sends one way");
+        SendPartner partner = partner(adapter);
+        SendRun run = build(adapter);
+        Envelope first = message("ask");
+        Envelope second = first.with(Envelope.ATTEMPT, 2);
+        partner.replyWith(Buffer.buffer("first answer"));
+        Envelope firstReply = succeeded(dispatched(run, first));
+        partner.replyWith(Buffer.buffer("second answer"));
+        Envelope secondReply = succeeded(dispatched(run, second));
+        assertEquals(first.nextKey(), firstReply.body().key());
+        assertEquals(second.nextKey(), secondReply.body().key());
+        assertNotEquals(firstReply.body().key(), secondReply.body().key(), "each attempt's reply has a key of its own");
+        assertEquals("first answer", settled(rt.blobs().read(firstReply.body().key())).result().toString());
+        assertEquals("second answer", settled(rt.blobs().read(secondReply.body().key())).result().toString());
+        assertEquals(first.step() + 1, firstReply.step(), "a reply is the next step's");
+        closed(run);
+    }
+
+    @Test
+    public void aReplyOverTheLimitFailsAsTheStoreRefusesIt() {
+        Sends adapter = sendsBegun();
+        assumeTrue(exchange(adapter) != Exchange.ONE_WAY, "the side sends one way");
+        SendPartner partner = partner(adapter);
+        SendRun run = build(adapter);
+        partner.replyWith(Buffer.buffer("x".repeat(65)));
+        Throwable failure = settled(run.send(message("ask"), STEP, sendSettings(), 64, within(Duration.ofSeconds(30)))).cause();
+        assertTrue(causes(failure).stream().anyMatch(BodyTooLargeException.class::isInstance), "the store's refusal: " + failure);
+        closed(run);
+    }
+
+    @Test
+    public void aSendEndsWithOneSentWhereItsSideAllows() {
+        Description d = sendingDescription();
+        Exchange exchange = d.send().orElseThrow().exchange();
+        assumeTrue(exchange != Exchange.REQUEST_REPLY, "the side sends request-reply");
+        List<@Nullable Throwable> refused = new CopyOnWriteArrayList<>();
+        SendRun run = scopes.send(new Probe(d, (out, use, message) -> {
+            if (exchange == Exchange.ONE_WAY) refused.add(message.reply(Headers.empty(), out.props(), out.keys(), body("no reply")).cause());
+            Envelope sent = message.sent(Headers.empty().with("x-answer", "sent"), out.props(), out.keys().with("ref", "7"));
+            refused.add(thrown(() -> message.sent(out.headers(), out.props(), out.keys())));
+            refused.add(message.reply(Headers.empty(), out.props(), out.keys(), body("too late")).cause());
+            return Future.succeededFuture(sent);
+        }), d, CONNECTION, connectionValues());
+        Envelope e = message("one way");
+        Envelope outcome = succeeded(dispatched(run, e));
+        assertEquals(e.id(), outcome.id());
+        assertEquals(e.step(), outcome.step(), "sent is the message itself, not a next step");
+        assertEquals(e.body(), outcome.body());
+        assertEquals("sent", outcome.headers().get("x-answer"), "with the headers given");
+        assertEquals(Optional.of("7"), outcome.key("ref"), "and the keys given");
+        assertEquals(exchange == Exchange.ONE_WAY ? 3 : 2, refused.size());
+        refused.forEach(t -> assertInstanceOf(IllegalStateException.class, t, "a wrong or a second answer fails"));
+        closed(run);
+    }
+
+    @Test
+    public void aSendEndsWithOneReplyWrittenUnderTheNextKeyOfItsAttemptWhereItsSideAllows() {
+        Description d = sendingDescription();
+        Exchange exchange = d.send().orElseThrow().exchange();
+        assumeTrue(exchange != Exchange.ONE_WAY, "the side sends one way");
+        List<@Nullable Throwable> refused = new CopyOnWriteArrayList<>();
+        SendRun run = scopes.send(new Probe(d, (out, use, message) -> {
+            if (exchange == Exchange.REQUEST_REPLY) refused.add(thrown(() -> message.sent(out.headers(), out.props(), out.keys())));
+            Future<Envelope> reply = message.reply(Headers.empty().with("x-answer", "reply"), out.props(), out.keys(), body("the answer"));
+            refused.add(message.reply(Headers.empty(), out.props(), out.keys(), body("again")).cause());
+            refused.add(thrown(() -> message.sent(out.headers(), out.props(), out.keys())));
+            return reply;
+        }), d, CONNECTION, connectionValues());
+        Envelope e = message("ask").with(Envelope.ATTEMPT, 2);
+        Envelope reply = succeeded(dispatched(run, e));
+        assertEquals(e.id(), reply.id());
+        assertEquals(e.step() + 1, reply.step(), "a reply is the next step's");
+        assertEquals(e.nextKey(), reply.body().key(), "written under the next key of its attempt");
+        assertEquals("the answer", settled(rt.blobs().read(reply.body().key())).result().toString());
+        assertEquals("reply", reply.headers().get("x-answer"), "with the headers given");
+        assertEquals(exchange == Exchange.REQUEST_REPLY ? 3 : 2, refused.size());
+        refused.forEach(t -> assertInstanceOf(IllegalStateException.class, t, "a wrong or a second answer fails"));
+        closed(run);
+    }
+
+    @Test
+    public void anAnswerAfterTheSendSettledFailsAsDoesAnOutcomeItsDispatchDidNotProduce() {
+        Description d = sendingDescription();
+        AtomicReference<@Nullable Dispatch> kept = new AtomicReference<>();
+        SendRun run = scopes.send(new Probe(d, (out, use, message) -> {
+            kept.set(message);
+            return Future.succeededFuture(out);
+        }), d, CONNECTION, connectionValues());
+        Envelope e = message("not produced");
+        assertInstanceOf(IllegalStateException.class, settled(dispatched(run, e)).cause(), "an outcome the dispatch did not produce fails the send");
+        Dispatch late = Objects.requireNonNull(kept.get());
+        assertInstanceOf(IllegalStateException.class, thrown(() -> late.sent(e.headers(), e.props(), e.keys())), "a sent after the send settled fails");
+        assertInstanceOf(IllegalStateException.class, late.reply(Headers.empty(), e.props(), e.keys(), body("late")).cause(),
+                "a reply after the send settled fails");
+        closed(run);
+    }
+
+    @Test
+    public void thePartClosesOnceAfterItsPrepareSettled() {
+        Description d = sendingDescription();
+        Promise<Void> preparing = Promise.promise();
+        AtomicInteger closes = new AtomicInteger();
+        SendRun run = scopes.send(new Probe(d, new Send() {
+            @Override public Future<Envelope> send(Envelope out, Use use, Dispatch message) {
+                return Future.failedFuture(new IllegalStateException("no sends in this case"));
+            }
+
+            @Override public Future<Void> prepare() {
+                return preparing.future();
+            }
+
+            @Override public Future<Void> close() {
+                closes.incrementAndGet();
+                return Future.succeededFuture();
+            }
+        }), d, CONNECTION, connectionValues());
+        Future<Void> close = run.close();
+        assertFalse(close.isComplete(), "the close waits for the prepare");
+        preparing.complete();
+        assertTrue(settled(close).succeeded());
+        assertEquals(1, closes.get(), "the part is closed once");
+    }
+
+    /** A fresh adapter, begun over the case's scope; the case is skipped when it does not receive. */
     private Receives begun() {
-        Receives adapter = adapter();
+        Adapter adapter = adapter();
+        receiving(adapter.describe());
         adapter.begin(scopes.adapter(adapter, adapter.describe()));
-        return adapter;
+        return (Receives) adapter;
+    }
+
+    /** The description of the adapter under test; the case is skipped when it does not receive. */
+    private Description receiving() {
+        return receiving(adapter().describe());
+    }
+
+    private static Description receiving(Description d) {
+        assumeTrue(d.receive().isPresent(), "adapter '" + d.type() + "' does not receive");
+        return d;
+    }
+
+    /** A fresh adapter, begun over the case's scope; the case is skipped when it does not send. */
+    private Sends sendsBegun() {
+        Adapter adapter = adapter();
+        sending(adapter.describe());
+        adapter.begin(scopes.adapter(adapter, adapter.describe()));
+        return (Sends) adapter;
+    }
+
+    /** The description of the adapter under test; the case is skipped when it does not send. */
+    private Description sendingDescription() {
+        return sending(adapter().describe());
+    }
+
+    private static Description sending(Description d) {
+        assumeTrue(d.send().isPresent(), "adapter '" + d.type() + "' does not send");
+        return d;
+    }
+
+    private static Exchange exchange(Sends adapter) {
+        return adapter.describe().send().orElseThrow().exchange();
+    }
+
+    /** A fresh build of {@code adapter}'s send part for the case's connection. */
+    private SendRun build(Sends adapter) {
+        return scopes.send(adapter, adapter.describe(), CONNECTION, connectionValues());
+    }
+
+    /** One send of {@code e} by the case's step, its time left 30 seconds on the case's clock. */
+    private Future<Envelope> dispatched(SendRun run, Envelope e) {
+        return run.send(e, STEP, sendSettings(), MAX_BYTES, within(Duration.ofSeconds(30)));
+    }
+
+    /** A message of the send cases' flow, its body {@code text}, stored in the case's blob store. */
+    private Envelope message(String text) {
+        return rt.ingress(SEND_FLOW, Headers.empty(), Buffer.buffer(text));
+    }
+
+    /** The time left until {@code time} from now on the case's clock, re-read at each call. */
+    private Deadline within(Duration time) {
+        Instant until = rt.clock().instant().plus(time);
+        return () -> Duration.between(rt.clock().instant(), until);
+    }
+
+    private Envelope succeeded(Future<Envelope> sent) {
+        Future<Envelope> done = settled(sent);
+        if (done.failed()) fail("the send failed", done.cause());
+        return done.result();
+    }
+
+    private void closed(SendRun run) {
+        Future<Void> close = settled(run.close());
+        if (close.failed()) fail("the send part did not close cleanly", close.cause());
+    }
+
+    /** What {@code call} throws; null when it returns. */
+    private static @Nullable Throwable thrown(Runnable call) {
+        try {
+            call.run();
+            return null;
+        } catch (RuntimeException failed) {
+            return failed;
+        }
+    }
+
+    private static List<Throwable> causes(@Nullable Throwable failure) {
+        List<Throwable> chain = new ArrayList<>();
+        for (Throwable t = failure; t != null && !chain.contains(t); t = t.getCause()) chain.add(t);
+        return chain;
     }
 
     private ReceiveRun receive(Receives adapter, Flow flow) {
@@ -429,6 +774,21 @@ public abstract class AdapterContract {
                 }
             };
         }
+    }
+
+    /** An adapter of {@code description} whose every connection's send part is {@code part}. */
+    private static final class Probe implements Sends {
+        final Description description;
+        final Send part;
+
+        Probe(Description description, Send part) {
+            this.description = description;
+            this.part = part;
+        }
+
+        @Override public Description describe() { return description; }
+
+        @Override public Send send(ConnectionScope connection) { return part; }
     }
 
     /** The flow of a case: records each envelope and answers it, as it is set to. */

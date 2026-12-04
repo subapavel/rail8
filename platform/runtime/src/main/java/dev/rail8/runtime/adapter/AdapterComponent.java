@@ -3,6 +3,7 @@ package dev.rail8.runtime.adapter;
 import dev.rail8.api.Ack;
 import dev.rail8.api.BlobStore;
 import dev.rail8.api.Component;
+import dev.rail8.api.Connection;
 import dev.rail8.api.Consumer;
 import dev.rail8.api.CredentialKind;
 import dev.rail8.api.Entry;
@@ -18,6 +19,9 @@ import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.adapter.Send;
+import dev.rail8.api.adapter.SendSide;
+import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
@@ -26,8 +30,11 @@ import dev.rail8.runtime.node.LateBlobStore;
 import io.vertx.core.Future;
 
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Clock;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -39,11 +46,16 @@ import java.util.function.Function;
  * An adapter as the rest of the node sees every adapter type: its forms, and what the node computes from its description
  * (the prefix on the node's HTTP port, the presented kinds, the listened address, the polled place, the internal address).
  * The node runs its receive part through {@link #consumer(Inbound, Function)}: one {@link NativeConsumer} per build, whose
- * input does the per-message work; {@link #consumer(Inbound, Entry)}, the legacy component's entry, is never called.
- * A send side is not run here.
+ * input does the per-message work; {@link #consumer(Inbound, Entry)}, the legacy component's entry, is never called. It runs
+ * its send part through {@link #producer(Outbound)}: one {@link NativeProducer} per build of a connection's send part, whose
+ * dispatch does the per-send work; the log and the state of a send part are its connection's, shared by every flow that
+ * sends through it.
  */
 @SuppressWarnings("deprecation")   // the node's one model of an adapter type, shared with the legacy components
 public final class AdapterComponent implements Component {
+
+    /** The default port of each scheme a target URL may leave it out for. */
+    private static final Map<String, Integer> DEFAULT_PORTS = Map.of("http", 80, "https", 443, "ws", 80, "wss", 443, "ftp", 21, "sftp", 22, "ssh", 22);
 
     private final Adapter adapter;
     private final Description description;
@@ -109,9 +121,58 @@ public final class AdapterComponent implements Component {
         throw new UnsupportedOperationException("adapter '" + description.type() + "' receives through its input, not through an entry");
     }
 
+    /**
+     * A fresh build (generation) of the send part for {@code out}'s connection, on the caller's thread: its connection reads
+     * the values of the connection, defaults of the connection form filled in. The part's prepare starts in the background.
+     * A throw of the adapter's {@code send}, or no part, fails the build. Without a connection, the scope's key is the
+     * adapter's type.
+     */
     @Override
     public Producer producer(Outbound out) {
-        throw new UnsupportedOperationException("adapter '" + description.type() + "' has no send side this node runs");
+        SendSide side = sendSide();
+        Map<String, Object> values = values(description.forms().connection().defaults(Direction.OUT), out.connection(), Map.of());
+        NativeConnection connection = new NativeConnection(scope, description.type(), out.connection().map(Connection::key).orElse(description.type()), values);
+        Send part = ((Sends) adapter).send(connection);
+        if (part == null) throw new IllegalStateException("adapter '" + description.type() + "' built no send part for connection '" + connection.key() + "'");
+        NativeProducer producer = new NativeProducer(description.type(), part, connection, side.exchange(), blobs, clock);
+        producer.prepare();
+        return producer;
+    }
+
+    /**
+     * The system the sends of {@code out} are limited by, from the send side's target: {@code scheme://host:port}, lower-cased,
+     * the default port of {@code http}, {@code https}, {@code ws}, {@code wss}, {@code ftp}, {@code sftp} and {@code ssh}
+     * filled in, and none for another scheme without a port. Empty for a side that names no target, and while a target
+     * field is unset.
+     *
+     * @throws IllegalArgumentException for a target URL that cannot be read, or one without a host
+     */
+    @Override
+    public Optional<String> target(Outbound out) {
+        SendSide side = sendSide();
+        Map<String, Object> values = values(description.forms().connection().defaults(Direction.OUT), out.connection(), Map.of());
+        if (side.targetUrl().isPresent()) {
+            if (!(values.get(side.targetUrl().get().name()) instanceof String url)) return Optional.empty();
+            URI parsed;
+            try {
+                parsed = new URI(url);
+            } catch (URISyntaxException unreadable) {
+                throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL cannot be read (" + unreadable.getReason() + ")");
+            }
+            if (parsed.getScheme() == null || parsed.getHost() == null) {
+                throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL names no scheme and host");
+            }
+            String scheme = parsed.getScheme().toLowerCase(Locale.ROOT);
+            int port = parsed.getPort() >= 0 ? parsed.getPort() : DEFAULT_PORTS.getOrDefault(scheme, -1);
+            return Optional.of(scheme + "://" + parsed.getHost().toLowerCase(Locale.ROOT) + (port >= 0 ? ":" + port : ""));
+        }
+        if (side.targetScheme().isPresent() && side.targetHost().isPresent() && side.targetPort().isPresent()) {
+            if (!(values.get(side.targetHost().get().name()) instanceof String host) || !(values.get(side.targetPort().get().name()) instanceof Long port)) {
+                return Optional.empty();
+            }
+            return Optional.of(side.targetScheme().get().toLowerCase(Locale.ROOT) + "://" + host.toLowerCase(Locale.ROOT) + ":" + port);
+        }
+        return Optional.empty();
     }
 
     @Override
@@ -153,6 +214,10 @@ public final class AdapterComponent implements Component {
         return field.map(f -> settings.get(f.name())).filter(String.class::isInstance).map(String.class::cast);
     }
 
+    private SendSide sendSide() {
+        return description.send().orElseThrow(() -> new IllegalStateException("adapter '" + description.type() + "' has no send side"));
+    }
+
     private ReceiveSide receive() {
         return description.receive().orElseThrow(() -> new IllegalStateException("adapter '" + description.type() + "' has no receive side"));
     }
@@ -162,13 +227,19 @@ public final class AdapterComponent implements Component {
      * secret handles, then the flow's settings; a whole number as a {@link Long}.
      */
     private Map<String, Object> values(Inbound in) {
-        Map<String, Object> values = new HashMap<>(description.forms().connection().defaults(Direction.IN));
-        values.putAll(description.forms().flow().defaults(Direction.IN));
-        in.connection().ifPresent(connection -> {
-            values.putAll(connection.values());
-            values.putAll(connection.secrets());
+        Map<String, Object> defaults = new HashMap<>(description.forms().connection().defaults(Direction.IN));
+        defaults.putAll(description.forms().flow().defaults(Direction.IN));
+        return values(defaults, in.connection(), in.settings());
+    }
+
+    /** {@code defaults}, then the connection's values and secret handles, then {@code settings}; a whole number as a {@link Long}. */
+    private static Map<String, Object> values(Map<String, Object> defaults, Optional<Connection> connection, Map<String, Object> settings) {
+        Map<String, Object> values = new HashMap<>(defaults);
+        connection.ifPresent(c -> {
+            values.putAll(c.values());
+            values.putAll(c.secrets());
         });
-        values.putAll(in.settings());
+        values.putAll(settings);
         values.replaceAll((name, value) -> value instanceof Integer || value instanceof Short || value instanceof Byte ? ((Number) value).longValue() : value);
         values.values().removeIf(Objects::isNull);
         return values;

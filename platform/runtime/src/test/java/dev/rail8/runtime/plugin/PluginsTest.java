@@ -699,14 +699,6 @@ class PluginsTest {
                 + "[BASIC, API_KEY, CERTIFICATE, OAUTH2], but presents [BASIC]", this::load);
     }
 
-    /** Until the node runs send parts, an adapter with a send side is refused at load, by name. */
-    @Test
-    void anAdapterThatSendsIsRefusedAtLoadNamingIt() throws IOException {
-        jar("outlet.jar", List.of(), List.of(PluginFixtures.Outlet.class));
-        assertRefused("adapter " + PluginFixtures.Outlet.class.getName() + " of outlet.jar (type outlet): declares a send side, which this node does "
-                + "not run yet", this::load);
-    }
-
     @Test
     void anAdapterWhoseBeginThrowsRefusesTheStartNamingIt() throws IOException {
         jar("tap.jar", List.of(), List.of(PluginFixtures.FailingBegin.class));

@@ -5,29 +5,41 @@ import dev.rail8.api.BlobKey;
 import dev.rail8.api.Body;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Keys;
+import dev.rail8.api.NackException;
 import dev.rail8.api.Presented;
 import dev.rail8.api.Props;
 import dev.rail8.api.Refused;
-import dev.rail8.api.adapter.BodyNotTaken;
-import io.vertx.core.Future;
-import io.vertx.core.buffer.Buffer;
 import dev.rail8.api.adapter.AdapterScope;
 import dev.rail8.api.adapter.Arrival;
+import dev.rail8.api.adapter.BodyNotTaken;
+import dev.rail8.api.adapter.ConnectionScope;
+import dev.rail8.api.adapter.Description;
+import dev.rail8.api.adapter.Dispatch;
 import dev.rail8.api.adapter.InputScope;
+import dev.rail8.api.adapter.Send;
+import dev.rail8.api.adapter.Sends;
+import dev.rail8.api.adapter.Use;
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The testkit's scopes implement every method of each scope of the adapter contract, so a method that arrives later as a
- * default that throws never reaches an adapter under test.
+ * default that throws never reaches an adapter under test, and run a send as the node does.
  */
 class TestScopesTest {
 
@@ -38,11 +50,57 @@ class TestScopesTest {
             TestScopes scopes = new TestScopes(FakeRuntime.create(), vertx);
             InMemoryAdapter adapter = new InMemoryAdapter();
             AdapterScope scope = scopes.adapter(adapter, adapter.describe());
-            ReceiveRun run = scopes.receive(adapter, adapter.describe(), "a/b", java.util.Map.of("queue", "q"), 10, e -> null);
+            ReceiveRun run = scopes.receive(adapter, adapter.describe(), "a/b", Map.of("queue", "q"), 10, e -> null);
             Arrival arrival = run.input().arrive(new dev.rail8.api.Presented.Nothing(dev.rail8.api.Presented.Via.of("", false))).await();
             assertEquals(List.of(), inherited(scope.getClass(), AdapterScope.class));
             assertEquals(List.of(), inherited(run.input().getClass(), InputScope.class));
             assertEquals(List.of(), inherited(arrival.getClass(), Arrival.class));
+
+            AtomicReference<Use> use = new AtomicReference<>();
+            AtomicReference<Dispatch> dispatch = new AtomicReference<>();
+            Sends capturing = new Sends() {
+                @Override public Description describe() { return adapter.describe(); }
+                @Override public Send send(ConnectionScope connection) {
+                    return (out, u, message) -> {
+                        use.set(u);
+                        dispatch.set(message);
+                        return Future.succeededFuture(message.sent(out.headers(), out.props(), out.keys()));
+                    };
+                }
+            };
+            SendRun sending = scopes.send(capturing, adapter.describe(), "a/out", Map.of("partner", "p"));
+            sending.send(FakeRuntime.create().ingress("a/out", Headers.empty(), Buffer.buffer("x")), "send", Map.of(), 10,
+                    () -> Duration.ofSeconds(1)).await();
+            assertEquals(List.of(), inherited(sending.connection().getClass(), ConnectionScope.class));
+            assertEquals(List.of(), inherited(use.get().getClass(), Use.class));
+            assertEquals(List.of(), inherited(dispatch.get().getClass(), Dispatch.class));
+            sending.close().await();
+        } finally {
+            vertx.close().await();
+        }
+    }
+
+    @Test
+    void withNoTimeLeftTheTestScopesDoNotCallThePart() {
+        Vertx vertx = Vertx.vertx();
+        try {
+            InMemoryAdapter adapter = new InMemoryAdapter();
+            List<String> called = new CopyOnWriteArrayList<>();
+            Sends counting = new Sends() {
+                @Override public Description describe() { return adapter.describe(); }
+                @Override public Send send(ConnectionScope connection) {
+                    return (out, use, message) -> {
+                        called.add(out.id());
+                        return Future.succeededFuture(message.sent(out.headers(), out.props(), out.keys()));
+                    };
+                }
+            };
+            FakeRuntime rt = FakeRuntime.create();
+            SendRun run = new TestScopes(rt, vertx).send(counting, adapter.describe(), "a/out", Map.of("partner", "p"));
+            Future<?> late = run.send(rt.ingress("a/out", Headers.empty(), Buffer.buffer("x")), "send", Map.of(), 10, () -> Duration.ZERO);
+            assertTrue(assertInstanceOf(NackException.class, late.cause()).retryable());
+            assertEquals(List.of(), called, "the part never saw the send");
+            run.close().await();
         } finally {
             vertx.close().await();
         }
