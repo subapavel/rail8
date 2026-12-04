@@ -260,6 +260,27 @@ class FlowWorkerLateSettleTest {
     }
 
     /**
+     * A run outlasts three leases while its renewals answer renewed, the clock moving a second at a time. Its complete is not
+     * late: no WARNING about the lease, and nothing ran twice.
+     */
+    @Test
+    void aLongRunWhoseRenewalsAnsweredIsNotLate() {
+        queued(null);
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP));
+        w.start();
+        until(() -> gate.entered() == 1, () -> "the run entered the gate: " + queue.calls);
+
+        for (long s = 0; s < LEASE.multipliedBy(3).toSeconds(); s++) rt.clock().advance(Duration.ofSeconds(1));
+        gate.runs().get(0).release();
+        until(() -> w.unsettled() == 0, () -> "the item settled: " + queue.calls);
+
+        assertEquals(List.of(), lateWarnings(), "the renewals held the lease: " + logs.all());
+        assertEquals(1, gate.entered(), "the step ran once");
+        assertEquals(0, rows.size(), "the queue is empty");
+        assertEquals(0, w.reclaims(), "no claim returned the running item");
+    }
+
+    /**
      * A retryable failure at attempt 1 of a bound of 2 is deferred, and the defer is held while several leases pass and the tick
      * claims each time. The defer lands under attempt 1; at its due the retry is handed out with attempt 2, the bound, and runs:
      * not parked as past its attempts.
