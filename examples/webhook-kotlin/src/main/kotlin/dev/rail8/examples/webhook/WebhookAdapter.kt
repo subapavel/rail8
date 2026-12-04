@@ -60,8 +60,8 @@ import java.util.concurrent.TimeoutException
  * optional, added to the URL). A send POSTs the message's body, streamed from a fresh `open()`, with its headers, among them
  * its id in `x-message-id`. A 204 means the partner took the message, which goes on as it was ([Dispatch.sent]); any other
  * 2xx is the reply, whose body goes on as the next step's ([Dispatch.reply]). Any other status fails the send with a
- * [NackException] whose reason names the status and the connection only, never the response's body, which may hold what the
- * partner tells only of the message: retryable for 429 and 5xx, final otherwise. A send
+ * [NackException] whose reason names the status and the connection only, never the response's body, which may hold data
+ * meant only for the message's readers: retryable for 429 and 5xx, final otherwise. A send
  * that times out fails retryably, and so does one still open when the message's deadline runs out: its request is reset.
  *
  * **What is HTTP here.** The parts marked `HTTP:` are this adapter's protocol, which an adapter of another protocol replaces

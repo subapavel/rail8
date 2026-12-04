@@ -63,7 +63,7 @@ import java.util.concurrent.TimeoutException
  * its headers, among them its id in {@code x-message-id}. A 204 means the partner took the message, which goes on as it was
  * ({@link Dispatch#sent}); any other 2xx is the reply, whose body goes on as the next step's ({@link Dispatch#reply}). Any
  * other status fails the send with a {@link NackException} whose reason names the status and the connection only, never the
- * response's body, which may hold what the partner tells only of the message: retryable for 429 and 5xx, final otherwise. A send that times out fails retryably, and so does one still open when the message's
+ * response's body, which may hold data meant only for the message's readers: retryable for 429 and 5xx, final otherwise. A send that times out fails retryably, and so does one still open when the message's
  * deadline runs out: its request is reset.
  *
  * <p><b>What is HTTP here.</b> The parts marked {@code HTTP:} are this adapter's protocol, which an adapter of another protocol
