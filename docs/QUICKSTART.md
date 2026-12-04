@@ -12,6 +12,7 @@ repository root.
 | Maven | none | the repository's `./mvnw` wrapper fetches the Maven it needs (3.9.11) and builds everything |
 | Node.js | 22.19 or newer | with npm |
 | Docker | Compose v2 | Docker Engine on Linux, Docker Desktop on macOS and Windows |
+| PostgreSQL | 17 or newer | only for a node you run against your own Postgres; the quickstart starts one in Docker |
 | `curl`, `git`, `jq`, `openssl` | `git` 2.30 or newer | `git` with your name and email set (`git config --global user.name`, `user.email`): you commit what you deploy |
 
 The scripts are shell scripts. On Windows run everything inside WSL 2, with Docker Desktop's WSL integration on and the

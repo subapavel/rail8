@@ -217,11 +217,17 @@ jobs:
           distribution: temurin
           java-version-file: .java-version
           cache: maven
-      - name: Start native Postgres
-        # the runner's packaged Postgres, deliberately not pinned to PostgresImage (D-129): its version is recorded with the
-        # numbers in bench/RESULTS.md; the bench ITs in the build job run on the pinned image
+      - name: Start native Postgres 17
+        # native Postgres from the PGDG packages, deliberately not pinned to PostgresImage (D-129): its version is recorded with
+        # the numbers in bench/RESULTS.md; the bench ITs in the build job run on the pinned image. 17 is the oldest the node
+        # runs on (it bounds a transaction with transaction_timeout); the runner's own packaged Postgres is older.
         run: |
-          sudo systemctl start postgresql
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-17
+          for c in $(pg_lsclusters -h | awk '$1 != "17" {print $1 "/" $2}'); do sudo pg_dropcluster --stop "${c%/*}" "${c#*/}"; done
+          sudo pg_conftool 17 main set port 5432
+          sudo pg_ctlcluster 17 main restart
           # CREATEDB: bench/run.sh creates the rail8_bench database itself
           sudo -u postgres psql -c "CREATE ROLE rail8 LOGIN CREATEDB PASSWORD 'rail8';"
           sudo -u postgres psql -c "CREATE DATABASE rail8 OWNER rail8;"
