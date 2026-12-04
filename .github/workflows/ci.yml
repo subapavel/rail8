@@ -218,7 +218,7 @@ jobs:
           java-version-file: .java-version
           cache: maven
       - name: Start native Postgres 17
-        # native Postgres from the PGDG packages, deliberately not pinned to PostgresImage (D-129): its version is recorded with
+        # native Postgres from the PGDG packages, deliberately not pinned to PostgresImage: its version is recorded with
         # the numbers in bench/RESULTS.md; the bench ITs in the build job run on the pinned image. 17 is the oldest the node
         # runs on (it bounds a transaction with transaction_timeout); the runner's own packaged Postgres is older.
         run: |
