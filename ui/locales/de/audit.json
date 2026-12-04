@@ -62,6 +62,7 @@
   "audit.detail.notAllowed": "Abgelehnt.",
   "audit.detail.note": "Notiz: {note}.",
   "audit.detail.ownRoles": "Die eigenen Rollen.",
+  "audit.detail.package": "Paket {name}.",
   "audit.detail.reason": "Grund: {reason}.",
   "audit.detail.refused": "{reason, select, unknown_name {Der Name ist nicht bekannt} technical {Ein technisches Konto kann sich nicht anmelden} blocked {Der Benutzer ist gesperrt} wrong_password {Das Passwort war falsch} first_password_expired {Das Erstpasswort war abgelaufen} account_changed {Das Konto hat sich inzwischen geändert} other {Abgelehnt}}.",
   "audit.detail.remote": "Von {remote}.",

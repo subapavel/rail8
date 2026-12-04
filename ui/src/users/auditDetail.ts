@@ -1,8 +1,8 @@
-import { AUDIT_ACTIONS, auditActionName, type AuditRow } from './audit';
-import { instant, type Texts } from './language';
-import { flowWords } from './messages/progress';
-import { ROLE_NAMES } from './users/UserList';
-import type { Role } from './users/api';
+import { AUDIT_ACTIONS, auditActionName, type AuditRow } from '../audit';
+import { flowWords } from '../keys';
+import { instant, type Texts } from '../language';
+import type { Role } from './api';
+import { ROLE_NAMES } from './UserList';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
@@ -81,7 +81,8 @@ export function auditDetail(words: Texts, row: Pick<AuditRow, 'action' | 'detail
       break;
     case 'deploy':
       if (d.outcome === 'deployed') {
-        if (text(d.package) !== undefined) say('audit.detail.deployed', { name: text(d.package)!, version: text(d.version) ?? '' });
+        if (text(d.package) !== undefined && text(d.version) !== undefined) say('audit.detail.deployed', { name: text(d.package)!, version: text(d.version)! });
+        else if (text(d.package) !== undefined) say('audit.detail.package', { name: text(d.package)! });
         const author = text(d.author)?.replace(/\s*<[^>]*>\s*$/, '');
         if (author) say('audit.detail.author', { author });
       } else if (text(d.outcome) !== undefined) {

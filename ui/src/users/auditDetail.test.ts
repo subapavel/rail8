@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { auditDetail } from './auditDetail';
-import { auditActionName, auditSubject } from './audit';
-import { textsIn } from './language';
+import { auditActionName, auditSubject } from '../audit';
+import { textsIn } from '../language';
 
 const en = textsIn('en');
 const detail = (action: string, fields: Record<string, unknown>) => auditDetail(en, { action, detail: fields });
@@ -48,6 +48,7 @@ describe('what an audit row records besides, in sentences', () => {
     expect(
       detail('deploy', { repository: 'orders', commit: '024ef1e0'.repeat(5), author: 'Eva Horak <eva@acme.example>', expect: 'any', outcome: 'deployed', package: 'orders', version: '1.4.0', replaces: 'none' }),
     ).toBe('Package orders 1.4.0. A commit by Eva Horak.');
+    expect(detail('deploy', { repository: 'orders', commit: 'main', expect: 'any', outcome: 'deployed', package: 'orders' })).toBe('Package orders.');
     expect(detail('deploy', { repository: 'orders', commit: 'main', expect: 'any', outcome: 'refused', error: 'the flow orders/order-in does not parse' })).toBe(
       'Refused: the flow orders/order-in does not parse.',
     );

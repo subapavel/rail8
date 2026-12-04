@@ -3,7 +3,7 @@ import { ProTable, type ProColumns } from '@ant-design/pro-components';
 import { Alert, Button, Flex } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AUDIT_ACTIONS, auditAction, auditActionName, auditActor, AuditHow, auditSubject } from '../audit';
-import { auditDetail } from '../auditDetail';
+import { auditDetail } from './auditDetail';
 import { useText, type Texts } from '../language';
 import { Page } from '../Page';
 import type { AuditApi, AuditEntry, AuditQuery } from './api';
