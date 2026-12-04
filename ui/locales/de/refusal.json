@@ -49,7 +49,7 @@
   "refusal.invalid": "Das Feld {field} des Secrets wird nicht angenommen: Form oder Größe stimmen nicht.",
   "refusal.invalid-reply": "Der Dienst eines Plugins hat nicht wie vorgesehen geantwortet; das Protokoll des Knotens nennt den Grund.",
   "refusal.invalid-workspace-path": "Der Pfad ist kein Pfad des Arbeitsordners.",
-  "refusal.keys-differ": "Ein laufender Knoten hat den Schlüssel {key} nicht: versuchen Sie es nach dem Schlüsselwechsel erneut.",
+  "refusal.keys-differ": "Ein laufender Knoten hat den Schlüssel dieses Knotens noch nicht: versuchen Sie es nach dem Schlüsselwechsel erneut.",
   "refusal.kind-differs": "Das Secret {name} ist vom Typ {kind}, nicht {asked}: löschen Sie es und legen Sie es neu an.",
   "refusal.kind-in-use": "Das Secret {name} wird als ein anderer Typ als {kind} verwendet.",
   "refusal.last-administrator": "Mindestens eine nicht gesperrte Person muss die Rolle Administrator haben.",

@@ -49,7 +49,7 @@
   "refusal.invalid": "Pole {field} tajemství se nepřijímá: jeho tvar nebo velikost nesedí.",
   "refusal.invalid-reply": "Služba pluginu neodpověděla tak, jak má; důvod je v protokolu uzlu.",
   "refusal.invalid-workspace-path": "Cesta není cestou v pracovní složce.",
-  "refusal.keys-differ": "Některý běžící uzel nemá klíč {key}: zkuste to znovu po dokončení výměny klíče.",
+  "refusal.keys-differ": "Některý běžící uzel zatím nemá klíč tohoto uzlu: zkuste to znovu po dokončení výměny klíče.",
   "refusal.kind-differs": "Tajemství {name} je druhu {kind}, ne {asked}: smažte ho a vytvořte znovu.",
   "refusal.kind-in-use": "Tajemství {name} se používá jako jiný druh než {kind}.",
   "refusal.last-administrator": "Roli Administrator musí mít alespoň jedna nezablokovaná osoba.",

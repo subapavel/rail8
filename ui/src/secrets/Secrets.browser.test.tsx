@@ -153,9 +153,10 @@ describe('the Secrets screen', () => {
 
     await expect.element(page.getByRole('table', { name: 'Used but not stored' }).getByRole('row').filter({ hasText: 'billing.api' })).toMatchTextContent('Flow invoice-out in billing');
     const keys = page.getByRole('table', { name: 'Keys of the live nodes' });
-    await expect.element(keys.getByRole('row').filter({ hasText: 'node-b' })).toMatchTextContent(new RegExp(`node-b${KEY}-`));
+    await expect.element(keys.getByRole('row').filter({ hasText: 'node-b' })).toMatchTextContent('node-bSameNot set');
+    await expect.element(page.getByText('Same on every node')).toBeVisible();
     await expect.element(page.getByText('1 row', { exact: true })).toBeVisible();
-    await expect.element(page.getByText('Not set', { exact: true })).toBeVisible();
+    expect(document.body.textContent).not.toContain(KEY);
 
     await expect.element(button('New secret')).toBeDisabled();
     await expect.element(rowOf('erp.token').getByRole('button', { name: 'Overwrite…' })).toBeDisabled();
@@ -165,6 +166,46 @@ describe('the Secrets screen', () => {
     await expect.element(page.getByRole('tooltip').getByText('Needs the role secret-administrator')).toBeVisible();
     // nothing in the page holds a value the store holds
     expect(document.body.textContent).not.toContain('erp-token-value');
+  });
+
+  test('names the node whose key differs from the others, without a key\'s id', async () => {
+    const state = seed();
+    state.key = {
+      nodes: [
+        { node: 'node-a', joined: true, key: KEY, previous: 'ffee0011' },
+        { node: 'node-b', joined: true, key: KEY, previous: null },
+        { node: 'node-c', joined: true, key: 'ffee0011', previous: null },
+        { node: 'node-d', joined: false, key: null, previous: null },
+      ],
+      common: null,
+      rowsUnderAnotherKey: 0,
+      previousSet: true,
+    };
+    render(state);
+    await expect.element(page.getByText('Differs on node-c')).toBeVisible();
+    const keys = page.getByRole('table', { name: 'Keys of the live nodes' });
+    await expect.element(keys.getByRole('row').filter({ hasText: 'node-a' })).toMatchTextContent('node-aSameSet');
+    await expect.element(keys.getByRole('row').filter({ hasText: 'node-c' })).toMatchTextContent('node-cDiffersNot set');
+    await expect.element(keys.getByRole('row').filter({ hasText: 'node-d' })).toMatchTextContent('node-dNot joinedNot set');
+    expect(document.body.textContent).not.toContain(KEY);
+    expect(document.body.textContent).not.toContain('ffee0011');
+  });
+
+  test('says the nodes differ without naming one when no key is held by most of them', async () => {
+    const state = seed();
+    state.key = {
+      nodes: [
+        { node: 'node-a', joined: true, key: KEY, previous: null },
+        { node: 'node-b', joined: true, key: 'ffee0011', previous: null },
+      ],
+      common: null,
+      rowsUnderAnotherKey: 0,
+      previousSet: false,
+    };
+    render(state);
+    await expect.element(page.getByText('The nodes differ: a key\'s roll is under way')).toBeVisible();
+    const keys = page.getByRole('table', { name: 'Keys of the live nodes' });
+    await expect.element(keys.getByRole('row').filter({ hasText: 'node-a' })).toMatchTextContent('node-aDiffersNot set');
   });
 
   test('marks beside its name a key pair whose certificate ends within 30 days, and one whose certificate has ended', async () => {
@@ -261,7 +302,8 @@ describe('the Secrets screen', () => {
     await dialog().getByLabelText('Hodnota', { exact: true }).fill('api-value');
     await inDialog('Vytvořit').click();
     await expect.element(dialog().getByText('Tajemství nebylo vytvořeno')).toBeVisible();
-    await expect.element(dialog().getByText(/ffee0011/)).toBeVisible();
+    await expect.element(dialog().getByText(/zkus/i)).toBeVisible();
+    expect(dialog().element().textContent).not.toContain('ffee0011');
     expect(dialog().element().textContent).not.toContain('do not hold the key');
     expect(state.secrets.some((s) => s.entry.name === 'erp.api')).toBe(false);
   });

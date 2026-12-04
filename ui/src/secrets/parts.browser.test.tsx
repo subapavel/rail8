@@ -18,6 +18,6 @@ describe('a user of a secret in words', () => {
     const en = textsIn('en');
     expect(userWords(en, { kind: 'connection', id: 'erp/rest', kinds: [] })).toBe('Connection rest of erp');
     expect(userWords(en, { kind: 'connection', id: 'acme/erp/rest', kinds: [] })).toBe('Connection rest of erp (acme)');
-    expect(userWords(textsIn('cs'), { kind: 'connection', id: 'acme/erp/rest', kinds: [] })).toBe('Connection rest, System erp (acme)');
+    expect(userWords(textsIn('cs'), { kind: 'connection', id: 'acme/erp/rest', kinds: [] })).toBe('Spojení rest systému erp (acme)');
   });
 });
