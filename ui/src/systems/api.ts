@@ -9,19 +9,29 @@ export interface ConnectionUse {
 }
 
 /**
- * A connection of a system as `GET /admin/systems` lists it: its key, its adapter, its state in the node's environment
- * (`set`, `mocked`, `stopped` or `missing`), never a value, and the flows that can reach it.
+ * A connection of a system as `GET /admin/systems` lists it: its key, the name it has in its system, its type (the
+ * adapter it is of), its description, its state in the node's environment (`set`, `mocked`, `stopped` or `missing`),
+ * never a value, and the flows that can reach it. The name and the description come from the system's file while one
+ * defines it.
  */
 export interface SystemConnection {
   key: string;
+  name?: string;
   adapter: string;
+  description?: string | null;
   state: string;
   flows: ConnectionUse[];
 }
 
-/** A system as `GET /admin/systems` lists it: its key, its instance name in the environment, null when none is set, and its connections. */
+/**
+ * A system as `GET /admin/systems` lists it: its key, whose first segment is its partner when it has two, its name and
+ * description, its instance name in the environment, null when none is set, and its connections. The name and the
+ * description come from the system's file while one defines it.
+ */
 export interface SystemEntry {
   key: string;
+  name?: string;
+  description?: string | null;
   instanceName: string | null;
   connections: SystemConnection[];
 }
