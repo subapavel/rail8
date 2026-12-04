@@ -1674,18 +1674,34 @@ caller's context without asking.
 ## Send path allocation — an adapter's send part against a legacy producer
 
 `SendAllocMain` (`java -cp bench/target/rail8-bench-*.jar:bench/target/lib/* dev.rail8.bench.SendAllocMain`): heap bytes the
-process allocates per send, over every thread. The legacy path is a plugin's producer that sets the message id header, the work
-the node now does for an adapter, and answers the envelope as sent. The native path is the node's producer of a connection: the
-envelope with its message id header, one object that is the send's dispatch and the flow's use, the part answering `sent` at
-once, and the outcome checked against what the dispatch produced. Neither reads the body or touches a socket. 500 sends at a time
-on one event-loop context; 50 000 warm-up sends each, then 9 rounds of 200 000, the two paths taking turns to go first. 4 cores,
-Java 25.0.5.
+process allocates per send, over every thread, and the send step's time per send. The legacy path is a plugin's producer that
+sets the message id header, the work the node now does for an adapter, and answers the envelope as sent. The native path is the
+node's producer of a connection: the envelope with its message id header, the step's use built once per flow build, one
+dispatch per send, the part answering `sent` at once, and the outcome checked against what the dispatch produced. Neither reads
+the body or touches a socket. Each path is measured twice: the producer alone, 500 sends at a time on one event-loop context,
+and the whole send step of a flow through a connection, on one virtual thread with the message's context bound. 50 000
+warm-up sends each, then 9 rounds of 200 000, the two paths taking turns to go first. 4 cores, Java 25.0.5.
 
-| path | B/send, median of 9 rounds |
-|---|---|
-| legacy producer | 472 |
-| adapter send part | 624 |
+Medians of the 9 rounds, from eight runs of each build, main (e9a2583) and the native send path (this build) in turn; the
+producer's figures are from the first three of them:
 
-The 152 B more are the dispatch, the promise of the checked outcome and the envelope `sent` builds. Before this, no adapter with
-a send side ran; the legacy producers' path is unchanged but for one check per attempt of whether the connection's part reported
-it broken.
+| | main | this build |
+|---|---|---|
+| producer alone, legacy | 448–472 B/send | 472 B/send |
+| producer alone, native | 552–624 B/send | 544 B/send |
+| send step, legacy | 2 112–2 272 B/send | 2 160–2 272 B/send |
+| send step, native | 2 264–2 424 B/send | 2 128–2 152 B/send |
+| send step, native against legacy in the same run | +128 to +152 B, +2 % to +28 % ns | −32 to −120 B, −3 % to −14 % ns (one run +6 %) |
+
+With escape analysis off (`-XX:-DoEscapeAnalysis`), which counts every object the code makes: main 560 / 712 B/send for the
+producer and 2 560 / 2 712 for the step, legacy / native; this build 560 / 632 and 2 560 / 2 520. The legacy step alone, with
+no native producer in the process, takes 680–781 ns/send on main and 707–852 on this build, medians of 11 rounds in four
+runs each: no change beyond the noise.
+
+The native producer alone still costs 72 B more than a legacy producer that does nothing: the dispatch, one per send, and the
+promise of the checked outcome. On a send through a connection the step no longer wraps a send part's producer to hold the
+connection's attempt until the send settles, since the part's generation holds itself until each send it took settled; the
+step as a whole costs less for a send part than for a legacy producer. The use, which the native path read from the step's
+call in the same object as the dispatch, is now built once per flow build; `sent` with the out envelope's own headers, props
+and keys answers that envelope instead of a copy.
+
