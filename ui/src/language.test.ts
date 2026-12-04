@@ -1,3 +1,5 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parse, TYPE, type MessageFormatElement } from '@formatjs/icu-messageformat-parser';
 import { describe, expect, test } from 'vitest';
 import { LANGUAGES, messagesOf, pickLanguage, textsIn, textsOf } from './language';
@@ -22,10 +24,32 @@ const TRANSLATED_TERMS = [
 ];
 
 /**
- * Texts that name a connection by its name and its system, with the word for Connection translated as the Systems screen
- * translates it: a step of a message that sent through a connection.
+ * Texts that name a connection, with the word for Connection translated as the Systems screen translates it: a step of a
+ * message that sent through a connection, and the warning about connections whose certificates have ended.
  */
-const NAMING_A_CONNECTION = ['messages.step.connectionOf', 'messages.step.connectionOfPartner'];
+const NAMING_A_CONNECTION = ['frame.certificates.description', 'messages.step.connectionOf', 'messages.step.connectionOfPartner'];
+
+/** Texts about a package's changes and their dialogs, which say what a file is without git's index. */
+const CHANGES = /^packages\.(note|commit\.note|commit\.reloaded|discard)\./;
+
+/** git's word for what a commit will take, in every language of the UI. */
+const INDEX = /\b(index|indexu|staged|unstaged)\b|индекс/iu;
+
+/** The texts of the components' fields, in each language, from every component that ships with the platform. */
+function componentTexts(language: string): Record<string, string> {
+  const components = join(import.meta.dirname, '../../platform/components');
+  const texts: Record<string, string> = {};
+  for (const component of readdirSync(components)) {
+    const folder = join(components, component, 'src/main/resources/META-INF/rail8/texts');
+    if (!existsSync(folder)) continue;
+    for (const scheme of readdirSync(folder)) {
+      const file = join(folder, scheme, `${language}.json`);
+      // a scheme without this language shows its English
+      if (existsSync(file)) Object.assign(texts, JSON.parse(readFileSync(file, 'utf8')));
+    }
+  }
+  return texts;
+}
 
 /** The names of the values a message takes, its tags included, in every branch of its plurals and selects. */
 function argumentsOf(elements: readonly MessageFormatElement[], into = new Set<string>()): Set<string> {
@@ -89,6 +113,19 @@ describe('the files of translations', () => {
   test.each(LANGUAGES.filter((language) => language !== 'en'))('%s names a connection with the word the Systems screen uses', (language) => {
     const own = textsOf(language);
     for (const key of NAMING_A_CONNECTION) expect(own[key]!.toLowerCase(), key).toContain(own['systems.connection']!.toLowerCase());
+  });
+
+  test.each(LANGUAGES.filter((language) => language !== 'en'))('%s says Connection in a component\'s help as the Systems screen does', (language) => {
+    const texts = componentTexts(language);
+    expect(Object.keys(texts).length).toBeGreaterThan(0);
+    for (const [key, text] of Object.entries(texts)) expect(text, key).not.toMatch(/\bConnection\b/u);
+  });
+
+  test.each(LANGUAGES)('%s says what a changed file is without git\'s index', (language) => {
+    const own = textsOf(language);
+    const changes = Object.keys(own).filter((key) => CHANGES.test(key));
+    expect(changes.length).toBeGreaterThan(0);
+    for (const key of changes) expect(own[key], key).not.toMatch(INDEX);
   });
 });
 

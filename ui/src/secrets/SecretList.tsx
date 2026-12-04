@@ -99,7 +99,7 @@ export function SecretList({ api }: { api: SecretsApi }) {
               width: 220,
               render: (_, entry) => (
                 <Flex vertical gap="small" align="flex-start">
-                  <Typography.Text code>{entry.name}</Typography.Text>
+                  <Typography.Text>{entry.name}</Typography.Text>
                   <CertificateEnd entry={entry} />
                 </Flex>
               ),
@@ -150,7 +150,7 @@ export function SecretList({ api }: { api: SecretsApi }) {
             pagination={false}
             locale={{ emptyText: t('secrets.missing.empty') }}
             columns={[
-              { title: t('secrets.name'), dataIndex: 'name', render: (_, missing) => <Typography.Text code>{missing.name}</Typography.Text> },
+              { title: t('secrets.name'), dataIndex: 'name', render: (_, missing) => missing.name },
               { title: t('secrets.usedBy'), key: 'usedBy', render: (_, missing) => <UsedBy usedBy={missing.usedBy} users={missing.users} /> },
               {
                 title: t('secrets.actions'),

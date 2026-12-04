@@ -8,5 +8,5 @@
   "http.field.address.label": "Адрес",
   "http.field.address.help": "Путь под префиксом адаптера на HTTP-порту узла, который вызывает Sender, например /orders; должен совпадать точно.",
   "http.field.path.label": "Путь",
-  "http.field.path.help": "Путь, по которому идёт отправка, добавленный к пути URL из Connection, например /orders. Нет: URL как есть."
+  "http.field.path.help": "Путь, по которому идёт отправка, добавленный к пути URL подключения, например /orders. Нет: URL как есть."
 }
