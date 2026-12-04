@@ -233,10 +233,35 @@ function KeyPairFacts({ entry }: { entry: SecretEntry }) {
   );
 }
 
-/** The key's state: whether every live node names one key, the rows under another key, and whether a previous key is still set; then each live node's key ids. */
+/**
+ * The key a live node shares with most of the others: the one every live node names, else the one more joined nodes name
+ * than any other; null when two keys are named by as many nodes.
+ */
+function keyOfMost(state: KeyState): string | null {
+  if (state.common !== null) return state.common;
+  const counts = new Map<string, number>();
+  for (const node of state.nodes) if (node.joined && node.key !== null) counts.set(node.key, (counts.get(node.key) ?? 0) + 1);
+  const ranked = [...counts].sort((a, b) => b[1] - a[1]);
+  return ranked[0] !== undefined && ranked[0][1] !== ranked[1]?.[1] ? ranked[0][0] : null;
+}
+
+/**
+ * The key's state, without a key's id: whether every live node holds the same key, else the nodes that differ from most of
+ * them; the rows under another key; whether a previous key is still set; then whether each live node's key is the same as
+ * the others' and whether it holds a previous one.
+ */
 function KeyCards({ state }: { state: KeyState }) {
   const { t } = useText();
-  const keyId = (id: string | null) => (id === null ? '-' : <Typography.Text code>{id}</Typography.Text>);
+  const most = keyOfMost(state);
+  const differing = state.nodes.filter((node) => node.joined && node.key !== most).map((node) => node.node);
+  const common =
+    state.common !== null ? (
+      <Badge status="success" text={t('secrets.key.same')} />
+    ) : most !== null ? (
+      <Badge status="warning" text={t('secrets.key.differsOn', { nodes: differing.join(', ') })} />
+    ) : (
+      <Badge status="warning" text={t('secrets.key.differ')} />
+    );
   return (
     <>
       <ProCard title={<h2>{t('secrets.key')}</h2>} headerBordered>
@@ -244,11 +269,7 @@ function KeyCards({ state }: { state: KeyState }) {
           size="small"
           column={3}
           items={[
-            {
-              key: 'common',
-              label: t('secrets.key.common'),
-              children: state.common === null ? <Badge status="warning" text={t('secrets.key.differ')} /> : keyId(state.common),
-            },
+            { key: 'common', label: t('secrets.key.common'), children: common },
             {
               key: 'rows',
               label: t('secrets.key.rows'),
@@ -277,8 +298,19 @@ function KeyCards({ state }: { state: KeyState }) {
           locale={{ emptyText: t('secrets.key.nodes.empty') }}
           columns={[
             { title: t('secrets.key.node'), dataIndex: 'node' },
-            { title: t('secrets.key.current'), key: 'key', render: (_, node) => (node.joined ? keyId(node.key) : <Badge status="default" text={t('secrets.key.notJoined')} />) },
-            { title: t('secrets.key.previousOf'), key: 'previous', render: (_, node) => keyId(node.previous) },
+            {
+              title: t('secrets.key.current'),
+              key: 'key',
+              render: (_, node) =>
+                !node.joined ? (
+                  <Badge status="default" text={t('secrets.key.notJoined')} />
+                ) : node.key !== null && node.key === most ? (
+                  <Badge status="success" text={t('secrets.key.current.same')} />
+                ) : (
+                  <Badge status="warning" text={t('secrets.key.current.differs')} />
+                ),
+            },
+            { title: t('secrets.key.previousOf'), key: 'previous', render: (_, node) => t(node.previous === null ? 'secrets.key.previous.unset' : 'secrets.key.previousOf.set') },
           ]}
         />
       </ProCard>
