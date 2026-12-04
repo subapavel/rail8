@@ -184,7 +184,7 @@ public final class ReceiveAllocMain {
         return sorted[sorted.length / 2];
     }
 
-    private static long allocated() {
+    static long allocated() {
         return ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class).getTotalThreadAllocatedBytes();
     }
 }

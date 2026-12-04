@@ -6,7 +6,10 @@ import dev.rail8.api.Envelope;
 import dev.rail8.api.NackException;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Send;
+import dev.rail8.api.adapter.Use;
 import dev.rail8.core.flow.FlowDefinition;
+import dev.rail8.core.flow.StepUse;
+import dev.rail8.core.flow.UseProducer;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 
@@ -21,15 +24,16 @@ import java.util.concurrent.atomic.AtomicInteger;
  * One build (one generation) of an adapter's send part for one connection, run as one of the node's producers, so the node
  * builds, shares, retires and closes it as it does any producer.
  *
- * <p>Each send hands the part the envelope with its message id header set ({@link Envelope#withOutboundId()}) and one
- * {@link NativeDispatch}, which is the send's dispatch and the flow's use. With no time left the part is not called and the
- * send fails retryably; a send without a deadline gets the flow's default timeout, counted from the send. Building it runs
+ * <p>Each send hands the part the envelope with its message id header set ({@link Envelope#withOutboundId()}), the step's
+ * use, which a send step builds once per flow build, and one {@link NativeDispatch}. A caller that hands it a {@code Call}
+ * instead, the legacy path, gets the use read from that call for each send. With no time left the part is not called and
+ * the send fails retryably; a send without a deadline gets the flow's default timeout, counted from the send. Building it runs
  * the part's {@code prepare} in the background on a virtual thread; its failure writes one line to the connection's log while
  * the generation is live. {@link #close()} retires the generation and calls the part's close once, after every send the part
  * took and its prepare have settled.
  */
 @SuppressWarnings("deprecation")   // the node's producer, which the node's sends run
-final class NativeProducer implements dev.rail8.api.Producer, SendGeneration {
+final class NativeProducer implements dev.rail8.api.Producer, UseProducer, SendGeneration {
 
     private static final System.Logger LOG = System.getLogger(NativeProducer.class.getName());
 
@@ -86,20 +90,30 @@ final class NativeProducer implements dev.rail8.api.Producer, SendGeneration {
 
     @Override
     public Future<Envelope> send(Envelope e, dev.rail8.api.Call call) {
-        Instant until = clock.instant().plus(FlowDefinition.DEFAULT_TIMEOUT);
-        return send(e, call, () -> Duration.between(clock.instant(), until));
+        return send(e, new StepUse(call));
     }
 
     @Override
     public Future<Envelope> send(Envelope e, dev.rail8.api.Call call, Deadline d) {
+        return send(e, new StepUse(call), d);
+    }
+
+    @Override
+    public Future<Envelope> send(Envelope e, Use use) {
+        Instant until = clock.instant().plus(FlowDefinition.DEFAULT_TIMEOUT);
+        return send(e, use, () -> Duration.between(clock.instant(), until));
+    }
+
+    @Override
+    public Future<Envelope> send(Envelope e, Use use, Deadline d) {
         if (!d.remaining().isPositive()) {
             return Future.failedFuture(new NackException("deadline passed: message " + e.id() + " not sent", true));
         }
-        NativeDispatch dispatch = new NativeDispatch(this, e.withOutboundId(), call, d);
+        NativeDispatch dispatch = new NativeDispatch(this, e.withOutboundId(), use.maxReplyBytes(), d);
         open.incrementAndGet();
         Future<Envelope> sent;
         try {
-            sent = part.send(dispatch.out(), dispatch, dispatch);
+            sent = part.send(dispatch.out(), use, dispatch);
         } catch (RuntimeException | Error thrown) {   // an Error of the adapter's code too: the send must still count as settled
             dispatch.settled();
             return Future.failedFuture(thrown);

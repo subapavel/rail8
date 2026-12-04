@@ -38,7 +38,11 @@ public interface ConnectionSends {
         /** The target the producer's sends count against, by its component's name for it; empty for one of its own. */
         Optional<String> target();
 
-        /** The attempt's send settled, or never started: once every attempt that took an old producer has, it closes. Called once. */
+        /**
+         * The attempt's send settled, or never started; for an adapter's send part ({@link UseProducer}), which holds its
+         * generation itself until each send it took settled, the step is done with the send. Once every attempt that took an
+         * old producer has, it closes. Called once.
+         */
         void settled();
     }
 

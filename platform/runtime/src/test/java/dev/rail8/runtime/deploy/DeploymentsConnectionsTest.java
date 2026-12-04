@@ -217,6 +217,18 @@ class DeploymentsConnectionsTest {
                 "the send step's producer is built from the connection's values");
     }
 
+    /** Once a deploy started its flows, the producer of each connection they send through is built before their first message. */
+    @Test
+    void aDeployBuildsTheProducerOfEachConnectionItsFlowsSendThroughAheadOfTheFirstMessage() throws Exception {
+        node();
+        serving();
+        deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
+
+        DeploymentsRetriesTest.until(() -> doors.producerConfigs("acme/erp/rest").size() == 1, () -> "the send step's producer is built");
+        accept("erp/orders");
+        assertEquals(1, doors.producerConfigs("acme/erp/rest").size(), "the first message takes the producer built ahead of it");
+    }
+
     /**
      * The systems the pool's records define, each connection with its state in the environment and the flows that reach it,
      * never a value.
