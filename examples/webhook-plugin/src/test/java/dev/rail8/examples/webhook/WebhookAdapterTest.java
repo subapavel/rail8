@@ -29,6 +29,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -116,6 +117,35 @@ class WebhookAdapterTest {
             busy.stop().await();
         }
     }
+
+    /**
+     * The flow's reply is answered 200 with its body and its headers, except a cookie of the node's own UI, which can share
+     * this host: a reply never sets one.
+     */
+    @Test
+    void anInputAnswersTheFlowsReply200WithItsHeadersButNoCookieOfTheNodesUi() {
+        List<String> cookies = new ArrayList<>(HttpIngress.PLATFORM_COOKIES.stream().sorted().map(name -> name + "=taken; Path=/").toList());
+        cookies.add("partner=kept; Path=/");
+        for (String cookie : cookies) {
+            ReceiveRun run = started(1024, e -> Future.succeededFuture(new Ack.Reply(
+                    rt.ingress("test/in", new Headers(Map.of("set-cookie", cookie, "x-order", "7")), Buffer.buffer("the reply")))));
+            try {
+                Answer answer = OneContext.call(context, () -> client.request(HttpMethod.POST, port.port(), "127.0.0.1", "/webhook/in")
+                        .compose(req -> req.send("order"))
+                        .compose(res -> res.body().map(body -> new Answer(res.statusCode(), res.headers().getAll("set-cookie"),
+                                res.getHeader("x-order"), body.toString())))).await();
+                assertEquals(200, answer.status(), cookie);
+                assertEquals("the reply", answer.body(), cookie);
+                assertEquals("7", answer.order(), "the reply's other headers pass: " + cookie);
+                assertEquals(cookie.startsWith("partner=") ? List.of(cookie) : List.of(), answer.cookies(), cookie);
+            } finally {
+                run.stop().await();
+            }
+        }
+    }
+
+    /** What a caller of an input heard: the status, the cookies set, the reply's {@code x-order} header and the body. */
+    record Answer(int status, List<String> cookies, String order, String body) {}
 
     @Test
     void aPartnersRefusalFailsTheSendRetryableFor429And5xxAndFinalOtherwise() {
