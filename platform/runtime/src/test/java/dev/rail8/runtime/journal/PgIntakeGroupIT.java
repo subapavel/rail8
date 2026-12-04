@@ -888,6 +888,72 @@ class PgIntakeGroupIT {
     }
 
     /**
+     * The server committed, then answered the COMMIT with an error of a refusing class (40003); before the check reads, the item is
+     * claimed and completed (its work row deleted, as a worker's completion does): the ingress record, which outlives the item,
+     * still shows the commit, so the save answers its own id.
+     */
+    @Test
+    void aCommitThatLandedSavesWhenItsItemCompletedBeforeTheCheck() throws Exception {
+        open(group(64, 1), 2);
+        PgWire.ErrorReply after = wire.errorReplyTo(PgWire.query("COMMIT"), "40003", "an error after the commit, by the test");
+        PgWire.Held check = wire.holdNext(PgWire.statementStarting("select exists (select 1 from messages"));
+        try {
+            Future<String> save = call("m-1", undecided());
+            after.awaitDone();
+            check.awaitReached();
+            assertEquals(1, db.pool().query("delete from work where id = 'm-1'").execute().await().rowCount(), "fixture: the item completed");
+            check.release();
+            saved(save, "m-1");
+        } finally {
+            check.releaseQuietly();
+        }
+        assertEquals(1, rows("messages", "m-1"), "its ingress row");
+        assertEquals(List.of(), List.copyOf(a.blobs.openSaves()), "committed: nothing open");
+    }
+
+    /**
+     * A COMMIT refused by a deferred trigger (the transaction aborted) while the transaction id the item's insert answers is
+     * swapped for that of a transaction that committed, as a crash can hand an id out again: its status reads committed, yet no
+     * record of the group carries the id, so the save is never answered saved. It fails as a commit in doubt, stays open, and
+     * nothing of it is in Postgres.
+     */
+    @Test
+    void aRefusedCommitWhoseTransactionIdReadsCommittedIsNeverSaved() throws Exception {
+        open(group(64, 1), 2);
+        String committed = db.pool().query("select pg_current_xact_id()::text").execute().await().iterator().next().getString(0);
+        sql("create function refuse_at_commit() returns trigger language plpgsql as $$ begin raise exception 'commit refused by the test'; end $$");
+        sql("create constraint trigger refuse_at_commit after insert on work deferrable initially deferred for each row execute function refuse_at_commit()");
+        intake = new PgIntake(counted, xidInstead(committing(), committed), a.blobs, a.messages, a.queue, timer, group(64, 1));
+
+        Future<String> save = call("m-1", undecided());
+        failedWith(save, "m-1", "commit refused by the test");
+        assertTrue(causes(save.cause()).stream().anyMatch(c -> c.contains("pg_xact_status")), "as a commit in doubt: " + causes(save.cause()));
+        assertEquals(1, List.copyOf(a.blobs.openSaves()).size(), "its outcome unknown: the save stays open");
+        nothingOf("m-1");
+        stillLocal("m-1");
+    }
+
+    /**
+     * Accepted: a message saved again under its id, whose COMMIT landed and was answered with an error of a refusing class
+     * (40003). Its ingress record was there before, so its insert wrote nothing and no record carries the transaction's id: the
+     * save fails as a commit in doubt though it landed, and stays open until {@code pg_xact_status} settles it committed.
+     */
+    @Test
+    void aMessageSavedAgainWhoseCommitLandedAfterAnErrorReplyReadsInDoubt() throws Exception {
+        open(group(64, 1), 2);
+        saved(call("m-1", undecided()), "m-1");
+        PgWire.ErrorReply after = wire.errorReplyTo(PgWire.query("COMMIT"), "40003", "an error after the commit, by the test");
+
+        Future<String> again = call("m-1", undecided());
+        after.awaitDone();
+        failedWith(again, "m-1", "an error after the commit, by the test");
+        assertTrue(causes(again.cause()).stream().anyMatch(c -> c.contains("pg_xact_status")), "as a commit in doubt: " + causes(again.cause()));
+        assertEquals(2, rows("work", "m-1"), "fixture: the second save's item landed");
+        assertEquals(1, List.copyOf(a.blobs.openSaves()).size(), "in doubt: the second save stays open");
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "asked by pg_xact_status: committed, none left open");
+    }
+
+    /**
      * The call that sends the COMMIT throws a server's error of a class a COMMIT is refused with (23505), before or after handing
      * the COMMIT on: a throw is no reply of the server, so the save fails as a commit in doubt and stays open — never read as a
      * refusal while the transaction may still commit. Handed on, the COMMIT lands, and {@code pg_xact_status} then saves it. Not
@@ -1425,6 +1491,19 @@ class PgIntakeGroupIT {
                 if (handedOn != null) handedOn.set((Future<Void>) invoke(txMethod, tx, txArgs));
                 throw thrown;
             }));
+        }));
+    }
+
+    /**
+     * Commit connections from {@code real} on which every statement answers {@code xid} in place of its transaction's id
+     * ({@code pg_current_xact_id()::text}), as the id would read had it been handed out again after a crash.
+     */
+    static Supplier<Future<SqlConnection>> xidInstead(Supplier<Future<SqlConnection>> real, String xid) {
+        return () -> real.get().map(conn -> proxy(SqlConnection.class, (method, args) -> {
+            if (method.getName().equals("preparedQuery") && args != null && args.length == 1 && args[0] instanceof String sql) {
+                return conn.preparedQuery(sql.replace("pg_current_xact_id()::text", "'" + xid + "'::text"));
+            }
+            return invoke(method, conn, args);
         }));
     }
 
