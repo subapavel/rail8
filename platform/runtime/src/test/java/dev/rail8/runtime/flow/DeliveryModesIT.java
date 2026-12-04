@@ -36,6 +36,8 @@ import dev.rail8.testkit.FakeIds;
 import dev.rail8.testkit.FakeRuntime;
 import dev.rail8.testkit.SharedPostgres;
 import dev.rail8.testkit.RecordingComponent;
+import dev.rail8.testkit.OneContext;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
@@ -111,6 +113,7 @@ class DeliveryModesIT {
     static SharedHttpPort httpPort;
     static Pool pool;
     static HttpClientAgent caller;
+    static Context callerContext;   // every call of caller starts on it
 
     final FakeRuntime rt = FakeRuntime.create();
     final RecordingComponent partner = new RecordingComponent("mock");
@@ -132,6 +135,7 @@ class DeliveryModesIT {
         pg.start();
         vertx = Vertx.vertx();
         caller = vertx.createHttpClient();
+        callerContext = vertx.getOrCreateContext();
         httpPort = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
         PgConnectOptions connect = new PgConnectOptions().setHost(pg.getHost()).setPort(pg.getMappedPort(5432))
                 .setDatabase(pg.getDatabaseName()).setUser(pg.getUsername()).setPassword(pg.getPassword()).setCachePreparedStatements(true);
@@ -212,9 +216,9 @@ class DeliveryModesIT {
 
     /** Posts the order; the answer, whenever it comes. */
     Future<Answer> post() {
-        return caller.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(consumer.url().orElseThrow().toString()))
+        return OneContext.call(callerContext, () -> caller.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(consumer.url().orElseThrow().toString()))
                 .compose(req -> { req.putHeader("content-type", "application/xml"); return req.send(ORDER); })
-                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.getHeader(HttpComponent.H_MESSAGE_ID))));
+                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.getHeader(HttpComponent.H_MESSAGE_ID)))));
     }
 
     /** Posts the order; the 202's message id. */

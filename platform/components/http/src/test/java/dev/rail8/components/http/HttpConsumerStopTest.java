@@ -10,6 +10,8 @@ import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.testkit.FakeRuntime;
+import dev.rail8.testkit.OneContext;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
 import io.vertx.core.Promise;
@@ -54,6 +56,7 @@ class HttpConsumerStopTest {
 
     static Vertx vertx;
     static HttpClientAgent raw;
+    static Context rawContext;   // every call of raw starts on it
     static SharedHttpPort port;
     final FakeRuntime rt = FakeRuntime.create();
     final GatedBlobs blobs = new GatedBlobs(rt.blobs());
@@ -96,6 +99,7 @@ class HttpConsumerStopTest {
     static void start() {
         vertx = Vertx.vertx();
         raw = vertx.createHttpClient();
+        rawContext = vertx.getOrCreateContext();
         port = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
     }
 
@@ -128,9 +132,9 @@ class HttpConsumerStopTest {
     }
 
     Future<Answer> sendTo(String url, String body) {
-        return raw.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(url))
+        return OneContext.call(rawContext, () -> raw.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(url))
                 .compose(req -> req.send(Buffer.buffer(body)))
-                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.headers(), b.toString())));
+                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.headers(), b.toString()))));
     }
 
     /** {@code f} once it has completed, either way; still pending after {@link #BOUND_SECONDS} fails the case. */

@@ -6,6 +6,8 @@ import dev.rail8.api.Fault;
 import dev.rail8.api.NackException;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.testkit.FakeRuntime;
+import dev.rail8.testkit.OneContext;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
 import io.vertx.core.Vertx;
@@ -41,6 +43,7 @@ class HttpConsumerStatusTest {
 
     static Vertx vertx;
     static HttpClientAgent raw;
+    static Context rawContext;   // every call of raw starts on it
     static SharedHttpPort port;
     final FakeRuntime rt = FakeRuntime.create();
     final HttpComponent http = new HttpComponent(vertx, rt.blobs(), rt.ids(), rt.timer(), port);
@@ -57,6 +60,7 @@ class HttpConsumerStatusTest {
     static void start() {
         vertx = Vertx.vertx();
         raw = vertx.createHttpClient();
+        rawContext = vertx.getOrCreateContext();
         port = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
     }
 
@@ -75,9 +79,9 @@ class HttpConsumerStatusTest {
     record Answer(int status, MultiMap headers, String body) {}
 
     Answer post(String failureCase) {
-        return raw.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(consumer.url().orElseThrow().toString()))
+        return OneContext.call(rawContext, () -> raw.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(consumer.url().orElseThrow().toString()))
                 .compose(req -> { req.putHeader("x-case", failureCase); return req.send(Buffer.buffer("<x/>")); })
-                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.headers(), b.toString()))).await();
+                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.headers(), b.toString())))).await();
     }
 
     @Test
@@ -140,9 +144,9 @@ class HttpConsumerStatusTest {
         consumer = (HttpComponent.HttpConsumer) http.consumer(Uses.in("orders", "/in", 1024), (Envelope e) -> { throw sneaky(thrown.get(e.headers().get("x-case"))); });
         consumer.start().await();
         for (Map.Entry<String, Exception> c : thrown.entrySet()) {
-            Future<Answer> answered = raw.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(consumer.url().orElseThrow().toString()).setTimeout(5_000))
+            Future<Answer> answered = OneContext.call(rawContext, () -> raw.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(consumer.url().orElseThrow().toString()).setTimeout(5_000))
                     .compose(req -> { req.putHeader("x-case", c.getKey()); return req.send(Buffer.buffer("<x/>")); })
-                    .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.headers(), b.toString())));
+                    .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.headers(), b.toString()))));
             try {
                 answered.otherwiseEmpty().await(10, TimeUnit.SECONDS);
             } catch (TimeoutException pending) {
