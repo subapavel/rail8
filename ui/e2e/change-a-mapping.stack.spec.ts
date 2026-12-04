@@ -148,7 +148,7 @@ async function walk(page: Page, request: APIRequestContext) {
   await expect(page.getByRole('heading', { level: 1, name: 'greeting' })).toBeVisible();
   await page.getByRole('button', { name: 'Close greeting', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'greeting' })).toBeHidden();
-  await quickOpen(page, 'greeting', 'demo/greeting/mappings/greeting.mapping.json');
+  await quickOpen(page, 'greeting', 'demo');
   await expect(page.getByRole('heading', { level: 1, name: 'greeting' })).toBeVisible();
   const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).filter({ visible: true }).getByRole('listitem');
   await expect(crumbs).toHaveText(['Design', 'Packages', 'demo', 'greeting']);

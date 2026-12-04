@@ -24,14 +24,14 @@ export async function openMappings(page: Page) {
 }
 
 /**
- * Finds the artifact whose path is `path` with Quick open, Ctrl+K, by `term`, and opens it.
+ * Finds the artifact named `name` in the package or folder `place` with Quick open, Ctrl+K, and opens it.
  */
-export async function quickOpen(page: Page, term: string, path: string) {
+export async function quickOpen(page: Page, name: string, place: string) {
   await expect(page.getByRole('navigation', { name: 'Screens' })).toBeVisible();
   await page.keyboard.press('Control+k');
   const dialog = page.getByRole('dialog', { name: 'Quick open' });
-  await dialog.getByRole('textbox', { name: 'Find a screen, a tab or an artifact' }).fill(term);
-  await dialog.getByRole('button').filter({ hasText: path }).click();
+  await dialog.getByRole('textbox', { name: 'Find a screen, a tab or an artifact' }).fill(name);
+  await dialog.getByRole('button').filter({ has: page.getByText(name, { exact: true }) }).filter({ hasText: ` · ${place}` }).click();
 }
 
 /**
@@ -41,7 +41,8 @@ export async function quickOpen(page: Page, term: string, path: string) {
  */
 export async function openStudio(page: Page, mapping: string, tab?: string) {
   await page.goto('/');
-  await quickOpen(page, mapping, `${mapping}.mapping.json`);
+  const cut = mapping.lastIndexOf('/');
+  await quickOpen(page, mapping.slice(cut + 1), mapping.slice(0, cut));
   await expect(page.getByRole('heading', { level: 1, name: mapping.slice(mapping.lastIndexOf('/') + 1) })).toBeVisible();
   if (tab) await page.getByRole('tab', { name: tab, exact: true }).click();
 }

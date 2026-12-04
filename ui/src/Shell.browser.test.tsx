@@ -337,7 +337,7 @@ describe('Shell', () => {
     const packages: Screen = { id: 'packages', title: 'Packages', render: () => <p>Packages screen</p> };
     const demo: Screen = { id: 'package:demo', title: 'demo', render: () => <p>The package demo</p> };
     const artifact = (name: string, path: string, kind = 'Flow', screen: Screen = { id: `flow:${path}`, title: name, render: () => <Page title={name}>{`The flow ${name}`}</Page> }): Found =>
-      ({ name, path, kind, screen, trail: [packages, demo] });
+      ({ name, path, kind, place: 'demo', screen, trail: [packages, demo] });
     const invoice = artifact('invoice', 'demo/flows/invoice.yaml');
     const search = () => page.getByRole('textbox', { name: 'Find a screen, a tab or an artifact' });
     const choice = (name: string) => page.getByRole('dialog', { name: 'Quick open' }).getByRole('button', { name: new RegExp(`^${name}`) });
@@ -346,12 +346,14 @@ describe('Shell', () => {
       await expect.element(search()).toHaveFocus();
     };
 
-    test('finds an artifact by its path once something is typed and opens it under its trail, the menu marking where the trail starts', async () => {
+    test('finds an artifact by its name once something is typed, shows its kind and package and no path, and opens it under its trail, the menu marking where the trail starts', async () => {
       render([...plain('Home'), packages], 'home', async () => [invoice, artifact('order', 'demo/flows/order.yaml')]);
       await quickOpen();
       await expect.element(choice('invoice')).not.toBeInTheDocument();
       await search().fill('flows/inv');
-      await expect.element(choice('invoice')).toHaveTextContent('invoiceFlow · demo/flows/invoice.yaml');
+      await expect.element(page.getByText('Nothing matches')).toBeVisible();
+      await search().fill('inv');
+      await expect.element(choice('invoice')).toHaveTextContent('invoiceFlow · demo');
       await expect.element(choice('order')).not.toBeInTheDocument();
       await userEvent.keyboard('{Enter}');
       await expect.element(tab('invoice')).toHaveAttribute('aria-selected', 'true');
@@ -371,7 +373,7 @@ describe('Shell', () => {
       await expect.element(tab('demo')).toHaveAttribute('aria-selected', 'true');
       await quickOpen();
       await search().fill('order-test');
-      await expect.element(choice('order-test')).toHaveTextContent('order-testTest · demo/tests/order-test.yaml');
+      await expect.element(choice('order-test')).toHaveTextContent('order-testTest · demo');
       await search().fill('invoice');
       await opened(choice('invoice'));
       await choice('invoice').click();
@@ -391,7 +393,7 @@ describe('Shell', () => {
         await search().fill('-test');
         await expect.element(choice('order-test')).toBeVisible();
         await expect.element(choice('refund-test')).toBeVisible();
-        await search().fill('demo/tests');
+        await search().fill('demo');
         await expect.element(choice('refund-test')).toBeVisible();
         expect(page.getByRole('dialog', { name: 'Quick open' }).getByRole('button', { name: /-test/ }).elements()).toHaveLength(2);
         expect(error.mock.calls.filter(([message]) => String(message).includes('same key'))).toEqual([]);
@@ -415,7 +417,7 @@ describe('Shell', () => {
       render(plain('Home'), 'home', async () => Array.from({ length: 23 }, (_, n) => artifact(`flow-${n}`, `demo/flows/flow-${n}.yaml`)));
       await quickOpen();
       await search().fill('flow-');
-      await expect.element(page.getByText('3 more artifacts match: type more of the name or the path.')).toBeVisible();
+      await expect.element(page.getByText('3 more artifacts match: type more of the name.')).toBeVisible();
       expect(page.getByRole('dialog', { name: 'Quick open' }).getByRole('button', { name: /^flow-/ }).elements()).toHaveLength(20);
     });
   });

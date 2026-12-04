@@ -208,6 +208,13 @@ describe('Flows', () => {
     await expect.element(button('Edit')).toBeEnabled();
   });
 
+  test("heads the flow with the breadcrumb of the screens it was opened from and its name, never its file's folders", async () => {
+    await open();
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem');
+    await expect.poll(() => crumbs.elements().map((crumb) => crumb.textContent).at(-1)).toBe('invoice');
+    expect(text('demo / flows').elements()).toHaveLength(0);
+  });
+
   test("draws the flow's steps and opens its properties below the canvas", async () => {
     await open();
     await expect.element(button('Edit')).toBeVisible();

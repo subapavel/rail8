@@ -221,10 +221,10 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
   useWorkingFile(path, () => unsaved, () => void reload());
 
   if (failed !== null) {
-    return <Alert showIcon type="error" title={t('endpoints.form.unread', { path })} description={failed} />;
+    return <Alert showIcon type="error" title={t('endpoints.form.unread')} description={failed} />;
   }
   if (stored === null) {
-    return <ReadSpinner label={t('endpoints.form.reading', { path })} />;
+    return <ReadSpinner label={t('endpoints.form.reading')} />;
   }
 
   const { file } = stored;
@@ -239,6 +239,11 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
     const option = optionOf(p.path);
     if (option !== null && !problemOf.has(option)) problemOf.set(option, p.message);
   }
+  // a problem names its option by the field's label; a key no field describes has only its own name
+  const labelOf = (option: string | null) => {
+    const label = settings?.fields.find((f) => f.name === option)?.label;
+    return label === undefined ? option : say(texts, label);
+  };
 
   const change = (name: string, value: unknown) => {
     setCheck(null);
@@ -292,7 +297,7 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
         </Typography.Title>
         <Flex align="center" role="group" aria-label={t('endpoints.list.endpoint')} gap="small">
           <Tag color="blue">{file.scheme}</Tag>
-          <Tag>{file.direction}</Tag>
+          <Tag>{t(file.direction === 'in' ? 'endpoints.direction.in' : 'endpoints.direction.out')}</Tag>
           {!file.editable && <Tag>{t('endpoints.readOnly')}</Tag>}
         </Flex>
         <Flex gap="small" wrap style={{ marginInlineStart: 'auto' }}>
@@ -317,7 +322,6 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
           )}
         </Flex>
       </Flex>
-      <Typography.Text type="secondary">{file.path}</Typography.Text>
       {file.description !== null && <Typography.Paragraph>{file.description}</Typography.Paragraph>}
       {described.kind === 'missing' && (
         <Alert
@@ -361,7 +365,7 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
               {check.length > 0 && (
                 <ul aria-label={t('endpoints.form.check.list')}>
                   {check.map((p, i) => (
-                    <li key={i}>{p.path === '' ? p.message : t('endpoints.form.check.issue', { option: optionOf(p.path), problem: p.message })}</li>
+                    <li key={i}>{p.path === '' ? p.message : t('endpoints.form.check.issue', { option: labelOf(optionOf(p.path)), problem: p.message })}</li>
                   ))}
                 </ul>
               )}
@@ -428,7 +432,7 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
       )}
       <DiscardDialog isOpen={discarding} name={file.id} onDiscard={leaveEditing} onKeepEditing={() => setDiscarding(false)} />
       <Modal open={conflict} title={t('endpoints.conflict')} okText={t('endpoints.conflict.reload')} cancelText={t('frame.discard.keep')} onOk={() => void reload()} onCancel={() => setConflict(false)}>
-        <p>{rich('endpoints.conflict.hint', { path: file.path, strong: (chunks) => <strong>{chunks}</strong> })}</p>
+        <p>{rich('endpoints.conflict.hint', { name: file.id, strong: (chunks) => <strong>{chunks}</strong> })}</p>
       </Modal>
     </Flex>
   );

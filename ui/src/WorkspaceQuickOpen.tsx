@@ -13,8 +13,8 @@ type Finding = { kind: 'reading' } | { kind: 'failed'; message: string } | { kin
 
 /**
  * Finds a screen or an open tab by name, and, once something is typed, an artifact of the working folder that `find`
- * finds by its name or its path: a flow, an endpoint, a mapping or a test, each with its kind and path, at most
- * {@link MAX_FOUND} of them. The artifacts are read when it opens; while they are read, and when they cannot be, it
+ * finds by its name or the name of its package: a flow, an endpoint, a mapping or a test, each with its kind and its
+ * package, at most {@link MAX_FOUND} of them. The artifacts are read when it opens; while they are read, and when they cannot be, it
  * says so under the screens. An artifact whose own tab is open is listed as that tab. A screen or an artifact the caller
  * may not open, for which `refusedOf` gives why, is listed disabled with that reason.
  */
@@ -54,7 +54,7 @@ export function WorkspaceQuickOpen({ screens, find, choose, chooseFound, dismiss
   const artifacts =
     term === '' || finding.kind !== 'read'
       ? []
-      : finding.found.filter((found) => tabs.get(found.screen.id) !== found.name && `${found.name} ${found.path}`.toLowerCase().includes(term));
+      : finding.found.filter((found) => tabs.get(found.screen.id) !== found.name && `${found.name} ${found.place}`.toLowerCase().includes(term));
   const shown = artifacts.slice(0, MAX_FOUND);
 
   function move(event: KeyboardEvent<HTMLDivElement>) {
@@ -124,7 +124,7 @@ export function WorkspaceQuickOpen({ screens, find, choose, chooseFound, dismiss
             >
               {found.name}
               <Typography.Text type="secondary" ellipsis>
-                {refused ?? t('frame.quickOpen.found', { kind: say(texts, found.kind), path: found.path })}
+                {refused ?? t('frame.quickOpen.found', { kind: say(texts, found.kind), place: found.place })}
               </Typography.Text>
             </Button>
           );

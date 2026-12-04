@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { msg, type Label, type Message } from '../language';
-import type { Change, Commit, Kind, PackagesApi, PackageState } from './api';
+import type { Artifact, Change, Commit, Kind, PackagesApi, PackageState } from './api';
 
 /** What reading a package gave: nothing yet, a refusal with its message, or the package and the time it was read at. */
 export type PackageRead = { kind: 'reading' } | { kind: 'failed'; message: string } | { kind: 'read'; state: PackageState; at: Date };
@@ -32,6 +32,13 @@ export const inside = (path: string) => path.slice(path.indexOf('/') + 1);
 
 /** The last segment of `path`. */
 export const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+/** The name a person knows an artifact by: its id, a test's file name without its ending, or else its file's name. */
+export function artifactName({ path, kind, id }: Pick<Artifact, 'path' | 'kind' | 'id'>): string {
+  if (id !== undefined) return id;
+  const name = nameOf(path);
+  return kind === 'test' ? name.replace(/(\.test)?\.ya?ml$/, '') : name;
+}
 
 /** Calls `shown` each time the element of `ref` comes into view again after it was hidden, as a tab that is chosen again. */
 function useShownAgain(ref: RefObject<HTMLElement | null>, shown: () => void) {
