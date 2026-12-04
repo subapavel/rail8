@@ -84,7 +84,7 @@ class ModuleBoundaryTest {
     }
 
     /**
-     * The two rules on naming a component or step check the node's entry point, the CLI and the seven modules that ship with the
+     * The two rules on naming a component or step check the node's entry point, the CLI, the six modules and the http adapter that ship with the
      * platform, not an empty set: all are on the archtest classpath.
      */
     @Test void theEntryPointTheCliAndTheShippedModulesAreOnTheArchtestClasspath() {
