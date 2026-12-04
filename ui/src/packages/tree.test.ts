@@ -39,7 +39,7 @@ describe('the tree of a package', () => {
       '    greeting/',
       '      person.schema.json',
       '  greet',
-      '  greet.test.yaml',
+      '  greet',
       'systems/',
       '  acme-erp.yaml',
       'package.yaml',
@@ -72,7 +72,7 @@ describe('the tree of a package', () => {
   test('filters by kind and by text in names, paths and namespaces, keeping the folders that hold what shows', () => {
     const tree = treeOf('demo', DEMO, true);
     expect(lines(filtered(tree, 'flow', ''))).toEqual(['flows/', '  invoice', 'greeting/ urn:rail8:demo:greeting', '  greet']);
-    expect(lines(filtered(tree, 'all', 'GREET'))).toEqual(['greeting/ urn:rail8:demo:greeting', '  mappings/', '    greeting', '  structures/', '    greeting/', '      person.schema.json', '  greet', '  greet.test.yaml']);
+    expect(lines(filtered(tree, 'all', 'GREET'))).toEqual(['greeting/ urn:rail8:demo:greeting', '  mappings/', '    greeting', '  structures/', '    greeting/', '      person.schema.json', '  greet', '  greet']);
     expect(lines(filtered(tree, 'all', 'rail8:demo'))).toEqual(lines(filtered(tree, 'all', 'greeting/')));
     expect(lines(filtered(tree, 'file', ''))).toEqual(['greeting/ urn:rail8:demo:greeting', '  structures/', '    greeting/', '      person.schema.json', 'systems/', '  acme-erp.yaml', 'package.yaml']);
     expect(filtered(tree, 'endpoint', 'greet')).toEqual([]);

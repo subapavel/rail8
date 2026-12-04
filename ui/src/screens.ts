@@ -37,13 +37,14 @@ export interface UnsavedChanges {
 
 /**
  * An artifact Quick open finds: the name it is found by, its id or its file's name; its path relative to the working
- * folder; its kind, as a label; the tab it opens; and the screens its breadcrumb starts from, such as Packages and its
- * package.
+ * folder, which tells two artifacts apart but is never shown; its kind, as a label; the name of the package or folder it
+ * belongs to; the tab it opens; and the screens its breadcrumb starts from, such as Packages and its package.
  */
 export interface Found {
   name: string;
   path: string;
   kind: Label;
+  place: string;
   screen: Screen;
   trail: readonly Screen[];
 }

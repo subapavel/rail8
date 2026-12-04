@@ -69,7 +69,7 @@ describe('screenList', () => {
 });
 
 describe('finder', () => {
-  const found = (name: string): Found => ({ name, path: `p/${name}`, kind: 'Flow', screen: screen(`flow:p/${name}`), trail: [] });
+  const found = (name: string): Found => ({ name, path: `p/${name}`, kind: 'Flow', place: 'p', screen: screen(`flow:p/${name}`), trail: [] });
 
   test('finds what every module finds, the modules in the order of their files, and is given the kinds', async () => {
     const kinds = new Map();

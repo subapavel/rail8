@@ -1,5 +1,5 @@
 import type { Artifact } from './api';
-import { nameOf } from './data';
+import { artifactName } from './data';
 import { folderPathRefused, namespaceTaken, type Refused } from './rules';
 
 /**
@@ -63,7 +63,7 @@ export function treeOf(top: string, artifacts: readonly Artifact[], rules: boole
     const cut = inside.lastIndexOf('/');
     const folder = folderAt(cut === -1 ? '' : inside.slice(0, cut));
     if (artifact.kind === 'folder' && folder !== root) folder.settings = artifact;
-    else folder.children.push({ type: 'artifact', key: artifact.path, artifact, name: artifact.id ?? nameOf(artifact.path) });
+    else folder.children.push({ type: 'artifact', key: artifact.path, artifact, name: artifactName(artifact) });
   }
   if (rules) {
     const named = [...folders.values()].filter((f) => f.settings?.namespace !== undefined).map((f) => ({ inside: f.inside, namespace: f.settings!.namespace }));

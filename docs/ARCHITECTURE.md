@@ -1261,7 +1261,7 @@ Quick open and the theme switch, a side menu that stays in place and collapses t
 itself below 1280 px wide), and the workspace tabs in a row of their own under the header. Each screen draws its page in
 PageContainer, with a breadcrumb back to the screen that opened it; the flow editor and the mapping studio fill the
 content area. `docs/UI-PATTERNS.md` describes the pages. Quick open (Ctrl+K or Cmd+K) finds screens, open tabs and, through the
-finder a module registers, the flows, endpoints, mappings and tests of every package by name or path; the menu has no
+finder a module registers, the flows, endpoints, mappings and tests of every package by their names or their package's; the menu has no
 list per kind of artifact, each editor opening from its package's tab or from Quick open.
 Opening a screen again selects its existing tab. A screen can open additional tabs and ask for confirmation when a user
 closes a dirty editor. Reloading starts again with Home. While the node finds its git credentials

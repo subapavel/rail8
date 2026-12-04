@@ -1,4 +1,4 @@
-import { Form, Input, Select, Typography } from 'antd';
+import { Form, Input, Select } from 'antd';
 import { useId, useState, type ReactNode } from 'react';
 import { say, useText, type Texts } from '../language';
 import { KNOWN_TYPES, type SettingsField } from './settings';
@@ -139,15 +139,7 @@ export function FieldControl({ field, value, readOnly, onChange, onInvalid, prob
 
   return (
     <Form.Item
-      label={
-        label === field.name ? (
-          label
-        ) : (
-          <>
-            {label}&nbsp;<Typography.Text type="secondary">{field.name}</Typography.Text>
-          </>
-        )
-      }
+      label={label}
       htmlFor={id}
       required={field.required}
       validateStatus={status}
