@@ -39,3 +39,4 @@ and does not inflect them; the sentence around them is built so that it needs no
 The heading of the endpoint form's group of connection settings is translated all the same: "Соединение", like "В потоке" beside it.
 The menu group Configure ("Настройка"), and Connection ("Подключение") and Instance name ("Имя экземпляра") on the Partners and Systems screens, are translated all the same.
 Sender ("Отправитель") and Receiver ("Получатель") on the flow's canvas are translated all the same.
+A connection or a system named by its name, on Secrets, in the audit and at a message's step, is translated all the same, with the same words: "Подключение rest системы erp", "Система erp".

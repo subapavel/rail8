@@ -1,8 +1,9 @@
 import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns } from '@ant-design/pro-components';
-import { Alert, Button, Flex, Typography } from 'antd';
+import { Alert, Button, Flex } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AUDIT_ACTIONS, auditAction, auditActionName, auditActor, AuditHow, auditSubject } from '../audit';
+import { auditDetail } from '../auditDetail';
 import { useText, type Texts } from '../language';
 import { Page } from '../Page';
 import type { AuditApi, AuditEntry, AuditQuery } from './api';
@@ -82,15 +83,14 @@ const columnsIn = (texts: Texts): ProColumns<AuditEntry>[] => [
     fieldProps: { showSearch: true, virtual: false, placeholder: texts.t('audit.anyAction') },
     render: (_, row) => auditAction(texts, row),
   },
-  { title: texts.t('audit.subject'), dataIndex: 'subject', search: false, render: (_, row) => auditSubject(texts, row.subject) },
+  { title: texts.t('audit.subject'), dataIndex: 'subject', search: false, render: (_, row) => auditSubject(texts, row.subject, row.detail) },
   { title: texts.t('audit.who'), dataIndex: 'actor', search: false, render: (_, row) => auditActor(texts, row) },
   { title: texts.t('users.how'), key: 'how', search: false, render: (_, row) => <AuditHow row={row} /> },
   {
     title: texts.t('audit.detail'),
     key: 'detail',
     search: false,
-    ellipsis: true,
-    render: (_, row) => <Detail detail={row.detail} />,
+    render: (_, row) => auditDetail(texts, row),
   },
 ];
 
@@ -224,10 +224,4 @@ export function AuditList({ api, now = BROWSER_CLOCK, save = saveWithLink }: Aud
       </Flex>
     </Page>
   );
-}
-
-/** A row's detail as the node wrote it, without the id of a token it names; `-` when nothing is left. */
-function Detail({ detail }: { detail: Record<string, unknown> }) {
-  const shown = Object.fromEntries(Object.entries(detail).filter(([field]) => field !== 'token'));
-  return Object.keys(shown).length === 0 ? '-' : <Typography.Text code>{JSON.stringify(shown)}</Typography.Text>;
 }

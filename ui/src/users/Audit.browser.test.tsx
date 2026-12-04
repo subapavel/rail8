@@ -81,7 +81,7 @@ describe('Audit', () => {
     const api = fakeAuditApi(ROWS, 3);
     const read = vi.spyOn(api, 'read');
     render(api);
-    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T09:50:00ZViewed the payload after step 2Message m-1annaSession{"step":2}');
+    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T09:50:00ZViewed the payload after step 2Message m-1annaSession-');
     await expect.element(rows().nth(2)).toHaveTextContent('2026-11-24T09:40:00ZRetriedMessage m-1ci-deployToken-');
     expect(read).toHaveBeenCalledWith({});
 
@@ -214,9 +214,16 @@ describe('Audit', () => {
     await expect.element(page.getByRole('button', { name: /Exporting 28 rows/ })).toBeVisible();
   });
 
-  test('shows a row\'s detail without the id of the token it names', async () => {
-    render(fakeAuditApi([entry(1, '2026-11-24T10:00:00Z', 'token.issue', 'alice', { subject: 'user/ci-deploy', detail: { token: 'aaaa000000000001', name: 'ci' } })]));
-    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T10:00:00ZIssued a tokenUser ci-deployaliceSession{"name":"ci"}');
+  test('shows a row\'s detail in sentences, without the id of the token it names', async () => {
+    render(
+      fakeAuditApi([
+        entry(1, '2026-11-24T10:00:00Z', 'token.issue', 'alice', {
+          subject: 'user/ci-deploy',
+          detail: { token: 'aaaa000000000001', name: 'ci', expiresAt: '2027-03-04T10:00:00Z', remote: '10.0.4.7' },
+        }),
+      ]),
+    );
+    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T10:00:00ZIssued a tokenUser ci-deployaliceSessionToken ci, valid until Mar 4, 2027, 10:00 UTC. From 10.0.4.7.');
     expect(table().element().textContent).not.toContain('aaaa000000000001');
   });
 
