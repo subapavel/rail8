@@ -35,16 +35,19 @@ export interface Shown {
 /** The folders within its package that hold the file at `path`, from the outermost. */
 const foldersOf = (path: string) => path.split('/').slice(1, -1);
 
+/** A file relative to the working folder with its kind, and the id of the artifact it holds when it has one. */
+export type Named = Pick<Artifact, 'path' | 'kind' | 'id'>;
+
 /**
- * How a list shows each of `items`, files relative to the working folder with their kinds, in `texts`' language, by
- * path. A file not at its package's top shows the folder that holds it, and as many of the folders around that one as
+ * How a list shows each of `items`, files relative to the working folder with their kinds and ids, in `texts`' language,
+ * by path; an item with an id is named by it. A file not at its package's top shows the folder that holds it, and as many of the folders around that one as
  * tell it apart from another file of the same name and kind; two files that still read the same, as `orders.yaml` and
  * `orders.yml` in one folder, show their files' whole names. A path listed twice takes its first kind.
  */
-export function shownOf(texts: Texts, items: readonly { path: string; kind: Kind }[]): Map<string, Shown> {
-  const unique = new Map<string, Kind>();
-  for (const { path, kind } of items) if (!unique.has(path)) unique.set(path, kind);
-  const rows = [...unique].map(([path, kind]) => ({ path, kind, name: nameIn(texts, { path, kind }), word: say(texts, KIND[kind]), folders: foldersOf(path), depth: 1 }));
+export function shownOf(texts: Texts, items: readonly Named[]): Map<string, Shown> {
+  const unique = new Map<string, Named>();
+  for (const item of items) if (!unique.has(item.path)) unique.set(item.path, item);
+  const rows = [...unique.values()].map(({ path, kind, id }) => ({ path, kind, name: nameIn(texts, { path, kind, id }), word: say(texts, KIND[kind]), folders: foldersOf(path), depth: 1 }));
   const folderOf = (row: (typeof rows)[number]) => (row.folders.length === 0 ? null : row.folders.slice(-row.depth).join('/'));
   const keyOf = (row: (typeof rows)[number]) => JSON.stringify([row.name, row.word, folderOf(row)]);
   const counted = () => {
@@ -72,19 +75,26 @@ export function shownOf(texts: Texts, items: readonly { path: string; kind: Kind
   );
 }
 
-/** The files `changes` lists with their kinds, and the path each renamed one came from, with the kind of the file it became. */
-export const filesOf = (changes: readonly Change[]): { path: string; kind: Kind }[] => [
-  ...changes.map(({ path, kind }) => ({ path, kind })),
-  ...changes.flatMap(({ renamedFrom, kind }) => (renamedFrom === undefined ? [] : [{ path: renamedFrom, kind }])),
-];
+/**
+ * The files `changes` lists with their kinds, and the path each renamed one came from, with the kind of the file it
+ * became; each with the id of the artifact `artifacts`, the package's artifacts on disk, hold at its path, so a deleted
+ * file and the path a file was renamed from have none.
+ */
+export const filesOf = (changes: readonly Change[], artifacts: readonly Named[]): Named[] => {
+  const ids = new Map(artifacts.map(({ path, id }) => [path, id]));
+  return [
+    ...changes.map(({ path, kind }) => ({ path, kind, id: ids.get(path) })),
+    ...changes.flatMap(({ renamedFrom, kind }) => (renamedFrom === undefined ? [] : [{ path: renamedFrom, kind }])),
+  ];
+};
 
 /**
  * The phrases of `paths`, files relative to the working folder, joined by commas, in `texts`' language: each named as
  * a list of `known` shows it, a file `known` lacks as a file of no kind of its own.
  */
-export function phrasesOf(texts: Texts, paths: readonly string[], known: readonly { path: string; kind: Kind }[]): string {
-  const kinds = new Map(known.map(({ path, kind }) => [path, kind]));
-  for (const path of paths) if (!kinds.has(path)) kinds.set(path, 'file');
-  const shown = shownOf(texts, [...kinds].map(([path, kind]) => ({ path, kind })));
+export function phrasesOf(texts: Texts, paths: readonly string[], known: readonly Named[]): string {
+  const items = new Map(known.map((item) => [item.path, item]));
+  for (const path of paths) if (!items.has(path)) items.set(path, { path, kind: 'file' });
+  const shown = shownOf(texts, [...items.values()]);
   return paths.map((path) => shown.get(path)!.phrase).join(', ');
 }

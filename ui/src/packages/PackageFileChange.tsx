@@ -15,7 +15,7 @@ const code = (value: string) => <Typography.Text code>{value}</Typography.Text>;
 /**
  * The readable change of a `package.yaml`, a `package.lock` or a `folder.yaml` between two versions, each its text or
  * null when the file has none there: its fields, leaf by leaf, and its dependencies as a table of name, version and
- * pin, before and after. A change of comments or formatting only says so, and a version that is no YAML mapping says
+ * the repository pinned, before and after. A change of comments or formatting only says so, and a version that is no YAML mapping says
  * why.
  */
 export function PackageFileChange({ path, before, after }: { path: string; before: string | null; after: string | null }) {
@@ -66,8 +66,8 @@ export function PackageFileChange({ path, before, after }: { path: string; befor
             { title: t('packages.dependency'), dataIndex: 'name' },
             { title: t('packages.file.versionBefore'), render: (_, d) => code(d.version.before) },
             { title: t('packages.file.versionAfter'), render: (_, d) => code(d.version.after) },
-            { title: t('packages.file.pinBefore'), render: (_, d) => code(d.pin.before) },
-            { title: t('packages.file.pinAfter'), render: (_, d) => code(d.pin.after) },
+            { title: t('packages.file.pinBefore'), dataIndex: ['pin', 'before'] },
+            { title: t('packages.file.pinAfter'), dataIndex: ['pin', 'after'] },
             { title: t('packages.file.status'), dataIndex: 'status', width: 110, render: (status: DependencyChange['status']) => <Tag color={TAG[status].color}>{say(texts, TAG[status].label)}</Tag> },
           ]}
         />
