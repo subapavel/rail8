@@ -18,8 +18,9 @@
   <build>
     <plugins>
       <plugin>
-        <!-- the template of `rail8 new-adapter`: the sample adapter's build, sources and package, in the jar under
-             adapter-template/; its target folder is left out -->
+        <!-- the templates of `rail8 new-adapter`: the sample adapter's build, sources and package, in the jar under
+             adapter-template/, and the same adapter in Kotlin and in Groovy, with the Java sample's package, under
+             adapter-template-kotlin/ and adapter-template-groovy/; their target folders are left out -->
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-resources-plugin</artifactId>
         <executions>
@@ -35,6 +36,52 @@
                   <includes>
                     <include>pom.xml</include>
                     <include>src/**</include>
+                    <include>package/**</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+          <execution>
+            <id>adapter-template-kotlin</id>
+            <phase>process-resources</phase>
+            <goals><goal>copy-resources</goal></goals>
+            <configuration>
+              <outputDirectory>${project.build.outputDirectory}/adapter-template-kotlin</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.basedir}/../../examples/webhook-kotlin</directory>
+                  <includes>
+                    <include>pom.xml</include>
+                    <include>src/**</include>
+                  </includes>
+                </resource>
+                <resource>
+                  <directory>${project.basedir}/../../examples/webhook-plugin</directory>
+                  <includes>
+                    <include>package/**</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+          <execution>
+            <id>adapter-template-groovy</id>
+            <phase>process-resources</phase>
+            <goals><goal>copy-resources</goal></goals>
+            <configuration>
+              <outputDirectory>${project.build.outputDirectory}/adapter-template-groovy</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.basedir}/../../examples/webhook-groovy</directory>
+                  <includes>
+                    <include>pom.xml</include>
+                    <include>src/**</include>
+                  </includes>
+                </resource>
+                <resource>
+                  <directory>${project.basedir}/../../examples/webhook-plugin</directory>
+                  <includes>
                     <include>package/**</include>
                   </includes>
                 </resource>

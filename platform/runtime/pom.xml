@@ -55,7 +55,11 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
           <excludes><exclude>**/*HeapTest.java</exclude></excludes>
-          <classpathDependencyExcludes><classpathDependencyExclude>dev.rail8.examples:rail8-plugin-webhook</classpathDependencyExclude></classpathDependencyExcludes>
+          <classpathDependencyExcludes>
+            <classpathDependencyExclude>dev.rail8.examples:rail8-plugin-webhook</classpathDependencyExclude>
+            <classpathDependencyExclude>dev.rail8.examples:rail8-plugin-webhook-kotlin</classpathDependencyExclude>
+            <classpathDependencyExclude>dev.rail8.examples:rail8-plugin-webhook-groovy</classpathDependencyExclude>
+          </classpathDependencyExcludes>
         </configuration>
         <executions>
           <execution>
@@ -73,7 +77,11 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
         <configuration>
-          <classpathDependencyExcludes><classpathDependencyExclude>dev.rail8.examples:rail8-plugin-webhook</classpathDependencyExclude></classpathDependencyExcludes>
+          <classpathDependencyExcludes>
+            <classpathDependencyExclude>dev.rail8.examples:rail8-plugin-webhook</classpathDependencyExclude>
+            <classpathDependencyExclude>dev.rail8.examples:rail8-plugin-webhook-kotlin</classpathDependencyExclude>
+            <classpathDependencyExclude>dev.rail8.examples:rail8-plugin-webhook-groovy</classpathDependencyExclude>
+          </classpathDependencyExcludes>
         </configuration>
       </plugin>
       <plugin>
@@ -173,6 +181,22 @@
       <artifactId>rail8-plugin-webhook</artifactId>
       <version>${project.version}</version>
       <scope>test</scope>
+    </dependency>
+    <!-- the sample adapter in Kotlin and in Groovy: WebhookPluginIT starts a node with the jar each build writes into its
+         target/plugin. They are here so the reactor builds them first; none of their classes joins the tests' class path. -->
+    <dependency>
+      <groupId>dev.rail8.examples</groupId>
+      <artifactId>rail8-plugin-webhook-kotlin</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>dev.rail8.examples</groupId>
+      <artifactId>rail8-plugin-webhook-groovy</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
     </dependency>
     <dependency>
       <!-- EmbeddedSftp for the two-node lease test (P2-02L) -->

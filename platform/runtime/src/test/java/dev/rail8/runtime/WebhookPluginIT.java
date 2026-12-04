@@ -38,7 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * A node started as {@code Main} starts one, with the jar of the sample webhook adapter (examples/webhook-plugin) in
  * {@code RAIL8_PLUGINS}: the sample's package deploys over the admin API, and an order posted to its webhook endpoint passes
  * through the adapter's input and its connection to a partner, whose reply is the answer. The message is recorded under its flow. The
- * same holds for the sample's jar as it was built against api 0.4.
+ * same holds for the sample's jar as it was built against api 0.4, and for the same adapter written in Kotlin
+ * (examples/webhook-kotlin) and in Groovy (examples/webhook-groovy), each jar carrying its language's runtime.
  */
 class WebhookPluginIT {
 
@@ -132,6 +133,18 @@ class WebhookPluginIT {
     @Test
     void anOrderPassesThroughTheAdaptersInputAndConnection() throws Exception {
         passesThrough(plugins());
+    }
+
+    /** The sample written in Kotlin, its jar carrying the Kotlin standard library, runs the same flow. */
+    @Test
+    void theSampleInKotlinRunsTheSamplesFlow() throws Exception {
+        passesThrough(plugins(Path.of("../../examples/webhook-kotlin/target/plugin/rail8-plugin-webhook-kotlin.jar")));
+    }
+
+    /** The sample written in Groovy, its jar carrying the Groovy runtime, runs the same flow. */
+    @Test
+    void theSampleInGroovyRunsTheSamplesFlow() throws Exception {
+        passesThrough(plugins(Path.of("../../examples/webhook-groovy/target/plugin/rail8-plugin-webhook-groovy.jar")));
     }
 
     /** The sample's jar as it was built against api 0.4, kept unchanged: it loads on this node and runs the sample's flow. */

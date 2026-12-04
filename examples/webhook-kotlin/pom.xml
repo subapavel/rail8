@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!-- An adapter written in Kotlin, built with the development kit alone: rail8-api for the contract, rail8-testkit for
+       the contract suite, rail8-ingress for the node's HTTP port in the tests. It has no parent; the node provides
+       rail8-api and Vert.x core at run time, and nothing else: the Kotlin standard library goes into the adapter's own jar.
+       `mvn package` writes that one jar into target/plugin, a directory a node can load as RAIL8_PLUGINS. -->
+  <groupId>dev.rail8.examples</groupId>
+  <artifactId>rail8-plugin-webhook-kotlin</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>jar</packaging>
+
+  <name>Rail8 plugin :: webhook in Kotlin</name>
+  <description>The webhook adapter in Kotlin: HTTP inputs on the node's port, connections that post to a URL, and its contract tests.</description>
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <rail8.version>0.1.0-SNAPSHOT</rail8.version>
+    <kotlin.version>2.5.0</kotlin.version>
+    <junit.version>5.14.4</junit.version>
+  </properties>
+
+  <dependencies>
+    <!-- The adapter contract and Vert.x core; the node has both, so the adapter does not bring them -->
+    <dependency>
+      <groupId>dev.rail8</groupId>
+      <artifactId>rail8-api</artifactId>
+      <version>${rail8.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <!-- The Kotlin standard library, which the node does not have: it goes into the adapter's jar -->
+    <dependency>
+      <groupId>org.jetbrains.kotlin</groupId>
+      <artifactId>kotlin-stdlib</artifactId>
+      <version>${kotlin.version}</version>
+    </dependency>
+    <!-- The contract suite and the fakes -->
+    <dependency>
+      <groupId>dev.rail8</groupId>
+      <artifactId>rail8-testkit</artifactId>
+      <version>${rail8.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <!-- The node's shared HTTP port, which the tests mount the inputs on -->
+    <dependency>
+      <groupId>dev.rail8</groupId>
+      <artifactId>rail8-ingress</artifactId>
+      <version>${rail8.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <!-- compiles src/main/kotlin and src/test/kotlin for the release of maven.compiler.release -->
+        <groupId>org.jetbrains.kotlin</groupId>
+        <artifactId>kotlin-maven-plugin</artifactId>
+        <version>${kotlin.version}</version>
+        <extensions>true</extensions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.6.0</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.2</version>
+        <configuration>
+          <archive>
+            <manifest>
+              <!-- Implementation-Version: the version the node logs for the adapter's jar -->
+              <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
+            </manifest>
+          </archive>
+        </configuration>
+      </plugin>
+      <plugin>
+        <!-- the adapter's jar with the Kotlin standard library inside, written into target/plugin; the node loads it in a
+             class loader of its own, so the library needs no relocation -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <version>3.6.2</version>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals><goal>shade</goal></goals>
+            <configuration>
+              <outputFile>${project.build.directory}/plugin/${project.artifactId}.jar</outputFile>
+              <createDependencyReducedPom>false</createDependencyReducedPom>
+              <filters>
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/versions/9/module-info.class</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
