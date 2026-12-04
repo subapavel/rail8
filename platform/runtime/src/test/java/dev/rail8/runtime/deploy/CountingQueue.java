@@ -65,6 +65,11 @@ public final class CountingQueue implements WorkQueue {
      */
     public boolean runsSettled() { return out.isEmpty(); }
 
+    /** The message ids of the rows handed out and not yet answered by a complete, defer, stop or hold: the runs that may still be going. */
+    public java.util.Set<String> unanswered() {
+        return inner.snapshot().stream().filter(i -> out.contains(i.seq())).map(Item::messageId).collect(java.util.stream.Collectors.toSet());
+    }
+
     /** The items queued and not completed (FIX-30: an item completed by its own success leaves none). */
     public int size() { return inner.size(); }
 
@@ -82,6 +87,21 @@ public final class CountingQueue implements WorkQueue {
 
     /** Every row queued, in seq order (leased, held or neither). */
     public List<Item> rows() { return inner.snapshot(); }
+
+    /**
+     * Every row queued, in seq order, as {@code "<message id> (seq <n>): attempts <n>, doubts <n>, <state>"}, the state one of
+     * {@code stopped}, {@code held}, {@code leased to <worker>} (a live lease) or {@code not leased} (never handed out, its lease
+     * ran out, or deferred): what a failure names when a row is left.
+     */
+    public List<String> describeRows() {
+        java.util.Set<Long> held = inner.held(Optional.empty(), 500).result().items().stream().map(h -> h.item().seq())
+                .collect(java.util.stream.Collectors.toSet());
+        java.util.Set<Long> stopped = inner.stopped(Optional.empty(), 500).result().items().stream().map(s -> s.item().seq())
+                .collect(java.util.stream.Collectors.toSet());
+        return inner.snapshot().stream().map(i -> i.messageId() + " (seq " + i.seq() + "): attempts " + i.attempts() + ", doubts " + i.doubts() + ", "
+                + (stopped.contains(i.seq()) ? "stopped" : held.contains(i.seq()) ? "held"
+                        : inner.leaseHolder(i.seq()).map(w -> "leased to " + w).orElse("not leased"))).toList();
+    }
 
     /** Runs {@code hook} once, right after the first hasItems({@code flow}) from now on computed its answer, before it returns it. */
     public void afterFirstHasItems(String flow, Runnable hook) { afterFirstHasItems.put(flow, hook); }

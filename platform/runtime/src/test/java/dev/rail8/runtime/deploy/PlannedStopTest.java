@@ -12,6 +12,7 @@ import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
 import dev.rail8.core.dlq.InMemoryDlq;
+import dev.rail8.core.dlq.Parked;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
@@ -35,7 +36,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -174,9 +177,23 @@ class PlannedStopTest {
         return hold;
     }
 
-    /** Advances the fake clock by {@code by} in one-second steps, so every timer due meanwhile fires at its own second. */
-    void advance(Duration by) {
-        for (long s = 0; s < by.toSeconds(); s++) rt.clock().advance(Duration.ofSeconds(1));
+    /**
+     * Advances the fake clock by {@code by} in one-second steps, so every timer due meanwhile fires at its own second. Before each
+     * step it waits until every row handed out, but those of the messages in {@code held}, has been answered: the clock never moves
+     * while a run the case does not hold is still going, so no run is ever stalled for longer than a lease, which would make its
+     * row run again whatever the planned stop does.
+     */
+    void advance(Duration by, Set<String> held) {
+        for (long s = 0; s < by.toSeconds(); s++) {
+            settled(held);
+            rt.clock().advance(Duration.ofSeconds(1));
+        }
+        settled(held);
+    }
+
+    /** Waits until every row handed out, but those of the messages in {@code held}, has been answered by its run. */
+    void settled(Set<String> held) {
+        until(() -> held.containsAll(queue.unanswered()), () -> "the runs of " + queue.unanswered() + " answer their rows: " + queue.describeRows());
     }
 
     /** Spins (yielding, never sleeping) until {@code condition} holds; fails after {@link #BOUND} naming what never happened. */
@@ -231,7 +248,7 @@ class PlannedStopTest {
         assertEquals(new Ack.Accepted(receiving.id()), within(receivingAnswer, "the message being received is accepted once its save finished"));
 
         // past a whole work lease, within the stop deadline: node 2 polls, node 1 still runs what it holds
-        advance(PAST_A_LEASE);
+        advance(PAST_A_LEASE, Set.of(inStep.id(), sending.id()));
         until(() -> sends(doors2, receiving.id()) == 1, () -> "node 2 takes over the message that was saved while node 1 stopped");
         assertEquals(0, sends(doors1, receiving.id()), "node 1 did not send the message it handed over");
         assertFalse(stopping.isDone(), "node 1's stop waits for the run in the gate step and the send at the partner");
@@ -244,8 +261,8 @@ class PlannedStopTest {
         assertEquals(1, sends(doors1, inStep.id()), "node 1 finished processing its message and sent it");
 
         // long after the stop: every lease has run out many times, node 2 polls, nothing is sent again
-        advance(Duration.ofMinutes(10));
-        until(() -> deliveries(late.id()) == 1, () -> "node 2 sent the late message");
+        advance(Duration.ofMinutes(10), Set.of());
+        assertEquals(List.of(), dlq.list(Optional.empty(), 100).await().items().stream().map(Parked::messageId).toList(), "no message was parked");
         List<String> once = new ArrayList<>();
         for (Envelope e : List.of(sending, inStep, receiving, late)) {
             if (deliveries(e.id()) == 1) once.add(e.id());
@@ -253,7 +270,12 @@ class PlannedStopTest {
         assertEquals(List.of(sending.id(), inStep.id(), receiving.id(), late.id()), once,
                 "every message reached the partners exactly once: node 1 sent " + doors1.partner().sent().stream().map(Envelope::id).toList()
                         + ", node 2 sent " + doors2.partner().sent().stream().map(Envelope::id).toList());
-        assertEquals(0, queue.size(), "every message settled: nothing is left in the work queue");
+        assertEquals(List.of(), queue.describeRows(), "every message settled, nothing is left in the work queue (" + named(sending, inStep, receiving, late) + ")");
+    }
+
+    /** Which message each id is, for a failure's message: {@code "sending=<id>, ..."}. */
+    static String named(Envelope sending, Envelope inStep, Envelope receiving, Envelope late) {
+        return "sending=" + sending.id() + ", inStep=" + inStep.id() + ", receiving=" + receiving.id() + ", late=" + late.id();
     }
 
     // --- test doubles
