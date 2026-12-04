@@ -126,9 +126,9 @@ public final class SftpComponent implements Component {
                     Field.text("host", "Host", "The server's name or address.").required().in().server(),
                     Field.integer("port", "Port", "The server's port.").range(1, 65535).byDefault(DEFAULT_PORT).in().server(),
                     Field.text("user", "User", "The user to log in as; none when the password is credentials, which name it.").tab(Tab.SECURITY).in(),
-                    Field.secret("password", "Password", "The user's password, or credentials of the user and the password; or set privateKey.",
+                    Field.secret("password", "Password", "The user's password, or credentials of the user and the password; or set a private key instead.",
                             Secret.Kind.VALUE, Secret.Kind.CREDENTIALS).tab(Tab.SECURITY).in(),
-                    Field.secret("privateKey", "Private key", "The user's private key in OpenSSH form, or a key pair; or set password.",
+                    Field.secret("privateKey", "Private key", "The user's private key in OpenSSH form, or a key pair; or set a password instead.",
                             Secret.Kind.VALUE, Secret.Kind.KEY_PAIR).tab(Tab.SECURITY).in(),
                     Field.secret("hostKey", "Host key", "The server key's fingerprint as OpenSSH prints it, SHA256: and its base64; a "
                             + "session with any other key is refused.").required().tab(Tab.SECURITY).in(),

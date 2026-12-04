@@ -84,7 +84,7 @@
     "type" : "text",
     "label" : "Path",
     "labelKey" : "http.field.path.label",
-    "help" : "The path a send goes to, joined to the path of the connection's url, such as /orders. None: the url as it is.",
+    "help" : "The path a send goes to, joined to the path of the connection's URL, such as /orders. None: the URL as it is.",
     "helpKey" : "http.field.path.help",
     "tab" : "general",
     "required" : false,
