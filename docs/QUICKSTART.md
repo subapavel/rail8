@@ -21,7 +21,7 @@ repository cloned inside the WSL file system.
 
 ```sh
 git clone https://github.com/subapavel/rail8.git && cd rail8
-./mvnw -B -ntp -q package -DskipTests -pl :rail8-node,:rail8-cli -am   # the node's jar, which the image copies, and bin/rail8
+./mvnw -B -ntp -q clean package -DskipTests -pl :rail8-node,:rail8-cli -am   # the node's jar, which the image copies, and bin/rail8
 (cd ui && npm ci)
 
 mkdir -p ~/rail8-workspace && cp -r examples/demo ~/rail8-workspace/demo   # once: the packages the endpoint forms edit
@@ -188,11 +188,11 @@ that port on the host's loopback only.
 
 ## Every morning
 
-Stop the UI (Ctrl+C) and go back to the repository root (`cd ..`), then:
+Stop the UI (Ctrl+C) and go back to the repository root (`cd ..`), then run the commands below. The build starts with `clean`: a build after a pull must not keep what the pull removed.
 
 ```sh
 git pull
-./mvnw -B -ntp -q package -DskipTests -pl :rail8-node,:rail8-cli -am
+./mvnw -B -ntp -q clean package -DskipTests -pl :rail8-node,:rail8-cli -am
 (cd ui && npm ci)
 export RAIL8_ADMIN_TOKEN=$(bin/rail8 key new)           # a new key each morning: a new shell has none, and the node refuses to start without one
 [ -s ~/.rail8-secrets-key ] || { t=$(mktemp ~/.rail8-secrets-key.XXXXXX) && openssl rand -base64 32 > "$t" && ln "$t" ~/.rail8-secrets-key; rm -f "$t"; }
