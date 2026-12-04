@@ -14,6 +14,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
@@ -108,10 +110,11 @@ class HoldingsTest {
         }
     }
 
-    /** A claimant that runs {@link #places} and keeps what it is granted. */
+    /** A claimant that runs {@link #places} and keeps what it is granted, a holding and a round with their rounds. */
     static final class Runs implements Holdings.Claimant {
         final List<Claim> places = new CopyOnWriteArrayList<>();
         final List<Holding> granted = new CopyOnWriteArrayList<>();
+        final List<Inputs.Round> rounds = new CopyOnWriteArrayList<>();
         volatile boolean refuse;
 
         @Override public List<Claim> claims() { return List.copyOf(places); }
@@ -120,6 +123,30 @@ class HoldingsTest {
             if (refuse) throw new IllegalStateException("the generation is gone");
             granted.add(holding);
         }
+
+        @Override public void granted(Holding holding, Inputs.Round round) {
+            if (refuse) throw new IllegalStateException("the generation is gone");
+            granted.add(holding);
+            rounds.add(round);
+        }
+    }
+
+    /** A claimant that runs no rounds: the default of {@link Holdings.Claimant#granted(Holding, Inputs.Round)}. */
+    static final class Connections implements Holdings.Claimant {
+        final List<Claim> places = new CopyOnWriteArrayList<>();
+        final List<Holding> granted = new CopyOnWriteArrayList<>();
+
+        @Override public List<Claim> claims() { return List.copyOf(places); }
+
+        @Override public void granted(Holding holding) { granted.add(holding); }
+    }
+
+    static final Inputs.Result DONE = new Inputs.Result(0, 0, Inputs.Outcome.DONE, null);
+    static final Inputs.Result CUT = new Inputs.Result(5, 5, Inputs.Outcome.CUT, null);
+
+    /** P in rounds every {@code every}, its first round due at once. */
+    void rounds(String every) {
+        members.inputs().put(new Inputs.Placed(P, "shop/orders", "r1", Mode.ROUNDS, Schedule.parse(Map.of("every", every))));
     }
 
     @AfterEach
@@ -127,7 +154,7 @@ class HoldingsTest {
         queues.forEach(Holdings::close);
     }
 
-    Holdings queue(String node, long epoch, Inputs store, Runs runs) {
+    Holdings queue(String node, long epoch, Inputs store, Holdings.Claimant runs) {
         Holdings q = new Holdings(node, epoch, store, PERIOD, BOUND, nanos, timer, runs);
         queues.add(q);
         return q;
@@ -363,5 +390,94 @@ class HoldingsTest {
         small.start();
         small.join(Duration.ofSeconds(30));
         assertEquals(0, releases.stream().filter(f -> !f.isComplete()).count(), "every release behind the tick answered");
+    }
+
+    @Test
+    void aRoundIsHandedWithItsRoundAndItsReleaseArmsTheNextAttemptBeforeThePeriod() {
+        rounds("2s");
+        long a = join("n-a");
+        Runs runs = new Runs();
+        runs.places.add(new Claim(P, "r1", Mode.ROUNDS));
+        Holdings q = queue("n-a", a, gate, runs);
+        q.start();
+        assertEquals(1, runs.rounds.size(), "the first round is due at once, and handed with its round");
+        Holding h = runs.granted.get(0);
+
+        Optional<Inputs.Due> next = q.release(h, runs.rounds.get(0), DONE).result();
+        assertEquals(Duration.ofSeconds(2), next.orElseThrow().in(), "the next round is due on the grid");
+        clock.advance(Duration.ofMillis(1_999));
+        assertEquals(1, gate.claims.size(), "nothing is sent before it is due");
+        clock.advance(Duration.ofMillis(1));
+        assertEquals(2, gate.claims.size(), "an attempt once it is due, well before the next tick of the period");
+        assertEquals(2, runs.rounds.size(), "and it grants the next round");
+    }
+
+    @Test
+    void aContinuationIsTriedAfter100msAndNeverSooner() {
+        rounds("1h");
+        long a = join("n-a");
+        Runs runs = new Runs();
+        runs.places.add(new Claim(P, "r1", Mode.ROUNDS));
+        Holdings q = queue("n-a", a, gate, runs);
+        q.start();
+        q.release(runs.granted.get(0), runs.rounds.get(0), CUT).result();
+        clock.advance(Duration.ofMillis(99));
+        assertEquals(1, gate.claims.size(), "a round cut by its limit continues, but not within 100 ms");
+        clock.advance(Duration.ofMillis(1));
+        assertEquals(2, runs.rounds.size(), "the continuation is granted after 100 ms");
+    }
+
+    /** Advances the clock to 1 ms before the next tick of the period, which ticks at start and every period after. */
+    void toJustBeforeTheNextTick() {
+        long elapsed = Duration.between(T0, clock.instant()).toMillis();
+        clock.advance(Duration.ofMillis(PERIOD.toMillis() - elapsed % PERIOD.toMillis() - 1));
+    }
+
+    @Test
+    void aTickArmsAnAttemptForARoundNotYetDueAndLeavesOneHeldElsewhereOrPausedToTheNextTick() {
+        rounds("7s");
+        long b = join("n-b");
+        Inputs.Grant elsewhere = members.inputs().tick("n-b", b, ++outside, BOUND, List.of(new Claim(P, "r1", Mode.ROUNDS)), Set.of()).result()
+                .granted().get(0);
+        long a = join("n-a");
+        Runs runs = new Runs();
+        runs.places.add(new Claim(P, "r1", Mode.ROUNDS));
+        Holdings q = queue("n-a", a, gate, runs);
+        q.start();
+        assertEquals(List.of(), runs.granted, "n-b runs the round");
+        toJustBeforeTheNextTick();
+        assertEquals(1, gate.claims.size(), "a round held elsewhere is due already: no attempt before the next tick");
+
+        members.inputs().release("n-b", b, elsewhere.holding(), elsewhere.round(), DONE).result();   // its next round at 7 s, between two ticks
+        clock.advance(Duration.ofMillis(1));
+        assertEquals(2, gate.claims.size(), "the tick of the period");
+        assertEquals(List.of(), runs.granted, "finds the next round not yet due");
+        clock.advance(Duration.ofMillis(1_999));
+        assertEquals(2, gate.claims.size(), "and arms an attempt for when it is due, not sooner");
+        clock.advance(Duration.ofMillis(1));
+        assertEquals(3, gate.claims.size(), "an attempt when it is due");
+        assertEquals(1, runs.rounds.size(), "grants it");
+
+        members.inputs().pause(P);
+        assertEquals(Optional.of(true), q.release(runs.granted.get(0), runs.rounds.get(0), DONE).result().map(Inputs.Due::paused));
+        toJustBeforeTheNextTick();
+        assertEquals(3, gate.claims.size(), "a paused input with no run now arms no attempt");
+        members.inputs().runNow(P);
+        clock.advance(Duration.ofMillis(1));
+        assertEquals(4, gate.claims.size(), "the tick of the period");
+        assertEquals(2, runs.rounds.size(), "runs the run now of a paused input");
+    }
+
+    @Test
+    void aClaimantThatRunsNoRoundsHasARoundReleasedWithNoRoundAndItsRunNowKept() {
+        rounds("1h");
+        long a = join("n-a");
+        Connections runs = new Connections();
+        runs.places.add(new Claim(P, "r1", Mode.ROUNDS));
+        queue("n-a", a, gate, runs).start();
+        assertEquals(List.of(), runs.granted, "a round is never handed to a claimant that runs none");
+        long b = join("n-b");
+        assertEquals(1, members.inputs().tick("n-b", b, ++outside, BOUND, List.of(new Claim(P, "r1", Mode.ROUNDS)), Set.of()).result()
+                .granted().size(), "it was released, and its round is still due");
     }
 }
