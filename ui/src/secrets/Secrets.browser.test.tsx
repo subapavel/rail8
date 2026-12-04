@@ -59,7 +59,7 @@ const seed = (): FakeSecrets => ({
   ],
   uses: {
     'erp.token': [{ kind: 'flow', id: 'orders/order-in', kinds: ['value'] }],
-    'partner.sftp': [{ kind: 'connection', id: 'partner-sftp', kinds: ['key-pair'] }],
+    'partner.sftp': [{ kind: 'connection', id: 'acme/files/sftp', kinds: ['key-pair'] }],
     'rail8.git': [{ kind: 'platform', id: 'git', kinds: ['credentials'] }],
     'billing.api': [{ kind: 'flow', id: 'billing/invoice-out', kinds: ['value'] }],
   },
@@ -137,7 +137,8 @@ describe('the Secrets screen', () => {
     await expect.element(page.getByRole('heading', { level: 1, name: 'Secrets' })).toBeVisible();
     await expect.element(rowOf('erp.token')).toMatchTextContent(/Plain value.*Installation.*Flow order-in in orders.*Readable.*sam, Nov 20, 2026, 09:00 UTC/);
     await expect.element(rowOf('erp.token')).not.toHaveTextContent('orders/order-in');
-    await expect.element(rowOf('partner.sftp')).toMatchTextContent(/Key pair.*Connection partner-sftp/);
+    await expect.element(rowOf('partner.sftp')).toMatchTextContent(/Key pair.*Connection sftp of files \(acme\)/);
+    expect(rowOf('partner.sftp').element().textContent).not.toContain('acme/files/sftp');
     await expect.element(rowOf('rail8.git')).toMatchTextContent(/Credentials.*Platform \(git\).*import/);
     await expect.element(rowOf('old.token')).toMatchTextContent(/Plain value.*-.*Unreadable/);
     await expect.element(page.getByText('Answered by node-a')).toBeVisible();
