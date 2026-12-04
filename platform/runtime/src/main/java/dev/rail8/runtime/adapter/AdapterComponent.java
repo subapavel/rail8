@@ -60,7 +60,7 @@ public final class AdapterComponent implements Component {
     /**
      * A URL's scheme, host and port as written, read where {@link URI} reads no server host: a host with an underscore, or a
      * path or query with a character {@link URI} refuses. Userinfo is skipped; an IPv6 literal keeps its brackets; a host
-     * name holds the characters a URL allows in one, an underscore among them, and may be empty; the port is digits only.
+     * name holds the characters a URL allows in one, an underscore among them, and may be empty; the port is at most five digits.
      */
     private static final Pattern AUTHORITY = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^/?#]*@)?(\\[[^\\]/?#]*\\]|[A-Za-z0-9._~!$&'()*+,;=%-]*)(?::([0-9]{0,5}))?(?:[/?#].*)?$");
 
@@ -202,6 +202,7 @@ public final class AdapterComponent implements Component {
                 scheme = authority.group(1);
                 host = authority.group(2);
                 port = authority.group(3) == null || authority.group(3).isEmpty() ? -1 : Integer.parseInt(authority.group(3));
+                if (port > 65_535) throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL names a port above 65535");
             }
             scheme = scheme.toLowerCase(Locale.ROOT);
             if (port < 0) port = DEFAULT_PORTS.getOrDefault(scheme, -1);
