@@ -16,6 +16,8 @@ import dev.rail8.api.adapter.ConnectionScope;
 import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.Dispatch;
 import dev.rail8.api.adapter.InputScope;
+import dev.rail8.api.adapter.Receive;
+import dev.rail8.api.adapter.Receives;
 import dev.rail8.api.adapter.Send;
 import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.adapter.Use;
@@ -35,6 +37,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -124,6 +127,45 @@ class TestScopesTest {
 
             assertInstanceOf(BodyNotTaken.class, refused.cause(), "a body of another store is not taken, as on the node");
             assertInstanceOf(Ack.Accepted.class, taken);
+        } finally {
+            vertx.close().await();
+        }
+    }
+
+    @Test
+    void aRoundEndsOnlyOnceEveryDeliveryItStartedHasItsAck() throws Exception {
+        Vertx vertx = Vertx.vertx();
+        try {
+            Description polled = InMemoryAdapterContractTest.MockingAnAdapterInRounds.POLLED;
+            java.util.concurrent.atomic.AtomicBoolean returned = new java.util.concurrent.atomic.AtomicBoolean();
+            Receives adapter = new Receives() {
+                @Override public Description describe() { return polled; }
+
+                @Override
+                public Receive receive(InputScope input) {
+                    return (Receive.Rounds) () -> {
+                        input.arrive(new Presented.Nothing(Presented.Via.of("", false)))
+                                .compose(arrival -> arrival.deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of("one"))));   // not awaited
+                        returned.set(true);
+                    };
+                }
+            };
+            io.vertx.core.Promise<Ack> later = io.vertx.core.Promise.promise();
+            List<dev.rail8.api.Envelope> got = new CopyOnWriteArrayList<>();
+            ReceiveRun run = new TestScopes(FakeRuntime.create(), vertx).receive(adapter, polled, "a/b", Map.of("folder", "/in"), 64, e -> {
+                got.add(e);
+                return later.future();
+            });
+            run.start().await();
+            Future<Void> round = run.round(() -> true);
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while ((got.isEmpty() || !returned.get()) && System.nanoTime() < deadline) Thread.yield();
+            assertEquals(1, got.size(), "the round's message reached the flow");
+            long settle = System.nanoTime() + Duration.ofMillis(200).toNanos();   // a round closed too early completes within this
+            while (!round.isComplete() && System.nanoTime() < settle) Thread.yield();
+            assertFalse(round.isComplete(), "the round returned, and waits for the Ack of what it delivered");
+            later.complete(new Ack.Accepted(got.getFirst().id()));
+            round.await(10, java.util.concurrent.TimeUnit.SECONDS);
         } finally {
             vertx.close().await();
         }

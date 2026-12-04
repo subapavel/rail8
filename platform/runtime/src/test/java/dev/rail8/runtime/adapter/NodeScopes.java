@@ -23,11 +23,13 @@ import dev.rail8.testkit.InMemoryBlobStore;
 import dev.rail8.testkit.ReceiveRun;
 import dev.rail8.testkit.Scopes;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -61,11 +63,48 @@ final class NodeScopes implements Scopes {
     public ReceiveRun receive(Receives adapter, Description description, String flow, Map<String, Object> values, long maxBodyBytes,
                               Function<Envelope, Future<Ack>> delivery) {
         NativeConsumer consumer = (NativeConsumer) component(adapter, description).consumer(new Inbound(flow, Optional.empty(), values, maxBodyBytes), delivery);
+        consumer.gate(() -> true);   // the node alone holds the input: what the driver's holding and fence would close stays open
         return new ReceiveRun() {
+            /** The last round run: the stop waits for it, as the node's driver does before it stops the part. */
+            private Future<Void> lastRound = Future.succeededFuture();
+            private boolean stopping;
+
             @Override public InputScope input() { return consumer.input(); }
             @Override public Future<Void> start() { return consumer.start(); }
-            @Override public Future<Void> stop() { return consumer.stop(); }
             @Override public Future<Void> broken() { return consumer.broken(); }
+
+            @Override
+            public synchronized Future<Void> stop() {
+                stopping = true;
+                return lastRound.transform(ran -> consumer.stop());
+            }
+
+            @Override
+            public synchronized Future<Void> round(BooleanSupplier window) {
+                if (stopping || !lastRound.isComplete()) return Future.failedFuture(new IllegalStateException("a round runs, or the stop began"));
+                RoundsInput.Round round;
+                try {
+                    round = consumer.open(window);
+                } catch (IllegalStateException refused) {
+                    return Future.failedFuture(refused);
+                }
+                Promise<Void> ran = Promise.promise();
+                lastRound = ran.future();
+                Thread.ofVirtual().name("node-scopes-round").start(() -> {
+                    Throwable threw = null;
+                    try {
+                        round.run();
+                    } catch (Throwable failed) {
+                        threw = failed;
+                    }
+                    Throwable failure = threw;
+                    round.close().onComplete(closed -> {
+                        if (failure == null) ran.complete();
+                        else ran.fail(failure);
+                    });
+                });
+                return ran.future();
+            }
         };
     }
 

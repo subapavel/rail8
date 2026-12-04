@@ -19,6 +19,7 @@ import dev.rail8.api.CredentialKind;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Presented;
 import dev.rail8.api.Props;
+import dev.rail8.api.Refused;
 import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.InputScope;
@@ -35,9 +36,11 @@ import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.streams.ReadStream;
 
+import java.util.Deque;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 
 /**
  * An adapter of type {@code memory} whose partners are in memory. On the receive side a caller hands a message to the input
@@ -48,7 +51,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * none, one way, or with an empty reply where the send side only replies ({@link Exchange#REQUEST_REPLY}), and is cut,
  * failing retryably, once its deadline has no time left, re-read on the adapter's timer. It shows the smallest receive side
  * and send side, and the tests of the platform run the contract suite over it. Built with another adapter's description, it
- * is that adapter's mock.
+ * is that adapter's mock; where that description receives in rounds, a caller leaves a message at a queue ({@link #leave})
+ * and each round delivers every message waiting there, in order, until its input refuses one.
  *
  * @since 0.5
  */
@@ -67,6 +71,7 @@ public final class InMemoryAdapter implements Receives, Sends {
     private final Field<String> queueField;
     private final Field<String> partnerField;
     private final Map<String, InputScope> listening = new ConcurrentHashMap<>();
+    private final Map<String, Deque<Buffer>> waiting = new ConcurrentHashMap<>();
     private final Map<String, InMemoryPartner> partners = new ConcurrentHashMap<>();
 
     /** An in-memory adapter whose callers present {@code kinds}. */
@@ -98,6 +103,7 @@ public final class InMemoryAdapter implements Receives, Sends {
     @Override
     public Receive receive(InputScope input) {
         String queue = input.get(queueField);
+        if (description.receive().map(side -> side.mode() == Mode.ROUNDS).orElse(false)) return (Receive.Rounds) () -> round(input, waiting(queue));
         return new Receive.Listener() {
             @Override
             public Future<Void> start() {
@@ -125,6 +131,35 @@ public final class InMemoryAdapter implements Receives, Sends {
         if (input == null) return Future.failedFuture(new IllegalStateException("nothing listens on queue " + queue));
         body.pause();
         return input.arrive(presented).compose(arrival -> arrival.deliver(headers, Props.empty(), body));
+    }
+
+    /**
+     * For a mock that receives in rounds: leaves one message, its body {@code body}, at {@code queue}, where the next round of
+     * an input on that queue finds it.
+     */
+    public void leave(String queue, Buffer body) {
+        waiting(queue).addLast(body.copy());
+    }
+
+    private Deque<Buffer> waiting(String queue) {
+        return waiting.computeIfAbsent(Objects.requireNonNull(queue, "queue"), q -> new ConcurrentLinkedDeque<>());
+    }
+
+    /**
+     * One round: each message waiting is delivered in turn; one the flow accepted or answered is taken, and any other stays first
+     * in the queue and ends the round: as failed when its delivery failed for another reason than the input refusing it.
+     */
+    private static void round(InputScope input, Deque<Buffer> queue) throws Exception {
+        for (Buffer body = queue.pollFirst(); body != null; body = queue.pollFirst()) {
+            Buffer message = body;
+            Future<Ack> ack = input.arrive(new Presented.Nothing(Presented.Via.of("memory", false)))
+                    .compose(arrival -> arrival.deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of(message))));
+            ack.otherwiseEmpty().await();
+            if (ack.succeeded() && !(ack.result() instanceof Ack.Nack)) continue;
+            queue.addFirst(message);
+            if (ack.failed() && !(ack.cause() instanceof Refused)) throw new IllegalStateException("message not delivered", ack.cause());
+            return;
+        }
     }
 
     /** The partner {@code name}, made the first time it is named. */
