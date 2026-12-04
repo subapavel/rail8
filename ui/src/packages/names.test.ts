@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { textsIn } from '../language';
 import type { Kind } from './api';
-import { nameIn, phrasesOf, shownOf } from './names';
+import type { Change } from './api';
+import { filesOf, nameIn, phrasesOf, shownOf } from './names';
 
 const en = textsIn('en');
 const name = (path: string, kind: Kind) => nameIn(en, { path, kind });
@@ -71,6 +72,22 @@ describe('a list of artifacts', () => {
       ['orders/flows/in.yml', 'in.yml in flows'],
       ['orders/flows/in.xsl', 'in.xsl in flows'],
     ]);
+  });
+
+  test("names a changed artifact by the id the package's artifacts give it, and a file they no longer hold by its file's name", () => {
+    const change = (path: string, status: Change['status'], renamedFrom?: string): Change => ({ path, kind: 'flow', status, renamedFrom, index: 'clean', tag: null });
+    const changes = [change('orders/flows/orders.yaml', 'modified'), change('orders/flows/gone.yaml', 'deleted'), change('orders/flows/new.yaml', 'renamed', 'orders/flows/old.yaml')];
+    const artifacts = [
+      { path: 'orders/flows/orders.yaml', kind: 'flow' as const, id: 'orders-in' },
+      { path: 'orders/flows/new.yaml', kind: 'flow' as const, id: 'renamed-flow' },
+    ];
+    expect([...shownOf(en, filesOf(changes, artifacts)).values()].map(({ phrase }) => phrase)).toEqual([
+      'Flow orders-in in flows',
+      'Flow gone in flows',
+      'Flow renamed-flow in flows',
+      'Flow old in flows',
+    ]);
+    expect(phrasesOf(en, ['orders/flows/orders.yaml'], artifacts)).toBe('Flow orders-in in flows');
   });
 
   test('names paths in a sentence as the list names them, a path it lacks as a plain file', () => {

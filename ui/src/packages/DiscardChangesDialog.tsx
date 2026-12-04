@@ -88,7 +88,7 @@ export function DiscardChangesDialog({ api, repository, state, picked, onState, 
   const texts = useText();
   const { t } = texts;
 
-  const known = filesOf(state.changes);
+  const known = filesOf(state.changes, state.artifacts);
   const named = shownOf(texts, known);
   /** The files of `list` as one phrase, each named as the list of the package's changes names it. */
   const phrases = (list: readonly string[]) => phrasesOf(texts, list, known);

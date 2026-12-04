@@ -50,7 +50,7 @@ export interface SchemaPaneProps {
   onAdd?: (path: FieldPath) => void;
   /** A source row dropped on a target row in edit mode. */
   onDirect?: (source: FieldPath, target: FieldPath) => void;
-  /** The message format button in edit mode: where the messages are chosen. */
+  /** The button that changes the pane's message, enabled in edit mode: where the messages are chosen. */
   onAssign: () => void;
   /** Opens a field's menu, by a right click or the context menu key on its field. */
   onFieldMenu: (anchor: HTMLElement, path: FieldPath) => void;
