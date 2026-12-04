@@ -120,7 +120,7 @@ const StationNode = memo(function StationNode({ data }: NodeProps<Station>) {
     {!system && (original.type === 'to' || original.kind === 'destination') && <Handle id="delivery" type="source"
       position={vertical ? Position.Bottom : Position.Right} style={vertical ? { left: '74%' } : { top: '74%' }} isConnectable={false} />}
     {system ? <Button className={`flow-participant ${item.role}`} onClick={select} aria-label={t('flows.canvas.inspect', { label: item.label })} aria-pressed={active}>
-      <span>{item.role === 'sender' ? <ImportOutlined /> : <ApiOutlined />}{item.role === 'sender' ? 'Sender' : 'Receiver'}</span>
+      <span>{item.role === 'sender' ? <ImportOutlined /> : <ApiOutlined />}{t(item.role === 'sender' ? 'flows.canvas.sender' : 'flows.canvas.receiver')}</span>
       <strong title={item.label}>{item.label}</strong>
       {item.detail && <small title={item.detail}>{item.detail}</small>}
       {marks}
