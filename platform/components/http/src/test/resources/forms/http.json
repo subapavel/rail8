@@ -46,7 +46,7 @@
     "type" : "integer",
     "label" : "Timeout (ms)",
     "labelKey" : "http.field.timeoutMs.label",
-    "help" : "How long a request may take, in milliseconds.",
+    "help" : "How long a request may take, in milliseconds, waiting for a connection included.",
     "helpKey" : "http.field.timeoutMs.help",
     "tab" : "general",
     "required" : false,
