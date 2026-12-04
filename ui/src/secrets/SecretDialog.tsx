@@ -135,7 +135,7 @@ export function SecretDialog({ api, name: given, kinds = KINDS, overwrite = fals
             </Form.Item>
           ) : (
             <Form.Item label={t('secrets.name')}>
-              <Typography.Text code>{given}</Typography.Text>
+              <Typography.Text>{given}</Typography.Text>
             </Form.Item>
           )}
           <Form.Item label={t('secrets.kind')}>
