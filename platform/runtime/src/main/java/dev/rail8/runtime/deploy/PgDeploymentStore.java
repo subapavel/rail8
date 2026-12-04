@@ -5,6 +5,7 @@ import dev.rail8.api.Timer;
 import dev.rail8.core.audit.Actor;
 import dev.rail8.runtime.db.Deadlines;
 import dev.rail8.runtime.db.PgConnect;
+import dev.rail8.runtime.node.PgInputs;
 import dev.rail8.runtime.pg.PgTx;
 import dev.rail8.runtime.secret.SecretStore;
 import io.vertx.core.Future;
@@ -18,6 +19,7 @@ import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Tuple;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -473,6 +475,11 @@ public final class PgDeploymentStore implements DeploymentStore {
         @Override
         public Future<List<ConnectionUse>> connectionUses() {
             return step("the read of the connection uses", () -> conn.query(CONNECTION_USES).execute().map(PgDeploymentStore::uses));
+        }
+
+        @Override
+        public Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place) {
+            return step("the read of the start barrier", () -> PgInputs.barrier(conn, flow, revision, place));
         }
 
         /**

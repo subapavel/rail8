@@ -3754,7 +3754,9 @@ public final class Deployments {
      * ({@link RestartingConsumer#retry}); one after the flow's stop does nothing. A barrier that cannot be read bars it.
      */
     private boolean unbarred(Flow f) {
-        Future<Optional<Duration>> answer = Future.future(p -> inputs.barrier(f.id(), f.flow().hash(), null).onComplete(p));
+        PoolLock held = poolLock;   // a deploy reads it on the lock's own connection, never waiting for the work pool
+        Future<Optional<Duration>> answer = Future.future(p -> (held != null ? held.barrier(f.id(), f.flow().hash(), null)
+                : inputs.barrier(f.id(), f.flow().hash(), null)).onComplete(p));
         answer.otherwiseEmpty().await();
         if (answer.succeeded() && answer.result().filter(Duration::isZero).isPresent()) return true;
         Thread.ofVirtual().name("rail8-barrier-" + f.id()).start(() -> {
