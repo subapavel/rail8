@@ -33,7 +33,7 @@ ci/check <area> [arguments] | ci/check <area> <area>...
   jq                   jq/: build with unit and oracle tests, licences, bans and the word check
   stack                deploy/compose (Docker): up, /health, bootstrap, the deploy one-shot, an invoice answered
   quickstart           docs/QUICKSTART.md's commands (Docker): node and UI, the demo deployed, messages found through the UI
-  adapter-kit          docs/ADAPTERS.md's commands (Docker): a new adapter built, tested, run with bin/run-adapter, a message found
+  adapter-kit          docs/ADAPTERS.md's commands (Docker): a new adapter built, tested, run with bin/run-adapter, a message found; in Kotlin and Groovy built and tested
 EOF
 }
 
@@ -425,6 +425,16 @@ check_adapter_kit() {
   mvn -B -ntp -q -f ~/acme-adapter/pom.xml verify
   bin/rail8 validate --plugins ~/acme-adapter/target/plugin ~/acme-adapter/package
   bin/rail8 test --plugins ~/acme-adapter/target/plugin ~/acme-adapter/package
+  # the same adapter in Kotlin and in Groovy: each builds, passes its contract tests, and its jar, which carries the
+  # language's runtime, runs the package's flow tests
+  local language
+  for language in kotlin groovy; do
+    rm -rf ~/acme-"$language"
+    bin/rail8 new-adapter ~/acme-"$language" --scheme acme --package com.acme.rail8 --language "$language"
+    mvn -B -ntp -q -f ~/acme-"$language"/pom.xml verify
+    bin/rail8 validate --plugins ~/acme-"$language"/target/plugin ~/acme-"$language"/package
+    bin/rail8 test --plugins ~/acme-"$language"/target/plugin ~/acme-"$language"/package
+  done
   # run it with the UI, send a test message through it and find it; bin/run-adapter stops the UI, the partner and the node
   # and removes its Postgres when it is stopped
   on_exit+=(show_adapter_logs)
