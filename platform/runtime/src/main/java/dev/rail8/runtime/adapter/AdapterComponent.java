@@ -62,7 +62,7 @@ public final class AdapterComponent implements Component {
      * path or query with a character {@link URI} refuses. Userinfo is skipped; an IPv6 literal keeps its brackets; a host
      * name holds the characters a URL allows in one, an underscore among them, and may be empty; the port is at most five digits.
      */
-    private static final Pattern AUTHORITY = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^/?#]*@)?(\\[[^\\]/?#]*\\]|[A-Za-z0-9._~!$&'()*+,;=%-]*)(?::([0-9]{0,5}))?(?:[/?#].*)?$");
+    private static final Pattern AUTHORITY = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^/?#]*@)?(\\[[^\\]/?#]*\\]|[A-Za-z0-9._~!$&'()*+,;=%-]*)(?::([^/?#]*))?(?:[/?#].*)?$");
 
     /** The default port of each scheme a target URL may leave it out for. */
     private static final Map<String, Integer> DEFAULT_PORTS = Map.of("http", 80, "https", 443, "ws", 80, "wss", 443, "ftp", 21, "sftp", 22, "ssh", 22);
@@ -177,7 +177,7 @@ public final class AdapterComponent implements Component {
      * filled in, and none for another scheme without a port. Empty for a side that names no target, and while a target
      * field is unset.
      *
-     * @throws IllegalArgumentException for a target URL that names no scheme and host
+     * @throws IllegalArgumentException for a target URL that names no scheme and host, or a port that is no number from 0 to 65535
      */
     @Override
     public Optional<String> target(Outbound out) {
@@ -201,8 +201,11 @@ public final class AdapterComponent implements Component {
                 if (authority.group(2).isEmpty()) return Optional.empty();
                 scheme = authority.group(1);
                 host = authority.group(2);
-                port = authority.group(3) == null || authority.group(3).isEmpty() ? -1 : Integer.parseInt(authority.group(3));
-                if (port > 65_535) throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL names a port above 65535");
+                String digits = authority.group(3) == null ? "" : authority.group(3);
+                if (!digits.matches("[0-9]{0,5}") || !digits.isEmpty() && Integer.parseInt(digits) > 65_535) {
+                    throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL's port is no number from 0 to 65535");
+                }
+                port = digits.isEmpty() ? -1 : Integer.parseInt(digits);
             }
             scheme = scheme.toLowerCase(Locale.ROOT);
             if (port < 0) port = DEFAULT_PORTS.getOrDefault(scheme, -1);
