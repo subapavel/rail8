@@ -1100,12 +1100,12 @@ public final class AdminServer {
 
     /**
      * Lets the request on unless a browser sent it: an {@code Origin} header, whatever its value, or a {@code Sec-Fetch-Site}
-     * other than {@code none} (a typed URL) is 403 {@code {error, code: "browser"}}. The CLI and curl send neither.
+     * other than {@code none} (a typed URL), each copy of a repeated one read, is 403 {@code {error, code: "browser"}}. The CLI
+     * and curl send neither.
      */
     private static void browserGuard(RoutingContext ctx) {
         HttpServerRequest req = ctx.request();
-        String site = req.getHeader("Sec-Fetch-Site");
-        if (req.getHeader(HttpHeaders.ORIGIN) == null && (site == null || site.equals("none"))) {
+        if (req.getHeader(HttpHeaders.ORIGIN) == null && req.headers().getAll("Sec-Fetch-Site").stream().allMatch("none"::equals)) {
             ctx.next();
         } else {
             answer(ctx.response(), refusal(AccessRefused.forbidden(RefusalCode.BROWSER,

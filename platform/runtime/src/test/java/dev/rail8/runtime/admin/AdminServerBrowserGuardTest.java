@@ -143,9 +143,16 @@ class AdminServerBrowserGuardTest {
 
     /** One request: {@code headers} as given (a null value leaves the header out), {@code body} sent when not null. */
     static Answer send(int port, HttpMethod method, String path, Map<String, String> headers, byte[] body) throws Exception {
+        MultiMap h = MultiMap.caseInsensitiveMultiMap();
+        headers.forEach((name, value) -> { if (value != null) h.add(name, value); });
+        return send(port, method, path, h, body);
+    }
+
+    /** One request with {@code headers} as given, a name repeated as it is repeated there; {@code body} sent when not null. */
+    static Answer send(int port, HttpMethod method, String path, MultiMap headers, byte[] body) throws Exception {
         return client.request(new RequestOptions().setMethod(method).setAbsoluteURI("http://127.0.0.1:" + port + path))
                 .compose(req -> {
-                    headers.forEach((name, value) -> { if (value != null) req.putHeader(name, value); });
+                    req.headers().addAll(headers);
                     req.response().onSuccess(HttpClientResponse::pause);
                     return body == null ? req.send() : req.send(Buffer.buffer(body));
                 })
@@ -237,6 +244,19 @@ class AdminServerBrowserGuardTest {
             }
         }
         assertNothingReached("Sec-Fetch-Site other than none");
+    }
+
+    /** A request that repeats {@code Sec-Fetch-Site} is 403 when any copy is other than {@code none}, on every method. */
+    @Test
+    void aRepeatedSecFetchSiteIs403WhenAnyCopyIsOtherThanNone() throws Exception {
+        int port = serve(Optional.of(TOKEN));
+        for (Route r : routes()) {
+            MultiMap h = MultiMap.caseInsensitiveMultiMap().add("Authorization", AUTH).add("Sec-Fetch-Site", "none").add("sec-fetch-site", "cross-site");
+            assertRefused(send(port, r.method(), r.path(), h, r.body()), r + " with Sec-Fetch-Site none, then cross-site");
+        }
+        assertNothingReached("a repeated Sec-Fetch-Site with a copy other than none");
+        MultiMap typed = MultiMap.caseInsensitiveMultiMap().add("Authorization", AUTH).add("Sec-Fetch-Site", "none").add("Sec-Fetch-Site", "none");
+        assertEquals(404, send(port, HttpMethod.GET, "/admin/messages/m-404", typed, null).status(), "witness: every copy none passes");
     }
 
     /**
