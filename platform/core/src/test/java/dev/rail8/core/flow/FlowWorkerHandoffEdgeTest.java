@@ -161,10 +161,13 @@ class FlowWorkerHandoffEdgeTest {
         Delivery delivery = b.delivery(def, NO_FILES);
         FlowWorker w1 = w.started(w.worker(b, def));
         w.gate.open();
-        w.queue.failCompletes(1, new IllegalStateException("the complete is refused"));
+        w.queue.failCompletes(9, new IllegalStateException("the complete is refused"));   // every try of its window
 
         Envelope in = w.accept(delivery);
+        until(() -> !logs.at(Level.WARNING, "sent again under the same attempt").isEmpty(), () -> "the complete failed: " + logs.all());
+        for (int s = 0; s <= LEASE.multipliedBy(2).toSeconds(); s++) w.rt.clock().advance(Duration.ofSeconds(1));
         until(() -> !logs.at(Level.WARNING, "the hand-off of message " + in.id()).isEmpty(), () -> "the failed hand-off logged: " + logs.all());
+        assertEquals(9, w.queue.completeCalls().size(), "the complete sent nine times within its window");
         assertTrue(logs.at(Level.WARNING, "the hand-off of message " + in.id()).get(0).contains("the complete is refused"), logs.all().toString());
         until(() -> w1.unsettled() == 0, () -> "the run ended");
         assertEquals(1, w.row(in.id()).attempts(), "the row stays as handed off, left to its lease");
@@ -226,7 +229,7 @@ class FlowWorkerHandoffEdgeTest {
     }
 
     @Test
-    void anItemWhoseHoldFailsIsClaimedAtItsLeaseEnd() {
+    void anItemWhoseHoldFailsIsClaimedOnceItsLeaseRanOut() {
         FailingDlq failing = new FailingDlq(w.dlq);
         FlowBuilder b = w.builder().dlq(failing);
         FlowDefinition def = World.def(1, List.of(CRASH_FIRST));
@@ -236,16 +239,18 @@ class FlowWorkerHandoffEdgeTest {
         w.built.add(w1);
         w.started(w1);
         failing.failParks(new IllegalStateException("dlq down"));
-        w.queue.failHolds(1, new IllegalStateException("the hold is refused"));
+        w.queue.failHolds(9, new IllegalStateException("the hold is refused"));   // every try of its window
         w.gate.open();
 
         Envelope in = w.accept(delivery);   // its first run crashes: left to its lease
         until(() -> w1.unsettled() == 0 && w.rows.size() == 1, () -> "the first run left the row");
-        w.rt.clock().advance(LEASE);   // rerun past maxAttempts: the park fails, so does the hold — left to its lease again
-        until(() -> w.queue.holds().size() == 1 && w1.unsettled() == 0, () -> "the hold tried and failed; holds " + w.queue.holds());
-        failing.parksOk();
-        w.rt.clock().advance(LEASE);
-        until(() -> w.rows.size() == 0 && w1.unsettled() == 0, () -> "rerun at the failed hold's lease end and parked; claims " + w.queue.claims());
+        w.rt.clock().advance(LEASE);   // rerun past maxAttempts: the park fails, so does the hold, every try of its window — left to its lease again
+        until(() -> !logs.at(Level.WARNING, "sent again under the same attempt").isEmpty(), () -> "the hold tried and failed; holds " + w.queue.holds());
+        while (w.queue.holds().size() < 8) w.rt.clock().advance(Duration.ofSeconds(1));
+        failing.parksOk();   // before the window's last try: the hold is given up with it, and the item is claimed at once
+        while (w.queue.holds().size() < 9) w.rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> w.rows.size() == 0 && w1.unsettled() == 0,
+                () -> "its lease ran out in the window: rerun once the hold was given up, and parked; claims " + w.queue.claims());
         List<String> parked = failing.list(Optional.empty(), Page.MAX_LIMIT).await().items().stream().map(p -> p.messageId()).toList();
         assertEquals(List.of(in.id()), parked, "parked on its third hand-out");
     }

@@ -3,9 +3,12 @@ package dev.rail8.core.flow;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.NackException;
+import dev.rail8.api.Runtime;
 import dev.rail8.api.Stage;
 import dev.rail8.api.StepFactory;
+import dev.rail8.api.Timer;
 import dev.rail8.core.audit.Actor;
+import dev.rail8.core.batch.OverloadedException;
 import dev.rail8.core.dlq.FailedMessages;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.dlq.Parked;
@@ -36,6 +39,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -43,6 +47,7 @@ import java.util.logging.Level;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -74,6 +79,8 @@ class FlowWorkerLateSettleTest {
     final InMemoryWorkQueue rows = new InMemoryWorkQueue(rt.clock(), dlq);
     final RunGate gate = new RunGate();
     final Gates queue = new Gates(rows);
+    final Refusing timer = new Refusing(rt.timer());
+    final AtomicBoolean fence = new AtomicBoolean(true);
     final Workers workers = new Workers();
     final StepFactory failFirst = ParkingTest.factory("fail-first", s -> Stage.of(e -> {
         if (e.get(Envelope.ATTEMPT).isEmpty()) throw new IllegalStateException("the partner refused, try again");
@@ -109,6 +116,9 @@ class FlowWorkerLateSettleTest {
         final AtomicInteger claimsAnswered = new AtomicInteger();
         final Map<String, Boolean> armed = new ConcurrentHashMap<>();
         final Map<String, Throwable> failing = new ConcurrentHashMap<>();
+        final Map<String, Throwable> failingAll = new ConcurrentHashMap<>();
+        final Map<String, Throwable> losing = new ConcurrentHashMap<>();
+        final Map<String, RuntimeException> throwing = new ConcurrentHashMap<>();
         final Map<String, Runnable> waiting = new ConcurrentHashMap<>();
         final List<String> calls = new CopyOnWriteArrayList<>();
         final List<Item> handedOut = new CopyOnWriteArrayList<>();
@@ -120,6 +130,20 @@ class FlowWorkerLateSettleTest {
 
         /** The next call of {@code entry} fails with {@code cause}, the rows untouched. */
         void failNext(String entry, Throwable cause) { failing.put(entry, cause); }
+
+        /** Every call of {@code entry} fails with {@code cause}, the rows untouched, until {@link #stopFailing}. */
+        void failAll(String entry, Throwable cause) { failingAll.put(entry, cause); }
+
+        void stopFailing(String entry) { failingAll.remove(entry); }
+
+        /** The next call of {@code entry} reaches the rows, then fails with {@code cause}: its answer is lost. */
+        void loseNext(String entry, Throwable cause) { losing.put(entry, cause); }
+
+        /** The next call of {@code entry} throws {@code thrown} instead of answering, the rows untouched. */
+        void throwNext(String entry, RuntimeException thrown) { throwing.put(entry, thrown); }
+
+        /** How many calls of {@code entry} were made. */
+        long count(String entry) { return calls.stream().filter(entry::equals).count(); }
 
         boolean holding(String entry) { return waiting.containsKey(entry); }
 
@@ -134,8 +158,13 @@ class FlowWorkerLateSettleTest {
 
         private <T> Future<T> gated(String entry, Supplier<Future<T>> call) {
             calls.add(entry);
+            RuntimeException thrown = throwing.remove(entry);
+            if (thrown != null) throw thrown;
             Throwable cause = failing.remove(entry);
+            if (cause == null) cause = failingAll.get(entry);
             if (cause != null) return Future.failedFuture(cause);
+            Throwable lost = losing.remove(entry);
+            if (lost != null) return call.get().transform(reached -> Future.failedFuture(lost));
             return armed.remove(entry) == null ? call.get() : held(entry, call);
         }
 
@@ -170,7 +199,7 @@ class FlowWorkerLateSettleTest {
         @Override public Future<Boolean> defer(long seq, int attempts, Duration delay) { return gated("defer", () -> rows.defer(seq, attempts, delay)); }
         @Override public Future<Boolean> stop(long seq, int attempts, Parked failure) { return gated("stop", () -> rows.stop(seq, attempts, failure)); }
         @Override public Future<Page<Stopped>> stopped(Optional<String> after, int limit) { return rows.stopped(after, limit); }
-        @Override public Future<Boolean> hold(long seq, int attempts) { return rows.hold(seq, attempts); }
+        @Override public Future<Boolean> hold(long seq, int attempts) { return gated("hold", () -> rows.hold(seq, attempts)); }
         @Override public Future<Page<Held>> held(Optional<String> after, int limit) { return rows.held(after, limit); }
         @Override public Future<Boolean> release(long seq) { return rows.release(seq); }
         @Override public Future<Boolean> hasItems(String flow) { return rows.hasItems(flow); }
@@ -203,13 +232,43 @@ class FlowWorkerLateSettleTest {
      * {@link #TICK}, chain bound {@code maxChain}, {@code retries} retries {@link #RETRY} apart, running {@code steps}; not started.
      */
     FlowWorker worker(int maxChain, int retries, List<Map<String, Object>> steps) {
+        return worker(maxChain, retries, steps, RETRY, TICK);
+    }
+
+    /**
+     * {@link #worker(int, int, List)} with its retries {@code retry} apart and a claim every {@code tick}, over {@link #timer} and
+     * {@link #fence}.
+     */
+    FlowWorker worker(int maxChain, int retries, List<Map<String, Object>> steps, Duration retry, Duration tick) {
         Map<String, Object> doc = FlowWorkerTest.flow(2, steps);
         doc.put("id", "orders");
-        FlowWorker w = new FlowBuilder(rt.runtime(), List.of(gate, failFirst, refuse), List.of(BuiltInStepsTest.HEADERS), Map.of())
-                .recording(store, Meter.system()).queue(queue).dlq(dlq).workers(workers).retries(new RetryPolicy(retries, RETRY, RETRY, 1.0))
-                .worker(FlowDefinition.from(doc), Path.of(""), NODE, new WorkerPolicy(LEASE, TICK, maxChain));
+        Runtime runtime = new Runtime(rt.clock(), timer, rt.ids(), rt.blobs(), rt.hasher(), Map.of());
+        FlowWorker w = new FlowBuilder(runtime, List.of(gate, failFirst, refuse), List.of(BuiltInStepsTest.HEADERS), Map.of())
+                .recording(store, Meter.system()).queue(queue).dlq(dlq).workers(workers).fence(fence::get)
+                .retries(new RetryPolicy(retries, retry, retry, 1.0))
+                .worker(FlowDefinition.from(doc), Path.of(""), NODE, new WorkerPolicy(LEASE, tick, maxChain));
         built.add(w);
         return w;
+    }
+
+    /** The fake runtime's timer, refusing each schedule of a delay {@linkplain #refuse given} once, with a throw of its own. */
+    static final class Refusing implements Timer {
+        final Timer inner;
+        final Set<Duration> refusing = ConcurrentHashMap.newKeySet();
+        final List<IllegalStateException> refused = new CopyOnWriteArrayList<>();
+
+        Refusing(Timer inner) { this.inner = inner; }
+
+        void refuse(Duration... delays) { refusing.addAll(List.of(delays)); }
+
+        @Override public Cancellable schedule(Duration delay, Runnable task) {
+            if (refusing.remove(delay)) {
+                IllegalStateException thrown = new IllegalStateException("the schedule of " + delay + " refused by the test");
+                refused.add(thrown);
+                throw thrown;
+            }
+            return inner.schedule(delay, task);
+        }
     }
 
     /** {@link #worker(int, int, List)} running the gate only, the gate open. */
@@ -225,6 +284,21 @@ class FlowWorkerLateSettleTest {
             rt.clock().advance(LEASE.plus(TICK));
             until(() -> queue.claimsAnswered.get() > before, () -> "the tick's claim answered: " + queue.calls);
         }
+    }
+
+    /** The WARNINGs of a settle's first failed or withheld try. */
+    List<String> resendWarnings() {
+        return logs.at(Level.WARNING, "sent again under the same attempt");
+    }
+
+    /** The WARNINGs of a settle given up with its window. */
+    List<String> giveUpWarnings() {
+        return logs.at(Level.WARNING, "and is left to its lease (" + LEASE + ")");
+    }
+
+    /** Moves the clock a second at a time past a settle's window of two leases. */
+    void passWindow() {
+        for (long s = 0; s <= LEASE.multipliedBy(2).toSeconds(); s++) rt.clock().advance(Duration.ofSeconds(1));
     }
 
     List<String> lateWarnings() {
@@ -430,16 +504,52 @@ class FlowWorkerLateSettleTest {
     }
 
     /**
-     * A complete that fails — not a late answer — leaves the item to its lease, as before: at its lease end the worker claims it
-     * again, with attempt 2 and one doubt, and it runs a second time.
+     * An unkeyed item's complete fails once (the batch backlog was full) on its only hand-out the bound allows. The worker keeps
+     * the item and sends the same complete again under the same token a second later; it lands. Two leases on, the step ran once,
+     * the row was handed out once and nothing was parked: the delivered message is neither run again nor parked as past its attempts.
      */
     @Test
-    void aFailedCompleteLeavesTheItemToItsLeaseAndItRunsAgain() {
+    void aFailedCompleteIsSentAgainAndTheDeliveredMessageIsNeitherRunAgainNorParked() {
         queued(null);
-        queue.failNext("unkeyed", new IllegalStateException("the batch statement failed"));
-        FlowWorker w = worker(5);
+        queue.failNext("unkeyed", new OverloadedException(8192));
+        FlowWorker w = worker(5, 0, List.of(RunGate.STEP));
+        gate.open();
         w.start();
-        until(() -> queue.calls.contains("unkeyed") && w.unsettled() == 0, () -> "the complete failed: " + queue.calls);
+        until(() -> w.unsettled() == 0 || !resendWarnings().isEmpty(), () -> "the complete failed: " + queue.calls);
+        assertEquals(1, w.unsettled(), "the item is kept while its complete is sent again: " + logs.all());
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the complete sent again landed: " + queue.calls);
+        passLeases(2);
+
+        assertEquals(1, gate.entered(), "the step ran once");
+        assertEquals(1, queue.handedOut.size(), "handed out once: " + queue.handedOut);
+        assertEquals(List.of(), dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items(), "nothing parked");
+        assertEquals(0, w.staleSettles());
+        assertEquals(1, w.resentSettles(), "one try sent after the failed one");
+    }
+
+    /**
+     * A complete that fails on every try for the whole window of two leases is given up: the item is left to its lease, nine tries
+     * sent, one WARNING at the first failure and one at the give-up. Its lease ran out long before, so the worker's next claim — here
+     * its lease-end wake, the tick being an hour — takes it again, with attempt 2 and one doubt, and it runs a second time.
+     */
+    @Test
+    void aCompleteThatFailsPastItsWindowIsLeftToItsLeaseAndRunsAgain() {
+        queued(null);
+        queue.failAll("unkeyed", new IllegalStateException("the batch statement failed"));
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP), RETRY, Duration.ofHours(1));
+        gate.open();
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the complete failed: " + queue.calls);
+
+        passWindow();
+        until(() -> w.unsettled() == 0, () -> "given up: " + queue.calls);
+        assertEquals(9, queue.count("unkeyed"), "nine tries within two leases of 30 s: " + queue.calls);
+        assertEquals(8, w.resentSettles());
+        assertEquals(1, resendWarnings().size(), logs.all().toString());
+        assertEquals(1, giveUpWarnings().size(), logs.all().toString());
+        queue.stopFailing("unkeyed");
 
         passLeases(1);
         until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the rerun completed: " + queue.calls);
@@ -447,5 +557,212 @@ class FlowWorkerLateSettleTest {
         WorkQueue.Item again = queue.handedOut.get(1);
         assertEquals(List.of(2, 1), List.of(again.attempts(), again.doubts()), "attempt 2, one doubt: " + again);
         assertEquals(2, gate.entered(), "it ran again");
+    }
+
+    /**
+     * A complete whose answer is lost after it landed: the try sent again finds the row gone and answers stale, logged at INFO and
+     * not counted as a stale settle. The message ran once.
+     */
+    @Test
+    void aCompleteWhoseAnswerWasLostIsSentAgainAndItsStaleAnswerIsNotCounted() {
+        String id = queued(null);
+        queue.loseNext("unkeyed", new IllegalStateException("the connection was lost before the answer"));
+        FlowWorker w = worker(5);
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the complete's answer was lost: " + queue.calls);
+        assertEquals(0, rows.size(), "the lost complete landed");
+        assertEquals(1, w.unsettled());
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> w.unsettled() == 0, () -> "the try sent again answered: " + queue.calls);
+        assertEquals(0, w.staleSettles(), "an echo of its own landed send is not stale");
+        assertEquals(1, w.resentSettles());
+        List<String> echo = logs.at(Level.INFO, "an earlier send may have landed");
+        assertEquals(1, echo.size(), logs.all().toString());
+        assertTrue(echo.get(0).contains(id), echo.get(0));
+        passLeases(1);
+        assertEquals(1, gate.entered(), "the message ran once");
+        assertEquals(1, queue.handedOut.size(), queue.handedOut.toString());
+    }
+
+    /** A keyed item's plain complete (the chain's bound 0) fails once: it is sent again a second later and lands; the message ran once. */
+    @Test
+    void aFailedKeyedCompleteIsSentAgain() {
+        queued("K");
+        queue.failNext("row", new IllegalStateException("the statement failed"));
+        FlowWorker w = worker(0);
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the complete failed: " + queue.calls);
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the complete sent again landed: " + queue.calls);
+        passLeases(1);
+        assertEquals(1, gate.entered(), "the message ran once");
+        assertEquals(1, queue.handedOut.size());
+        assertEquals(List.of(0L, 1L), List.of(w.staleSettles(), w.resentSettles()));
+    }
+
+    /**
+     * A fast path that fails once, the rows untouched, is sent again as a plain complete: it takes nothing, and the key's next item is
+     * claimed once the chain ended and runs once.
+     */
+    @Test
+    void aFailedFastPathIsSentAgainAsAPlainCompleteAndTheKeysNextItemIsClaimed() {
+        queued("K");
+        queued("K");
+        queue.failNext("take", new IllegalStateException("the statement failed"));
+        FlowWorker w = worker(5);
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the fast path failed: " + queue.calls);
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "both items ran and completed: " + queue.calls);
+        assertEquals(List.of("claim", "take", "row", "claim"), queue.calls.subList(0, 4), "sent again as a plain complete, then the key claimed");
+        assertEquals(List.of(1, 1), queue.handedOut.stream().map(WorkQueue.Item::attempts).toList(), "each handed out once: " + queue.handedOut);
+        assertEquals(2, gate.entered(), "each message ran once");
+        assertEquals(0, w.staleSettles());
+    }
+
+    /**
+     * A fast path whose answer is lost after it landed: it completed the item and leased the key's next row to this worker unseen.
+     * The plain complete sent again answers stale (INFO, not counted); the lease-end wake claims the next row once its lease ran
+     * out, and it runs once.
+     */
+    @Test
+    void aFastPathWhoseAnswerWasLostArmsTheLeaseEndWakeAndTheNextItemRunsOnce() {
+        queued("K");
+        queued("K");
+        queue.loseNext("take", new IllegalStateException("the connection was lost before the answer"));
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP), RETRY, Duration.ofHours(1));
+        gate.open();
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the fast path's answer was lost: " + queue.calls);
+        assertEquals(1, rows.size(), "the lost fast path completed the first item and leased the next");
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> w.unsettled() == 0, () -> "the plain complete sent again answered: " + queue.calls);
+        assertEquals(0, w.staleSettles());
+        assertEquals(1, gate.entered(), "the next item is leased, unseen, and not run yet");
+
+        passLeases(1);
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the next item ran at its lease end: " + queue.calls);
+        assertEquals(2, gate.entered(), "each message ran once");
+        WorkQueue.Item next = queue.handedOut.getLast();
+        assertEquals(List.of(2, 1), List.of(next.attempts(), next.doubts()), "the unseen hand-out counted: " + next);
+    }
+
+    /**
+     * A defer whose answer is lost after it landed, with a retry delay no longer than the wait before the try sent again: that try
+     * answers false (the row has no holder now), logged at INFO and not counted. Once the settle ended, the worker claims the due
+     * retry itself, with no tick and no clock move, and it runs once.
+     */
+    @Test
+    void aDeferWhoseAnswerWasLostIsClaimedAtTheChainsEndAndRunsOnce() {
+        queued(null);
+        queue.loseNext("defer", new IllegalStateException("the connection was lost before the answer"));
+        FlowWorker w = worker(5, 1, List.of(FAIL_FIRST), Duration.ofSeconds(1), Duration.ofHours(1));
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the defer's answer was lost: " + queue.calls);
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the retry was claimed and ran: " + queue.calls);
+        assertEquals(List.of(1, 2), queue.handedOut.stream().map(WorkQueue.Item::attempts).toList(), queue.handedOut.toString());
+        assertEquals(2, queue.count("defer"), "the defer sent twice: " + queue.calls);
+        assertEquals(0, w.staleSettles());
+        assertEquals(1, logs.at(Level.INFO, "an earlier send may have landed").size(), logs.all().toString());
+    }
+
+    /**
+     * A keyed message fails for good; its stop's answer is lost after it parked the message and stopped the key. The stop sent again
+     * answers false (the row is held): one DLQ row, nothing counted stale.
+     */
+    @Test
+    void aStopWhoseAnswerWasLostParksOnce() {
+        String id = queued("K");
+        queue.loseNext("stop", new IllegalStateException("the connection was lost before the answer"));
+        FlowWorker w = worker(5, 0, List.of(REFUSE));
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the stop's answer was lost: " + queue.calls);
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> w.unsettled() == 0, () -> "the stop sent again answered: " + queue.calls);
+        List<Parked> parked = dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items();
+        assertEquals(1, parked.size(), parked.toString());
+        assertEquals(id, parked.get(0).messageId());
+        assertEquals(1, rows.stopped(Optional.empty(), 10).await().items().size(), "the key stopped");
+        assertEquals(List.of(0L, 1L), List.of(w.staleSettles(), w.resentSettles()));
+    }
+
+    /**
+     * The node's fence closes as the run ends: the complete is withheld, nothing sent while it stays closed. It reopens within the
+     * window; the next try lands and the message ran once.
+     */
+    @Test
+    void aCompleteWithheldByAClosedFenceIsSentOnceTheFenceReopens() {
+        queued(null);
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP));
+        w.start();
+        until(() -> gate.entered() == 1, () -> "the run entered the gate: " + queue.calls);
+        fence.set(false);
+        gate.runs().get(0).release();
+        until(() -> resendWarnings().size() == 1, () -> "the complete withheld: " + queue.calls);
+
+        for (int s = 0; s < 20; s++) rt.clock().advance(Duration.ofSeconds(1));
+        assertEquals(0, queue.count("unkeyed"), "nothing sent under the closed fence: " + queue.calls);
+        assertEquals(1, w.unsettled());
+
+        fence.set(true);
+        for (int s = 0; s < 10 && w.unsettled() > 0; s++) rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the complete landed: " + queue.calls);
+        assertEquals(1, queue.count("unkeyed"), queue.calls.toString());
+        assertEquals(1, w.resentSettles());
+        assertEquals(1, gate.entered(), "the message ran once");
+    }
+
+    /**
+     * The complete fails and the timer refuses to arm the try after it: the settle is given up at once. The item leaves the running
+     * ones, the round fails with the timer's throw, and the item is claimed again at its lease end.
+     */
+    @Test
+    void aTimerThatRefusesTheNextTryGivesTheSettleUp() throws Exception {
+        queued(null);
+        IllegalStateException failed = new IllegalStateException("the batch statement failed");
+        queue.failNext("unkeyed", failed);
+        timer.refuse(Duration.ofSeconds(1));
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP), RETRY, Duration.ofHours(1));
+        gate.open();
+
+        Future<Integer> round = w.poll();
+        until(round::isComplete, () -> "the round ended: " + queue.calls);
+        assertTrue(round.failed());
+        assertSame(timer.refused.get(0), round.cause(), "the timer's throw");
+        assertTrue(List.of(round.cause().getSuppressed()).contains(failed), "the try's failure carried on it");
+        assertEquals(0, w.unsettled());
+
+        passLeases(1);
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "claimed at its lease end and ran: " + queue.calls);
+        assertEquals(2, gate.entered());
+    }
+
+    /**
+     * The complete throws instead of answering and the timer refuses both the try after it and the lease-end wake: the settle is given
+     * up, the item leaves the running ones, and the round fails with the first refusal, the second suppressed on it, never escaping.
+     */
+    @Test
+    void aThrowingCompleteUnderARefusingTimerEndsTheRound() throws Exception {
+        queued(null);
+        IllegalStateException thrown = new IllegalStateException("the queue threw");
+        queue.throwNext("unkeyed", thrown);
+        timer.refuse(Duration.ofSeconds(1), LEASE);
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP), RETRY, Duration.ofHours(1));
+        gate.open();
+
+        Future<Integer> round = w.poll();
+        until(round::isComplete, () -> "the round ended: " + queue.calls);
+        assertTrue(round.failed());
+        assertEquals(2, timer.refused.size(), timer.refused.toString());
+        assertSame(timer.refused.get(0), round.cause());
+        assertEquals(List.of(thrown, timer.refused.get(1)), List.of(round.cause().getSuppressed()));
+        assertEquals(0, w.unsettled());
     }
 }

@@ -428,48 +428,72 @@ class FlowWorkerRetryTest {
         assertEquals(0, w.rows.size(), "the rerun completed it");
     }
 
-    /** P3: a defer that fails leaves the item to its lease: its lease end runs it again, not the hour of its schedule. */
+    /**
+     * P3: a defer that fails on every try of its window of two leases leaves the item to its lease: its lease end runs it again,
+     * not the hour of its schedule.
+     */
     @Test
     void aFailedDeferIsLeftToItsLease() throws Exception {
-        w.partner.failNext(1, FlowWorkerRetryTest::downstream);
-        w.queue.failNextDefer(new IllegalStateException("queue down (test)"));
-        FlowBuilder b = w.builder();
-        FlowDefinition def = FlowDefinition.from(flow(retries(3, "1h"), List.of(REWRITE, TO_PARTNER)));
-        FlowWorker worker = w.started(b, def, "n1");
-        Envelope in = w.accept(b.delivery(def, NO_FILES));
-        w.sent(worker, 1);
-        assertEquals(1, w.queue.deferCalls().size(), "the defer was asked: " + w.queue.deferCalls());
-        assertEquals(null, w.queue.deferCalls().get(0).answer(), "and failed");
-        assertEquals(List.of(), w.dlq(), "nothing parked");
+        FlowWorkerTest.Logs logs = FlowWorkerTest.Logs.attach();
+        try {
+            w.partner.failNext(1, FlowWorkerRetryTest::downstream);
+            w.queue.failDefers(9, new IllegalStateException("queue down (test)"));
+            FlowBuilder b = w.builder();
+            FlowDefinition def = FlowDefinition.from(flow(retries(3, "1h"), List.of(REWRITE, TO_PARTNER)));
+            FlowWorker worker = w.started(b, def, "n1");
+            Envelope in = w.accept(b.delivery(def, NO_FILES));
+            until(() -> !logs.at(java.util.logging.Level.WARNING, "sent again under the same attempt").isEmpty(), () -> "the defer failed: " + w.queue.deferCalls());
+            passWindow();
+            w.sent(worker, 1);
+            assertEquals(9, w.queue.deferCalls().size(), "the defer was sent nine times within its window: " + w.queue.deferCalls());
+            assertTrue(w.queue.deferCalls().stream().allMatch(d -> d.answer() == null), "and every try failed");
+            assertEquals(List.of(), w.dlq(), "nothing parked");
 
-        w.rt.clock().advance(LEASE);
-        w.sent(worker, 2);
-        assertEquals(List.of(in.id(), in.id()), w.sentIds(), "run again at its lease end");
-        assertEquals(0, w.rows.size());
+            w.rt.clock().advance(LEASE);
+            w.sent(worker, 2);
+            assertEquals(List.of(in.id(), in.id()), w.sentIds(), "run again at its lease end");
+            assertEquals(0, w.rows.size());
+        } finally {
+            logs.detach();
+        }
     }
 
-    /** P3: the defer is a settle: a fence closed when the run failed defers nothing (no other node's row is touched); reopened, the lease end reruns it. */
+    /**
+     * P3: the defer is a settle: a fence closed when the run failed defers nothing (no other node's row is touched) for the whole
+     * window of its tries; reopened, the lease end reruns it.
+     */
     @Test
     void aClosedFenceDefersNothing() throws Exception {
-        AtomicBoolean open = new AtomicBoolean(true);
-        w.failures.add(() -> {
-            open.set(false);   // the fence closes during the failing run
-            return downstream();
-        });
-        FlowBuilder b = w.builder(open::get);
-        FlowDefinition def = FlowDefinition.from(flow(retries(3, "1h"), List.of(REWRITE, FAIL, TO_PARTNER)));
-        FlowWorker worker = w.started(b, def, "n1");
-        Envelope in = w.accept(b.delivery(def, NO_FILES));
-        until(() -> w.failRuns.get() == 1, () -> "the run failed: " + w.failRuns.get());
-        w.settled(worker);
-        assertEquals(List.of(), w.queue.deferCalls(), "no defer from a closed fence");
-        assertEquals(List.of(), w.dlq(), "no park either");
-        assertEquals(1, w.rows.size(), "left unsettled");
+        FlowWorkerTest.Logs logs = FlowWorkerTest.Logs.attach();
+        try {
+            AtomicBoolean open = new AtomicBoolean(true);
+            w.failures.add(() -> {
+                open.set(false);   // the fence closes during the failing run
+                return downstream();
+            });
+            FlowBuilder b = w.builder(open::get);
+            FlowDefinition def = FlowDefinition.from(flow(retries(3, "1h"), List.of(REWRITE, FAIL, TO_PARTNER)));
+            FlowWorker worker = w.started(b, def, "n1");
+            Envelope in = w.accept(b.delivery(def, NO_FILES));
+            until(() -> !logs.at(java.util.logging.Level.WARNING, "sent again under the same attempt").isEmpty(), () -> "the defer withheld: " + w.failRuns.get());
+            passWindow();
+            w.settled(worker);
+            assertEquals(List.of(), w.queue.deferCalls(), "no defer from a closed fence");
+            assertEquals(List.of(), w.dlq(), "no park either");
+            assertEquals(1, w.rows.size(), "left unsettled");
 
-        open.set(true);
-        w.rt.clock().advance(LEASE);
-        w.sent(worker, 1);
-        assertEquals(List.of(in.id()), w.sentIds(), "its lease end ran it again");
+            open.set(true);
+            w.rt.clock().advance(LEASE);
+            w.sent(worker, 1);
+            assertEquals(List.of(in.id()), w.sentIds(), "its lease end ran it again");
+        } finally {
+            logs.detach();
+        }
+    }
+
+    /** Moves the clock a second at a time past a settle's window of two leases. */
+    void passWindow() {
+        for (long s = 0; s <= LEASE.multipliedBy(2).toSeconds(); s++) w.rt.clock().advance(Duration.ofSeconds(1));
     }
 
     /**

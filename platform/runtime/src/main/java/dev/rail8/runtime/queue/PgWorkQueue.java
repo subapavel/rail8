@@ -218,12 +218,18 @@ public final class PgWorkQueue implements WorkQueue {
     private static final String CURRENT = " where seq = $1 and attempts = $2 and attempts > 0 and held_at is null";
 
     /**
+     * {@link #CURRENT} for a settle: the row has a holder too. A row handed back to the claim (deferred, released, retried in place)
+     * keeps its attempts but has none, so a settle sent again under its old token changes nothing.
+     */
+    private static final String SETTLES = CURRENT + " and locked_by is not null";
+
+    /**
      * Only the current holder's row; the flow and key for the fast path's next-of-key claim. A keyed row is deleted under its key's
      * lock, taken in the statement itself: a same-key insert in flight commits first (and the next-of-key read or
      * claim after this statement sees its row), or waits for this statement's transaction and then finds the key free. Under READ
      * COMMITTED only (see {@link #KEY_LOCK_CLASS}): the next-of-key read is a later statement, with a snapshot taken after the lock.
      */
-    private static final String COMPLETE = "delete from work" + CURRENT + " and (partition_key is null or (select true from pg_advisory_xact_lock("
+    private static final String COMPLETE = "delete from work" + SETTLES + " and (partition_key is null or (select true from pg_advisory_xact_lock("
             + KEY_LOCK_CLASS + ", hashtext(flow || chr(31) || partition_key)))) returning id, flow, partition_key";
 
     /**
@@ -245,10 +251,11 @@ public final class PgWorkQueue implements WorkQueue {
 
     /**
      * The batched completion of unkeyed rows, autocommit: each pair ({@code $1[i]}, {@code $2[i]}) deletes its row only
-     * while it is the current holder's ({@link #CURRENT}'s condition) and the row has no key; the rows deleted are answered.
+     * while it is the current holder's ({@link #SETTLES}'s condition) and the row has no key; the rows deleted are answered.
      */
     private static final String COMPLETE_BATCH = "delete from work w using unnest($1::bigint[], $2::int[]) c(seq, attempts)"
-            + " where w.seq = c.seq and w.attempts = c.attempts and w.attempts > 0 and w.held_at is null and w.partition_key is null"
+            + " where w.seq = c.seq and w.attempts = c.attempts and w.attempts > 0 and w.held_at is null and w.locked_by is not null"
+            + " and w.partition_key is null"
             + " returning w.seq, w.attempts, w.id";
 
     private static final String RENEW = "update work set locked_until = now() + make_interval(secs => $3)" + CURRENT;
@@ -263,7 +270,7 @@ public final class PgWorkQueue implements WorkQueue {
     private static final String RENEW_ROW = "with t as (" + RENEW + " returning cancel_audit) select t.cancel_audit, " + MARK_COLUMNS + " from t" + MARK;
 
     /** Only a row that is not marked by a cancel: a marked row ends, it is never held. */
-    private static final String HOLD = "update work set held_at = now()" + CURRENT + " and cancel_audit is null";
+    private static final String HOLD = "update work set held_at = now()" + SETTLES + " and cancel_audit is null";
 
     /**
      * A scheduled retry: due {@code $3} seconds after the database's {@code now()} — a row marked by a cancel at once, so its next
@@ -271,7 +278,7 @@ public final class PgWorkQueue implements WorkQueue {
      * id, attempts, doubts and the body ref ({@code body_*}, which pins its journal segment) kept.
      */
     private static final String DEFER = "update work set available_at = case when cancel_audit is null then now() + make_interval(secs => $3) else now() end,"
-            + " locked_by = null, locked_until = null" + CURRENT;
+            + " locked_by = null, locked_until = null" + SETTLES;
 
     /**
      * The rows of {@code w}'s key in its flow behind it (the barrier made visible), on the index {@code work_flow_key_seq};
@@ -284,14 +291,14 @@ public final class PgWorkQueue implements WorkQueue {
             + " where held_at is not null and stopped_at is null and seq > $1 order by seq limit $2";
 
     /**
-     * The stop, one statement: {@code w} locks the row {@code $19} for its current holder ({@code $20}, {@link #CURRENT}'s
+     * The stop, one statement: {@code w} locks the row {@code $19} for its current holder ({@code $20}, {@link #SETTLES}'s
      * condition) when it is keyed, not marked by a cancel and of the parked message {@code $1} in its flow {@code $2}; {@link PgDlq#parking} writes the DLQ
      * row only while {@code w} found it (the first park of the message wins) and from the kept ref of its body; {@code st} holds the
      * row and marks it stopped only while that ref is there. Both or neither: each half reads what the other reads. Answers the
      * rows stopped, the rows {@code w} found, the refs found and {@link PgDlq#REF_LOST}. A stopped row keeps its lease columns, as a
      * held one does; it is never claimed while held.
      */
-    private static final String STOP = "with w as (select seq from work where seq = $19 and attempts = $20 and attempts > 0 and held_at is null"
+    private static final String STOP = "with w as (select seq from work where seq = $19 and attempts = $20 and attempts > 0 and held_at is null and locked_by is not null"
             + " and partition_key is not null and cancel_audit is null and id = $1 and flow = $2 for update),\n" + PgDlq.parking("exists (select 1 from w)")
             + ",\nst as (update work set held_at = now(), stopped_at = now() where seq in (select seq from w) and exists (select 1 from b) returning seq)"
             + "\nselect (select count(*) from st), (select count(*) from w), (select count(*) from b), " + PgDlq.REF_LOST;

@@ -118,6 +118,16 @@ class FlowWorkerTest {
 
     // --- fixtures
 
+    /** The WARNINGs of a settle's first failed try: it is sent again under the same attempt. */
+    List<String> resendWarnings() {
+        return logs.at(Level.WARNING, "sent again under the same attempt");
+    }
+
+    /** Moves the clock a second at a time past a settle's window of two leases, firing every try sent again in it. */
+    void passWindow() {
+        for (long s = 0; s <= LEASE.multipliedBy(2).toSeconds(); s++) w.rt.clock().advance(Duration.ofSeconds(1));
+    }
+
     /** What a crashed step throws: an {@link Error}, past every RuntimeException handler of the pipeline. */
     static final class Crash extends Error {
         Crash(String message) { super(message); }
@@ -742,29 +752,25 @@ class FlowWorkerTest {
         FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, 5));
         w.gate.open();
         IllegalStateException cause = new IllegalStateException("pg away");
-        w.queue.failCompletes(1, cause);
+        w.queue.failCompletes(9, cause);   // every try of its window fails
 
         Future<Integer> round = w1.poll();
+        until(() -> !resendWarnings().isEmpty(), () -> "the first try failed: " + logs.all());
+        assertFalse(round.isComplete(), "the round waits while the complete is sent again");
+        passWindow();
         until(round::isComplete, () -> "the round ends");
-        assertTrue(round.failed(), "a completion that fails fails the round");
+        assertTrue(round.failed(), "a completion that fails through its window fails the round");
         assertSame(cause, round.cause());
-        w.gate.joinPassed();
-        until(() -> w.queue.claimsInFlight() == 0, () -> "claims answered");
-        assertEquals(List.of(first.id()), w.sentIds(), "the item ran");
         long firstSeq = w.queue.claims().get(0).items.get(0).seq();
-        assertEquals(List.of(firstSeq), w.queue.completes(), "its completion was tried once");
-        assertEquals(List.of(firstSeq), w.rows.snapshot().stream().map(WorkQueue.Item::seq).toList(), "the failed completion leaves the row to its lease");
 
-        Envelope second = w.accept(delivery);
-        assertEquals(1, w1.poll().await(5, SECONDS), "the slot of the item whose completion failed is free again");
+        // its lease ran out with the window: the worker's lease-end wake claims it again, into the slot the failed completion freed
+        until(() -> w.rows.size() == 0 && w.queue.claimsInFlight() == 0 && w1.unsettled() == 0, () -> "the item claimed again and completed: " + w.queue.claims());
         w.gate.joinPassed();
-        until(() -> w.queue.claimsInFlight() == 0, () -> "claims answered");
-        List<RecordingWorkQueue.ClaimCall> took = w.queue.claims().stream()
-                .filter(c -> c.items != null && c.items.stream().anyMatch(i -> i.messageId().equals(second.id()))).toList();
-        assertEquals(1, took.size(), "one claim took the second message: " + w.queue.claims());
-        assertEquals(1, took.get(0).max, "it asked for the full room, max 1 − nothing running");
-        assertEquals(List.of(first.id(), second.id()), w.sentIds());
-        assertEquals(List.of(firstSeq), w.rows.snapshot().stream().map(WorkQueue.Item::seq).toList(), "the second completed; the first waits for its lease");
+        assertEquals(List.of(first.id(), first.id()), w.sentIds(), "the item ran, and ran again once its lease ran out");
+        assertEquals(java.util.Collections.nCopies(10, firstSeq), w.queue.completes(), "nine tries in the window, then the second run's completion");
+        RecordingWorkQueue.ClaimCall took = w.queue.claims().stream()
+                .filter(c -> c.items != null && c.items.stream().anyMatch(i -> i.attempts() == 2)).findFirst().orElseThrow();
+        assertEquals(1, took.max, "it asked for the full room, max 1 − nothing running: " + w.queue.claims());
     }
 
     // --- Q-1 (D-074): the worker settles under the attempts it holds
@@ -1162,7 +1168,8 @@ class FlowWorkerTest {
 
     /**
      * A keyed item parked past maxAttempts stops its key: its row stays, held, and the key's next item waits behind it, never run.
-     * A stop that fails within the bound leaves the item to its lease, unparked; the claim past the bound parks and stops it unsent.
+     * A stop that fails through its window within the bound leaves the item to its lease, unparked; the claim past the bound parks
+     * and stops it unsent.
      */
     @Test
     void aKeyedItemParkedPastMaxAttemptsStopsItsKey() throws Exception {
@@ -1173,9 +1180,12 @@ class FlowWorkerTest {
         String first = ids.get(0);
         FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, maxAttempts));
         w.partner.failNext(1, () -> new NackException("order refused", false));
-        w.queue.failStops(1, new IllegalStateException("dlq down"));   // attempt 1 fails and is left to its lease: not parked in its run
+        w.queue.failStops(9, new IllegalStateException("dlq down"));   // attempt 1's stop fails through its window: not parked in its run
 
-        w1.poll().otherwiseEmpty().await(5, SECONDS);
+        Future<Integer> round = w1.poll();
+        until(() -> !resendWarnings().isEmpty(), () -> "attempt 1's stop failed once: " + logs.all());
+        passWindow();
+        round.otherwiseEmpty().await(5, SECONDS);
         until(() -> w.queue.claimsInFlight() == 0 && w1.unsettled() == 0, () -> "attempt 1 settled: claims " + w.queue.claims());
         assertEquals(List.of(first), w.sentIds(), "attempt 1 of the key's first item ran and failed; the key's next item waits behind it");
         assertEquals(List.of(), w.parked.list(Optional.empty(), Page.MAX_LIMIT).await().items(), "fixture: nothing parked yet");
@@ -1183,8 +1193,9 @@ class FlowWorkerTest {
         w.wokenAtTheLeaseEnd(w1, "w1");   // the claim past the bound: parked without a run, and stopped
         until(() -> w.queue.claimsInFlight() == 0 && w1.unsettled() == 0, () -> "every run settled: claims " + w.queue.claims());
         long seq = w.rows.snapshot().get(0).seq();
-        assertEquals(List.of(new RecordingWorkQueue.StopCall(seq, 1, null), new RecordingWorkQueue.StopCall(seq, 2, true)), w.queue.stops(),
-                "attempt 1's stop failed; the claim past the bound stopped the item");
+        List<RecordingWorkQueue.StopCall> stops = new java.util.ArrayList<>(java.util.Collections.nCopies(9, new RecordingWorkQueue.StopCall(seq, 1, null)));
+        stops.add(new RecordingWorkQueue.StopCall(seq, 2, true));
+        assertEquals(stops, w.queue.stops(), "attempt 1's stop failed nine times; the claim past the bound stopped the item");
         Parked p = w.parkedRow();
         assertEquals(first, p.messageId(), "the key's first item is parked");
         assertTrue(p.error().contains("AttemptsExhaustedException"), "parked past maxAttempts: " + p.error());
@@ -1197,7 +1208,10 @@ class FlowWorkerTest {
         assertEquals(List.of(first), w.sentIds(), "nothing sent after the park");
     }
 
-    /** A stop that fails past the bound holds the item: its key waits behind the held row until an operator releases it. */
+    /**
+     * A stop that fails past the bound through its window holds the item, sent once: its key waits behind the held row until an
+     * operator releases it.
+     */
     @Test
     void aStopThatFailsPastTheBoundHoldsTheItem() throws Exception {
         FlowDefinition def = keyed();
@@ -1205,15 +1219,23 @@ class FlowWorkerTest {
         List<String> ids = acceptTwoOfOneKey(b, def);
         FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, 1));
         w.partner.failNext(1, () -> new NackException("order refused", false));
-        w.queue.failStops(2, new IllegalStateException("dlq down"));
+        w.queue.failStops(18, new IllegalStateException("dlq down"));   // both attempts' stops fail through their windows
 
-        w1.poll().otherwiseEmpty().await(5, SECONDS);
+        Future<Integer> round = w1.poll();
+        until(() -> resendWarnings().size() == 1, () -> "attempt 1's stop failed once: " + logs.all());
+        passWindow();
+        round.otherwiseEmpty().await(5, SECONDS);
         until(() -> w.queue.claimsInFlight() == 0 && w1.unsettled() == 0, () -> "attempt 1 settled: claims " + w.queue.claims());
-        w.wokenAtTheLeaseEnd(w1, "w1");
-        until(() -> !w.queue.holds().isEmpty() && w1.unsettled() == 0, () -> "the item past the bound held: " + w.queue.stops());
+        int before = w.queue.claimsBy("w1").size();
+        w.rt.clock().advance(LEASE);   // the lease-end wake claims it past the bound
+        until(() -> resendWarnings().size() == 2, () -> "attempt 2's stop failed once: " + logs.all());
+        passWindow();
+        until(() -> w.queue.claimsBy("w1").size() > before && w.queue.claimsInFlight() == 0 && !w.queue.holds().isEmpty() && w1.unsettled() == 0,
+                () -> "the item past the bound held: " + w.queue.stops());
 
         long seq = w.rows.snapshot().get(0).seq();
-        assertEquals(List.of(new RecordingWorkQueue.HoldCall(seq, 2, true)), w.queue.holds(), "held past the bound");
+        assertEquals(18, w.queue.stops().size(), "each attempt's stop tried nine times: " + w.queue.stops());
+        assertEquals(List.of(new RecordingWorkQueue.HoldCall(seq, 2, true)), w.queue.holds(), "held past the bound, sent once");
         assertEquals(List.of(), w.parked.list(Optional.empty(), Page.MAX_LIMIT).await().items(), "nothing parked");
         assertEquals(ids, w.rows.snapshot().stream().map(WorkQueue.Item::messageId).toList(), "both items stay");
         assertEquals(List.of(ids.get(0)), w.sentIds(), "sent once");
@@ -1410,12 +1432,16 @@ class FlowWorkerTest {
 
         // the hold itself fails: nothing is held, nothing answered — the alert is raised all the same, naming both failures
         w.queue.answerHolds(null);
-        w.queue.failHolds(1, new IllegalStateException("pg away"));
+        w.queue.failHolds(9, new IllegalStateException("pg away"));   // every try of its window fails
         w.rt.clock().advance(LEASE);
-        w1.poll().otherwiseEmpty().await(5, SECONDS);
-        until(() -> w.queue.claimsInFlight() == 0, () -> "claims answered");
-        assertEquals(List.of(new RecordingWorkQueue.HoldCall(seq, 2, false), new RecordingWorkQueue.HoldCall(seq, 3, null)), w.queue.holds(),
-                "claimed again past the bound, unparkable again: a hold was tried and failed");
+        Future<Integer> round = w1.poll();
+        until(() -> !resendWarnings().isEmpty(), () -> "the hold failed once: " + logs.all());
+        passWindow();
+        round.otherwiseEmpty().await(5, SECONDS);
+        until(() -> w.queue.claimsInFlight() == 0 && w1.unsettled() == 0, () -> "claims answered");
+        List<RecordingWorkQueue.HoldCall> holds = new java.util.ArrayList<>(List.of(new RecordingWorkQueue.HoldCall(seq, 2, false)));
+        holds.addAll(java.util.Collections.nCopies(9, new RecordingWorkQueue.HoldCall(seq, 3, null)));
+        assertEquals(holds, w.queue.holds(), "claimed again past the bound, unparkable again: a hold was tried through its window and failed");
         List<String> later = logs.at(Level.SEVERE, in.id()).stream().filter(t -> !t.equals(refused)).toList();
         assertTrue(later.stream().anyMatch(t -> t.contains("dlq down") && t.contains("pg away")),
                 "an ERROR naming the message, the park failure and the hold failure: " + logs.all());

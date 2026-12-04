@@ -59,6 +59,7 @@ import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -306,10 +307,10 @@ class DlqRetryIT {
     final class Boundary {
         final List<WorkQueue.Item> claimed = new CopyOnWriteArrayList<>();
         final List<Long> failedSettles = new CopyOnWriteArrayList<>();
-        final AtomicBoolean failNextSettle = new AtomicBoolean(true);
+        final AtomicBoolean failSettles = new AtomicBoolean(true);   // every try of a settle fails while set
         @SuppressWarnings("unchecked")
         final WorkQueue queue = (WorkQueue) Proxy.newProxyInstance(WorkQueue.class.getClassLoader(), new Class<?>[] {WorkQueue.class}, (p, m, args) -> {
-            if (SETTLES.contains(m.getName()) && failNextSettle.compareAndSet(true, false)) {
+            if (SETTLES.contains(m.getName()) && failSettles.get()) {
                 failedSettles.add((Long) args[0]);
                 return Future.failedFuture(new IllegalStateException("the settle of work item " + args[0] + " did not land (test)"));
             }
@@ -341,7 +342,7 @@ class DlqRetryIT {
     /**
      * The scenario up to the retry (the designer's A, steps 1 and 2): the worker of {@code orders} with {@code retries} retries over
      * a {@link Boundary}; the partner refuses the first send for good (a final NACK), so the worker parks the message at attempt 1
-     * whatever its bound; the boundary fails that item's settle, so W1 stays leased to {@link #NODE} beside the DLQ row. Every send
+     * whatever its bound; the boundary fails every try of that item's settle, so W1 stays leased to {@link #NODE} beside the DLQ row. Every send
      * the partner accepts is recorded in {@link #accepted}.
      */
     Unsettled parkedButNotSettled(int retries) throws Exception {
@@ -358,11 +359,21 @@ class DlqRetryIT {
         });
         Envelope in = queued();
 
-        Throwable round = assertThrows(Throwable.class, () -> worker.poll().await(20, TimeUnit.SECONDS), "fixture: the round fails with its settle");
+        Future<Integer> polled = worker.poll();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (boundary.failedSettles.isEmpty() && System.nanoTime() < deadline) Thread.onSpinWait();
+        // the settle is sent again under the same attempt until its window of two leases ends: every try fails
+        for (long s = 0; s <= LEASE.multipliedBy(2).toSeconds() + 1 && !polled.isComplete(); s++) {
+            while (rt.timer().pending() == 0 && !polled.isComplete() && System.nanoTime() < deadline) Thread.onSpinWait();
+            rt.clock().advance(Duration.ofSeconds(1));
+        }
+        Throwable round = assertThrows(Throwable.class, () -> polled.await(20, TimeUnit.SECONDS), "fixture: the round fails with its settle");
+        boundary.failSettles.set(false);
         assertTrue(String.valueOf(round.getMessage()).contains("did not land (test)"), "fixture: the injected settle failure: " + round);
         assertEquals(1, boundary.claimed.size(), "fixture: one hand-out: " + boundary.claimed);
         long w1 = boundary.claimed.get(0).seq();
-        assertEquals(List.of(w1), boundary.failedSettles, "fixture: W1's settle failed");
+        assertFalse(boundary.failedSettles.isEmpty(), "fixture: W1's settle tried");
+        assertEquals(java.util.Collections.nCopies(boundary.failedSettles.size(), w1), boundary.failedSettles, "fixture: every try of W1's settle failed");
         Parked parked = dlqRow(in.id()).orElseThrow(() -> new AssertionError("fixture: the final NACK parked the message"));
         assertEquals(Optional.of(1), parked.props().get(Envelope.ATTEMPT), "fixture: parked at attempt 1");
         assertEquals(List.of(w1), workSeqs(in.id()), "fixture: W1 is the id's only work row");

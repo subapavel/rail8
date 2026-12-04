@@ -42,6 +42,8 @@ public abstract class WorkQueueContract {
 
     protected static final Duration LEASE = Duration.ofSeconds(30);
     protected static final String NODE = "n1";
+    protected static final dev.rail8.core.audit.Actor BY = new dev.rail8.core.audit.Actor("ops", java.util.OptionalLong.empty(), "local",
+            Optional.empty(), "127.0.0.1");
 
     /** An empty queue for this case. */
     protected abstract WorkQueue emptyQueue();
@@ -258,6 +260,57 @@ public abstract class WorkQueueContract {
     // --- a stop: the park of a keyed message holds its key
 
     /** {@code id}'s failure as its worker parks it after {@code attempt} hand-outs, under {@code key}. */
+    /**
+     * A row handed back to the claim — deferred, released, released by an operator — keeps its attempts but has no holder: every
+     * settle its last holder sends under that token answers false or stale and changes nothing, so the row's next hand-out is the
+     * next attempt and its new holder settles it. A row written leased by a hand-off has its holder: the first settle lands.
+     */
+    @Test
+    void aRowHandedBackToTheClaimTakesNoSettleOfItsLastHolder() {
+        for (String how : List.of("defer", "release", "releaseRow")) {
+            for (String key : java.util.Arrays.asList("K", null)) {
+                String id = how + (key == null ? "-u" : "-k");
+                await(queue.enqueue(id, id, 1, key));
+                WorkQueue.Item it = claimedOne(NODE, id);
+                kept(id);
+                switch (how) {
+                    case "defer" -> assertTrue(await(queue.defer(it.seq(), it.attempts(), Duration.ofSeconds(1))), "fixture: " + id + " deferred");
+                    case "release" -> {
+                        assertTrue(await(queue.hold(it.seq(), it.attempts())), "fixture: " + id + " held");
+                        assertTrue(await(queue.release(it.seq())), "fixture: " + id + " released");
+                    }
+                    default -> {
+                        assertTrue(await(queue.hold(it.seq(), it.attempts())), "fixture: " + id + " held");
+                        assertTrue(await(queue.releaseRow(it.seq(), BY)).isPresent(), "fixture: " + id + " released by an operator");
+                    }
+                }
+                noSettleLands(queue, dlq(), it, id);
+                passTime(Duration.ofSeconds(1));
+                WorkQueue.Item again = claimedOne("n2", id);
+                assertEquals(List.of(it.seq(), it.attempts() + 1), List.of(again.seq(), again.attempts()),
+                        id + ": the row as it was, handed out as its next attempt");
+                assertTrue(await(queue.complete(again.seq(), again.attempts())), id + ": its new holder's settle lands");
+            }
+        }
+        WorkQueue.Item h = leased("h1", "hand", "K").orElseThrow(() -> new AssertionError("fixture: h1 heads K"));
+        assertTrue(await(queue.complete(h.seq(), h.attempts())), "a row written leased by a hand-off has its holder: its first settle lands");
+    }
+
+    /** Every settle under {@code it}'s token answers false or stale: nothing completed, deferred, held, stopped or parked. */
+    static void noSettleLands(WorkQueue queue, Dlq dlq, WorkQueue.Item it, String what) {
+        long seq = it.seq();
+        int token = it.attempts();
+        assertFalse(await(queue.complete(seq, token)), what + ": complete");
+        assertEquals(WorkQueue.Completion.STALE, await(queue.completeRow(seq, token)), what + ": completeRow");
+        assertEquals(WorkQueue.Completion.STALE, await(queue.completeUnkeyed(seq, token)), what + ": completeUnkeyed");
+        assertEquals(WorkQueue.Completion.STALE, await(queue.completeAndTakeNext(seq, token, NODE, LEASE)), what + ": completeAndTakeNext");
+        assertFalse(await(queue.defer(seq, token, LEASE.multipliedBy(10))), what + ": defer");
+        assertFalse(await(queue.hold(seq, token)), what + ": hold");
+        assertFalse(await(queue.stop(seq, token, failure(it.messageId(), it.flow(), token, it.partitionKey()))), what + ": stop");
+        assertEquals(Optional.empty(), await(dlq.get(it.messageId())), what + ": nothing parked");
+        assertTrue(await(queue.stopped(Optional.empty(), 100)).items().stream().noneMatch(x -> x.item().seq() == seq), what + ": nothing stopped");
+    }
+
     static Parked failure(String id, String flow, int attempt, String key) {
         return ParkedRows.byTheWorker(id, flow, attempt, Optional.ofNullable(key));
     }

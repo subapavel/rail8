@@ -39,6 +39,7 @@ import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Runs what an at-least-once {@link Delivery} accepted.
@@ -80,8 +81,8 @@ import java.util.function.BooleanSupplier;
  * names the message, the key and the work item. A run its time limit stopped ({@link RunStoppedException}) is a failed attempt
  * that is not final. Any other failed attempt is deferred ({@link WorkQueue#defer}) by the wait before the next retry,
  * {@code delayBefore(attempt)}, and logged at WARNING. No thread waits across the interval: the row becomes claimable at
- * its due by any node allowed to claim it, with the same message id. A defer that fails leaves the item to its lease
- * and fails the round; one that answers false is stale, like a stale complete. The worker wakes itself at the earliest
+ * its due by any node allowed to claim it, with the same message id. A defer that fails is sent again like every settle
+ * (below); one that answers false is stale, like a stale complete. The worker wakes itself at the earliest
  * due it set, with one timer task, and its wake claims. It keeps at most {@value #MAX_DUES} dues; a due dropped past them
  * waits for the periodic reconciliation claim.
  *
@@ -93,12 +94,12 @@ import java.util.function.BooleanSupplier;
  * than its bound allows does not run again: its ingress envelope is parked at step 1 with an
  * {@link AttemptsExhaustedException} and the item is completed, or, keyed, stopped. If the timeline cannot be read, the
  * envelope cannot be rebuilt or the park fails (a keyed item's stop among them), the item is held instead (never claimed again, so it blocks its key), and one ERROR line
- * names the message, the flow, the attempts and the cause, whatever the hold answers; a hold that fails is named in it
- * too and leaves the item to its lease. A message without an ingress snapshot is completed as above.
+ * names the message, the flow, the attempts and the cause, whatever the hold answers; a hold that fails through its window
+ * (below) is named in it too and leaves the item to its lease. A message without an ingress snapshot is completed as above.
  *
  * <p><b>A claim skips what the node holds.</b> A claim skips every item a worker of the flow on this node holds (this one and
  * the stopped ones that still settle, {@link Workers#holders}): from its claim, hand-off or fast-path take until its chain lets
- * go of it — its settle answered, or it was left to its lease. Renewals end with the run, so an item's lease can run out before
+ * go of it — its settle answered or was given up, or it was left to its lease. Renewals end with the run, so an item's lease can run out before
  * its settle answers; no claim of this node hands it out again meanwhile, the settle lands under the token it read and the
  * message runs once. A settle that answers after the lease ran out (the send of its hand-out or of its last renewal that
  * answered renewed, plus the lease) logs one WARNING. The queue asks for the items to skip as late as it can, so a claim
@@ -112,24 +113,38 @@ import java.util.function.BooleanSupplier;
  * false (the item was claimed again, held or completed meanwhile) leaves the row to its holder as it is; it is logged
  * once at WARNING with the message, the flow, the work item, the attempt and the worker, and counted by
  * {@link #staleSettles()}. The round succeeds and the complete is never tried again. A defer or a stop that answers false is
- * treated the same way. A hold that answers false is counted the same way, and its ERROR says the item was not held.
+ * treated the same way. A hold that answers false is counted the same way, and its ERROR says the item was not held. An answer
+ * of false to a try sent again after an earlier try failed is no stale settle, since the earlier try may have landed: it is
+ * logged at INFO and not counted, and a hold's ERROR then says the item was not held by this send.
+ *
+ * <p><b>Sending a settle again.</b> A verdict that leaves the item to its lease lets go of it at once. Any other settle — a
+ * complete, a fast path, a defer, a stop, a hold — keeps its item among those the node holds until one of its tries is
+ * answered or its window ends. A try that fails, or that a closed fence withholds, is sent again under the same token, read
+ * once: one try at a time, on the timer, the k-th try again {@code min(lease / 30 × 2^k, lease / 3)} after the try before
+ * failed, and none later than two leases after the first failed or withheld try. The first answer ends it. A fast path is sent
+ * again as a plain complete of its row ({@link WorkQueue#completeRow}) and takes nothing: the key goes back to the claim. A
+ * defer sets the retry wake for each failed try too (its instant plus the wait) and ends its chain with the backlog known.
+ * One WARNING names the first failed or withheld try, one the end of the window: the settle is then given up and the item
+ * left to its lease, the round failing with the last cause — a stop past the bound holds the item instead, sending that hold
+ * once —, or, when the fence withheld the last try, left unsettled with the fence's WARNING and the round not failed.
+ * {@link #resentSettles()} counts the tries sent again.
  *
  * <p><b>Same-key fast path.</b> An item to complete that has a partition key is settled by
  * {@link WorkQueue#completeAndTakeNext}, while the worker is not stopped and its chain is shorter than
  * {@link WorkerPolicy#maxChain()}. The next item of its key handed out with it runs at once in the same slot: it takes
  * the finished item's place among the running items, so the room a claim asks for is unchanged, and it runs under a
  * lease of its own, on a virtual thread of its own, one further along the chain (the claimed item is 0). A stale answer
- * is counted and logged like a stale complete and takes nothing; a failed one fails the round. Any other item (no key,
+ * is counted and logged like a stale complete and takes nothing; a failed one is sent again as a plain complete (above). Any other item (no key,
  * left to its lease or held, the worker stopped, the chain at its bound) is settled as above and ends its chain, and the
  * key goes back to the claim ordered by seq; a deferred item also ends its chain and still heads its key, and a stopped
  * one ends its chain and stops its key. A next item past its bound is parked and stopped like a claimed one.
  *
  * <p><b>The node's fence</b> ({@link FlowBuilder#fence}) is checked before every claim (closed, a round claims nothing
- * and answers 0), before every complete, fast path, defer and hold, and before every park. While it is closed the node
- * cannot prove that its lease is live and another node may take its items over, so a finished item is not settled at
- * all: no complete, no fast path, no defer, no hold, no stop. It is left unsettled, its run's outcome to whoever runs it next,
- * with one WARNING per item: the run's own when the run left the item to its lease (a fenced, interrupted or crashed
- * run, or a final failure not parked), else the settle's. A message is not parked, so no later holder can write a second
+ * and answers 0), before every try of a complete, fast path, defer, stop or hold, and before every park. While it is closed
+ * the node cannot prove that its lease is live and another node may take its items over, so no try is sent: it is withheld
+ * and sent again once the fence reopens within the settle's window (above). A settle whose window ends with the fence closed
+ * leaves its item unsettled, its run's outcome to whoever runs it next, with one WARNING per item: the run's own when the run
+ * left the item to its lease (a fenced, interrupted or crashed run, or a final failure not parked), else the settle's. A message is not parked, so no later holder can write a second
  * DLQ row, and an item past its bound is not held but left to its lease. The at-least-once {@code to} checks the same
  * fence before each send and fails the send with a {@link FencedException}, which is never retried, deferred or parked.
  *
@@ -149,7 +164,7 @@ import java.util.function.BooleanSupplier;
  * the start, by a wake (a save without a slot, a released hold), by a claim that filled the room it asked for, and by a
  * keyed item settled plainly at the chain's bound (its key goes back to the claim). A claim that returns less than it
  * asked for clears the flag, unless a wake came after the claim was issued. An item left to its lease (its run left it,
- * its settle was skipped under a closed fence or failed, its lease was found lost, or its hand-off's commit is in doubt)
+ * its settle was given up, its lease was found lost, or its hand-off's commit is in doubt)
  * arms the lease-end wake: one timer at the policy's lease from then, which claims. Items left while it is armed fold
  * into it; a later one arms it again for its own end once it fired. A poll nobody waits for logs its failure and never
  * throws.
@@ -211,6 +226,7 @@ public final class FlowWorker {
     private boolean holder;                                      // guarded by lock: one of the flow's holders in workers
     private final AtomicLong staleSettles = new AtomicLong();
     private final AtomicLong reclaims = new AtomicLong();
+    private final AtomicLong resentSettles = new AtomicLong();
 
     FlowWorker(String flow, String workerId, int max, WorkerPolicy policy, RetryPolicy retries, WorkQueue queue, MessageStore store, BlobStore blobs,
                Pipeline pipeline, Parking parking, StepConfig firstStep, Clock clock, Timer timer, Producers producers, BooleanSupplier fence,
@@ -243,8 +259,9 @@ public final class FlowWorker {
      *
      * @return the number of items the claim returned, once every item the round started (the items its fast paths took
      *     after them included) is completed, held or left to its lease; 0, without a claim, when the node's fence is
-     *     closed, the worker has no room or it is stopped. It fails when the claim fails or throws, or when a complete,
-     *     fast path, defer or hold in the queue fails; an answer of false or stale ({@link #staleSettles()}) is no failure
+     *     closed, the worker has no room or it is stopped. It fails when the claim fails or throws, or when a settle in the
+     *     queue is given up after failing through its window; a settle given up under a closed fence, and an answer of false
+     *     or stale ({@link #staleSettles()}), is no failure
      */
     public Future<Integer> poll() {
         if (!fence.getAsBoolean()) return Future.succeededFuture(0);   // the node's fence is closed: nothing is claimed
@@ -435,6 +452,9 @@ public final class FlowWorker {
      */
     public long reclaims() { return reclaims.get(); }
 
+    /** Settle tries this worker sent after a try of the same settle failed or was withheld. */
+    public long resentSettles() { return resentSettles.get(); }
+
     /**
      * The items this worker claimed or was handed and still runs: none of them completed, held or left to its lease in the queue
      * yet. A {@link #close()} waits for them, and for the slots this worker reserved.
@@ -536,12 +556,15 @@ public final class FlowWorker {
                 + ": the hand-off of message " + item.messageId() + " (work item " + item.seq() + ") failed to settle: " + failure, failure));
     }
 
-    /** {@code cleanup} after {@code primary} was thrown: a throw of its own is carried on {@code primary} as suppressed, never in its place. */
+    /**
+     * {@code cleanup} after {@code primary} was thrown: a throw of its own is carried on {@code primary} as suppressed, never in its
+     * place (the very same throw once).
+     */
     private static void suppressing(Throwable primary, Runnable cleanup) {
         try {
             cleanup.run();
         } catch (RuntimeException | Error also) {
-            primary.addSuppressed(also);
+            if (also != primary) primary.addSuppressed(also);
         }
     }
 
@@ -648,31 +671,41 @@ public final class FlowWorker {
     }
 
     /**
-     * Settles the item — not at all while the node's fence is closed (left to its lease); one to complete that has a key, while the
+     * Settles the item — an item its run left is left to its lease at once; one to complete that has a key, while the
      * worker is not stopped and its chain is shorter than {@link WorkerPolicy#maxChain()}, by the same-key fast path: the
      * item the queue hands out with it, if any, is returned under a lease of its own, in the finished item's slot. One at the
-     * chain's bound is completed plainly and its key goes back to the claim: the backlog is known.
+     * chain's bound is completed plainly and its key goes back to the claim: the backlog is known. A fast path whose first
+     * try failed or was withheld is sent again as a plain complete ({@link WorkQueue#completeRow}), which takes nothing: its
+     * key goes back to the claim, and the lease-end wake is armed, for a first try that landed unseen may have leased the key's
+     * next row to this worker.
      */
     private Future<Optional<Lease>> settleOrTake(Lease lease, Verdict verdict, int chain) {
         WorkQueue.Item item = lease.item;
-        if (!fence.getAsBoolean()) {   // the node's fence is closed: no complete, no fast path, no hold
-            if (!Verdict.LEAVE.equals(verdict)) {   // a run that left its item logged why already: one WARNING per item
-                LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " (work item " + item.seq() + ", attempt "
-                        + lease.token() + ") finished at worker " + workerId + " while the node's fence is closed: left unsettled for whoever runs it next");
-            }
+        if (Verdict.LEAVE.equals(verdict)) {   // the run left its item and logged why
             leftToLease();
             return Future.succeededFuture(Optional.empty());
         }
-        if (!verdict.complete() || item.partitionKey() == null || stopped()) return settle(lease, verdict).map(Optional.empty());
+        int token = lease.settling();
+        if (!verdict.complete() || item.partitionKey() == null || stopped()) return settle(lease, token, verdict).map(Optional.empty());
         if (chain >= policy.maxChain()) {
             synchronized (lock) {
                 backlog = true;   // the key yields to the claim with its next rows, if any, behind it
             }
-            return settle(lease, verdict).map(Optional.empty());
+            return settle(lease, token, verdict).map(Optional.empty());
         }
-        int token = lease.settling();
         Instant sent = clock.instant();
-        return queue.completeAndTakeNext(item.seq(), token, workerId, policy.lease()).map(taken -> taken(lease, token, taken, sent));
+        return sendSettle(lease, token, "completed", () -> queue.completeAndTakeNext(item.seq(), token, workerId, policy.lease()),
+                () -> queue.completeRow(item.seq(), token)).transform(answer -> {
+            if (answer.failed()) return gaveUp(lease, token, "completed", answer.cause()).map(Optional.empty());
+            Sent<WorkQueue.Completion> taken = answer.result();
+            if (!taken.resent()) return Future.succeededFuture(taken(lease, token, taken.answer(), sent));
+            completed(lease, token, taken);
+            synchronized (lock) {
+                backlog = true;   // the plain complete took nothing: the key goes back to the claim
+            }
+            leftToLease();   // a first try that landed unseen may have leased the key's next row to this worker: claimed at its lease end
+            return Future.succeededFuture(Optional.empty());
+        });
     }
 
     /**
@@ -684,7 +717,7 @@ public final class FlowWorker {
     private Optional<Lease> taken(Lease done, int token, WorkQueue.Completion taken, Instant sent) {
         WorkQueue.Item item = done.item;
         if (!taken.completed()) {
-            stale(item, token, "completed");
+            stale(item, token, "completed", false);
             return Optional.empty();
         }
         late(done, token, "completed");
@@ -873,77 +906,101 @@ public final class FlowWorker {
     }
 
     /**
-     * Completes, defers, stops, holds or leaves the item as the run decided, fenced by the lease's token — the attempts of this worker's
-     * newest claim of it; an item without a partition key completes by {@link WorkQueue#completeUnkeyed} (batched), a keyed one
-     * by {@link WorkQueue#completeRow}; a complete, defer, stop or hold answering false is stale and counted; a deferred one's due goes to
-     * the retry wake. A complete naming the node of its key's next row
-     * announces it there ({@link WorkSignals}) once the delete is committed. A stop writes the item's DLQ row and stops its key in one
-     * call and logs one WARNING; one that fails holds an item past its bound as unparkable and leaves any other to its lease, as a
-     * failed park does. An unparkable item raises one ERROR whatever its hold answers. An item left — by the run, or by a complete,
-     * defer, stop or hold that failed — is left to its lease.
+     * Completes, defers, stops or holds the item as the run decided, fenced by {@code token} — the attempts of this worker's
+     * newest claim of it, read once —, each by {@link #sendSettle}; an item without a partition key completes by
+     * {@link WorkQueue#completeUnkeyed} (batched), a keyed one by {@link WorkQueue#completeRow}; a complete, defer, stop or hold
+     * answering false is stale; a deferred one's due goes to the retry wake. A complete naming the node of its key's next row
+     * announces it there ({@link WorkSignals}) once the delete is committed. A stop writes the item's DLQ row and stops its key in
+     * one call and logs one WARNING; one given up holds an item past its bound as unparkable, that hold sent once, and leaves any
+     * other to its lease, as a failed park does. An unparkable item raises one ERROR whatever its hold answers. A settle given up
+     * leaves the item to its lease.
      */
-    private Future<Void> settle(Lease lease, Verdict verdict) {
+    private Future<Void> settle(Lease lease, int token, Verdict verdict) {
         WorkQueue.Item item = lease.item;
-        int token = lease.settling();
-        if (verdict.complete()) return (item.partitionKey() == null ? queue.completeUnkeyed(item.seq(), token)
-                : queue.completeRow(item.seq(), token)).transform(removed -> {
-            if (removed.failed()) {
-                leftToLease();
-                return Future.failedFuture(removed.cause());
-            }
-            if (removed.result().completed()) late(lease, token, "completed");
-            else stale(item, token, "completed");
-            removed.result().nextNode().ifPresent(this::announce);   // committed: the key's next row is that node's
-            return Future.succeededFuture();
-        });
-        Duration wait = verdict.delay();
-        if (wait != null) return queue.defer(item.seq(), token, wait).transform(deferred -> {
-            if (deferred.failed()) {
-                leftToLease();
-                return Future.failedFuture(deferred.cause());
-            }
-            if (deferred.result()) {
-                late(lease, token, "deferred");
-                deferredUntil(clock.instant().plus(wait), wait);   // the queue's due is no later: its now() came first
-            } else {
-                stale(item, token, "deferred");
-            }
-            return Future.succeededFuture();
-        });
-        Parked parked = verdict.stop();
-        if (parked != null) return queue.stop(item.seq(), token, parked).transform(stopped -> {
-            if (stopped.failed()) {
-                if (item.attempts() > bound(item)) return settle(lease, Verdict.hold(stopped.cause()));   // past its bound: held, never run again
-                LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " (work item " + item.seq() + ", attempt " + token
-                        + ") could not be parked and is left to its lease (" + policy.lease() + "): " + stopped.cause(), stopped.cause());
-                leftToLease();
-                return Future.failedFuture(stopped.cause());
-            }
-            if (stopped.result()) {
-                late(lease, token, "stopped");
-                LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " is parked and stops its key " + item.partitionKey()
-                        + " (work item " + item.seq() + ", attempt " + token + "): the key's later messages wait until an operator retries or cancels it");
-            } else {
-                stale(item, token, "stopped");
-            }
-            return Future.succeededFuture();
-        });
-        Throwable unparkable = verdict.unparkable();
-        if (unparkable == null) {
-            leftToLease();
-            return Future.succeededFuture();
+        if (verdict.complete()) {
+            Supplier<Future<WorkQueue.Completion>> complete = item.partitionKey() == null
+                    ? () -> queue.completeUnkeyed(item.seq(), token) : () -> queue.completeRow(item.seq(), token);
+            return sendSettle(lease, token, "completed", complete, complete).transform(answer -> {
+                if (answer.failed()) return gaveUp(lease, token, "completed", answer.cause());
+                completed(lease, token, answer.result());
+                return Future.succeededFuture();
+            });
         }
+        Duration wait = verdict.delay();
+        if (wait != null) {
+            Supplier<Future<Boolean>> defer = () -> queue.defer(item.seq(), token, wait);
+            return sendSettle(lease, token, "deferred", defer, defer).transform(answer -> {
+                if (answer.failed()) return gaveUp(lease, token, "deferred", answer.cause());
+                Sent<Boolean> deferred = answer.result();
+                Instant now = clock.instant();
+                if (deferred.answer()) {
+                    late(lease, token, "deferred");
+                    deferredUntil(now.plus(wait), wait);   // the queue's due is no later: its now() came first
+                } else {
+                    stale(item, token, "deferred", deferred.resent());
+                }
+                for (Instant failed : deferred.failed()) {   // a failed try may have landed: its due is no later than its failure plus the wait
+                    Instant due = failed.plus(wait);
+                    deferredUntil(due, due.isAfter(now) ? Duration.between(now, due) : Duration.ZERO);
+                }
+                if (deferred.resent()) {
+                    synchronized (lock) {
+                        backlog = true;   // a retry wake that fired while the item was still held claimed past it
+                    }
+                }
+                return Future.succeededFuture();
+            });
+        }
+        Parked parked = verdict.stop();
+        if (parked != null) {
+            Supplier<Future<Boolean>> stop = () -> queue.stop(item.seq(), token, parked);
+            return sendSettle(lease, token, "stopped", stop, stop).transform(answer -> {
+                if (answer.failed()) {
+                    Throwable cause = answer.cause();
+                    if (cause instanceof FencedException) return gaveUp(lease, token, "stopped", cause);
+                    if (item.attempts() > bound(item)) return hold(lease, token, cause, false);   // past its bound: held, never run again
+                    LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " (work item " + item.seq() + ", attempt " + token
+                            + ") could not be parked and is left to its lease (" + policy.lease() + "): " + cause, cause);
+                    suppressing(cause, this::leftToLease);
+                    return Future.failedFuture(cause);
+                }
+                if (answer.result().answer()) {
+                    late(lease, token, "stopped");
+                    LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " is parked and stops its key " + item.partitionKey()
+                            + " (work item " + item.seq() + ", attempt " + token + "): the key's later messages wait until an operator retries or cancels it");
+                } else {
+                    stale(item, token, "stopped", answer.result().resent());
+                }
+                return Future.succeededFuture();
+            });
+        }
+        return hold(lease, token, verdict.unparkable(), true);
+    }
+
+    /**
+     * Holds the item, unparkable for {@code unparkable}: sent again while {@code resend}, else once (the fallback of a stop given up).
+     * One ERROR whatever the hold answers; a hold given up leaves the item to its lease.
+     */
+    private Future<Void> hold(Lease lease, int token, Throwable unparkable, boolean resend) {
+        WorkQueue.Item item = lease.item;
         String alert = "message " + item.messageId() + " of flow " + flow + " was claimed " + token + " times (" + bound(item)
                 + " hand-outs its bound allows) and could not be parked: " + unparkable + "; work item " + item.seq();
-        return queue.hold(item.seq(), token).transform(held -> {
-            if (held.failed()) {
-                LOG.log(System.Logger.Level.ERROR, alert + " could not be held either (" + held.cause() + "): it is left to its lease", unparkable);
-                leftToLease();
-                return Future.failedFuture(held.cause());
+        Supplier<Future<Boolean>> hold = () -> queue.hold(item.seq(), token);
+        return sendSettle(lease, token, "held", hold, resend ? hold : null).transform(answer -> {
+            if (answer.failed()) {
+                Throwable cause = answer.cause();
+                if (cause instanceof FencedException) return gaveUp(lease, token, "held", cause);
+                LOG.log(System.Logger.Level.ERROR, alert + " could not be held either (" + cause + "): it is left to its lease", unparkable);
+                suppressing(cause, this::leftToLease);
+                return Future.failedFuture(cause);
             }
-            if (held.result()) {
+            Sent<Boolean> held = answer.result();
+            if (held.answer()) {
                 late(lease, token, "held");
                 LOG.log(System.Logger.Level.ERROR, alert + " held for a human (never claimed again, it blocks its key)", unparkable);
+            } else if (held.resent()) {
+                LOG.log(System.Logger.Level.ERROR, alert + " not held by this send: an earlier send may have held it, or it was claimed again, held or"
+                        + " completed meanwhile (attempt " + token + "), it is left to its holder", unparkable);
             } else {
                 staleSettles.incrementAndGet();
                 LOG.log(System.Logger.Level.ERROR, alert + " not held: claimed again, held or completed meanwhile (attempt " + token
@@ -951,6 +1008,31 @@ public final class FlowWorker {
             }
             return Future.succeededFuture();
         });
+    }
+
+    /** A complete of {@code lease}'s item under {@code token} answered: late or stale as it answered, and the node of its key's next row told. */
+    private void completed(Lease lease, int token, Sent<WorkQueue.Completion> removed) {
+        if (removed.answer().completed()) late(lease, token, "completed");
+        else stale(lease.item, token, "completed", removed.resent());
+        removed.answer().nextNode().ifPresent(this::announce);   // committed: the key's next row is that node's
+    }
+
+    /**
+     * A settle ({@code what}: completed, deferred, stopped, held) of {@code lease}'s item given up: left to its lease. One whose last try
+     * was withheld by the closed fence logs one WARNING and does not fail the round; any other logs one WARNING and fails it with
+     * {@code cause}. A throw of leaving it is carried on {@code cause} as suppressed.
+     */
+    private Future<Void> gaveUp(Lease lease, int token, String what, Throwable cause) {
+        WorkQueue.Item item = lease.item;
+        suppressing(cause, this::leftToLease);
+        String message = "message " + item.messageId() + " of flow " + flow + " (work item " + item.seq() + ", attempt " + token + ") finished at worker "
+                + workerId;
+        if (cause instanceof FencedException) {
+            LOG.log(System.Logger.Level.WARNING, message + " while the node's fence is closed: left unsettled for whoever runs it next");
+            return Future.succeededFuture();
+        }
+        LOG.log(System.Logger.Level.WARNING, message + " but could not be " + what + " and is left to its lease (" + policy.lease() + "): " + cause, cause);
+        return Future.failedFuture(cause);
     }
 
     /**
@@ -966,11 +1048,129 @@ public final class FlowWorker {
                 + ") was " + what + " at worker " + workerId + " " + Duration.between(until, now) + " after its lease ran out at " + until);
     }
 
-    /** A complete, fast path or defer the queue answered stale: counted, one WARNING, never tried again; {@code not} names what was not done. */
-    private void stale(WorkQueue.Item item, int token, String not) {
+    /**
+     * A complete, fast path, defer or stop the queue answered stale; {@code not} names what was not done. Its first try: counted, one
+     * WARNING. A later try ({@code resent}): one INFO, not counted, for an earlier try may have landed. Never tried again.
+     */
+    private void stale(WorkQueue.Item item, int token, String not, boolean resent) {
+        String message = "message " + item.messageId() + " of flow " + flow + " (work item " + item.seq() + ", attempt " + token + ") finished at worker " + workerId;
+        if (resent) {
+            LOG.log(System.Logger.Level.INFO, message + " and its settle, sent again, answered that it holds the row no longer: an earlier send may have"
+                    + " landed, or the row was claimed again, held or completed meanwhile; not " + not + " by this send");
+            return;
+        }
         staleSettles.incrementAndGet();
-        LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " (work item " + item.seq() + ", attempt " + token
-                + ") finished at worker " + workerId + " but was claimed again, held or completed meanwhile; left to its holder, not " + not);
+        LOG.log(System.Logger.Level.WARNING, message + " but was claimed again, held or completed meanwhile; left to its holder, not " + not);
+    }
+
+    /**
+     * Sends the settle of {@code lease}'s item under {@code token}, read once by the caller, until one try is answered: {@code first}
+     * once, then, after a try that failed or was withheld, {@code again} (null: never) on the timer, one try at a time. Before each
+     * try the node's fence is read: closed, nothing is sent and the try is withheld, failed with a {@link FencedException}. The
+     * k-th try after a failed or withheld one waits {@link #resendWait} after it; no try starts later than two leases after the first
+     * one failed or was withheld. A try that throws, or a fence that throws, is a failed try. The item stays among the running ones,
+     * which this node's claims skip, until the returned future ends.
+     *
+     * @param what what the settle does, for the logs: completed, deferred, stopped, held
+     * @return the first answer, with whether a try failed or was withheld before it and when each failed try failed; or failed with
+     *     the last try's cause once the window ended (a {@link FencedException} when that try was withheld), or with the timer's throw
+     *     when it refused to arm a try, that try's cause suppressed on it. Never thrown
+     */
+    private <T> Future<Sent<T>> sendSettle(Lease lease, int token, String what, Supplier<Future<T>> first, Supplier<Future<T>> again) {
+        Resend<T> settle = new Resend<>(lease, token, what, again);
+        settle.send(first);
+        return settle.done.future();
+    }
+
+    /** How long the {@code k}-th try after a failed or withheld one waits after it: a thirtieth of the lease, doubled each time, at most a third. */
+    private Duration resendWait(int k) {
+        Duration cap = policy.lease().dividedBy(3);
+        if (k >= 30) return cap;
+        Duration wait = policy.lease().dividedBy(30).multipliedBy(1L << k);
+        return wait.compareTo(cap) < 0 ? wait : cap;
+    }
+
+    /**
+     * A settle's first {@code answer}: {@code resent} when a try failed or was withheld before it; {@code failed}, the instants the
+     * tries that were sent and failed failed at, in order.
+     */
+    private record Sent<T>(T answer, boolean resent, List<Instant> failed) {
+    }
+
+    /**
+     * One settle in {@link #sendSettle}. Its tries come one at a time, each after the one before ended — its fields are read and
+     * written by one try at a time, the timer's scheduling and the future's completion ordering them —, and under no monitor.
+     */
+    private final class Resend<T> {
+        private final Lease lease;
+        private final int token;
+        private final String what;
+        private final Supplier<Future<T>> again;
+        private final Promise<Sent<T>> done = Promise.promise();
+        private final List<Instant> failed = new ArrayList<>();
+        private Instant windowEnd;   // null until a try failed or was withheld
+        private int waits;           // the tries armed after a failed or withheld one
+
+        Resend(Lease lease, int token, String what, Supplier<Future<T>> again) {
+            this.lease = lease;
+            this.token = token;
+            this.what = what;
+            this.again = again;
+        }
+
+        /** One try of {@code call}, under the fence. */
+        void send(Supplier<Future<T>> call) {
+            boolean open;
+            try {
+                open = fence.getAsBoolean();
+            } catch (Throwable thrown) {
+                failed(thrown, false);
+                return;
+            }
+            if (!open) {
+                failed(new FencedException("the node's fence is closed: the settle of work item " + lease.item.seq() + " was not sent"), false);
+                return;
+            }
+            if (windowEnd != null) resentSettles.incrementAndGet();
+            Future<T> answer;
+            try {
+                answer = call.get();
+            } catch (Throwable thrown) {   // a queue that throws instead of failing its future: a failed try
+                failed(thrown, true);
+                return;
+            }
+            answer.onComplete(a -> {
+                if (a.failed()) failed(a.cause(), true);
+                else done.tryComplete(new Sent<>(a.result(), windowEnd != null, List.copyOf(failed)));
+            });
+        }
+
+        /** The try that was {@code sent}, or withheld, failed with {@code cause}: the next one armed, or the settle given up. */
+        private void failed(Throwable cause, boolean sent) {
+            Throwable end = cause;
+            try {
+                Instant now = clock.instant();
+                if (sent) failed.add(now);
+                boolean firstFailure = windowEnd == null;
+                if (firstFailure) windowEnd = now.plus(policy.lease().multipliedBy(2));
+                Duration wait = resendWait(waits);
+                if (again == null || now.plus(wait).isAfter(windowEnd)) return;   // given up in the finally
+                timer.schedule(wait, () -> send(again));   // the timer sends one queue call; the answer is handled where it completes
+                waits++;
+                end = null;
+                if (firstFailure) {
+                    WorkQueue.Item item = lease.item;
+                    LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " (work item " + item.seq() + ", attempt "
+                            + token + ") finished at worker " + workerId + " but could not be " + what + " (" + cause + "): sent again under the same"
+                            + " attempt until " + windowEnd, cause);
+                }
+            } catch (RuntimeException | Error refused) {   // the timer refused the next try: the settle is given up with its throw
+                if (refused != cause) refused.addSuppressed(cause);
+                end = refused;
+            } finally {
+                if (end != null) done.tryFail(end);
+            }
+        }
     }
 
     /**
