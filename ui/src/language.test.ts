@@ -21,6 +21,12 @@ const TRANSLATED_TERMS = [
   'systems.instanceName',
 ];
 
+/**
+ * Texts that name a connection by its name and its system, with the word for Connection translated as the Systems screen
+ * translates it: a step of a message that sent through a connection.
+ */
+const NAMING_A_CONNECTION = ['messages.step.connectionOf', 'messages.step.connectionOfPartner'];
+
 /** The names of the values a message takes, its tags included, in every branch of its plurals and selects. */
 function argumentsOf(elements: readonly MessageFormatElement[], into = new Set<string>()): Set<string> {
   for (const element of elements) {
@@ -62,7 +68,7 @@ describe('the files of translations', () => {
     const kept = list!.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2).trim());
     const own = textsOf(language);
     for (const [key, text] of Object.entries(english)) {
-      if (!(key in own) || TRANSLATED_TERMS.includes(key)) continue;
+      if (!(key in own) || TRANSLATED_TERMS.includes(key) || NAMING_A_CONNECTION.includes(key)) continue;
       // a term that is the whole text, or that stands inside it with its capital letter, as a name
       const named = kept.filter((term) => text === term || new RegExp(`(?<=\\S.*)\\b${term}\\b`).test(text));
       for (const term of named) expect(own[key], `${key} keeps "${term}"`).toContain(term);
@@ -78,6 +84,11 @@ describe('the files of translations', () => {
       expect(own[key], `${key} is translated`).toBeDefined();
       expect(own[key], `${key} is translated`).not.toBe(english[key]);
     }
+  });
+
+  test.each(LANGUAGES.filter((language) => language !== 'en'))('%s names a connection with the word the Systems screen uses', (language) => {
+    const own = textsOf(language);
+    for (const key of NAMING_A_CONNECTION) expect(own[key]!.toLowerCase(), key).toContain(own['systems.connection']!.toLowerCase());
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { textsIn } from '../language';
 import type { Outcome, StepRecord } from './admin';
-import { account, byAttempt, duration, latestState, nanosBetween, type Row } from './progress';
+import { account, byAttempt, duration, latestState, mediaWords, nanosBetween, type Row } from './progress';
 
 function step(attempt: number, n: number, outcome: Outcome = 'OK', error: string | null = null): StepRecord {
   return {
@@ -151,5 +151,19 @@ describe('account', () => {
 
   it('is empty when nothing is recorded', () => {
     expect(account([])).toEqual({ attempts: [], otherNanos: 0, totalNanos: 0 });
+  });
+});
+
+describe('mediaWords', () => {
+  it('names JSON, XML and text by their kind, with or without parameters, and another type as it is', () => {
+    const en = textsIn('en');
+    expect(mediaWords(en, 'application/json')).toBe('JSON');
+    expect(mediaWords(en, 'application/problem+json; charset=utf-8')).toBe('JSON');
+    expect(mediaWords(en, 'application/xml')).toBe('XML');
+    expect(mediaWords(en, 'text/xml')).toBe('XML');
+    expect(mediaWords(en, 'application/soap+xml')).toBe('XML');
+    expect(mediaWords(en, 'TEXT/PLAIN; charset=utf-8')).toBe('Text');
+    expect(mediaWords(textsIn('ru'), 'text/plain')).toBe('Текст');
+    expect(mediaWords(en, 'application/octet-stream')).toBe('application/octet-stream');
   });
 });

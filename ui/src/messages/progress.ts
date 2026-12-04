@@ -130,3 +130,15 @@ export function flowWords({ t }: Texts, key: string): string {
   const flow = flowParts(key);
   return flow === null ? key : t('messages.flowIn', flow);
 }
+
+/**
+ * A payload's media type as a person names it: "JSON" for `application/json` and any `+json` type, "XML" for
+ * `application/xml`, `text/xml` and any `+xml` type, "Text" for `text/plain`, its parameters aside; another type as it is.
+ */
+export function mediaWords({ t }: Texts, contentType: string): string {
+  const type = contentType.split(';', 1)[0]!.trim().toLowerCase();
+  if (type === 'application/json' || type.endsWith('+json')) return t('messages.media.json');
+  if (type === 'application/xml' || type === 'text/xml' || type.endsWith('+xml')) return t('messages.media.xml');
+  if (type === 'text/plain') return t('messages.media.text');
+  return contentType;
+}

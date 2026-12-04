@@ -21,11 +21,11 @@ describe('what an audit row acted on, in words', () => {
     expect(auditSubject(en, 'config/import')).toBe('Configuration');
   });
 
-  test('says the same in Czech, keeping Connection and System as terms', () => {
+  test('says the same in Czech, with Connection and System translated as the Systems screens translate them', () => {
     const cs = textsIn('cs');
     expect(auditSubject(cs, 'artifact/orders/order-in')).toBe('Tok order-in v balíčku orders');
-    expect(auditSubject(cs, 'config/connection/acme/erp/rest')).toBe('Connection rest, System erp (acme)');
-    expect(auditSubject(cs, 'config/system/acme/erp')).toBe('System erp (acme)');
+    expect(auditSubject(cs, 'config/connection/acme/erp/rest')).toBe('Spojení rest systému erp (acme)');
+    expect(auditSubject(cs, 'config/system/acme/erp')).toBe('Systém erp (acme)');
   });
 
   test('shows a subject of a shape it does not know as the node sent it', () => {
