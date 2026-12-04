@@ -365,7 +365,7 @@ class AdminServerDeployTest {
 
         assertJson(200, a, "a deploy");
         JsonObject body = a.json();
-        assertEquals(Set.of("package", "version", "repository", "commit", "flows", "added", "swapped", "removed", "replaces"), body.fieldNames(),
+        assertEquals(Set.of("package", "version", "repository", "commit", "flows", "added", "swapped", "removed", "replaces", "paused"), body.fieldNames(),
                 "the 200 body: " + body);
         assertEquals("none", body.getString("replaces"), "a first deploy replaces no record");
         assertEquals("shop", body.getString("package"));
@@ -376,6 +376,7 @@ class AdminServerDeployTest {
         assertEquals(new JsonArray().add("shop/audit").add("shop/orders"), body.getJsonArray("added"), "a first deploy adds every flow, sorted");
         assertEquals(new JsonArray(), body.getJsonArray("swapped"));
         assertEquals(new JsonArray(), body.getJsonArray("removed"));
+        assertEquals(new JsonArray(), body.getJsonArray("paused"), "no input of the package is paused");
         assertTrue(doors.door("shop/orders").started(), "the flows were started");
 
         String head = repos.commit(pkg("store", "1.0.0", Map.of("ping", "at-most-once")));
@@ -405,7 +406,8 @@ class AdminServerDeployTest {
         assertJson(200, a, "a check");
         assertEquals(new JsonObject().put("package", "shop").put("version", "1.1.0").put("repository", "shop").put("commit", commit)
                 .put("flows", new JsonArray().add("shop/orders").add("shop/ping")).put("added", new JsonArray().add("shop/ping"))
-                .put("swapped", new JsonArray()).put("removed", new JsonArray()).put("replaces", v1), a.json(), "what the deploy would answer");
+                .put("swapped", new JsonArray()).put("removed", new JsonArray()).put("replaces", v1).put("paused", new JsonArray()), a.json(),
+                "what the deploy would answer");
         assertEquals(flows, get("/admin/flows").json(), "the flows listed are v1's");
         assertEquals(packages, get("/admin/packages").json(), "the package listed is v1");
         assertTrue(doors.events().stream().skip(events.size()).noneMatch(e -> e.startsWith("start")), "no consumer started: " + doors.events());
@@ -714,7 +716,7 @@ class AdminServerDeployTest {
 
         assertJson(200, a, "the redeploy");
         JsonObject body = a.json();
-        assertEquals(Set.of("package", "version", "repository", "commit", "flows", "added", "swapped", "removed", "replaces"), body.fieldNames(),
+        assertEquals(Set.of("package", "version", "repository", "commit", "flows", "added", "swapped", "removed", "replaces", "paused"), body.fieldNames(),
                 "the 200 body: " + body);
         assertEquals(first.json().getString("commit"), body.getString("replaces"), "the redeploy replaced v1's record");
         assertEquals("shop", body.getString("package"));

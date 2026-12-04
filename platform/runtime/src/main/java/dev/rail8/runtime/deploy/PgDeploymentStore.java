@@ -3,6 +3,8 @@ package dev.rail8.runtime.deploy;
 import dev.rail8.api.Secret;
 import dev.rail8.api.Timer;
 import dev.rail8.core.audit.Actor;
+import dev.rail8.core.node.Inputs;
+import dev.rail8.core.node.Schedule;
 import dev.rail8.runtime.db.Deadlines;
 import dev.rail8.runtime.db.PgConnect;
 import dev.rail8.runtime.node.PgInputs;
@@ -22,6 +24,7 @@ import io.vertx.sqlclient.Tuple;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -57,8 +60,9 @@ import java.util.function.Supplier;
  * shared from before its admission check to its commit, so a mark never ends between a message's admission and its commit.
  *
  * <p>The exclusive inputs a package's flows run are rows of {@code inputs}, one per place: a save given them marks the package's
- * other rows gone and upserts its own (flow, revision and mode replaced, the gone mark cleared, the holding never touched), and a
- * delete marks every row of the package's flows gone, each in the write's transaction. {@link #ensureInput} makes the row of an
+ * other rows gone and upserts its own ({@link PgInputs#deploy}: flow, revision, mode and schedule replaced, the gone mark cleared,
+ * the holding never touched), and a delete marks every row of the package's flows gone and no longer paused, each in the write's
+ * transaction. {@link #ensureInput} makes the row of an
  * input deployed before deploys wrote them, on {@code pool}: only when its place has none, then under
  * {@code pg_try_advisory_xact_lock(294, 0)}, which conflicts with the pool's lock, and only while the package's record still has
  * the content that runs it.
@@ -107,21 +111,20 @@ public final class PgDeploymentStore implements DeploymentStore {
             + "on conflict (package) do update set version = excluded.version, repository = excluded.repository, commit = excluded.commit, "
             + "content = excluded.content, deployed_at = excluded.deployed_at, dependencies = excluded.dependencies, at_least_once = excluded.at_least_once";
     private static final String DELETE = "delete from deployments where package = $1";
-    /**
-     * The row of each exclusive input a deploy runs ($1 places, $2 flows, $3 revisions): made, or its flow and revision replaced
-     * and its gone mark cleared; its holding stays.
-     */
-    private static final String INPUTS_PUT = "insert into inputs (place, flow, revision, mode) "
-            + "select place, flow, revision, 'connection' from unnest($1::text[], $2::text[], $3::text[]) i(place, flow, revision) "
-            + "on conflict (place) do update set flow = excluded.flow, revision = excluded.revision, mode = excluded.mode, gone = false";
-    /** Every other row of a flow of package $1 (not among the places $2) marked gone: never granted again; its holding stays. */
-    private static final String INPUTS_GONE = "update inputs set gone = true where starts_with(flow, $1 || '/') and not gone and place <> all($2::text[])";
+    /** Every row of a flow of package $1 in use marked gone and no longer paused: never granted again; its holding stays. */
+    private static final String INPUTS_GONE = "update inputs set gone = true, paused = false where starts_with(flow, $1 || '/') and not gone";
+    /** The flows of package $1 whose exclusive input is in use and paused. */
+    private static final String INPUTS_PAUSED = "select distinct flow from inputs where starts_with(flow, $1 || '/') and not gone and paused order by flow";
     /** Whether the pool's lock was free, taken until the transaction ends. */
     private static final String TRY_LOCK_TX = "select pg_try_advisory_xact_lock(294, 0)";
-    /** The row of an exclusive input ($1 place, $2 flow, $3 revision) when it has none and package $4's record has content $5. */
-    private static final String HAS_ROW = "select exists (select 1 from inputs where place = $1)";
-    private static final String INPUT_MISSING = "insert into inputs (place, flow, revision, mode) select $1, $2, $3, 'connection' "
-            + "where exists (select 1 from deployments where package = $4 and content = $5) on conflict (place) do nothing";
+    /** Whether the place $1 has a row, and the database's clock. */
+    private static final String HAS_ROW = "select exists (select 1 from inputs where place = $1), now()";
+    /**
+     * The row of an exclusive input ($1 place, $2 flow, $3 revision, $4 mode, $5 schedule, $6 last slot, $7 next round) when it
+     * has none and package $8's record has content $9.
+     */
+    private static final String INPUT_MISSING = "insert into inputs (place, flow, revision, mode, schedule, last_slot, next_at) select $1, $2, $3, $4, $5, $6, $7 "
+            + "where exists (select 1 from deployments where package = $8 and content = $9) on conflict (place) do nothing";
     /** Marks each flow package $1's row runs at-least-once that is not in $2, with a copy of the row. */
     private static final String MARK = "insert into retiring (flow, package, version, repository, commit, content, dependencies, deployed_at, marked_at) "
             + "select f, d.package, d.version, d.repository, d.commit, d.content, d.dependencies, d.deployed_at, now() "
@@ -256,12 +259,18 @@ public final class PgDeploymentStore implements DeploymentStore {
     }
 
     @Override
-    public Future<Boolean> ensureInput(String name, String content, ExclusiveInput input) {
+    public Future<Boolean> ensureInput(String name, String content, Inputs.Placed input) {
         return PgTx.inTransaction(pool, conn -> conn.preparedQuery(HAS_ROW).execute(Tuple.of(input.place())).compose(has -> {
-            if (has.iterator().next().getBoolean(0)) return Future.succeededFuture(true);   // nothing to write: a deploy's lock is left alone
+            Row read = has.iterator().next();
+            if (read.getBoolean(0)) return Future.succeededFuture(true);   // nothing to write: a deploy's lock is left alone
+            Instant now = read.getOffsetDateTime(1).toInstant();
+            Schedule schedule = input.schedule();
+            OffsetDateTime anchor = schedule == null ? null : schedule.anchor(now).atOffset(ZoneOffset.UTC);
+            OffsetDateTime next = schedule == null ? null : schedule.next(schedule.anchor(now)).atOffset(ZoneOffset.UTC);
             return conn.query(TRY_LOCK_TX).execute().compose(taken -> {
                 if (!taken.iterator().next().getBoolean(0)) return Future.succeededFuture(false);
-                return conn.preparedQuery(INPUT_MISSING).execute(Tuple.of(input.place(), input.flow(), input.revision(), name, content)).map(true);
+                return conn.preparedQuery(INPUT_MISSING).execute(Tuple.of(input.place(), input.flow(), input.revision(), PgInputs.mode(input.mode()),
+                        schedule == null ? null : schedule.canonical(), anchor, next, name, content)).map(true);
             });
         }));
     }
@@ -487,6 +496,15 @@ public final class PgDeploymentStore implements DeploymentStore {
             return step("the read of the start barrier", () -> PgInputs.barrier(conn, flow, revision, place));
         }
 
+        @Override
+        public Future<List<String>> paused(String name) {
+            return step("the read of the paused inputs", () -> conn.preparedQuery(INPUTS_PAUSED).execute(Tuple.of(name)).map(rows -> {
+                List<String> flows = new ArrayList<>();
+                for (Row row : rows) flows.add(row.getString(0));
+                return flows;
+            }));
+        }
+
         /**
          * {@code call} sent on the lock's connection, and closing it when it has not answered within the bound; once a step timed
          * out, a failure at once, without sending it: the connection is closed, and a step queued behind the silent one would
@@ -526,7 +544,7 @@ public final class PgDeploymentStore implements DeploymentStore {
 
         @Override
         public Future<Long> save(DeploymentRecord r, Map<String, Map<String, Set<Secret.Kind>>> uses, Configuration configuration,
-                                 List<ExclusiveInput> inputs, Actor by, JsonObject detail) {
+                                 List<Inputs.Placed> inputs, Actor by, JsonObject detail) {
             JsonArray pins = new JsonArray();
             for (DeploymentRecord.Pin p : r.dependencies()) {
                 pins.add(new JsonObject().put("name", p.name()).put("version", p.version()).put("content", p.content()).put("repository", p.repository())
@@ -537,18 +555,11 @@ public final class PgDeploymentStore implements DeploymentStore {
             if (configuration != null) statements.add(Map.entry(USES_RETIRE, Tuple.of(r.name(), (Object) runs)));   // a save without one keeps the uses
             statements.addAll(List.of(Map.entry(REVIVE, Tuple.of((Object) runs)),
                     Map.entry(SAVE, Tuple.of(r.name(), r.version(), r.repository(), r.commit(), r.content(), r.deployedAt().atOffset(ZoneOffset.UTC), pins, runs))));
-            if (inputs != null) {   // a save without them keeps the rows
-                String[] places = inputs.stream().map(ExclusiveInput::place).toArray(String[]::new);
-                statements.add(Map.entry(INPUTS_GONE, Tuple.of(r.name(), (Object) places)));
-                if (places.length > 0) {
-                    statements.add(Map.entry(INPUTS_PUT, Tuple.of((Object) places, inputs.stream().map(ExclusiveInput::flow).toArray(String[]::new),
-                            inputs.stream().map(ExclusiveInput::revision).toArray(String[]::new))));
-                }
-            }
             statements.add(Map.entry(AUDIT, audit(by, "deploy", "repository/" + r.repository(), detail)));
             return write(statements,
                     conn -> {
                         Future<Void> written = configuration == null ? Future.succeededFuture() : configuration(conn, r, configuration);
+                        if (inputs != null) written = written.compose(done -> PgInputs.deploy(conn, r.name(), inputs));   // a save without them keeps the rows
                         return secrets == null || uses == null ? written : written.compose(done -> knownUses(conn, r.name(), uses));
                     });
         }
@@ -598,7 +609,7 @@ public final class PgDeploymentStore implements DeploymentStore {
         public Future<Long> delete(String name, Actor by, JsonObject detail) {
             String[] none = new String[0];
             return write(List.of(Map.entry(MARK, Tuple.of(name, (Object) none)), Map.entry(USES_RETIRE, Tuple.of(name, (Object) none)),
-                    Map.entry(DELETE, Tuple.of(name)), Map.entry(INPUTS_GONE, Tuple.of(name, (Object) none)), Map.entry(USES_DELETE, Tuple.of(name)),
+                    Map.entry(DELETE, Tuple.of(name)), Map.entry(INPUTS_GONE, Tuple.of(name)), Map.entry(USES_DELETE, Tuple.of(name)),
                     Map.entry(SYSTEMS_DELETE, Tuple.of(name)),
                     Map.entry(AUDIT, audit(by, "undeploy", "package/" + name, detail))),
                     secrets == null ? null : conn -> replaced(conn, name, Map.of()).<Void>mapEmpty());

@@ -141,6 +141,10 @@ class DeploymentsHeldInputTest {
 
         @Override public Future<Boolean> release(String node, long epoch, Holding holding) { return pool.release(node, epoch, holding); }
 
+        @Override public Future<java.util.Optional<Due>> release(String node, long epoch, Holding holding, Round round, Result result) {
+            return pool.release(node, epoch, holding, round, result);
+        }
+
         @Override public Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place) { return pool.barrier(flow, revision, place); }
     }
 

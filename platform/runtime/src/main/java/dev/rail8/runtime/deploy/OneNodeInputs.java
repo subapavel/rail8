@@ -1,5 +1,6 @@
 package dev.rail8.runtime.deploy;
 
+import dev.rail8.api.adapter.Mode;
 import dev.rail8.core.node.Inputs;
 import io.vertx.core.Future;
 import org.jspecify.annotations.Nullable;
@@ -13,8 +14,9 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * The {@link Inputs} of deployments that run alone, with no pool to share inputs with (dev, tests and tools): a place is
- * granted to a claim while no holding of it is left, with no wait, and the start barrier never bars.
+ * The {@link Inputs} of deployments that run alone, with no pool to share inputs with (dev, tests and tools): a place held by one
+ * lasting connection is granted to a claim while no holding of it is left, with no wait, and the start barrier never bars. It
+ * keeps no schedule: a place in rounds is never granted.
  *
  * @since 0.1
  */
@@ -34,7 +36,7 @@ public final class OneNodeInputs implements Inputs {
         });
         List<Grant> granted = new ArrayList<>();
         for (Claim c : claims) {
-            if (held.containsKey(c.place())) continue;
+            if (c.mode() != Mode.CONNECTION || held.containsKey(c.place())) continue;
             long token = ++tokens;
             held.put(c.place(), token);
             granted.add(new Grant(new Holding(c.place(), token), Duration.ZERO));
@@ -45,6 +47,11 @@ public final class OneNodeInputs implements Inputs {
     @Override
     public synchronized Future<Boolean> release(String node, long epoch, Holding holding) {
         return Future.succeededFuture(held.remove(holding.place(), holding.token()));
+    }
+
+    @Override
+    public Future<Optional<Due>> release(String node, long epoch, Holding holding, Round round, Result result) {
+        return Future.succeededFuture(Optional.empty());   // never granted
     }
 
     @Override

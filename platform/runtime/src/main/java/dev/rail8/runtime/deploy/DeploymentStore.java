@@ -2,6 +2,7 @@ package dev.rail8.runtime.deploy;
 
 import dev.rail8.api.Secret;
 import dev.rail8.core.audit.Actor;
+import dev.rail8.core.node.Inputs;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import org.jspecify.annotations.Nullable;
@@ -177,18 +178,6 @@ public interface DeploymentStore {
     record Reached(long version, boolean stopped) { }
 
     /**
-     * An input that receives on one node at a time, as a deploy writes its row: its place (the connection's key and the input's
-     * place fields), the flow that runs it ({@code <package>/<flow>}) and that flow's revision, its hash.
-     */
-    record ExclusiveInput(String place, String flow, String revision) {
-        public ExclusiveInput {
-            Objects.requireNonNull(place, "place");
-            Objects.requireNonNull(flow, "flow");
-            Objects.requireNonNull(revision, "revision");
-        }
-    }
-
-    /**
      * The answer of a save or a delete through the pool's lock was lost once its {@code COMMIT} may have been sent: the commit
      * was sent and its reply never came, came as a FATAL or PANIC error, came as an error after which neither the write's token
      * nor its transaction's status shows whether it landed, or did not come within the store's bound. Whether the write landed
@@ -297,7 +286,7 @@ public interface DeploymentStore {
      * the place has a row; else writes under the pool's lock taken without waiting: answers false, writing nothing, while another
      * holds that lock, else true. A store that keeps no rows answers true.
      */
-    default Future<Boolean> ensureInput(String name, String content, ExclusiveInput input) {
+    default Future<Boolean> ensureInput(String name, String content, Inputs.Placed input) {
         return Future.succeededFuture(true);
     }
 
@@ -370,11 +359,13 @@ public interface DeploymentStore {
 
         /**
          * As {@link #save(DeploymentRecord, Map, Configuration, Actor, JsonObject)}, and in the same transaction the row of each of
-         * {@code inputs} written: made, or its flow and revision replaced and its gone mark cleared, its holding kept; and every
-         * other row of a flow of the package marked gone. A store that keeps no rows saves without them.
+         * {@code inputs} written: made, or its flow, revision, mode and schedule replaced and its gone mark cleared, its holding
+         * kept, a changed schedule raising its plan and starting its slots again from the database's clock; and every other row of
+         * a flow of the package marked gone and no longer paused, a pause moving to the row its flow now has. A store that keeps
+         * no rows saves without them.
          */
         default Future<Long> save(DeploymentRecord record, Map<String, Map<String, Set<Secret.Kind>>> uses, Configuration configuration,
-                                  List<ExclusiveInput> inputs, Actor by, JsonObject detail) {
+                                  List<Inputs.Placed> inputs, Actor by, JsonObject detail) {
             return save(record, uses, configuration, by, detail);
         }
 
@@ -388,6 +379,14 @@ public interface DeploymentStore {
          * @param detail the version, the repository and the commit the package ran
          */
         Future<Long> delete(String name, Actor by, JsonObject detail);
+
+        /**
+         * The flows of package {@code name} whose exclusive input is in use and paused, sorted, read on the lock's own connection.
+         * A store that keeps no rows answers none.
+         */
+        default Future<List<String>> paused(String name) {
+            return Future.succeededFuture(List.of());
+        }
 
         /** Frees the lock; never fails. */
         Future<Void> close();

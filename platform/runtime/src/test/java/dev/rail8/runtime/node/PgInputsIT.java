@@ -33,9 +33,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@code PgInputs} on V42's {@code inputs}, on a pool of four, beside {@code PgMembership} on a dedicated connection, passes the
- * {@link InputsContract}. Time is the database's: {@link #time} moves every stored lease end and free_after the other way instead
- * of waiting. Beyond the contract: a grant whose lock a join of the same node id waits for is stamped by that join; two
+ * {@code PgInputs} on V42's and V43's {@code inputs}, on a pool of four, beside {@code PgMembership} on a dedicated connection,
+ * passes the {@link InputsContract}. Time is the database's: {@link #time} moves every stored lease end, free_after and instant of
+ * the rounds the other way instead of waiting. Beyond the contract: a grant whose lock a join of the same node id waits for is stamped by that join; two
  * claimants on two connections race for one place again and again; and a claimed row another transaction holds is skipped by
  * a tick, which neither waits for it nor grants it.
  */
@@ -91,6 +91,18 @@ class PgInputsIT extends InputsContract {
                 .execute(Tuple.of(place, flow, revision, mode.name().toLowerCase(java.util.Locale.ROOT))).await();
     }
 
+    @Override void deploy(String pkg, Inputs.Placed... inputs) {
+        PgInputs.deploy(admin, pkg, List.of(inputs)).await();
+    }
+
+    @Override void runNow(String place) {
+        admin.preparedQuery("update inputs set run_now = true where place = $1").execute(Tuple.of(place)).await();
+    }
+
+    @Override void pause(String place) {
+        admin.preparedQuery("update inputs set paused = true, plan = plan + 1 where place = $1").execute(Tuple.of(place)).await();
+    }
+
     @Override void gone(String place) {
         admin.preparedQuery("update inputs set gone = true where place = $1").execute(Tuple.of(place)).await();
     }
@@ -103,7 +115,8 @@ class PgInputsIT extends InputsContract {
     @Override void time(Duration by) {
         Tuple shift = Tuple.of(by.toMillis() / 1000.0);
         admin.preparedQuery("update nodes set lease_until = lease_until - make_interval(secs => $1) where lease_until is not null").execute(shift).await();
-        admin.preparedQuery("update inputs set free_after = free_after - make_interval(secs => $1) where free_after is not null").execute(shift).await();
+        admin.preparedQuery("update inputs set free_after = free_after - make_interval(secs => $1), last_slot = last_slot - make_interval(secs => $1),"
+                + " next_at = next_at - make_interval(secs => $1), started_at = started_at - make_interval(secs => $1)").execute(shift).await();
     }
 
     @Test
