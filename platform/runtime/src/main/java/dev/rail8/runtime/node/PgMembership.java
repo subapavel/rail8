@@ -28,9 +28,12 @@ import java.util.function.Supplier;
  * pool's: a renew never waits behind the node's own statements for a pooled connection, and the pool's load never delays it. The
  * leases are measured by the database clock. A renew is one statement — the renew and what it found together — and releases
  * nothing; a release asks for expired rows only, so a renew and a release racing on two connections are serialised by the row
- * lock and exactly one of them wins. A join is one transaction: the old row locked, the node's own unheld work items moved to
- * no earlier than the previous incarnation's lease end ({@code old lease_until}: its fence closed by then whatever lease it ran
- * under), the row's epoch bumped and its lease started.
+ * lock and exactly one of them wins. A join is one transaction: the old row locked {@code for update}, the node's own unheld
+ * work items moved to no earlier than the previous incarnation's lease end ({@code old lease_until}: its fence closed by then
+ * whatever lease it ran under), the old incarnation's holdings of exclusive inputs (V42) stamped free with no grant before that
+ * end, the row's epoch bumped and its lease started. A grant to the old incarnation locks this row {@code for key share}, which
+ * the join's lock waits for: the stamp, a later statement, sees every grant that committed before it, and a grant that came
+ * after finds the new epoch and grants nothing.
  *
  * <p>{@link #PgMembership(SqlConnection)} works on the connection it is given, its caller's to close; {@link #connecting} opens
  * its own on the first call and again on the call after it closed (Postgres restarted, the connection reset), so a node whose
@@ -46,6 +49,13 @@ import java.util.function.Supplier;
  * @since 0.1
  */
 public final class PgMembership implements Membership {
+
+    /** The old row, locked for the rest of the join: a grant to the old incarnation holds it {@code for key share} until it commits. */
+    private static final String LOCK_OLD = "select 1 from nodes where node = $1 for update";
+
+    /** The old incarnation's holdings, free; no grant before its lease end (null: a released row, whose fence closed long ago). */
+    private static final String STAMP = "update inputs set holder_node = null, holder_epoch = null, holding = null,"
+            + " free_after = (select lease_until from nodes where node = $1) where holder_node = $1";
 
     /**
      * The node's own unheld items wait for its previous incarnation's lease to end — that incarnation's fence closed half its own
@@ -142,8 +152,10 @@ public final class PgMembership implements Membership {
     }
 
     @Override public Future<Long> join(String node, Duration lease) {
-        return call("the join", conn -> conn.begin().compose(tx -> conn.preparedQuery(RERUN_AFTER_OLD_LEASE).execute(Tuple.of(node))
-                .compose(moved -> conn.preparedQuery(UPSERT).execute(Tuple.of(node, seconds(lease), peerAddress)))
+        return call("the join", conn -> conn.begin().compose(tx -> conn.preparedQuery(LOCK_OLD).execute(Tuple.of(node))
+                .compose(locked -> conn.preparedQuery(RERUN_AFTER_OLD_LEASE).execute(Tuple.of(node)))
+                .compose(moved -> conn.preparedQuery(STAMP).execute(Tuple.of(node)))
+                .compose(stamped -> conn.preparedQuery(UPSERT).execute(Tuple.of(node, seconds(lease), peerAddress)))
                 .compose(rows -> tx.commit().map(rows.iterator().next().getLong(0)).onSuccess(e -> epoch = e),
                         failure -> tx.rollback().transform(rolledBack -> Future.<Long>failedFuture(failure)))));
     }
