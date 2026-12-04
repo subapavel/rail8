@@ -56,10 +56,12 @@ public final class PgMembership implements Membership {
 
     /**
      * The old incarnation's holdings, free; no grant before its lease end (null: a released row), and the next grant waits for the
-     * old holder's fence on its own monotonic clock, at least what an earlier forced handoff left: a forced handoff.
+     * old holder's fence on its own monotonic clock, at least what an earlier forced handoff left: a forced handoff. A run now a
+     * round's grant consumed is pending again.
      */
     private static final String STAMP = "update inputs set holder_node = null, holder_epoch = null, holding = null, holder_attempt = null,"
             + " holder_fence_ms = null, handoff_ms = greatest(handoff_ms, holder_fence_ms),"
+            + " run_now = run_now or round_run_now, round_run_now = false,"
             + " free_after = (select lease_until from nodes where node = $1) where holder_node = $1";
 
     /**

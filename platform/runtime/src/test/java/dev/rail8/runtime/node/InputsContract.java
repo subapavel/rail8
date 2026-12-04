@@ -506,6 +506,22 @@ abstract class InputsContract {
     }
 
     @Test
+    void aRunNowConsumedByAGrantTheJoinOfTheSameIdStampedIsPendingAgain() {
+        long old = join("n-a");
+        deploy("polled", rounds(P, "polled/files", HOURLY));
+        finish("n-a", old, round("n-a", old, P), DONE);
+        runNow(P);
+        Grant stamped = round("n-a", old, P);
+        assertTrue(stamped.round().runNow());
+        long current = join("n-a");   // the node restarted while the round's grant was held
+        assertEquals(Optional.empty(), await(inputs().release("n-a", old, stamped.holding(), stamped.round(), DONE)),
+                "the join stamped the old holding free: its release matches nothing");
+        time(L.plusSeconds(1));
+        Grant retried = round("n-a", current, P);   // its next slot is an hour away: only a pending run now is granted
+        assertTrue(retried.round().runNow(), "the run now the stamped grant had consumed is pending again");
+    }
+
+    @Test
     void aRunNowRequestedDuringARoundMakesOneMoreRoundAfterIt() {
         long a = join("n-a");
         deploy("polled", rounds(P, "polled/files", HOURLY));
