@@ -1,0 +1,116 @@
+package dev.rail8.core.node;
+
+import dev.rail8.api.adapter.Mode;
+import io.vertx.core.Future;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * In-memory {@link Inputs} with the rules of the Postgres one, kept beside an {@link InMemoryMembership}'s rows, on its clock
+ * and under its lock: each call is one atomic step, and the membership's join stamps the old incarnation's holdings in the same
+ * step. Its tokens count up from 1 and are never given twice. Single process only; for tests.
+ *
+ * @since 0.1
+ */
+public final class InMemoryInputs implements Inputs {
+
+    /** One place's row: free while {@code holder} is null; {@code freeAfter} null or the instant before which nothing is granted. */
+    private record Row(String flow, String revision, Mode mode, boolean gone, String holder, long epoch, long token, Instant freeAfter) {
+        Row free(Instant after) {
+            return new Row(flow, revision, mode, gone, null, 0, 0, after);
+        }
+    }
+
+    private final InMemoryMembership members;
+    private final Map<String, Row> rows = new TreeMap<>();   // guarded by members: by place, the order a grant takes them in
+    private long tokens;                                       // guarded by members: the last token given
+
+    InMemoryInputs(InMemoryMembership members) {
+        this.members = members;
+    }
+
+    /**
+     * What a deploy writes for an exclusive place: the row made, or its flow, revision and mode replaced and its gone mark
+     * cleared; a holding it carries stays as it is.
+     */
+    public void put(String place, String flow, String revision, Mode mode) {
+        Objects.requireNonNull(place, "place");
+        Objects.requireNonNull(flow, "flow");
+        Objects.requireNonNull(revision, "revision");
+        if (Objects.requireNonNull(mode, "mode") == Mode.LISTENS) throw new IllegalArgumentException("a listening input is not exclusive: " + place);
+        synchronized (members) {
+            Row old = rows.get(place);
+            rows.put(place, old == null ? new Row(flow, revision, mode, false, null, 0, 0, null)
+                    : new Row(flow, revision, mode, false, old.holder(), old.epoch(), old.token(), old.freeAfter()));
+        }
+    }
+
+    /** What an undeploy writes: no deployed flow uses {@code place} any more, and it is never granted; its holding stays. */
+    public void gone(String place) {
+        synchronized (members) {
+            Row r = rows.get(place);
+            if (r != null) rows.put(place, new Row(r.flow(), r.revision(), r.mode(), true, r.holder(), r.epoch(), r.token(), r.freeAfter()));
+        }
+    }
+
+    /** Deletes the row of {@code place} when it is gone, free, and its {@code freeAfter} is null or past; answers whether it did. */
+    public boolean delete(String place) {
+        synchronized (members) {
+            Row r = rows.get(place);
+            if (r == null || !r.gone() || r.holder() != null || (r.freeAfter() != null && r.freeAfter().isAfter(members.now()))) return false;
+            rows.remove(place);
+            return true;
+        }
+    }
+
+    @Override public Future<Tick> tick(String node, long epoch, List<Claim> claims, Set<Long> adopted) {
+        Objects.requireNonNull(node, "node");
+        Set<Long> used = Set.copyOf(adopted);
+        synchronized (members) {
+            List<Holding> released = new ArrayList<>();
+            rows.replaceAll((place, r) -> {
+                if (!node.equals(r.holder()) || r.epoch() != epoch || used.contains(r.token())) return r;
+                released.add(new Holding(place, r.token()));
+                return r.free(r.freeAfter());
+            });
+            List<Holding> granted = new ArrayList<>();
+            if (members.holds(node, epoch)) {
+                Instant now = members.now();
+                Map<String, String> wanted = new TreeMap<>();
+                for (Claim c : claims) wanted.putIfAbsent(c.place(), c.revision());
+                wanted.forEach((place, revision) -> {
+                    Row r = rows.get(place);
+                    if (r == null || r.gone() || r.mode() != Mode.CONNECTION || !r.revision().equals(revision)) return;
+                    if (r.holder() != null && members.holds(r.holder(), r.epoch())) return;   // held by a live incarnation, lease run out or not
+                    if (r.freeAfter() != null && r.freeAfter().isAfter(now)) return;
+                    long token = ++tokens;
+                    rows.put(place, new Row(r.flow(), r.revision(), r.mode(), false, node, epoch, token, r.freeAfter()));
+                    granted.add(new Holding(place, token));
+                });
+            }
+            return Future.succeededFuture(new Tick(released, granted));
+        }
+    }
+
+    @Override public Future<Boolean> release(String node, long epoch, Holding holding) {
+        synchronized (members) {
+            Row r = rows.get(holding.place());
+            if (r == null || !node.equals(r.holder()) || r.epoch() != epoch || r.token() != holding.token()) return Future.succeededFuture(false);
+            rows.put(holding.place(), r.free(r.freeAfter()));
+            return Future.succeededFuture(true);
+        }
+    }
+
+    /** The membership's join of {@code node}: every holding of its earlier incarnations is freed, no grant before {@code oldLeaseEnd}. */
+    void stamp(String node, Instant oldLeaseEnd) {
+        synchronized (members) {
+            rows.replaceAll((place, r) -> node.equals(r.holder()) ? r.free(oldLeaseEnd) : r);
+        }
+    }
+}
