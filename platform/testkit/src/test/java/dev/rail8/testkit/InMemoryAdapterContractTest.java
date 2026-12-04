@@ -78,4 +78,20 @@ class InMemoryAdapterContractTest {
             return ((InMemoryAdapter) adapter).send("/orders", presented, Headers.empty(), body);
         }
     }
+
+    /** The in-memory adapter as the mock of an adapter that receives in rounds: each round delivers what waits at its queue. */
+    @Nested
+    class MockingAnAdapterInRounds extends AdapterContract {
+        static final Field<String> FOLDER = Field.text("folder", "Folder", "The folder each round reads.").required().in();
+        static final Description POLLED = Description.of("polled", Adapter.API)
+                .forms(new Forms(Settings.NONE, Settings.of(FOLDER), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
+                .receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY))
+                .build();
+
+        @Override protected InMemoryAdapter adapter() { return new InMemoryAdapter(POLLED, FOLDER, InMemoryAdapter.PARTNER); }
+
+        @Override protected Map<String, Object> values() { return Map.of(FOLDER.name(), "/inbox"); }
+
+        @Override protected void leave(Receives adapter, String body) { ((InMemoryAdapter) adapter).leave("/inbox", Buffer.buffer(body)); }
+    }
 }

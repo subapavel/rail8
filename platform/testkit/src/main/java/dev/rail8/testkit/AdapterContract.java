@@ -32,6 +32,7 @@ import dev.rail8.api.adapter.Arrival;
 import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.InputScope;
+import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
@@ -86,6 +87,12 @@ import static org.junit.jupiter.api.Assertions.fail;
  * is stored; an arrival never delivered does not hold the stop; a body still streaming in when stop began is not handed to the
  * flow; an {@code Ack} not yet given holds the stop; a break is reported once and never during a stop; and a fresh part works
  * once the last one stopped.
+ *
+ * <p>An adapter that receives in rounds ({@link Mode#ROUNDS}) gives, for its partner, what leaves a message where its next
+ * round finds it ({@link #leave}), and runs the rounds cases in place of the ones above that send to a started part: no
+ * arrival is taken outside a round; each message left reaches the flow once in a round; a round whose {@code arrive} turns
+ * BUSY partway leaves the rest for the next round; a body still streaming in when the window closes reaches the flow, and
+ * the round ends after its {@code Ack}; and an arrival of a round never delivered lapses with the round.
  *
  * <p>The send cases: a build sends nothing; each send reaches the partner with the message id and its body, and its outcome
  * keeps the message's identity; with no time left nothing reaches the partner; a send still open at its deadline is cut and
@@ -149,6 +156,14 @@ public abstract class AdapterContract {
      */
     protected Future<Ack> send(Receives adapter, ReceiveRun started, Presented presented, ReadStream<Buffer> body) {
         throw new UnsupportedOperationException("an adapter that receives gives its partner's send");
+    }
+
+    /**
+     * For an adapter that receives in rounds, the partner: leaves one message, its body {@code body}, where the next round of a
+     * part of {@code adapter} built with {@link #values()} finds it.
+     */
+    protected void leave(Receives adapter, String body) {
+        throw new UnsupportedOperationException("an adapter that receives in rounds gives its partner's leave");
     }
 
     /** For an adapter that sends: the values of the connection form's fields that serve out, for every send case. */
@@ -401,7 +416,7 @@ public abstract class AdapterContract {
 
     @Test
     public void aStartThatEndsAfterTheStopWasAskedIsStoppedOnce() {
-        Held held = new Held(receiving());
+        Held held = new Held(listening());
         ReceiveRun run = receive(held, new Flow());
         Future<Void> start = run.start();
         waitFor(() -> held.starting.future().isComplete(), "the part's start was called");
@@ -415,7 +430,7 @@ public abstract class AdapterContract {
 
     @Test
     public void aBreakReportedWhileTheStartRunsIsKept() {
-        Held held = new Held(receiving());
+        Held held = new Held(listening());
         ReceiveRun run = receive(held, new Flow());
         Future<Void> start = run.start();
         waitFor(() -> held.starting.future().isComplete(), "the part's start was called");
@@ -424,6 +439,88 @@ public abstract class AdapterContract {
         held.starting.future().result().complete();
         settled(start);
         assertSame(early, settled(run.broken()).cause(), "a break before the start ended counts");
+        stopped(run);
+    }
+
+    @Test
+    public void noArrivalIsTakenOutsideARound() {
+        Receives adapter = roundsBegun();
+        Flow flow = new Flow();
+        ReceiveRun run = started(receive(adapter, flow));
+        leave(adapter, "waiting");
+        busy(settled(run.input().arrive(nothing())), "no arrival before a round");
+        assertTrue(flow.got.isEmpty(), "nothing is taken before a round");
+        assertTrue(settled(run.round(() -> true)).succeeded());
+        assertEquals(List.of("waiting"), bodies(flow));
+        busy(settled(run.input().arrive(nothing())), "nor after it");
+        stopped(run);
+        assertTrue(settled(run.round(() -> true)).failed(), "no round once the stop began");
+    }
+
+    @Test
+    public void eachMessageLeftReachesTheFlowOnceInARound() {
+        Receives adapter = roundsBegun();
+        Flow flow = new Flow();
+        ReceiveRun run = started(receive(adapter, flow));
+        for (String text : List.of("one", "two", "three")) leave(adapter, text);
+        assertTrue(settled(run.round(() -> true)).succeeded());
+        assertEquals(List.of("one", "three", "two"), bodies(flow), "each body intact");
+        assertTrue(settled(run.round(() -> true)).succeeded());
+        assertEquals(3, flow.got.size(), "the next round finds none of them again");
+        assertEquals(3, flow.got.stream().map(Envelope::id).distinct().count(), "each with an id of its own");
+        stopped(run);
+    }
+
+    @Test
+    public void aRoundWhoseArriveTurnsBusyPartwayLeavesTheRestForTheNextRound() {
+        Receives adapter = roundsBegun();
+        Flow flow = new Flow();
+        ReceiveRun run = started(receive(adapter, flow));
+        for (String text : List.of("one", "two", "three")) leave(adapter, text);
+        AtomicInteger reads = new AtomicInteger();
+        settled(run.round(() -> reads.incrementAndGet() <= 2));   // the window closes after two arrivals
+        assertEquals(2, flow.got.size(), "the two arrivals the window took reached the flow");
+        assertTrue(settled(run.round(() -> true)).succeeded());
+        assertEquals(List.of("one", "three", "two"), bodies(flow), "the next round delivers the rest: no message lost, none twice");
+        stopped(run);
+    }
+
+    @Test
+    public void aBodyStillStreamingWhenTheWindowClosesReachesTheFlowAndTheRoundEndsAfterItsAck() {
+        Receives adapter = roundsBegun();
+        Flow flow = new Flow();
+        Promise<Ack> later = Promise.promise();
+        flow.answer = later.future();
+        ReceiveRun run = started(receive(adapter, flow));
+        leave(adapter, "late");
+        AtomicInteger reads = new AtomicInteger();
+        Future<Void> round = run.round(() -> reads.incrementAndGet() <= 1);   // closed once the first arrival was taken
+        waitFor(() -> flow.got.size() == 1, "the body taken before the window closed reached the flow");
+        busy(settled(run.input().arrive(nothing())), "the window is closed");
+        assertFalse(round.isComplete(), "the round ends after the Ack of what it delivered");
+        later.complete(new Ack.Accepted(flow.got.getFirst().id()));
+        assertTrue(settled(round).succeeded());
+        assertEquals(List.of("late"), bodies(flow));
+        stopped(run);
+    }
+
+    @Test
+    public void anArrivalOfARoundNeverDeliveredLapsesWithTheRound() {
+        Receives adapter = roundsBegun();
+        Flow flow = new Flow();
+        Promise<Ack> later = Promise.promise();
+        flow.answer = later.future();
+        ReceiveRun run = started(receive(adapter, flow));
+        leave(adapter, "one");
+        Future<Void> round = run.round(() -> true);
+        waitFor(() -> flow.got.size() == 1, "the round runs");
+        Arrival unused = settled(run.input().arrive(nothing())).result();   // taken while the round runs
+        later.complete(new Ack.Accepted(flow.got.getFirst().id()));
+        assertTrue(settled(round).succeeded(), "an arrival never delivered does not hold the round");
+        long stored = rt.blobs().objects();
+        busy(settled(unused.deliver(Headers.empty(), Props.empty(), body("too late"))), "it lapsed with its round");
+        assertEquals(stored, rt.blobs().objects(), "nothing is stored for it");
+        assertEquals(1, flow.got.size());
         stopped(run);
     }
 
@@ -637,17 +734,29 @@ public abstract class AdapterContract {
         assertEquals(1, closes.get(), "the part is closed once");
     }
 
-    /** A fresh adapter, begun over the case's scope; the case is skipped when it does not receive. */
+    /** A fresh adapter, begun over the case's scope; the case is skipped when it does not receive, or receives in rounds. */
     private Receives begun() {
         Adapter adapter = adapter();
-        receiving(adapter.describe());
+        Description d = receiving(adapter.describe());
+        assumeTrue(d.receive().orElseThrow().mode() != Mode.ROUNDS, "adapter '" + d.type() + "' receives in rounds");
         adapter.begin(scopes.adapter(adapter, adapter.describe()));
         return (Receives) adapter;
     }
 
-    /** The description of the adapter under test; the case is skipped when it does not receive. */
-    private Description receiving() {
-        return receiving(adapter().describe());
+    /** A fresh adapter, begun over the case's scope; the case is skipped when it does not receive in rounds. */
+    private Receives roundsBegun() {
+        Adapter adapter = adapter();
+        Description d = receiving(adapter.describe());
+        assumeTrue(d.receive().orElseThrow().mode() == Mode.ROUNDS, "adapter '" + d.type() + "' does not receive in rounds");
+        adapter.begin(scopes.adapter(adapter, adapter.describe()));
+        return (Receives) adapter;
+    }
+
+    /** The description of the adapter under test; the case is skipped when it does not receive, or receives in rounds. */
+    private Description listening() {
+        Description d = receiving(adapter().describe());
+        assumeTrue(d.receive().orElseThrow().mode() != Mode.ROUNDS, "adapter '" + d.type() + "' receives in rounds");
+        return d;
     }
 
     private static Description receiving(Description d) {
@@ -762,6 +871,16 @@ public abstract class AdapterContract {
             Thread.onSpinWait();
             Thread.yield();
         }
+    }
+
+    /** Fails unless {@code f} failed with {@link Refused} {@code BUSY}. */
+    private static void busy(Future<?> f, String why) {
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, f.cause(), why).reason(), why);
+    }
+
+    /** The bodies the flow got, sorted. */
+    private List<String> bodies(Flow flow) {
+        return flow.got.stream().map(e -> settled(rt.blobs().read(e.body().key())).result().toString()).sorted().toList();
     }
 
     private static ReadStream<Buffer> body(String text) {
