@@ -15,6 +15,7 @@ import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeTimer;
+import dev.rail8.testkit.OneContext;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -54,6 +55,7 @@ class SharedHttpPortTest {
     final FakeTimer timer = new FakeTimer(clock);
     final SharedHttpPort port = new SharedHttpPort(vertx, timer, "127.0.0.1", 0, DRAIN);
     final HttpClientAgent client = vertx.createHttpClient();
+    final Context calls = vertx.getOrCreateContext();   // every client call is wired in one task on this context, so its body() is set before the response comes
 
     @AfterEach void close() {
         port.close().await();
@@ -76,9 +78,9 @@ class SharedHttpPortTest {
 
     /** {@code status body} of a request sent by {@code client}, or the failure's class when it got no response. */
     String call(HttpClientAgent client, HttpMethod method, String path) {
-        Future<String> answer = client.request(method, port.port(), "127.0.0.1", path)
+        Future<String> answer = OneContext.call(calls, () -> client.request(method, port.port(), "127.0.0.1", path)
                 .compose(req -> req.send().compose(res -> res.body().map(body -> res.statusCode() + " " + body
-                        + (res.getHeader("retry-after") == null ? "" : " retry-after=" + res.getHeader("retry-after")))));
+                        + (res.getHeader("retry-after") == null ? "" : " retry-after=" + res.getHeader("retry-after"))))));
         try {
             return answer.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
         } catch (Exception failed) {
@@ -210,8 +212,8 @@ class SharedHttpPortTest {
         CompletableFuture<HttpServerRequest> taken = new CompletableFuture<>();
         CompletableFuture<Context> on = new CompletableFuture<>();
         HttpIngress.Mount mount = port.mount("http", in("slow", "/slow"), req -> { on.complete(Vertx.currentContext()); taken.complete(req); }).await();
-        Future<String> pending = client.request(HttpMethod.POST, port.port(), "127.0.0.1", "/http/slow")
-                .compose(req -> req.send().compose(res -> res.body().map(body -> res.statusCode() + " " + body)));
+        Future<String> pending = OneContext.call(calls, () -> client.request(HttpMethod.POST, port.port(), "127.0.0.1", "/http/slow")
+                .compose(req -> req.send().compose(res -> res.body().map(body -> res.statusCode() + " " + body))));
         HttpServerRequest req = taken.get(10, TimeUnit.SECONDS);
 
         Future<Void> closed = mount.close();
@@ -234,8 +236,8 @@ class SharedHttpPortTest {
         listen(Set.of());
         CompletableFuture<HttpServerRequest> taken = new CompletableFuture<>();
         HttpIngress.Mount mount = port.mount("http", in("stuck", "/stuck"), taken::complete).await();
-        Future<String> pending = client.request(HttpMethod.POST, port.port(), "127.0.0.1", "/http/stuck")
-                .compose(req -> req.send().compose(res -> res.body().map(body -> res.statusCode() + " " + body)));
+        Future<String> pending = OneContext.call(calls, () -> client.request(HttpMethod.POST, port.port(), "127.0.0.1", "/http/stuck")
+                .compose(req -> req.send().compose(res -> res.body().map(body -> res.statusCode() + " " + body))));
         taken.get(10, TimeUnit.SECONDS);
 
         Future<Void> closed = mount.close();
@@ -257,7 +259,7 @@ class SharedHttpPortTest {
             taken.complete(req);
         }).await();
         HttpClientAgent sender = vertx.createHttpClient();
-        sender.request(HttpMethod.POST, port.port(), "127.0.0.1", "/http/stuck").compose(req -> req.send());
+        OneContext.call(calls, () -> sender.request(HttpMethod.POST, port.port(), "127.0.0.1", "/http/stuck").compose(req -> req.send()));
         taken.get(10, TimeUnit.SECONDS);
 
         Future<Void> closed = mount.close();
