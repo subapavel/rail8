@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static dev.rail8.runtime.adapter.NativeInputTest.inherited;
@@ -172,6 +173,13 @@ class NativeProducerTest {
                 return Future.succeededFuture();
             }
         };
+        Send failing = new Send() {
+            @Override public Future<Envelope> send(Envelope out, Use use, Dispatch message) { throw new NoClassDefFoundError("gone"); }
+            @Override public Future<Void> close() {
+                closed.add("failing");
+                return Future.succeededFuture();
+            }
+        };
         Envelope e = rt.ingress("shop/out", Headers.empty(), Buffer.buffer("x"));
         Call call = new Call("shop/out", "post", Map.of(), 1024, Optional.empty());
 
@@ -179,12 +187,16 @@ class NativeProducerTest {
         Future<Envelope> threw = first.send(e, call);
         NativeProducer second = (NativeProducer) component(byUrl(), silent).producer(connection(Map.of("url", "http://erp.example")));
         Future<Envelope> none = second.send(e, call);
+        NativeProducer third = (NativeProducer) component(byUrl(), failing).producer(connection(Map.of("url", "http://erp.example")));
+        Future<Envelope> error = third.send(e, call);
         first.close().await();
         second.close().await();
+        third.close().await();
 
         assertInstanceOf(IllegalArgumentException.class, threw.cause());
         assertInstanceOf(IllegalStateException.class, none.cause());
-        assertEquals(List.of("throwing", "silent"), closed, "no send is left open");
+        assertInstanceOf(NoClassDefFoundError.class, error.cause(), "an Error of the adapter's code fails the send too");
+        assertEquals(List.of("throwing", "silent", "failing"), closed, "no send is left open");
     }
 
     @Test
@@ -235,6 +247,30 @@ class NativeProducerTest {
         refused.forEach(t -> assertInstanceOf(IllegalStateException.class, t, "an answer the side does not allow fails"));
         oneWay.close().await();
         requestReply.close().await();
+    }
+
+    @Test
+    void aSendWhoseFutureCallsItsHandlerTwiceCountsOnceAndThePartClosesAfterIt() throws Exception {
+        AtomicReference<Dispatch> seen = new AtomicReference<>();
+        List<String> closed = new CopyOnWriteArrayList<>();
+        Send part = new Send() {
+            @Override public Future<Envelope> send(Envelope out, Use use, Dispatch message) {
+                seen.set(message);
+                return Future.succeededFuture(message.sent(out.headers(), out.props(), out.keys()));
+            }
+            @Override public Future<Void> close() {
+                closed.add("closed");
+                return Future.succeededFuture();
+            }
+        };
+        NativeProducer producer = (NativeProducer) component(byUrl(), part).producer(connection(Map.of("url", "http://erp.example")));
+        Envelope e = rt.ingress("shop/out", Headers.empty(), Buffer.buffer("x"));
+        Envelope sent = producer.send(e, new Call("shop/out", "post", Map.of(), 1024, Optional.empty())).await();
+
+        ((NativeDispatch) seen.get()).handle(Future.succeededFuture(sent));   // the adapter's future calls the handler again
+
+        producer.close().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);   // counted twice, it would never close
+        assertEquals(List.of("closed"), closed);
     }
 
     @Test

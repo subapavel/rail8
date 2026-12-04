@@ -124,8 +124,8 @@ final class EnvironmentSends implements ConnectionSends {
         try {
             connection = Serving.connection(key, adapter, component.forms(), Direction.OUT, values.values(), secrets, handed);
             out = new Outbound(Optional.of(connection));
+            target = Objects.requireNonNull(component.target(out), "the adapter's target answered null");   // before a part is built that a refusal would leave open
             producer = Objects.requireNonNull(component.producer(out), "the adapter built no producer");
-            target = Objects.requireNonNull(component.target(out), "the adapter's target answered null");
         } catch (RuntimeException refused) {
             throw cannot(key, "left out by this node: its producer could not be built (" + refused.getClass().getSimpleName() + ")");
         }

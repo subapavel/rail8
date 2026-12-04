@@ -420,7 +420,7 @@ public final class TestScopes implements Scopes {
             Future<Envelope> sent;
             try {
                 sent = part.send(dispatch.out, use, dispatch);
-            } catch (RuntimeException thrown) {
+            } catch (RuntimeException | Error thrown) {   // an Error of the adapter's code too, as on the node
                 dispatch.settled();
                 return Future.failedFuture(thrown);
             }
@@ -449,7 +449,7 @@ public final class TestScopes implements Scopes {
             Future<Void> done;
             try {
                 done = Objects.requireNonNullElse(part.close(), Future.succeededFuture());
-            } catch (RuntimeException thrown) {
+            } catch (RuntimeException | Error thrown) {
                 done = Future.failedFuture(thrown);
             }
             done.onComplete(closed);
@@ -545,14 +545,13 @@ public final class TestScopes implements Scopes {
         @Override
         public void handle(AsyncResult<Envelope> settled) {
             settled();
-            if (settled.failed()) outcome.fail(settled.cause());
-            else if (settled.result() != null && settled.result() == produced) outcome.complete(settled.result());
-            else outcome.fail(new IllegalStateException("the send of message " + out.id() + " completed with an envelope its dispatch did not produce"));
+            if (settled.failed()) outcome.tryFail(settled.cause());
+            else if (settled.result() != null && settled.result() == produced) outcome.tryComplete(settled.result());
+            else outcome.tryFail(new IllegalStateException("the send of message " + out.id() + " completed with an envelope its dispatch did not produce"));
         }
 
         void settled() {
-            state.set(SETTLED);
-            run.left();
+            if (state.getAndSet(SETTLED) != SETTLED) run.left();   // once, also for a future that calls its handler twice
         }
     }
 
