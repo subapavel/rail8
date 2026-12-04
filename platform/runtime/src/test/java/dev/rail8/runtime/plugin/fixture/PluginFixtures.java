@@ -37,6 +37,10 @@ import dev.rail8.api.adapter.Receives;
 import dev.rail8.api.adapter.Send;
 import dev.rail8.api.adapter.SendSide;
 import dev.rail8.api.adapter.Sends;
+import dev.rail8.api.adapter.Dispatch;
+import dev.rail8.api.adapter.Use;
+import dev.rail8.api.NackException;
+import dev.rail8.api.Timer;
 import dev.rail8.api.plugin.AdminReply;
 import dev.rail8.api.plugin.AdminRequest;
 import dev.rail8.api.plugin.AdminService;
@@ -50,9 +54,15 @@ import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Settings;
 import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
+import io.vertx.core.http.HttpClient;
+import io.vertx.core.http.HttpClientRequest;
+import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpServer;
+import io.vertx.core.http.RequestOptions;
 import io.vertx.core.Vertx;
 
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -669,7 +679,7 @@ public final class PluginFixtures {
         }
     }
 
-    /** An adapter of type {@code outlet} that sends one way to a URL: a send side, which this node does not run yet. */
+    /** An adapter of type {@code outlet} that posts each message, one way, to the URL of its connection. */
     public static final class Outlet implements Sends {
         static final Field<String> URL = Field.text("url", "URL", "Where it sends.").required().out().server();
 
@@ -680,7 +690,69 @@ public final class PluginFixtures {
         }
 
         @Override public Send send(ConnectionScope connection) {
-            throw new IllegalStateException("no node runs a send part yet");
+            return new OutletSend(connection, URI.create(connection.get(URL)));
+        }
+    }
+
+    /**
+     * The send part of an {@link Outlet} connection: posts the body with its headers; a 2xx sends the message, any other status
+     * fails it, retryably for a 5xx. A send still open at its deadline is cut, re-read on the adapter's timer, and fails
+     * retryably; a request obtained after the cut is reset unsent. A failure to reach the partner reports the connection broken.
+     */
+    public static final class OutletSend implements Send {
+        private final ConnectionScope connection;
+        private final URI url;
+        private final HttpClient client;
+
+        OutletSend(ConnectionScope connection, URI url) {
+            this.connection = connection;
+            this.url = url;
+            this.client = connection.adapter().vertx().createHttpClient();
+        }
+
+        @Override public Future<Envelope> send(Envelope out, Use use, Dispatch message) {
+            Promise<Envelope> outcome = Promise.promise();
+            cutAtDeadline(outcome, message);
+            RequestOptions options = new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI(url.toString());
+            out.headers().asMap().forEach(options::putHeader);
+            client.request(options).onComplete(obtained -> {
+                if (obtained.failed()) {
+                    connection.broken(obtained.cause());
+                    outcome.tryFail(new NackException("message " + out.id() + " not sent: " + obtained.cause().getMessage(), true));
+                } else if (outcome.future().isComplete()) {
+                    obtained.result().reset();   // obtained after the cut: never sent
+                } else {
+                    HttpClientRequest request = obtained.result();
+                    outcome.future().onFailure(cut -> request.reset());
+                    request.send(out.body().open()).onComplete(answered -> {
+                        if (answered.failed()) {
+                            outcome.tryFail(new NackException("message " + out.id() + " not sent: " + answered.cause().getMessage(), true));
+                        } else if (answered.result().statusCode() / 100 == 2) {
+                            if (!outcome.future().isComplete()) outcome.tryComplete(message.sent(out.headers(), out.props(), out.keys()));
+                        } else {
+                            int status = answered.result().statusCode();
+                            outcome.tryFail(new NackException("message " + out.id() + " refused with " + status, status >= 500));
+                        }
+                    });
+                }
+            });
+            return outcome.future();
+        }
+
+        /** Fails the send retryably once its deadline has no time left, re-reading the deadline whenever the time left ran out. */
+        private void cutAtDeadline(Promise<Envelope> outcome, Dispatch message) {
+            if (outcome.future().isComplete()) return;
+            Duration left = message.deadline().remaining();
+            if (!left.isPositive()) {
+                outcome.tryFail(new NackException("message " + message.messageId() + " cut at its deadline", true));
+                return;
+            }
+            Timer.Cancellable cut = connection.adapter().timer().schedule(left, () -> cutAtDeadline(outcome, message));
+            outcome.future().onComplete(done -> cut.cancel());
+        }
+
+        @Override public Future<Void> close() {
+            return client.close();
         }
     }
 

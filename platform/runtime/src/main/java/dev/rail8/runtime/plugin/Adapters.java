@@ -21,8 +21,8 @@ import java.util.function.Supplier;
 
 /**
  * The adapters a node finds ({@link Adapter}, by {@link ServiceLoader}) and the checks they pass when they load: the
- * description answers, matches the class and was built against this node's api; a side this node runs; a receive side on
- * the node's HTTP port has the address field and presents what the port reads.
+ * description answers, matches the class and was built against this node's api; a receive side this node runs; a receive
+ * side on the node's HTTP port has the address field and presents what the port reads.
  */
 final class Adapters {
 
@@ -89,9 +89,6 @@ final class Adapters {
         if (d.send().isPresent() != adapter instanceof Sends) {
             throw new IllegalArgumentException(at + (adapter instanceof Sends ? "implements Sends but declares no send side"
                     : "declares a send side but does not implement Sends"));
-        }
-        if (d.send().isPresent()) {
-            throw new IllegalArgumentException(at + "declares a send side, which this node does not run yet");
         }
         Optional<ReceiveSide> in = d.receive();
         if (in.isPresent() && in.get().mode() == Mode.ROUNDS) {

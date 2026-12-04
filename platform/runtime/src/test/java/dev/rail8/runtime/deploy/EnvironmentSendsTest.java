@@ -16,6 +16,7 @@ import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.core.flow.ConnectionSends;
+import dev.rail8.runtime.adapter.SendGeneration;
 import dev.rail8.runtime.config.ConnectionState;
 import dev.rail8.runtime.config.InMemoryEnvironment;
 import dev.rail8.testkit.FakeClock;
@@ -82,6 +83,21 @@ class EnvironmentSendsTest {
         assertFalse(web.built.get(1).closeCalled);
         fresh.settled();
         assertFalse(web.built.get(1).closeCalled, "the producer in force stays");
+    }
+
+    @Test
+    void aProducerThatReportedItsConnectionBrokenIsReplacedRetiredAndClosesOnceItsAttemptsSettled() {
+        environment.connection(KEY, values(1, "https://erp.example"));
+        ConnectionSends.Attempt old = sends.attempt(KEY, "web", WITHIN);
+        web.built.getFirst().broken = true;
+        ConnectionSends.Attempt fresh = sends.attempt(KEY, "web", WITHIN);
+        assertEquals(2, web.built.size(), "the same version, built again");
+        assertTrue(web.built.getFirst().retired, "from now on a break of the old part changes nothing");
+        assertFalse(web.built.getFirst().closeCalled, "the old part serves its attempt until it settled");
+        old.settled();
+        assertTrue(web.built.getFirst().closeCalled);
+        assertSame(fresh.producer(), sends.attempt(KEY, "web", WITHIN).producer(), "the fresh part, unbroken, stays");
+        assertFalse(web.built.get(1).retired);
     }
 
     @Test
@@ -241,16 +257,20 @@ class EnvironmentSendsTest {
         @Override public Future<Health> health() { return Future.succeededFuture(Health.up()); }
     }
 
-    /** A producer that records its close. */
-    static final class Built implements Producer {
+    /** A producer, one generation of a send part, that records its close and its retirement and can report a break. */
+    static final class Built implements Producer, SendGeneration {
         final Outbound out;
         volatile boolean closeCalled;
+        volatile boolean broken;
+        volatile boolean retired;
 
         Built(Outbound out) {
             this.out = out;
         }
 
         @Override public Future<Envelope> send(Envelope e, Call call) { return Promise.<Envelope>promise().future(); }
+        @Override public boolean broken() { return broken; }
+        @Override public void retire() { retired = true; }
         @Override public Future<Void> close() {
             closeCalled = true;
             return Future.succeededFuture();

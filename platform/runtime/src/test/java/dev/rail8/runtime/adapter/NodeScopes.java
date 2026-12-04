@@ -1,6 +1,15 @@
 package dev.rail8.runtime.adapter;
 
 import dev.rail8.api.Ack;
+import dev.rail8.api.Call;
+import dev.rail8.api.Connection;
+import dev.rail8.api.Deadline;
+import dev.rail8.api.Outbound;
+import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.ConnectionScope;
+import dev.rail8.api.adapter.Sends;
+import dev.rail8.api.settings.Direction;
+import dev.rail8.testkit.SendRun;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.adapter.AdapterScope;
@@ -21,13 +30,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
-/** The node's own scopes, for the contract suite: each adapter as the node's component, each build its consumer. */
+/**
+ * The node's own scopes, for the contract suite: each adapter as the node's component, each receive build its consumer and
+ * each send build its producer.
+ */
 @SuppressWarnings("deprecation")   // the node hands an input's values over as the legacy path does
 final class NodeScopes implements Scopes {
 
     private final FakeRuntime rt;
     private final Vertx vertx;
-    private final Map<Receives, AdapterComponent> components = new HashMap<>();
+    private final Map<Adapter, AdapterComponent> components = new HashMap<>();
 
     NodeScopes(FakeRuntime rt, Vertx vertx) {
         this.rt = rt;
@@ -35,13 +47,13 @@ final class NodeScopes implements Scopes {
     }
 
     /** The node's component of {@code adapter}, built once. */
-    synchronized AdapterComponent component(Receives adapter, Description description) {
+    synchronized AdapterComponent component(Adapter adapter, Description description) {
         return components.computeIfAbsent(adapter, a -> new AdapterComponent(a, description,
                 new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE)));
     }
 
     @Override
-    public AdapterScope adapter(Receives adapter, Description description) {
+    public AdapterScope adapter(Adapter adapter, Description description) {
         return component(adapter, description).scope();
     }
 
@@ -54,6 +66,25 @@ final class NodeScopes implements Scopes {
             @Override public Future<Void> start() { return consumer.start(); }
             @Override public Future<Void> stop() { return consumer.stop(); }
             @Override public Future<Void> broken() { return consumer.broken(); }
+        };
+    }
+
+    @Override
+    public SendRun send(Sends adapter, Description description, String key, Map<String, Object> connection) {
+        NativeProducer producer = (NativeProducer) component(adapter, description).producer(new Outbound(Optional.of(new Connection(key, connection, Map.of()))));
+        return new SendRun() {
+            @Override public ConnectionScope connection() { return producer.connection(); }
+
+            @Override
+            public Future<Envelope> send(Envelope e, String step, Map<String, Object> settings, long maxReplyBytes, Deadline deadline) {
+                Map<String, Object> values = new HashMap<>(description.forms().flow().defaults(Direction.OUT));
+                values.putAll(settings);
+                return producer.send(e, new Call(e.flow(), step, values, maxReplyBytes, Optional.empty()), deadline);
+            }
+
+            @Override public Future<Void> close() { return producer.close(); }
+
+            @Override public boolean broken() { return producer.broken(); }
         };
     }
 

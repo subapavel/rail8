@@ -1,6 +1,20 @@
 package dev.rail8.testkit;
 
 import dev.rail8.api.Ack;
+import dev.rail8.api.Envelope;
+import dev.rail8.api.NackException;
+import dev.rail8.api.Timer;
+import dev.rail8.api.adapter.ConnectionScope;
+import dev.rail8.api.adapter.Dispatch;
+import dev.rail8.api.adapter.Send;
+import dev.rail8.api.adapter.SendSide;
+import dev.rail8.api.adapter.Sends;
+import io.vertx.core.Promise;
+import org.jspecify.annotations.Nullable;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collector;
 import dev.rail8.api.CredentialKind;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Presented;
@@ -26,27 +40,35 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * An adapter of type {@code memory} whose partner is in memory: a caller hands a message to the input that listens on a
- * queue ({@link #send}). It listens on every node, receives a request and answers it or takes a message one way, and presents
- * the kinds it was built with. Its part listens on its queue from its start until its stop; a message sent to a queue nothing
- * listens on fails. It shows the smallest receive side, and the tests of the platform run the contract suite over it.
+ * An adapter of type {@code memory} whose partners are in memory. On the receive side a caller hands a message to the input
+ * that listens on a queue ({@link #send}): it listens on every node, receives a request and answers it or takes a message one
+ * way, and presents the kinds it was built with. Its part listens on its queue from its start until its stop; a message sent
+ * to a queue nothing listens on fails. On the send side a connection sends to the partner its {@link #PARTNER} names
+ * ({@link #partner}): each send streams the message's body to the partner, ends with the partner's reply or one way when it
+ * gives none, and is cut, failing retryably, once its deadline has no time left, re-read on the adapter's timer. It shows the
+ * smallest receive side and send side, and the tests of the platform run the contract suite over it.
  *
  * @since 0.5
  */
-public final class InMemoryAdapter implements Receives {
+public final class InMemoryAdapter implements Receives, Sends {
 
     /** The queue an input listens on: a flow-form field serving in. */
     public static final Field<String> QUEUE = Field.text("queue", "Queue", "The in-memory queue the input listens on.").required().in();
 
-    private static final Forms FORMS = new Forms(Settings.NONE, Settings.of(QUEUE), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION));
+    /** The partner a connection sends to: a connection-form field serving out. */
+    public static final Field<String> PARTNER = Field.text("partner", "Partner", "The in-memory partner the connection sends to.").required().out();
+
+    private static final Forms FORMS = new Forms(Settings.of(PARTNER), Settings.of(QUEUE),
+            Map.of(Direction.IN, Forms.Reach.NO_CONNECTION, Direction.OUT, Forms.Reach.CONNECTION));
 
     private final Description description;
     private final Map<String, InputScope> listening = new ConcurrentHashMap<>();
+    private final Map<String, InMemoryPartner> partners = new ConcurrentHashMap<>();
 
     /** An in-memory adapter whose callers present {@code kinds}. */
     public InMemoryAdapter(CredentialKind... kinds) {
         this.description = Description.of("memory", Adapter.API).forms(FORMS)
-                .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).presents(kinds)).build();
+                .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).presents(kinds)).send(SendSide.of(Exchange.BOTH)).build();
     }
 
     @Override
@@ -84,5 +106,76 @@ public final class InMemoryAdapter implements Receives {
         if (input == null) return Future.failedFuture(new IllegalStateException("nothing listens on queue " + queue));
         body.pause();
         return input.arrive(presented).compose(arrival -> arrival.deliver(headers, Props.empty(), body));
+    }
+
+    /** The partner {@code name}, made the first time it is named. */
+    public InMemoryPartner partner(String name) {
+        return partners.computeIfAbsent(Objects.requireNonNull(name, "name"), n -> new InMemoryPartner());
+    }
+
+    @Override
+    public Send send(ConnectionScope connection) {
+        String name = connection.get(PARTNER);
+        Timer timer = connection.adapter().timer();
+        return (out, use, message) -> new Sending(partner(name), timer, out, message).start();
+    }
+
+    /** One send to a partner: the body read, taken by the partner, and cut once the deadline has no time left. */
+    private static final class Sending {
+        private final InMemoryPartner partner;
+        private final Timer timer;
+        private final Envelope out;
+        private final Dispatch message;
+        private final Promise<Envelope> outcome = Promise.promise();
+        private Timer.@Nullable Cancellable cut;
+
+        Sending(InMemoryPartner partner, Timer timer, Envelope out, Dispatch message) {
+            this.partner = partner;
+            this.timer = timer;
+            this.out = out;
+            this.message = message;
+        }
+
+        Future<Envelope> start() {
+            reread();
+            out.body().open().collect(Collector.of(Buffer::buffer, Buffer::appendBuffer, Buffer::appendBuffer)).onComplete(read -> {
+                if (read.failed()) {
+                    end(Future.failedFuture(read.cause()));
+                } else if (!message.deadline().remaining().isPositive()) {   // obtained after the deadline: it never reaches the partner
+                    end(Future.failedFuture(new NackException("message " + out.id() + " not sent: its deadline passed", true)));
+                } else {
+                    partner.take(out.headers(), read.result()).onComplete(answered -> answer(answered.result()));
+                }
+            });
+            return outcome.future();
+        }
+
+        /** The partner's answer: its reply, or the message taken one way. */
+        private synchronized void answer(Optional<Buffer> reply) {
+            if (outcome.future().isComplete()) return;   // cut before the partner answered
+            if (cut != null) cut.cancel();
+            if (reply.isEmpty()) {
+                outcome.complete(message.sent(out.headers(), out.props(), out.keys()));
+            } else {
+                message.reply(Headers.empty(), out.props(), out.keys(), new ChunkedReadStream(List.of(reply.get())))
+                        .onComplete(outcome::tryComplete, outcome::tryFail);   // a cut while the reply streams in has ended the send
+            }
+        }
+
+        /** Re-reads the deadline: cuts the send once no time is left, else looks again when the time left has run out. */
+        private synchronized void reread() {
+            if (outcome.future().isComplete()) return;
+            Duration left = message.deadline().remaining();
+            if (left.isPositive()) {
+                cut = timer.schedule(left, this::reread);
+            } else {
+                outcome.tryFail(new NackException("message " + out.id() + " cut at its deadline", true));
+            }
+        }
+
+        private synchronized void end(Future<Envelope> result) {
+            if (cut != null) cut.cancel();
+            result.onComplete(outcome::tryComplete, outcome::tryFail);
+        }
     }
 }
