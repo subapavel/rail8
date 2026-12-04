@@ -25,12 +25,13 @@ import java.util.TreeMap;
  * {@code transaction_timeout}, idle time between statements included), so a tick the node abandoned keeps its locks and its
  * connection no longer than that; one that still commits after the node gave up on it releases nothing a later call granted. Its first
  * statement after that locks the claimant's own row in {@code nodes} {@code for key share}, which conflicts with the {@code for
- * update} a join of the same node id or a peer's release takes first, and then the claimed rows {@code for update skip locked},
+ * update} a join of the same node id takes first, and then the claimed rows {@code for update skip locked},
  * in key order; it answers the keys it locked. Then the incarnation's holdings that the node has not adopted, granted by an
  * earlier call than this one, are released, skipping those another transaction holds (a later tick releases them). Then the last
- * statement grants only the keys the first one locked, reading a snapshot taken after those locks: a join, a release or a
- * claimant that committed meanwhile is seen and never overwritten, and a join or a release that came after waits for this
- * transaction. A renew does not wait for the key share: it changes no key.
+ * statement grants only the keys the first one locked, reading a snapshot taken after those locks: a join or a claimant that
+ * committed meanwhile is seen and never overwritten, and a join that came after waits for this transaction. A renew and a peer's
+ * release do not wait for the key share: they change no key. So a grant can still go to an incarnation a peer released while it
+ * ran; that holder is fenced already, and whoever takes the place from it next waits for its fence.
  *
  * @since 0.1
  */

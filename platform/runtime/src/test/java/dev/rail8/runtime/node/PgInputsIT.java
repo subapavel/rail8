@@ -243,8 +243,13 @@ class PgInputsIT extends InputsContract {
         }
     }
 
+    /**
+     * A peer's release does not wait for a grant's key share on the row it releases (a deploy's write holds the same lock, and
+     * never holds back a release), so the grant may still go to the released incarnation. That holder is fenced; the next
+     * holder takes the place from it only after its fence.
+     */
     @Test
-    void aPeersReleaseWaitsForAGrantToTheIncarnationItReleasesAndTheNextGrantWaitsForItsFence() {
+    void aGrantToAnIncarnationAPeerReleasesMeanwhileIsTakenOverOnlyAfterItsFence() {
         put(P, "shop/orders", REV, Mode.CONNECTION);
         long a = join("n-a");
         long b = join("n-b");
@@ -254,12 +259,9 @@ class PgInputsIT extends InputsContract {
         try {
             Future<Inputs.Tick> grant = inputs.tick("n-a", a, 1, F, List.of(new Claim(P, REV)), Set.of());
             waitUntil("advisory");   // a's grant holds a's row for key share and waits in its last statement
-            Future<List<String>> released = membership().release(List.of("n-a"));
-            waitUntil("tuple|transactionid");
-            assertFalse(released.isComplete(), "the peer's release waits for the grant to the incarnation it releases");
+            assertEquals(List.of("n-a"), await(membership().release(List.of("n-a"))), "the peer's release does not wait for the grant");
             admin.query("select pg_advisory_unlock(655)").execute().await();
-            assertEquals(1, await(grant).granted().size(), "the grant committed first");
-            assertEquals(List.of("n-a"), await(released), "and the release after it");
+            assertEquals(1, await(grant).granted().size(), "the grant to the released incarnation commits");
         } finally {
             releaseGrants();
         }
