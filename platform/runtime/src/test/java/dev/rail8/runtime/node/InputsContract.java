@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -307,5 +308,62 @@ abstract class InputsContract {
         long again = join("n-a");   // a stamp of a holding still in its wait
         time(L.plusSeconds(1));
         assertEquals(Duration.ofSeconds(40), grant("n-a", again, F, P).handoff(), "the longer of the waits left and the stamped holder's fence");
+    }
+    Optional<Duration> barrier(String flow, String revision, String place) {
+        return await(inputs().barrier(flow, revision, place));
+    }
+
+    @Test
+    void aGenerationWhosePlaceRowIsNotYetOfItsRevisionIsBarred() {
+        String q = "partner-sftp|other";
+        assertEquals(Optional.empty(), barrier("shop/orders", "rev-2", P), "no row yet: the deploy that names it has not committed");
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        assertEquals(Optional.empty(), barrier("shop/orders", "rev-2", P), "the row is of the revision before");
+        put(P, "shop/orders", "rev-2", Mode.CONNECTION);
+        put(q, "shop/orders", REV, Mode.CONNECTION);
+        assertEquals(Optional.empty(), barrier("shop/orders", "rev-2", P), "the flow's old place is still in use: not committed yet either");
+        gone(q);
+        assertEquals(Optional.of(Duration.ZERO), barrier("shop/orders", "rev-2", P), "its own row in use, the old place gone and free: clear");
+        gone(P);
+        assertEquals(Optional.empty(), barrier("shop/orders", "rev-2", P), "its own row gone: barred");
+        put(P, "shop/returns", "rev-2", Mode.CONNECTION);
+        assertEquals(Optional.empty(), barrier("shop/orders", "rev-2", P), "its place moved to another flow: barred");
+        assertEquals(Optional.of(Duration.ZERO), barrier("shop/orders", "rev-2", null), "a flow whose input is not exclusive asks only for the old rows");
+    }
+
+    @Test
+    void aGenerationWaitsWhileAGoneRowOfItsFlowUnderAnotherRevisionIsHeldByALiveHolder() {
+        String q = "partner-sftp|other";
+        put(q, "shop/orders", REV, Mode.CONNECTION);
+        long a = join("n-a");
+        long b = join("n-b");
+        Holding old = claim("n-a", a, q).get(0);
+        put(P, "shop/orders", "rev-2", Mode.CONNECTION);
+        gone(q);   // the deploy moved the flow's place
+        assertEquals(Optional.empty(), barrier("shop/orders", "rev-2", P), "the old reader still drains: barred");
+        assertEquals(Optional.empty(), barrier("shop/orders", "rev-2", null), "in any mode, a listening one too");
+        time(L.multipliedBy(4));
+        assertTrue(await(membership().renew("n-b", b, L)).renewed(), "fixture: b is live");
+        assertEquals(Optional.empty(), barrier("shop/orders", "rev-2", P), "a holder whose lease merely ran out still holds it");
+        assertTrue(release("n-a", a, old), "the old reader drained and released");
+        assertEquals(Optional.of(Duration.ZERO), barrier("shop/orders", "rev-2", P), "released voluntarily: clear at once");
+        assertEquals(Optional.of(Duration.ZERO), barrier("shop/orders", "rev-2", null), "a listening generation of that revision too");
+        assertEquals(Optional.empty(), barrier("shop/orders", REV, null), "while a generation of the revision before waits for the new row");
+    }
+
+    @Test
+    void aGoneRowWhoseHolderWasReleasedByAPeerClearsTheBarrierAfterItsFence() {
+        String q = "partner-sftp|other";
+        put(q, "shop/orders", REV, Mode.CONNECTION);
+        Duration longer = Duration.ofSeconds(40);
+        long a = join("n-a");
+        grant("n-a", a, longer, q);
+        long b = join("n-b");
+        put(P, "shop/orders", "rev-2", Mode.CONNECTION);
+        gone(q);
+        time(L.plusSeconds(1));
+        assertTrue(await(membership().renew("n-b", b, L)).renewed(), "fixture: b is live");
+        assertEquals(List.of("n-a"), await(membership().release(List.of("n-a"))), "a peer releases a's row");
+        assertEquals(Optional.of(longer), barrier("shop/orders", "rev-2", P), "clear once the old holder's own fence has passed");
     }
 }

@@ -1,10 +1,12 @@
 package dev.rail8.core.node;
 
 import io.vertx.core.Future;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -106,4 +108,17 @@ public interface Inputs {
      * nothing. True when exactly that holding was held and is now free.
      */
     Future<Boolean> release(String node, long epoch, Holding holding);
+
+    /**
+     * The start barrier of a new generation of {@code flow} at {@code revision}, in any mode: empty while it is barred, else the
+     * wait, on the caller's monotonic clock from the answer, before the generation may start (zero for none). It is barred while
+     * {@code place} is given and its row is missing, gone, or of another flow or revision (the deploy that names this revision
+     * has not committed yet), or while a row naming {@code flow} under another revision is not gone (the same) or is held by a
+     * live incarnation (the old reader still drains). Otherwise the wait is the longest fence of a holder of such a row whose
+     * incarnation was released or replaced, and of a forced handoff such a row has not yet answered: that reader may still read
+     * until then.
+     *
+     * @param place the place of the generation's exclusive input; null for a flow whose input is not exclusive
+     */
+    Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place);
 }

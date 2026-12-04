@@ -8,12 +8,14 @@ import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Tuple;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -84,6 +86,20 @@ public final class PgInputs implements Inputs {
                    handoff_ms = 0
              where place = $1 and holder_node = $2 and holder_epoch = $3 and holding = $4""";
 
+    /**
+     * The start barrier of flow $1 at revision $2, its exclusive place $3 (null for none): whether that place's row is in use by
+     * that flow and revision; whether a row naming the flow under another revision is in use or held by a live incarnation; and
+     * the longest wait such rows leave: a released or replaced holder's fence, and what a forced handoff left unanswered.
+     */
+    private static final String BARRIER = """
+            select ($3::text is null or exists (select 1 from inputs where place = $3 and flow = $1 and revision = $2 and not gone)) as mine,
+                   exists (select 1 from inputs i
+                            where i.flow = $1 and i.revision <> $2
+                              and (not i.gone or (i.holder_node is not null and exists (select 1 from nodes n
+                                    where n.node = i.holder_node and n.epoch = i.holder_epoch and n.lease_until is not null)))) as held,
+                   coalesce((select max(case when i.holder_node is null then i.handoff_ms else greatest(i.handoff_ms, i.holder_fence_ms) end)
+                               from inputs i where i.flow = $1 and i.revision <> $2), 0) as wait_ms""";
+
     private final Pool pool;
 
     public PgInputs(Pool pool) {
@@ -104,6 +120,16 @@ public final class PgInputs implements Inputs {
 
     @Override public Future<Boolean> release(String node, long epoch, Holding holding) {
         return pool.preparedQuery(RELEASE).execute(Tuple.of(holding.place(), node, epoch, holding.token())).map(rows -> rows.rowCount() == 1);
+    }
+
+    @Override public Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place) {
+        Objects.requireNonNull(flow, "flow");
+        Objects.requireNonNull(revision, "revision");
+        return pool.preparedQuery(BARRIER).execute(Tuple.of(flow, revision, place)).map(rows -> {
+            Row r = rows.iterator().next();
+            if (!r.getBoolean("mine") || r.getBoolean("held")) return Optional.empty();
+            return Optional.of(Duration.ofMillis(r.getLong("wait_ms")));
+        });
     }
 
     /** The claimed keys {@link #LOCK} locked; none asked, none locked, and nothing sent. */
