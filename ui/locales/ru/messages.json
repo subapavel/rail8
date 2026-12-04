@@ -42,7 +42,7 @@
   "messages.outcome.filtered": "Отфильтровано",
   "messages.outcome.ok": "OK",
   "messages.payload": "Содержимое",
-  "messages.payload.facts": "{type}, {size} Б, {hash}",
+  "messages.payload.facts": "{type}, {size} Б",
   "messages.payload.loading": "Загрузка содержимого",
   "messages.payload.part": "Показаны первые {shown} Б из {size} Б",
   "messages.payload.show": "Показать содержимое после шага {step} попытки {attempt}",

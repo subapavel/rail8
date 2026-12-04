@@ -42,7 +42,7 @@
   "messages.outcome.filtered": "Gefiltert",
   "messages.outcome.ok": "OK",
   "messages.payload": "Payload",
-  "messages.payload.facts": "{type}, {size} B, {hash}",
+  "messages.payload.facts": "{type}, {size} B",
   "messages.payload.loading": "Der Payload wird geladen",
   "messages.payload.part": "Die ersten {shown} B von {size} B werden gezeigt",
   "messages.payload.show": "Payload nach Schritt {step} von Versuch {attempt} zeigen",
