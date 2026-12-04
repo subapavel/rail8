@@ -111,6 +111,8 @@ class HeldConsumerTest {
         volatile BooleanSupplier gate;
         volatile boolean holdStart;
         volatile boolean holdStop;
+        /** When set, start() blocks its caller until it counts down, then completes. */
+        volatile java.util.concurrent.CountDownLatch blockStart;
 
         Inner(int n) { this.n = n; }
 
@@ -119,6 +121,14 @@ class HeldConsumerTest {
         @Override
         public Future<Void> start() {
             log.add("start c" + n + " gate " + open());
+            java.util.concurrent.CountDownLatch block = blockStart;
+            if (block != null) {
+                try {
+                    block.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             if (!holdStart) start.tryComplete();
             return start.future();
         }
@@ -135,6 +145,8 @@ class HeldConsumerTest {
         boolean open() { return gate != null && gate.getAsBoolean(); }
 
         void settle() {
+            java.util.concurrent.CountDownLatch block = blockStart;
+            if (block != null) block.countDown();
             start.tryComplete();
             stop.tryComplete();
         }
@@ -400,6 +412,24 @@ class HeldConsumerTest {
                 log.stream().map(e -> e.replace("start c1 gate true", "start c1 gate false")).toList());
         until(() -> places.of(PLACE).isEmpty(), "the place left");
         assertTrue(generation().start().succeeded(), "a later generation takes the place now");
+    }
+
+    @Test
+    void aStartThatBlocksItsCallerIsBoundedToo() {
+        java.util.concurrent.CountDownLatch block = new java.util.concurrent.CountDownLatch(1);
+        shape = c -> {
+            c.blockStart = block;
+            return c;
+        };
+        HeldConsumer g = claiming(generation());
+        g.granted(new Inputs.Holding(PLACE, 51));
+        until(() -> log.contains("start c1 gate true") && timer.pending() == 1, "c1's start blocks; its bound is scheduled");
+        clock.advance(BOUND);
+        until(() -> g.broken().isComplete(), "stalled at the bound, though its start still blocks");
+        assertInstanceOf(HeldConsumer.StillHeld.class, g.broken().cause());
+        assertFalse(log.contains("release 51"), "the holding is kept");
+        block.countDown();
+        until(() -> log.contains("release 51"), "the start returned: stopped and released");
     }
 
     @Test

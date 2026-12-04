@@ -28,7 +28,7 @@ import java.util.function.UnaryOperator;
  * its place); once it may, after the wait the barrier answered, the place is claimed at the node's ticks. When a tick grants it,
  * on a virtual thread of its own: the node's fence is read (closed: the holding is released and the place claimed again at the
  * next period); the inner consumer is built from {@code build}, given its gate ({@link InputGate}, when it gates its own
- * messages), and started, its start bounded by {@code bound}.
+ * messages), and started on a virtual thread of its own, its start bounded by {@code bound}.
  *
  * <p>The holding is released only once nothing of this generation can still take a message: a start that fails, an inner that
  * breaks ({@link Consumer#broken}) and a stop each close the gate first, stop the inner once its start settled, and release the
@@ -245,7 +245,8 @@ final class HeldConsumer implements Consumer {
             return;
         }
         if (c instanceof InputGate gated) gated.gate(this::takes);
-        Future<Void> call;
+        Promise<Void> starting = Promise.promise();
+        Future<Void> call = starting.future();
         synchronized (this) {
             if (stopping) {   // stop() came while it was granted: the holding goes back unused
                 finish();
@@ -253,22 +254,24 @@ final class HeldConsumer implements Consumer {
             }
             open = true;
             inner = c;
-            call = started = call(c::start);
+            started = call;
         }
         Promise<Void> bounded = Promise.promise();
         Timer.Cancellable limit = timer.schedule(bound, () -> bounded.tryFail(new TimeoutException("its start did not complete within " + bound)));
+        // on a thread of its own, outside the lock: a start that blocks its caller is bounded too, and a stop meanwhile is not held up
+        Thread.ofVirtual().name("rail8-input-" + flow).start(() -> call(c::start).onComplete(starting));
         call.onComplete(r -> {
             if (r.succeeded()) bounded.tryComplete();
             else bounded.tryFail(r.cause());
         });
         bounded.future().otherwiseEmpty().await();
         limit.cancel();
-        if (bounded.future().failed()) {
+        if (bounded.future().failed() && !call.succeeded()) {   // a start that succeeded by now, even past the bound, is used
             if (!call.isComplete()) {
                 stall();
                 return;
             }
-            giveUp(c, call, bounded.future().cause());
+            giveUp(c, call, call.cause());
             return;
         }
         // a break that completed before this listener exists is read at once; a broken() that throws or answers null is a break too
