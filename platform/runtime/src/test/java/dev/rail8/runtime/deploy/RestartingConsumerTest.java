@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -56,8 +57,20 @@ class RestartingConsumerTest {
     final List<LogRecord> logged = new CopyOnWriteArrayList<>();
     /** Strongly held: JUL keeps loggers weakly, and a collected logger loses its handler. */
     final Logger rail8 = Logger.getLogger("dev.rail8");
+    /** When set, a WARNING of the flow is held on the thread that writes it, before it is captured, until this is counted down. */
+    volatile CountDownLatch warningsHeld;
     final Handler capture = new Handler() {
-        @Override public void publish(LogRecord r) { logged.add(r); }
+        @Override public void publish(LogRecord r) {
+            CountDownLatch held = warningsHeld;
+            if (held != null && r.getLevel() == Level.WARNING && r.getMessage().contains(FLOW)) {
+                try {
+                    held.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            logged.add(r);
+        }
         @Override public void flush() {}
         @Override public void close() {}
     };
@@ -80,6 +93,8 @@ class RestartingConsumerTest {
 
     @AfterEach
     void unhook() {
+        CountDownLatch held = warningsHeld;
+        if (held != null) held.countDown();
         built.forEach(Inner::release);
         if (restarting != null) restarting.stop();
         rail8.removeHandler(capture);
@@ -303,6 +318,7 @@ class RestartingConsumerTest {
         waitsFor(Duration.ofSeconds(1), 1);
         clock.advance(Duration.ofSeconds(1));
         waitsFor(Duration.ofSeconds(2), 2);
+        until(() -> !logged(Level.WARNING).isEmpty(), "the WARNING, written after the first failure's next attempt is due");
         assertEquals(1, logged(Level.WARNING).size(), "one WARNING: " + logged);
         LogRecord warning = logged(Level.WARNING).getFirst();
         assertTrue(warning.getMessage().contains("did not start") && warning.getMessage().contains("partner down")
@@ -367,15 +383,19 @@ class RestartingConsumerTest {
         Inner c1 = inner();
         Future<Void> start = restarting(c1, false).start();
         until(start::isComplete, "it runs");
+        warningsHeld = new CountDownLatch(1);   // the break's WARNING comes as late as it may: after all of what follows
         c1.breakNow("the connection dropped");
         waitsFor(Duration.ofSeconds(1), 1);
-        assertEquals(1, c1.stops.get(), "the broken consumer is stopped");
+        until(() -> c1.stops.get() == 1, "the broken consumer is stopped, after its next attempt was made due");
         assertEquals("the connection dropped", restarting.waiting().get().cause().getMessage());
         clock.advance(Duration.ofMillis(999));
         assertEquals(1, built.size(), "not before the delay: " + log);
         clock.advance(Duration.ofMillis(1));
         runs(2);
         assertEquals(List.of("build c1", "start c1", "stop c1", "stopped c1", "build c2", "start c2"), log);
+        assertTrue(logged(Level.WARNING).isEmpty(), "the WARNING is written after the next attempt was made due and the broken one stopped");
+        warningsHeld.countDown();
+        until(() -> !logged(Level.WARNING).isEmpty(), "the WARNING, once let go");
         assertTrue(logged(Level.WARNING).getFirst().getMessage().contains("stopped working"), "" + logged);
     }
 
@@ -387,7 +407,7 @@ class RestartingConsumerTest {
         until(start::isComplete, "the start completes");
         assertTrue(start.succeeded(), "the start itself succeeded");
         waitsFor(Duration.ofSeconds(1), 1);
-        assertEquals(1, c1.stops.get(), "the break was read once the start succeeded: stopped");
+        until(() -> c1.stops.get() == 1, "the break was read once the start succeeded: stopped");
         clock.advance(Duration.ofSeconds(1));
         runs(2);
     }
