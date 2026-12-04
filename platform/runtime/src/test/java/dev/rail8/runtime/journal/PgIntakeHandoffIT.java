@@ -431,6 +431,29 @@ class PgIntakeHandoffIT {
     }
 
     /**
+     * The commit lands and is answered with an error of a refusing class (40003), but the message's record carries an earlier
+     * {@code created_at} than its transaction's start, as a record an epoch earlier whose {@code xmin} shares the id's low 32 bits
+     * would: a trigger moves it back a day at the insert, which keeps the transaction's {@code xmin}. Its {@code xmin} and the
+     * status saying committed do not make it saved: the save fails in doubt, never answered saved.
+     */
+    @Test
+    void aRefusedCommitWhoseRecordIsOlderThanItsTransactionIsInDoubt() throws Exception {
+        db.pool().query("""
+                create function older_record() returns trigger language plpgsql as $$
+                begin new.created_at := new.created_at - interval '1 day'; return new; end $$""").execute().await();
+        db.pool().query("create trigger older_record before insert on messages for each row when (new.id = 'm-epoch') execute function older_record()")
+                .execute().await();
+        PgWire.ErrorReply late = wire.errorReplyTo(PgWire.query("COMMIT"), "40003", "an error after the commit, by the test");
+        Future<String> saved = settled(start("m-epoch", null));
+        late.awaitDone();
+        assertEquals(1, count(db.pool(), "select count(*) from messages where id = $1 and created_at < now() - interval '1 hour'", "m-epoch"),
+                "fixture: the commit landed, its record a day older than its transaction");
+        assertTrue(saved.failed(), "not answered saved: " + saved.result());
+        assertTrue(saved.cause().getMessage().contains("its outcome is asked by pg_xact_status"), "in doubt, not refused: " + saved.cause());
+        hold.releaseAll();
+    }
+
+    /**
      * As above, but another hand-out took the row while the status was asked, and the stale slot comes back only once the flow's
      * other slot runs a message and a third message waits as a plain row its wake found no room for: the stale slot's room back,
      * the worker is woken and claims it.
