@@ -155,7 +155,7 @@ class RoundsConsumerTest {
     }
 
     RoundsConsumer generation() {
-        return new RoundsConsumer(FLOW, NODE, PLACE, "r1", places, () -> Future.succeededFuture(Optional.of(Duration.ZERO)), open -> part,
+        return new RoundsConsumer(FLOW, NODE, PLACE, "r1", EVERY, places, () -> Future.succeededFuture(Optional.of(Duration.ZERO)), open -> part,
                 fence::get, Duration.ofSeconds(30), PERIOD, timer, t -> new IllegalStateException("scrubbed: " + t.getMessage()));
     }
 

@@ -1,0 +1,175 @@
+package dev.rail8.runtime.deploy;
+
+import dev.rail8.api.Component;
+import dev.rail8.api.Headers;
+import dev.rail8.api.Presented;
+import dev.rail8.api.Props;
+import dev.rail8.api.Runtime;
+import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.Arrival;
+import dev.rail8.api.adapter.Description;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.InputScope;
+import dev.rail8.api.adapter.Mode;
+import dev.rail8.api.adapter.Receive;
+import dev.rail8.api.adapter.ReceiveSide;
+import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.plugin.ComponentContext;
+import dev.rail8.api.plugin.HttpIngress;
+import dev.rail8.api.settings.Direction;
+import dev.rail8.api.settings.Forms;
+import dev.rail8.api.settings.Settings;
+import dev.rail8.core.admission.Targets;
+import dev.rail8.core.cache.InMemoryCache;
+import dev.rail8.core.dlq.InMemoryDlq;
+import dev.rail8.core.flow.SequentialIntake;
+import dev.rail8.core.flow.WorkSignals;
+import dev.rail8.core.flow.Workers;
+import dev.rail8.core.queue.InMemoryWorkQueue;
+import dev.rail8.core.record.InMemoryMessageStore;
+import dev.rail8.runtime.adapter.AdapterComponent;
+import dev.rail8.runtime.config.ConnectionState;
+import dev.rail8.runtime.config.InMemoryEnvironment;
+import dev.rail8.runtime.node.NodeConfig;
+import dev.rail8.runtime.node.OnVirtualThread;
+import dev.rail8.runtime.secret.MemorySecretStores;
+import dev.rail8.runtime.secret.SecretStore;
+import dev.rail8.testkit.ChunkedReadStream;
+import dev.rail8.testkit.FakeRuntime;
+import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * A flow of {@code schemaVersion: 2} from an adapter that receives in rounds, deployed on a node that runs alone: the node builds
+ * the part, holds the input's place for each round by the flow's schedule, and the round's messages reach the flow. The first
+ * round runs at once, the next one a period later, and none in between.
+ */
+@Timeout(60)
+class DeploymentsRoundsTest {
+
+    @TempDir Path tmp;
+    final FakeRuntime rt = FakeRuntime.create();
+    final InMemoryEnvironment env = new InMemoryEnvironment("dev");
+    final Doors doors = new Doors().describe(DeploymentsConnectionsTest.CONNECTION);
+    final Ticks ticks = new Ticks();
+    Vertx vertx;
+    GitRepos repos;
+    Deployments deployments;
+
+    /** The adapter {@code tick}, which receives in rounds over a connection: each round delivers every message waiting. */
+    static final class Ticks implements Receives {
+        final Queue<String> waiting = new ConcurrentLinkedQueue<>();
+        final AtomicInteger rounds = new AtomicInteger();
+
+        @Override public Description describe() {
+            return Description.of("tick", Adapter.API).forms(new Forms(Settings.of(dev.rail8.api.settings.Field.text("url", "URL", "Where it is.")
+                            .required().server().in()), Settings.NONE,
+                    Map.of(Direction.IN, Forms.Reach.CONNECTION))).receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY)).build();
+        }
+
+        @Override public Receive receive(InputScope input) {
+            return (Receive.Rounds) () -> {
+                rounds.incrementAndGet();
+                for (String m = waiting.poll(); m != null; m = waiting.poll()) {
+                    Arrival arrival = input.arrive(new Presented.Nothing(Presented.Via.of("", false))).await();
+                    arrival.deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of(Buffer.buffer(m)))).await();
+                }
+            };
+        }
+    }
+
+    @BeforeEach
+    void wire() {
+        vertx = Vertx.vertx();
+        repos = new GitRepos(tmp.resolve("repos"));
+        Map<String, String> variables = new HashMap<>(DeploymentsSecretStoreTest.KEY);
+        variables.put("RAIL8_ENV", "dev");
+        variables.put("RAIL8_NODE_ID", "node-1");
+        variables.put("RAIL8_DATA_DIR", tmp.resolve("node-1").toString());
+        variables.put("RAIL8_GIT_BASE", repos.base().toString());
+        SecretStore store = new MemorySecretStores().start("node-1", variables, rt.clock(), rt.timer());
+        NodeConfig config = NodeConfig.from(variables);
+        config = config.withSecrets(config.secrets().withStore(store));
+        Map<String, Component> components = Map.of(Doors.SCHEME, doors, "tick",
+                new AdapterComponent(ticks, ticks.describe(), new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE)));
+        Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), components);
+        InMemoryMessageStore messages = new InMemoryMessageStore();
+        InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
+        Workers workers = new Workers();
+        deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, new InMemoryDlq(), queue,
+                () -> 0L, new InMemoryDeploymentStore(), new SequentialIntake(messages, queue, workers, "node-1"), new OneNodeInputs(rt.clock()),
+                new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), () -> true, workers, WorkSignals.NONE,
+                new InMemoryCache(rt.clock(), InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), 0, env, () -> 0L);
+        env.connection("acme/erp/inbox", new ConnectionState.Values("tick", 1, Map.of("url", "rec://inbox"), Optional.empty()))
+                .connection("acme/erp/rest", DeploymentsConnectionsTest.values(2, "rec://rest")).instanceName("acme/erp", "ACME-ERP-DEV");
+    }
+
+    @AfterEach
+    void close() throws Exception {
+        doors.releaseAll();
+        OnVirtualThread.call(() -> {
+            deployments.close();
+            return null;
+        });
+        vertx.close().await();
+    }
+
+    /** The package {@code shop}: the system {@code acme/erp} and the flow {@code orders} from its {@code inbox} every 30 s to its {@code rest}. */
+    PackageDraft shop() {
+        JsonObject system = new JsonObject().put("schemaVersion", 1).put("kind", "system").put("partner", "acme").put("name", "erp")
+                .put("connections", new JsonObject().put("inbox", new JsonObject().put("adapter", "tick"))
+                        .put("rest", new JsonObject().put("adapter", Doors.SCHEME)));
+        JsonObject flow = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("id", "orders").put("version", "1.0.0")
+                .put("from", new JsonObject().put("adapter", "tick").put("connection", "acme/erp/inbox").put("schedule", new JsonObject().put("every", "30s")))
+                .put("delivery", new JsonObject().put("mode", "at-most-once")).put("limits", new JsonObject().put("maxBodyBytes", 4096))
+                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)
+                        .put("connection", "acme/erp/rest").put("settings", new JsonObject().put("level", "high"))));
+        return PackageDraft.of("shop", "1.0.0").file("systems/acme-erp.yaml", system.encodePrettily()).file("flows/orders.yaml", flow.encodePrettily());
+    }
+
+    /** Moves the fake clock by {@code step} until {@code done}, at most ten steps, each given a moment to settle. */
+    void advancedUntil(Duration step, BooleanSupplier done, String what) {
+        for (int i = 0; i < 10 && !done.getAsBoolean(); i++) {
+            rt.clock().advance(step);
+            long settled = System.nanoTime() + Duration.ofMillis(200).toNanos();
+            while (!done.getAsBoolean() && System.nanoTime() < settled) Thread.yield();
+        }
+        Spin.until(done, what);
+    }
+
+    @Test
+    void aFlowFromAnAdapterInRoundsReceivesItsMessagesInARoundAtEachSlot() throws Exception {
+        ticks.waiting.add("one");
+        ticks.waiting.add("two");
+        String commit = repos.commit(shop());
+        OnVirtualThread.call(() -> deployments.deploy("shop", commit, Deployments.ANY, TestActors.named("test")));
+        advancedUntil(Duration.ofSeconds(1), () -> doors.partner().sent().size() == 2, "the first round ran at the first tick that claimed, and both messages reached the flow");
+        assertEquals(List.of("one", "two"), doors.partner().sent().stream().map(e -> e.body().whole().toString()).sorted().toList());
+        Spin.until(() -> rt.timer().pending() > 0 && ticks.rounds.get() == 1, "the round was released");
+        ticks.waiting.add("three");
+        rt.clock().advance(Duration.ofSeconds(29));
+        assertEquals(1, ticks.rounds.get(), "no round before the next slot");
+        advancedUntil(Duration.ofSeconds(1), () -> doors.partner().sent().size() == 3, "the round of the next slot");
+        assertEquals(2, ticks.rounds.get());
+    }
+}

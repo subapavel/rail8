@@ -149,7 +149,7 @@ class AdminServerComponentsTest {
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
         deployments = new Deployments(NodeConfig.from(e), runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq,
                 queue, () -> 0L, new InMemoryDeploymentStore(), new SequentialIntake(messages, queue),
-                new OneNodeInputs(), new Targets(new Targets.Limit(3, Duration.ofMillis(750)), Map.of(), rt.timer()));
+                new OneNodeInputs(rt.clock()), new Targets(new Targets.Limit(3, Duration.ofMillis(750)), Map.of(), rt.timer()));
         Map<String, Supplier<Future<Health>>> checks = Map.of();
         server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, rt.blobs(),
                 new AdminServer.HealthProbe(checks, () -> 0L), Optional.of(deployments), new InMemoryWorkQueue(rt.clock()), Optional.empty());

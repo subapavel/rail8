@@ -685,11 +685,18 @@ class PluginsTest {
 
     /** A receive side the node cannot run, or one on the node's HTTP port that the port cannot serve, is refused at load. */
     @Test
-    void aReceiveSideTheNodeCannotServeIsRefusedAtLoadNamingIt() throws IOException {
+    void anAdapterThatReceivesInRoundsLoads() throws IOException {
         jar("tick.jar", List.of(), List.of(PluginFixtures.Ticker.class));
-        assertRefused("adapter " + PluginFixtures.Ticker.class.getName() + " of tick.jar (type tick): declares ROUNDS, which this node runs once the poll "
-                + "scheduler exists", this::load);
-        Files.delete(dir.resolve("tick.jar"));
+        Plugins plugins = load();
+        try {
+            assertEquals(List.of("tick"), schemes(plugins.components(context())));
+        } finally {
+            plugins.close();
+        }
+    }
+
+    @Test
+    void aReceiveSideTheNodeCannotServeIsRefusedAtLoadNamingIt() throws IOException {
         jar("bare.jar", List.of(), List.of(PluginFixtures.Bare.class));
         assertRefused("adapter " + PluginFixtures.Bare.class.getName() + " of bare.jar (type bare): receives on the node's HTTP port, but its flow form has "
                 + "no HttpIngress.ADDRESS", this::load);

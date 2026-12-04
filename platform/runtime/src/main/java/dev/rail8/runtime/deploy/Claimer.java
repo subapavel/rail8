@@ -2,6 +2,7 @@ package dev.rail8.runtime.deploy;
 
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.core.node.Inputs;
+import dev.rail8.core.node.Schedule;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -16,6 +17,11 @@ interface Claimer {
 
     /** The mode it claims in: {@code CONNECTION} or {@code ROUNDS}. */
     Mode mode();
+
+    /** For {@code ROUNDS}, the schedule its flow runs; null for {@code CONNECTION}. */
+    default @Nullable Schedule schedule() {
+        return null;
+    }
 
     /** Whether it claims its place now: a tick lists it. */
     boolean claiming();

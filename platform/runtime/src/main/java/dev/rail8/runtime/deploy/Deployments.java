@@ -503,7 +503,7 @@ public final class Deployments {
                         List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
                         Workers workers, long epoch, Environment environment) {
         this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records,
-                new SequentialIntake(messages, queue, workers, config.nodeId()), new OneNodeInputs(),
+                new SequentialIntake(messages, queue, workers, config.nodeId()), new OneNodeInputs(clock),
                 new Targets(config.targets().defaults(), config.targets().overrides(), timer), () -> true, workers, WorkSignals.NONE,
                 new InMemoryCache(clock, InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), epoch, environment, System::nanoTime);
     }
@@ -513,7 +513,7 @@ public final class Deployments {
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
                        Intake intake) {
         this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake,
-                new OneNodeInputs());
+                new OneNodeInputs(clock));
     }
 
     /**
@@ -725,7 +725,7 @@ public final class Deployments {
         @Override
         public List<Inputs.Claim> claims() {
             return held.entrySet().stream().filter(e -> e.getValue().claiming())
-                    .map(e -> new Inputs.Claim(e.getKey(), e.getValue().revision(), e.getValue().mode())).toList();
+                    .map(e -> new Inputs.Claim(e.getKey(), e.getValue().revision(), e.getValue().mode(), e.getValue().schedule())).toList();
         }
 
         @Override
@@ -3581,7 +3581,7 @@ public final class Deployments {
                     Function<BooleanSupplier, Consumer> build = open -> consumerOf(component, def.id(), gated(component, f.delivery(), open)).apply(inbound.get());
                     Inputs.Placed row = placed(f, held);
                     fresh = row.mode() == Mode.ROUNDS
-                            ? () -> new RoundsConsumer(f.id(), config.nodeId(), held, revision, places, () -> barrier(row, "sha256:" + f.dir()), build,
+                            ? () -> new RoundsConsumer(f.id(), config.nodeId(), held, revision, row.schedule(), places, () -> barrier(row, "sha256:" + f.dir()), build,
                                     fence, config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t))
                             : () -> new HeldConsumer(f.id(), config.nodeId(), held, revision, places, () -> barrier(row, "sha256:" + f.dir()), build,
                                     fence, config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t));
