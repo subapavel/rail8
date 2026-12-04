@@ -2,7 +2,7 @@
   "http.field.url.label": "URL",
   "http.field.url.help": "Die http- oder https-URL, an die Anfragen gesendet werden: Schema, Host, Port und ein Pfadpräfix, etwa https://partner.example/api. Ohne Benutzernamen und Passwort.",
   "http.field.timeoutMs.label": "Zeitlimit (ms)",
-  "http.field.timeoutMs.help": "Wie lange eine Anfrage dauern darf, in Millisekunden.",
+  "http.field.timeoutMs.help": "Wie lange eine Anfrage dauern darf, in Millisekunden, einschließlich des Wartens auf eine Verbindung.",
   "http.field.poolSize.label": "Poolgröße",
   "http.field.poolSize.help": "Wie viele Verbindungen zum Partner höchstens offen gehalten werden.",
   "http.field.address.label": "Adresse",

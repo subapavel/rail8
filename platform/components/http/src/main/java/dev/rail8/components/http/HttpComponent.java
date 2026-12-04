@@ -96,7 +96,8 @@ import java.util.function.Function;
  * re-opens it — with the envelope's headers (hop-by-hop ones aside) and its message id as {@code x-message-id}, a forwarded one
  * replaced ({@link Envelope#withOutboundId()}); a bounded send ({@code send(e, call, d)}) is cut at its deadline on the
  * component's {@link Timer} — the request reset — and a {@code timeoutMs} expiry fails as a cut does, a retryable
- * {@link NackException}; a 2xx response is the reply envelope (its body the next
+ * {@link NackException}: it covers the wait for a connection as well as the answer, so a send can time out before its
+ * request was written; a 2xx response is the reply envelope (its body the next
  * step's, stored under {@link Envelope#nextKey()} of the envelope sent — the run's own key from its second attempt on —
  * {@link #STATUS} prop, the response headers), 503 and 429 fail with a retryable {@link NackException}, any other
  * non-2xx with {@link HttpStatusException} carrying the first {@value #ERROR_BODY_BYTES} bytes of the response (the rest drained).
@@ -136,7 +137,7 @@ public final class HttpComponent implements Component {
             Settings.of(
                     Field.text("url", "URL", "The http or https URL requests are posted to: scheme, host, port and a path prefix, "
                             + "such as https://partner.example/api. No user name or password in it.").required().pattern(NO_USER_INFO).out().server(),
-                    Field.integer("timeoutMs", "Timeout (ms)", "How long a request may take, in milliseconds.")
+                    Field.integer("timeoutMs", "Timeout (ms)", "How long a request may take, in milliseconds, waiting for a connection included.")
                             .range(1, Integer.MAX_VALUE).byDefault(30_000).out(),
                     Field.integer("poolSize", "Pool size", "How many connections to the partner are kept open at most.")
                             .range(1, Integer.MAX_VALUE).byDefault(8).out()),
