@@ -1,6 +1,7 @@
 package dev.rail8.core.flow;
 
 import dev.rail8.api.settings.Direction;
+import dev.rail8.core.node.Schedule;
 
 import java.util.Map;
 import java.util.Objects;
@@ -19,10 +20,12 @@ import java.util.OptionalLong;
  * @param direction     {@link Direction#IN} for the sender, {@link Direction#OUT} for a send step
  * @param settings      the settings in the flow as written
  * @param maxReplyBytes a send step's largest reply taken; empty for the flow's {@code limits.maxBodyBytes}, and for the sender
+ * @param schedule      the sender's {@code schedule}, the rounds of an adapter that receives in rounds; empty when absent, and for
+ *                      a send step
  * @since 0.4
  */
 public record AdapterUse(String step, String adapter, Optional<String> connection, Direction direction, Map<String, Object> settings,
-                         OptionalLong maxReplyBytes) {
+                         OptionalLong maxReplyBytes, Optional<Schedule> schedule) {
 
     /** The step a sender is named as where a step is named: its uses, its problems. */
     public static final String SENDER = "from";
@@ -34,6 +37,7 @@ public record AdapterUse(String step, String adapter, Optional<String> connectio
         Objects.requireNonNull(direction, "direction");
         settings = Map.copyOf(settings);
         Objects.requireNonNull(maxReplyBytes, "maxReplyBytes");
+        Objects.requireNonNull(schedule, "schedule");
     }
 
     /** How a problem names it: {@code from}, or {@code step '<name>'}. */

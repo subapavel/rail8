@@ -4,6 +4,7 @@ import dev.rail8.api.Envelope;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.core.key.Keys;
+import dev.rail8.core.node.Schedule;
 import dev.rail8.core.record.Recorder;
 import dev.rail8.core.record.RecordingPolicy;
 
@@ -172,7 +173,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     }
 
     /** The keys a sender of {@code schemaVersion: 2} takes. */
-    private static final Set<String> SENDER_KEYS = Set.of("adapter", "connection", "settings", "senders");
+    private static final Set<String> SENDER_KEYS = Set.of("adapter", "connection", "settings", "schedule", "senders");
     /** The keys a send step of {@code schemaVersion: 2} takes beside the structural ones and its {@code recording}. */
     private static final Set<String> SEND_KEYS = Set.of("adapter", "connection", "agreement", "by", "connections", "settings", "maxReplyBytes", "recording");
     /** The keys of a send step that belong to a flow of {@code schemaVersion: 1}. */
@@ -183,10 +184,24 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         for (String key : from.keySet()) {
             if ("endpoint".equals(key)) throw new IllegalArgumentException("from.endpoint: a flow of schemaVersion 2 names its sender's adapter and connection, not an endpoint");
             if ("senders".equals(key)) throw new IllegalArgumentException("from.senders: who may send to a flow is not supported yet; remove it");
-            if (!SENDER_KEYS.contains(key)) throw new IllegalArgumentException("from." + key + ": a sender takes adapter, connection and settings");
+            if (!SENDER_KEYS.contains(key)) throw new IllegalArgumentException("from." + key + ": a sender takes adapter, connection, settings and schedule");
         }
         return new AdapterUse(AdapterUse.SENDER, string(from, "from.adapter", "adapter"), connection(from, "from.connection"), Direction.IN,
-                settings(from, "from"), OptionalLong.empty());
+                settings(from, "from"), OptionalLong.empty(), schedule(from));
+    }
+
+    /** The sender's {@code schedule}, empty when absent; one that is not exactly one valid form is refused, naming what is wrong. */
+    private static Optional<Schedule> schedule(Map<String, Object> from) {
+        Object block = from.get("schedule");
+        if (block == null) return Optional.empty();
+        if (!(block instanceof Map<?, ?> m)) throw new IllegalArgumentException("from.schedule: an object, every or at, was " + block);
+        Map<String, Object> keyed = new LinkedHashMap<>();
+        m.forEach((k, v) -> keyed.put(String.valueOf(k), v));
+        try {
+            return Optional.of(Schedule.parse(keyed));
+        } catch (IllegalArgumentException refused) {
+            throw new IllegalArgumentException("from." + refused.getMessage(), refused);
+        }
     }
 
     /** {@code step}, a step of a flow of {@code schemaVersion: 2}, when it is no {@code to} or one this shape takes; else refused. */
@@ -259,7 +274,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             if (!"to".equals(step.type())) continue;
             String at = "step '" + step.name() + "'";
             sends.add(new AdapterUse(step.name(), string(step.config(), at + " adapter", "adapter"), connection(step.config(), at + " connection"),
-                    Direction.OUT, settings(step.config(), at), maxReply(step.config(), at)));
+                    Direction.OUT, settings(step.config(), at), maxReply(step.config(), at), Optional.empty()));
         }
         return List.copyOf(sends);
     }

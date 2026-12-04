@@ -104,8 +104,33 @@
         "adapter": { "$ref": "#/$defs/adapter" },
         "connection": { "$ref": "#/$defs/connectionKey" },
         "settings": { "$ref": "#/$defs/settings" },
+        "schedule": { "$ref": "#/$defs/schedule" },
         "senders": { "not": {}, "description": "Who may send: reserved for the design of the entry, refused until it ships." }
       }
+    },
+    "schedule": {
+      "type": "object",
+      "description": "The rounds of an adapter that receives in rounds: required exactly for such an adapter, refused for any other (checked at deploy). Its regular slots never move: a round consumes every slot up to its start, so after an outage the elapsed slots are one round, and a run now, a retry or a continuation takes none.",
+      "oneOf": [
+        {
+          "required": ["every"],
+          "additionalProperties": false,
+          "properties": {
+            "every": { "$ref": "#/$defs/duration", "description": "From 1s to 744h (31 days). The first slot is the time of the deploy that set this schedule, then whole periods after it." }
+          }
+        },
+        {
+          "required": ["at", "zone"],
+          "additionalProperties": false,
+          "properties": {
+            "at": { "type": "array", "minItems": 1, "maxItems": 48, "uniqueItems": true, "items": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+                    "description": "The local times, HH:mm. A time in a daylight-saving gap runs at the first instant after it; a time that occurs twice runs at its first instant." },
+            "days": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
+                      "description": "The days it runs; every day when absent." },
+            "zone": { "type": "string", "minLength": 1, "description": "An IANA zone, such as Europe/Prague." }
+          }
+        }
+      ]
     },
     "adapter": { "type": "string", "pattern": "^[a-z][a-z0-9+.-]{0,31}$", "description": "The adapter's type, the scheme it serves: http, sftp, direct." },
     "connectionKey": { "type": "string", "pattern": "^(?!(rail8|subscribers|by-agreement)/)[a-z][a-z0-9-]{0,63}(/[a-z][a-z0-9-]{0,63}){1,2}$", "description": "A connection of a system: <system>/<connection>, or <partner>/<system>/<connection>." },

@@ -1,6 +1,5 @@
 package dev.rail8.core.node;
 
-import dev.rail8.core.flow.RetryPolicy;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
@@ -110,14 +109,19 @@ public sealed interface Schedule permits Schedule.Every, Schedule.At {
             }
         }
 
+        private static final Pattern DURATION = Pattern.compile("(\\d{1,12})(ms|s|m|h)");
+
+        /** The flow's duration format: {@code <n>ms}, {@code <n>s}, {@code <n>m} or {@code <n>h}. */
         static Every of(String text) {
-            Duration d;
-            try {
-                d = RetryPolicy.parseDuration(text);
-            } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("schedule.every: " + e.getMessage(), e);
-            }
-            return new Every(d);
+            var m = DURATION.matcher(text);
+            if (!m.matches()) throw new IllegalArgumentException("schedule.every: a duration such as 30s (<n>ms, <n>s, <n>m, <n>h), was '" + text + "'");
+            long n = Long.parseLong(m.group(1));
+            return new Every(switch (m.group(2)) {
+                case "ms" -> Duration.ofMillis(n);
+                case "s" -> Duration.ofSeconds(n);
+                case "m" -> Duration.ofMinutes(n);
+                default -> Duration.ofHours(n);
+            });
         }
 
         @Override public Instant next(Instant lastSlot) {

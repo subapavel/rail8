@@ -701,7 +701,7 @@ public final class FlowBuilder {
         for (AdapterUse use : flow.sends()) {
             if (use.step().equals(step.name())) return use;
         }
-        return new AdapterUse(step.name(), "", Optional.empty(), Direction.OUT, Map.of(), java.util.OptionalLong.empty());
+        return new AdapterUse(step.name(), "", Optional.empty(), Direction.OUT, Map.of(), java.util.OptionalLong.empty(), Optional.empty());
     }
 
     /**

@@ -129,9 +129,9 @@ class ConnectionSendTest {
     void aFlowOfSchemaVersionTwoReadsItsSenderAndItsSendSteps() {
         FlowDefinition def = FlowDefinition.from(doc(Map.of("adapter", "sftp", "connection", "billing/sftp", "settings", Map.of("dir", "/inbox")),
                 List.of(send(Map.of("settings", Map.of("path", "/invoices"), "maxReplyBytes", 10)))));
-        assertEquals(Optional.of(new AdapterUse("from", "sftp", Optional.of("billing/sftp"), Direction.IN, Map.of("dir", "/inbox"), OptionalLong.empty())), def.sender());
+        assertEquals(Optional.of(new AdapterUse("from", "sftp", Optional.of("billing/sftp"), Direction.IN, Map.of("dir", "/inbox"), OptionalLong.empty(), Optional.empty())), def.sender());
         assertEquals("demo/invoices/from", def.fromEndpoint(), "a name no endpoint file has");
-        assertEquals(List.of(new AdapterUse("partner", "partner", Optional.of("acme/erp/rest"), Direction.OUT, Map.of("path", "/invoices"), OptionalLong.of(10))), def.sends());
+        assertEquals(List.of(new AdapterUse("partner", "partner", Optional.of("acme/erp/rest"), Direction.OUT, Map.of("path", "/invoices"), OptionalLong.of(10), Optional.empty())), def.sends());
         assertEquals(List.of(), def.referencedEndpoints());
         assertEquals(2, def.uses().size());
     }
