@@ -128,15 +128,16 @@ public final class PgWorkQueue implements WorkQueue {
             + "select $1, $2, $3, $4, " + lease("l", "$5::text", "$6") + " from (select " + heads("$5") + " as l) h returning seq, attempts";
     /**
      * An item naming its body's record (the intake's), leased to {@code $9} for {@code $10} seconds when it heads its
-     * key, answering its seq, attempts and transaction's id (an in-doubt commit's).
+     * key, answering its seq, attempts, transaction's id (an in-doubt commit's) and that transaction's start time.
      */
     private static final String ENQUEUE_REF = "insert into work(id, flow, step, partition_key, body_node, body_segment, body_position, body_length, "
             + "locked_by, locked_until, attempts) select $1, $2, $3, $4, $5, $6, $7, $8, " + lease("l", "$9::text", "$10")
-            + " from (select " + heads("$9") + " as l) h returning seq, attempts, pg_current_xact_id()::text as xid";
+            + " from (select " + heads("$9") + " as l) h returning seq, attempts, pg_current_xact_id()::text as xid, now()::text as started";
     /**
      * An item taking its source's ref: the key's ref row and its segment row held for key share, the item inserted from them —
      * leased to {@code $8} for {@code $9} seconds when it heads its key and the ref lies in the holder's journal (a node claims only
-     * its own bodies); answering, fifth, the ref's node when it is not the queue's node {@code $10}, and sixth the transaction's id.
+     * its own bodies); answering, fifth, the ref's node when it is not the queue's node {@code $10}, sixth the transaction's id and
+     * seventh that transaction's start time.
      */
     private static final String ENQUEUE_FROM = """
             with src as (select r.node, r.segment, r.position, r.length from body_refs r
@@ -150,7 +151,7 @@ public final class PgWorkQueue implements WorkQueue {
                    exists (select 1 from body_refs where message_id = $5 and step = $6 and part = $7 and lost_at is not null),
                    (select seq from ins), (select attempts from ins),
                    (select node from src where node is distinct from $10::text),
-                   pg_current_xact_id()::text""".formatted(lease("l", "$8::text", "$9"), heads("$8"));
+                   pg_current_xact_id()::text, now()::text""".formatted(lease("l", "$8::text", "$9"), heads("$8"));
 
     private static final String ELIGIBLE = """
             select w1.seq from work w1
@@ -432,14 +433,15 @@ public final class PgWorkQueue implements WorkQueue {
     }
 
     /**
-     * What an insert of an item answered: the id of the transaction it ran in ({@code pg_current_xact_id()}, as text) and
-     * the item as handed out when it was written leased, else empty.
+     * What an insert of an item answered: the id of the transaction it ran in ({@code pg_current_xact_id()}, as text), that
+     * transaction's start time ({@code now()}, as text), and the item as handed out when it was written leased, else empty.
      *
      * @since 0.1
      */
-    public record Enqueued(String xid, Optional<Item> leased) {
+    public record Enqueued(String xid, String started, Optional<Item> leased) {
         public Enqueued {
             Objects.requireNonNull(xid, "xid");
+            Objects.requireNonNull(started, "started");
             Objects.requireNonNull(leased, "leased");
         }
     }
@@ -483,14 +485,15 @@ public final class PgWorkQueue implements WorkQueue {
      * The item on {@code client} naming its body's record {@code body} in the journal of {@code bodyNode} (the intake's), written
      * leased to {@code holder} for {@code lease} when it heads its key ({@code holder} null: a plain row), under the key's
      * lock the caller took ({@link #lockKeys}). Answers the id of the transaction it ran in ({@code pg_current_xact_id()}, as text: a
-     * commit whose reply is lost asks {@code pg_xact_status} of it) and the item when it was written leased.
+     * commit whose reply is lost asks {@code pg_xact_status} of it), that transaction's start time and the item when it was
+     * written leased.
      */
     public Future<Enqueued> enqueue(SqlClient client, String messageId, String flow, int step, String partitionKey, String bodyNode, JournalRef body,
                                     String holder, Duration lease) {
         return client.preparedQuery(ENQUEUE_REF).execute(Tuple.wrap(new Object[] {messageId, flow, step, partitionKey, bodyNode, body.segment(),
                 body.position(), body.length(), holder, seconds(holder, lease)})).map(rows -> {
                     Row r = rows.iterator().next();
-                    return new Enqueued(r.getString("xid"), leased(r, messageId, flow, step, partitionKey));
+                    return new Enqueued(r.getString("xid"), r.getString("started"), leased(r, messageId, flow, step, partitionKey));
                 });
     }
 
@@ -518,7 +521,7 @@ public final class PgWorkQueue implements WorkQueue {
                         Integer attempts = r.getInteger(3);
                         return Future.succeededFuture(new Copied(attempts == 1
                                 ? Optional.of(new Item(r.getLong(2), messageId, flow, step, partitionKey, 1)) : Optional.<Item>empty(),
-                                Optional.ofNullable(r.getString(4)), r.getString(5)));
+                                Optional.ofNullable(r.getString(4)), r.getString(5), r.getString(6)));
                     }
                     return Future.failedFuture(r.getBoolean(1) ? new BodyLostException(body) : new BlobNotFoundException(body));
                 });
@@ -527,16 +530,17 @@ public final class PgWorkQueue implements WorkQueue {
     /**
      * What an insert taking its source's ref answered: the item as handed out when it was written
      * leased, else empty; and the node whose journal holds the ref when it is not this queue's node — the node that may claim the
-     * plain row once its transaction committed; and the id of the transaction it ran in ({@code pg_current_xact_id()}, as text: a
-     * commit whose reply is lost asks {@code pg_xact_status} of it).
+     * plain row once its transaction committed; the id of the transaction it ran in ({@code pg_current_xact_id()}, as text: a
+     * commit whose reply is lost asks {@code pg_xact_status} of it); and that transaction's start time ({@code now()}, as text).
      *
      * @since 0.1
      */
-    public record Copied(Optional<Item> leased, Optional<String> elsewhere, String xid) {
+    public record Copied(Optional<Item> leased, Optional<String> elsewhere, String xid, String started) {
         public Copied {
             Objects.requireNonNull(leased, "leased");
             Objects.requireNonNull(elsewhere, "elsewhere");
             Objects.requireNonNull(xid, "xid");
+            Objects.requireNonNull(started, "started");
         }
     }
 
