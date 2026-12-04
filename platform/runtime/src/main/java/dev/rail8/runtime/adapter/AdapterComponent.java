@@ -177,11 +177,11 @@ public final class AdapterComponent implements Component {
                 String hostPort = parsed.getRawAuthority().substring(parsed.getRawAuthority().lastIndexOf('@') + 1);
                 int colon = hostPort.lastIndexOf(':');
                 host = colon < 0 ? hostPort : hostPort.substring(0, colon);
-                try {
-                    port = colon < 0 || colon == hostPort.length() - 1 ? -1 : Integer.parseInt(hostPort.substring(colon + 1));
-                } catch (NumberFormatException notAPort) {
-                    throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL's port is no number");
+                String digits = colon < 0 ? "" : hostPort.substring(colon + 1);
+                if (!digits.matches("[0-9]{0,5}") || !digits.isEmpty() && Integer.parseInt(digits) > 65_535) {
+                    throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL's port is no number from 0 to 65535");
                 }
+                port = digits.isEmpty() ? -1 : Integer.parseInt(digits);
             }
             if (parsed.getScheme() == null || host == null || host.isEmpty()) {
                 throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL names no scheme and host");
