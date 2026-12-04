@@ -2,7 +2,7 @@ import { ProCard, ProTable } from '@ant-design/pro-components';
 import { Alert, Badge, Empty, Flex, Tooltip, Typography } from 'antd';
 import { useText, type Texts } from '../language';
 import type { Consumer, PinRelation, UsedBy } from './api';
-import { Age, short } from './parts';
+import { Age } from './parts';
 
 /** The commit a pin is related to: the clone's `HEAD`, or the commit the node runs of the package. */
 type Base = { head: true } | { runs: true };
@@ -39,8 +39,8 @@ function Relation({ found, base }: { found: PinRelation | undefined; base: Base 
 
 /**
  * Where the package is used as a dependency, in a titled card: one row per package the node runs whose package.lock
- * pins this one, with the version and commit it pins, that commit's subject and age when the clone holds it, and how
- * the pin relates to the commit the node runs of this package and to `HEAD`. When the node does not answer, the card
+ * pins this one, with the version it pins, the subject and age of the pinned commit when the clone holds it, and
+ * how the pin relates to the commit the node runs of this package and to `HEAD`. When the node does not answer, the card
  * says so and lists nothing.
  */
 export function UsedByCard({ usedBy, now }: { usedBy: UsedBy; now: Date }) {
@@ -71,14 +71,7 @@ export function UsedByCard({ usedBy, now }: { usedBy: UsedBy; now: Date }) {
             {
               title: t('packages.pin'),
               key: 'pin',
-              render: (_, c) => (
-                <Typography.Text>
-                  {c.pin.version}{' '}
-                  <Typography.Text code title={`${c.pin.commit}\n${c.pin.content}`}>
-                    {short(c.pin.commit)}
-                  </Typography.Text>
-                </Typography.Text>
-              ),
+              render: (_, c) => c.pin.version,
             },
             {
               title: t('packages.usedBy.commit'),

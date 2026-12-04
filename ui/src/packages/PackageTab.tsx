@@ -182,6 +182,7 @@ export function PackageTab({ api, repository, now, open, writable, pane: first =
                   api={api}
                   repository={repository}
                   changes={state.changes}
+                  artifacts={state.artifacts}
                   before={state.head?.id ?? null}
                   after="work"
                   onStale={refresh}

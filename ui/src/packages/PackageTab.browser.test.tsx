@@ -245,6 +245,19 @@ describe('the tab of a package', () => {
     await expect.element(changes().getByRole('checkbox', { name: 'Choose Flow orders in flows', exact: true })).toBeVisible();
   });
 
+  test("names a changed artifact by its id where it differs from its file's name, and a deleted one by its file's name", async () => {
+    await openOrders({
+      clones: [{ folder: 'orders', files: { 'flows/main.yaml': FLOW, 'flows/old.yaml': FLOW.replace('id: orders', 'id: legacy') }, edits: { 'flows/main.yaml': FLOW.replace('in }', 'out }'), 'flows/old.yaml': null } }],
+    });
+
+    await expect.element(changeRow('ordersin flows')).toMatchTextContent('ordersin flowsFlowModified');
+    await expect.element(changeRow('oldin flows')).toMatchTextContent('oldin flowsFlowDeleted');
+    expect(changes().element().textContent).not.toContain('main');
+    await button('Commit…').click();
+    await expect.element(box('Flow orders in flows')).toBeChecked();
+    await expect.element(box('Flow old in flows')).toBeChecked();
+  });
+
   test('shows the line diff of a text file, and a registered kind draws its own change', async () => {
     await openOrders({
       clones: [{ folder: 'orders', files: { 'notes.txt': 'one\ntwo\n', 'flows/orders.yaml': FLOW }, edits: { 'notes.txt': 'one\nthree\n', 'flows/orders.yaml': FLOW.replace('in }', 'out }') } }],
@@ -267,7 +280,8 @@ describe('the tab of a package', () => {
     await expect.element(changeRow('Dependency versions')).toMatchTextContent('Dependency versionsPackageModified');
     await expand(changeRow('Dependency versions'));
     const row = page.getByRole('table', { name: 'Dependencies of orders/package.lock' }).getByRole('row').filter({ hasText: 'common' });
-    await expect.element(row).toMatchTextContent(`common1.2.01.2.0common at ${'a'.repeat(40)}, sha256:${'1'.repeat(64)}common at ${'b'.repeat(40)}, sha256:${'1'.repeat(64)}Changed`);
+    await expect.element(row).toMatchTextContent('common1.2.01.2.0commoncommonChanged');
+    expect(row.element().textContent).not.toMatch(/aaaaaaa|bbbbbbb|sha256/);
   });
 
   test('shows the two sizes of a binary file, and reads "too large to compare" for a file over 1 MiB', async () => {
@@ -992,19 +1006,22 @@ describe('the dependencies of a package', () => {
     const stock = ids.get('stock/first')!.slice(0, 7);
     await expect.element(page.getByRole('tab', { name: 'Dependencies (2)' })).toBeVisible();
     await showDependencies();
-    await expect.element(dependencyRow('inventory')).toMatchTextContent(`inventory1.0.0-inventory ${inventory}Unpinned${inventory}`);
-    await expect.element(dependencyRow('stock')).toMatchTextContent(`stock1.0.0-stock ${stock}Unpinned-`);
+    await expect.element(dependencyRow('inventory')).toMatchTextContent('inventory1.0.0-inventoryUnpinnedNot as pinned');
+    await expect.element(dependencyRow('stock')).toMatchTextContent('stock1.0.0-stockUnpinned-');
+    for (const hidden of [inventory, stock]) expect(table().element().textContent).not.toContain(hidden);
 
     await button('Lock').click();
 
     await expect.element(page.getByText('Locked 2 dependencies: commit the dependency versions to keep the pins')).toBeVisible();
-    await expect.element(page.getByText(`inventory 1.0.0: inventory at ${inventory}; stock 1.0.0: stock at ${stock}`)).toBeVisible();
-    await expect.element(dependencyRow('inventory')).toMatchTextContent(`inventory1.0.0inventory ${inventory}inventory ${inventory}Pinned${inventory}`);
+    await expect.element(page.getByText('inventory 1.0.0: inventory; stock 1.0.0: stock')).toBeVisible();
+    await expect.element(dependencyRow('inventory')).toMatchTextContent('inventory1.0.0inventoryinventoryPinnedAs pinned');
+    for (const hidden of [inventory, stock]) expect(table().element().textContent).not.toContain(hidden);
     expect(folder.disk['package.lock']).toContain(`commit: "${ids.get('stock/first')}"`);
     await page.getByRole('tab', { name: 'Changes (1)' }).click();
     await expand(changeRow('Dependency versions'));
     const pinned = page.getByRole('table', { name: 'Dependencies of orders/package.lock' }).getByRole('row').filter({ hasText: 'stock' });
-    await expect.element(pinned).toMatchTextContent(new RegExp(`^stocknone1\\.0\\.0nonestock at ${ids.get('stock/first')}, sha256:[0-9a-f]{64}Added$`));
+    await expect.element(pinned).toMatchTextContent('stocknone1.0.0nonestockAdded');
+    expect(page.getByRole('table', { name: 'Dependencies of orders/package.lock' }).element().textContent).not.toMatch(/[0-9a-f]{40}|sha256/);
   });
 
   test('a dependency whose candidate differs from its HEAD is changed, and the lock rail8 lock refuses names its problems until it is dismissed', async () => {
@@ -1098,8 +1115,9 @@ describe('where a package is used', () => {
     await expect.element(page.getByText('Packages this node runs that pin this one')).toBeVisible();
     const second = ids.get('orders/second')!.slice(0, 7);
     const first = ids.get('orders/first')!.slice(0, 7);
-    await expect.element(usedRow('billing')).toMatchTextContent(`billing1.0.01.0.0 ${second}second22 days agoSame as runningBehind 1`);
-    await expect.element(usedRow('shipping')).toMatchTextContent(`shipping1.0.01.0.0 ${first}first22 days agoBehind 1Behind 2`);
+    await expect.element(usedRow('billing')).toMatchTextContent('billing1.0.01.0.0second22 days agoSame as runningBehind 1');
+    await expect.element(usedRow('shipping')).toMatchTextContent('shipping1.0.01.0.0first22 days agoBehind 1Behind 2');
+    for (const hidden of [second, first]) expect(table().element().textContent).not.toContain(hidden);
   });
 
   test('says when the node does not answer, and lists nothing', async () => {

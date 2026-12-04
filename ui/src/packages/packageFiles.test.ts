@@ -13,7 +13,7 @@ const lock = (entries: { name: string; version: string; commit: string }[]) =>
 const manifest = (version: string, dependencies: string) => `schemaVersion: 1\nkind: package\nname: invoice\nversion: ${version}\ndependencies:\n${dependencies}`;
 
 describe('packageFileChanges', () => {
-  test('lists a dependency whose pin changed, one added and one removed, by name', () => {
+  test('lists a dependency whose pin changed, one added and one removed, by name, each pin by its repository alone', () => {
     const before = lock([
       { name: 'common', version: '1.2.0', commit: A },
       { name: 'old', version: '0.1.0', commit: A },
@@ -28,9 +28,9 @@ describe('packageFileChanges', () => {
       unreadable: [],
       fields: [],
       dependencies: [
-        { name: 'common', status: 'changed', version: { before: '1.2.0', after: '1.2.0' }, pin: { before: `common-repo at ${A}, ${DIGEST}`, after: `common-repo at ${B}, ${DIGEST}` } },
-        { name: 'fresh', status: 'added', version: { before: 'none', after: '2.0.0' }, pin: { before: 'none', after: `fresh-repo at ${B}, ${DIGEST}` } },
-        { name: 'old', status: 'removed', version: { before: '0.1.0', after: 'none' }, pin: { before: `old-repo at ${A}, ${DIGEST}`, after: 'none' } },
+        { name: 'common', status: 'changed', version: { before: '1.2.0', after: '1.2.0' }, pin: { before: 'common-repo', after: 'common-repo' } },
+        { name: 'fresh', status: 'added', version: { before: 'none', after: '2.0.0' }, pin: { before: 'none', after: 'fresh-repo' } },
+        { name: 'old', status: 'removed', version: { before: '0.1.0', after: 'none' }, pin: { before: 'old-repo', after: 'none' } },
       ],
     });
   });

@@ -36,10 +36,10 @@ export interface UnsavedChanges {
 }
 
 /**
- * An artifact Quick open finds: the name it is found by, its id, else a test's file name without its ending, else its
- * file's name; its path relative to the working folder, which tells two artifacts apart but is never shown; its kind,
- * as a label; the name of the package or folder it belongs to; the tab it opens; and the screens its breadcrumb starts
- * from, such as Packages and its package.
+ * An artifact Quick open finds: the name it is found by, its id, else its file's name without its kind's ending, as
+ * `orders` for a flow `orders.yaml` or a test `orders.test.yaml`, else its file's whole name; its path relative to the
+ * working folder, which tells two artifacts apart but is never shown; its kind, as a label; the name of the package or
+ * folder it belongs to; the tab it opens; and the screens its breadcrumb starts from, such as Packages and its package.
  */
 export interface Found {
   name: string;
