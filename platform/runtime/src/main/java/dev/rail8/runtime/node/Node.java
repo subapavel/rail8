@@ -201,6 +201,8 @@ public final class Node implements AutoCloseable {
     private final Runnable closeSignals;
     /** Closes the work queue's completion batch: what was handed over is answered through the open pool. */
     private final Runnable closeWork;
+    /** Tells the node's workers it closes past their drain: a settle that fails is given up, not sent again. */
+    private final Runnable endResends;
     /** The {@code lifecycle} input of {@code /ready}: set once the start finished, cleared as the close's first act. */
     private final AtomicBoolean ready;
     /** The peer link: this node's reads of other nodes' journals and its listener for theirs. */
@@ -211,7 +213,7 @@ public final class Node implements AutoCloseable {
 
     private Node(Deployments deployments, SharedHttpPort http, NodeLease lease, PgMembership membership, Optional<CpuSampler> sampler, AdminServer admin,
                  int adminPort, Retention retention, SegmentSweeper sweeper, Journal journal, PgMessageStore messages, Pool intake, Pool pool,
-                 Pool access, Pool counts, Runnable closeValkey, Runnable closeSignals, Runnable closeWork, AtomicBoolean ready, PeerReads peerReads,
+                 Pool access, Pool counts, Runnable closeValkey, Runnable closeSignals, Runnable closeWork, Runnable endResends, AtomicBoolean ready, PeerReads peerReads,
                  PeerServer peerServer, VertxTimer timer) {
         this.deployments = deployments;
         this.http = http;
@@ -231,6 +233,7 @@ public final class Node implements AutoCloseable {
         this.closeValkey = closeValkey;
         this.closeSignals = closeSignals;
         this.closeWork = closeWork;
+        this.endResends = endResends;
         this.ready = ready;
         this.peerReads = peerReads;
         this.peerServer = peerServer;
@@ -290,6 +293,7 @@ public final class Node implements AutoCloseable {
         Runnable closeValkey = () -> {};   // the Valkey client once built: closed last
         Runnable closeSignals = () -> {};   // the secret store's ticks, then with them the work events, once built: closed after the deployments, before the stores and the pools
         Runnable closeWork = () -> {};   // the work queue's completion batch once built: closed after the deployments, before the signals
+        Runnable endResends = () -> {};   // the workers' resends once they exist: ended right after the deployments' drain
         Deployments deployments = null;   // once built: closed first, its flows stopping while the pool is open
         // binds nothing until it listens: closed after the deployments, whose consumers' mounts drain within the stop deadline
         SharedHttpPort http = new SharedHttpPort(vertx, timer, config.http().host(), config.http().port(), config.stopDeadline());
@@ -389,6 +393,7 @@ public final class Node implements AutoCloseable {
             // an at-least-once ingress saves its body, its record and its item in one transaction
             // the node's started workers: its intake hands each saved item off to the flow's worker, leased to this node
             Workers workers = new Workers();
+            endResends = workers::closing;
             // the work events between the nodes: listening on a connection of their own before any worker starts
             // the secret store's and the configuration's notices too: each looks on each of its own, and after each LISTEN acknowledged
             PgWorkSignals signals = new PgWorkSignals(vertx, connectOptions(pg, "listen", config.nodeId()), pool, opened.node(), workers, timer, store::notice,
@@ -461,7 +466,7 @@ public final class Node implements AutoCloseable {
             SegmentSweeper sweeper = new SegmentSweeper(opened, new PgSegmentRows(pool), intake::openSaves, config.journalSweep(), clock, timer);
             sweeper.start();
             Node node = new Node(restored, http, lease, membership, sampler, admin, port, retention, sweeper, opened, messages, intakePool, pool,
-                    accessPool, countsPool, closeValkey, closeSignals, closeWork, ready, peerReads, peerServer, timer);
+                    accessPool, countsPool, closeValkey, closeSignals, closeWork, endResends, ready, peerReads, peerServer, timer);
             ready.set(true);   // the start's last act: from here /ready may answer UP
             return node;
         } catch (Throwable failure) {
@@ -473,6 +478,7 @@ public final class Node implements AutoCloseable {
             } catch (Throwable unstopped) {
                 failure.addSuppressed(unstopped);
             } finally {
+                endResends.run();   // after the drain, before the stores and the timer a settle sent again needs
                 try {
                     try {
                         http.close().await();   // after the flows that mounted on it
@@ -644,7 +650,8 @@ public final class Node implements AutoCloseable {
     public Journal journal() { return journal; }
 
     /**
-     * Marks the node not ready ({@code /ready} 503 from here), then closes the deployments (every flow stopped, its lease released, deploys refused), then the HTTP port, then stops the node lease and closes its connection, then the CPU sampler (if one runs), then stops the admin server, then closes the
+     * Marks the node not ready ({@code /ready} 503 from here), then closes the deployments (every flow stopped, its lease released, deploys refused), then tells the workers it closes
+     * (a settle that fails from then on is given up, not sent again, and a try armed to be sent again is dropped), then the HTTP port, then stops the node lease and closes its connection, then the CPU sampler (if one runs), then stops the admin server, then closes the
      * retention job (waits for its batch in flight), then the segment sweeper (waits for its pass in flight), then the work queue's
      * completion batch (waits until every completion handed over is answered), then the work events
      * (their listening connection; nothing sent from then on), then the peer link (its reads, then its listener), then closes the
@@ -667,6 +674,7 @@ public final class Node implements AutoCloseable {
         try {
             deployments.close();
         } finally {
+            endResends.run();   // after the drain, before the stores and the timer a settle sent again needs
             try {
                 try {
                     http.close().await();   // after the flows that mounted on it
