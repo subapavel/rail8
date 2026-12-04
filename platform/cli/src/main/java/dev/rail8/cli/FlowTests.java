@@ -351,8 +351,8 @@ final class FlowTests {
     }
 
     /**
-     * The real {@code direct} component, built by the module {@code direct} alone over the case's {@code rt} and {@code timer}; the
-     * other modules and the plugins are not built again.
+     * The real {@code direct} adapter as a component, a fresh one built alone over the case's {@code rt} and {@code timer}; the
+     * modules, the plugins and the other adapters are not built again.
      */
     private Component direct(FakeRuntime rt, Timer timer) {
         return plugins.components(DIRECT, new ComponentContext(vertx, rt.blobs(), rt.ids(), timer, rt.clock(), HttpIngress.NONE)).stream()

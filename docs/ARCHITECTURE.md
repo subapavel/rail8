@@ -26,7 +26,7 @@ Valkey (optional), and git repositories the packages are deployed from. Licence 
 | **Flow** | One file: where messages come from, how they are delivered, and the steps they pass. | iFlow; integrated configuration in PO |
 | **Process** | A named block of steps in a flow file, run inside the same message where a `process` step calls it. | Local Process Call in CPI |
 | **Endpoint** | One file: a named inbound or outbound connection (scheme, direction, options). **Replaced** by System and Connection (below); the word leaves Rail8 when they are built. | communication channel |
-| **Component** | The code for one scheme (`sftp`, `direct`, `mock`): a consumer for inbound endpoints and a producer for outbound ones. All contact with the outside world goes through a component. | adapter |
+| **Component** | The code for one scheme (`sftp`, `mock`): a consumer for inbound endpoints and a producer for outbound ones. All contact with the outside world goes through a component. | adapter |
 | **Package** | A folder of flows, endpoints and their files, deployed together under one name and version. | integration package in CPI; software component version in PO |
 | **Node** | One running Rail8 process. Several nodes share one Postgres. | server node of a PO cluster |
 
@@ -479,9 +479,9 @@ flow, a `split` runs the rest of the flow once per part, and an `extractKey` may
 
 ### Calls between flows
 
-One flow calls another through the component `direct`, which the node ships (like ProcessDirect in
-CPI). A call needs no network, and the body is not copied on its way in. The mock of `direct` is the
-`mock` component, which passes the same contract suite. A flow file may not name a key, a prop or
+One flow calls another through the adapter `direct`, which the node ships (like ProcessDirect in
+CPI). A call needs no network, and the body is not copied on its way in. Its mock, the testkit's
+in-memory adapter under its description, passes the same adapter contract suite. A flow file may not name a key, a prop or
 `partitionBy` that starts with `rail8.`: those are the platform's own.
 
 - **Endpoints.** An inbound endpoint `{ scheme: direct, direction: in, config: { address: /orders } }`
@@ -516,13 +516,13 @@ CPI). A call needs no network, and the body is not copied on its way in. The moc
   once a node has picked up its packages, so packages deploy in any order.
 - **Depth.** At run time a chain of calls is at most 8 deep. The depth travels as the prop
   `rail8.depth`, and a call past the cap is refused for good.
-- **Contract.** A component says which node-local address an endpoint serves or calls with
-  `Component.internalAddress`, empty by default; the deploy checks use that answer.
+- **Contract.** The adapter's description names, for each side, the field that holds the node-local
+  address an endpoint serves or calls (`internal`); the deploy checks use it.
 - **Storage.** For a body whose key names another message, the save writes the body's kept
   reference in the same transaction. Retention keeps that reference while any work row points at the
   same place in the journal.
-- **Tests.** `rail8 test` runs the real `direct` component, so a call runs the flow of the package
-  or of a dependency that serves the address. `sent`, `retries`, `dlq` and the wait for the work
+- **Tests.** `rail8 test` runs the real `direct` adapter, a fresh one for each case, so a call runs
+  the flow of the package or of a dependency that serves the address. `sent`, `retries`, `dlq` and the wait for the work
   queue count every flow the case's message reached, and a real call counts as a send. A case also
   waits until no delivery of the node is in flight, so an at-most-once callee that waits on a timer,
   such as a retry's backoff, finishes before the case settles. A case's
@@ -780,9 +780,10 @@ producer calls.
   those after it as DEBUG, and a consumer that runs again as INFO.
 
 Components today: `sftp` (polling consumer; deletes or moves a file only after the flow's answer; a
-round that cannot connect, log in or list breaks the consumer; no producer), `direct` (consumer and
-producer, between the flows of one node), and `mock`. `http` is an adapter: its inputs are served on
-the node's HTTP port under `/http`, and each send of its connections ends with the partner's reply.
+round that cannot connect, log in or list breaks the consumer; no producer) and `mock`. `http` and
+`direct` are adapters: the inputs of `http` are served on the node's HTTP port under `/http`, and
+each send of its connections ends with the partner's reply; `direct` receives and sends between the
+flows of one node, with no connection.
 
 ### Steps
 
@@ -808,10 +809,10 @@ build reads files of the same names and the same bytes.
 
 A plugin adds components, step factories and expression languages to the node's built-in steps;
 a module may also bring services of the admin API and a command of the command line.
-The components and step modules that ship with the platform (`direct`, `sftp`, `jq`, `mapping`,
-`xsd`, `xslt`) are plugins on the node's class path, called modules; the node names none of them in
-code. The `http` adapter ships on the class path too, named in its jar's
-`META-INF/services/dev.rail8.api.adapter.Adapter`; the node builds it after the plugins' components. The node's distribution is a build of its own, `platform/node`, with no code: its
+The components and step modules that ship with the platform (`sftp`, `jq`, `mapping`, `xsd`,
+`xslt`) are plugins on the node's class path, called modules; the node names none of them in
+code. The `direct` and `http` adapters ship on the class path too, each named in its jar's
+`META-INF/services/dev.rail8.api.adapter.Adapter`; the node builds them after the plugins' components. The node's distribution is a build of its own, `platform/node`, with no code: its
 jar's manifest names `Main` and a class path in the `lib/` folder beside it, which holds the runtime
 and the shipped modules. The runtime's build brings the modules for its tests only, and the CLI gets
 them from the node's build. Other plugins are jars, or folders of jars, in the folder that
@@ -839,7 +840,7 @@ start; building them opens nothing.
   it.
 - **Add, never replace.** A name, scheme, step type or language the node already has (a module's,
   a built-in step's, or another plugin's) refuses the start and names both owners, such as
-  `module direct` and `plugin acme.jar`; so does the scheme `mock`. A plugin
+  `module sftp` and `plugin acme.jar`; so does the scheme `mock`. A plugin
   brings no mock: `rail8 test` stands the platform's mock in for its schemes.
 - **Acknowledgement and back-pressure** are a consumer's `Future<Ack>`: accepted, reply, or refused
   (retryable or for good). A sealed type such as `Ack` never gains a variant a plugin did not opt

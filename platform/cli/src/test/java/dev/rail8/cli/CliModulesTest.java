@@ -10,8 +10,8 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * The CLI runs over a node's modules: it finds those of its class path the way a node does, and they are the six that ship
- * with the platform and the http adapter, each the same module or adapter, version and jar a node lists.
+ * The CLI runs over a node's modules: it finds those of its class path the way a node does, and they are the five that ship
+ * with the platform and the direct and http adapters, each the same module or adapter, version and jar a node lists.
  */
 class CliModulesTest {
 
@@ -19,7 +19,7 @@ class CliModulesTest {
     void theCliFindsTheModulesANodeFinds() {
         try (Plugins cli = Cli.plugins(Cli.class.getClassLoader(), Optional.empty()); Plugins node = Plugins.fromEnv(Map.of())) {
             assertEquals(node.describe(), cli.describe());
-            assertEquals(List.of("direct", "jq", "mapping", "sftp", "xsd", "xslt", "http"),
+            assertEquals(List.of("jq", "mapping", "sftp", "xsd", "xslt", "direct", "http"),
                     cli.describe().stream().map(line -> line.split(" ")[1]).toList(), String.join("\n", cli.describe()));
         }
     }

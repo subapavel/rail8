@@ -78,8 +78,9 @@ public final class InMemoryAdapter implements Receives, Sends {
     /**
      * The mock of another adapter: it describes itself with that adapter's {@code description}, so it passes the same contract
      * test as the adapter, and keeps its partners in memory. An input listens on the queue its flow-form field {@code queue}
-     * names, and a connection sends to the partner its connection-form field {@code partner} names; each field is one the
-     * form always sets, required or with a default. It takes no message on the adapter's own transport.
+     * names, and a connection sends to the partner its field {@code partner} names: a connection-form field, or a flow-form
+     * field read at each send where the adapter has no connection; each field is one the form always sets, required or with
+     * a default. It takes no message on the adapter's own transport.
      *
      * @since 0.5
      */
@@ -133,10 +134,13 @@ public final class InMemoryAdapter implements Receives, Sends {
 
     @Override
     public Send send(ConnectionScope connection) {
-        String name = connection.get(partnerField);
         Timer timer = connection.adapter().timer();
         boolean replies = description.send().map(side -> side.exchange() == Exchange.REQUEST_REPLY).orElse(false);
-        return (out, use, message) -> new Sending(partner(name), timer, replies, out, message).start();
+        if (description.forms().connection().has(partnerField.name())) {
+            String name = connection.get(partnerField);
+            return (out, use, message) -> new Sending(partner(name), timer, replies, out, message).start();
+        }
+        return (out, use, message) -> new Sending(partner(use.get(partnerField)), timer, replies, out, message).start();
     }
 
     /** One send to a partner: the body read, taken by the partner, and cut once the deadline has no time left. */
