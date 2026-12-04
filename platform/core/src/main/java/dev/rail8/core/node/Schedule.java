@@ -11,6 +11,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneRules;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +58,13 @@ public sealed interface Schedule permits Schedule.Every, Schedule.At {
      * {@code start}, or {@code lastSlot} when there is none.
      */
     Instant consumed(Instant lastSlot, Instant start);
+
+    /**
+     * The last slot a deploy that writes this schedule at {@code deployedAt} records: one period before it for {@code every}, so
+     * the first slot is the deploy's time and runs at once; the deploy's time itself for {@code at}, so the first slot is the next
+     * listed time after it.
+     */
+    Instant anchor(Instant deployedAt);
 
     /** The block as canonical JSON text: two blocks of the same slots have the same text, and {@link #parse(Map)} reads it back once parsed. */
     String canonical();
@@ -121,6 +129,10 @@ public sealed interface Schedule permits Schedule.Every, Schedule.At {
             return lastSlot.plus(period);
         }
 
+        @Override public Instant anchor(Instant deployedAt) {
+            return deployedAt.minus(period);
+        }
+
         @Override public Instant consumed(Instant lastSlot, Instant start) {
             if (!start.isAfter(lastSlot)) return lastSlot;
             return lastSlot.plus(period.multipliedBy(Duration.between(lastSlot, start).dividedBy(period)));
@@ -148,9 +160,11 @@ public sealed interface Schedule permits Schedule.Every, Schedule.At {
         /** A week and a day either side: the days among which the next slot after an instant, or the last before it, lies. */
         private static final int SPAN = 9;
 
+        /** Copies both sets, which stay unmodifiable. */
         public At {
-            times = new TreeSet<>(times);
-            days = EnumSet.copyOf(days);
+            times = Collections.unmodifiableSortedSet(new TreeSet<>(times));
+            if (days.isEmpty()) throw new IllegalArgumentException("schedule.days: at least one day");
+            days = Collections.unmodifiableSet(EnumSet.copyOf(days));
             Objects.requireNonNull(zone, "zone");
             if (times.isEmpty() || times.size() > MAX_AT) throw new IllegalArgumentException("schedule.at: 1 to " + MAX_AT + " times, was " + times.size());
             for (LocalTime t : times) {
@@ -191,6 +205,10 @@ public sealed interface Schedule permits Schedule.Every, Schedule.At {
                 if (best != null) return best;   // a later day's slots are all later than this one's
             }
             throw new IllegalStateException("no slot of " + this + " within a week after " + lastSlot);
+        }
+
+        @Override public Instant anchor(Instant deployedAt) {
+            return deployedAt;
         }
 
         @Override public Instant consumed(Instant lastSlot, Instant start) {

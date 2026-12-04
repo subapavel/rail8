@@ -142,6 +142,32 @@ class ScheduleTest {
     }
 
     @Test
+    void aDirectAtCopiesItsSetsKeepsThemUnmodifiableAndRefusesNoDays() {
+        java.util.TreeSet<java.time.LocalTime> times = new java.util.TreeSet<>(List.of(java.time.LocalTime.of(6, 0)));
+        java.util.EnumSet<java.time.DayOfWeek> days = java.util.EnumSet.of(java.time.DayOfWeek.MONDAY);
+        Schedule.At s = new Schedule.At(times, days, java.time.ZoneId.of("UTC"));
+        times.add(java.time.LocalTime.of(7, 0));
+        days.add(java.time.DayOfWeek.TUESDAY);
+        assertEquals(1, s.times().size(), "the caller's set changed later: the schedule's did not");
+        assertEquals(1, s.days().size());
+        assertThrows(UnsupportedOperationException.class, () -> s.times().add(java.time.LocalTime.of(8, 0)));
+        assertThrows(UnsupportedOperationException.class, () -> s.days().add(java.time.DayOfWeek.FRIDAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Schedule.At(times, java.util.EnumSet.noneOf(java.time.DayOfWeek.class), java.time.ZoneId.of("UTC")), "no day: no slot ever");
+    }
+
+    @Test
+    void aDeployThatWritesTheScheduleRunsEveryAtOnceAndAtAtItsNextSlot() {
+        Schedule e = every("30s");
+        assertEquals(T.minusSeconds(30), e.anchor(T), "every: one period before the deploy, so the first slot is the deploy's time");
+        assertEquals(T, e.next(e.anchor(T)));
+        Schedule a = at(List.of("06:00", "18:30"), null, "UTC");
+        assertEquals(T, a.anchor(T), "at: the deploy's time, so no listed time before it runs");
+        assertEquals(i("2026-12-04T18:30:00Z"), a.next(a.anchor(T)));
+        assertEquals(i("2026-12-04T18:30:00Z"), a.next(a.anchor(i("2026-12-04T06:00:00Z"))), "a deploy at a listed time does not run it");
+    }
+
+    @Test
     void theCanonicalTextIsTheSameForTheSameSlots() {
         assertEquals("{\"every\":\"1m\"}", every("60s").canonical());
         assertEquals(every("60000ms").canonical(), every("1m").canonical());
