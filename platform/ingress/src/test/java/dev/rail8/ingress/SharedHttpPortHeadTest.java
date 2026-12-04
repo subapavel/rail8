@@ -104,16 +104,22 @@ class SharedHttpPortHeadTest {
 
     /** The head the handler got for a POST {@code over} with {@code headers}, names and values in turn, a name repeated as given. */
     List<String> send(Over over, String... headers) {
+        assertEquals("200 taken", answer(over, headers));
+        assertEquals(over.seen, version.get(), "the request went " + over);
+        return head.get();
+    }
+
+    /** {@code status body} of the answer to a POST {@code over} with a body and {@code headers}, as {@link #send} takes them. */
+    String answer(Over over, String... headers) {
         HttpClientAgent client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(over.client).setHttp2ClearTextUpgrade(over.upgrade));
         try {
             MultiMap h = MultiMap.caseInsensitiveMultiMap();
             for (int i = 0; i < headers.length; i += 2) h.add(headers[i], headers[i + 1]);
             RequestOptions options = new RequestOptions().setMethod(HttpMethod.POST).setHost("127.0.0.1").setPort(port.port())
                     .setURI("/http/orders").setHeaders(h);
-            Future<Integer> answer = OneContext.call(calls, () -> client.request(options).compose(req -> req.send("body")).compose(res -> res.body().map(b -> res.statusCode())));
-            assertEquals(200, answer.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS));
-            assertEquals(over.seen, version.get(), "the request went " + over);
-            return head.get();
+            Future<String> answer = OneContext.call(calls, () -> client.request(options).compose(req -> req.send("body"))
+                    .compose(res -> res.body().map(b -> res.statusCode() + " " + b)));
+            return answer.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
         } catch (Exception failed) {
             throw new AssertionError("no answer", failed);
         } finally {
@@ -141,15 +147,37 @@ class SharedHttpPortHeadTest {
 
     @ParameterizedTest
     @EnumSource(Over.class)
-    void repeatedProofHeadersAreAllRemovedAndPresentNoCredentialAndNoSenderChoice(Over over) {
-        List<String> seen = send(over, "Authorization", "Bearer tok-1", "authorization", "Bearer tok-2", "Rail8-Sender", "erp",
-                "rail8-sender", "crm", "X-API-Key", "key-1", "x-api-key", "key-2");
+    void repeatedProofHeadersAreAllRemovedAndPresentNoCredential(Over over) {
+        List<String> seen = send(over, "Authorization", "Bearer tok-1", "authorization", "Bearer tok-2", "X-API-Key", "key-1", "x-api-key", "key-2");
         for (String line : seen) {
             assertFalse(HttpIngress.PROOF_HEADERS.contains(line.substring(0, line.indexOf(':'))), "the handler got " + line + ": " + seen);
         }
         assertEquals(new Presented.Basic("", "", LOOPBACK), presented.get(), "two copies of Authorization present a credential none matches");
         send(over, "X-API-Key", "key-1", "x-api-key", "key-2");
         assertEquals(new Presented.ApiKey("", LOOPBACK), presented.get(), "two copies of X-API-Key present a key none matches");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Over.class)
+    void aRequestIsABrowsersWhenAnyCopyOfABrowserHeaderSaysSo(Over over) {
+        send(over, "Sec-Fetch-Site", "none", "sec-fetch-site", "cross-site");
+        assertTrue(presented.get().via().browser(), "a later copy other than none: " + presented.get());
+        send(over, "Sec-Fetch-Site", "none", "Sec-Fetch-Site", "none");
+        assertFalse(presented.get().via().browser(), "every copy none: " + presented.get());
+        send(over, "Referer", "https://a.example/", "referer", "https://b.example/");
+        assertTrue(presented.get().via().browser(), "a repeated Referer: " + presented.get());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Over.class)
+    void aRequestWithMoreThanOneRail8SenderIsRefusedByThePortBeforeAnyMountSeesIt(Over over) {
+        head.set(null);
+        assertEquals("400 {\"code\":\"sender-needed\",\"error\":\"the request must name one sending system\"}",
+                answer(over, "Authorization", "Bearer tok-1", "Rail8-Sender", "erp", "rail8-sender", "crm"));
+        assertNull(head.get(), "no mount saw the request");
+        assertEquals(0, port.taken("/http/orders"), "nor took it");
+        send(over, "Authorization", "Bearer tok-1", "Rail8-Sender", "erp");
+        assertEquals(Optional.of("erp"), presented.get().via().senderChoice(), "witness: one copy is the choice");
     }
 
     @ParameterizedTest
