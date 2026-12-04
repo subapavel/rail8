@@ -14,6 +14,8 @@ import dev.rail8.api.adapter.Send;
 import dev.rail8.api.adapter.SendSide;
 import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.adapter.Use;
+import dev.rail8.core.flow.StepUse;
+import dev.rail8.core.flow.UseProducer;
 import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.settings.Direction;
@@ -43,6 +45,7 @@ import static dev.rail8.runtime.adapter.NativeInputTest.inherited;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -137,6 +140,29 @@ class NativeProducerTest {
         assertThrows(IllegalStateException.class, () -> use.find(TOPIC), "a field that does not serve out");
         assertThrows(IllegalStateException.class, () -> use.get(URL), "not a field of the flow's send");
         producer.close().await();
+    }
+
+    @Test
+    void aSendStepsUseReachesThePartAsItIsAndSentWithTheOutEnvelopesOwnPartsGivesThatEnvelope() {
+        List<Use> uses = new CopyOnWriteArrayList<>();
+        List<Envelope> outs = new CopyOnWriteArrayList<>();
+        Send part = (out, use, message) -> {
+            uses.add(use);
+            outs.add(out);
+            return Future.succeededFuture(message.sent(out.headers(), out.props(), out.keys()));
+        };
+        UseProducer producer = (UseProducer) component(byUrl(), part).producer(connection(Map.of("url", "http://erp.example")));
+        Use use = new StepUse(new Call("shop/out", "post", Map.of(), 1024, Optional.empty()));
+        Envelope e = rt.ingress("shop/out", Headers.empty(), Buffer.buffer("x"));
+
+        Envelope bound = producer.send(e, use, () -> Duration.ofSeconds(5)).await();
+        Envelope unbound = producer.send(e, use).await();
+
+        assertSame(use, uses.get(0), "the step's use, built once at the flow's build");
+        assertSame(use, uses.get(1));
+        assertSame(outs.get(0), bound, "sent with the out envelope's own headers, props and keys is that envelope");
+        assertSame(outs.get(1), unbound);
+        ((NativeProducer) producer).close().await();
     }
 
     @Test
@@ -267,7 +293,7 @@ class NativeProducerTest {
         Envelope e = rt.ingress("shop/out", Headers.empty(), Buffer.buffer("x"));
         Envelope sent = producer.send(e, new Call("shop/out", "post", Map.of(), 1024, Optional.empty())).await();
 
-        ((NativeDispatch) seen.get()).handle(Future.succeededFuture(sent));   // the adapter's future calls the handler again
+        ((NativeDispatch) seen.get()).complete(sent, null);   // the adapter's future calls the handler again
 
         producer.close().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);   // counted twice, it would never close
         assertEquals(List.of("closed"), closed);
@@ -285,8 +311,7 @@ class NativeProducerTest {
 
         assertEquals(List.of(), inherited(producer.connection().getClass(), ConnectionScope.class));
         assertEquals(List.of(), inherited(seen.get().getClass(), Dispatch.class));
-        assertEquals(List.of(), inherited(seen.get().getClass(), Use.class));
-        assertTrue(seen.get() instanceof Use, "one object of the node's per send: the dispatch and the use");
+        assertEquals(List.of(), inherited(StepUse.class, Use.class));
         producer.close().await();
     }
 }

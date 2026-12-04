@@ -16,6 +16,7 @@ import dev.rail8.api.Key;
 import dev.rail8.api.NackException;
 import dev.rail8.api.Pipeline;
 import dev.rail8.api.Producer;
+import dev.rail8.api.adapter.Use;
 import dev.rail8.api.Runtime;
 import dev.rail8.api.Secret;
 import dev.rail8.api.Services;
@@ -44,6 +45,7 @@ import dev.rail8.core.record.StepEvent;
 import dev.rail8.core.scope.MessageContext;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -763,17 +765,19 @@ public final class FlowBuilder {
         }
         if (producer == null) throw Objects.requireNonNull(first, "no producer was built");
         opened.add(producer);
-        return new Send("endpoint '" + endpoint + "'", producer, call, component.target(out).map(targets::of).orElseGet(targets::unshared), runtime.clock(), runtime.timer(), fence,
+        return new Send("endpoint '" + endpoint + "'", producer, call, new StepUse(call), component.target(out).map(targets::of).orElseGet(targets::unshared), runtime.clock(), runtime.timer(), fence,
                 fence instanceof Fence f ? f : null);   // only a Fence bounds a send in time and abandons it when the fence closes
     }
 
     /**
      * A send step of a flow of {@code schemaVersion: 2}: its adapter's {@link Call}, the settings as written over the flow form's
-     * defaults for sending and the reply's limit its {@code maxReplyBytes}, else the flow's {@code maxBodyBytes}. An adapter that
-     * connects to send sends through the connection the step names: each attempt asks {@link #connections} for the connection's
-     * producer and its target, and holds it until its send settles; one that cannot serve fails the attempt, retryably. One
-     * that does not, such as {@code direct}, sends through one producer of its own, built here without a connection and added
-     * to {@code opened}.
+     * defaults for sending and the reply's limit its {@code maxReplyBytes}, else the flow's {@code maxBodyBytes}, and the
+     * {@link StepUse} read from it, both built once here. An adapter that connects to send sends through the connection the step
+     * names: each attempt asks {@link #connections} for the connection's producer and its target, and holds it until its send
+     * settles, or, for an adapter's send part ({@link UseProducer}), which holds its generation itself until each send it took
+     * settled, until the step is done with the send; one that cannot serve fails the attempt, retryably. One that does not,
+     * such as {@code direct}, sends through one producer of its own, built here without a connection and added to
+     * {@code opened}.
      */
     private Stage named(StepConfig step, FlowDefinition flow, UnaryOperator<Envelope> forward, List<Producer> opened, BooleanSupplier fence) {
         AdapterUse use = use(flow, step);
@@ -792,12 +796,13 @@ public final class FlowBuilder {
         Map<String, Object> settings = new LinkedHashMap<>(forms.flow().defaults(Direction.OUT));
         settings.putAll(use.settings());
         Call call = new Call(flow.id(), step.name(), settings, use.maxReplyBytes().orElse(flow.maxBodyBytes()), Optional.empty());
+        Use stepUse = new StepUse(call);
         Fence bound = fence instanceof Fence f ? f : null;   // only a Fence bounds a send in time and abandons it when the fence closes
         if (use.connection().isEmpty()) {
             Outbound out = new Outbound(Optional.empty());
             Producer producer = component.producer(out);
             opened.add(producer);
-            Send send = new Send("adapter '" + use.adapter() + "'", producer, call, component.target(out).map(targets::of).orElseGet(targets::unshared),
+            Send send = new Send("adapter '" + use.adapter() + "'", producer, call, stepUse, component.target(out).map(targets::of).orElseGet(targets::unshared),
                     runtime.clock(), runtime.timer(), fence, bound);
             return Stage.of(e -> send.apply(forward.apply(e)));
         }
@@ -807,10 +812,18 @@ public final class FlowBuilder {
         return Stage.of(e -> {
             Envelope out = forward.apply(e);
             Duration within = MessageContext.isBound() ? MessageContext.current().remaining(runtime.clock()) : flow.timeout();
-            Settling taken = new Settling(connections.attempt(key, use.adapter(), within));
+            ConnectionSends.Attempt attempt = connections.attempt(key, use.adapter(), within);
+            TargetLimit limit = attempt.target().map(targets::of).orElse(unshared);
+            if (attempt.producer() instanceof UseProducer) {   // a send part holds its generation itself until each send it took settled
+                try {
+                    return new Send(to, attempt.producer(), call, stepUse, limit, runtime.clock(), runtime.timer(), fence, bound).apply(out);
+                } finally {
+                    attempt.settled();
+                }
+            }
+            Settling taken = new Settling(attempt);
             try {
-                return new Send(to, taken, call, taken.attempt.target().map(targets::of).orElse(unshared), runtime.clock(), runtime.timer(), fence, bound)
-                        .apply(out);
+                return new Send(to, taken, call, stepUse, limit, runtime.clock(), runtime.timer(), fence, bound).apply(out);
             } finally {
                 taken.unsent();
             }
@@ -864,6 +877,15 @@ public final class FlowBuilder {
         }
     }
 
+    /**
+     * The send of {@code e} through {@code producer}: an adapter's send part ({@link UseProducer}) is handed the step's
+     * {@code use}, any other producer its {@code call}; {@code d} is null when no message is bound.
+     */
+    private static Future<Envelope> through(Producer producer, Envelope e, Call call, Use use, @Nullable Deadline d) {
+        if (producer instanceof UseProducer part) return d == null ? part.send(e, use) : part.send(e, use, d);
+        return d == null ? producer.send(e, call) : producer.send(e, call, d);
+    }
+
     /** {@code secrets} asked each time for the kind at {@code trial} of those it is asked for, or for the last one when there are fewer. */
     private static SecretSource nth(SecretSource secrets, int trial) {
         return (reference, kinds) -> {
@@ -876,16 +898,16 @@ public final class FlowBuilder {
      * A {@code to}'s send: the producer's, under the limit of its target, waiting no longer than the time left on {@code clock}
      * until the deadline of the message bound, maxWait when none is; under the permit, a closed {@code fence} fails it with a
      * {@link FencedException} before the producer is called. With a message bound the producer gets
-     * {@code send(e, call, d)}: {@code d} is the time left until the message's deadline — the earlier of that and what
-     * the fence has left when {@code fence} is a {@link Fence} — re-read at each {@code remaining()}; no time left fails the send
-     * with a retryable {@link NackException} and the producer is not called. Without a message bound it gets {@code send(e, call)}.
-     * With a {@link Fence} the run stops waiting once the fence closes ({@link FencedWait}) and a producer failure landing while
+     * {@code send(e, call, d)}, an adapter's send part {@code send(e, use, d)}: {@code d} is the time left until the message's
+     * deadline — the earlier of that and what the fence has left when {@code fence} is a {@link Fence} — re-read at each
+     * {@code remaining()}; no time left fails the send with a retryable {@link NackException} and the producer is not called.
+     * Without a message bound it gets {@code send(e, call)}, or {@code send(e, use)}. With a {@link Fence} the run stops waiting once the fence closes ({@link FencedWait}) and a producer failure landing while
      * it is closed is a {@link FencedException} with that failure as its cause; the permit is held until the producer's own
      * future settles. Under the permit a stopped run fails the send with a {@link RunStoppedException} before the producer is
      * called, and a send it starts is watched by the run, which returns only once that send has settled. Otherwise what the
      * send fails with comes out as is.
      */
-    private record Send(String to, Producer producer, Call call, TargetLimit limit, Clock clock, Timer timer, BooleanSupplier fence, Fence bound) {
+    private record Send(String to, Producer producer, Call call, Use use, TargetLimit limit, Clock clock, Timer timer, BooleanSupplier fence, Fence bound) {
         Envelope apply(Envelope e) {
             MessageContext context = MessageContext.isBound() ? MessageContext.current() : null;
             Runs.Run run = Runs.current();
@@ -903,7 +925,7 @@ public final class FlowBuilder {
                 if (stopped != null) return Future.failedFuture(new RunStoppedException(stopped, null));
                 if (wait != null) wait.arm();   // before the producer is called: nothing of the send is out before the fence is watched
                 try {   // a null answer fails here, inside the catch, so its re-read is disarmed too
-                    Future<Envelope> sent = Objects.requireNonNull(d == null ? producer.send(e, call) : producer.send(e, call, d),
+                    Future<Envelope> sent = Objects.requireNonNull(through(producer, e, call, use, d),
                             () -> to + ": the send answered no future");
                     if (run != null) run.watch(sent);   // the run returns only once it has settled
                     return sent;

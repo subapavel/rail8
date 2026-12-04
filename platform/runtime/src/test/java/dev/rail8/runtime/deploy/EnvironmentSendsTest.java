@@ -7,6 +7,24 @@ import dev.rail8.api.Consumer;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Health;
+import dev.rail8.api.Headers;
+import dev.rail8.api.adapter.ConnectionScope;
+import dev.rail8.api.adapter.Description;
+import dev.rail8.api.adapter.Dispatch;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.Send;
+import dev.rail8.api.adapter.SendSide;
+import dev.rail8.api.adapter.Sends;
+import dev.rail8.api.adapter.Use;
+import dev.rail8.api.plugin.ComponentContext;
+import dev.rail8.api.plugin.HttpIngress;
+import dev.rail8.core.flow.StepUse;
+import dev.rail8.core.flow.UseProducer;
+import dev.rail8.runtime.adapter.AdapterComponent;
+import dev.rail8.testkit.FakeRuntime;
+import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
+import java.util.concurrent.CopyOnWriteArrayList;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.NackException;
 import dev.rail8.api.Outbound;
@@ -221,6 +239,84 @@ class EnvironmentSendsTest {
         assertEquals("s3cr3t-value", token.value(), "the secret field is a live handle of the store's row");
         assertFalse(web.built.getFirst().out.connection().orElseThrow().toString().contains("s3cr3t"));
         attempt.settled();
+    }
+
+    @Test
+    void aPrebuildBuildsTheProducerOfTheVersionInForceAndTheFirstAttemptTakesIt() throws Exception {
+        environment.connection(KEY, values(1, "https://erp.example"));
+        settle(sends.prebuild(KEY, "web"));
+        assertEquals(1, web.built.size(), "built before any send");
+        ConnectionSends.Attempt first = sends.attempt(KEY, "web", WITHIN);
+        assertSame(web.built.getFirst(), first.producer(), "the first send takes it");
+        first.settled();
+        settle(sends.prebuild(KEY, "web"));
+        assertEquals(1, web.built.size(), "one of the version in force is there");
+
+        environment.connection(KEY, values(2, "https://two.example"));
+        settle(sends.prebuild(KEY, "web"));
+        assertEquals(2, web.built.size());
+        assertEquals("https://two.example", web.built.get(1).out.connection().orElseThrow().values().get("url"));
+        assertTrue(web.built.getFirst().closeCalled, "the old version retired as an attempt retires it");
+    }
+
+    @Test
+    void aPrebuildBuildsNothingForAConnectionThatCannotServeNorOnceClosed() throws Exception {
+        settle(sends.prebuild(KEY, "web"));
+        environment.connection(KEY, values(1, "http://bad host/"));
+        settle(sends.prebuild(KEY, "web"));
+        assertEquals(List.of(), web.built, "the send that needs the connection reports why it cannot serve");
+
+        environment.connection(KEY, values(2, "https://erp.example"));
+        sends.close().await();
+        settle(sends.prebuild(KEY, "web"));
+        assertEquals(List.of(), web.built, "nothing is left open past the close");
+    }
+
+    @Test
+    void aSendPartsOldGenerationClosesOnlyAfterTheSendsItTookSettledThoughTheirAttemptsSettledAtOnce() throws Exception {
+        Vertx vertx = Vertx.vertx();
+        try {
+            Promise<Void> answer = Promise.promise();
+            List<String> closed = new CopyOnWriteArrayList<>();
+            Send part = new Send() {
+                @Override public Future<Envelope> send(Envelope out, Use use, Dispatch message) {
+                    return answer.future().map(v -> message.sent(out.headers(), out.props(), out.keys()));
+                }
+                @Override public Future<Void> close() {
+                    closed.add("closed");
+                    return Future.succeededFuture();
+                }
+            };
+            Field<String> url = Field.text("url", "URL", "Where it sends.").required().out();
+            Description description = Description.of("post", "0.5").forms(new Forms(Settings.of(url), Settings.NONE,
+                    Map.of(Direction.OUT, Forms.Reach.CONNECTION))).send(SendSide.of(Exchange.ONE_WAY).target(url)).build();
+            Sends adapter = new Sends() {
+                @Override public Description describe() { return description; }
+                @Override public Send send(ConnectionScope connection) { return part; }
+            };
+            FakeRuntime rt = FakeRuntime.create();
+            AdapterComponent post = new AdapterComponent(adapter, description, new ComponentContext(vertx, rt.blobs(), rt.ids(), timer, clock, HttpIngress.NONE));
+            EnvironmentSends parts = new EnvironmentSends(environment, Map.of("post", post), Secrets.placeholder(), timer);
+            environment.connection(KEY, new ConnectionState.Values("post", 1, Map.of("url", "https://erp.example"), Optional.empty()));
+
+            ConnectionSends.Attempt attempt = parts.attempt(KEY, "post", WITHIN);
+            Future<Envelope> sending = ((UseProducer) attempt.producer()).send(rt.ingress("shop/out", Headers.empty(), Buffer.buffer("x")),
+                    new StepUse(new Call("shop/out", "post", Map.of(), 1024, Optional.empty())), () -> Duration.ofSeconds(5));
+            attempt.settled();   // as a send step settles it once the part took the send
+            environment.connection(KEY, new ConnectionState.Values("post", 2, Map.of("url", "https://erp.example"), Optional.empty()));
+
+            assertEquals(List.of(), closed, "retired, it serves the send it took");
+            answer.complete();
+            sending.await();
+            DeliveryWait.until(() -> closed.size() == 1, () -> "the old part closes once its send settled");
+        } finally {
+            vertx.close().await();
+        }
+    }
+
+    /** Waits, at most 10 s, for a prebuild running on a thread of its own. */
+    static void settle(Future<Void> prebuild) throws Exception {
+        prebuild.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
     }
 
     void assertRefused(String message) {

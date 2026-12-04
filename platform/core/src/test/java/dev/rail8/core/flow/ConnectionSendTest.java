@@ -4,6 +4,7 @@ import dev.rail8.api.Ack;
 import dev.rail8.api.Call;
 import dev.rail8.api.Component;
 import dev.rail8.api.Consumer;
+import dev.rail8.api.Deadline;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Health;
@@ -12,6 +13,7 @@ import dev.rail8.api.NackException;
 import dev.rail8.api.Outbound;
 import dev.rail8.api.Pipeline;
 import dev.rail8.api.Producer;
+import dev.rail8.api.adapter.Use;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
@@ -44,6 +46,7 @@ import static dev.rail8.core.flow.FlowBuilderTest.NO_FILES;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -57,7 +60,7 @@ class ConnectionSendTest {
     final FakeRuntime rt = FakeRuntime.create();
 
     /** An adapter {@code partner} that connects to send, its flow form a {@code path} defaulting to {@code /}; its producers record each call. */
-    static final class Partner implements Component {
+    static class Partner implements Component {
         final List<Call> calls = new CopyOnWriteArrayList<>();
         final List<Outbound> built = new CopyOnWriteArrayList<>();
         final boolean connects;
@@ -246,6 +249,50 @@ class ConnectionSendTest {
         assertEquals(List.of(new Outbound(Optional.empty())), local.built, "built once, without a connection");
         assertEquals("/orders", run(p, message()).get().headers().get("sent"));
         assertEquals(List.of(), sends.asked);
+    }
+
+    /** An adapter's send part as the node runs it: each send records the use it is handed; it is never handed a call. */
+    static final class Part implements Producer, UseProducer {
+        final List<Use> uses = new CopyOnWriteArrayList<>();
+
+        @Override public Future<Envelope> send(Envelope e, Use use) { return send(e, use, () -> Duration.ofSeconds(30)); }
+
+        @Override public Future<Envelope> send(Envelope e, Use use, Deadline d) {
+            uses.add(use);
+            return Future.succeededFuture(e.withHeader("sent", use.get(PATH)));
+        }
+
+        @Override public Future<Envelope> send(Envelope e, Call call) { throw new AssertionError("a send part is handed the step's use, never its call"); }
+        @Override public Future<Void> close() { return Future.succeededFuture(); }
+    }
+
+    static final Field<String> PATH = Field.text("path", "Path", "What.").byDefault("/").out();
+
+    @Test
+    void anAdapterSendPartIsHandedTheStepsUseBuiltOnceAtTheFlowsBuild() throws Exception {
+        Sends sends = new Sends();
+        Part part = new Part();
+        sends.producer = part;
+        Pipeline p = builder(new Partner(true), sends, new InMemoryMessageStore())
+                .build(FlowDefinition.from(doc(HTTP_SENDER, List.of(send(Map.of("settings", Map.of("path", "/invoices")))))), NO_FILES);
+
+        assertEquals("/invoices", run(p, message()).get().headers().get("sent"));
+        assertEquals("/invoices", run(p, message()).get().headers().get("sent"));
+
+        assertEquals(2, part.uses.size());
+        assertSame(part.uses.get(0), part.uses.get(1), "one use per flow build, shared by its sends");
+        Use use = part.uses.getFirst();
+        assertEquals("demo/invoices", use.flow());
+        assertEquals("partner", use.step());
+        assertEquals(4096, use.maxReplyBytes(), "the flow's maxBodyBytes without maxReplyBytes");
+        assertEquals(2, sends.settled.get(), "each attempt settled with its send");
+
+        Partner local = new Partner(false) {
+            @Override public Producer producer(Outbound out) { return part; }
+        };
+        Map<String, Object> step = new HashMap<>(Map.of("type", "to", "name", "call", "adapter", "local", "settings", Map.of("path", "/orders")));
+        Pipeline own = builder(local, sends, new InMemoryMessageStore()).build(FlowDefinition.from(doc(HTTP_SENDER, List.of(step))), NO_FILES);
+        assertEquals("/orders", run(own, message()).get().headers().get("sent"), "a part of its own, without a connection, too");
     }
 
     @Test
