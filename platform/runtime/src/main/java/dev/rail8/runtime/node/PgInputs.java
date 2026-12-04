@@ -21,8 +21,9 @@ import java.util.TreeMap;
  * The Postgres {@link Inputs} on V42's {@code inputs} table and its sequence {@code input_holdings}, beside V14's {@code nodes},
  * on the node's pool. Time is the database's.
  *
- * <p>A tick is one transaction, which the server ends once it has run for the claimant's fence (its {@code transaction_timeout},
- * idle time between statements included), so a tick the node abandoned never keeps its locks or its connection. Its first
+ * <p>A tick is one transaction, which the server ends once it has run for the claimant's fence from its first statement (its
+ * {@code transaction_timeout}, idle time between statements included), so a tick the node abandoned keeps its locks and its
+ * connection no longer than that; one that still commits after the node gave up on it releases nothing a later call granted. Its first
  * statement after that locks the claimant's own row in {@code nodes} {@code for key share}, which conflicts with the {@code for
  * update} a join of the same node id or a peer's release takes first, and then the claimed rows {@code for update skip locked},
  * in key order; it answers the keys it locked. Then the incarnation's holdings that the node has not adopted, granted by an
