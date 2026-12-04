@@ -561,7 +561,8 @@ describe('Messages', () => {
     await page.getByRole('button', { name: 'Show the payload after step 1 of attempt 1' }).click();
     const shown = page.getByRole('region', { name: 'Payload after step 1 (send), attempt 1' });
     await expect.element(shown.getByText('{"order":7}')).toBeVisible();
-    await expect.element(shown.getByText('application/json, 11 B, sha256:11')).toBeVisible();
+    await expect.element(shown.getByText('application/json, 11 B', { exact: true })).toBeVisible();
+    expect(shown.element().textContent).not.toContain('sha256');
     expect(api.payload).toHaveBeenCalledExactlyOnceWith('m-1', 1, 1);
 
     await rows.nth(1).getByRole('button', { name: /expand row/i }).click();

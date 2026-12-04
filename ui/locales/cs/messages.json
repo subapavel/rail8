@@ -42,7 +42,7 @@
   "messages.outcome.filtered": "Odfiltrováno",
   "messages.outcome.ok": "OK",
   "messages.payload": "Obsah",
-  "messages.payload.facts": "{type}, {size} B, {hash}",
+  "messages.payload.facts": "{type}, {size} B",
   "messages.payload.loading": "Načítá se obsah",
   "messages.payload.part": "Zobrazuje se prvních {shown} B z {size} B",
   "messages.payload.show": "Zobrazit obsah po kroku {step} pokusu {attempt}",

@@ -327,7 +327,7 @@ function PayloadsTable({ api, id, steps, opened, onOpened }: PayloadsTableProps)
 
 type PayloadLoad = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'loaded'; payload: Payload };
 
-/** The payload after one step of one attempt, read when it shows: its content type, size and hash and its text, the first part only when it is large. */
+/** The payload after one step of one attempt, read when it shows: its content type and size and its text, the first part only when it is large. */
 function PayloadView({ api, id, step }: { api: AdminApi; id: string; step: StepRecord }) {
   const [load, setLoad] = useState<PayloadLoad>({ kind: 'loading' });
   const { t } = useText();
@@ -353,7 +353,7 @@ function PayloadView({ api, id, step }: { api: AdminApi; id: string; step: StepR
       {load.kind === 'failed' && <Alert showIcon type="error" title={t('messages.payload.unread')} description={load.message} />}
       {load.kind === 'loaded' && (
         <Flex vertical gap="small">
-          <Typography.Text type="secondary">{t('messages.payload.facts', { type: load.payload.contentType, size: step.body.size, hash: step.body.hash })}</Typography.Text>
+          <Typography.Text type="secondary">{t('messages.payload.facts', { type: load.payload.contentType, size: step.body.size })}</Typography.Text>
           {!load.payload.complete && <Alert showIcon type="info" title={t('messages.payload.part', { shown: PAYLOAD_SHOWN, size: step.body.size })} />}
           <pre className="rail8-payload">{load.payload.text}</pre>
         </Flex>
