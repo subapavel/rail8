@@ -58,6 +58,7 @@ const DEMO: SystemList = {
         {
           key: 'crm/api',
           adapter: 'http',
+          description: 'Customers and their orders',
           state: 'missing',
           flows: [{ flow: 'orders/customer-sync', step: 'send-customer' }],
         },
@@ -158,16 +159,15 @@ describe('the Systems screen', () => {
     await expect.element(rowIn('Connections', 'rest')).toMatchTextContent(/^rest\s*http\s*Set\s*Its invoice API\s*Where used$/);
   });
 
-  test('opens a connection to its facts, with its key once, small, to copy', async () => {
+  test('opens a connection to its facts, with its whole description and never its key', async () => {
     render('systems', DEMO);
     await openSystem('crm');
     await rowIn('Connections', 'api')
       .getByRole('button', { name: /expand/i })
       .click();
     const facts = page.getByLabelText('Details of api');
-    await expect.element(facts).toMatchTextContent(/Type\s*http\s*State in this environment\s*Missing/);
-    await expect.element(facts.getByText('crm/api', { exact: true })).toBeVisible();
-    await expect.element(facts.getByRole('button', { name: 'Copy' })).toBeVisible();
+    await expect.element(facts).toMatchTextContent(/^Type\s*http\s*State in this environment\s*Missing\s*Description\s*Customers and their orders$/);
+    await expect.element(page.getByText(/crm\/api/)).not.toBeInTheDocument();
     await expect.element(page.getByText('Not set', { exact: true }).last()).toBeVisible();
   });
 

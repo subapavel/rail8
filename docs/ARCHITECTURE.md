@@ -1415,7 +1415,7 @@ page, as a UTF-8 file with every column, up to 100,000 rows; a longer list asks 
 The Partners and Systems screens, under Configure, are read-only, over what `GET /admin/systems` answers. Systems lists
 every system of the node's environment with its partner, name, instance name and description; a system opens as a tab
 with its connections, each with its type (the adapter) and its state there (set, mocked, stopped or missing), never a
-value, and opens to its key, to copy into a flow file. Where used, on a system or a connection, opens a table of the
+value, and opens to its whole description. Where used, on a system or a connection, opens a table of the
 flows that can reach it and how: as the flow's sender or at a step. Partners lists the partners the systems' keys name,
 each with its systems.
 
