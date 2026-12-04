@@ -41,7 +41,10 @@
   "systems.use.step": "Im Schritt {step}",
   "systems.whereUsed": "Verwendung",
   "systems.whereUsed.count": "Verwendung: {name} ({count})",
+  "systems.whereUsed.gone": "Die Umgebung enthält es nicht mehr",
   "systems.whereUsed.none": "Kein Flow des Knotens verwendet es",
   "systems.whereUsed.of": "Verwendung: {name}",
+  "systems.whereUsed.search": "Flows durchsuchen",
+  "systems.whereUsed.search.placeholder": "Paket, Flow, Verbindung oder Schritt",
   "systems.withPartner": "{name} ({partner})"
 }
