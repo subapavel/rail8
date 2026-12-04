@@ -494,10 +494,13 @@ public final class HttpAdapter implements Receives, Sends {
             }).compose(res -> reply(out, message, res));   // a cut resets the request: a reply still streaming fails its store write
         }
 
-        /** A {@code timeoutMs} (or connect timeout) expiry is the same retryable Nack as a cut send; any other failure as it is. */
+        /**
+         * A {@code timeoutMs} (or connect timeout) expiry is the same retryable Nack as a cut send, naming the connection only;
+         * any other failure as it is.
+         */
         private Throwable retryableIfTimedOut(Throwable failure) {
             return failure instanceof TimeoutException
-                    ? new NackException("HTTP request to " + name + " timed out: " + failure.getMessage(), true)
+                    ? new NackException("HTTP request to " + name + " timed out", true)
                     : failure;
         }
 

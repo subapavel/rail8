@@ -48,12 +48,13 @@ import java.util.function.Function;
 
 /**
  * The http adapter's parts as a test drives them, over scopes built here on any blob store, ids and timer, doing the node's
- * work as the node does it. An input's arrival admits every caller its gate admits, every caller by default; its delivery streams the body into the store within the
- * input's largest body, builds the envelope and runs the handler on a virtual thread of its own, completing on the caller's
- * context; once the input stops, an arrival, a delivery or a body stored after the stop began is refused with
- * {@link Refused} {@code BUSY}. Its stop is the receive part's own: it does not wait for the flow's answers, as the node does. A connection's send
- * hands the adapter the envelope with its message id header set, the use of the step {@code send} of the flow {@link #FLOW},
- * and a dispatch whose reply is stored under the envelope's next key within the use's largest reply.
+ * work as the node does it. An input's arrival admits every caller its gate admits, every caller by default; its delivery
+ * streams the body into the store within the input's largest body, builds the envelope and runs the handler on a virtual
+ * thread of its own, completing on the caller's context; once the input stops, an arrival, a delivery or a body stored
+ * after the stop began is refused with {@link Refused} {@code BUSY}. Its stop is the receive part's own: unlike the node,
+ * it does not wait for the flow's answers. A connection's send hands the adapter the envelope with its message id header
+ * set, the use of the step {@code send} of the flow {@link #FLOW}, and a dispatch whose reply is stored under the
+ * envelope's next key within the use's largest reply.
  */
 final class Parts {
 
