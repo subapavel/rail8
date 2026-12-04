@@ -171,6 +171,41 @@ class PgInputsIT extends InputsContract {
         }
     }
 
+    /**
+     * Two first joins of one node id: the later one stalls at its write to {@code nodes} (a test trigger waits on an advisory lock,
+     * on its connection only) while the other commits epoch 1 and that incarnation takes the place. The later join, epoch 2,
+     * must stamp that holding: no grant before epoch 1's lease end.
+     */
+    @Test
+    void twoFirstJoinsOfOneIdLeaveNoHoldingOfTheFirstIncarnationUnstamped() {
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        PgConnection second = PgConnection.connect(vertx, options()).await();
+        admin.query("""
+                create function hold_joins() returns trigger language plpgsql as $$
+                begin if current_setting('rail8.hold_join', true) = 'on' then perform pg_advisory_xact_lock(664); end if; return null; end $$""")
+                .execute().await();
+        admin.query("create trigger hold_joins before insert on nodes for each statement execute function hold_joins()").execute().await();
+        admin.query("select pg_advisory_lock(664)").execute().await();
+        try {
+            second.query("set rail8.hold_join = 'on'").execute().await();
+            Future<Long> later = new PgMembership(second).join("n-a", L);
+            waitUntil("advisory");   // the later join waits at its write to nodes
+            long first = join("n-a");
+            Holding h = claim("n-a", first, P).get(0);
+            admin.query("select pg_advisory_unlock(664)").execute().await();
+
+            long current = await(later);
+            assertEquals(first + 1, current, "the later join replaced the first incarnation");
+            assertFalse(release("n-a", first, h), "and stamped its holding: its release matches nothing");
+            assertEquals(List.of(), claim("n-a", current, P), "no grant before the first incarnation's lease end");
+        } finally {
+            admin.query("select pg_advisory_unlock_all()").execute().await();
+            second.close().await();
+            admin.query("drop trigger hold_joins on nodes").execute().await();
+            admin.query("drop function hold_joins()").execute().await();
+        }
+    }
+
     /** Waits, by asking the server, until another session of this database waits on a lock of one of {@code events}. */
     void waitUntil(String events) {
         for (int i = 0; i < 10_000; i++) {
