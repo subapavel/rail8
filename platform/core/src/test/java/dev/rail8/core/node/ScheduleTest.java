@@ -1,5 +1,6 @@
 package dev.rail8.core.node;
 
+import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -148,8 +149,8 @@ class ScheduleTest {
         assertEquals("{\"at\":[\"06:00\",\"18:30\"],\"days\":[\"mon\",\"tue\",\"wed\",\"thu\",\"fri\",\"sat\",\"sun\"],\"zone\":\"Europe/Prague\"}",
                 at(List.of("18:30", "06:00"), null, "Europe/Prague").canonical());
         assertEquals(at(List.of("06:00"), List.of("fri", "mon"), "UTC").canonical(), at(List.of("06:00"), List.of("mon", "fri"), "UTC").canonical());
-        assertEquals(every("90s"), Schedule.parse(every("90s").canonical()), "the canonical text parses back");
+        assertEquals(every("90s"), Schedule.parse(new JsonObject(every("90s").canonical()).getMap()), "the canonical text parses back");
         Schedule prague = at(List.of("18:30", "06:00"), List.of("sat"), "Europe/Prague");
-        assertEquals(prague, Schedule.parse(prague.canonical()));
+        assertEquals(prague, Schedule.parse(new JsonObject(prague.canonical()).getMap()));
     }
 }
