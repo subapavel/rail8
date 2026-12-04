@@ -59,10 +59,10 @@ public final class AdapterComponent implements Component {
 
     /**
      * A URL's scheme, host and port as written, read where {@link URI} reads no server host: a host with an underscore, or a
-     * path or query with a character {@link URI} refuses. Userinfo is skipped; an IPv6 literal keeps its brackets; the host
-     * may be empty, the port is digits only.
+     * path or query with a character {@link URI} refuses. Userinfo is skipped; an IPv6 literal keeps its brackets; a host
+     * name holds the characters a URL allows in one, an underscore among them, and may be empty; the port is digits only.
      */
-    private static final Pattern AUTHORITY = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^/?#]*@)?(\\[[^\\]/?#]*\\]|[^/?#:@\\[\\]]*)(?::([0-9]{0,5}))?(?:[/?#].*)?$");
+    private static final Pattern AUTHORITY = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^/?#]*@)?(\\[[^\\]/?#]*\\]|[A-Za-z0-9._~!$&'()*+,;=%-]*)(?::([0-9]{0,5}))?(?:[/?#].*)?$");
 
     /** The default port of each scheme a target URL may leave it out for. */
     private static final Map<String, Integer> DEFAULT_PORTS = Map.of("http", 80, "https", 443, "ws", 80, "wss", 443, "ftp", 21, "sftp", 22, "ssh", 22);
