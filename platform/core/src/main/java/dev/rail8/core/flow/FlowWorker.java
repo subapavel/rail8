@@ -1283,7 +1283,8 @@ public final class FlowWorker {
      * worker's newest claim of the item, read when a renewal fires — until the run ends or it is lost; a claim adopted later
      * moves the token and resumes a lost lease. Once the settle has read the token, a claim of the item is kept for the run
      * after this one instead. It knows when the lease runs out at the latest: the send of its hand-out, of an adopted claim or of
-     * its last renewal that answered renewed, plus the policy's lease.
+     * its last renewal that answered renewed, plus the policy's lease. It also knows the earliest a defer that landed may
+     * have made its row due: the defer's send plus its wait.
      */
     private final class Lease {
         final WorkQueue.Item item;          // as the run was started with
