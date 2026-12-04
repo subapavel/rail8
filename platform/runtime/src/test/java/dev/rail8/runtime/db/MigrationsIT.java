@@ -163,7 +163,7 @@ class MigrationsIT {
         assertEquals(0, second.migrationsExecuted(), "already at V42");
         assertEquals("42", second.schemaVersion());
         long applied = pool.query("select count(*) from flyway_schema_history where success").execute().await().iterator().next().getLong(0);
-        assertEquals(41, applied);
+        assertEquals(42, applied);
     }
 
     /**
