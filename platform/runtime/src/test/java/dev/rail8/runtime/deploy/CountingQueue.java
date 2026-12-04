@@ -152,14 +152,15 @@ public final class CountingQueue implements WorkQueue {
 
     /**
      * Removes row {@code seq} whatever its state, as its holder would (Q-1, D-074: a complete is fenced by the attempts, and a held
-     * row leaves only through release, claim, complete): a held row is released, a row never handed out is claimed (it must be the
-     * first eligible row of its flow), then the current token completes it. Throws when the row is not removed.
+     * row leaves only through release, claim, complete): a held row is released, a row without a holder (never handed out, or
+     * released) is claimed (it must be the first eligible row of its flow), then the current token completes it. Throws when the
+     * row is not removed.
      */
     public void drop(long seq) {
         inner.release(seq).await();
         Item row = inner.snapshot().stream().filter(i -> i.seq() == seq).findFirst().orElseThrow(() -> new IllegalStateException("no row " + seq));
         int token = row.attempts();
-        if (token == 0) {
+        if (inner.leaseHolder(seq).isEmpty()) {
             List<Item> got = inner.claim("drop", row.flow(), 1, Duration.ofSeconds(1)).await();
             token = got.stream().filter(i -> i.seq() == seq).findFirst().orElseThrow(() -> new IllegalStateException("row " + seq + " not claimable: " + got)).attempts();
         }
