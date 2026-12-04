@@ -1,7 +1,7 @@
 package dev.rail8.components.http;
 
 import dev.rail8.api.Deadline;
-import dev.rail8.api.Call;
+import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.NackException;
@@ -26,26 +26,26 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static dev.rail8.components.http.HttpComponentTest.soon;
+import static dev.rail8.components.http.HttpAdapterTest.soon;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * P2-15b (D-113 draft), beside {@link HttpComponentTest}: the http producer's own bounds. A {@code timeoutMs} expiry is the same
- * retryable {@link NackException} as a cut send, for a plain send and a bounded one; a bounded send with no time left sends no
- * request and is not counted in {@code sends()}; a send cut while it still waits for a pooled connection is reset unsent when
- * the connection comes — the partner never sees it; a re-read that fires after its send settled (its cancel came too late)
- * arms no other; the three-argument component cuts on Vert.x timers.
+ * Beside {@link HttpAdapterTest}: the http connection's own bounds. A {@code timeoutMs} expiry is the same retryable
+ * {@link NackException} as a cut send, whether the deadline is far or near; a send with no time left sends no request; a send
+ * cut while it still waits for a pooled connection is reset unsent when the connection comes — the partner never sees it; a
+ * timer that refuses the cut fails the send and sends nothing; a re-read that fires after its send settled (its cancel came
+ * too late) arms no other; a send is cut on Vert.x timers as on the fake one.
  */
 @Timeout(60)
-class HttpProducerDeadlineTest {
+class HttpConnectionDeadlineTest {
 
     static Vertx vertx;
     final FakeRuntime rt = FakeRuntime.create();
-    /** The producers' cuts run on the case's fake timer: nothing is cut unless the case moves the fake clock. */
-    final HttpComponent http = new HttpComponent(vertx, rt.blobs(), rt.ids(), rt.timer());
+    /** The connections' cuts run on the case's fake timer: nothing is cut unless the case moves the fake clock. */
+    final Parts parts = new Parts(vertx, rt.blobs(), rt.ids(), rt.timer(), HttpIngress.NONE);
     final List<HttpServer> servers = new CopyOnWriteArrayList<>();
 
     @BeforeAll
@@ -72,16 +72,13 @@ class HttpProducerDeadlineTest {
         return "http://127.0.0.1:" + s.actualPort() + "/in";
     }
 
-    /** A producer of {@link #http} to a fresh partner, {@code extra} added to its options. */
-    HttpComponent.HttpProducer producer(Map<String, Object> extra) {
+    /** A connection of {@link #parts} to a fresh partner, {@code extra} added to its values. */
+    Parts.Connection connection(Map<String, Object> extra) {
         String url = partner();
         Map<String, Object> values = new java.util.HashMap<>(Map.of("url", url));
         values.putAll(extra);
-        return (HttpComponent.HttpProducer) http.producer(Uses.out(values));
+        return parts.connection(values);
     }
-
-    /** A call without a path, replies up to 4096 bytes. */
-    static final Call CALL = Uses.call(4096);
 
     Envelope tagged(String tag) {
         return rt.ingress("f", Headers.empty().with("x-tag", tag), Buffer.buffer(tag));
@@ -94,12 +91,12 @@ class HttpProducerDeadlineTest {
     }
 
     @Test
-    void aTimeoutMsExpiryIsARetryableNackForAPlainAndABoundedSend() throws Exception {
-        HttpComponent.HttpProducer p = producer(Map.of("timeoutMs", 200));
+    void aTimeoutMsExpiryIsARetryableNackWhetherTheDeadlineIsFarOrNear() throws Exception {
+        Parts.Connection p = connection(Map.of("timeoutMs", 200));
         try {
-            NackException plain = assertInstanceOf(NackException.class, failureOf(p.send(tagged("plain"), CALL)), "the partner never answers");
+            NackException plain = assertInstanceOf(NackException.class, failureOf(p.send(tagged("plain"), 4096)), "the partner never answers");
             assertTrue(plain.retryable(), "retryable, as a cut is: " + plain);
-            NackException bounded = assertInstanceOf(NackException.class, failureOf(p.send(tagged("bounded"), CALL, () -> Duration.ofMinutes(1))),
+            NackException bounded = assertInstanceOf(NackException.class, failureOf(p.send(tagged("bounded"), null, 4096, () -> Duration.ofMinutes(1))),
                     "a bounded send with a minute left still times out after timeoutMs");
             assertTrue(bounded.retryable(), bounded.toString());
             assertEquals(List.of("plain", "bounded"), tags, "both reached the partner");
@@ -109,19 +106,17 @@ class HttpProducerDeadlineTest {
     }
 
     @Test
-    void aBoundedSendWithNoTimeLeftSendsNoRequestAndIsNotCounted() throws Exception {
-        HttpComponent.HttpProducer p = producer(Map.of());
+    void aSendWithNoTimeLeftSendsNoRequest() throws Exception {
+        Parts.Connection p = connection(Map.of());
         try {
             for (Duration left : List.of(Duration.ZERO, Duration.ofMillis(-5))) {
-                NackException refused = assertInstanceOf(NackException.class, failureOf(p.send(tagged("late"), CALL, () -> left)), left + " left");
+                NackException refused = assertInstanceOf(NackException.class, failureOf(p.send(tagged("late"), null, 4096, () -> left)), left + " left");
                 assertTrue(refused.retryable(), refused.toString());
             }
-            assertEquals(0, p.sends(), "no request, not counted");
-            Future<Envelope> inTime = p.send(tagged("in-time"), CALL, () -> Duration.ofMinutes(1));
+            Future<Envelope> inTime = p.send(tagged("in-time"), null, 4096, () -> Duration.ofMinutes(1));
             assertTrue(soon(() -> open.containsKey("in-time")), "witness: with time left the request goes out: " + tags);
             open.get("in-time").setStatusCode(202).end();
             inTime.await(10, TimeUnit.SECONDS);
-            assertEquals(1, p.sends());
             assertEquals(List.of("in-time"), tags, "the refused sends never reached the partner");
         } finally {
             p.close().await();
@@ -130,20 +125,20 @@ class HttpProducerDeadlineTest {
 
     @Test
     void aSendCutWhileItWaitsForAConnectionIsResetUnsent() throws Exception {
-        HttpComponent.HttpProducer p = producer(Map.of("poolSize", 1));
+        Parts.Connection p = connection(Map.of("poolSize", 1));
         try {
-            Future<Envelope> first = p.send(tagged("first"), CALL);
+            Future<Envelope> first = p.send(tagged("first"), 4096);
             assertTrue(soon(() -> open.containsKey("first")), "fixture: the first send holds the pool's one connection: " + tags);
             AtomicReference<Instant> until = new AtomicReference<>(rt.clock().instant().plusSeconds(5));
             Deadline d = () -> Duration.between(rt.clock().instant(), until.get());
-            Future<Envelope> waiting = p.send(tagged("cut"), CALL, d);   // waits for the connection
+            Future<Envelope> waiting = p.send(tagged("cut"), null, 4096, d);   // waits for the connection
             rt.clock().advance(Duration.ofSeconds(5));
             NackException cut = assertInstanceOf(NackException.class, failureOf(waiting), "cut at its deadline while it waited");
             assertTrue(cut.retryable(), cut.toString());
 
             open.get("first").setStatusCode(202).end();   // the connection frees: the cut request gets it, and is reset unsent
             first.await(10, TimeUnit.SECONDS);
-            Future<Envelope> third = p.send(tagged("third"), CALL);
+            Future<Envelope> third = p.send(tagged("third"), 4096);
             assertTrue(soon(() -> open.containsKey("third")), "the next send goes out: " + tags);
             open.get("third").setStatusCode(202).end();
             third.await(10, TimeUnit.SECONDS);
@@ -157,20 +152,21 @@ class HttpProducerDeadlineTest {
     void aTimerThatRefusesTheCutFailsTheSendAndSendsNothing() throws Exception {
         IllegalStateException refused = new IllegalStateException("timer shut down");
         dev.rail8.api.Timer shutDown = (delay, task) -> { throw refused; };
-        HttpComponent timed = new HttpComponent(vertx, rt.blobs(), rt.ids(), shutDown);
+        Parts timed = new Parts(vertx, rt.blobs(), rt.ids(), shutDown, HttpIngress.NONE);
         String url = partner();
-        HttpComponent.HttpProducer p = (HttpComponent.HttpProducer) timed.producer(Uses.out(url));
+        Parts.Connection p = timed.connection(url);
+        Parts.Connection working = parts.connection(url);
         try {
-            Future<Envelope> sent = p.send(tagged("unarmed"), CALL, () -> Duration.ofMinutes(1));   // a refusal is a failed future, never a throw
+            Future<Envelope> sent = p.send(tagged("unarmed"), null, 4096, () -> Duration.ofMinutes(1));   // a refusal is a failed future, never a throw
             assertSame(refused, failureOf(sent), "the timer's own failure, as it threw");
-            assertEquals(0, p.sends(), "no request, not counted");
-            Future<Envelope> plain = p.send(tagged("witness"), CALL);   // an unbounded send arms no cut
+            Future<Envelope> plain = working.send(tagged("witness"), 4096);   // the same partner, through a timer that arms the cut
             assertTrue(soon(() -> open.containsKey("witness")), "witness: the partner is reachable: " + tags);
             open.get("witness").setStatusCode(202).end();
             plain.await(10, TimeUnit.SECONDS);
             assertEquals(List.of("witness"), tags, "the refused send never reached the partner");
         } finally {
             p.close().await();
+            working.close().await();
         }
     }
 
@@ -182,15 +178,15 @@ class HttpProducerDeadlineTest {
             rt.timer().schedule(delay, task);
             return () -> false;
         };
-        HttpComponent timed = new HttpComponent(vertx, rt.blobs(), rt.ids(), lateCancels);
+        Parts timed = new Parts(vertx, rt.blobs(), rt.ids(), lateCancels, HttpIngress.NONE);
         HttpServer s = vertx.createHttpServer().requestHandler(req -> req.body().onSuccess(b -> req.response().setStatusCode(202).end()))
                 .listen(0, "127.0.0.1").await();
         servers.add(s);
         String url = "http://127.0.0.1:" + s.actualPort() + "/in";
-        dev.rail8.api.Producer p = timed.producer(Uses.out(url));
+        Parts.Connection p = timed.connection(url);
         try {
             AtomicReference<Instant> until = new AtomicReference<>(rt.clock().instant().plusSeconds(5));
-            p.send(tagged("answered"), CALL, () -> Duration.between(rt.clock().instant(), until.get())).await(10, TimeUnit.SECONDS);
+            p.send(tagged("answered"), null, 4096, () -> Duration.between(rt.clock().instant(), until.get())).await(10, TimeUnit.SECONDS);
             assertEquals(1, schedules.get(), "fixture: one cut armed for the send");
             until.set(rt.clock().instant().plusSeconds(10));   // the deadline still open when the stale re-read fires
             rt.clock().advance(Duration.ofSeconds(5));
@@ -201,16 +197,20 @@ class HttpProducerDeadlineTest {
     }
 
     @Test
-    void theThreeArgumentComponentCutsOnVertxTimers() throws Exception {
-        HttpComponent onVertx = new HttpComponent(vertx, rt.blobs(), rt.ids());
+    void aSendIsCutOnVertxTimers() throws Exception {
+        dev.rail8.api.Timer vertxTimer = (delay, task) -> {
+            long id = vertx.setTimer(Math.max(1, delay.toMillis()), fired -> task.run());
+            return () -> vertx.cancelTimer(id);
+        };
+        Parts onVertx = new Parts(vertx, rt.blobs(), rt.ids(), vertxTimer, HttpIngress.NONE);
         HttpServer s = vertx.createHttpServer().requestHandler(req -> req.body().onSuccess(b -> tags.add("silent")))   // never answers
                 .listen(0, "127.0.0.1").await();
         servers.add(s);
         String url = "http://127.0.0.1:" + s.actualPort() + "/in";
-        dev.rail8.api.Producer p = onVertx.producer(Uses.out(url));
+        Parts.Connection p = onVertx.connection(url);
         try {
             Instant until = Instant.now().plusMillis(150);   // the real clock: Vert.x timers run on it
-            Throwable failure = failureOf(p.send(tagged("silent"), CALL, () -> Duration.between(Instant.now(), until)));
+            Throwable failure = failureOf(p.send(tagged("silent"), null, 4096, () -> Duration.between(Instant.now(), until)));
             NackException cut = assertInstanceOf(NackException.class, failure, "cut at its deadline, the partner silent");
             assertTrue(cut.retryable() && cut.reason().contains("was cut"), "the cut, not the 30 s timeoutMs: " + cut);
         } finally {

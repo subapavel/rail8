@@ -1,6 +1,7 @@
 package dev.rail8.runtime;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.deploy.GitRepos;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
@@ -144,7 +145,7 @@ class RestoreIT {
     Node start(Map<String, String> env) throws Exception {
         SaxonXml xml = new SaxonXml();
         NodeConfig config = NodeConfig.from(env);
-        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())),
+        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)),
                 Stream.concat(xml.steps().stream(), new XsdValidate().steps().stream()).toList(), xml.languages()));
         running.add(node);
         return node;
@@ -282,7 +283,7 @@ class RestoreIT {
             for (int id : List.of(4711, 4712, 4713)) {
                 HttpResponse<String> accepted = send(client, "POST", one.httpPort(), "/http/in", invoice(id), "application/xml");
                 assertEquals(202, accepted.statusCode(), "fixture: invoice " + id + " is accepted: " + accepted.body());
-                ids.add(accepted.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("the 202 names its message id: " + accepted.headers())));
+                ids.add(accepted.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("the 202 names its message id: " + accepted.headers())));
                 if (id == 4711) until(() -> held.equals(List.of("4711")), "node 1's worker runs 4711 and the partner holds it");
             }
         }

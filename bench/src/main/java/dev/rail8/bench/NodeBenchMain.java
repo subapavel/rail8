@@ -2,7 +2,8 @@ package dev.rail8.bench;
 
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.Timer;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.db.Migrations;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
@@ -454,7 +455,7 @@ public final class NodeBenchMain {
         JsonObject measured;
         List<StepFactory> steps = new ArrayList<>(xml.steps());
         steps.add(new MappingStepFactory());
-        Node node = Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())), steps,
+        Node node = Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)), steps,
                 xml.languages());
         try {
             int admin = node.adminPort();

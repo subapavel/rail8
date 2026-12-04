@@ -1,6 +1,7 @@
 package dev.rail8.runtime;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.deploy.GitRepos;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
@@ -295,7 +296,7 @@ class PgPromotionLedgerIT {
     Node startNode(Map<String, String> env) throws Exception {
         SaxonXml xml = new SaxonXml();
         NodeConfig config = NodeConfig.from(env);
-        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())),
+        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)),
                 Stream.concat(xml.steps().stream(), new XsdValidate().steps().stream()).toList(), xml.languages()));
         nodes.add(node);
         return node;
@@ -331,7 +332,7 @@ class PgPromotionLedgerIT {
     static String accept(HttpClient client, int httpPort, String id) throws Exception {
         HttpResponse<String> r = NodeIT.send(client, "POST", httpPort, "/http/in", InvoiceAsyncIT.invoice(id, "S1"), "application/xml");
         assertEquals(202, r.statusCode(), "invoice " + id + " accepted: " + r.body());
-        String messageId = r.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElse(null);
+        String messageId = r.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElse(null);
         assertNotNull(messageId, "the 202 names its message id: " + r.headers());
         return messageId;
     }

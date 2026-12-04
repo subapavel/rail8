@@ -5,7 +5,6 @@ import dev.rail8.api.BlobKey;
 import dev.rail8.api.BlobStore;
 import dev.rail8.api.Body;
 import dev.rail8.api.Envelope;
-import dev.rail8.api.Health;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.ingress.SharedHttpPort;
@@ -43,13 +42,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
- * The http consumer stopped mid-delivery: {@code stop()} reports health DOWN at once, answers a request whose body completes
- * after the stop began with 503 + {@code retry-after} without calling the handler, lets the deliveries in flight answer, and
- * closes its mount on the node's HTTP port, whose drain deadline is the backstop for a delivery that never answers. The
- * contract cases (the stop waits, a cancel is a retryable NACK) run in {@link HttpComponentContractTest}.
+ * The http input stopped mid-delivery: a request whose body completes after the stop began is answered 503 +
+ * {@code retry-after} and never reaches the flow, the deliveries in flight answer, and the input's mount on the node's HTTP
+ * port closes, whose drain deadline is the backstop for a delivery that never answers. The contract cases (the stop waits,
+ * a caller refused once the stop began) run in {@link HttpAdapterContractTest}.
  */
 @Timeout(30)
-class HttpConsumerStopTest {
+class HttpInputStopTest {
 
     /** How long a case waits for an answer or a stop before it fails (a bound, never a timing). */
     static final long BOUND_SECONDS = 10;
@@ -60,8 +59,8 @@ class HttpConsumerStopTest {
     static SharedHttpPort port;
     final FakeRuntime rt = FakeRuntime.create();
     final GatedBlobs blobs = new GatedBlobs(rt.blobs());
-    final HttpComponent http = new HttpComponent(vertx, blobs, rt.ids(), rt.timer(), port);
-    HttpComponent.HttpConsumer consumer;
+    final Parts parts = new Parts(vertx, blobs, rt.ids(), rt.timer(), port);
+    Parts.Input input;
 
     /**
      * The runtime's blob store with one twist: after {@link #holdNextWrite()} the next streaming write stores its bytes as
@@ -100,7 +99,7 @@ class HttpConsumerStopTest {
         vertx = Vertx.vertx();
         raw = vertx.createHttpClient();
         rawContext = vertx.getOrCreateContext();
-        port = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
+        port = SharedHttpPort.loopback(vertx, Map.of("http", HttpAdapter.PREFIX)).await();
     }
 
     @AfterAll
@@ -112,23 +111,23 @@ class HttpConsumerStopTest {
 
     @AfterEach
     void down() throws Exception {
-        if (consumer != null) consumer.stop().otherwiseEmpty().await(BOUND_SECONDS, TimeUnit.SECONDS);
+        if (input != null) input.stop().otherwiseEmpty().await(BOUND_SECONDS, TimeUnit.SECONDS);
     }
 
-    HttpComponent.HttpConsumer listen(Function<Envelope, Future<Ack>> handler) {
-        return listen(http, handler);
+    Parts.Input listen(Function<Envelope, Future<Ack>> handler) {
+        return listen(parts, handler);
     }
 
-    HttpComponent.HttpConsumer listen(HttpComponent on, Function<Envelope, Future<Ack>> handler) {
-        consumer = (HttpComponent.HttpConsumer) on.consumer(Uses.in("orders", "/in", 1024), handler);
-        consumer.start().await();
-        return consumer;
+    Parts.Input listen(Parts on, Function<Envelope, Future<Ack>> handler) {
+        input = on.input("orders", "/in", 1024, handler);
+        input.start().await();
+        return input;
     }
 
     record Answer(int status, MultiMap headers, String body) {}
 
     Future<Answer> send(String body) {
-        return sendTo(consumer.url().orElseThrow().toString(), body);
+        return sendTo(input.url().orElseThrow().toString(), body);
     }
 
     Future<Answer> sendTo(String url, String body) {
@@ -152,29 +151,29 @@ class HttpConsumerStopTest {
     }
 
     @Test
-    void aBodyCompletingAfterStopBeganIs503AndTheHandlerIsNotCalled() throws Exception {
+    void aBodyCompletingAfterStopBeganIs503AndTheFlowDoesNotGetIt() throws Exception {
         AtomicInteger handled = new AtomicInteger();
         listen(e -> { handled.incrementAndGet(); return Future.succeededFuture(new Ack.Accepted(e.id())); });
         Answer before = within(send("<before/>")).result();
-        assertEquals(202, before.status(), "a body completing while the consumer runs goes to the handler: " + before.body());
+        assertEquals(202, before.status(), "a body completing while the input runs goes to the flow: " + before.body());
         assertEquals(1, handled.get());
 
         Promise<Void> bodyComplete = blobs.holdNextWrite();
         Future<Answer> late = send("<late/>");
-        reached(blobs.gatedWriteBegan, "the request reached the consumer and its body is being stored");
-        Future<Void> stopped = consumer.stop();
+        reached(blobs.gatedWriteBegan, "the request reached the input and its body is being stored");
+        Future<Void> stopped = input.stop();
         bodyComplete.complete();   // the body completes now: after the stop began
 
         assertTrue(within(late).succeeded(), "the late request is answered, its connection not dropped: " + late.cause());
         Answer a = late.result();
         assertEquals(503, a.status(), "a body completing after stop began is refused: " + a.body());
         assertEquals("1", a.headers().get("retry-after"), "a retryable refusal says when to retry");
-        assertEquals(1, handled.get(), "the handler is never called for a body that completed after stop began");
+        assertEquals(1, handled.get(), "the flow never gets a body that completed after stop began");
         assertTrue(within(stopped).succeeded(), "stop completes once the late request was answered: " + stopped.cause());
     }
 
     @Test
-    void healthIsDownOnceStopBegins() throws Exception {
+    void aDeliveryInFlightIsAnsweredAfterStopBeganAndNoNewRequestReachesTheInput() throws Exception {
         CountDownLatch invoked = new CountDownLatch(1);
         AtomicInteger handled = new AtomicInteger();
         Promise<Ack> answer = Promise.promise();
@@ -183,29 +182,26 @@ class HttpConsumerStopTest {
             invoked.countDown();
             return n == 1 ? answer.future() : Future.succeededFuture(new Ack.Accepted(e.id()));
         });
-        assertEquals(Health.Status.UP, http.health().await().status(), "a consumer listens");
-        String inFlightUrl = consumer.url().orElseThrow().toString();
+        String inFlightUrl = input.url().orElseThrow().toString();
         Future<Answer> inFlight = send("<in-flight/>");
         reached(invoked, "the handler was invoked");
 
-        Future<Void> stopped = consumer.stop();
-        assertEquals(Health.Status.DOWN, http.health().await().status(), "DOWN as soon as the stop began, with a delivery still in flight");
+        Future<Void> stopped = input.stop();
         Answer late = within(sendTo(inFlightUrl, "<late/>")).result();
         assertEquals(404, late.status(), "a new request after stop began finds no mount (the node answers 503 while the flow is deployed): " + late.body());
         assertEquals(1, handled.get(), "and never reaches the handler");
         assertFalse(inFlight.isComplete(), "the delivery in flight still waits for its answer: " + inFlight);
         assertFalse(stopped.isComplete(), "the stop is under way: a delivery is in flight");
         answer.complete(new Ack.Accepted("m-in-flight"));
-        assertTrue(within(inFlight).succeeded(), "the delivery in flight is answered after health went DOWN: " + inFlight.cause());
+        assertTrue(within(inFlight).succeeded(), "the delivery in flight is answered after the stop began: " + inFlight.cause());
         assertEquals(202, inFlight.result().status(), inFlight.result().body());
         assertTrue(within(stopped).succeeded(), "stop completes once the delivery in flight was answered: " + stopped.cause());
-        assertEquals(Health.Status.DOWN, http.health().await().status(), "and stays DOWN");
     }
 
     @Test
     void shutdownTimeoutMsIsNoOptionAnyMore() {
         assertEquals(List.of(new Settings.Problem("/shutdownTimeoutMs", Settings.Problem.UNKNOWN, "no such setting")),
-                http.forms().flow().check(Map.of("address", "/in", "shutdownTimeoutMs", 5_000), Direction.IN),
+                HttpAdapter.FORMS.flow().check(Map.of("address", "/in", "shutdownTimeoutMs", 5_000), Direction.IN),
                 "the drain deadline is the node's stop deadline, the same for every endpoint on its HTTP port");
     }
 
@@ -213,21 +209,20 @@ class HttpConsumerStopTest {
     void aStopWhoseDeliveryNeverAnswersEndsAtThePortsDrainDeadline() throws Exception {
         Duration drain = Duration.ofMillis(200);
         SharedHttpPort quick = new SharedHttpPort(vertx, rt.timer(), "127.0.0.1", 0, drain);
-        quick.listen(Map.of("http", HttpComponent.PREFIX), path -> false).await();
+        quick.listen(Map.of("http", HttpAdapter.PREFIX), path -> false).await();
         try {
             CountDownLatch invoked = new CountDownLatch(1);
             Promise<Ack> never = Promise.promise();
-            HttpComponent onShort = new HttpComponent(vertx, blobs, rt.ids(), rt.timer(), quick);
+            Parts onShort = new Parts(vertx, blobs, rt.ids(), rt.timer(), quick);
             listen(onShort, e -> { invoked.countDown(); return never.future(); });
             Future<Answer> inFlight = send("<never-answered/>");
             reached(invoked, "the handler was invoked");
 
-            Future<Void> stopped = consumer.stop();
+            Future<Void> stopped = input.stop();
             assertFalse(stopped.isComplete(), "the stop waits for the delivery in flight");
             rt.clock().advance(drain);
             assertTrue(within(stopped).succeeded(), "the port's drain deadline ends the stop: " + stopped.cause());
             assertTrue(within(inFlight).failed(), "the request still open at the deadline is reset, not left hanging: " + inFlight);
-            assertEquals(Health.Status.DOWN, onShort.health().await().status());
         } finally {
             quick.close().await();
         }

@@ -1,6 +1,7 @@
 package dev.rail8.runtime;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
@@ -130,7 +131,7 @@ class QuickstartIT {
         TestJournalKey.with(env);   // a node needs a journal master key (CORE-4c1, D-106): a required configuration
         NodeConfig config = NodeConfig.from(env);
         SaxonXml xml = new SaxonXml();
-        node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())),
+        node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)),
                 Stream.concat(xml.steps().stream(), new XsdValidate().steps().stream()).toList(), xml.languages()));
     }
 

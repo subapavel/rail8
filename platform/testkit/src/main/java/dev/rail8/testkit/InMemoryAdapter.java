@@ -44,8 +44,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * that listens on a queue ({@link #send}): it listens on every node, receives a request and answers it or takes a message one
  * way, and presents the kinds it was built with. Its part listens on its queue from its start until its stop; a message sent
  * to a queue nothing listens on fails. On the send side a connection sends to the partner its {@link #PARTNER} names
- * ({@link #partner}): each send streams the message's body to the partner, ends with the partner's reply or one way when it
- * gives none, and is cut, failing retryably, once its deadline has no time left, re-read on the adapter's timer. It shows the
+ * ({@link #partner}): each send streams the message's body to the partner, ends with the partner's reply, or, when it gives
+ * none, one way, or with an empty reply where the send side only replies ({@link Exchange#REQUEST_REPLY}), and is cut, failing retryably, once its deadline has no time left, re-read on the adapter's timer. It shows the
  * smallest receive side and send side, and the tests of the platform run the contract suite over it. Built with another
  * adapter's description, it is that adapter's mock.
  *
@@ -134,21 +134,24 @@ public final class InMemoryAdapter implements Receives, Sends {
     public Send send(ConnectionScope connection) {
         String name = connection.get(partnerField);
         Timer timer = connection.adapter().timer();
-        return (out, use, message) -> new Sending(partner(name), timer, out, message).start();
+        boolean replies = description.send().map(side -> side.exchange() == Exchange.REQUEST_REPLY).orElse(false);
+        return (out, use, message) -> new Sending(partner(name), timer, replies, out, message).start();
     }
 
     /** One send to a partner: the body read, taken by the partner, and cut once the deadline has no time left. */
     private static final class Sending {
         private final InMemoryPartner partner;
         private final Timer timer;
+        private final boolean replies;
         private final Envelope out;
         private final Dispatch message;
         private final Promise<Envelope> outcome = Promise.promise();
         private Timer.@Nullable Cancellable cut;
 
-        Sending(InMemoryPartner partner, Timer timer, Envelope out, Dispatch message) {
+        Sending(InMemoryPartner partner, Timer timer, boolean replies, Envelope out, Dispatch message) {
             this.partner = partner;
             this.timer = timer;
+            this.replies = replies;
             this.out = out;
             this.message = message;
         }
@@ -167,14 +170,14 @@ public final class InMemoryAdapter implements Receives, Sends {
             return outcome.future();
         }
 
-        /** The partner's answer: its reply, or the message taken one way. */
+        /** The partner's answer: its reply, or the message taken one way; an empty reply where the side only replies. */
         private synchronized void answer(Optional<Buffer> reply) {
             if (outcome.future().isComplete()) return;   // cut before the partner answered
             if (cut != null) cut.cancel();
-            if (reply.isEmpty()) {
+            if (reply.isEmpty() && !replies) {
                 outcome.complete(message.sent(out.headers(), out.props(), out.keys()));
             } else {
-                message.reply(Headers.empty(), out.props(), out.keys(), new ChunkedReadStream(List.of(reply.get())))
+                message.reply(Headers.empty(), out.props(), out.keys(), new ChunkedReadStream(reply.map(List::of).orElse(List.of())))
                         .onComplete(outcome::tryComplete, outcome::tryFail);   // a cut while the reply streams in has ended the send
             }
         }

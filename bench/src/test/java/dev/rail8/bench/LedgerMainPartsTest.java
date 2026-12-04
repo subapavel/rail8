@@ -1,6 +1,6 @@
 package dev.rail8.bench;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
 import dev.rail8.runtime.node.NodeConfig;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
@@ -106,7 +106,7 @@ class LedgerMainPartsTest {
     void anAckIsTheMessageIdOfA202AndNothingElse() throws Exception {
         AtomicInteger status = new AtomicInteger(202);
         HttpServer in = vertx.createHttpServer().requestHandler((HttpServerRequest req) -> req.body().onSuccess(bytes ->
-                req.response().setStatusCode(status.get()).putHeader(HttpComponent.H_MESSAGE_ID, "m-" + bytes).end())).listen(0, "127.0.0.1").await();
+                req.response().setStatusCode(status.get()).putHeader(HttpAdapter.H_MESSAGE_ID, "m-" + bytes).end())).listen(0, "127.0.0.1").await();
         HttpClientAgent client = LedgerMain.client(vertx);
         assertEquals("m-1", LedgerMain.ack(client, in.actualPort(), Buffer.buffer("1"), 30_000));
         status.set(503);
@@ -124,7 +124,7 @@ class LedgerMainPartsTest {
         AtomicInteger attempts = new AtomicInteger();
         HttpServer in = vertx.createHttpServer().requestHandler((HttpServerRequest req) -> req.body().onSuccess(bytes -> {
             int n = attempts.incrementAndGet();   // the first two attempts are refused, every later one ACKed
-            req.response().setStatusCode(n <= 2 ? 503 : 202).putHeader(HttpComponent.H_MESSAGE_ID, "m-" + n).end();
+            req.response().setStatusCode(n <= 2 ? 503 : 202).putHeader(HttpAdapter.H_MESSAGE_ID, "m-" + n).end();
         })).listen(0, "127.0.0.1").await();
         LedgerMain.Sending sending = new LedgerMain.Sending(vertx, 3, Buffer.buffer("x"), in.actualPort(), 30_000);
         sending.load(LedgerMain.client(vertx), Integer.MAX_VALUE, new CompletableFuture<>(), Duration.ofSeconds(30));

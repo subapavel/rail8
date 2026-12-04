@@ -1,6 +1,7 @@
 package dev.rail8.bench;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
 import io.vertx.core.Vertx;
@@ -57,7 +58,7 @@ public final class StreamHeapNode {
     static void serve(Map<String, String> env, InputStream asks, PrintStream answers) throws IOException {
         Vertx vertx = Vertx.vertx();
         try {
-            Node node = Node.start(NodeConfig.from(env), vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())),
+            Node node = Node.start(NodeConfig.from(env), vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)),
                     List.of(new StreamCopy()), List.of());
             try {
                 answer(new BufferedReader(new InputStreamReader(asks, StandardCharsets.UTF_8)), answers);

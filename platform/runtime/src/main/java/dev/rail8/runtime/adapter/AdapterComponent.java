@@ -28,6 +28,7 @@ import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.runtime.node.LateBlobStore;
 import io.vertx.core.Future;
+import org.jspecify.annotations.Nullable;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -41,6 +42,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * An adapter as the rest of the node sees every adapter type: its forms, and what the node computes from its description
@@ -53,6 +56,13 @@ import java.util.function.Function;
  */
 @SuppressWarnings("deprecation")   // the node's one model of an adapter type, shared with the legacy components
 public final class AdapterComponent implements Component {
+
+    /**
+     * A URL's scheme, host and port as written, read where {@link URI} reads no server host: a host with an underscore, or a
+     * path or query with a character {@link URI} refuses. Userinfo is skipped; an IPv6 literal keeps its brackets; the host
+     * may be empty, the port is digits only.
+     */
+    private static final Pattern AUTHORITY = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^/?#]*@)?(\\[[^\\]/?#]*\\]|[^/?#:@\\[\\]]*)(?::([0-9]{0,5}))?(?:[/?#].*)?$");
 
     /** The default port of each scheme a target URL may leave it out for. */
     private static final Map<String, Integer> DEFAULT_PORTS = Map.of("http", 80, "https", 443, "ws", 80, "wss", 443, "ftp", 21, "sftp", 22, "ssh", 22);
@@ -75,6 +85,16 @@ public final class AdapterComponent implements Component {
         this.blobs = context.blobs();
         this.ids = context.ids();
         this.clock = context.clock();
+    }
+
+    /**
+     * {@code adapter} as a component over {@code context}, described and begun over its scope, as the node does with an
+     * adapter it finds on its class path; for a node built from a list of components.
+     */
+    public static AdapterComponent begun(Adapter adapter, ComponentContext context) {
+        AdapterComponent component = new AdapterComponent(adapter, adapter.describe(), context);
+        adapter.begin(component.scope());
+        return component;
     }
 
     /** The adapter's scope, which the node begins it with. */
@@ -145,7 +165,7 @@ public final class AdapterComponent implements Component {
      * filled in, and none for another scheme without a port. Empty for a side that names no target, and while a target
      * field is unset.
      *
-     * @throws IllegalArgumentException for a target URL that cannot be read, or one without a host
+     * @throws IllegalArgumentException for a target URL that names no scheme and host
      */
     @Override
     public Optional<String> target(Outbound out) {
@@ -153,18 +173,27 @@ public final class AdapterComponent implements Component {
         Map<String, Object> values = values(description.forms().connection().defaults(Direction.OUT), out.connection(), Map.of());
         if (side.targetUrl().isPresent()) {
             if (!(values.get(side.targetUrl().get().name()) instanceof String url)) return Optional.empty();
-            URI parsed;
-            try {
-                parsed = new URI(url);
-            } catch (URISyntaxException unreadable) {
-                throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL cannot be read (" + unreadable.getReason() + ")");
+            String scheme;
+            String host;
+            int port;
+            URI parsed = parsedOrNull(url);
+            if (parsed != null && parsed.getScheme() != null && parsed.getHost() != null) {
+                scheme = parsed.getScheme();
+                host = parsed.getHost();
+                port = parsed.getPort();
+            } else {
+                Matcher authority = AUTHORITY.matcher(url);
+                if (!authority.matches()) {
+                    throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL names no scheme and host");
+                }
+                if (authority.group(2).isEmpty()) return Optional.empty();
+                scheme = authority.group(1);
+                host = authority.group(2);
+                port = authority.group(3) == null || authority.group(3).isEmpty() ? -1 : Integer.parseInt(authority.group(3));
             }
-            if (parsed.getScheme() == null || parsed.getHost() == null) {
-                throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL names no scheme and host");
-            }
-            String scheme = parsed.getScheme().toLowerCase(Locale.ROOT);
-            int port = parsed.getPort() >= 0 ? parsed.getPort() : DEFAULT_PORTS.getOrDefault(scheme, -1);
-            return Optional.of(scheme + "://" + parsed.getHost().toLowerCase(Locale.ROOT) + (port >= 0 ? ":" + port : ""));
+            scheme = scheme.toLowerCase(Locale.ROOT);
+            if (port < 0) port = DEFAULT_PORTS.getOrDefault(scheme, -1);
+            return Optional.of(scheme + "://" + host.toLowerCase(Locale.ROOT) + (port >= 0 ? ":" + port : ""));
         }
         if (side.targetScheme().isPresent() && side.targetHost().isPresent() && side.targetPort().isPresent()) {
             if (!(values.get(side.targetHost().get().name()) instanceof String host) || !(values.get(side.targetPort().get().name()) instanceof Long port)) {
@@ -173,6 +202,15 @@ public final class AdapterComponent implements Component {
             return Optional.of(side.targetScheme().get().toLowerCase(Locale.ROOT) + "://" + host.toLowerCase(Locale.ROOT) + ":" + port);
         }
         return Optional.empty();
+    }
+
+    /** {@code url} as {@link URI} reads it, or null where it cannot. */
+    private static @Nullable URI parsedOrNull(String url) {
+        try {
+            return new URI(url);
+        } catch (URISyntaxException unreadable) {
+            return null;
+        }
     }
 
     @Override

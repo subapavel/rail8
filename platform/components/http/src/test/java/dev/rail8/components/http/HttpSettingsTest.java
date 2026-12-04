@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class HttpSettingsTest {
 
-    static final Forms FORMS = HttpComponent.FORMS;
+    static final Forms FORMS = HttpAdapter.FORMS;
     static final Settings CONNECTION = FORMS.connection();
     static final Settings FLOW = FORMS.flow();
 
