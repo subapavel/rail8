@@ -247,17 +247,17 @@ function keyOfMost(state: KeyState): string | null {
 
 /**
  * The key's state, without a key's id: whether every live node holds the same key, else the nodes that differ from most of
- * them; the rows under another key; whether a previous key is still set; then whether each live node's key is the same as
- * the others' and whether it holds a previous one.
+ * them, a node that has not joined among them; the rows under another key; whether a previous key is still set; then
+ * whether each live node's key is the same as the others' and whether it holds a previous one.
  */
 function KeyCards({ state }: { state: KeyState }) {
   const { t } = useText();
   const most = keyOfMost(state);
-  const differing = state.nodes.filter((node) => node.joined && node.key !== most).map((node) => node.node);
+  const differing = state.nodes.filter((node) => !node.joined || node.key !== most).map((node) => node.node);
   const common =
     state.common !== null ? (
       <Badge status="success" text={t('secrets.key.same')} />
-    ) : most !== null ? (
+    ) : most !== null && differing.length > 0 ? (
       <Badge status="warning" text={t('secrets.key.differsOn', { nodes: differing.join(', ') })} />
     ) : (
       <Badge status="warning" text={t('secrets.key.differ')} />
