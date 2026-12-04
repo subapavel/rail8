@@ -44,6 +44,7 @@ import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -287,6 +288,98 @@ class NativeInputTest {
     AdapterComponent component(Description description, Receive part, dev.rail8.api.plugin.HttpIngress port) {
         return new AdapterComponent(adapter(description, part), description,
                 new dev.rail8.api.plugin.ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), port));
+    }
+
+    /** A body that streams until the test ends it. */
+    static final class FeedStream implements io.vertx.core.streams.ReadStream<Buffer> {
+        private volatile io.vertx.core.Handler<Buffer> data;
+        private volatile io.vertx.core.Handler<Void> ended;
+
+        @Override public FeedStream exceptionHandler(io.vertx.core.Handler<Throwable> handler) { return this; }
+        @Override public FeedStream handler(io.vertx.core.Handler<Buffer> handler) { data = handler; return this; }
+        @Override public FeedStream pause() { return this; }
+        @Override public FeedStream resume() { return this; }
+        @Override public FeedStream fetch(long amount) { return this; }
+        @Override public FeedStream endHandler(io.vertx.core.Handler<Void> handler) { ended = handler; return this; }
+
+        void end(Buffer last) {
+            data.handle(last);
+            ended.handle(null);
+        }
+    }
+
+    static Description inRounds() {
+        return Description.of("poll", "0.5").forms(new Forms(Settings.NONE, Settings.of(PLACE), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
+                .receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY).place(PLACE)).build();
+    }
+
+    @Test
+    void anInputInRoundsTakesAnArrivalOnlyWhileARoundIsOpenWithItsWindowAndGateOpen() {
+        java.util.concurrent.atomic.AtomicInteger rounds = new java.util.concurrent.atomic.AtomicInteger();
+        NativeConsumer consumer = consumer(inRounds(), (Receive.Rounds) rounds::incrementAndGet, Map.of("place", "/in"));
+        consumer.start().await();   // builds the part, opens nothing
+        java.util.concurrent.atomic.AtomicBoolean gate = new java.util.concurrent.atomic.AtomicBoolean(true);
+        consumer.gate(gate::get);
+        NativeInput input = consumer.input();
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, input.arrive(nothing()).cause()).reason(), "no round runs");
+        java.util.concurrent.atomic.AtomicBoolean window = new java.util.concurrent.atomic.AtomicBoolean(true);
+        RoundsInput.Round round = consumer.open(window::get);
+        assertTrue(input.arrive(nothing()).succeeded(), "a round runs with its window open");
+        gate.set(false);
+        assertTrue(input.arrive(nothing()).failed(), "the fence closed");
+        gate.set(true);
+        window.set(false);
+        assertTrue(input.arrive(nothing()).failed(), "the window closed");
+        assertDoesNotThrow(round::run);
+        assertEquals(1, rounds.get(), "the part's round ran on the caller's thread");
+        round.close().await();
+        window.set(true);
+        assertTrue(input.arrive(nothing()).failed(), "the round is closed");
+        assertEquals(1, round.found(), "the arrivals it admitted");
+        assertEquals(0, round.delivered());
+    }
+
+    @Test
+    void aBodyStreamingWhenTheWindowClosesReachesTheFlowAndTheRoundClosesAfterItsAck() {
+        NativeConsumer consumer = consumer(inRounds(), (Receive.Rounds) () -> {}, Map.of("place", "/in"));
+        consumer.start().await();
+        consumer.gate(() -> true);
+        java.util.concurrent.atomic.AtomicBoolean window = new java.util.concurrent.atomic.AtomicBoolean(true);
+        RoundsInput.Round round = consumer.open(window::get);
+        Arrival arrival = consumer.input().arrive(nothing()).await();
+        FeedStream streaming = new FeedStream();
+        Future<Ack> delivered = arrival.deliver(Headers.empty(), Props.empty(), streaming);
+        window.set(false);   // the limit or the stop closed the window while the body streams
+        Future<Void> closed = round.close();
+        assertTrue(!closed.isComplete(), "the round's close waits for the body that streams");
+        streaming.end(Buffer.buffer("x"));
+        assertInstanceOf(Ack.Accepted.class, delivered.await(), "saved under its holding");
+        closed.await();
+        assertEquals(1, got.size());
+        assertEquals(1, round.found());
+        assertEquals(1, round.delivered(), "an Accepted ack");
+    }
+
+    @Test
+    void anArrivalOfARoundNotDeliveredLapsesOnceTheRoundIsClosed() {
+        NativeConsumer consumer = consumer(inRounds(), (Receive.Rounds) () -> {}, Map.of("place", "/in"));
+        consumer.start().await();
+        consumer.gate(() -> true);
+        RoundsInput.Round round = consumer.open(() -> true);
+        Arrival arrival = consumer.input().arrive(nothing()).await();
+        round.close().await();
+        Body body = rt.blobs().write(BlobKey.body("elsewhere", 0), Buffer.buffer("x"), 10).await();
+        Future<Ack> delivered = arrival.deliver(Headers.empty(), Props.empty(), Keys.empty(), body);
+        delivered.otherwiseEmpty().await();
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, delivered.cause()).reason(), "its holding is released");
+        assertTrue(got.isEmpty());
+    }
+
+    @Test
+    void aListenerBuiltForASideInRoundsFailsTheStart() {
+        Future<Void> started = consumer(inRounds(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).start();
+        started.otherwiseEmpty().await();
+        assertInstanceOf(IllegalStateException.class, started.cause());
     }
 
     @Test
