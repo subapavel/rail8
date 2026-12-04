@@ -37,7 +37,7 @@ function integer(text: string): unknown {
 }
 
 /**
- * One option of an endpoint as a form group: its label with its name beside it, its help text below, and the problem
+ * One option of an endpoint as a form group: its label, its help text below, and the problem
  * the check finds. Read-only it shows the value as text, a secret masked and a choice by its label. Editing, text and secrets are text inputs (empty is not
  * set), a whole number a text input that keeps what was typed, true or false and a choice a select with "Not set",
  * and a field of a type the form does not know a raw editor of its value as JSON.

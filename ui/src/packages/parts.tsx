@@ -62,7 +62,10 @@ export function ChangedPath({ change }: { change: Change }) {
   );
 }
 
-/** The name of an artifact: its id, or its file's name; a link to its own screen's tab when a module owns its kind. */
+/**
+ * The name of an artifact: its id; else, for a test, its file's name without its ending; else its file's name. It is a
+ * link to its own screen's tab when a module owns its kind.
+ */
 export function ArtifactName({ artifact, open }: { artifact: Artifact; open: (screen: Screen) => void }) {
   const kind = useContext(ArtifactKinds).get(artifact.kind);
   const name = artifactName(artifact);
