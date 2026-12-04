@@ -222,6 +222,15 @@ class DeploymentsHeldInputTest {
         return repos.commit(p);
     }
 
+    /** The commit of {@code shop} at {@code version}: the flow {@code flow} from the {@value Doors#SCHEME} endpoint {@code hook}, which listens, to the partner. */
+    String listening(String version, String flow) {
+        if (repos == null) repos = new GitRepos(tmp.resolve("repos"));
+        return commits.computeIfAbsent(version + " listening " + flow, k -> repos.commit(PackageDraft.of("shop", version)
+                .endpoint("hook", "in", new JsonObject().put("path", "/hook"))
+                .endpoint("partner", "out", new JsonObject().put("url", "rec://partner"))
+                .flow(flow, version, "sync", "hook", 4096, PackageDraft.toPartner())));
+    }
+
     /** Lets the barriers and claims due now run, then one tick period; waits until each open node ticked once more. */
     void tick(Node... of) {
         rt.clock().advance(Duration.ZERO);
@@ -385,6 +394,42 @@ class DeploymentsHeldInputTest {
         hung.release();
         until(stuck::stopped, "the late start settled: a stops it");
         onlyOneRunsAgain(a, b, "shop/feed");
+    }
+
+    /**
+     * A flow whose input a deploy changes from one that receives on one node at a time to one that listens: on the node that
+     * deploys, whose deploy holds the pool's lock, the listening input starts only once the old one drained and released its place.
+     */
+    @Test
+    void anInputChangedToOneThatListensStartsOnTheDeployingNodeOnlyOnceTheOldOneReleased() throws Exception {
+        Node a = new Node("node-a");
+        a.deploy(shop("1.0.0", "feed"));
+        Doors.Door old = runs(a, "shop/feed", a);
+
+        Doors.Gate drain = a.doors.holdStopOf("shop/feed");
+        Thread redeploy = Thread.ofVirtual().start(() -> {
+            try {
+                a.deploy(listening("1.1.0", "feed"));
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        until(() -> old.history().contains("stop"), "a drains the old input: " + a.doors.events());
+        for (Duration d = Duration.ZERO; d.compareTo(TWO_MINUTES) < 0; d = d.plus(Deployments.HOLDING_TICK)) {
+            tick(a);
+            assertEquals(List.of(), listens(a), "the listening input does not start while the old one drains, at " + d + ": " + a.partner.events());
+        }
+
+        drain.release();
+        redeploy.join();
+        tickUntil(() -> !listens(a).isEmpty(), a);
+        assertEquals(1, listens(a).size(), "the listening input starts once: " + a.partner.events());
+        assertTrue(old.stopped(), "the old input stopped first");
+    }
+
+    /** The started doors of {@code n}'s listening input of {@code shop/feed}. */
+    static List<Doors.Door> listens(Node n) {
+        return n.partner.doors().stream().filter(d -> d.flow().equals("shop/feed") && d.history().contains("start")).toList();
     }
 
     /**

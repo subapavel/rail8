@@ -6,6 +6,7 @@ import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
+import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Tuple;
 import org.jspecify.annotations.Nullable;
@@ -123,9 +124,17 @@ public final class PgInputs implements Inputs {
     }
 
     @Override public Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place) {
+        return barrier(pool, flow, revision, place);
+    }
+
+    /**
+     * {@link Inputs#barrier} read on {@code client}: the work pool for a node that follows the records, the pool lock's own
+     * connection for the node that deploys. One statement for both, so they answer alike.
+     */
+    public static Future<Optional<Duration>> barrier(SqlClient client, String flow, String revision, @Nullable String place) {
         Objects.requireNonNull(flow, "flow");
         Objects.requireNonNull(revision, "revision");
-        return pool.preparedQuery(BARRIER).execute(Tuple.of(flow, revision, place)).map(rows -> {
+        return client.preparedQuery(BARRIER).execute(Tuple.of(flow, revision, place)).map(rows -> {
             Row r = rows.iterator().next();
             if (!r.getBoolean("mine") || r.getBoolean("held")) return Optional.empty();
             return Optional.of(Duration.ofMillis(r.getLong("wait_ms")));

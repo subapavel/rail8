@@ -4,7 +4,9 @@ import dev.rail8.api.Secret;
 import dev.rail8.core.audit.Actor;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
+import org.jspecify.annotations.Nullable;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
@@ -317,6 +319,15 @@ public interface DeploymentStore {
         /** Every connection the pool's deployed and retiring flows reach, as {@link DeploymentStore#connectionUses}, read on the lock's own connection. */
         default Future<List<ConnectionUse>> connectionUses() {
             return Future.succeededFuture(List.of());
+        }
+
+        /**
+         * The start barrier of the flow {@code flow} at {@code revision}, with the place of its exclusive input or null, as the
+         * node's {@code Inputs} answer it, read on the lock's own connection: empty while barred, else how long the generation
+         * waits first. A store that keeps no rows answers that it may start now.
+         */
+        default Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place) {
+            return Future.succeededFuture(Optional.of(Duration.ZERO));
         }
 
         /**

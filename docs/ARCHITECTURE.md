@@ -1097,7 +1097,10 @@ so it cannot act after others think it dead. A node replaced by a newer start of
   own monotonic clock. A new generation of a flow (a
   redeploy, a changed place, a source moved to another flow) claims its place only once the deploy
   record that made it committed and no older generation of the flow holds a place, so the old reader
-  drains and releases first. An input that listens (`LISTENS`, `http`) runs on every node.
+  drains and releases first. An input that listens (`LISTENS`, `http`) runs on every node, and its new
+  generation waits behind the same barrier. The node that deploys reads that barrier on its deploy
+  lock's own connection, inside the deploy, with the same statement the other nodes read through the
+  work pool, so a deploy never waits for a pool connection that its own transaction holds.
 - **Deploys** (part 4). One deploy or undeploy at a time per pool, under a Postgres advisory lock that
   a dead node frees with its connection. Every node follows the records every 5 s and writes what it
   runs, which any node answers for the pool; a node whose lease ended drops out of that answer. A removed

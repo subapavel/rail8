@@ -6,7 +6,9 @@ import dev.rail8.core.node.InMemoryInputs;
 import dev.rail8.core.node.InMemoryMembership;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
+import org.jspecify.annotations.Nullable;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -190,6 +192,11 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
         @Override
         public Future<List<ConnectionUse>> connectionUses() {
             return InMemoryDeploymentStore.this.connectionUses();
+        }
+
+        @Override
+        public Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place) {
+            return membership == null ? PoolLock.super.barrier(flow, revision, place) : membership.inputs().barrier(flow, revision, place);
         }
 
         @Override
