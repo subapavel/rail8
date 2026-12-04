@@ -674,6 +674,30 @@ class FlowWorkerLateSettleTest {
     }
 
     /**
+     * A defer whose answer is lost after it landed, with a retry delay longer than the wait before the try sent again: that try
+     * answers false, and the claim at the chain's end finds the row not yet due. The lost try's due — its failure plus the delay —
+     * is kept for the retry wake, so the worker claims the row when it is due, with no tick, and it runs once more.
+     */
+    @Test
+    void aDeferWhoseAnswerWasLostIsClaimedAtItsDueByTheRetryWake() {
+        queued(null);
+        queue.loseNext("defer", new IllegalStateException("the connection was lost before the answer"));
+        FlowWorker w = worker(5, 1, List.of(FAIL_FIRST), Duration.ofSeconds(5), Duration.ofHours(1));
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the defer's answer was lost: " + queue.calls);
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> queue.count("defer") == 2 && w.unsettled() == 0, () -> "the defer sent again answered: " + queue.calls);
+        assertEquals(1, queue.handedOut.size(), "not due yet: " + queue.handedOut);
+        assertEquals(1, rows.size());
+
+        rt.clock().advance(Duration.ofSeconds(4));
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the retry wake claimed it at its due: " + queue.calls);
+        assertEquals(List.of(1, 2), queue.handedOut.stream().map(WorkQueue.Item::attempts).toList(), queue.handedOut.toString());
+        assertEquals(0, w.staleSettles());
+    }
+
+    /**
      * A keyed message fails for good; its stop's answer is lost after it parked the message and stopped the key. The stop sent again
      * answers false (the row is held): one DLQ row, nothing counted stale.
      */

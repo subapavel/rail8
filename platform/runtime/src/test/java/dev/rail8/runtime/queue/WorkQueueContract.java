@@ -257,9 +257,8 @@ public abstract class WorkQueueContract {
         assertEquals(1, l1Again.doubts(), "its doubt kept, none added");
     }
 
-    // --- a stop: the park of a keyed message holds its key
+    // --- a row handed back to the claim takes no settle of its last holder
 
-    /** {@code id}'s failure as its worker parks it after {@code attempt} hand-outs, under {@code key}. */
     /**
      * A row handed back to the claim — deferred, released, released by an operator — keeps its attempts but has no holder: every
      * settle its last holder sends under that token answers false or stale and changes nothing, so the row's next hand-out is the
@@ -311,6 +310,9 @@ public abstract class WorkQueueContract {
         assertTrue(await(queue.stopped(Optional.empty(), 100)).items().stream().noneMatch(x -> x.item().seq() == seq), what + ": nothing stopped");
     }
 
+    // --- a stop: the park of a keyed message holds its key
+
+    /** {@code id}'s failure as its worker parks it after {@code attempt} hand-outs, under {@code key}. */
     static Parked failure(String id, String flow, int attempt, String key) {
         return ParkedRows.byTheWorker(id, flow, attempt, Optional.ofNullable(key));
     }
