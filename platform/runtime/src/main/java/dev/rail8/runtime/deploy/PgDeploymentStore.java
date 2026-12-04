@@ -469,6 +469,8 @@ public final class PgDeploymentStore implements DeploymentStore {
          * lock from before anything of it is sent until its answer is given; the generation is published before the answer.
          */
         private final AtomicReference<Future<Long>> lastAnswer = new AtomicReference<>(Future.succeededFuture());
+        /** The paused inputs the last save that wrote the package's inputs read in its own transaction. */
+        private volatile List<String> paused = List.of();
 
         Held(SqlConnection conn, Snapshot snapshot) {
             this.conn = conn;
@@ -497,12 +499,8 @@ public final class PgDeploymentStore implements DeploymentStore {
         }
 
         @Override
-        public Future<List<String>> paused(String name) {
-            return step("the read of the paused inputs", () -> conn.preparedQuery(INPUTS_PAUSED).execute(Tuple.of(name)).map(rows -> {
-                List<String> flows = new ArrayList<>();
-                for (Row row : rows) flows.add(row.getString(0));
-                return flows;
-            }));
+        public List<String> paused() {
+            return paused;
         }
 
         /**
@@ -556,12 +554,25 @@ public final class PgDeploymentStore implements DeploymentStore {
             statements.addAll(List.of(Map.entry(REVIVE, Tuple.of((Object) runs)),
                     Map.entry(SAVE, Tuple.of(r.name(), r.version(), r.repository(), r.commit(), r.content(), r.deployedAt().atOffset(ZoneOffset.UTC), pins, runs))));
             statements.add(Map.entry(AUDIT, audit(by, "deploy", "repository/" + r.repository(), detail)));
-            return write(statements,
+            AtomicReference<List<String>> read = new AtomicReference<>();
+            Future<Long> saved = write(statements,
                     conn -> {
                         Future<Void> written = configuration == null ? Future.succeededFuture() : configuration(conn, r, configuration);
-                        if (inputs != null) written = written.compose(done -> PgInputs.deploy(conn, r.name(), inputs));   // a save without them keeps the rows
+                        if (inputs != null) {   // a save without them keeps the rows
+                            written = written.compose(done -> PgInputs.deploy(conn, r.name(), inputs))
+                                    .compose(done -> conn.preparedQuery(INPUTS_PAUSED).execute(Tuple.of(r.name()))).map(rows -> {
+                                        List<String> flows = new ArrayList<>();
+                                        for (Row row : rows) flows.add(row.getString(0));
+                                        read.set(List.copyOf(flows));
+                                        return null;
+                                    });
+                        }
                         return secrets == null || uses == null ? written : written.compose(done -> knownUses(conn, r.name(), uses));
                     });
+            return saved.map(generation -> {
+                if (read.get() != null) paused = read.get();
+                return generation;
+            });
         }
 
         /**
