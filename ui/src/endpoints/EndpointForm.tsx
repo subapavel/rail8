@@ -66,17 +66,17 @@ const GROUPS: { group: Group; title: string }[] = [
 ];
 
 /**
- * An endpoint's settings form, drawn from its component's two forms: the endpoint's id, scheme, direction and file; the
- * environments that override options; then the description's tabs, each with the fields it holds that serve the
- * endpoint's direction and are shown, in two titled groups, the connection's and the flow's, each shown when it has a
- * field, and the problems the check finds in them. In a language other than English the tabs, labels, help texts and
- * choices show the component's own translations and the platform's, asked of `api` once the scheme is known, and their
- * English where a translation is missing or cannot be had. It opens read-only; Edit, when
- * the file may be edited and the description could be read, then Cancel, Check and Save. Save writes only `config`,
- * sending the version it read, and a file changed on disk since opens a dialog. Cancel with unsaved changes asks
- * first; while there are some, `guardClose` is given the form's save, and the page asks before it unloads. Without the
- * description the file's options are shown as JSON, read-only, with the reason; for a component that does not serve
- * the endpoint's direction, as JSON with a warning.
+ * An endpoint's settings form, drawn from its component's two forms: the endpoint's id, its scheme and whether it
+ * receives or sends; the environments that override options; then the description's tabs, each with the fields it holds
+ * that serve the endpoint's direction and are shown, in two titled groups, the connection's and the flow's, each shown
+ * when it has a field, and the problems the check finds in them. In a language other than English the tabs, labels,
+ * help texts and choices show the component's own translations and the platform's, asked of `api` once the scheme is
+ * known, and their English where a translation is missing or cannot be had. It opens read-only; Edit, when the file may
+ * be edited and the description could be read, then Cancel, Check and Save. Save writes only `config`, sending the
+ * version it read, and a file changed on disk since opens a dialog. Cancel with unsaved changes asks first; while there
+ * are some, `guardClose` is given the form's save, and the page asks before it unloads. Without the description the
+ * file's options are shown as JSON, read-only, with the reason; for a component that does not serve the endpoint's
+ * direction, as JSON with a warning.
  */
 export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
   const texts = useText();
