@@ -37,7 +37,7 @@ class BuildHygieneTest {
      * component to compare a case's {@code expect.status} with the http door's answer to it.
      */
     private static final Map<String, String> CLI_COMPILES_AGAINST = Map.of(
-            "rail8-component-http", "rail8 test compares a case's expect.status with HttpComponent.status");
+            "rail8-component-http", "rail8 test compares a case's expect.status with HttpAdapter.status");
 
     @Test
     void everyModuleIsADependencyOfTheNodeAtRuntimeScope() throws Exception {

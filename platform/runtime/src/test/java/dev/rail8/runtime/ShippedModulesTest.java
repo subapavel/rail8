@@ -10,6 +10,7 @@ import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
 import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.plugin.HttpIngress;
+import dev.rail8.components.http.HttpAdapter;
 import dev.rail8.runtime.plugin.Plugins;
 import dev.rail8.runtime.plugin.fixture.PluginFixtures;
 import dev.rail8.testkit.FakeRuntime;
@@ -70,7 +71,7 @@ class ShippedModulesTest {
     @Test
     void aPluginsContributionsFollowTheModules(@TempDir Path dir) throws IOException {
         try (Plugins plugins = Plugins.fromEnv(Map.of(Plugins.ENV, plugin(dir, PluginFixtures.Acme.class).toString()))) {
-            assertEquals(List.of("direct", "http", "sftp", "acme"), schemes(plugins.components(context())));
+            assertEquals(List.of("direct", "sftp", "acme", "http"), schemes(plugins.components(context())), "the modules, the plugin's, then the adapters");
             assertEquals(List.of("jq", "mapping", "xsd", "xslt", "sign"), types(plugins.steps()));
             assertEquals(List.of("xpath", "upper"), plugins.languages().stream().map(Expressions::language).toList());
             assertTrue(plugins.describe().getLast().startsWith("plugin acme 1.0 "), plugins.describe().toString());
@@ -85,7 +86,8 @@ class ShippedModulesTest {
         Path schemes = plugin(Files.createDirectory(dir.resolve("scheme")), PluginFixtures.ShippedScheme.class);
         try (Plugins plugins = Plugins.fromEnv(Map.of(Plugins.ENV, schemes.toString()))) {
             String refused = assertThrows(IllegalStateException.class, () -> plugins.components(context())).getMessage();
-            assertEquals("plugin shipped-scheme: the scheme http is module http's already; a plugin adds and never replaces", refused);
+            assertTrue(refused.startsWith("adapter " + HttpAdapter.class.getName() + " of ") && refused.endsWith(": the type http is plugin shipped-scheme's scheme already"),
+                    "the http adapter refuses the plugin that brings its type: " + refused);
         }
     }
 

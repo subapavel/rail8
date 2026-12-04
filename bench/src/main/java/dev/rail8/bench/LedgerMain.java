@@ -1,6 +1,7 @@
 package dev.rail8.bench;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.core.flow.WorkerPolicy;
 import dev.rail8.runtime.Main;
 import dev.rail8.runtime.db.Migrations;
@@ -268,7 +269,7 @@ public final class LedgerMain {
         env2.put("RAIL8_JOURNAL_DIR", NodeConfig.from(env1).journal().dir().toString());   // node 1's journal: its LOCK died with it
         env2.put("RAIL8_HTTP_PORT", String.valueOf(in));   // node 1's HTTP port: its senders send on to node 2
         Node node2 = Node.start(NodeConfig.from(env2), vertx,
-                ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())), xml.steps(), xml.languages());
+                ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)), xml.steps(), xml.languages());
         try {
             HttpClientAgent client = client(vertx);   // a fresh pool: none of node 1's dead connections
             sending.load(client, Integer.MAX_VALUE, new CompletableFuture<>(), SEND);   // the rest, and node 1's cut 202s again
@@ -360,7 +361,7 @@ public final class LedgerMain {
             }).compose(res -> {
                 Future<Buffer> all = res.body();
                 res.resume();
-                return all.map(ignored -> res.statusCode() == 202 ? res.getHeader(HttpComponent.H_MESSAGE_ID) : null);
+                return all.map(ignored -> res.statusCode() == 202 ? res.getHeader(HttpAdapter.H_MESSAGE_ID) : null);
             }).await();
         } catch (Exception failed) {   // await rethrows a cut or refused connection (checked) sneakily
             return null;

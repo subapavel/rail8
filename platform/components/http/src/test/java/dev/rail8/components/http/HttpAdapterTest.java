@@ -1,15 +1,10 @@
 package dev.rail8.components.http;
 
 import dev.rail8.api.Ack;
-import dev.rail8.api.Consumer;
-import dev.rail8.api.Call;
-import dev.rail8.api.Connection;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
-import dev.rail8.api.Health;
 import dev.rail8.api.NackException;
-import dev.rail8.api.Outbound;
-import dev.rail8.api.Producer;
+import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Context;
@@ -48,21 +43,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The HTTP mapping (ARCHITECTURE §4): statuses per Ack and failure, limits never defaulted, the body streamed both ways. */
 @Timeout(60)
-class HttpComponentTest {
+class HttpAdapterTest {
 
     static Vertx vertx;
     static SharedHttpPort port;
     static HttpClientAgent raw;
     static Context rawContext;
     final FakeRuntime rt = FakeRuntime.create();
-    final HttpComponent http = new HttpComponent(vertx, rt.blobs(), rt.ids(), onVertx(), port);
-    final List<Consumer> started = new CopyOnWriteArrayList<>();
+    final Parts parts = new Parts(vertx, rt.blobs(), rt.ids(), onVertx(), port);
+    final List<Parts.Input> started = new CopyOnWriteArrayList<>();
     final List<HttpServer> servers = new CopyOnWriteArrayList<>();
 
-    /** A call without a path, replies up to 4096 bytes. */
-    static final Call CALL = Uses.call(4096);
-
-    /** A timer on Vert.x timers: the producers' bounded sends are cut in real time, as with the three-argument constructor. */
+    /** A timer on Vert.x timers: a send is cut at its deadline in real time. */
     static dev.rail8.api.Timer onVertx() {
         return (delay, task) -> {
             long id = vertx.setTimer(Math.max(1, delay.toMillis()), fired -> task.run());
@@ -73,7 +65,7 @@ class HttpComponentTest {
     @BeforeAll
     static void start() {
         vertx = Vertx.vertx();
-        port = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
+        port = SharedHttpPort.loopback(vertx, Map.of("http", HttpAdapter.PREFIX)).await();
         raw = vertx.createHttpClient();
         rawContext = vertx.getOrCreateContext();
     }
@@ -87,12 +79,12 @@ class HttpComponentTest {
 
     @AfterEach
     void down() {
-        for (Consumer c : started) c.stop().await();
+        for (Parts.Input c : started) c.stop().await();
         for (HttpServer s : servers) s.close().await();
     }
 
-    HttpComponent.HttpConsumer listen(Function<Envelope, Future<Ack>> handler, long maxBodyBytes) {
-        HttpComponent.HttpConsumer c = (HttpComponent.HttpConsumer) http.consumer(Uses.in("invoice-sync", "/in", maxBodyBytes), handler);
+    Parts.Input listen(Function<Envelope, Future<Ack>> handler, long maxBodyBytes) {
+        Parts.Input c = parts.input("invoice-sync", "/in", maxBodyBytes, handler);
         c.start().await();
         started.add(c);
         return c;
@@ -114,8 +106,8 @@ class HttpComponentTest {
         return answer.future();
     }
 
-    /** The port the consumer's mount is on; -1 when it has none. */
-    static int portOf(HttpComponent.HttpConsumer c) {
+    /** The port the input's mount is on; -1 when it has none. */
+    static int portOf(Parts.Input c) {
         return c.url().map(URI::getPort).orElse(-1);
     }
 
@@ -130,7 +122,7 @@ class HttpComponentTest {
     void aReplyIsA200WithTheReplysHeadersAndBodyAndTheHandlerRunsOffTheEventLoop() {
         List<Envelope> seen = new CopyOnWriteArrayList<>();
         List<Boolean> onVirtual = new CopyOnWriteArrayList<>();
-        HttpComponent.HttpConsumer c = listen(e -> {
+        Parts.Input c = listen(e -> {
             seen.add(e);
             onVirtual.add(Thread.currentThread().isVirtual());
             return Future.succeededFuture(new Ack.Reply(e.next(rt.store(e, Buffer.buffer("<Ack/>"))).withHeader("content-type", "application/xml").withHeader("x-flow", e.flow())));
@@ -148,15 +140,14 @@ class HttpComponentTest {
         assertEquals("<Invoice/>", in.body().whole().toString());
         assertEquals("r-1", in.headers().get("x-request-id"), "header names arrive lower-cased");
         assertEquals("application/xml", in.headers().get("content-type"));
-        assertEquals(Optional.of("POST"), in.get(HttpComponent.METHOD));
-        assertEquals(Optional.of("/http/in"), in.get(HttpComponent.PATH), "the request's whole path");
+        assertEquals(Optional.of("POST"), in.get(HttpAdapter.METHOD));
+        assertEquals(Optional.of("/http/in"), in.get(HttpAdapter.PATH), "the request's whole path");
         assertEquals(List.of(true), onVirtual, "the handler runs on the message's virtual thread, never on the socket's event loop");
-        assertEquals(Health.Status.UP, http.health().await().status());
     }
 
     @Test
     void acceptedIs202NacksAre503Or400AndAFailedHandlerIs500WithAFixedTextAndItsReasonInTheLog() {
-        HttpComponent.HttpConsumer c = listen(e -> switch (e.headers().get("x-case")) {
+        Parts.Input c = listen(e -> switch (e.headers().get("x-case")) {
             case "accept" -> Future.succeededFuture(new Ack.Accepted(e.id()));
             case "busy" -> Future.succeededFuture(new Ack.Nack("admission: 3/2 requests", true));
             case "bad" -> Future.succeededFuture(new Ack.Nack("no invoice id", false));
@@ -165,7 +156,7 @@ class HttpComponentTest {
         }, 4096);
         Answer accepted = post(portOf(c), "/http/in", Buffer.buffer("x"), Map.of("x-case", "accept"));
         assertEquals(202, accepted.status());
-        assertTrue(accepted.headers().get(HttpComponent.H_MESSAGE_ID).startsWith("m-"), "the message id travels back: " + accepted.headers().get(HttpComponent.H_MESSAGE_ID));
+        assertTrue(accepted.headers().get(HttpAdapter.H_MESSAGE_ID).startsWith("m-"), "the message id travels back: " + accepted.headers().get(HttpAdapter.H_MESSAGE_ID));
         Answer busy = post(portOf(c), "/http/in", Buffer.buffer("x"), Map.of("x-case", "busy"));
         assertEquals(503, busy.status());
         assertEquals("1", busy.headers().get("retry-after"));
@@ -181,7 +172,7 @@ class HttpComponentTest {
             Answer failed = post(portOf(c), "/http/in", Buffer.buffer("x"), Map.of("x-case", "fail"));
             assertEquals(500, failed.status());
             assertEquals("the flow failed", failed.body().toString());
-            assertTrue(logged.holds("message " + failed.headers().get(HttpComponent.H_MESSAGE_ID) + " of flow invoice-sync answered 500: java.lang.IllegalStateException: partner down"),
+            assertTrue(logged.holds("message " + failed.headers().get(HttpAdapter.H_MESSAGE_ID) + " of flow invoice-sync answered 500: java.lang.IllegalStateException: partner down"),
                     "the log names the message, its flow and the failure: " + logged.lines());
         }
     }
@@ -204,8 +195,8 @@ class HttpComponentTest {
     @Test
     void aBodyTheStoreCannotTakeIsA500WithAFixedTextAndTheStoresFailureInTheLog() {
         List<Envelope> seen = new CopyOnWriteArrayList<>();
-        HttpComponent full = new HttpComponent(vertx, new FullStore(rt.blobs()), rt.ids(), onVertx(), port);
-        HttpComponent.HttpConsumer c = (HttpComponent.HttpConsumer) full.consumer(Uses.in("invoice-sync", "/in", 4096), e -> { seen.add(e); return Future.succeededFuture(new Ack.Accepted(e.id())); });
+        Parts full = new Parts(vertx, new FullStore(rt.blobs()), rt.ids(), onVertx(), port);
+        Parts.Input c = full.input("invoice-sync", "/in", 4096, e -> { seen.add(e); return Future.succeededFuture(new Ack.Accepted(e.id())); });
         c.start().await();
         started.add(c);
         try (Logged logged = new Logged()) {
@@ -231,12 +222,12 @@ class HttpComponentTest {
             partnerSaw.add(String.valueOf(req.getHeader("cookie")));
             req.response().putHeader("set-cookie", req.getHeader("x-set")).end("<PartnerAck/>");
         }); return null; });
-        Producer toPartner = producerTo(partner, "/in", Map.of());
+        Parts.Connection toPartner = connectionTo(partner, "/in", Map.of());
         List<Envelope> seen = new CopyOnWriteArrayList<>();
-        HttpComponent.HttpConsumer c = listen(e -> {
+        Parts.Input c = listen(e -> {
             seen.add(e);
             if (e.header("x-direct").isPresent()) return Future.succeededFuture(new Ack.Reply(e.withHeader("Set-Cookie", e.headers().get("x-set"))));
-            return Future.succeededFuture(new Ack.Reply(toPartner.send(e, CALL).await()));
+            return Future.succeededFuture(new Ack.Reply(toPartner.send(e, 4096).await()));
         }, 4096);
         String cookies = "rail8-session=s1; __Host-rail8-session=s2; rail8-device=d1; theme=dark; __Host-rail8-device=d2";
         for (String name : List.of("rail8-session", "__Host-rail8-session", "rail8-device", "__Host-rail8-device", "theme")) {
@@ -257,7 +248,7 @@ class HttpComponentTest {
         toPartner.close().await();
     }
 
-    /** The store as the http consumer sees it, counting the streaming writes it was asked for. */
+    /** The store as the http input sees it, counting the streaming writes it was asked for. */
     static final class CountingStore implements dev.rail8.api.BlobStore {
         final dev.rail8.api.BlobStore inner; final java.util.concurrent.atomic.AtomicInteger streamingWrites = new java.util.concurrent.atomic.AtomicInteger();
         CountingStore(dev.rail8.api.BlobStore inner) { this.inner = inner; }
@@ -273,8 +264,8 @@ class HttpComponentTest {
     void theBodyLimitIs413WrongPathIs404WrongMethodIs405() {
         List<Envelope> seen = new CopyOnWriteArrayList<>();
         CountingStore store = new CountingStore(rt.blobs());
-        HttpComponent counted = new HttpComponent(vertx, store, rt.ids(), onVertx(), port);
-        HttpComponent.HttpConsumer c = (HttpComponent.HttpConsumer) counted.consumer(Uses.in("invoice-sync", "/in", 16), e -> { seen.add(e); return Future.succeededFuture(new Ack.Accepted(e.id())); });
+        Parts counted = new Parts(vertx, store, rt.ids(), onVertx(), port);
+        Parts.Input c = counted.input("invoice-sync", "/in", 16, e -> { seen.add(e); return Future.succeededFuture(new Ack.Accepted(e.id())); });
         c.start().await();
         started.add(c);
         Answer declared = post(portOf(c), "/http/in", Buffer.buffer("x".repeat(17)), Map.of());
@@ -294,31 +285,19 @@ class HttpComponentTest {
     }
 
     @Test
-    void aProducerNeedsAConnectionWithAUrlAndAStoppedConsumerFreesItsPath() {
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> http.producer(new dev.rail8.api.Outbound(Optional.empty()))).getMessage().contains("connection"));
-        assertEquals("connection 'partner': the setting 'url' is required",
-                assertThrows(IllegalArgumentException.class, () -> http.producer(Uses.out(Map.of("timeoutMs", 100)))).getMessage());
-        HttpComponent.HttpConsumer c = listen(e -> Future.succeededFuture(new Ack.Accepted(e.id())), 4096);
+    void aStoppedInputFreesItsPath() {
+        Parts.Input c = listen(e -> Future.succeededFuture(new Ack.Accepted(e.id())), 4096);
         c.stop().await();
         started.remove(c);
-        assertEquals(Optional.empty(), c.url());
-        assertEquals(Health.Status.DOWN, http.health().await().status());
         assertEquals(404, post(port.port(), "/http/in", Buffer.buffer("x"), Map.of()).status(), "nothing serves the path any more");
-        HttpComponent.HttpConsumer again = listen(e -> Future.succeededFuture(new Ack.Accepted(e.id())), 4096);
-        assertEquals(202, post(portOf(again), "/http/in", Buffer.buffer("x"), Map.of()).status(), "the path is free for the next consumer at once");
+        Parts.Input again = listen(e -> Future.succeededFuture(new Ack.Accepted(e.id())), 4096);
+        assertEquals(202, post(portOf(again), "/http/in", Buffer.buffer("x"), Map.of()).status(), "the path is free for the next input at once");
     }
 
     @Test
-    void itsPrefixIsHttpItListensOnNoPortOfItsOwnAndItsAddressIsAnInOption() {
-        assertEquals(Optional.of("/http"), http.httpPrefix());
-        assertEquals(Optional.empty(), http.listensOn(Uses.in("invoice-sync", "/in", 1)));
-        assertEquals(Map.of("http", "/http"), SharedHttpPort.prefixes(List.of(http)), "the node takes its prefix as it is");
-    }
-
-    @Test
-    void aSecondConsumerOfOnePathDoesNotStartUntilTheFirstStopped() {
-        HttpComponent.HttpConsumer first = listen(e -> Future.succeededFuture(new Ack.Accepted(e.id())), 4096);
-        Consumer second = http.consumer(Uses.in("other", "/in", 4096), e -> Future.succeededFuture(new Ack.Accepted(e.id())));
+    void aSecondInputOfOnePathDoesNotStartUntilTheFirstStopped() {
+        Parts.Input first = listen(e -> Future.succeededFuture(new Ack.Accepted(e.id())), 4096);
+        Parts.Input second = parts.input("other", "/in", 4096, e -> Future.succeededFuture(new Ack.Accepted(e.id())));
         Future<Void> refused = second.start();
         refused.otherwiseEmpty().await();
         assertTrue(refused.failed(), "the path is held");
@@ -327,10 +306,9 @@ class HttpComponentTest {
     }
 
     @Test
-    void withoutAnHttpPortNoConsumerStarts() {
-        HttpComponent alone = new HttpComponent(vertx, rt.blobs(), rt.ids());
-        Future<Void> start = alone.consumer(Uses.in("orders", "/in", 1),
-                e -> Future.succeededFuture(new Ack.Accepted(e.id()))).start();
+    void withoutAnHttpPortNoInputStarts() {
+        Parts alone = new Parts(vertx, rt.blobs(), rt.ids(), onVertx(), HttpIngress.NONE);
+        Future<Void> start = alone.input("orders", "/in", 1, e -> Future.succeededFuture(new Ack.Accepted(e.id()))).start();
         start.otherwiseEmpty().await();
         assertTrue(start.failed());
         assertEquals("flow 'orders': no HTTP port is open here", start.cause().getMessage());
@@ -342,33 +320,32 @@ class HttpComponentTest {
         return s;
     }
 
-    Producer producerTo(HttpServer partner, String path, Map<String, Object> extra) {
+    Parts.Connection connectionTo(HttpServer partner, String path, Map<String, Object> extra) {
         Map<String, Object> values = new java.util.HashMap<>(Map.of("url", "http://127.0.0.1:" + partner.actualPort() + path));
         values.putAll(extra);
-        return http.producer(Uses.out(values));
+        return parts.connection(values);
     }
 
     @Test
-    void theProducerPostsTheBodyWithTheHeadersAndTheResponseIsTheReplyEnvelope() {
+    void aSendPostsTheBodyWithTheHeadersAndTheResponseIsTheReplyEnvelope() {
         List<String> seen = new CopyOnWriteArrayList<>();
         HttpServer partner = partner(req -> { req.body().onSuccess(b -> {
             seen.add(req.method().name() + " " + req.path() + " " + req.getHeader("x-request-id") + " " + req.getHeader("content-length") + " " + b);
             req.response().setStatusCode(201).putHeader("content-type", "application/xml").putHeader("x-partner", "p1").end("<PartnerAck/>");
         }); return null; });
-        Producer p = producerTo(partner, "/invoices", Map.of());
+        Parts.Connection p = connectionTo(partner, "/invoices", Map.of());
         Envelope in = rt.ingress("invoice-sync", Headers.empty().with("x-request-id", "r-9").with("content-type", "application/xml"), Buffer.buffer("<Invoice/>")).advance();
-        Envelope reply = p.send(in, CALL).await();
+        Envelope reply = p.send(in, 4096).await();
         assertEquals(List.of("POST /invoices r-9 10 <Invoice/>"), seen);
         assertEquals(2, reply.step(), "the reply is the next step's envelope");
         assertEquals(in.id(), reply.id());
         assertEquals("<PartnerAck/>", reply.body().whole().toString());
         assertEquals("application/xml", reply.headers().get("content-type"));
         assertEquals("p1", reply.headers().get("x-partner"));
-        assertEquals(Optional.of(201), reply.get(HttpComponent.STATUS));
+        assertEquals(Optional.of(201), reply.get(HttpAdapter.STATUS));
         assertEquals(2, reply.body().key().step());
-        p.send(in, CALL).await();
+        p.send(in, 4096).await();
         assertEquals(2, seen.size(), "a second send re-opens the body and posts it again");
-        assertEquals(2, ((HttpComponent.HttpProducer) p).sends());
         p.close().await();
     }
 
@@ -380,24 +357,24 @@ class HttpComponentTest {
         }); return null; });
         Envelope in = rt.ingress("f", Headers.empty(), Buffer.buffer("x"));
         for (int status : List.of(503, 429)) {
-            Producer p = producerTo(partner, "/" + status, Map.of());
-            Future<Envelope> f = p.send(in, CALL);
+            Parts.Connection p = connectionTo(partner, "/" + status, Map.of());
+            Future<Envelope> f = p.send(in, 4096);
             f.otherwiseEmpty().await();
             assertTrue(f.cause() instanceof NackException n && n.retryable() && n.reason().contains("status " + status), String.valueOf(f.cause()));
             p.close().await();
         }
         for (int status : List.of(400, 404, 500)) {
-            Producer p = producerTo(partner, "/" + status, Map.of());
-            Future<Envelope> f = p.send(in, CALL);
+            Parts.Connection p = connectionTo(partner, "/" + status, Map.of());
+            Future<Envelope> f = p.send(in, 4096);
             f.otherwiseEmpty().await();
             assertTrue(f.cause() instanceof HttpStatusException x && x.status() == status && x.retryable() == (status >= 500) && x.getMessage().contains("status " + status + " body"), String.valueOf(f.cause()));
             p.close().await();
         }
-        Producer p = producerTo(partner, "/502", Map.of());
-        Future<Envelope> big = p.send(in.withHeader("x-long", "1"), CALL);
+        Parts.Connection p = connectionTo(partner, "/502", Map.of());
+        Future<Envelope> big = p.send(in.withHeader("x-long", "1"), 4096);
         big.otherwiseEmpty().await();
         assertTrue(big.cause() instanceof HttpStatusException x && x.status() == 502 && x.getMessage().startsWith("HTTP 502: status 502 eee"), String.valueOf(big.cause()));
-        assertTrue(big.cause().getMessage().length() < HttpComponent.ERROR_BODY_BYTES + 32, "a 100 kB error page is cut at " + HttpComponent.ERROR_BODY_BYTES + " bytes, never buffered whole: " + big.cause().getMessage().length());
+        assertTrue(big.cause().getMessage().length() < HttpAdapter.ERROR_BODY_BYTES + 32, "a 100 kB error page is cut at " + HttpAdapter.ERROR_BODY_BYTES + " bytes, never buffered whole: " + big.cause().getMessage().length());
         p.close().await();
         HttpStatusException e = new HttpStatusException(502, "");
         assertEquals("HTTP 502", e.getMessage());
@@ -411,20 +388,20 @@ class HttpComponentTest {
             // "/never": no response at all
         }); return null; });
         Envelope in = rt.ingress("f", Headers.empty(), Buffer.buffer("x"));
-        Producer toBig = producerTo(partner, "/big", Map.of());
-        Future<Envelope> big = toBig.send(in, CALL);
+        Parts.Connection toBig = connectionTo(partner, "/big", Map.of());
+        Future<Envelope> big = toBig.send(in, 4096);
         big.otherwiseEmpty().await();
         assertTrue(big.cause() instanceof dev.rail8.api.BodyTooLargeException, "the reply is written under the endpoint's limit like any body: " + big.cause());
         toBig.close().await();
-        Producer toNever = producerTo(partner, "/never", Map.of("timeoutMs", 200));
-        Future<Envelope> slow = toNever.send(in, CALL);
+        Parts.Connection toNever = connectionTo(partner, "/never", Map.of("timeoutMs", 200));
+        Future<Envelope> slow = toNever.send(in, 4096);
         slow.otherwiseEmpty().await();
         assertTrue(slow.failed(), "timeoutMs bounds the wait: " + slow.cause());
         toNever.close().await();
     }
 
     /**
-     * P2-15b (D-101 (3)): every request carries the envelope's id as {@code x-message-id}, exactly one value — a value forwarded
+     * Every request carries the envelope's id as {@code x-message-id}, exactly one value — a value forwarded
      * under that name, in any case, is dropped, the other headers still go — through {@code send(e)} and {@code send(e, d)}.
      */
     @Test
@@ -434,26 +411,26 @@ class HttpComponentTest {
             seen.add(req.headers().getAll("x-message-id") + " " + req.getHeader("x-request-id"));
             req.response().setStatusCode(202).end();
         }); return null; });
-        Producer p = producerTo(partner, "/in", Map.of());
+        Parts.Connection p = connectionTo(partner, "/in", Map.of());
         Envelope in = rt.ingress("f", Headers.empty().with("X-Message-ID", "upstream-1").with("x-message-id", "upstream-2").with("x-request-id", "r-1"),
                 Buffer.buffer("x"));
-        p.send(in, CALL).await();
+        p.send(in, 4096).await();
         Envelope bounded = in.withId("m-bounded");
-        p.send(bounded, CALL, () -> java.time.Duration.ofSeconds(30)).await();
+        p.send(bounded, null, 4096, () -> java.time.Duration.ofSeconds(30)).await();
         assertEquals(List.of("[" + in.id() + "] r-1", "[m-bounded] r-1"), seen,
                 "one x-message-id per request, the envelope's own; every forwarded value dropped whatever its case, the other headers kept");
         p.close().await();
     }
 
     /**
-     * P2-15b (D-113 draft): a send whose deadline runs out while its reply is still streaming in is cut on the component's timer:
+     * A send whose deadline runs out while its reply is still streaming in is cut on the node's timer:
      * the request is reset (the partner sees its connection closed), the send fails with a retryable Nack and no reply is stored
      * under the envelope's next key. Witness: the same partner streaming the same way to a send whose deadline was renewed
      * meanwhile — not cut, the connection kept, the reply stored, the timer cancelled once the send settled.
      */
     @Test
     void aCutSendResetsTheRequestAndStoresNoReply() {
-        HttpComponent timed = new HttpComponent(vertx, rt.blobs(), rt.ids(), rt.timer());
+        Parts timed = new Parts(vertx, rt.blobs(), rt.ids(), rt.timer(), HttpIngress.NONE);
         List<String> events = new CopyOnWriteArrayList<>();
         Map<String, io.vertx.core.http.HttpServerResponse> streaming = new java.util.concurrent.ConcurrentHashMap<>();
         HttpServer partner = partner(req -> {
@@ -468,13 +445,13 @@ class HttpComponentTest {
             return null;
         });
         String base = "http://127.0.0.1:" + partner.actualPort();
-        Producer p = timed.producer(Uses.out(base + "/r"));
-        Producer q = timed.producer(Uses.out(base + "/c"));
+        Parts.Connection p = timed.connection(base + "/r");
+        Parts.Connection q = timed.connection(base + "/c");
         java.util.concurrent.atomic.AtomicReference<java.time.Instant> until = new java.util.concurrent.atomic.AtomicReference<>(rt.clock().instant().plusSeconds(5));
         dev.rail8.api.Deadline d = () -> java.time.Duration.between(rt.clock().instant(), until.get());
         try {
             Envelope kept = rt.ingress("f", Headers.empty(), Buffer.buffer("kept")).advance();
-            Future<Envelope> renewed = p.send(kept, CALL, d);
+            Future<Envelope> renewed = p.send(kept, null, 4096, d);
             assertTrue(soon(() -> events.contains("streaming /r")), "fixture: the reply streams: " + events);
             rt.clock().advance(java.time.Duration.ofSeconds(4));
             until.set(rt.clock().instant().plusSeconds(6));   // renewed: 5 s past the deadline it was sent with
@@ -488,7 +465,7 @@ class HttpComponentTest {
 
             Envelope cut = rt.ingress("f", Headers.empty(), Buffer.buffer("cut")).advance();
             until.set(rt.clock().instant().plusSeconds(3));
-            Future<Envelope> outcome = q.send(cut, CALL, d);
+            Future<Envelope> outcome = q.send(cut, null, 4096, d);
             assertTrue(soon(() -> events.contains("streaming /c")), "fixture: the reply streams: " + events);
             rt.clock().advance(java.time.Duration.ofSeconds(3));
             outcome.otherwiseEmpty().await(10, TimeUnit.SECONDS);
@@ -520,7 +497,7 @@ class HttpComponentTest {
     static final long LATE_LISTEN_MS = 1_000;
 
     /**
-     * The store as the producer sees it, listening late — which the {@code BlobStore} contract allows: a stream "may be handed over
+     * The store as the connection sees it, listening late — which the {@code BlobStore} contract allows: a stream "may be handed over
      * paused, the store resumes it once its handlers are attached". It attaches its handlers only once the reply has ended (its
      * {@code end()} future, which attaches nothing) or after {@link #LATE_LISTEN_MS}, and records whether the reply ended unheard.
      */
@@ -535,7 +512,7 @@ class HttpComponentTest {
         @Override public Future<Buffer> read(dev.rail8.api.BlobKey key) { return inner.read(key); }
         @Override public Future<Void> persist(dev.rail8.api.BlobKey key) { return inner.persist(key); }
         @Override public Future<dev.rail8.api.Body> write(dev.rail8.api.BlobKey key, io.vertx.core.streams.ReadStream<Buffer> in, long maxSize) {
-            HttpClientResponse reply = (HttpClientResponse) in;   // the producer hands its partner's response over
+            HttpClientResponse reply = (HttpClientResponse) in;   // the connection hands its partner's response over
             io.vertx.core.Context ctx = Vertx.currentContext();
             io.vertx.core.Promise<dev.rail8.api.Body> written = io.vertx.core.Promise.promise();
             AtomicBoolean listened = new AtomicBoolean();
@@ -559,8 +536,8 @@ class HttpComponentTest {
     }
 
     /**
-     * FIX-21: the producer hands its partner's reply to the store paused, like the consumer hands its request: a store that
-     * listens late still gets the whole 1-byte reply, the reply never ends before anyone listened (else the producer is left with
+     * The connection hands its partner's reply to the store paused, like the input hands its request: a store that
+     * listens late still gets the whole 1-byte reply, the reply never ends before anyone listened (else the connection is left with
      * "Response already ended" and its retryable step sends again), and the partner sees the send exactly once.
      */
     @Test
@@ -571,13 +548,13 @@ class HttpComponentTest {
             req.response().putHeader("content-type", "text/plain").end("k");
         }); return null; });
         LateListeningStore store = new LateListeningStore(rt.blobs());
-        HttpComponent late = new HttpComponent(vertx, store, rt.ids());
+        Parts late = new Parts(vertx, store, rt.ids(), onVertx(), HttpIngress.NONE);
         String url = "http://127.0.0.1:" + partner.actualPort() + "/tiny";
-        Producer p = late.producer(Uses.out(url));
+        Parts.Connection p = late.connection(url);
         Envelope in = rt.ingress("f", Headers.empty(), Buffer.buffer("x"));
         java.util.concurrent.CompletableFuture<Future<Envelope>> sent = new java.util.concurrent.CompletableFuture<>();
         Thread.ofVirtual().name("message").start(() -> {   // as in a flow: the send starts on the message's virtual thread
-            Future<Envelope> f = p.send(in, CALL);
+            Future<Envelope> f = p.send(in, 4096);
             try {
                 f.otherwiseEmpty().await(10, TimeUnit.SECONDS);
                 sent.complete(f);
@@ -594,128 +571,7 @@ class HttpComponentTest {
         p.close().await(10, TimeUnit.SECONDS);
     }
 
-    // ---- the target a producer calls -----------------------------------------------------------------------------------
-
-    Optional<String> target(String url) {
-        return http.target(Uses.out(url));
-    }
-
-    static Outbound out(String key, String url) {
-        return new Outbound(Optional.of(new Connection(key, Map.of("url", url), Map.of())));
-    }
-
-    /**
-     * The target of an http producer is {@code scheme://host:port} of its connection's {@code url}: lower-cased, the scheme's
-     * default port filled in (https keeps 443), never userinfo, path, query or fragment — two connections on one partner's paths
-     * name one target. Answered from the connection alone: a host nobody resolves is answered as written.
-     */
-    @Test
-    void targetIsSchemeHostPortFromUrlWithoutUserinfoPathQuery() {
-        assertEquals(Optional.of("https://partner.example.com:443"), target("https://User:Secret@Partner.Example.COM/orders/v1?draft=true#top"),
-                "userinfo, path, query and fragment dropped, lower-cased, https default port");
-        assertEquals(Optional.of("http://partner.example:80"), target("http://partner.example/in"), "http default port");
-        assertEquals(Optional.of("http://partner.example:8080"), target("http://partner.example:8080/in"), "an explicit port");
-        assertEquals(Optional.of("https://partner.example:8443"), target("HTTPS://PARTNER.example:8443"), "an upper-case scheme, no path");
-        assertEquals(Optional.of("http://[::1]:9000"), target("http://[::1]:9000/x"), "an IPv6 literal keeps its brackets");
-        assertEquals(target("http://partner.example:8080/a"), target("http://partner.example:8080/b/c?d=e"), "two paths of one partner: one target");
-        assertEquals(Optional.of("https://partner.invalid:443"), target("https://partner.invalid/never"), "a host that never resolves is answered as configured: no DNS");
-    }
-
-    /**
-     * A host java.net.URI cannot read as a server name (an underscore: its authority is registry-based, getHost() is null) still
-     * gets a key shared by every connection to that partner: from the raw authority, userinfo stripped, lower-cased, the scheme's
-     * default port filled in.
-     */
-    @Test
-    void aHostWithAnUnderscoreStillGetsASharedTarget() {
-        assertEquals(Optional.of("https://my_host.example:443"), target("https://User@My_Host.example:443/x"), "userinfo stripped, lower-cased, the port as written");
-        assertEquals(Optional.of("https://my_host.example:443"), target("https://u:pw@MY_HOST.example/y?q=1"), "the https default port filled in, path and query dropped");
-        assertEquals(Optional.of("http://my_host.example:80"), target("HTTP://My_Host.example/z"), "the http default port, the scheme lower-cased");
-        assertEquals(target("https://my_host.example/a"), target("https://My_Host.example:443/b#c"), "two paths of one partner: one target");
-    }
-
-    /** An IPv6 literal without a port: the colons inside its brackets are not a port; the scheme's default port is filled in. */
-    @Test
-    void anIpv6LiteralWithoutAPortGetsTheDefaultPort() {
-        assertEquals(Optional.of("http://[::1]:80"), target("http://[::1]/x"), "http, no port");
-        assertEquals(Optional.of("https://[::1]:443"), target("https://[::1]"), "https, no port, no path");
-        assertEquals(Optional.of("http://[fe80::1]:80"), target("http://[FE80::1]/in"), "lower-cased");
-    }
-
-    /**
-     * Vert.x parses the producer's url with {@code java.net.URL} (RequestOptions.setAbsoluteURI), which takes a query character
-     * {@code java.net.URI} refuses (an unencoded {@code |}) and a space: without a path the producer sends to such a url as it
-     * is, and its target is still {@code scheme://host:port}, answered without a throw.
-     */
-    @Test
-    void aUrlTheProducerAcceptsButURIRejectsStillSends() throws Exception {
-        assertThrows(IllegalArgumentException.class, () -> URI.create("http://127.0.0.1:1/in?x=a|b"), "fixture: java.net.URI refuses the url");
-        assertEquals(Optional.of("http://partner.example:8080"), target("http://User@Partner.Example:8080/a b?q=1 2|3"),
-                "a space and a | in path and query: userinfo stripped, lower-cased, the port as written");
-        assertEquals(Optional.of("https://partner.example:443"), target("https://partner.example/in?x=a|b"), "the https default port");
-
-        List<String> seen = new CopyOnWriteArrayList<>();
-        HttpServer partner = partner(req -> {
-            seen.add(req.uri());
-            req.response().end("ok");
-            return null;
-        });
-        Outbound out = Uses.out("http://127.0.0.1:" + partner.actualPort() + "/in?x=a|b");
-        assertEquals(Optional.of("http://127.0.0.1:" + partner.actualPort()), http.target(out), "the target of the url the producer sends to");
-        Producer p = http.producer(out);
-        try {
-            Future<Envelope> f = onAVirtualThread(() -> p.send(rt.ingress("f", Headers.empty(), Buffer.buffer("x")), CALL));
-            assertTrue(f.succeeded(), "the producer sends to the url java.net.URI refuses: " + f.cause());
-            assertEquals(List.of("/in?x=a|b"), seen, "the partner saw the request as the url names it");
-        } finally {
-            p.close().await(10, TimeUnit.SECONDS);
-        }
-    }
-
-    /** Runs {@code send} on a virtual thread, as a flow does, and gives the send once it settled. */
-    static Future<Envelope> onAVirtualThread(java.util.function.Supplier<Future<Envelope>> send) throws Exception {
-        java.util.concurrent.CompletableFuture<Future<Envelope>> sent = new java.util.concurrent.CompletableFuture<>();
-        Thread.ofVirtual().name("message").start(() -> {
-            Future<Envelope> f = send.get();
-            try {
-                f.otherwiseEmpty().await(10, TimeUnit.SECONDS);
-                sent.complete(f);
-            } catch (TimeoutException stuck) {
-                sent.completeExceptionally(stuck);
-            }
-        });
-        return sent.get(15, TimeUnit.SECONDS);
-    }
-
-    /** A url with an empty host (as the producer parses it) names no target: its sends get a limit of their own, never a key {@code http://:80}. */
-    @Test
-    void aUrlWithNoHostHasNoTarget() {
-        assertEquals(Optional.empty(), target("http:///x"), "http:///x has no host");
-    }
-
-    /**
-     * A url the producer cannot send to (a scheme other than http/https, no scheme, a port that is no number) refuses the build:
-     * an IllegalArgumentException naming the connection and its setting {@code url} — never the url itself, which may carry a
-     * password, neither in its message nor anywhere down its cause chain.
-     */
-    @Test
-    void aUrlTheProducerCannotSendToRefusesTheBuildNamingTheConnectionNotTheUrl() {
-        for (String url : List.of("foo://x", "x:abc", "ftp://h/x", "https://u:Secret@h:abc/x")) {
-            for (java.util.function.Function<Outbound, Object> use : List.<java.util.function.Function<Outbound, Object>>of(http::target, http::producer)) {
-                IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> use.apply(out("partner-orders", url)), url + ": refused");
-                String message = String.valueOf(refused.getMessage());
-                assertEquals("connection 'partner-orders': the setting 'url' is no http(s) URL the producer can send to", message, url);
-                for (Throwable c = refused.getCause(); c != null; c = c.getCause()) {
-                    assertFalse(String.valueOf(c.getMessage()).contains("Secret"), url + ": no password down the cause chain: " + c);
-                }
-            }
-        }
-        assertEquals("connection 'partner-orders': the setting 'url' is required",
-                assertThrows(IllegalArgumentException.class, () -> http.target(new Outbound(Optional.of(new Connection("partner-orders", Map.of(), Map.of()))))).getMessage(),
-                "a connection without a url names the setting");
-    }
-
-    // ---- the path of a call ---------------------------------------------------------------------------------------------
+    // ---- the path of a send ---------------------------------------------------------------------------------------------
 
     /** A partner that answers each request with its URI, the requests it saw in {@code seen}. */
     HttpServer echo(List<String> seen) {
@@ -726,23 +582,23 @@ class HttpComponentTest {
     }
 
     /**
-     * A call's {@code path} is joined to the url's path and the url's query kept; the request is built from the parts of that
+     * A send step's {@code path} is joined to the url's path and the url's query kept; the request is built from the parts of that
      * one joined URI. A path that stays inside the url's path after its dot segments are resolved is sent there.
      */
     @Test
-    void aCallsPathIsJoinedToTheUrlsPathAndTheUrlsQueryKept() {
+    void aStepsPathIsJoinedToTheUrlsPathAndTheUrlsQueryKept() {
         List<String> seen = new CopyOnWriteArrayList<>();
         String base = "http://127.0.0.1:" + echo(seen).actualPort();
-        Producer withQuery = http.producer(Uses.out(base + "/api?k=1"));
-        Producer withSlash = http.producer(Uses.out(base + "/api/"));
-        Producer atRoot = http.producer(Uses.out(base));
+        Parts.Connection withQuery = parts.connection(base + "/api?k=1");
+        Parts.Connection withSlash = parts.connection(base + "/api/");
+        Parts.Connection atRoot = parts.connection(base);
         Envelope in = rt.ingress("f", Headers.empty(), Buffer.buffer("x"));
         try {
-            assertEquals("/api/orders?k=1", withQuery.send(in, Uses.call("/orders", 4096)).await().body().whole().toString());
-            assertEquals("/api/orders/7", withSlash.send(in, Uses.call("/orders/7", 4096)).await().body().whole().toString(), "the url's trailing / is not doubled");
-            assertEquals("/api/a/b", withSlash.send(in, Uses.call("/a/./x/../b", 4096)).await().body().whole().toString(), "dot segments inside the url's path resolved");
-            assertEquals("/orders%20x", atRoot.send(in, Uses.call("/orders%20x", 4096)).await().body().whole().toString(), "an escape kept as it is");
-            assertEquals("/api?k=1", withQuery.send(in, CALL).await().body().whole().toString(), "without a path: the url as it is");
+            assertEquals("/api/orders?k=1", withQuery.send(in, "/orders", 4096).await().body().whole().toString());
+            assertEquals("/api/orders/7", withSlash.send(in, "/orders/7", 4096).await().body().whole().toString(), "the url's trailing / is not doubled");
+            assertEquals("/api/a/b", withSlash.send(in, "/a/./x/../b", 4096).await().body().whole().toString(), "dot segments inside the url's path resolved");
+            assertEquals("/orders%20x", atRoot.send(in, "/orders%20x", 4096).await().body().whole().toString(), "an escape kept as it is");
+            assertEquals("/api?k=1", withQuery.send(in, 4096).await().body().whole().toString(), "without a path: the url as it is");
             assertEquals(List.of("/api/orders?k=1", "/api/orders/7", "/api/a/b", "/orders%20x", "/api?k=1"), seen);
         } finally {
             withQuery.close().await();
@@ -754,33 +610,32 @@ class HttpComponentTest {
     /**
      * A path that would leave the url's path or change its host — dot segments, encoded or not, a path not from {@code /}, a
      * query or fragment in it — fails the send with a {@link dev.rail8.api.Fault} of kind {@code INVALID}, through both sends,
-     * before a request: the partner sees nothing, the send is not counted, and the message never carries the url's user info.
+     * before a request: the partner sees nothing, and the message never carries the url's user info.
      */
     @Test
     void aPathThatLeavesTheUrlsPathIsRefusedAsInvalidBeforeARequest() {
         List<String> seen = new CopyOnWriteArrayList<>();
         int port = echo(seen).actualPort();
-        Producer api = http.producer(Uses.out("http://user:Secret@127.0.0.1:" + port + "/api"));
-        Producer root = http.producer(Uses.out("http://127.0.0.1:" + port));
+        Parts.Connection api = parts.connection("http://user:Secret@127.0.0.1:" + port + "/api");
+        Parts.Connection root = parts.connection("http://127.0.0.1:" + port);
         Envelope in = rt.ingress("f", Headers.empty(), Buffer.buffer("x"));
         List<String> leaving = List.of("/../admin", "/%2e%2e/admin", "/%2E%2E/admin", "/x/../../admin", "/..", "orders", "@evil.example/x",
                 "/a?b=1", "/a#top", "/a b");
         try {
             for (String path : leaving) {
-                for (Future<Envelope> f : List.of(api.send(in, Uses.call(path, 4096)), api.send(in, Uses.call(path, 4096), () -> Duration.ofSeconds(30)))) {
+                for (Future<Envelope> f : List.of(api.send(in, path, 4096), api.send(in, path, 4096, () -> Duration.ofSeconds(30)))) {
                     f.otherwiseEmpty().await();
                     assertTrue(f.cause() instanceof dev.rail8.api.Fault fault && fault.kind() == dev.rail8.api.Fault.Kind.INVALID, path + ": " + f.cause());
-                    assertTrue(f.cause().getMessage().startsWith("connection 'partner', flow '" + Uses.FLOW + "', step 'send': "), f.cause().getMessage());
+                    assertTrue(f.cause().getMessage().startsWith("connection 'partner', flow '" + Parts.FLOW + "', step 'send': "), f.cause().getMessage());
                     assertFalse(f.cause().getMessage().contains("Secret") || f.cause().getMessage().contains("user:"), f.cause().getMessage());
                 }
             }
             for (String path : List.of("/../admin", "/%2e%2e", "/x/../../y")) {
-                Future<Envelope> f = root.send(in, Uses.call(path, 4096));
+                Future<Envelope> f = root.send(in, path, 4096);
                 f.otherwiseEmpty().await();
                 assertTrue(f.cause() instanceof dev.rail8.api.Fault fault && fault.kind() == dev.rail8.api.Fault.Kind.INVALID, "at the url's root too: " + path + ": " + f.cause());
             }
             assertEquals(List.of(), seen, "no request reached the partner");
-            assertEquals(0, ((HttpComponent.HttpProducer) api).sends(), "no refused send was counted");
         } finally {
             api.close().await();
             root.close().await();
@@ -791,27 +646,27 @@ class HttpComponentTest {
     @Test
     void withoutAPathAUrlWithUserInfoStillSendsAsItIs() {
         List<String> seen = new CopyOnWriteArrayList<>();
-        Producer p = http.producer(Uses.out("http://user:Secret@127.0.0.1:" + echo(seen).actualPort() + "/in?x=1"));
+        Parts.Connection p = parts.connection("http://user:Secret@127.0.0.1:" + echo(seen).actualPort() + "/in?x=1");
         try {
-            assertEquals("/in?x=1", p.send(rt.ingress("f", Headers.empty(), Buffer.buffer("x")), CALL).await().body().whole().toString());
+            assertEquals("/in?x=1", p.send(rt.ingress("f", Headers.empty(), Buffer.buffer("x")), 4096).await().body().whole().toString());
             assertEquals(List.of("/in?x=1"), seen, "sent to the url's path and query, no authorization header");
         } finally {
             p.close().await();
         }
     }
 
-    /** The reply limit is the call's {@code maxReplyBytes}: one producer takes a reply at a call's limit and refuses it above another's. */
+    /** The reply limit is the step's largest reply: one connection takes a reply at one step's limit and refuses it above another's. */
     @Test
-    void theReplyLimitIsTheCallsMaxReplyBytes() {
+    void theReplyLimitIsTheStepsLargestReply() {
         HttpServer partner = partner(req -> { req.body().onSuccess(b -> req.response().end("r".repeat(100))); return null; });
-        Producer p = http.producer(Uses.out("http://127.0.0.1:" + partner.actualPort() + "/in"));
+        Parts.Connection p = parts.connection("http://127.0.0.1:" + partner.actualPort() + "/in");
         Envelope in = rt.ingress("f", Headers.empty(), Buffer.buffer("x"));
         try {
-            assertEquals(100, p.send(in, Uses.call(100)).await().body().size(), "at the call's limit");
-            Future<Envelope> above = p.send(in, Uses.call(99));
+            assertEquals(100, p.send(in, 100).await().body().size(), "at the step's limit");
+            Future<Envelope> above = p.send(in, 99);
             above.otherwiseEmpty().await();
             assertTrue(above.cause() instanceof dev.rail8.api.BodyTooLargeException, "above it: " + above.cause());
-            Future<Envelope> bounded = p.send(in, Uses.call(99), () -> Duration.ofSeconds(30));
+            Future<Envelope> bounded = p.send(in, null, 99, () -> Duration.ofSeconds(30));
             bounded.otherwiseEmpty().await();
             assertTrue(bounded.cause() instanceof dev.rail8.api.BodyTooLargeException, "a bounded send too: " + bounded.cause());
         } finally {
@@ -819,19 +674,19 @@ class HttpComponentTest {
         }
     }
 
-    /** One producer serves calls with different paths at once: the partner holds both requests before it answers either. */
+    /** One connection serves sends with different paths at once: the partner holds both requests before it answers either. */
     @Test
-    void oneProducerServesTwoCallsWithDifferentPathsAtOnce() {
+    void oneConnectionServesTwoSendsWithDifferentPathsAtOnce() {
         Map<String, io.vertx.core.http.HttpServerResponse> held = new java.util.concurrent.ConcurrentHashMap<>();
         HttpServer partner = partner(req -> { req.body().onSuccess(b -> {
             held.put(req.path(), req.response());
             if (held.size() == 2) held.forEach((path, res) -> res.end(path));
         }); return null; });
-        Producer p = http.producer(Uses.out("http://127.0.0.1:" + partner.actualPort() + "/api"));
+        Parts.Connection p = parts.connection("http://127.0.0.1:" + partner.actualPort() + "/api");
         Envelope in = rt.ingress("f", Headers.empty(), Buffer.buffer("x"));
         try {
-            Future<Envelope> a = p.send(in, Uses.call("/a", 4096));
-            Future<Envelope> b = p.send(rt.ingress("f", Headers.empty(), Buffer.buffer("y")), Uses.call("/b", 4096));
+            Future<Envelope> a = p.send(in, "/a", 4096);
+            Future<Envelope> b = p.send(rt.ingress("f", Headers.empty(), Buffer.buffer("y")), "/b", 4096);
             assertEquals("/api/a", a.await().body().whole().toString());
             assertEquals("/api/b", b.await().body().whole().toString());
             assertEquals(java.util.Set.of("/api/a", "/api/b"), held.keySet());

@@ -7,7 +7,9 @@ import dev.rail8.api.EndpointConfig;
 import dev.rail8.api.Fault;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.NackException;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
+import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.runtime.time.VertxTimer;
 import dev.rail8.core.dlq.InMemoryDlq;
@@ -93,7 +95,7 @@ class DeliveryModesTest {
     static Buffer invoice;
 
     final FakeRuntime rt = FakeRuntime.create();
-    final HttpComponent http = new HttpComponent(vertx, rt.blobs(), rt.ids(), new VertxTimer(vertx), httpPort);
+    final AdapterComponent http = AdapterComponent.begun(new HttpAdapter(), new ComponentContext(vertx, rt.blobs(), rt.ids(), new VertxTimer(vertx), rt.clock(), httpPort));
     final RecordingComponent partner = new RecordingComponent("mock");
     final InMemoryMessageStore store = new InMemoryMessageStore();
     final InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
@@ -107,7 +109,7 @@ class DeliveryModesTest {
     static void start() throws IOException {
         vertx = Vertx.vertx();
         caller = vertx.createHttpClient();
-        httpPort = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
+        httpPort = SharedHttpPort.loopback(vertx, Map.of("http", HttpAdapter.PREFIX)).await();
         callerContext = vertx.getOrCreateContext();
         invoice = Buffer.buffer(Files.readAllBytes(Path.of("../../examples/demo/fixtures/sample-invoice.xml")));
     }
@@ -130,12 +132,12 @@ class DeliveryModesTest {
     @BeforeEach
     void wire() {
         rt.withComponent(partner);
-        java.util.logging.Logger.getLogger(HttpComponent.class.getName()).addHandler(capture);
+        java.util.logging.Logger.getLogger(HttpAdapter.class.getName()).addHandler(capture);
     }
 
     @AfterEach
     void down() {
-        java.util.logging.Logger.getLogger(HttpComponent.class.getName()).removeHandler(capture);
+        java.util.logging.Logger.getLogger(HttpAdapter.class.getName()).removeHandler(capture);
         holds.forEach(CountDownLatch::countDown);   // no send stays parked past its test
         for (Consumer c : started) c.stop().await();
     }
@@ -217,7 +219,7 @@ class DeliveryModesTest {
     void listen(FlowDefinition def, Function<Envelope, Future<Ack>> handler) {
         EndpointConfig in = new EndpointConfig("http-in", URI.create("http://127.0.0.1:0/in"),
                 Map.of("address", "/in", "flow", def.id(), "maxBodyBytes", def.maxBodyBytes()));
-        HttpComponent.HttpConsumer c = (HttpComponent.HttpConsumer) http.consumer(EndpointUse.inbound(http.forms(), in, def.id(), def.maxBodyBytes()), handler);
+        Consumer c = http.consumer(EndpointUse.inbound(http.forms(), in, def.id(), def.maxBodyBytes()), handler);
         c.start().await();
         started.add(c);
         port = httpPort.port();
@@ -380,7 +382,7 @@ class DeliveryModesTest {
         FlowWorker worker = b.worker(def, DEMO, "w1");
         Answer a = post(ORDER);
         assertEquals(202, a.status(), a.body());
-        String id = a.headers().get(HttpComponent.H_MESSAGE_ID);
+        String id = a.headers().get(HttpAdapter.H_MESSAGE_ID);
         assertNotNull(id);
         assertEquals(List.of(), partner.sent(), "nothing ran before the worker");
         assertEquals(1, queue.size());
@@ -448,7 +450,7 @@ class DeliveryModesTest {
         CountDownLatch release = holdAtPartner();
         Answer a = post(ORDER);
         assertEquals(202, a.status(), "answered while the partner still holds the message: " + a.body());
-        String id = a.headers().get(HttpComponent.H_MESSAGE_ID);
+        String id = a.headers().get(HttpAdapter.H_MESSAGE_ID);
         assertNotNull(id);
         release.countDown();
         partner.awaitSent(1);
@@ -519,7 +521,7 @@ class DeliveryModesTest {
 
         Answer before = post(ORDER);
         assertEquals(202, before.status(), before.body());
-        String savedBefore = before.headers().get(HttpComponent.H_MESSAGE_ID);
+        String savedBefore = before.headers().get(HttpAdapter.H_MESSAGE_ID);
         Promise<Void> gate = saves.holdNext();
         Future<Answer> saving = send(ORDER, Map.of("content-type", "application/xml"));
         saves.awaitHeld();
@@ -531,7 +533,7 @@ class DeliveryModesTest {
 
         Answer during = saving.await();
         assertEquals(202, during.status(), "a save done before the deadline keeps its 202: " + during.body());
-        String savedDuring = during.headers().get(HttpComponent.H_MESSAGE_ID);
+        String savedDuring = during.headers().get(HttpAdapter.H_MESSAGE_ID);
         assertNotNull(savedDuring);
         deliveryStopped.await();
         consumerStopped.await();

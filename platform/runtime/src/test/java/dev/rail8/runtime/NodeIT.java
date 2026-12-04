@@ -16,7 +16,8 @@ import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.components.mock.DisguisedMock;
 import dev.rail8.components.mock.nested.NestedMock;
 import dev.rail8.core.record.Snapshot;
@@ -222,7 +223,7 @@ class NodeIT {
         SaxonXml xml = new SaxonXml();
         node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> {
             asked.add(ctx);
-            return List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http()), new PlainComponent("sftp"));
+            return List.of(AdapterComponent.begun(new HttpAdapter(), ctx), new PlainComponent("sftp"));
         }, Stream.concat(xml.steps().stream(), new XsdValidate().steps().stream()).toList(), xml.languages()));
 
         assertEquals(1, asked.size(), "the node built its components once, from its own context");
@@ -781,7 +782,7 @@ class NodeIT {
     Node startDemoNode(Map<String, String> env) throws Exception {
         SaxonXml xml = new SaxonXml();
         NodeConfig config = NodeConfig.from(env);
-        node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())),
+        node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)),
                 Stream.concat(xml.steps().stream(), new XsdValidate().steps().stream()).toList(), xml.languages()));
         return node;
     }
@@ -1507,7 +1508,7 @@ class NodeIT {
         io.vertx.core.http.HttpServer partner = partner(partnerSaw, Future.succeededFuture(), Buffer.buffer("<ok/>"));
         try {
             String partnerBase = "http://127.0.0.1:" + partner.actualPort();
-            start(env("ci"), ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())));
+            start(env("ci"), ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)));
             int admin = node.adminPort();
             deployOk(admin, relay("one", partnerBase + "/one"));
 
@@ -1725,7 +1726,7 @@ class NodeIT {
         AtomicBoolean down = new AtomicBoolean(true);
         io.vertx.core.http.HttpServer server = vertx.createHttpServer().requestHandler(req -> req.body().onSuccess(b -> {
             boolean isDown = down.get();
-            ids.add(String.valueOf(req.getHeader(HttpComponent.H_MESSAGE_ID)));
+            ids.add(String.valueOf(req.getHeader(HttpAdapter.H_MESSAGE_ID)));
             saw.add((isDown ? "503 " : "200 ") + req.path() + " " + b);
             if (isDown) req.response().setStatusCode(503).end("partner down");
             else req.response().putHeader("content-type", "application/xml").end(ack);
@@ -1750,7 +1751,7 @@ class NodeIT {
         assertEquals(200, deploy(client, admin, "demo", files).statusCode(), "fixture: the demo deploys");
         HttpResponse<String> accepted = send(client, "POST", node.httpPort(), "/http/in", Files.readAllBytes(DEMO.resolve("fixtures/sample-invoice.xml")), "application/xml");
         assertEquals(202, accepted.statusCode(), accepted.body());
-        String parked = accepted.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("the 202 names its message id: " + accepted.headers()));
+        String parked = accepted.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("the 202 names its message id: " + accepted.headers()));
 
         until(() -> !dlqItems(admin).isEmpty(), "the message is parked once the partner step's retries are spent");
         JsonArray rows = dlqItems(admin);
@@ -1820,7 +1821,7 @@ class NodeIT {
         AtomicInteger requests = new AtomicInteger();
         io.vertx.core.http.HttpServer server = vertx.createHttpServer().requestHandler(req -> req.body().onSuccess(b -> {
             boolean isDown = requests.incrementAndGet() <= failures;
-            ids.add(String.valueOf(req.getHeader(HttpComponent.H_MESSAGE_ID)));
+            ids.add(String.valueOf(req.getHeader(HttpAdapter.H_MESSAGE_ID)));
             saw.add((isDown ? "503 " : "200 ") + req.path() + " " + b);
             if (isDown) req.response().setStatusCode(503).end("partner down");
             else req.response().putHeader("content-type", "application/xml").end(ack);
@@ -1876,7 +1877,7 @@ class NodeIT {
             assertEquals(200, deploy(client, admin, "demo", files).statusCode(), "fixture: the demo deploys");
             HttpResponse<String> accepted = send(client, "POST", node.httpPort(), "/http/in", Files.readAllBytes(DEMO.resolve("fixtures/sample-invoice.xml")), "application/xml");
             assertEquals(202, accepted.statusCode(), accepted.body());
-            String id = accepted.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("the 202 names its message id: " + accepted.headers()));
+            String id = accepted.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("the 202 names its message id: " + accepted.headers()));
 
             until(() -> partner.saw().size() == 2 * (1 + DEMO_RETRIES) + 1, "the third attempt reaches the partner");
             until(() -> workRows() == 0, "the third attempt completed");
@@ -1964,7 +1965,7 @@ class NodeIT {
             assertTrue(invoice.length > 8192, "fixture: above the 4 KiB memory tier");
             HttpResponse<String> accepted = send(client, "POST", node.httpPort(), "/http/in", invoice, "application/xml");
             assertEquals(202, accepted.statusCode(), accepted.body());
-            String id = accepted.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("the 202 names its message id: " + accepted.headers()));
+            String id = accepted.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("the 202 names its message id: " + accepted.headers()));
             assertEquals(List.of("node-it"), keptRefNodes(id), "no wait: what the 202 promised is kept in this node's journal, under (id, 0, body)");
             assertEquals(Optional.empty(), bodiesRow(id), "and no bytes went to Postgres");
             assertFalse(Files.exists(data.resolve("spool")), "nor to a spool");

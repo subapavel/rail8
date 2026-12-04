@@ -10,7 +10,9 @@ import dev.rail8.api.Health;
 import dev.rail8.api.Pipeline;
 import dev.rail8.api.Producer;
 import dev.rail8.api.plugin.HttpIngress;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
+import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.runtime.time.VertxTimer;
 import dev.rail8.core.flow.FlowBuilder;
@@ -95,7 +97,7 @@ class InvoiceSyncHttpTest {
     static JsonObject flowDoc;
 
     final FakeRuntime rt = FakeRuntime.create();
-    final HttpComponent http = new HttpComponent(vertx, rt.blobs(), rt.ids(), new VertxTimer(vertx), httpPort);
+    final AdapterComponent http = AdapterComponent.begun(new HttpAdapter(), new ComponentContext(vertx, rt.blobs(), rt.ids(), new VertxTimer(vertx), rt.clock(), httpPort));
     final InMemoryMessageStore store = new InMemoryMessageStore();
     final List<String> partnerSaw = new CopyOnWriteArrayList<>();
     /** The headers of every request the partner got, names lower-cased, as {@code name: value}. */
@@ -114,7 +116,7 @@ class InvoiceSyncHttpTest {
         vertx = Vertx.vertx();
         caller = vertx.createHttpClient();
         callerContext = vertx.getOrCreateContext();
-        httpPort = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
+        httpPort = SharedHttpPort.loopback(vertx, Map.of("http", HttpAdapter.PREFIX)).await();
         invoice = Buffer.buffer(Files.readAllBytes(DEMO.resolve("fixtures/sample-invoice.xml")));
         ack = Buffer.buffer(Files.readAllBytes(DEMO.resolve("fixtures/partner-ack.xml")));
         flowDoc = Documents.read(DEMO.resolve("flows/invoice-sync.yaml"));
@@ -141,8 +143,8 @@ class InvoiceSyncHttpTest {
         }
     }
 
-    /** The http component as it is, except that each failed producer send is recorded before the pipeline sees it. */
-    Component recordingSendFailures(HttpComponent real) {
+    /** The http adapter as the node runs it, except that each failed producer send is recorded before the pipeline sees it. */
+    Component recordingSendFailures(AdapterComponent real) {
         return new Component() {
             @Override public String scheme() { return real.scheme(); }
             @Override public dev.rail8.api.settings.Forms forms() { return real.forms(); }
@@ -192,7 +194,7 @@ class InvoiceSyncHttpTest {
         Pipeline pipeline = new FlowBuilder(rt.runtime(), Stream.concat(new XsdValidate().steps().stream(), xml.steps().stream()).toList(), xml.languages(), endpoints).recording(store, Meter.system()).build(def, DEMO);
         // the consumer's handler: the sync flow's reply is the ACK (ARCHITECTURE §4); the delivery-mode wrapper proper is P1-08
         EndpointConfig httpIn = new EndpointConfig("http-in", URI.create("http://127.0.0.1:0/in"), Map.of("address", "/in"));
-        HttpComponent.HttpConsumer consumer = (HttpComponent.HttpConsumer) http.consumer(EndpointUse.inbound(http.forms(), httpIn, def.id(), def.maxBodyBytes()), e -> {
+        Consumer consumer = http.consumer(EndpointUse.inbound(http.forms(), httpIn, def.id(), def.maxBodyBytes()), e -> {
             running.add(Thread.currentThread());
             try {
                 return Future.succeededFuture(new Ack.Reply(pipeline.apply(e)));

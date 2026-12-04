@@ -1,6 +1,6 @@
 package dev.rail8.runtime;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
 import dev.rail8.runtime.deploy.GitRepos;
 import dev.rail8.runtime.deploy.PackageDraft;
 import dev.rail8.runtime.node.Node;
@@ -224,7 +224,7 @@ class CallsBetweenFlowsIT {
     }
 
     static String messageId(HttpResponse<String> r) {
-        return r.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("the answer names its message: " + r.headers()));
+        return r.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("the answer names its message: " + r.headers()));
     }
 
     // --- cases
@@ -257,8 +257,8 @@ class CallsBetweenFlowsIT {
         Map<String, String> flows = new HashMap<>();
         for (String id : ids) flows.put(message(admin, id).getString("flow"), id);
         assertEquals(Set.of("shop/front", "pricing/price", "pricing/tax"), flows.keySet(), "one message of each flow: " + flows);
-        assertEquals(first, ingressHeader(admin, flows.get("pricing/price"), HttpComponent.H_MESSAGE_ID), "a callee's x-message-id is its caller's id");
-        assertEquals(flows.get("pricing/price"), ingressHeader(admin, flows.get("pricing/tax"), HttpComponent.H_MESSAGE_ID));
+        assertEquals(first, ingressHeader(admin, flows.get("pricing/price"), HttpAdapter.H_MESSAGE_ID), "a callee's x-message-id is its caller's id");
+        assertEquals(flows.get("pricing/price"), ingressHeader(admin, flows.get("pricing/tax"), HttpAdapter.H_MESSAGE_ID));
     }
 
     /** The header {@code name} of the message {@code id} as it arrived. */
@@ -296,7 +296,7 @@ class CallsBetweenFlowsIT {
         NodeIT.until(() -> messagesOf(admin, "audit/keep").size() == 1 && chain(admin, first).size() == 2, "the callee is recorded under the caller's ref");
         String callee = messagesOf(admin, "audit/keep").get(0);
         assertNotEquals(first, callee, "the callee's message has an id of its own");
-        assertEquals(first, ingressHeader(admin, callee, HttpComponent.H_MESSAGE_ID));
+        assertEquals(first, ingressHeader(admin, callee, HttpAdapter.H_MESSAGE_ID));
     }
 
     /** An at-most-once callee: the caller goes on at once and the callee runs on its own thread; nothing of it is queued. */

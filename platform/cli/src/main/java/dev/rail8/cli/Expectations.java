@@ -2,7 +2,7 @@ package dev.rail8.cli;
 
 import dev.rail8.api.Ack;
 import dev.rail8.api.Envelope;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
 import dev.rail8.core.record.MessageStore;
 import dev.rail8.core.record.Page;
 import io.vertx.core.json.JsonObject;
@@ -20,7 +20,7 @@ import java.util.function.Function;
  * A settled case's {@code expect} against what it observed, one line per failed key in the order {@code expect} lists
  * them, {@code expect.<key>: expected X, was Y}:
  * <ul>
- *   <li>{@code status} — the http door's answer to the case's answer ({@link HttpComponent#status});</li>
+ *   <li>{@code status} — the http door's answer to the case's answer ({@link HttpAdapter#status});</li>
  *   <li>{@code steps} — the message's snapshots, its ingress included;</li>
  *   <li>{@code keys} — per name ({@code keys.<name>}), the message store finds the message by that key and value; was: the
  *       value the message carries for the name;</li>
@@ -68,7 +68,7 @@ final class Expectations {
 
     /** By key; the test schema allows no other. */
     private static final Map<String, Check> CHECKS = Map.of(
-            "status", (expect, o, failed) -> compare(failed, "status", expect.getInteger("status"), HttpComponent.status(o.ack(), o.failure())),
+            "status", (expect, o, failed) -> compare(failed, "status", expect.getInteger("status"), HttpAdapter.status(o.ack(), o.failure())),
             "steps", Expectations::steps,
             "keys", Expectations::keys,
             "dlq", (expect, o, failed) -> compare(failed, "dlq", expect.getInteger("dlq"), o.dlq()),

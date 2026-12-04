@@ -47,7 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class MockIngestTest {
 
-    static final Key<String> METHOD = new Key<>("http.method");   // HttpComponent.METHOD / PATH: the mock depends on the api only
+    static final Key<String> METHOD = new Key<>("http.method");   // HttpAdapter.METHOD / PATH: the mock depends on the api only
     static final Key<String> PATH = new Key<>("http.path");
 
     final FakeRuntime rt = FakeRuntime.create();
