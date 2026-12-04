@@ -162,6 +162,8 @@ public final class Node implements AutoCloseable {
      */
     private static final int CACHE_CONNECTIONS = 16;
     private static final int CACHE_QUEUED = 256;
+    /** The node's monotonic clock, in nanoseconds: its lease's fence, and the bound of each call of its holdings of exclusive inputs. */
+    private static final java.util.function.LongSupplier NANOS = System::nanoTime;
 
     /** The exit status of a superseded node (fail-stop): a peer released its lease, or a newer incarnation joined. */
     public static final int SUPERSEDED = 3;
@@ -331,7 +333,7 @@ public final class Node implements AutoCloseable {
             membership = PgMembership.connecting(vertx, connectOptions(pg, "membership", config.nodeId()), config.peer().address(peerServer.port()),
                     timer, config.nodeLease().dividedBy(2));   // its own connection, never a pool's; a call waits at most half a lease
             epochs.set(membership::epochOf);
-            lease = new NodeLease(config.nodeId(), membership, config.nodeLease(), config.nodeLeaseRenew(), System::nanoTime, timer, Node::halt);
+            lease = new NodeLease(config.nodeId(), membership, config.nodeLease(), config.nodeLeaseRenew(), NANOS, timer, Node::halt);
             lease.start().await();
             epoch.set(membership.epoch());
             // the secret store's join, under its row lock: this node's key ids, every row's key checked, and the import of the
@@ -422,7 +424,7 @@ public final class Node implements AutoCloseable {
                     Meter.system(), PgDeploymentStore.connecting(pool, vertx, connectOptions(pg, "deploy", config.nodeId()), store, timer, config.stopDeadline()),
                     intake, new PgInputs(pool),
                     new Targets(config.targets().defaults(), config.targets().overrides(), timer), lease, workers, signals, caches,
-                    epoch.get(), environment);   // the node's one Targets and fence; its rows of what it runs are written as the joined epoch
+                    epoch.get(), environment, NANOS);   // the node's one Targets and fence; its rows of what it runs are written as the joined epoch
             deployments = restored;
             admitting.set(restored);
             StepCpu cpu = new StepCpu(StepCpu.Limits.DEFAULT);

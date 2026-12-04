@@ -113,6 +113,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -347,6 +348,8 @@ public final class Deployments {
     /** The HTTP prefix of each scheme whose component declares one ({@code Component.httpPrefix}), read once. */
     private final Map<String, String> prefixes;
     private final Clock clock;
+    /** The node's monotonic clock, in nanoseconds: it times each call of the node's {@link Holdings}. */
+    private final LongSupplier nanos;
     private final Timer timer;
     private final List<StepFactory> steps;
     private final List<Expressions> languages;
@@ -500,7 +503,7 @@ public final class Deployments {
         this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records,
                 new SequentialIntake(messages, queue, workers, config.nodeId()), new OneNodeInputs(),
                 new Targets(config.targets().defaults(), config.targets().overrides(), timer), () -> true, workers, WorkSignals.NONE,
-                new InMemoryCache(clock, InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), epoch, environment);
+                new InMemoryCache(clock, InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), epoch, environment, System::nanoTime);
     }
 
     /** Deployments that run alone: each input that receives on one node at a time is held in this process's memory. */
@@ -588,31 +591,37 @@ public final class Deployments {
                        Intake intake, Inputs inputs, Targets targets, BooleanSupplier fence, Workers workers,
                        WorkSignals signals, Caches caches) {
         this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, inputs, targets, fence,
-                workers, signals, caches, 0);
+                workers, signals, caches, 0, System::nanoTime);
     }
 
     /**
      * Deployments whose rows of what this node runs ({@link DeploymentStore#writeListing}) are written as {@code epoch}, the node's
-     * in the pool's membership: the node's. The other constructors write them as epoch 0.
+     * in the pool's membership, and whose holdings of exclusive inputs are timed on {@code nanos}, the node's monotonic clock in
+     * nanoseconds, any origin: the node's. The other constructors write the rows as epoch 0, and time the holdings on
+     * {@link System#nanoTime}.
      */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
                        Intake intake, Inputs inputs, Targets targets, BooleanSupplier fence, Workers workers,
-                       WorkSignals signals, Caches caches, long epoch) {
+                       WorkSignals signals, Caches caches, long epoch, LongSupplier nanos) {
         this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, inputs, targets, fence,
-                workers, signals, caches, epoch, Environment.fixed(config.env(), Environment.Snapshot.empty()));
+                workers, signals, caches, epoch, Environment.fixed(config.env(), Environment.Snapshot.empty()), nanos);
     }
 
     /**
      * Deployments whose flows of {@code schemaVersion: 2} reach their connections through {@code environment}, the node's: a deploy
      * checks them against it, each send reads it, and an activation that changes a polling sender's connection restarts its consumer.
      * The other constructors give the deployments an environment that holds no connection.
+     *
+     * @param nanos the node's monotonic clock, in nanoseconds, any origin: it bounds each call of the node's holdings of its
+     *              exclusive inputs
      */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
                        Intake intake, Inputs inputs, Targets targets, BooleanSupplier fence, Workers workers,
-                       WorkSignals signals, Caches caches, long epoch, Environment environment) {
+                       WorkSignals signals, Caches caches, long epoch, Environment environment, LongSupplier nanos) {
         this.epoch = epoch;
+        this.nanos = Objects.requireNonNull(nanos, "nanos");
         this.workers = Objects.requireNonNull(workers, "workers");
         this.signals = Objects.requireNonNull(signals, "signals");
         this.config = Objects.requireNonNull(config, "config");
@@ -724,7 +733,7 @@ public final class Deployments {
             boolean first;
             synchronized (this) {
                 first = queue == null;
-                if (first) queue = new Holdings(config.nodeId(), epoch, inputs, HOLDING_TICK, config.nodeLease().dividedBy(2), System::nanoTime, timer, this);
+                if (first) queue = new Holdings(config.nodeId(), epoch, inputs, HOLDING_TICK, config.nodeLease().dividedBy(2), nanos, timer, this);
                 q = queue;
             }
             if (first) q.start();
