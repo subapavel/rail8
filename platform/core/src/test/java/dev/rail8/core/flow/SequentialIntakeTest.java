@@ -4,6 +4,7 @@ import dev.rail8.api.BlobKey;
 import dev.rail8.api.Body;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
+import dev.rail8.api.Refused;
 import dev.rail8.core.queue.InMemoryWorkQueue;
 import dev.rail8.core.queue.WorkQueue;
 import dev.rail8.core.record.InMemoryMessageStore;
@@ -27,11 +28,13 @@ import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -181,5 +184,34 @@ class SequentialIntakeTest {
             assertTrue(own.persisted(in.body().key()), "fixture: the body's persist completed before the answer was read");
         }
         if (failure == Failure.ENQUEUE_FAILS) assertEquals(List.of(in.id()), enqueueCalls, "the enqueue was asked, once");
+    }
+
+    @Test
+    void aSaveWhoseInputNoLongerHoldsItsPlaceIsRefusedBusyAtTheLastWriteAndEnqueuesNothing() {
+        SequentialIntake intake = new SequentialIntake(store, items);
+        Envelope in = arrived();
+        own.hold();
+        store.hold();
+        AtomicBoolean holds = new AtomicBoolean(true);
+        List<Boolean> asked = new CopyOnWriteArrayList<>();
+
+        Future<String> saved = intake.save(in, ingress(in), "orders", "K-7", true, undecided().future(), () -> {
+            asked.add(holds.get());
+            return holds.get();
+        });
+        assertEquals(List.of(), asked, "not asked while the body and the record are pending");
+        holds.set(false);   // the holding is released, or the fence closed, before the last write
+        own.release();
+        store.release();
+
+        assertEquals(List.of(false), asked, "asked once, just before the enqueue");
+        Refused refused = assertInstanceOf(Refused.class, done(saved).cause());
+        assertEquals(Refused.Reason.BUSY, refused.reason());
+        assertEquals(List.of(), items.snapshot(), "nothing queued");
+
+        Envelope held = arrived();
+        assertTrue(done(intake.save(held, ingress(held), "orders", null, true, undecided().future(), () -> true)).succeeded(),
+                "a save whose input still holds its place is queued");
+        assertEquals(1, items.size());
     }
 }
