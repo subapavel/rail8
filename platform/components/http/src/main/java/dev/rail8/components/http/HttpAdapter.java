@@ -38,7 +38,6 @@ import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
 import io.vertx.core.Promise;
-import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClientAgent;
 import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.http.HttpClientRequest;
@@ -100,8 +99,8 @@ import java.util.concurrent.TimeoutException;
  * cut does, a retryable {@link NackException}: it covers the wait for a connection as well as the answer, so a send can time
  * out before its request was written. A 2xx response is the reply ({@link Dispatch#reply}: its body the next step's,
  * with the response headers and the {@link #STATUS} prop), 503 and 429 fail with a retryable {@link NackException}, any other
- * non-2xx with {@link HttpStatusException} carrying the first {@value #ERROR_BODY_BYTES} bytes of the response (the rest
- * drained).
+ * non-2xx with {@link HttpStatusException}. Either failure names the status and the connection only; the response body is
+ * read to its end and dropped.
  *
  * @since 0.5
  */
@@ -165,9 +164,6 @@ public final class HttpAdapter implements Receives, Sends {
             .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).onNodePort().presents(HttpIngress.READS.toArray(CredentialKind[]::new)))
             .send(SendSide.of(Exchange.REQUEST_REPLY).target(URL))
             .build();
-
-    /** How much of a non-2xx response body travels in the failure's message; the rest is read and dropped. */
-    static final int ERROR_BODY_BYTES = 512;
 
     @Override
     public Description describe() {
@@ -507,22 +503,18 @@ public final class HttpAdapter implements Receives, Sends {
         private Future<Envelope> reply(Envelope out, Dispatch message, HttpClientResponse res) {
             int status = res.statusCode();
             if (status / 100 == 2) return message.reply(headers(res.headers()), out.props().with(STATUS, status), out.keys(), res);
-            return head(res).compose(reason -> {
-                if (status == 503 || status == 429) return Future.failedFuture(new NackException("HTTP " + status + " from " + name + ": " + reason, true));
-                return Future.failedFuture(new HttpStatusException(status, reason));
+            return drain(res).compose(drained -> {
+                if (status == 503 || status == 429) return Future.failedFuture(new NackException("HTTP " + status + " from " + name, true));
+                return Future.failedFuture(new HttpStatusException(status, name));
             });
         }
 
-        /** The first {@link #ERROR_BODY_BYTES} of the response body as text; the rest is drained, never buffered (a partner's error page is not a heap allocation). */
-        private static Future<String> head(HttpClientResponse res) {
-            Promise<String> done = Promise.promise();
-            Buffer kept = Buffer.buffer();
-            res.exceptionHandler(x -> done.tryComplete(kept.toString()));
-            res.endHandler(v -> done.tryComplete(kept.toString()));
-            res.handler(chunk -> {
-                int room = ERROR_BODY_BYTES - kept.length();
-                if (room > 0) kept.appendBuffer(chunk, 0, Math.min(room, chunk.length()));
-            });
+        /** Reads the response body to its end, or its failure, and drops every byte. */
+        private static Future<Void> drain(HttpClientResponse res) {
+            Promise<Void> done = Promise.promise();
+            res.exceptionHandler(x -> done.tryComplete());
+            res.endHandler(v -> done.tryComplete());
+            res.handler(chunk -> {});
             res.resume();
             return done.future();
         }
