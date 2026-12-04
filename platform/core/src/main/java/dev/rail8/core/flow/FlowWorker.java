@@ -780,7 +780,10 @@ public final class FlowWorker {
      * an item without a key, which is written apart from its settle: the queue cannot refuse it for a marked row as it refuses a stop.
      */
     private WorkQueue.Cancel markNow(Lease lease) {
-        lease.learnt(queue.renewRow(lease.item.seq(), lease.token(), policy.lease()).await().cancel());
+        Instant sent = clock.instant();
+        WorkQueue.Renewal answer = queue.renewRow(lease.item.seq(), lease.token(), policy.lease()).await();
+        if (answer.renewed()) lease.heldFrom(sent);
+        lease.learnt(answer.cancel());
         return lease.cancel();
     }
 
@@ -1065,6 +1068,15 @@ public final class FlowWorker {
 
         synchronized Instant until() { return until; }
 
+        /**
+         * A renewal sent at {@code sent} answered renewed: the lease holds at least until then plus the policy's lease. A renewal
+         * sent before a later claim, adoption or renewal answered never moves the end back.
+         */
+        synchronized void heldFrom(Instant sent) {
+            Instant held = sent.plus(policy.lease());
+            if (held.isAfter(until)) until = held;
+        }
+
         synchronized WorkQueue.Cancel cancel() { return cancel; }
 
         /** The stop the run of the item gets for the cancel this lease knows of; null when it knows of none. */
@@ -1150,7 +1162,7 @@ public final class FlowWorker {
             boolean lost;
             boolean marked;
             synchronized (this) {
-                if (answer.succeeded() && answer.result().renewed()) until = sent.plus(policy.lease());
+                if (answer.succeeded() && answer.result().renewed()) heldFrom(sent);
                 if (renewal == Renewal.ENDED) return;   // the run ended while the renewal was in flight: its answer no longer matters
                 lost = answer.succeeded() && !answer.result().renewed() && asked == token;
                 if (lost) renewal = Renewal.LOST;
