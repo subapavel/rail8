@@ -56,8 +56,8 @@ const row = (name, action) => (page) =>
 const confirmIn = (name, action) => (page) => page.getByRole('tooltip').filter({ hasText: `${name}?` }).getByRole('button', { name: action, exact: true }).click();
 /** Ticks the checkbox labelled `label` in the open dialog. */
 const check = (label) => (page) => page.getByRole('dialog').getByLabel(label, { exact: true }).check();
-/** Ticks the row of `file` in the Changes table. */
-const pick = (file) => (page) => shown(page).getByRole('table', { name: 'Changes' }).getByRole('checkbox', { name: `Choose ${file}`, exact: true }).check();
+/** Ticks the row of the Changes table that names a file as `phrase`, such as "Flow orders in flows". */
+const pick = (phrase) => (page) => shown(page).getByRole('table', { name: 'Changes' }).getByRole('checkbox', { name: `Choose ${phrase}`, exact: true }).check();
 /** Ends the session of the page, so the login shows over its tabs. */
 const end = (page) => page.evaluate(() => window.endSession());
 /** Opens the message `id` from its row on the Messages screen. */
@@ -130,7 +130,7 @@ const SCENES = {
   packages: [menu('Packages')],
   'packages-search': [menu('Packages'), fill('Search packages', 'order')],
   'packages-empty': [emptyFolder, menu('Packages')],
-  'package-changes': [menu('Packages'), pkg('orders'), expand('Changes', 'tests/orders.test.yaml')],
+  'package-changes': [menu('Packages'), pkg('orders'), expand('Changes', /^ordersin tests/)],
   'package-artifacts': [menu('Packages'), pkg('orders'), tab('Artifacts')],
   'package-history': [menu('Packages'), pkg('orders'), tab('History')],
   'package-dependencies': [menu('Packages'), pkg('orders'), tab('Dependencies')],
@@ -138,8 +138,8 @@ const SCENES = {
   'package-deploy': [menu('Packages'), pkg('orders'), press('Deploy…')],
   'package-deployed': [menu('Packages'), pkg('orders'), press('Deploy…'), press('Deploy')],
   'package-commit': [menu('Packages'), pkg('orders'), press('Commit…')],
-  'package-discard': [menu('Packages'), pkg('orders'), pick('flows/order-to-idoc.xsl'), pick('tests/legacy.test.yaml'), pick('fixtures/order-4711.xml'), press('Discard changes…'), fill('Type 3 to discard 3 files. They cannot be brought back.', '3')],
-  'package-discard-one': [menu('Packages'), pkg('orders'), pick('mappings/order-to-idoc.mapping.json'), press('Discard changes…')],
+  'package-discard': [menu('Packages'), pkg('orders'), pick('order-to-idoc.xsl in flows'), pick('Test legacy in tests'), pick('order-4711.xml in fixtures'), press('Discard changes…'), fill('Type 3 to discard 3 files. They cannot be brought back.', '3')],
+  'package-discard-one': [menu('Packages'), pkg('orders'), pick('Mapping order-to-idoc in mappings'), press('Discard changes…')],
   'package-push-refused': [menu('Packages'), pkg('orders'), press('Push')],
   'packages-get': [menu('Packages'), press('Get a package…'), fill('Address', 'https://git.example.com/acme/invoices.git')],
   'packages-get-refused': [menu('Packages'), press('Get a package…'), fill('Address', 'https://git.example.com/acme/payroll.git'), press('Get')],
@@ -219,8 +219,8 @@ const SCENES = {
   'folder-new-mapping': [...folder('mappings', 'order-id-copy'), press('New mapping')],
   'package-new-flow': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-notes'), press('New flow'), fill('Id', 'returns')],
   'package-demo-artifacts': [menu('Packages'), pkg('demo'), tab('Artifacts'), fold('endpoints'), fold('fixtures'), fold('flows'), scrollTo('globex-erp.yaml')],
-  'package-demo-files': [menu('Packages'), pkg('demo'), tab('Artifacts'), only('Files'), scrollTo('globex-erp.yaml')],
-  'package-artifacts-filtered': [menu('Packages'), pkg('orders'), tab('Artifacts'), only('Flows'), fill('Filter by name, path or namespace', 'billing')],
+  'package-demo-files': [menu('Packages'), pkg('demo'), tab('Artifacts'), only('Other'), scrollTo('globex-erp.yaml')],
+  'package-artifacts-filtered': [menu('Packages'), pkg('orders'), tab('Artifacts'), only('Flows'), fill('Filter by name', 'billing')],
   'package-folder-namespace': [menu('Packages'), pkg('orders'), tab('Artifacts'), press('Edit folder billing/credit-notes…'), fill('Namespace', 'urn:acme:orders:billing:credit-notes')],
   'canvas-de': [...studio, tab('Definition'), target('OrderId'), speak('Deutsch')],
   'canvas-cs': [...studio, tab('Definition'), target('OrderId'), speak('Čeština')],

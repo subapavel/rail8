@@ -4,7 +4,9 @@ import { msg, say, useText, type Message } from '../language';
 import { MountedModal } from '../MountedModal';
 import { useWorkingFiles } from '../workingFiles';
 import { PackagesError, type Change, type DiscardAnswer, type PackagesApi, type PackageState } from './api';
-import { ChangeBadge } from './parts';
+import { KIND } from './data';
+import { filesOf, phrasesOf, shownOf } from './names';
+import { ChangeBadge, ChangedName } from './parts';
 import { chosenPaths } from './rules';
 
 export interface DiscardChangesDialogProps {
@@ -20,9 +22,6 @@ export interface DiscardChangesDialogProps {
   onDiscarded: () => void;
   onClose: () => void;
 }
-
-/** The path of `path` within its package: the working folder's path without its first segment. */
-const inside = (path: string) => path.slice(path.indexOf('/') + 1);
 
 /** What a discard does to a file: it gets the last commit's version, comes back from the last commit, or is deleted. */
 type Action = 'reverted' | 'restored' | 'deleted';
@@ -65,11 +64,12 @@ function listedOf(picked: readonly Change[], changes: readonly Change[]): Listed
 type Shown = { kind: 'choosing' } | { kind: 'refused'; error: string; failed: boolean; output?: string } | { kind: 'discarded'; answer: DiscardAnswer };
 
 /**
- * The dialog of Discard changes…: every file the discard changes, each with what happens to it, and above them an alert
- * with Show tab for each listed file an open tab holds with unsaved edits. One file is confirmed with a tick box, more
- * than one by typing their count; Discard stays disabled until then, and the confirmation is dropped whenever a listed
- * file, what happens to it, its tag or an unsaved tab changes. Focus starts on Cancel, and Enter sends nothing. Discard
- * first asks the open tabs again: when a listed file got unsaved edits meanwhile, it is named, and nothing is sent.
+ * The dialog of Discard changes…: every file the discard changes, by its name, folder and kind, each with what happens
+ * to it, and above them an alert with Show tab for each listed file an open tab holds with unsaved edits. One file is
+ * confirmed with a tick box, more than one by typing their count; Discard stays disabled until then, and the
+ * confirmation is dropped whenever a listed file, what happens to it, its tag or an unsaved tab changes. Focus starts on
+ * Cancel, and Enter sends nothing. Discard first asks the open tabs again: when a listed file got unsaved edits
+ * meanwhile, it is named, and nothing is sent.
  * After any answer the open tabs without unsaved edits of the listed files read them again; a discard that left nothing
  * closes the dialog and says what it discarded, one that left files says which and why, and a refusal says why while
  * the tab reads the package again.
@@ -88,6 +88,10 @@ export function DiscardChangesDialog({ api, repository, state, picked, onState, 
   const texts = useText();
   const { t } = texts;
 
+  const known = filesOf(state.changes);
+  const named = shownOf(texts, known);
+  /** The files of `list` as one phrase, each named as the list of the package's changes names it. */
+  const phrases = (list: readonly string[]) => phrasesOf(texts, list, known);
   const paths = chosenPaths(picked, state.changes);
   const listed = listedOf(picked, state.changes);
   const unsaved = paths.filter((p) => open.get(p.path)?.dirty === true).map((p) => p.path);
@@ -112,7 +116,7 @@ export function DiscardChangesDialog({ api, repository, state, picked, onState, 
       if (answer.left.length === 0 && answer.problem === undefined) {
         notification.success({
           key: `discard:${repository}`,
-          title: t('packages.discard.done', { paths: answer.discarded.map(inside).join(', ') }),
+          title: t('packages.discard.done', { paths: phrases(answer.discarded) }),
           duration: 8,
           role: 'status',
           closable: { 'aria-label': t('packages.discard.dismiss') },
@@ -146,10 +150,10 @@ export function DiscardChangesDialog({ api, repository, state, picked, onState, 
       >
         <Flex vertical gap="middle">
           <Typography.Text>
-            {answer.discarded.length === 0 ? t('packages.discard.noneDone') : t('packages.discard.doneSentence', { paths: answer.discarded.map(inside).join(', ') })}
+            {answer.discarded.length === 0 ? t('packages.discard.noneDone') : t('packages.discard.doneSentence', { paths: phrases(answer.discarded) })}
           </Typography.Text>
           {answer.left.length > 0 && (
-            <Alert type="warning" showIcon title={t('packages.discard.left', { paths: answer.left.map(inside).join(', ') })} description={answer.problem !== undefined && <Output text={answer.problem} />} />
+            <Alert type="warning" showIcon title={t('packages.discard.left', { paths: phrases(answer.left) })} description={answer.problem !== undefined && <Output text={answer.problem} />} />
           )}
           {answer.left.length === 0 && answer.problem !== undefined && <Alert type="warning" showIcon title={answer.problem} />}
         </Flex>
@@ -176,7 +180,7 @@ export function DiscardChangesDialog({ api, repository, state, picked, onState, 
           <Alert
             type="warning"
             showIcon
-            title={t('packages.discard.dirtied', { paths: dirtied.map(inside).join(', ') })}
+            title={t('packages.discard.dirtied', { paths: phrases(dirtied) })}
           />
         )}
         {shown.kind === 'refused' && (
@@ -197,7 +201,7 @@ export function DiscardChangesDialog({ api, repository, state, picked, onState, 
             key={path}
             type="warning"
             showIcon
-            title={t('packages.discard.unsaved', { path: inside(path) })}
+            title={t('packages.discard.unsaved', { path: phrases([path]) })}
             description={t('packages.discard.unsaved.description')}
             action={
               <Button
@@ -220,16 +224,8 @@ export function DiscardChangesDialog({ api, repository, state, picked, onState, 
           dataSource={listed}
           pagination={false}
           columns={[
-            {
-              title: t('packages.file'),
-              key: 'file',
-              render: (_, { change, from }) => (
-                <Flex vertical>
-                  <Typography.Text>{inside(change.path)}</Typography.Text>
-                  {from !== undefined && <Typography.Text type="secondary">{t('packages.renamedFrom', { path: inside(from.path) })}</Typography.Text>}
-                </Flex>
-              ),
-            },
+            { title: t('packages.name'), key: 'name', render: (_, { change }) => <ChangedName change={change} shown={named} /> },
+            { title: t('packages.kind'), key: 'kind', width: 112, render: (_, { change }) => say(texts, KIND[change.kind]) },
             { title: t('packages.change'), key: 'change', width: 112, render: (_, { change }) => <ChangeBadge status={change.status} /> },
             {
               title: t('packages.discard.action'),
@@ -239,7 +235,7 @@ export function DiscardChangesDialog({ api, repository, state, picked, onState, 
                   <Typography.Text>{say(texts, ACTION[actionOf(change)][change.index === 'staged' ? 'unstaged' : 'alone'])}</Typography.Text>
                   {from !== undefined && (
                     <Typography.Text>
-                      {from.action === 'reverted' ? t('packages.discard.from.reverted', { path: inside(from.path) }) : t('packages.discard.from.restored', { path: inside(from.path) })}
+                      {from.action === 'reverted' ? t('packages.discard.from.reverted', { path: named.get(from.path)!.place }) : t('packages.discard.from.restored', { path: named.get(from.path)!.place })}
                     </Typography.Text>
                   )}
                   {change.large === true && <Typography.Text type="warning">{t('packages.discard.large')}</Typography.Text>}

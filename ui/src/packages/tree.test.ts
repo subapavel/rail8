@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { textsIn } from '../language';
 import type { Artifact } from './api';
 import { filtered, foldersOf, treeOf, type TreeNode } from './tree';
 
@@ -14,6 +15,8 @@ const DEMO: Artifact[] = [
   { path: 'demo/systems/acme-erp.yaml', kind: 'file' },
 ];
 
+const en = textsIn('en');
+
 /** The tree as lines: each node indented by its depth, a folder with a slash, its namespace and its problems' codes. */
 const lines = (nodes: readonly TreeNode[], depth = 0): string[] =>
   nodes.flatMap((node) =>
@@ -27,7 +30,7 @@ const lines = (nodes: readonly TreeNode[], depth = 0): string[] =>
 
 describe('the tree of a package', () => {
   test('nests the folders, folders first and each part by name, with each folder.yaml as its folder’s settings', () => {
-    expect(lines(treeOf('demo', DEMO, true))).toEqual([
+    expect(lines(treeOf('demo', DEMO, true, en))).toEqual([
       'endpoints/',
       '  http-in',
       'flows/',
@@ -42,7 +45,7 @@ describe('the tree of a package', () => {
       '  greet',
       'systems/',
       '  acme-erp.yaml',
-      'package.yaml',
+      'Package settings',
     ]);
   });
 
@@ -53,7 +56,7 @@ describe('the tree of a package', () => {
       { path: 'p/one/folder.yaml', kind: 'folder', namespace: 'urn:x' },
       { path: 'p/two/folder.yaml', kind: 'folder', namespace: 'urn:x' },
     ];
-    expect(lines(treeOf('p', artifacts, true))).toEqual([
+    expect(lines(treeOf('p', artifacts, true, en))).toEqual([
       'a/',
       '  b/',
       '    c/',
@@ -66,15 +69,18 @@ describe('the tree of a package', () => {
       'one/ urn:x !folder-namespace-taken',
       'two/ urn:x !folder-namespace-taken',
     ]);
-    expect(foldersOf(treeOf('p', artifacts, false)).flatMap((f) => f.problems)).toEqual([]);
+    expect(foldersOf(treeOf('p', artifacts, false, en)).flatMap((f) => f.problems)).toEqual([]);
   });
 
-  test('filters by kind and by text in names, paths and namespaces, keeping the folders that hold what shows', () => {
-    const tree = treeOf('demo', DEMO, true);
+  test('filters by kind and by text in the names of artifacts and folders only, keeping the folders that hold what shows', () => {
+    const tree = treeOf('demo', DEMO, true, en);
     expect(lines(filtered(tree, 'flow', ''))).toEqual(['flows/', '  invoice', 'greeting/ urn:rail8:demo:greeting', '  greet']);
     expect(lines(filtered(tree, 'all', 'GREET'))).toEqual(['greeting/ urn:rail8:demo:greeting', '  mappings/', '    greeting', '  structures/', '    greeting/', '      person.schema.json', '  greet', '  greet']);
-    expect(lines(filtered(tree, 'all', 'rail8:demo'))).toEqual(lines(filtered(tree, 'all', 'greeting/')));
-    expect(lines(filtered(tree, 'file', ''))).toEqual(['greeting/ urn:rail8:demo:greeting', '  structures/', '    greeting/', '      person.schema.json', 'systems/', '  acme-erp.yaml', 'package.yaml']);
+    expect(lines(filtered(tree, 'all', 'erp'))).toEqual(['systems/', '  acme-erp.yaml']);
+    expect(filtered(tree, 'all', 'rail8:demo')).toEqual([]);
+    expect(filtered(tree, 'all', 'flows/invoice')).toEqual([]);
+    expect(filtered(tree, 'all', 'test.yaml')).toEqual([]);
+    expect(lines(filtered(tree, 'file', ''))).toEqual(['greeting/ urn:rail8:demo:greeting', '  structures/', '    greeting/', '      person.schema.json', 'systems/', '  acme-erp.yaml', 'Package settings']);
     expect(filtered(tree, 'endpoint', 'greet')).toEqual([]);
     expect(filtered(tree, 'all', '  ')).toEqual(tree);
   });

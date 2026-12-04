@@ -1,5 +1,6 @@
+import type { Texts } from '../language';
 import type { Artifact } from './api';
-import { artifactName } from './data';
+import { nameIn } from './names';
 import { folderPathRefused, namespaceTaken, type Refused } from './rules';
 
 /**
@@ -17,7 +18,7 @@ export interface FolderNode {
   children: TreeNode[];
 }
 
-/** An artifact of the tree: its key (its path), the artifact, and the name it shows, its id or its file's name. */
+/** An artifact of the tree: its key (its path), the artifact, and the name it shows, its id or its name as a list of artifacts names it. */
 export interface ArtifactNode {
   type: 'artifact';
   key: string;
@@ -43,9 +44,9 @@ const byName = (a: TreeNode, b: TreeNode) =>
  * The artifacts of the folder `top`, each a path relative to the working folder below it, as a tree of their folders:
  * each folder's `folder.yaml` is its settings, not an artifact of its own, but at the top folder's root. With `rules`,
  * as for a package, each folder carries what the package's rules refuse of it: a name that is no folder's name, a
- * depth over four folders, or a namespace another folder has too.
+ * depth over four folders, or a namespace another folder has too. The names of the artifacts are in `texts`' language.
  */
-export function treeOf(top: string, artifacts: readonly Artifact[], rules: boolean): TreeNode[] {
+export function treeOf(top: string, artifacts: readonly Artifact[], rules: boolean, texts: Texts): TreeNode[] {
   const root: FolderNode = { type: 'folder', key: `${top}/`, inside: '', name: top, problems: [], children: [] };
   const folders = new Map<string, FolderNode>([['', root]]);
   const folderAt = (inside: string): FolderNode => {
@@ -63,7 +64,7 @@ export function treeOf(top: string, artifacts: readonly Artifact[], rules: boole
     const cut = inside.lastIndexOf('/');
     const folder = folderAt(cut === -1 ? '' : inside.slice(0, cut));
     if (artifact.kind === 'folder' && folder !== root) folder.settings = artifact;
-    else folder.children.push({ type: 'artifact', key: artifact.path, artifact, name: artifactName(artifact) });
+    else folder.children.push({ type: 'artifact', key: artifact.path, artifact, name: nameIn(texts, artifact) });
   }
   if (rules) {
     const named = [...folders.values()].filter((f) => f.settings?.namespace !== undefined).map((f) => ({ inside: f.inside, namespace: f.settings!.namespace }));
@@ -91,21 +92,21 @@ export function foldersOf(nodes: readonly TreeNode[]): FolderNode[] {
 }
 
 /**
- * The tree of `nodes` that shows the artifacts of `kind` whose name or path within the top folder holds `text`, or
- * that lie in a folder whose name or namespace holds it, the case ignored, each in its folders. A folder shows when
- * something below it shows; with no filter, an empty folder shows too.
+ * The tree of `nodes` that shows the artifacts of `kind` whose name holds `text`, or that lie in a folder whose name
+ * holds it, the case ignored, each in its folders. A folder shows when something below it shows; with no filter, an
+ * empty folder shows too.
  */
 export function filtered(nodes: readonly TreeNode[], kind: KindFilter, text: string): TreeNode[] {
   const wanted = text.trim().toLowerCase();
   if (kind === 'all' && wanted === '') return [...nodes];
-  const holds = (value: string | undefined) => value !== undefined && value.toLowerCase().includes(wanted);
+  const holds = (value: string) => value.toLowerCase().includes(wanted);
   const visit = (list: readonly TreeNode[], matched: boolean): TreeNode[] =>
     list.flatMap((node): TreeNode[] => {
       if (node.type === 'artifact') {
         const ofKind = kind === 'all' || filterOf(node.artifact) === kind;
-        return ofKind && (matched || wanted === '' || holds(node.name) || holds(node.artifact.path.slice(node.artifact.path.indexOf('/') + 1))) ? [node] : [];
+        return ofKind && (matched || wanted === '' || holds(node.name)) ? [node] : [];
       }
-      const children = visit(node.children, matched || (wanted !== '' && (holds(node.name) || holds(node.settings?.namespace))));
+      const children = visit(node.children, matched || (wanted !== '' && holds(node.name)));
       return children.length > 0 ? [{ ...node, children }] : [];
     });
   return visit(nodes, false);

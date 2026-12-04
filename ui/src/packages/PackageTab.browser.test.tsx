@@ -131,17 +131,18 @@ afterEach(() => {
 });
 
 describe('the tab of a package', () => {
-  test('opens from its row on the Packages screen with its branch, last commit, upstream and what the node runs', async () => {
-    await openOrders({ clones: [{ folder: 'orders', commits: ['first', 'second'] }], node: [{ repository: 'orders', commit: 'first' }] });
+  test('opens from its row on the Packages screen with its branch, last commit, upstream and what the node runs, and no commit id or node address', async () => {
+    const { ids } = await openOrders({ clones: [{ folder: 'orders', commits: ['first', 'second'] }], node: [{ repository: 'orders', commit: 'first' }] });
 
     await expect.element(page.getByRole('tab', { name: /orders$/, selected: true })).toBeVisible();
     const tab = page.getByLabelText('orders', { exact: true });
     await expect.element(tab.getByText('1.0.0', { exact: true })).toBeVisible();
     await expect.element(tab.getByText('Branch', { exact: true })).toBeVisible();
-    await expect.element(tab.getByText(/^second[0-9a-f]{7} Seed Author/)).toBeVisible();
+    await expect.element(tab.getByText(/^secondSeed Author, /)).toBeVisible();
     await expect.element(tab.getByText('No upstream')).toBeVisible();
-    await expect.element(tab.getByText('Deployed on 127.0.0.1:8081')).toBeVisible();
+    await expect.element(tab.getByText('Deployed on this node')).toBeVisible();
     await expect.element(tab.getByText('Behind 1')).toBeVisible();
+    for (const hidden of [ids.get('orders/first')!.slice(0, 7), ids.get('orders/second')!.slice(0, 7), '127.0.0.1']) expect(tab.element().textContent).not.toContain(hidden);
     await expect.element(page.getByRole('tab', { name: 'Changes (0)' })).toBeVisible();
     await expect.element(page.getByText('No file differs from the last commit.')).toBeVisible();
     await expect.element(page.getByText('Uncommitted changes are never deployed.')).not.toBeInTheDocument();
@@ -163,8 +164,8 @@ describe('the tab of a package', () => {
     const tab = page.getByLabelText('orders', { exact: true });
     await expect.element(tab.getByText('Nodes of the pool')).toBeVisible();
     await expect.element(tab.getByText('Not running', { exact: true })).toBeVisible();
-    await expect.element(tab.getByText(/^Behind the pool's commit/)).toMatchTextContent(`Behind the pool's commit ${ids.get('orders/second')!.slice(0, 7)}: node-b`);
-    expect(tab.getByText(/^Behind the pool's commit/).element().querySelector('code')?.textContent).toBe(ids.get('orders/second')!.slice(0, 7));
+    await expect.element(tab.getByText(/^Behind the pool's commit/)).toMatchTextContent("Behind the pool's commit: node-b");
+    expect(tab.element().textContent).not.toContain(ids.get('orders/second')!.slice(0, 7));
   });
 
   test('shows why, in place of what the node runs, to a session that may not read deployments', async () => {
@@ -172,7 +173,7 @@ describe('the tab of a package', () => {
 
     const why = 'Needs the role developer or operator';
     const tab = page.getByLabelText('orders', { exact: true });
-    await expect.element(tab.getByText('Deployed on 127.0.0.1:8081')).toBeVisible();
+    await expect.element(tab.getByText('Deployed on this node')).toBeVisible();
     await expect.element(tab.getByText(why)).toBeVisible();
     await expect.element(tab.getByText('Behind 1')).not.toBeInTheDocument();
     await tab.getByText('-', { exact: true }).hover();
@@ -218,7 +219,7 @@ describe('the tab of a package', () => {
     await expect.element(page.getByRole('table', { name: 'History' }).getByRole('row').filter({ hasText: /^second/ })).toBeVisible();
   });
 
-  test('lists each changed file with its kind, its change and how it is staged', async () => {
+  test('lists each changed file by its name, its folder and its kind, with its change and how it is staged, and no path', async () => {
     await openOrders({
       clones: [
         {
@@ -234,12 +235,14 @@ describe('the tab of a package', () => {
 
     await expect.element(page.getByRole('tab', { name: 'Changes (6)' })).toBeVisible();
     await expect.element(page.getByText('Uncommitted changes are never deployed.')).toBeVisible();
-    await expect.element(changeRow('notes.txt')).toMatchTextContent('notes.txtFileModified');
+    await expect.element(changeRow('notes.txt')).toMatchTextContent('notes.txtOtherModified');
     await expect.element(changeRow('first.txt')).toMatchTextContent('Deleted');
     await expect.element(changeRow('new.txt')).toMatchTextContent('Added');
-    await expect.element(changeRow('orders.yaml')).toMatchTextContent('flows/orders.yamlFlowModified');
-    await expect.element(changeRow('renamed.txt')).toMatchTextContent('renamed.txtfrom old.txtFileRenamedstaged');
+    await expect.element(changeRow('in flows')).toMatchTextContent('ordersin flowsFlowModified');
+    await expect.element(changeRow('renamed.txt')).toMatchTextContent('renamed.txtfrom old.txtOtherRenamedstaged');
     await expect.element(changeRow('staged.txt')).toMatchTextContent('Addedstaged');
+    expect(changes().element().textContent).not.toContain('flows/orders.yaml');
+    await expect.element(changes().getByRole('checkbox', { name: 'Choose Flow orders in flows', exact: true })).toBeVisible();
   });
 
   test('shows the line diff of a text file, and a registered kind draws its own change', async () => {
@@ -252,7 +255,7 @@ describe('the tab of a package', () => {
     await expect.element(diff).toBeVisible();
     expect(diff.element().textContent).toBe('  one- two+ three');
 
-    await expand(changeRow('orders.yaml'));
+    await expand(changeRow('in flows'));
     await expect.element(page.getByText('The flow change of orders/flows/orders.yaml, commit: from: { endpoint: in } to work: from: { endpoint: out }')).toBeVisible();
   });
 
@@ -261,7 +264,8 @@ describe('the tab of a package', () => {
       `schemaVersion: 1\nkind: lock\ndependencies:\n  - name: "common"\n    version: "1.2.0"\n    content: "sha256:${'1'.repeat(64)}"\n    repository: "common"\n    commit: "${commit}"\n`;
     await openOrders({ clones: [{ folder: 'orders', files: { 'package.lock': lock('a'.repeat(40)) }, edits: { 'package.lock': lock('b'.repeat(40)) } }] });
 
-    await expand(changeRow('package.lock'));
+    await expect.element(changeRow('Dependency versions')).toMatchTextContent('Dependency versionsPackageModified');
+    await expand(changeRow('Dependency versions'));
     const row = page.getByRole('table', { name: 'Dependencies of orders/package.lock' }).getByRole('row').filter({ hasText: 'common' });
     await expect.element(row).toMatchTextContent(`common1.2.01.2.0common at ${'a'.repeat(40)}, sha256:${'1'.repeat(64)}common at ${'b'.repeat(40)}, sha256:${'1'.repeat(64)}Changed`);
   });
@@ -314,9 +318,9 @@ describe('the tab of a package', () => {
       'inEndpoint---',
       'flowsFolder--Edit folder…',
       'ordersFlow-Modified-',
-      'orders.xslFileflows/orders.yaml--',
-      'first.txtFile---',
-      'package.yamlpackage.yaml---',
+      'orders.xslOtherFlow orders in orders--',
+      'first.txtOther---',
+      'Package settingsPackage---',
     ]);
     await expect.element(tree.getByRole('button', { name: 'in', exact: true })).not.toBeInTheDocument();
 
@@ -335,12 +339,14 @@ describe('the tab of a package', () => {
     const history = page.getByRole('table', { name: 'History' });
     const rows = () => history.getByRole('row').filter({ hasText: /^c\d\d(?!\.txt)/ });
     await expect.element(rows()).toHaveLength(50);
-    await expect.element(rows().nth(0)).toMatchTextContent(/^c51[0-9a-f]{7}Seed Author/);
-    await expect.element(rows().nth(1).getByText('Runs on 127.0.0.1:8081')).toBeVisible();
-    await expect.element(rows().nth(0).getByText('Runs on 127.0.0.1:8081')).not.toBeInTheDocument();
+    await expect.element(rows().nth(0)).toMatchTextContent(/^c51Seed Author/);
+    await expect.element(rows().nth(1).getByText('Runs on this node')).toBeVisible();
+    await expect.element(rows().nth(0).getByText('Runs on this node')).not.toBeInTheDocument();
+    expect(history.element().textContent).not.toMatch(/[0-9a-f]{7}/);
+    expect(history.getByRole('columnheader').elements().map((header) => header.textContent)).not.toContain('Id');
 
     await rows().nth(0).getByRole('button', { name: /expand row/i }).click();
-    const changed = page.getByRole('table', { name: /^Files changed by [0-9a-f]{7}$/ });
+    const changed = page.getByRole('table', { name: 'Files changed by c51' });
     await expect.element(changed.getByRole('row').filter({ hasText: 'c51.txt' })).toMatchTextContent('Added');
     await expect.element(changed.getByRole('row').filter({ hasText: 'c00.txt' })).toMatchTextContent('Modified');
     await changed.getByRole('row').filter({ hasText: 'c00.txt' }).getByRole('button', { name: /expand row/i }).click();
@@ -370,8 +376,8 @@ describe('the tab of a package', () => {
     await expect.element(dialog().getByText(`Committing as ${AUTHOR.name} <${AUTHOR.email}>`)).toBeVisible();
     await expect.element(box('notes.txt')).toBeChecked();
     await expect.element(box('new.txt')).toBeChecked();
-    await expect.element(box('flows/orders.yaml')).not.toBeChecked();
-    await expect.element(dialogRow('flows/orders.yaml')).toMatchTextContent('unsaved in an open tab');
+    await expect.element(box('Flow orders in flows')).not.toBeChecked();
+    await expect.element(dialogRow('in flows')).toMatchTextContent('unsaved in an open tab');
     await expect.element(box('mixed.txt')).not.toBeChecked();
     await expect.element(box('mixed.txt')).toBeDisabled();
     await expect.element(dialogRow('mixed.txt')).toMatchTextContent('staged in a terminal with other content: commit or unstage it there');
@@ -385,7 +391,7 @@ describe('the tab of a package', () => {
     await commitButton().click();
 
     await expect.element(dialog()).not.toBeInTheDocument();
-    await expect.element(page.getByText(/^Committed [0-9a-f]{7} Edit the notes$/)).toBeVisible();
+    await expect.element(page.getByText('Committed: Edit the notes')).toBeVisible();
     await expect.element(page.getByRole('tab', { name: 'Changes (3)' })).toBeVisible();
     await expect.element(changeRow('new.txt')).toBeVisible();
     await expect.element(changeRow('notes.txt')).not.toBeInTheDocument();
@@ -397,15 +403,15 @@ describe('the tab of a package', () => {
     await openOrders(seed);
     await openFlow(false);
     await button('Commit…').click();
-    await expect.element(box('flows/orders.yaml')).toBeChecked();
+    await expect.element(box('Flow orders in flows')).toBeChecked();
     await dialog().getByRole('button', { name: 'Cancel' }).click();
 
     await page.getByRole('tab', { name: /^Flow / }).click();
     await button('Edit the flow').click();
     await page.getByRole('tab', { name: /orders$/ }).click();
     await button('Commit…').click();
-    await expect.element(box('flows/orders.yaml')).not.toBeChecked();
-    await dialogRow('flows/orders.yaml').getByRole('button', { name: 'Show tab' }).click();
+    await expect.element(box('Flow orders in flows')).not.toBeChecked();
+    await dialogRow('in flows').getByRole('button', { name: 'Show tab' }).click();
 
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(page.getByRole('tab', { name: /^Flow /, selected: true })).toBeVisible();
@@ -415,20 +421,20 @@ describe('the tab of a package', () => {
     await openOrders({ clones: [{ folder: 'orders', files: { 'notes.txt': 'one\n', 'flows/orders.yaml': FLOW }, edits: { 'notes.txt': 'two\n', 'flows/orders.yaml': FLOW.replace('in }', 'out }') } }] });
     await openFlow(false);
     await startCommit('Edit the notes');
-    await expect.element(box('flows/orders.yaml')).toBeChecked();
+    await expect.element(box('Flow orders in flows')).toBeChecked();
 
     editFlow!();
     await commitButton().click();
 
-    await expect.element(dialog().getByText('flows/orders.yaml got unsaved changes in an open tab meanwhile, so it is unticked: tick it to commit the version on disk.')).toBeVisible();
-    await expect.element(box('flows/orders.yaml')).not.toBeChecked();
-    await expect.element(dialogRow('flows/orders.yaml')).toMatchTextContent('unsaved in an open tab');
+    await expect.element(dialog().getByText('Flow orders in flows got unsaved changes in an open tab meanwhile, so it is unticked: tick it to commit the version on disk.')).toBeVisible();
+    await expect.element(box('Flow orders in flows')).not.toBeChecked();
+    await expect.element(dialogRow('in flows')).toMatchTextContent('unsaved in an open tab');
     await expect.element(page.getByRole('tab', { name: 'Changes (2)' })).toBeInTheDocument();
     await commitButton().click();
 
     await expect.element(dialog()).not.toBeInTheDocument();
     await expect.element(page.getByRole('tab', { name: 'Changes (1)' })).toBeVisible();
-    await expect.element(changeRow('flows/orders.yaml')).toBeVisible();
+    await expect.element(changeRow('in flows')).toBeVisible();
   });
 
   test('a hook that changes a chosen file on disk without staging it says so, and the open tab without unsaved changes reads it again', async () => {
@@ -441,7 +447,7 @@ describe('the tab of a package', () => {
 
     const result = page.getByRole('dialog', { name: 'Committed' });
     await expect.element(result.getByText('A hook changed files you chose on disk')).toBeVisible();
-    await expect.element(result.getByText("The commit holds the version of flows/orders.yaml you reviewed; the file on disk holds the hook's, which is not committed.")).toBeVisible();
+    await expect.element(result.getByText("The commit holds the version of Flow orders in flows you reviewed; the file on disk holds the hook's, which is not committed.")).toBeVisible();
     await opened(result.getByRole('button', { name: 'Close' }).last());
     await result.getByRole('button', { name: 'Close' }).last().click();
     await expect.element(page.getByRole('tab', { name: 'Changes (1)' })).toBeVisible();
@@ -453,7 +459,7 @@ describe('the tab of a package', () => {
   test('a renamed file is committed with the path it was renamed from, which goes along with its own tag when it is on disk and ticked', async () => {
     await openOrders({ clones: [{ folder: 'orders', files: { 'old.txt': 'moved\n' }, moves: { 'old.txt': 'moved/new.txt' } }] });
     await startCommit('Move the notes');
-    await expect.element(dialogRow('moved/new.txt')).toMatchTextContent('from old.txt');
+    await expect.element(dialogRow('in moved')).toMatchTextContent('new.txtin movedfrom old.txtOtherRenamed');
     await commitButton().click();
 
     await expect.element(dialog()).not.toBeInTheDocument();
@@ -479,7 +485,7 @@ describe('the tab of a package', () => {
     });
     await openFlow(false);
     await startCommit('Edit the notes');
-    await box('flows/orders.yaml').click();
+    await box('Flow orders in flows').click();
     await commitButton().click();
 
     await expect.element(dialog()).not.toBeInTheDocument();
@@ -505,7 +511,7 @@ describe('the tab of a package', () => {
     await openOrders({ clones: [{ folder: 'orders', files: { 'notes.txt': 'one\n', 'flows/orders.yaml': FLOW }, edits: { 'notes.txt': 'two\n', 'flows/orders.yaml': FLOW.replace('in }', 'out }') } }] });
     await openFlow(false);
     await startCommit('Edit the notes');
-    await box('flows/orders.yaml').click();
+    await box('Flow orders in flows').click();
     await commitButton().click();
 
     await expect.element(dialog()).not.toBeInTheDocument();
@@ -563,11 +569,12 @@ describe('the tab of a package', () => {
     await commitButton().click();
 
     const result = page.getByRole('dialog', { name: 'Committed' });
-    await expect.element(result.getByText(/^Committed [0-9a-f]{7} Edit the notes$/)).toBeVisible();
+    await expect.element(result.getByText('Committed: Edit the notes')).toBeVisible();
     await expect.element(result.getByText('A commit was made in a terminal in between')).toBeVisible();
     const terminal = folder.commits.find((c) => c.subject === 'terminal')!.id;
-    await expect.element(result.getByText(`The new commit's parent is ${terminal.slice(0, 7)}`, { exact: false })).toBeVisible();
-    await expect.element(result.getByText('The commit also changes flows/orders.yaml, which you did not choose.')).toBeVisible();
+    await expect.element(result.getByText('The branch moved after you reviewed it', { exact: false })).toBeVisible();
+    expect(result.element().textContent!.replace(/\[main [0-9a-f]{7}\]/, '')).not.toContain(terminal.slice(0, 7));
+    await expect.element(result.getByText('The commit also changes Flow orders in flows, which you did not choose.')).toBeVisible();
     await expect.element(result.getByText("The commit holds the hook's version of notes.txt, not the one you reviewed.")).toBeVisible();
     await expect.element(result.getByLabelText('What git and the hooks said')).toMatchTextContent(/^formatted the flow\s*\[main [0-9a-f]{7}\] Edit the notes$/);
     await opened(result.getByRole('button', { name: 'Close' }).last());
@@ -666,13 +673,14 @@ describe('discarding changes of a package', () => {
         },
       ],
     });
-    for (const file of ['notes.txt', 'gone.txt', 'new.txt', 'moved/new.txt', 'staged.txt', 'big.txt']) await pick(file).click();
+    for (const file of ['notes.txt', 'gone.txt', 'new.txt', 'new.txt in moved', 'staged.txt', 'big.txt']) await pick(file).click();
     await button('Discard changes…').click();
 
     await expect.element(listed('notes.txt')).toMatchTextContent('gets the last commit’s version');
     await expect.element(listed('gone.txt')).toMatchTextContent('comes back from the last commit');
-    await expect.element(files().getByRole('row').filter({ hasText: /^new\.txt/ })).toMatchTextContent('is deleted: the last commit lacks it');
-    await expect.element(listed('moved/new.txt')).toMatchTextContent(/moved\/new\.txtfrom old\.txt.*is deleted: the last commit lacks it, and unstagedold\.txt comes back from the last commit/);
+    await expect.element(files().getByRole('row').filter({ hasText: /^new\.txtOther/ })).toMatchTextContent('is deleted: the last commit lacks it');
+    await expect.element(listed('in moved')).toMatchTextContent(/^new\.txtin movedfrom old\.txtOther.*is deleted: the last commit lacks it, and unstagedold\.txt comes back from the last commit/);
+    expect(files().element().textContent).not.toContain('moved/new.txt');
     await expect.element(listed('staged.txt')).toMatchTextContent('gets the last commit’s version, and unstaged');
     await expect.element(listed('big.txt')).toMatchTextContent('too large to compare: you have not seen its change');
     const count = discardDialog().getByLabelText('Type 6 to discard 6 files. They cannot be brought back.');
@@ -724,10 +732,10 @@ describe('discarding changes of a package', () => {
   test('a file unsaved in an open tab is named first with Show tab; its tab keeps its edits, and the clean tab of a discarded file reads it again', async () => {
     await openOrders({ clones: [{ folder: 'orders', files: { 'flows/orders.yaml': FLOW, 'notes.txt': 'one\n' }, edits: { 'flows/orders.yaml': FLOW.replace('in }', 'out }'), 'notes.txt': 'two\n' } }] });
     await openFlow(true);
-    await pick('flows/orders.yaml').click();
+    await pick('Flow orders in flows').click();
     await button('Discard changes…').click();
 
-    const unsaved = discardDialog().getByRole('alert').filter({ hasText: 'flows/orders.yaml is unsaved in an open tab' });
+    const unsaved = discardDialog().getByRole('alert').filter({ hasText: 'Flow orders in flows is unsaved in an open tab' });
     await expect.element(unsaved).toMatchTextContent('The tab keeps its unsaved edits. When it saves them after the discard, the editor finds the file changed on disk, unless the discard left its bytes as they were.');
     await opened(tick());
     await tick().click();
@@ -740,7 +748,7 @@ describe('discarding changes of a package', () => {
 
     await openOrders({ clones: [{ folder: 'orders', files: { 'flows/orders.yaml': FLOW }, edits: { 'flows/orders.yaml': FLOW.replace('in }', 'out }') } }] });
     await openFlow(false);
-    await pick('flows/orders.yaml').click();
+    await pick('Flow orders in flows').click();
     await button('Discard changes…').click();
     await expect.element(discardDialog().getByRole('alert')).not.toBeInTheDocument();
     await opened(tick());
@@ -754,7 +762,7 @@ describe('discarding changes of a package', () => {
   test('a file that gets unsaved edits in an open tab while the dialog is open is named when Discard is pressed, the confirmation is dropped, and nothing is sent', async () => {
     const { folder } = await openOrders({ clones: [{ folder: 'orders', files: { 'flows/orders.yaml': FLOW }, edits: { 'flows/orders.yaml': FLOW.replace('in }', 'out }') } }] });
     await openFlow(false);
-    await pick('flows/orders.yaml').click();
+    await pick('Flow orders in flows').click();
     await button('Discard changes…').click();
     await opened(discardDialog());
     await tick().click();
@@ -762,8 +770,8 @@ describe('discarding changes of a package', () => {
     editFlow!();
     await discardButton('1 file').click();
 
-    await expect.element(discardDialog().getByText('flows/orders.yaml got unsaved edits in an open tab meanwhile: nothing was discarded. Confirm again to discard the version on disk.')).toBeVisible();
-    await expect.element(discardDialog().getByRole('alert').filter({ hasText: 'flows/orders.yaml is unsaved in an open tab' })).toBeVisible();
+    await expect.element(discardDialog().getByText('Flow orders in flows got unsaved edits in an open tab meanwhile: nothing was discarded. Confirm again to discard the version on disk.')).toBeVisible();
+    await expect.element(discardDialog().getByRole('alert').filter({ hasText: 'Flow orders in flows is unsaved in an open tab' })).toBeVisible();
     await expect.element(tick()).not.toBeChecked();
     expect(folder.disk['flows/orders.yaml']).toBe(FLOW.replace('in }', 'out }'));
 
@@ -862,14 +870,15 @@ describe('the remote of a package', () => {
       return 200;
     });
 
-  test('Fetch brings the upstream’s commits and says how far behind the branch is', async () => {
+  test('Fetch brings the upstream’s commits and says how far behind the branch is, naming the upstream the shared repository', async () => {
     await openOrders(behind);
-    await expect.element(inTab().getByText('Up to date with origin/main')).toBeVisible();
+    await expect.element(inTab().getByText('Up to date with the shared repository')).toBeVisible();
 
     await button('Fetch').click();
 
-    await expect.element(page.getByText('Fetched origin/main: 1 behind, 0 ahead')).toBeVisible();
-    await expect.element(inTab().getByText('0 ahead, 1 behind origin/main')).toBeVisible();
+    await expect.element(page.getByText('Fetched the shared repository: 1 behind, 0 ahead')).toBeVisible();
+    await expect.element(inTab().getByText('0 ahead of, 1 behind the shared repository')).toBeVisible();
+    expect(document.body.textContent).not.toContain('origin');
   });
 
   test('Pull is refused while an open tab holds a file of the package with unsaved changes, and Show tab shows it', async () => {
@@ -879,7 +888,7 @@ describe('the remote of a package', () => {
     await button('Pull').click();
 
     await expect.element(page.getByText('Save or discard the unsaved changes first')).toBeVisible();
-    await expect.element(page.getByText(/A pull may change flows\/orders\.yaml, which an open tab holds with unsaved changes; nothing was pulled\./)).toBeVisible();
+    await expect.element(page.getByText(/A pull may change Flow orders in flows, which an open tab holds with unsaved changes; nothing was pulled\./)).toBeVisible();
     expect(folder.head.commit).toBe(ids.get('orders/first'));
     await button('Show tab').click();
     await expect.element(page.getByText('The flow editor of orders/flows/orders.yaml')).toBeVisible();
@@ -900,7 +909,7 @@ describe('the remote of a package', () => {
     gate.release();
 
     expect(await saved).toBe(412);
-    await expect.element(page.getByText(/^Pulled to [0-9a-f]{7}: 2 files changed$/)).toBeVisible();
+    await expect.element(page.getByText('Pulled from the shared repository: 2 files changed')).toBeVisible();
     expect(folder.head.commit).toBe(ids.get('orders/second'));
     expect(folder.disk['flows/orders.yaml']).toBe(FLOW_UPSTREAM);
     await page.getByRole('tab', { name: /^Flow orders/ }).click();
@@ -928,10 +937,10 @@ describe('the remote of a package', () => {
 
   test('Push sends the branch’s commits, and a push the remote rejects says why with git’s lines', async () => {
     await openOrders({ clones: [{ folder: 'orders', commits: ['first', 'local'], upstream: { at: 'first' } }] });
-    await expect.element(inTab().getByText('1 ahead, 0 behind origin/main')).toBeVisible();
+    await expect.element(inTab().getByText('1 ahead of, 0 behind the shared repository')).toBeVisible();
     await button('Push').click();
-    await expect.element(page.getByText(/^Pushed [0-9a-f]{7} to origin\/main$/)).toBeVisible();
-    await expect.element(inTab().getByText('Up to date with origin/main')).toBeVisible();
+    await expect.element(page.getByText('Pushed to the shared repository')).toBeVisible();
+    await expect.element(inTab().getByText('Up to date with the shared repository')).toBeVisible();
     root?.unmount();
     document.body.innerHTML = '';
 
@@ -947,7 +956,7 @@ describe('the remote of a package', () => {
       [{ readOnly: true, clones: [{ folder: 'orders', upstream: { at: 'first' } }] }, 'The server shows the working folder read-only (RAIL8_READ_ONLY is true).', ['Fetch', 'Pull', 'Push']],
       [{ clones: [{ folder: 'orders' }] }, 'The branch has no upstream: push it once in a terminal with git push -u <remote> <branch>.', ['Fetch', 'Pull', 'Push']],
       [{ clones: [{ folder: 'orders', detached: true, upstream: { at: 'first' } }] }, 'HEAD is detached: switch to a branch in a terminal.', ['Fetch', 'Pull', 'Push']],
-      [{ clones: [{ folder: 'orders', upstream: { at: 'first' } }] }, 'Nothing to push: the branch has no commit that origin/main lacks.', ['Push']],
+      [{ clones: [{ folder: 'orders', upstream: { at: 'first' } }] }, 'Nothing to push: the branch has no commit that the shared repository lacks.', ['Push']],
     ];
     for (const [seed, reason, names] of cases) {
       await openOrders(seed);
@@ -988,12 +997,12 @@ describe('the dependencies of a package', () => {
 
     await button('Lock').click();
 
-    await expect.element(page.getByText('Locked 2 dependencies: commit package.lock to keep the pins')).toBeVisible();
+    await expect.element(page.getByText('Locked 2 dependencies: commit the dependency versions to keep the pins')).toBeVisible();
     await expect.element(page.getByText(`inventory 1.0.0: inventory at ${inventory}; stock 1.0.0: stock at ${stock}`)).toBeVisible();
     await expect.element(dependencyRow('inventory')).toMatchTextContent(`inventory1.0.0inventory ${inventory}inventory ${inventory}Pinned${inventory}`);
     expect(folder.disk['package.lock']).toContain(`commit: "${ids.get('stock/first')}"`);
     await page.getByRole('tab', { name: 'Changes (1)' }).click();
-    await expand(changeRow('package.lock'));
+    await expand(changeRow('Dependency versions'));
     const pinned = page.getByRole('table', { name: 'Dependencies of orders/package.lock' }).getByRole('row').filter({ hasText: 'stock' });
     await expect.element(pinned).toMatchTextContent(new RegExp(`^stocknone1\\.0\\.0nonestock at ${ids.get('stock/first')}, sha256:[0-9a-f]{64}Added$`));
   });
@@ -1063,7 +1072,7 @@ describe('the dependencies of a package', () => {
 
     await button('Lock').click();
 
-    await expect.element(page.getByText('Locked 1 dependency: commit package.lock to keep the pins')).toBeVisible();
+    await expect.element(page.getByText('Locked 1 dependency: commit the dependency versions to keep the pins')).toBeVisible();
     expect(folder.disk['package.lock']).toBe(lockText(pinned.pins.filter((p) => p.name === 'inventory')));
   });
 });
@@ -1086,7 +1095,7 @@ describe('where a package is used', () => {
     });
     await page.getByRole('tab', { name: 'Used by (2)' }).click();
 
-    await expect.element(page.getByText('Packages the node at 127.0.0.1:8081 runs that pin this one')).toBeVisible();
+    await expect.element(page.getByText('Packages this node runs that pin this one')).toBeVisible();
     const second = ids.get('orders/second')!.slice(0, 7);
     const first = ids.get('orders/first')!.slice(0, 7);
     await expect.element(usedRow('billing')).toMatchTextContent(`billing1.0.01.0.0 ${second}second22 days agoSame as runningBehind 1`);
@@ -1097,13 +1106,13 @@ describe('where a package is used', () => {
     await openOrders({ clones: [{ folder: 'orders' }], node: 'silent' });
     await page.getByRole('tab', { name: 'Used by', exact: true }).click();
 
-    await expect.element(page.getByText('The node at 127.0.0.1:8081 does not answer').last()).toBeVisible();
+    await expect.element(page.getByText('This node does not answer').last()).toBeVisible();
     await expect.element(table()).not.toBeInTheDocument();
   });
 
   test('says when no package the node runs pins it', async () => {
     await openOrders({ clones: [{ folder: 'orders' }, { folder: 'billing' }], node: [{ repository: 'billing', commit: 'first' }] });
     await page.getByRole('tab', { name: 'Used by (0)' }).click();
-    await expect.element(page.getByText('No package the node at 127.0.0.1:8081 runs pins this one.')).toBeVisible();
+    await expect.element(page.getByText('No package this node runs pins this one.')).toBeVisible();
   });
 });
