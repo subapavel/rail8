@@ -173,7 +173,8 @@ class TwoNodeWorkEventsIT {
         EventNode started() {
             int before = claims.calls.get();
             worker.start();
-            until(() -> claims.calls.get() == before + 1 && claims.answered.get() == before + 1, () -> "the start claim of " + id + " answered");
+            assertEquals(before + 1, claims.calls.get(), "the start claim of " + id);
+            PgIntakeHandoffIT.claimsTakenIn(workers, () -> "the worker of " + id + " took in its start claim's answer");
             return this;
         }
 
