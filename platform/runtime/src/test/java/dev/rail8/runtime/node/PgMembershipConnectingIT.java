@@ -130,7 +130,7 @@ class PgMembershipConnectingIT {
     void aConnectThatFailsIsTriedAgainByTheNextCall() {
         admin.query("create role flaky login password 'right'").execute().await();
         try {
-            admin.query("grant select, insert, update on nodes, work to flaky").execute().await();
+            admin.query("grant select, insert, update on nodes, work, inputs to flaky").execute().await();
             PgMembership m = connecting(options().setUser("flaky").setPassword("wrong"));
             failure(m.join("n-f", L));   // refused: the password is not the role's
             admin.query("alter role flaky password 'wrong'").execute().await();
