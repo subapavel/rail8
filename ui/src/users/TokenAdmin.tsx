@@ -6,6 +6,7 @@ import { useText } from '../language';
 import { MountedModal } from '../MountedModal';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
+import { ActionIcon } from '../rows';
 import { Allowed } from '../SessionGate';
 import type { Ceiling, Token, Tokens, TokensApi } from './api';
 import { tokenColumns, TOKENS_PAGE_SIZE } from './tokenColumns';
@@ -70,7 +71,9 @@ export function TokenAdmin({ api }: { api: TokensApi }) {
           headerBordered
           extra={
             <Allowed action="token.ceiling">
-              <Button onClick={() => setChanging(listed)}>{t('users.ceiling.change')}</Button>
+              <Button icon={<ActionIcon name="edit" />} onClick={() => setChanging(listed)}>
+                {t('users.ceiling.change')}
+              </Button>
             </Allowed>
           }
         >
