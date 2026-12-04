@@ -2,7 +2,6 @@ package dev.rail8.runtime.plugin;
 
 import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
 import dev.rail8.api.adapter.Sends;
@@ -99,9 +98,6 @@ final class Adapters {
                     : "declares a send side but does not implement Sends"));
         }
         Optional<ReceiveSide> in = d.receive();
-        if (in.isPresent() && in.get().mode() == Mode.ROUNDS) {
-            throw new IllegalArgumentException(at + "declares ROUNDS, which this node runs once the poll scheduler exists");
-        }
         if (in.isPresent() && in.get().isOnNodePort()) {
             if (!d.forms().flow().has(HttpIngress.ADDRESS.name())) {
                 throw new IllegalArgumentException(at + "receives on the node's HTTP port, but its flow form has no HttpIngress.ADDRESS");

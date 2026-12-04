@@ -104,7 +104,7 @@ class AdminServerTargetsTest {
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
         deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq,
                 queue, () -> 0L, new InMemoryDeploymentStore(), new SequentialIntake(messages, queue),
-                new OneNodeInputs(), targets);
+                new OneNodeInputs(rt.clock()), targets);
     }
 
     @AfterEach
