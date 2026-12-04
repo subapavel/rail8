@@ -489,9 +489,10 @@ class PgWorkQueueIT {
         assertTrue(queue.hold(h1.seq(), h1.attempts()).await(), "fixture");
         assertTrue(queue.release(h1.seq()).await(), "witness: a held row is released");
         assertFalse(queue.release(h1.seq()).await(), "released already: no longer held");
-        assertTrue(queue.complete(h1.seq(), h1.attempts()).await(),
-                "D-074: a released row keeps its attempts, so its last holder's token stays current until the next claim");
-        assertFalse(queue.release(h1.seq()).await(), "completed: unknown");
+        assertFalse(queue.complete(h1.seq(), h1.attempts()).await(),
+                "a released row keeps its attempts but has no holder: its last holder's settle lands nowhere");
+        assertEquals(1, row(h1.seq()).getInteger("attempts"), "and changes nothing");
+        assertTrue(queue.claim("w3", "t", 10, LEASE).await().stream().anyMatch(i -> i.seq() == h1.seq()), "h1 is claimable at once");
     }
 
     /** a1 held blocks a2 behind it; released, a1 is the key's next hand-out, and a2 follows only once a1 completed. */

@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -464,8 +465,9 @@ class InMemoryWorkQueueTest {
         assertTrue(queue.hold(h1.seq(), h1.attempts()).await(), "fixture");
         assertTrue(queue.release(h1.seq()).await(), "witness: a held row is released");
         assertFalse(queue.release(h1.seq()).await(), "released already: no longer held");
-        assertTrue(queue.complete(h1.seq(), h1.attempts()).await(),
-                "D-074: a released row keeps its attempts, so its last holder's token stays current until the next claim");
+        assertFalse(queue.complete(h1.seq(), h1.attempts()).await(),
+                "a released row keeps its attempts but has no holder: its last holder's settle lands nowhere");
+        assertEquals(List.of("l1", "q1", "h1"), queue.snapshot().stream().map(WorkQueue.Item::messageId).toList(), "and removes nothing");
         assertFalse(queue.release(h1.seq()).await(), "completed: unknown");
     }
 
@@ -687,7 +689,8 @@ class InMemoryWorkQueueTest {
      * eligible (not held, no live lease, the oldest remaining row of its key, held rows included; seq order, up to max) — so a held
      * row is never handed out and blocks the rows behind it, and a released row is claimable at once, before them; each hand-out counts
      * one more attempt on top of what the row kept through its release; a hold, a release and a completion answer exactly when the
-     * model says (Q-1: a completion removes only the current holder's row, never a held one);
+     * model says (a hold or a completion lands only on the current holder's row: never a held one, never one released and not
+     * claimed since);
      * after every step the held listing, walked a page at a time, is the model's held rows in seq order with their hold instant. At
      * the end every held row is released and the queue drains to empty: nothing stays blocked once released.
      */
@@ -702,6 +705,7 @@ class InMemoryWorkQueueTest {
         Map<Long, Integer> attempts = new HashMap<>();
         Map<Long, Instant> until = new HashMap<>();
         TreeMap<Long, Instant> heldAt = new TreeMap<>();
+        Set<Long> released = new HashSet<>();                    // released and not claimed since: no holder, so no settle lands
         List<WorkQueue.Item> handed = new ArrayList<>();
         List<Long> seqs = new ArrayList<>();
         for (WorkQueue.Item it : q.snapshot()) {
@@ -725,13 +729,15 @@ class InMemoryWorkQueueTest {
                         assertEquals(counted, it.attempts(), at + ": attempts count every hand-out, kept through a release: " + it);
                         attempts.put(it.seq(), counted);
                         until.put(it.seq(), clock.instant().plus(LEASE));
+                        released.remove(it.seq());
                         handed.add(it);
                     }
                 }
                 case HoldIt hold -> {
                     if (handed.isEmpty()) continue;
                     WorkQueue.Item it = handed.get(hold.pick() % handed.size());
-                    boolean expected = rows.containsKey(it.seq()) && !heldAt.containsKey(it.seq()) && attempts.get(it.seq()) == it.attempts();
+                    boolean expected = rows.containsKey(it.seq()) && !heldAt.containsKey(it.seq()) && !released.contains(it.seq())
+                            && attempts.get(it.seq()) == it.attempts();
                     assertEquals(expected, q.hold(it.seq(), it.attempts()).await(), at + ": hold of " + it);
                     if (expected) heldAt.put(it.seq(), clock.instant());
                 }
@@ -743,13 +749,14 @@ class InMemoryWorkQueueTest {
                     if (expected) {
                         heldAt.remove(seq);
                         until.remove(seq);
+                        released.add(seq);
                     }
                 }
                 case Finish finish -> {
                     if (handed.isEmpty()) continue;
                     WorkQueue.Item it = handed.get(finish.pick() % handed.size());
                     long seq = it.seq();
-                    boolean expected = rows.containsKey(seq) && !heldAt.containsKey(seq) && attempts.get(seq) == it.attempts();
+                    boolean expected = rows.containsKey(seq) && !heldAt.containsKey(seq) && !released.contains(seq) && attempts.get(seq) == it.attempts();
                     assertEquals(expected, q.complete(seq, it.attempts()).await(), at + ": complete of " + it + " removes exactly the current holder's row");
                     if (expected) {
                         rows.remove(seq);

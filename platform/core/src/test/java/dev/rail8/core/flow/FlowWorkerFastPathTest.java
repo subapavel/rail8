@@ -570,30 +570,34 @@ class FlowWorkerFastPathTest {
         assertEquals(4, claims.get(claims.size() - 1).max, "nothing runs: the claim asks for the whole max: " + claims);
     }
 
-    /** A fast path whose answer fails fails the round; nothing is taken and A1 is left to its lease. */
+    /**
+     * A fast path that fails, the rows untouched, is sent again a second later as a plain complete, never as a fast path: A1 is
+     * completed and nothing is taken with it; the round succeeds, and the chain's end claims A2, which runs once.
+     */
     @Test
-    void aFailedFastPathFailsTheRound() throws Exception {
+    void aFailedFastPathIsSentAgainAsAPlainComplete() throws Exception {
         FlowBuilder b = l.builder();
         FlowDefinition def = Line.def(4, STEPS);
         Delivery delivery = b.delivery(def, NO_FILES);
         Envelope a1 = l.accept(delivery, "A", null);
-        l.accept(delivery, "A", null);
+        Envelope a2 = l.accept(delivery, "A", null);
         FlowWorker w1 = l.worker(b, def, "w1", policy(5, 32));
-        IllegalStateException cause = new IllegalStateException("pg away");
-        l.queue.failNextTake(cause);
+        l.queue.failNextTake(new IllegalStateException("pg away"));
         l.gate.open();
 
         Future<Integer> round = w1.poll();
+        until(() -> !logs.at(Level.WARNING, "sent again under the same attempt").isEmpty(), () -> "the fast path failed: " + l.queue.events());
+        l.rt.clock().advance(Duration.ofSeconds(1));
         until(round::isComplete, () -> "the round ends: " + l.queue.events());
+        assertTrue(round.succeeded(), "the plain complete sent again landed: " + round);
+        until(() -> l.rows.size() == 0 && w1.unsettled() == 0, () -> "A2 claimed and run: " + l.queue.events());
 
-        assertTrue(round.failed(), "a fast path that fails fails the round: " + round);
-        assertSame(cause, round.cause());
         l.gate.joinPassed();
-        until(() -> l.recorded.claimsInFlight() == 0, () -> "claims answered");
-        assertEquals(List.of("take 1@1 -> failed"), l.queue.settles(), "tried once, never as a plain complete after it");
-        assertEquals(List.of(a1.id()), l.sentIds());
-        assertEquals(1, l.attemptsOf(1), "A1 is left to its lease");
-        assertEquals(0, l.attemptsOf(2), "A2 was not taken");
+        assertEquals(List.of("take 1@1 -> failed", "complete 1@1 -> true", "take 2@1 -> none"), l.queue.settles(),
+                "A1 sent again as a plain complete; A2's own chain by the fast path");
+        assertTrue(l.queue.claims().contains("claim w1 -> [2@1]"), "A2 handed out by a claim, once: " + l.queue.claims());
+        assertEquals(List.of(a1.id(), a2.id()), l.sentIds(), "each message ran once");
+        assertEquals(0, w1.staleSettles());
     }
 
     /** Stopped while A1 runs: A1 is completed plainly, A2 is not taken, and nothing polls. */

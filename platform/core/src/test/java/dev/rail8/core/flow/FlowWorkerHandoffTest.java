@@ -392,10 +392,12 @@ class FlowWorkerHandoffTest {
         w.fence.set(false);
         slot.run(leased);   // a reserved slot is never refused (A5)
         w.finish(in.id());
+        until(() -> !logs.at(java.util.logging.Level.WARNING, "sent again under the same attempt").isEmpty(), () -> "the settle withheld: " + logs.all());
+        for (int s = 0; s <= LEASE.multipliedBy(2).toSeconds(); s++) w.rt.clock().advance(Duration.ofSeconds(1));   // its window
         until(() -> w1.unsettled() == 0, () -> "the fenced run ended");
-        assertEquals(List.of(), w.queue.completeCalls(), "run fenced: its settle is skipped under the closed fence");
+        assertEquals(List.of(), w.queue.completeCalls(), "run fenced: its settle is withheld under the closed fence, every try");
         assertEquals(1, w.row(in.id()).attempts(), "the row stays, leased as written, for whoever runs it next");
-        assertEquals(1, logs.at(java.util.logging.Level.WARNING, "fence is closed").size(), logs.all().toString());
+        assertEquals(1, logs.at(java.util.logging.Level.WARNING, "left unsettled for whoever runs it next").size(), logs.all().toString());
     }
 
     @Test

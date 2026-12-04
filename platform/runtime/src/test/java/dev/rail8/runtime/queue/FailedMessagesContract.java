@@ -154,6 +154,19 @@ public abstract class FailedMessagesContract {
         assertEquals(Optional.of("k3"), last.next().map(WorkQueue.Item::messageId), "then k3");
     }
 
+    /**
+     * A retry hands the stopped row back in place, its attempts kept and no holder: every settle its last holder sends under that
+     * token answers false or stale and changes nothing; the row's next hand-out is the next attempt.
+     */
+    @Test
+    void aRowRetriedInPlaceTakesNoSettleOfItsLastHolder() {
+        WorkQueue.Item k1 = stopped("k1", "K");
+        done(await(failed().retry("k1", "t", "K", 1, BY)));
+        WorkQueueContract.noSettleLands(queue, dlq(), k1, "retried in place");
+        WorkQueue.Item again = claimedOne("n2");
+        assertEquals(List.of(k1.seq(), k1.attempts() + 1), List.of(again.seq(), again.attempts()), "the row as it was, handed out as its next attempt");
+    }
+
     /** A retried message that fails again stops its key again, and is retried again as one more attempt. */
     @Test
     void aRetriedMessageThatFailsAgainStopsAgain() {
