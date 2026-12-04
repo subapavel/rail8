@@ -7,6 +7,8 @@ import dev.rail8.api.Presented;
 import dev.rail8.api.Refused;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.testkit.FakeRuntime;
+import dev.rail8.testkit.OneContext;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
@@ -41,6 +43,7 @@ class HttpConsumerEntryTest {
 
     static Vertx vertx;
     static HttpClientAgent raw;
+    static Context rawContext;   // every call of raw starts on it
     static SharedHttpPort port;
     final FakeRuntime rt = FakeRuntime.create();
     final HttpComponent http = new HttpComponent(vertx, rt.blobs(), rt.ids(), rt.timer(), port);
@@ -56,6 +59,7 @@ class HttpConsumerEntryTest {
     static void start() {
         vertx = Vertx.vertx();
         raw = vertx.createHttpClient();
+        rawContext = vertx.getOrCreateContext();
         port = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
     }
 
@@ -83,9 +87,9 @@ class HttpConsumerEntryTest {
     /** {@code status content-type body} of a request with {@code body} and the Basic credential of {@code user}. */
     String call(HttpMethod method, String body, String user) {
         String basic = "Basic " + Base64.getEncoder().encodeToString((user + ":pw").getBytes(StandardCharsets.UTF_8));
-        return raw.request(new RequestOptions().setMethod(method).setAbsoluteURI(consumer.url().orElseThrow().toString()))
+        return OneContext.call(rawContext, () -> raw.request(new RequestOptions().setMethod(method).setAbsoluteURI(consumer.url().orElseThrow().toString()))
                 .compose(req -> { req.putHeader("authorization", basic); return body == null ? req.send() : req.send(Buffer.buffer(body)); })
-                .compose(res -> res.body().map(b -> res.statusCode() + " " + res.getHeader("content-type") + " " + b)).await();
+                .compose(res -> res.body().map(b -> res.statusCode() + " " + res.getHeader("content-type") + " " + b))).await();
     }
 
     static final String UNKNOWN = "401 application/json {\"code\":\"unknown-caller\",\"error\":\"the caller is not known\"}";

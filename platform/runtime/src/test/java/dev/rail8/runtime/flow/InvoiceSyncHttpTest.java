@@ -24,6 +24,8 @@ import dev.rail8.schemas.Documents;
 import dev.rail8.steps.validate.XsdValidate;
 import dev.rail8.steps.xslt.SaxonXml;
 import dev.rail8.testkit.FakeRuntime;
+import dev.rail8.testkit.OneContext;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
@@ -87,6 +89,7 @@ class InvoiceSyncHttpTest {
     static Vertx vertx;
     static SharedHttpPort httpPort;
     static HttpClientAgent caller;
+    static Context callerContext;   // every call of caller starts on it
     static Buffer invoice;
     static Buffer ack;
     static JsonObject flowDoc;
@@ -110,6 +113,7 @@ class InvoiceSyncHttpTest {
     static void start() throws IOException {
         vertx = Vertx.vertx();
         caller = vertx.createHttpClient();
+        callerContext = vertx.getOrCreateContext();
         httpPort = SharedHttpPort.loopback(vertx, Map.of("http", HttpComponent.PREFIX)).await();
         invoice = Buffer.buffer(Files.readAllBytes(DEMO.resolve("fixtures/sample-invoice.xml")));
         ack = Buffer.buffer(Files.readAllBytes(DEMO.resolve("fixtures/partner-ack.xml")));
@@ -225,14 +229,14 @@ class InvoiceSyncHttpTest {
      * no answer within {@link #BOUND_SECONDS}. The request also carries {@code headers}, names and values in turn.
      */
     Answer post(Buffer body, String... headers) {
-        CompletableFuture<Answer> answer = caller.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI("http://127.0.0.1:" + port + "/http/in"))
+        CompletableFuture<Answer> answer = OneContext.call(callerContext, () -> caller.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI("http://127.0.0.1:" + port + "/http/in"))
                 .compose(req -> {
                     req.putHeader("content-type", "application/xml");
                     req.putHeader("x-request-id", "r-42");
                     for (int i = 0; i < headers.length; i += 2) req.headers().add(headers[i], headers[i + 1]);
                     return req.send(body);
                 })
-                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.getHeader("content-type"), b.toString(), res.getHeader("x-message-id"))))
+                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.getHeader("content-type"), b.toString(), res.getHeader("x-message-id")))))
                 .toCompletionStage().toCompletableFuture();
         Throwable requestFailed = null;
         try {
