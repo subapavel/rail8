@@ -118,7 +118,7 @@ class DeploymentsConnectionsTest {
         deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq, queue,
                 () -> 0L, pool, new SequentialIntake(messages, queue, workers, "node-1"), new OneNodeInputs(),
                 new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), () -> true, workers, WorkSignals.NONE,
-                new InMemoryCache(rt.clock(), InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), 0, env);
+                new InMemoryCache(rt.clock(), InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), 0, env, () -> 0L);
         return deployments;
     }
 
