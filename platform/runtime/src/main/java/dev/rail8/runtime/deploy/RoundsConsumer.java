@@ -4,6 +4,7 @@ import dev.rail8.api.Consumer;
 import dev.rail8.api.Timer;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.core.node.Inputs;
+import dev.rail8.core.node.Schedule;
 import dev.rail8.runtime.adapter.InputGate;
 import dev.rail8.runtime.adapter.RoundsInput;
 import io.vertx.core.Future;
@@ -63,6 +64,7 @@ final class RoundsConsumer implements Consumer, Claimer {
     private final String node;
     private final String place;
     private final String revision;
+    private final Schedule schedule;
     private final HeldConsumer.Places places;
     private final Supplier<Future<Optional<Duration>>> barrier;
     private final Function<BooleanSupplier, Consumer> build;
@@ -102,6 +104,7 @@ final class RoundsConsumer implements Consumer, Claimer {
      * @param node the node's id, which a stalled round's ERROR names
      * @param place the place: the connection's key and the input's place fields
      * @param revision the flow's hash: the node claims the place for this revision
+     * @param schedule the schedule of the flow's rounds, which its claims carry
      * @param barrier whether the generation may start now: empty while barred, else how long it waits first
      * @param build builds the part's consumer, a {@link RoundsInput}; an at-least-once save asks the supplier it is given as its
      *              last check: a round holds the place and the node's fence is open
@@ -110,13 +113,14 @@ final class RoundsConsumer implements Consumer, Claimer {
      * @param period how often a barred generation asks again, and how often a running round reads the fence for its log
      * @param scrubbed what a failure is logged and recorded as
      */
-    RoundsConsumer(String flow, String node, String place, String revision, HeldConsumer.Places places, Supplier<Future<Optional<Duration>>> barrier,
+    RoundsConsumer(String flow, String node, String place, String revision, Schedule schedule, HeldConsumer.Places places, Supplier<Future<Optional<Duration>>> barrier,
                    Function<BooleanSupplier, Consumer> build, BooleanSupplier fence, Duration bound, Duration period, Timer timer,
                    UnaryOperator<Throwable> scrubbed) {
         this.flow = Objects.requireNonNull(flow, "flow");
         this.node = Objects.requireNonNull(node, "node");
         this.place = Objects.requireNonNull(place, "place");
         this.revision = Objects.requireNonNull(revision, "revision");
+        this.schedule = Objects.requireNonNull(schedule, "schedule");
         this.places = Objects.requireNonNull(places, "places");
         this.barrier = Objects.requireNonNull(barrier, "barrier");
         this.build = Objects.requireNonNull(build, "build");
@@ -158,6 +162,10 @@ final class RoundsConsumer implements Consumer, Claimer {
 
     @Override public Mode mode() {
         return Mode.ROUNDS;
+    }
+
+    @Override public Schedule schedule() {
+        return schedule;
     }
 
     @Override public synchronized boolean claiming() {

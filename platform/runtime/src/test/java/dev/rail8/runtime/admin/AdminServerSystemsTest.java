@@ -87,7 +87,7 @@ class AdminServerSystemsTest {
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
         deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq,
                 queue, () -> 0L, new InMemoryDeploymentStore(), new SequentialIntake(messages, queue),
-                new OneNodeInputs(), new Targets(new Targets.Limit(3, Duration.ofMillis(750)), Map.of(), rt.timer()));
+                new OneNodeInputs(rt.clock()), new Targets(new Targets.Limit(3, Duration.ofMillis(750)), Map.of(), rt.timer()));
     }
 
     @AfterEach
