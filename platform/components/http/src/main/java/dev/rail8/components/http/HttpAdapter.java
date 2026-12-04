@@ -142,8 +142,8 @@ public final class HttpAdapter implements Receives, Sends {
     static final Field<Long> POOL_SIZE = Field.integer("poolSize", "Pool size", "How many connections to the partner are kept open at most.")
             .range(1, Integer.MAX_VALUE).byDefault(8).out();
     /** A send step's path under the connection's url. Optional, so a send reads it with {@code find}. */
-    static final Field<String> SEND_PATH = Field.text("path", "Path", "The path a send goes to, joined to the path of the connection's url, such as /orders. "
-            + "None: the url as it is.").pattern("/.*").expression(Escape.PATH).out();
+    static final Field<String> SEND_PATH = Field.text("path", "Path", "The path a send goes to, joined to the path of the connection's URL, such as /orders. "
+            + "None: the URL as it is.").pattern("/.*").expression(Escape.PATH).out();
 
     /**
      * The forms: the connection says where the partner is (url, timeout, pool), the flow says the input's address and the
