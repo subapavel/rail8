@@ -89,7 +89,8 @@ public final class InMemoryInputs implements Inputs {
 
     /**
      * What a deploy writes for an exclusive place: the row made, or its flow, revision and mode replaced and its gone mark
-     * cleared; a holding it carries stays as it is.
+     * cleared; a holding it carries stays as it is. A row in {@link Mode#ROUNDS} needs a schedule: {@link #put(Placed)}, so
+     * this refuses that mode.
      */
     public void put(String place, String flow, String revision, Mode mode) {
         put(new Placed(place, flow, revision, mode, null));
@@ -163,11 +164,16 @@ public final class InMemoryInputs implements Inputs {
                 : old.deployed(input.flow(), input.revision(), input.mode()));
     }
 
-    /** What an undeploy writes: no deployed flow uses {@code place} any more, and it is never granted; its holding stays. */
+    /**
+     * What an undeploy writes: no deployed flow uses {@code place} any more, it is never granted, and its pause ends; its holding
+     * stays.
+     */
     public void gone(String place) {
         synchronized (members) {
             Row r = rows.get(place);
-            if (r != null) rows.put(place, r.undeployed());
+            if (r == null) return;
+            r.rounds().paused = false;
+            rows.put(place, r.undeployed());
         }
     }
 

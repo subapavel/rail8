@@ -292,7 +292,7 @@ public final class PgInputs implements Inputs {
     }
 
     /** A schedule from its canonical text, as stored. */
-    public static Schedule schedule(String canonical) {
+    private static Schedule schedule(String canonical) {
         return Schedule.parse(new JsonObject(canonical).getMap());
     }
 
