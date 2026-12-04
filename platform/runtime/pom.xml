@@ -13,7 +13,7 @@
   <artifactId>rail8-runtime</artifactId>
   <packaging>jar</packaging>
   <name>Rail8 :: runtime</name>
-  <description>Vert.x bootstrap, endpoint verticles, Postgres stores, the body journal, Valkey poller leases, the package repositories, admin API.</description>
+  <description>Vert.x bootstrap, endpoint verticles, Postgres stores, the body journal, the Valkey cache of custom code, the package repositories, admin API.</description>
 
   <build>
     <resources>
@@ -144,7 +144,7 @@
       <groupId>io.vertx</groupId>
       <artifactId>vertx-web</artifactId>
     </dependency>
-    <!-- poller leases in Valkey (D-083, P2-02L); version from vertx-stack-depchain -->
+    <!-- the cache of custom code in Valkey; version from vertx-stack-depchain -->
     <dependency>
       <groupId>io.vertx</groupId>
       <artifactId>vertx-redis-client</artifactId>

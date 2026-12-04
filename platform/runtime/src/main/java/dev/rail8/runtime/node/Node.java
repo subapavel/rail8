@@ -40,9 +40,6 @@ import dev.rail8.runtime.journal.SegmentSweeper;
 import dev.rail8.runtime.journal.peer.PeerIdentity;
 import dev.rail8.runtime.journal.peer.PeerReads;
 import dev.rail8.runtime.journal.peer.PeerServer;
-import dev.rail8.runtime.lease.InMemoryPollerLeases;
-import dev.rail8.runtime.lease.PollerLeases;
-import dev.rail8.runtime.lease.ValkeyPollerLeases;
 import dev.rail8.runtime.plugin.Plugins;
 import dev.rail8.runtime.queue.PgFailedMessages;
 import dev.rail8.runtime.queue.PgWorkQueue;
@@ -114,8 +111,9 @@ import java.util.function.Supplier;
  * {@code default} tenant's key, their refs in the work pool, bounded by {@code RAIL8_BLOB_DURABLE_MAX}; no spool; a body in another
  * live node's journal read through the peer link) and states its notices once — the profile's, one journal copy and, when no
  * other member is live, that nobody takes its items over —, opens the stores (the work queue claiming only what this journal holds) and
- * the poller leases and the cache of custom code (in the Valkey of {@code RAIL8_VALKEY_URI}, each over a client of its own the
- * node builds; without it in the node's memory, with one WARNING), builds the {@link Deployments} over them and the node's
+ * the cache of custom code (in the Valkey of {@code RAIL8_VALKEY_URI}, over a client the node builds; without it in the node's
+ * memory, with one WARNING), builds the {@link Deployments} over them, the node's holdings of its exclusive inputs in the
+ * {@code inputs} table ({@link PgInputs}) and the node's
  * one {@link Targets} ({@code RAIL8_TARGET_*}: every flow it builds sends under it, across packages and versions), starts the
  * {@link CpuSampler} when {@code RAIL8_CPU_SAMPLING} sets a period, binds the HTTP port — until the start returns it answers
  * 503 for every path no mount takes, after that 503 for the path of a flow deployed here whose consumer has not mounted it at the
@@ -136,8 +134,8 @@ import java.util.function.Supplier;
  * and its connection, then the sampler, then the work queue's completion batch, then the work events, then the peer link (its reads,
  * then its listener), then the journal, the store, the intake pool, the work pool, the access pool, the counts' pool, the Valkey client — so nothing is left running, listening
  * or pooled; {@code /ready}'s lifecycle is UP only once the start returns. {@code close} first marks the node not ready
- * ({@code /ready} 503), then closes the deployments — no deploy is taken any more and every deployed flow stops within {@code RAIL8_STOP_DEADLINE}, its lease
- * released, while the admin port still answers; a request a consumer took on the HTTP port and has not answered by that deadline is
+ * ({@code /ready} 503), then closes the deployments — no deploy is taken any more and every deployed flow stops within {@code RAIL8_STOP_DEADLINE}, its
+ * exclusive input released, while the admin port still answers; a request a consumer took on the HTTP port and has not answered by that deadline is
  * reset — then closes the HTTP port, then stops renewing the node lease and closes its connection (the row expires;
  * a peer or the next start takes the items over), then closes the sampler (if one runs), then stops the admin server, then closes the retention job (no next run; the
  * batch in flight commits or rolls back first), then the sweeper (its pass in flight ends first), then the work queue's completion
@@ -160,8 +158,7 @@ public final class Node implements AutoCloseable {
 
     /**
      * The connections of the Valkey client of the cache of custom code, and the commands it queues when all are busy: every get
-     * is a round trip, and a full queue fails the call at once, so the node loads on its own. The poller leases have a client
-     * of their own, which the cache never holds up.
+     * is a round trip, and a full queue fails the call at once, so the node loads on its own.
      */
     private static final int CACHE_CONNECTIONS = 16;
     private static final int CACHE_QUEUED = 256;
@@ -197,7 +194,7 @@ public final class Node implements AutoCloseable {
     private final Pool access;
     /** The counts' pool: the counts by status of the list of messages, so a count never takes a connection from the work pool. */
     private final Pool counts;
-    /** Closes the Valkey client of the poller leases; nothing when they are held in memory. */
+    /** Closes the Valkey client of the cache of custom code; nothing when it is held in memory. */
     private final Runnable closeValkey;
     private final Runnable closeSignals;
     /** Closes the work queue's completion batch: what was handed over is answered through the open pool. */
@@ -376,27 +373,15 @@ public final class Node implements AutoCloseable {
                 return d == null ? Set.of() : d.unrecorded();
             });
             closeWork = () -> work.close().await();
-            PollerLeases leases;
             Caches caches;   // the cache of custom code
-            if (config.leases().valkey().isPresent()) {
-                String uri = config.leases().valkey().get().toString();
-                Redis valkey = Redis.createClient(vertx, uri);   // each client connects on its first command
-                Redis cached = Redis.createClient(vertx, new RedisOptions().setConnectionString(uri)
-                        .setMaxPoolSize(CACHE_CONNECTIONS).setMaxPoolWaiting(CACHE_QUEUED));
-                closeValkey = () -> {
-                    try {
-                        cached.close().await();
-                    } finally {
-                        valkey.close().await();
-                    }
-                };
-                leases = new ValkeyPollerLeases(valkey);
+            if (config.cache().valkey().isPresent()) {
+                Redis cached = Redis.createClient(vertx, new RedisOptions().setConnectionString(config.cache().valkey().get().toString())
+                        .setMaxPoolSize(CACHE_CONNECTIONS).setMaxPoolWaiting(CACHE_QUEUED));   // it connects on its first command
+                closeValkey = () -> cached.close().await();
                 caches = new ValkeyCache(cached, master, config.nodeId(), clock, timer, ids);   // sealed under the master key the pool shares
             } else {
-                LOG.log(System.Logger.Level.WARNING, "RAIL8_VALKEY_URI is not set: this node holds its poller leases and the cache of custom "
-                        + "code in its own memory. Alone that is enough; two such nodes on one polling endpoint both poll it (duplicates, never "
-                        + "a loss), and each loads what its steps cache on its own: give a pool of nodes one Valkey");
-                leases = new InMemoryPollerLeases(clock);
+                LOG.log(System.Logger.Level.WARNING, "RAIL8_VALKEY_URI is not set: this node holds the cache of custom code in its own memory, "
+                        + "and each node loads what its steps cache on its own: give a pool of nodes one Valkey");
                 caches = new InMemoryCache(clock, InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES);
             }
             // an at-least-once ingress saves its body, its record and its item in one transaction
@@ -435,7 +420,7 @@ public final class Node implements AutoCloseable {
             };
             Deployments restored = new Deployments(withStore, runtime, byScheme, clock, timer, stepFactories, expressions, messages, dlq, work,
                     Meter.system(), PgDeploymentStore.connecting(pool, vertx, connectOptions(pg, "deploy", config.nodeId()), store, timer, config.stopDeadline()),
-                    intake, leases,
+                    intake, new PgInputs(pool),
                     new Targets(config.targets().defaults(), config.targets().overrides(), timer), lease, workers, signals, caches,
                     epoch.get(), environment);   // the node's one Targets and fence; its rows of what it runs are written as the joined epoch
             deployments = restored;

@@ -33,9 +33,9 @@ import java.util.function.UnaryOperator;
  * starts the count again: its next delay is {@link #FIRST}. There is no limit on the attempts.
  *
  * <p>An inner consumer whose start failed or which broke is stopped at once; one whose start had not completed at the bound
- * is stopped once that start completes. The next attempt builds its consumer only once that stop settled, so two consumers
- * of one endpoint never run at once: for a polling consumer the wait has no bound, for any other it ends after {@code bound}
- * (a WARNING; a second listener on one port fails its start and is tried again). A break is read only from the inner that
+ * is stopped once that start completes. The next attempt builds its consumer once that stop settled, or after {@code bound}
+ * (a WARNING; a second listener on one port fails its start and is tried again, and a second generation of an input that
+ * receives on one node at a time waits for the first's holding: {@link HeldConsumer}). A break is read only from the inner that
  * runs: one that completes before its start succeeded counts right after it, and one of an inner that no longer runs is
  * ignored.
  *
@@ -71,7 +71,6 @@ final class RestartingConsumer implements Consumer {
 
     private final String flow;
     private final Supplier<Consumer> fresh;
-    private final boolean polls;
     private final Duration bound;
     private final Timer timer;
     private final Clock clock;
@@ -110,16 +109,14 @@ final class RestartingConsumer implements Consumer {
      * @param flow the flow's qualified id, for the logs
      * @param first the consumer the first attempt starts; null to build it from {@code fresh} too, a failure of that build a failed start
      * @param fresh builds the consumer of every later attempt
-     * @param polls whether the consumer polls under a lease: the next attempt then waits for the previous stop without a bound
-     * @param bound how long an attempt's start may take, and how long the next attempt waits for the previous stop otherwise
+     * @param bound how long an attempt's start may take, and how long the next attempt waits for the previous stop
      * @param scrubbed what a failure is logged as: a copy with each secret value replaced by its reference when it holds one
      */
-    RestartingConsumer(String flow, Consumer first, Supplier<Consumer> fresh, boolean polls, Duration bound, Timer timer, Clock clock,
+    RestartingConsumer(String flow, Consumer first, Supplier<Consumer> fresh, Duration bound, Timer timer, Clock clock,
                        UnaryOperator<Throwable> scrubbed) {
         this.flow = Objects.requireNonNull(flow, "flow");
         this.first = first;
         this.fresh = Objects.requireNonNull(fresh, "fresh");
-        this.polls = polls;
         this.bound = Objects.requireNonNull(bound, "bound");
         this.timer = Objects.requireNonNull(timer, "timer");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -161,6 +158,11 @@ final class RestartingConsumer implements Consumer {
             retrying = true;
         }
         failed(cause, "did not start");
+    }
+
+    /** Whether {@link #stop()} was called. */
+    synchronized boolean stopped() {
+        return stopping;
     }
 
     /** Present while the consumer waits for its next attempt: from a failure until a start succeeds, never after a stop. */
@@ -250,7 +252,7 @@ final class RestartingConsumer implements Consumer {
         });
     }
 
-    /** Waits until the inner given up last has stopped, or the stop: for a polling consumer without a bound, else at most {@code bound}. */
+    /** Waits until the inner given up last has stopped, or the stop, at most {@code bound}. */
     private void awaitGone() {
         Future<Void> before;
         synchronized (this) {
@@ -262,12 +264,7 @@ final class RestartingConsumer implements Consumer {
         Future.any(before, stopRequested.future(), late.future()).otherwiseEmpty().await();
         limit.cancel();
         if (before.isComplete() || stopRequested.future().isComplete()) return;
-        if (!polls) {
-            LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': its consumer before has not stopped within " + bound + "; the next one starts all the same");
-            return;
-        }
-        LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': its consumer before has not stopped within " + bound + "; the next one starts once it did");
-        Future.any(before, stopRequested.future()).otherwiseEmpty().await();
+        LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': its consumer before has not stopped within " + bound + "; the next one starts all the same");
     }
 
     /**

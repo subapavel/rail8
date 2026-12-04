@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
 /**
  * A node's whole configuration, read from its environment. Every key has a default except {@code RAIL8_ENV};
  * every refusal is an {@link IllegalArgumentException} whose message names the key. No {@code toString} here carries a secret:
- * {@link Pg} and {@link AdminServer.Config} redact the password and the token, {@link Leases} prints of
+ * {@link Pg} and {@link AdminServer.Config} redact the password and the token, {@link Cache} prints of
  * the Valkey URI its scheme, host, port and database only, {@link Secrets} names its variables only, {@link MasterKeySource} names
  * its source only, and this record's prints theirs.
  *
@@ -52,8 +52,7 @@ import java.util.regex.Pattern;
  * @param blobs the {@code RAIL8_BLOB_*} keys
  * @param secrets the secret store's key {@code RAIL8_SECRETS_KEY}, and the variables the join of a store never written imports:
  *                every {@code RAIL8_SECRET_*}, {@code RAIL8_GIT_USER} and {@code RAIL8_GIT_TOKEN}, as given
- * @param leases the {@code RAIL8_VALKEY_URI} and {@code RAIL8_POLLER_LEASE_*} keys: where and how long a polling consumer's
- *               lease is held
+ * @param cache the {@code RAIL8_VALKEY_URI} key: where the cache of custom code the nodes share lives
  * @param retention the retention job's keys: {@code RAIL8_RETENTION_MAX_AGE}, ISO-8601, PT1H to P366D (P7D): rows
  *                  older are deleted; {@code RAIL8_AUDIT_MAX_AGE}, ISO-8601, P30D to P3660D (P365D) and not shorter than
  *                  {@code RAIL8_RETENTION_MAX_AGE}: audit rows older are deleted, and sessions that expired longer ago;
@@ -106,7 +105,7 @@ import java.util.regex.Pattern;
  * @since 0.1
  */
 public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline,
-                         long maxPackageBytes, Pg pg, Blobs blobs, Secrets secrets, Leases leases,
+                         long maxPackageBytes, Pg pg, Blobs blobs, Secrets secrets, Cache cache,
                          Retention.Config retention, Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal,
                          MasterKeySource journalKey, SweepConfig journalSweep, IntakeGroup intakeGroup, Duration nodeLease,
                          Duration nodeLeaseRenew, RetryPolicy retries, PeerConfig peer, int journalCopies, Http http,
@@ -121,7 +120,7 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
      */
     public NodeConfig {
         Objects.requireNonNull(secrets, "secrets");
-        Objects.requireNonNull(leases, "leases");
+        Objects.requireNonNull(cache, "cache");
         Objects.requireNonNull(retention, "retention");
         Objects.requireNonNull(cpuSampling, "cpuSampling");
         Objects.requireNonNull(targets, "targets");
@@ -202,20 +201,20 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
 
     /** A node with no package repositories, as {@link #from} reads an env without {@code RAIL8_GIT_BASE}. */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases, Retention.Config retention,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
                       Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal, MasterKeySource journalKey, SweepConfig journalSweep,
                       IntakeGroup intakeGroup, Duration nodeLease, Duration nodeLeaseRenew, RetryPolicy retries, PeerConfig peer, int journalCopies,
                       Http http) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention, cpuSampling, targets,
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling, targets,
                 journal, journalKey, journalSweep, intakeGroup, nodeLease, nodeLeaseRenew, retries, peer, journalCopies, http, Optional.empty());
     }
 
     /** A node whose HTTP port has the default keys (127.0.0.1:8080), as {@link #from} reads an env without them. */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases, Retention.Config retention,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
                       Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal, MasterKeySource journalKey, SweepConfig journalSweep,
                       IntakeGroup intakeGroup, Duration nodeLease, Duration nodeLeaseRenew, RetryPolicy retries, PeerConfig peer, int journalCopies) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention, cpuSampling, targets,
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling, targets,
                 journal, journalKey, journalSweep, intakeGroup, nodeLease, nodeLeaseRenew, retries, peer, journalCopies, Http.DEFAULTS);
     }
 
@@ -224,45 +223,45 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
      * one copy in dev and ci, two when deployed), as {@link #from} reads an env without them.
      */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases, Retention.Config retention,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
                       Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal, MasterKeySource journalKey, SweepConfig journalSweep,
                       IntakeGroup intakeGroup, Duration nodeLease, Duration nodeLeaseRenew, RetryPolicy retries) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention, cpuSampling, targets,
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling, targets,
                 journal, journalKey, journalSweep, intakeGroup, nodeLease, nodeLeaseRenew, retries,
                 new PeerConfig(PEER_BIND, PeerConfig.PORT, nodeId, PeerConfig.TIMEOUT, PeerConfig.READS), deployed(env) ? COPIES_MAX : 1);
     }
 
     /** A node whose node lease has the default keys (PT30S, renewed every PT5S), as {@link #from} reads an env without them. */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases, Retention.Config retention,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
                       Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal, MasterKeySource journalKey, SweepConfig journalSweep,
                       IntakeGroup intakeGroup) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention, cpuSampling, targets,
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling, targets,
                 journal, journalKey, journalSweep, intakeGroup, NODE_LEASE_DEFAULT, NODE_LEASE_RENEW_DEFAULT);
     }
 
     /** A node whose retries have the default keys (3 × PT5M, {@link FlowBuilder#DEFAULT_RETRIES}), as {@link #from} reads an env without them. */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases, Retention.Config retention,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
                       Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal, MasterKeySource journalKey, SweepConfig journalSweep,
                       IntakeGroup intakeGroup, Duration nodeLease, Duration nodeLeaseRenew) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention, cpuSampling, targets,
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling, targets,
                 journal, journalKey, journalSweep, intakeGroup, nodeLease, nodeLeaseRenew, FlowBuilder.DEFAULT_RETRIES);
     }
 
     /** A node whose intake groups have the default keys for its intake pool ({@link IntakeGroup#defaults}), as {@link #from} reads an env without them. */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases, Retention.Config retention,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
                       Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal, MasterKeySource journalKey, SweepConfig journalSweep) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention, cpuSampling, targets,
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling, targets,
                 journal, journalKey, journalSweep, IntakeGroup.defaults(pg.intakePoolSize()));
     }
 
     /** A node whose sweeper has the default keys (PT10S, PT1M, PT1H), as {@link #from} reads an env without them. */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases, Retention.Config retention,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
                       Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal, MasterKeySource journalKey) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention, cpuSampling, targets,
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling, targets,
                 journal, journalKey, SweepConfig.DEFAULTS);
     }
 
@@ -271,36 +270,36 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
      * until one is given), as {@link #from} reads an env without the {@code RAIL8_JOURNAL_*} keys.
      */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases, Retention.Config retention,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
                       Optional<Duration> cpuSampling, TargetLimits targets) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention, cpuSampling, targets,
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling, targets,
                 journal(Map.of(), dataDir, nodeId, blobs.memoryTier()), MasterKeySource.fromEnv(Map.of()));
     }
 
     /** A node whose targets have the default limits and no override, as {@link #from} reads them by default. */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases, Retention.Config retention,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
                       Optional<Duration> cpuSampling) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention, cpuSampling,
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling,
                 TargetLimits.DEFAULTS);
     }
 
     /** A node without CPU sampling, as {@link #from} reads it by default. */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases, Retention.Config retention) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention, Optional.empty());
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention) {
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, Optional.empty());
     }
 
     /** A node with the retention job's defaults (P7D, PT1H, 1000 rows), as {@link #from} reads them by default. */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
-                      Blobs blobs, Secrets secrets, Leases leases) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, RETENTION_DEFAULTS);
+                      Blobs blobs, Secrets secrets, Cache cache) {
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, RETENTION_DEFAULTS);
     }
 
-    /** A node whose poller leases are held in its memory with the default ttl and renew period, as {@link #from} reads it by default. */
+    /** A node whose cache of custom code is held in its memory, as {@link #from} reads it by default. */
     public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
                       Blobs blobs, Secrets secrets) {
-        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, Leases.DEFAULTS);
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, Cache.DEFAULTS);
     }
 
     /** A node without the secret store's key and without variables to import. */
@@ -311,7 +310,7 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
 
     /** This configuration with {@code secrets} instead of its own: the CLI's dry build resolves to {@link Secrets#placeholder()}. */
     public NodeConfig withSecrets(Secrets secrets) {
-        return new NodeConfig(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, leases, retention,
+        return new NodeConfig(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention,
                 cpuSampling, targets, journal, journalKey, journalSweep, intakeGroup, nodeLease, nodeLeaseRenew, retries, peer, journalCopies, http,
                 git);
     }
@@ -641,25 +640,20 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
     public record Blobs(long treeLimit, long memoryTier, long memoryBudget, long durableMax) {}
 
     /**
-     * Where a polling consumer's lease is held and for how long: the node runs the consumer only while it holds the lease.
+     * Where the cache of custom code the nodes share lives.
      *
-     * @param valkey {@code RAIL8_VALKEY_URI}, a {@code redis://} or {@code rediss://} URI with a host, which also holds the cache
-     *               of custom code the nodes share (none: the leases and the cache are held in the node's memory — one node alone;
-     *               two such nodes on one endpoint both poll)
-     * @param ttl {@code RAIL8_POLLER_LEASE_TTL}, ISO-8601 in whole milliseconds, more than zero and at most PT10M (PT30S): how
-     *            long a hold lasts
-     * @param renew {@code RAIL8_POLLER_LEASE_RENEW}, ISO-8601 in whole milliseconds, more than zero and at most PT10M, at most
-     *              half the ttl (PT10S): how often the holder holds again
+     * @param valkey {@code RAIL8_VALKEY_URI}, a {@code redis://} or {@code rediss://} URI with a host (none: the cache is held in the
+     *               node's memory, and each node loads what its steps cache on its own)
      * @since 0.1
      */
-    public record Leases(Optional<URI> valkey, Duration ttl, Duration renew) {
-        /** No Valkey, ttl PT30S, renew PT10S. */
-        static final Leases DEFAULTS = new Leases(Optional.empty(), Duration.ofSeconds(30), Duration.ofSeconds(10));
+    public record Cache(Optional<URI> valkey) {
+        /** No Valkey. */
+        static final Cache DEFAULTS = new Cache(Optional.empty());
 
         /** The Valkey URI as {@link #shown}: a log line never carries its user info or its query. */
         @Override
         public String toString() {
-            return "Leases[valkey=" + valkey.map(Leases::shown) + ", ttl=" + ttl + ", renew=" + renew + "]";
+            return "Cache[valkey=" + valkey.map(Cache::shown) + "]";
         }
 
         /**
@@ -709,8 +703,6 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
     private static final Set<String> PG_LOOPBACK = Set.of("localhost", "127.0.0.1", "::1");
     /** The one path of a Valkey URI that is printed: its database number. */
     private static final Pattern DB = Pattern.compile("/\\d+");
-    /** The longest ttl and renew period of a poller lease. */
-    private static final Duration LEASE_MAX = Duration.ofMinutes(10);
     /** The most calls in flight one target may be given. */
     private static final int TARGET_MAX_CALLS = 10_000;
     /** A target key: {@code scheme://host[:port]}, the host a name or a bracketed IPv6 literal; nothing after the authority. */
@@ -781,7 +773,7 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
                 number(env, "RAIL8_BLOB_DURABLE_MAX", MIB, 1, 64 * MIB));
         Path dataDir = Path.of(env.getOrDefault("RAIL8_DATA_DIR", "/var/lib/rail8"));
         return new NodeConfig(nodeId, name, admin, dataDir, stopDeadline(env), number(env, "RAIL8_MAX_PACKAGE_BYTES", MAX_PACKAGE_BYTES_DEFAULT, 1, GIB), pg, blobs,
-                Secrets.of(StoreKey.fromEnv(env), SecretStore.Import.fromEnv(variables)), leases(env), retention(env), samplingPeriod(env), targets(env), journal(env, dataDir, nodeId, memoryTier),
+                Secrets.of(StoreKey.fromEnv(env), SecretStore.Import.fromEnv(variables)), cache(env), retention(env), samplingPeriod(env), targets(env), journal(env, dataDir, nodeId, memoryTier),
                 MasterKeySource.fromEnv(env), journalSweep(env), intakeGroup(env, pg.intakePoolSize()), duration(env, "RAIL8_NODE_LEASE", NODE_LEASE_DEFAULT),
                 duration(env, "RAIL8_NODE_LEASE_RENEW", NODE_LEASE_RENEW_DEFAULT), retries(env), peer(env, nodeId),
                 (int) number(env, "RAIL8_JOURNAL_COPIES", deployed(name) ? COPIES_MAX : 1, 1, COPIES_MAX),
@@ -1052,16 +1044,9 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
         return value;
     }
 
-    /** The {@code RAIL8_VALKEY_URI} and {@code RAIL8_POLLER_LEASE_*} keys. */
-    private static Leases leases(Map<String, String> env) {
-        Optional<URI> valkey = Optional.ofNullable(env.get("RAIL8_VALKEY_URI")).map(NodeConfig::valkey);
-        Duration ttl = leaseDuration(env, "RAIL8_POLLER_LEASE_TTL", Leases.DEFAULTS.ttl());
-        Duration renew = leaseDuration(env, "RAIL8_POLLER_LEASE_RENEW", Leases.DEFAULTS.renew());
-        if (renew.multipliedBy(2).compareTo(ttl) > 0) {
-            throw new IllegalArgumentException("RAIL8_POLLER_LEASE_RENEW " + renew + " is more than half RAIL8_POLLER_LEASE_TTL " + ttl
-                    + ": the holder must hold again at least twice within a ttl");
-        }
-        return new Leases(valkey, ttl, renew);
+    /** The {@code RAIL8_VALKEY_URI} key. */
+    private static Cache cache(Map<String, String> env) {
+        return new Cache(Optional.ofNullable(env.get("RAIL8_VALKEY_URI")).map(NodeConfig::valkey));
     }
 
     /**
@@ -1085,28 +1070,6 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
     private static IllegalArgumentException notValkey(String why) {
         return new IllegalArgumentException("RAIL8_VALKEY_URI must be a redis:// or rediss:// URI with a host, such as redis://valkey:6379, but "
                 + why + " (the value is not shown: it may carry a password)");
-    }
-
-    /**
-     * {@code key}'s ISO-8601 duration, more than zero and at most {@link #LEASE_MAX}, in whole milliseconds (a lease counts in them:
-     * Valkey's PX); {@code fallback} when the key is absent.
-     */
-    private static Duration leaseDuration(Map<String, String> env, String key, Duration fallback) {
-        String raw = env.get(key);
-        if (raw == null) return fallback;
-        Duration value;
-        try {
-            value = Duration.parse(raw);
-        } catch (DateTimeParseException notIso) {
-            throw new IllegalArgumentException(key + " must be an ISO-8601 duration such as " + fallback + ", was '" + raw + "'");
-        }
-        if (!value.isPositive() || value.compareTo(LEASE_MAX) > 0) {
-            throw new IllegalArgumentException(key + " must be more than zero and at most " + LEASE_MAX + ", was " + raw);
-        }
-        if (value.getNano() % 1_000_000 != 0) {
-            throw new IllegalArgumentException(key + " must be whole milliseconds (a lease counts in them), was " + raw);
-        }
-        return value;
     }
 
     /** {@code key}'s whole number within [{@code min}, {@code max}], {@code fallback} when the key is absent. */

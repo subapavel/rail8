@@ -113,26 +113,49 @@ class NativeInputTest {
     }
 
     @Test
-    void underALeaseAMessageArrivesOnlyWithinTheValidity() {
-        NativeInput input = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).input();
-        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, input.arrive(nothing()).cause()).reason(), "no lease held yet");
-        input.leaseUntil(rt.clock().millis() + 10_000);
-        assertTrue(input.arrive(nothing()).succeeded(), "within the validity");
-        rt.clock().advance(Duration.ofSeconds(10));
-        assertInstanceOf(Refused.class, input.arrive(nothing()).cause(), "at its end");
+    void anInputThatConnectsTakesAMessageOnlyWhileItsGateIsOpen() {
+        NativeConsumer consumer = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in"));
+        NativeInput input = consumer.input();
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, input.arrive(nothing()).cause()).reason(), "closed until the node sets it");
+        java.util.concurrent.atomic.AtomicBoolean open = new java.util.concurrent.atomic.AtomicBoolean(true);
+        consumer.gate(open::get);
+        assertTrue(input.arrive(nothing()).succeeded(), "open");
+        open.set(false);
+        assertInstanceOf(Refused.class, input.arrive(nothing()).cause(), "closed again");
     }
 
     @Test
-    void aLapsedLeaseHandsNoStoredBodyToTheFlow() {
-        NativeInput input = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).input();
-        input.leaseUntil(rt.clock().millis() + 10_000);
-        Arrival arrival = input.arrive(nothing()).await();
+    void aGateClosedAfterTheArrivalHandsNoBodyToTheFlow() {
+        NativeConsumer consumer = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in"));
+        java.util.concurrent.atomic.AtomicBoolean open = new java.util.concurrent.atomic.AtomicBoolean(true);
+        consumer.gate(open::get);
+        Arrival arrival = consumer.input().arrive(nothing()).await();
         Body body = rt.blobs().write(BlobKey.body("elsewhere", 0), Buffer.buffer("x"), 10).await();
-        rt.clock().advance(Duration.ofSeconds(11));
+        open.set(false);
         Future<Ack> delivered = arrival.deliver(Headers.empty(), Props.empty(), Keys.empty(), body);
         delivered.otherwiseEmpty().await();
         assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, delivered.cause()).reason());
         assertTrue(got.isEmpty());
+    }
+
+    @Test
+    void aGateClosedWhileTheBodyIsStoredHandsItNotToTheFlow() {
+        NativeConsumer consumer = consumer(connecting(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in"));
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        consumer.gate(() -> asked.incrementAndGet() <= 2);   // open at the arrival and before the body is stored, closed after
+        Arrival arrival = consumer.input().arrive(nothing()).await();
+        Body stored = rt.blobs().write(BlobKey.body("source", 0), Buffer.buffer("x"), 10).await();
+        Future<Ack> delivered = arrival.deliver(Headers.empty(), Props.empty(), stored.open());
+        delivered.otherwiseEmpty().await();
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, delivered.cause()).reason());
+        assertTrue(got.isEmpty());
+        assertEquals(3, asked.get(), "asked at the arrival, before the body is stored, and before the flow");
+    }
+
+    @Test
+    void anInputThatListensIsNotGated() {
+        NativeInput input = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t")).input();
+        assertTrue(input.arrive(nothing()).succeeded(), "open without a gate");
     }
 
     @Test

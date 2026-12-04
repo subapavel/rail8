@@ -95,6 +95,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.ArrayList;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -498,13 +499,14 @@ class NodeIT {
         assertEquals(0, connections(), "the refused node never connected to its database");
     }
 
-    // --- P2-02L (D-083): the node's poller lease store. RAIL8_VALKEY_URI set: the leases are held in that Valkey, the client is
-    // closed at close; absent: they are held in memory and start logs one WARNING naming the missing Valkey.
+    // --- The node's Valkey keeps only the cache of custom code; the input a polling flow receives on is held in Postgres.
+    // RAIL8_VALKEY_URI set: the cache is in that Valkey, the client is closed at close; absent: the cache is in memory and start
+    // logs one WARNING naming the missing Valkey.
 
-    /** The lease of {@link #pollingShop()}'s flow in Valkey: the store's prefix, then {@code <package>/<flow>/from}. */
-    static final String FEED_LEASE = "rail8:poller:shop/feed/from";
+    /** The place {@link #pollingShop()}'s flow polls: its endpoint's name, as {@link PollingDoors} names it. */
+    static final String FEED_PLACE = "drop";
 
-    /** The {@code poll} scheme: the {@link Doors} of the deploy tests, every endpoint of which polls, so the node leases its consumers. */
+    /** The {@code poll} scheme: the {@link Doors} of the deploy tests, every endpoint of which polls, so the node holds its input. */
     static final class PollingDoors implements Component {
         final Doors inner = new Doors("poll");
 
@@ -596,13 +598,13 @@ class NodeIT {
     }
 
     /**
-     * RAIL8_VALKEY_URI set: a polling flow deployed on the node is leased in that Valkey — its key appears there, held by the
-     * node ({@code <RAIL8_NODE_ID>#<n>}), and its consumer runs —, the cache of its step keeps its values in that Valkey, and no
-     * WARNING names Valkey. Close releases the key (before the clients close: the release still reaches Valkey) and closes the
-     * node's clients: only the observer stays connected.
+     * RAIL8_VALKEY_URI set: the cache of a flow's step keeps its values in that Valkey and no WARNING names Valkey, while the
+     * input of a polling flow deployed on the node is held in Postgres by the node — its row names the node, its consumer runs —
+     * and Valkey holds no key for it. Close releases the holding in Postgres and closes the node's clients: only the observer stays
+     * connected to the Valkey.
      */
     @Test
-    void aNodeWithAValkeyUriHoldsItsPollerLeasesThereAndClosesTheClientAtClose() throws Exception {
+    void aNodeWithAValkeyUriKeepsOnlyItsCacheThereAndClosesTheClientAtClose() throws Exception {
         Logger rail8 = Logger.getLogger("dev.rail8");
         Warnings warnings = new Warnings();
         rail8.addHandler(warnings);
@@ -613,7 +615,6 @@ class NodeIT {
             try {
                 RedisAPI api = RedisAPI.api(observer);
                 int alone = connectedClients(api);
-                assertFalse(exists(api, FEED_LEASE), "fixture: a fresh Valkey holds no lease");
                 Map<String, String> env = env("ci");
                 env.put("RAIL8_VALKEY_URI", uri);
                 PollingDoors poll = new PollingDoors();
@@ -622,19 +623,18 @@ class NodeIT {
 
                 deployOk(started.adminPort(), keepingShop());
 
-                until(() -> exists(api, FEED_LEASE), "the polling flow's lease key " + FEED_LEASE + " appears in the node's Valkey");
+                until(poll::aConsumerRuns, "the flow's consumer runs once the node holds its input");
+                assertEquals("node-it", holderOf(FEED_PLACE), "the input is held in Postgres by this node");
                 assertEquals("token", keeper.get("k", "token"));
                 assertTrue(exists(api, "rail8:cache:{default/shop}:v:" + Keeper.TYPE + ":k"), "the step's cache keeps its value in the node's Valkey");
-                String owner = api.get(FEED_LEASE).await().toString();
-                assertTrue(owner.startsWith("node-it#"), "the key is held by this node, <RAIL8_NODE_ID>#<n>: " + owner);
-                until(poll::aConsumerRuns, "the flow's consumer runs under the lease held in Valkey");
+                assertEquals(List.of(), keys(api, "rail8:poller:*"), "Valkey holds no key for the input");
                 assertTrue(connectedClients(api) > alone, "the node is connected to the Valkey");
                 assertEquals(List.of(), warnings.namingValkey(), "a node with a Valkey warns nothing about it: " + warnings.records);
 
                 closeNode(started);
                 node = null;
 
-                assertFalse(exists(api, FEED_LEASE), "close released the lease in Valkey: the release ran before the client closed");
+                assertNull(holderOf(FEED_PLACE), "close released the holding in Postgres");
                 until(() -> connectedClients(api) == alone, "close closed the node's Valkey clients: only the observer's connection is left");
             } finally {
                 if (node != null) {
@@ -648,13 +648,31 @@ class NodeIT {
         }
     }
 
+    /** The node holding {@code place} in the case database's {@code inputs}, or null: no row, or a row no node holds. */
+    String holderOf(String place) {
+        PgConnection reader = PgConnection.connect(vertx, options(database)).await();
+        try {
+            var rows = reader.preparedQuery("select holder_node from inputs where place = $1").execute(Tuple.of(place)).await();
+            return rows.size() == 0 ? null : rows.iterator().next().getString(0);
+        } finally {
+            reader.close().await();
+        }
+    }
+
+    /** The keys of the Valkey matching {@code pattern}. */
+    static List<String> keys(RedisAPI api, String pattern) {
+        List<String> keys = new ArrayList<>();
+        api.keys(pattern).await().forEach(k -> keys.add(k.toString()));
+        return keys;
+    }
+
     /**
-     * RAIL8_VALKEY_URI absent: the node leases and caches in memory — a polling flow's consumer still starts, and its step's
-     * cache loads a key once — and its start logs exactly one WARNING naming the missing Valkey and the cache, before any
-     * deploy; holding a lease adds no other.
+     * RAIL8_VALKEY_URI absent: the node caches in memory — a polling flow's consumer still starts, and its step's cache loads a
+     * key once — and its start logs exactly one WARNING naming the missing Valkey and the cache, before any deploy; holding an
+     * input adds no other.
      */
     @Test
-    void aNodeWithoutAValkeyUriLeasesInMemoryAndWarnsOnceAtStart() throws Exception {
+    void aNodeWithoutAValkeyUriCachesInMemoryAndWarnsOnceAtStart() throws Exception {
         Logger rail8 = Logger.getLogger("dev.rail8");
         Warnings warnings = new Warnings();
         rail8.addHandler(warnings);
@@ -669,10 +687,10 @@ class NodeIT {
             assertEquals(1, warnings.namingValkey().size(), "start logged exactly one WARNING naming the missing Valkey: " + warnings.records);
             assertTrue(warnings.namingValkey().get(0).contains("the cache of custom code"), "the WARNING names the cache: " + warnings.records);
             deployOk(started.adminPort(), keepingShop());
-            until(poll::aConsumerRuns, "the polling flow's consumer starts under a lease held in memory");
+            until(poll::aConsumerRuns, "the polling flow's consumer starts once the node holds its input");
             assertEquals("first", keeper.get("k", "first"));
             assertEquals("first", keeper.get("k", "second"), "the node keeps the step's cache in its own memory");
-            assertEquals(1, warnings.namingValkey().size(), "holding a lease in memory warns no more: " + warnings.records);
+            assertEquals(1, warnings.namingValkey().size(), "holding an input warns no more: " + warnings.records);
         } finally {
             rail8.removeHandler(warnings);
         }

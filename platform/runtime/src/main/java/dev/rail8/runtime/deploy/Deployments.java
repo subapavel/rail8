@@ -39,6 +39,8 @@ import dev.rail8.core.flow.SecretSource;
 import dev.rail8.core.flow.SequentialIntake;
 import dev.rail8.core.flow.WorkSignals;
 import dev.rail8.core.flow.WorkerPolicy;
+import dev.rail8.core.node.Holdings;
+import dev.rail8.core.node.Inputs;
 import dev.rail8.core.flow.Workers;
 import dev.rail8.core.queue.WorkQueue;
 import dev.rail8.core.record.Meter;
@@ -60,8 +62,6 @@ import dev.rail8.runtime.git.CredentialsCheck;
 import dev.rail8.runtime.git.GitCache;
 import dev.rail8.runtime.git.GitFailure;
 import dev.rail8.runtime.git.PackageRepositories;
-import dev.rail8.runtime.lease.InMemoryPollerLeases;
-import dev.rail8.runtime.lease.PollerLeases;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.plugin.ComponentTexts;
 import dev.rail8.runtime.refusal.RefusalCode;
@@ -290,15 +290,19 @@ import java.util.stream.Stream;
  * {@code Inbound} its consumer is built for ({@link EndpointUse#inbound}), with the flow's {@code maxBodyBytes} as its limit. Every message carries the
  * versions {@code package=<name>@<version>} and, for a deploy from git, {@code commit}: the commit its flow was built from.
  *
- * <p>A consumer whose component names a place it polls ({@code Component.polledPlace}, asked in the same try as the consumer's
- * build: a throw is that flow's problem line) runs under the flow's poller lease ({@link LeasedConsumer}): the key
- * {@code <package>/<flow>/from}, which names the flow alone, so it stays the same when the endpoint's id or uri changes and
- * holds no value of its connection, the owner {@code <nodeId>#<n>} (n counted here: every leased
- * consumer its own owner), the ttl and renew period of {@code RAIL8_POLLER_LEASE_*}. Its start completes at once and its
- * consumer polls only once the lease is held, so a consumer whose start fails after the deploy is never the deploy's
- * {@link Kind#FAILED}: the leased consumer breaks, and a fresh one, with an owner of its own, is tried again as above. Its stop
- * — phase A, a rollback, {@link #close}, a restart — stops the consumer, then releases the lease: the flow that replaces it, or
- * another node, takes the lease at its first tick, not a ttl later.
+ * <p>An endpoint that receives on one node at a time — its component names a place it polls ({@code Component.polledPlace},
+ * asked in the same try as the consumer's build: a throw is that flow's problem line), an adapter's side that connects or polls
+ * among them — runs on the node's holding of its place ({@link HeldConsumer}): the place is the sender's connection key and the
+ * component's polled place, so it follows the partner source, not the flow. A deploy's record writes the row of each such place
+ * its flows run, with the flow and its hash as the revision, and marks the package's other rows gone ({@link
+ * DeploymentStore.PoolLock#save}); an undeploy marks them all gone. A generation starts only once its start barrier clears ({@link
+ * Inputs#barrier}): its deploy committed and no older generation of its flow still holds its place on any node; then its node
+ * claims the place at its ticks and, once granted, starts its consumer, whose messages pass only while this generation holds the
+ * place and the node's fence is open. Its start completes at once, so a consumer whose start fails after the deploy is never
+ * the deploy's {@link Kind#FAILED}: the held consumer breaks once its holding is released, and a fresh one is tried again as
+ * above. Its stop — phase A, a rollback, {@link #close}, a restart — stops the consumer, then releases the holding: the flow that
+ * replaces it, or another node, takes the place at its next tick. The consumer of a flow whose input is not exclusive starts at
+ * once while the barrier of its flow is clear, and once it cleared otherwise.
  *
  * <p>{@link #close} refuses deploys from then on, cancels the next tick, waits for a running deploy or tick, then stops every
  * flow that runs at once: its worker first, then its delivery (within the node's stop deadline) and its consumer (bounded by the
@@ -356,7 +360,7 @@ public final class Deployments {
     private final Optional<GitCache> git;
     /** The check of the pool's git credentials over {@link #git}, asking about the first package by name deployed from git. */
     private final Optional<CredentialsCheck> credentials;
-    private final PollerLeases leases;
+    private final Inputs inputs;
     private final Targets targets;
     private final Runs runs;   // every run of every flow deployed here, on the node's clock and timer
     private final Caches caches;   // the cache of custom code, one for the node, kept across redeploys
@@ -376,8 +380,8 @@ public final class Deployments {
      * within the stop deadline may still run; no other starts until it ends. Under {@link #listing}.
      */
     private Future<Boolean> writing = Future.succeededFuture(true);
-    /** Numbers the owners of the leased consumers built here: {@code <nodeId>#<n>}. */
-    private final AtomicLong owners = new AtomicLong();
+    /** The places this node's held consumers have, and the node's queue in front of {@link #inputs}. */
+    private final NodePlaces places = new NodePlaces();
     /** One deploy, undeploy or restore at a time; {@link #close} takes it to wait for the one running. */
     private final ReentrantLock deploying = new ReentrantLock();
     /**
@@ -494,17 +498,17 @@ public final class Deployments {
                         List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
                         Workers workers, long epoch, Environment environment) {
         this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records,
-                new SequentialIntake(messages, queue, workers, config.nodeId()), new InMemoryPollerLeases(clock),
+                new SequentialIntake(messages, queue, workers, config.nodeId()), new OneNodeInputs(),
                 new Targets(config.targets().defaults(), config.targets().overrides(), timer), () -> true, workers, WorkSignals.NONE,
                 new InMemoryCache(clock, InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), epoch, environment);
     }
 
-    /** Deployments whose poller leases are held in this process's memory, on {@code clock}: one node alone. */
+    /** Deployments that run alone: each input that receives on one node at a time is held in this process's memory. */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
                        Intake intake) {
         this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake,
-                new InMemoryPollerLeases(clock));
+                new OneNodeInputs());
     }
 
     /**
@@ -513,8 +517,8 @@ public final class Deployments {
      */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
-                       Intake intake, PollerLeases leases) {
-        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, leases,
+                       Intake intake, Inputs inputs) {
+        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, inputs,
                 new Targets(config.targets().defaults(), config.targets().overrides(), timer));
     }
 
@@ -523,21 +527,22 @@ public final class Deployments {
      */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
-                       Intake intake, PollerLeases leases, Targets targets) {
-        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, leases, targets,
+                       Intake intake, Inputs inputs, Targets targets) {
+        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, inputs, targets,
                 () -> true);
     }
 
     /**
      * @param runtime handed to each deploy's {@code new FlowBuilder} and read nowhere else
      * @param components the node's components by scheme: the consumers, and the settings the endpoints are checked against
-     * @param clock {@code deployedAt}, and the validity of a leased consumer's lease
+     * @param clock {@code deployedAt}
      * @param timer the node's (the one the runtime carries): it bounds a consumer's start and stop by the node's stop deadline, and
-     *              ticks every leased consumer
+     *              runs the ticks of the node's holdings of its exclusive inputs
      * @param records where a deploy writes its package's record, the deploy's commit point, and its audit row
      * @param intake the durable save of every at-least-once flow's delivery: body, ingress record and item, over the
      *               same stores as {@code messages} and {@code queue}
-     * @param leases where the consumer of a polling endpoint holds its lease
+     * @param inputs where the node holds each input that receives on one node at a time (a lasting connection, or a legacy
+     *               component that polls), and reads the start barrier of a flow's new generation ({@link HeldConsumer})
      * @param targets the node's limits per target system: every flow built here — deployed, swapped in by a redeploy,
      *                rebuilt by a rollback, restored — sends under them, so flows naming one target share its limit across packages
      *                and versions; {@link #targets()} lists their gauges
@@ -546,8 +551,8 @@ public final class Deployments {
      */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
-                       Intake intake, PollerLeases leases, Targets targets, BooleanSupplier fence) {
-        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, leases, targets, fence,
+                       Intake intake, Inputs inputs, Targets targets, BooleanSupplier fence) {
+        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, inputs, targets, fence,
                 new Workers());
     }
 
@@ -557,8 +562,8 @@ public final class Deployments {
      */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
-                       Intake intake, PollerLeases leases, Targets targets, BooleanSupplier fence, Workers workers) {
-        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, leases, targets, fence,
+                       Intake intake, Inputs inputs, Targets targets, BooleanSupplier fence, Workers workers) {
+        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, inputs, targets, fence,
                 workers, WorkSignals.NONE);
     }
 
@@ -568,9 +573,9 @@ public final class Deployments {
      */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
-                       Intake intake, PollerLeases leases, Targets targets, BooleanSupplier fence, Workers workers,
+                       Intake intake, Inputs inputs, Targets targets, BooleanSupplier fence, Workers workers,
                        WorkSignals signals) {
-        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, leases, targets, fence,
+        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, inputs, targets, fence,
                 workers, signals, new InMemoryCache(clock, InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES));
     }
 
@@ -580,9 +585,9 @@ public final class Deployments {
      */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
-                       Intake intake, PollerLeases leases, Targets targets, BooleanSupplier fence, Workers workers,
+                       Intake intake, Inputs inputs, Targets targets, BooleanSupplier fence, Workers workers,
                        WorkSignals signals, Caches caches) {
-        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, leases, targets, fence,
+        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, inputs, targets, fence,
                 workers, signals, caches, 0);
     }
 
@@ -592,9 +597,9 @@ public final class Deployments {
      */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
-                       Intake intake, PollerLeases leases, Targets targets, BooleanSupplier fence, Workers workers,
+                       Intake intake, Inputs inputs, Targets targets, BooleanSupplier fence, Workers workers,
                        WorkSignals signals, Caches caches, long epoch) {
-        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, leases, targets, fence,
+        this(config, runtime, components, clock, timer, steps, languages, messages, dlq, queue, meter, records, intake, inputs, targets, fence,
                 workers, signals, caches, epoch, Environment.fixed(config.env(), Environment.Snapshot.empty()));
     }
 
@@ -605,7 +610,7 @@ public final class Deployments {
      */
     public Deployments(NodeConfig config, Runtime runtime, Map<String, Component> components, Clock clock, Timer timer, List<StepFactory> steps,
                        List<Expressions> languages, MessageStore messages, Dlq dlq, WorkQueue queue, Meter meter, DeploymentStore records,
-                       Intake intake, PollerLeases leases, Targets targets, BooleanSupplier fence, Workers workers,
+                       Intake intake, Inputs inputs, Targets targets, BooleanSupplier fence, Workers workers,
                        WorkSignals signals, Caches caches, long epoch, Environment environment) {
         this.epoch = epoch;
         this.workers = Objects.requireNonNull(workers, "workers");
@@ -641,7 +646,7 @@ public final class Deployments {
             });
             cache.credentialsChanged();
         }));
-        this.leases = Objects.requireNonNull(leases, "leases");
+        this.inputs = Objects.requireNonNull(inputs, "inputs");
         this.targets = Objects.requireNonNull(targets, "targets");
         this.fence = Objects.requireNonNull(fence, "fence");
         this.runs = new Runs(clock, timer, WorkerPolicy.DEFAULT.lease());
@@ -666,6 +671,72 @@ public final class Deployments {
         return runs.stop(messageId, why);
     }
 
+    /** How often the node ticks its holdings of exclusive inputs, and how often a generation barred from its start asks again. */
+    static final Duration HOLDING_TICK = Duration.ofSeconds(5);
+
+    /**
+     * This node's places ({@link HeldConsumer.Places}): one held consumer per place, claiming or holding it, and the claimant of
+     * the node's one {@link Holdings} over {@link #inputs}, started with the first place taken and closed by {@link #close}: as
+     * this node's id and epoch, ticking every {@link #HOLDING_TICK}, each call bounded by half the node's lease.
+     */
+    private final class NodePlaces implements HeldConsumer.Places, Holdings.Claimant {
+
+        private final Map<String, HeldConsumer> held = new ConcurrentHashMap<>();
+        private Holdings queue;   // guarded by this
+
+        @Override
+        public boolean take(String place, HeldConsumer consumer) {
+            if (held.putIfAbsent(place, consumer) != null) return false;
+            queue();
+            return true;
+        }
+
+        @Override
+        public void leave(String place, HeldConsumer consumer) {
+            held.remove(place, consumer);
+        }
+
+        @Override
+        public Optional<HeldConsumer> of(String place) {
+            return Optional.ofNullable(held.get(place));
+        }
+
+        @Override
+        public Future<Void> release(Inputs.Holding holding) {
+            return queue().release(holding).<Void>mapEmpty().otherwiseEmpty();   // a failed release is the queue's WARNING; its next tick releases it
+        }
+
+        @Override
+        public List<Inputs.Claim> claims() {
+            return held.entrySet().stream().filter(e -> e.getValue().claiming()).map(e -> new Inputs.Claim(e.getKey(), e.getValue().revision())).toList();
+        }
+
+        @Override
+        public void granted(Inputs.Holding holding) {
+            HeldConsumer consumer = held.get(holding.place());
+            if (consumer == null) throw new IllegalStateException("no flow of node " + config.nodeId() + " claims input '" + holding.place() + "'");
+            consumer.granted(holding);
+        }
+
+        /** The node's queue, started by the first call; the start runs outside this lock, since it asks every consumer. */
+        private Holdings queue() {
+            Holdings q;
+            boolean first;
+            synchronized (this) {
+                first = queue == null;
+                if (first) queue = new Holdings(config.nodeId(), epoch, inputs, HOLDING_TICK, config.nodeLease().dividedBy(2), System::nanoTime, timer, this);
+                q = queue;
+            }
+            if (first) q.start();
+            return q;
+        }
+
+        /** Stops the ticks; releases still go on. */
+        synchronized void close() {
+            if (queue != null) queue.close();
+        }
+    }
+
     /**
      * One flow as the deploy built it: {@code dir} names the directory it was built from ({@code packages/<name>/<dir>}, the hex of
      * its package's content digest) and
@@ -674,10 +745,11 @@ public final class Deployments {
      * it ({@link #with}). A {@link DeployedFlow.State#FAILED} flow ({@link #failed}) has no delivery, worker or consumer.
      * {@code uses} names the secrets it uses, by name the kinds each use takes: those its steps took and those its endpoints'
      * options reference; {@code secrets} the handles its consumer is given, whose values its steps' scrubber replaces too; null
-     * for a flow that did not build.
+     * for a flow that did not build. {@code place} is the place of its in endpoint when that receives on one node at a time
+     * ({@link HeldConsumer}), set with its consumer; null otherwise.
      */
     private record Flow(DeployedFlow flow, String dir, Recipe recipe, Delivery delivery, FlowWorker worker, EndpointConfig from,
-                        RestartingConsumer consumer, Map<String, Set<Secret.Kind>> uses, FlowSecrets secrets) {
+                        RestartingConsumer consumer, Map<String, Set<Secret.Kind>> uses, FlowSecrets secrets, @Nullable String place) {
         String id() {
             return flow.id();
         }
@@ -687,8 +759,8 @@ public final class Deployments {
             return flow.state() == DeployedFlow.State.RUNNING;
         }
 
-        Flow with(RestartingConsumer built) {
-            return new Flow(flow, dir, recipe, delivery, worker, from, built, uses, secrets);
+        Flow with(RestartingConsumer built, @Nullable String held) {
+            return new Flow(flow, dir, recipe, delivery, worker, from, built, uses, secrets, held);
         }
 
         /** Its record as listed now: {@link DeployedFlow.State#RESTARTING} while its consumer waits for its next attempt. */
@@ -702,7 +774,7 @@ public final class Deployments {
         Flow failed() {
             DeployedFlow f = flow;
             return new Flow(new DeployedFlow(f.id(), f.pkg(), f.packageVersion(), f.commit(), f.flowVersion(), f.delivery(), f.hash(), DeployedFlow.State.FAILED),
-                    dir, recipe, null, null, from, null, uses, null);
+                    dir, recipe, null, null, from, null, uses, null, null);
         }
 
         /**
@@ -1467,6 +1539,7 @@ public final class Deployments {
             Future<Void> drained = drain(running, stopped);                 // its bound runs from here, the start of the close
             stopped.eventually(() -> close(running)).eventually(() -> drained).eventually(sends::close).await();
         } finally {
+            places.close();   // the ticks stop; every flow's release was asked before
             unlock();
         }
     }
@@ -2205,7 +2278,8 @@ public final class Deployments {
                                 .put("replaces", from.replaces()));
                 Map<String, Map<String, Set<Secret.Kind>>> uses = uses(now);
                 DeploymentStore.Configuration configuration = checked.configuration();
-                Future<Long> saved = armedFirst(() -> pool.save(saving, uses, configuration, from.by(), audited), recordWait(),
+                List<DeploymentStore.ExclusiveInput> held = exclusive(now);
+                Future<Long> saved = armedFirst(() -> pool.save(saving, uses, configuration, held, from.by(), audited), recordWait(),
                         "the write of the deploy record did not complete within");
                 saved.otherwiseEmpty().await();
                 List<String> changed = saved.failed() && saved.cause() instanceof SecretUsesRefused refused ? refused.problems()
@@ -3336,7 +3410,7 @@ public final class Deployments {
             Map<String, Set<Secret.Kind>> taken = new TreeMap<>();
             uses.forEach((secret, kinds) -> taken.put(secret, Set.copyOf(kinds)));
             return new Flow(new DeployedFlow(def.id(), name, version, commit, def.version(), def.deliveryMode(), hash, DeployedFlow.State.RUNNING),
-                    hex, recipe, delivery, worker, consumed, null, Collections.unmodifiableMap(taken), inbound);
+                    hex, recipe, delivery, worker, consumed, null, Collections.unmodifiableMap(taken), inbound, null);
         } finally {
             if (!built) {
                 delivery.stop(Duration.ZERO);   // nothing was delivered yet: the stop completes at once, and the close after it
@@ -3435,43 +3509,85 @@ public final class Deployments {
      * Builds the consumer of each of {@code flows} (the added and changed ones) and returns their copies with it, in order; one the
      * component refuses, or whose {@code polledPlace} throws, is one line added to {@code problems}. Each consumer runs in its
      * {@link RestartingConsumer}, which builds every later one from the same endpoint and handler, its start and its wait for the
-     * stop of the one before bounded by the node's stop deadline; the consumer of a polling endpoint, each later one included, is
-     * wrapped in a {@link LeasedConsumer} of its own first. Nothing is started: a consumer never started is never stopped.
+     * stop of the one before bounded by the node's stop deadline. An endpoint that receives on one node at a time — its component
+     * names a place it polls ({@code Component.polledPlace}, an adapter's for a side that connects or polls) — runs each generation
+     * as a {@link HeldConsumer} on the node's holding of its place: the sender's connection key and that place for an adapter,
+     * the component's polled place for a legacy one; its revision is the flow's hash. Its consumer takes a message only while
+     * its gate is open: an adapter's input asks the gate itself ({@code InputGate}), a legacy component's handler asks it before
+     * the flow, and an at-least-once save asks it once more as its last check ({@link Delivery#holding}). Nothing is started: a
+     * consumer never started is never stopped.
      */
     private List<Flow> consumers(List<Flow> flows, List<String> problems) {
         List<Flow> with = new ArrayList<>(flows.size());
         for (Flow f : flows) {
-            Function<Envelope, Future<Ack>> handler = f.delivery();   // an at-least-once save hands its item off to the flow's worker
             EndpointConfig from = f.from();
             FlowDefinition def = f.recipe().def();
             Component component = components.get(from.scheme());
             Optional<AdapterUse> sender = def.sender().filter(use -> use.connection().isPresent());
             try {
-                Supplier<Consumer> build;
-                Consumer consumer;
-                boolean polls;
-                // an adapter's endpoint takes each message itself; a legacy component's consumer enters through an entry
-                Function<Inbound, Consumer> consumerOf = component instanceof AdapterComponent ? in -> component.consumer(in, handler)
-                        : entering(component, Entries.admitting(def.id(), handler));
+                Supplier<Inbound> inbound;
+                Optional<String> place;
+                Consumer checked = null;
                 if (sender.isPresent()) {   // each build reads the environment as it is then: a start fails while its connection cannot serve
-                    polls = NamedChecks.polled(component, def, sender.get()).isPresent();
-                    build = () -> consumerOf.apply(inbound(def, sender.get(), component));
-                    consumer = null;
+                    Optional<String> polled = NamedChecks.polled(component, def, sender.get());
+                    String key = sender.get().connection().orElseThrow();
+                    place = polled.map(p -> component instanceof AdapterComponent ? key + " " + p : p);
+                    inbound = () -> inbound(def, sender.get(), component);
                 } else {
                     Inbound in = EndpointUse.inbound(component.forms(), from, def.id(), def.maxBodyBytes(), f.secrets().endpoints());
-                    polls = Objects.requireNonNull(component.polledPlace(in), "polledPlace answered null").isPresent();
-                    consumer = consumerOf.apply(in);
-                    build = () -> consumerOf.apply(in);
+                    place = Objects.requireNonNull(component.polledPlace(in), "polledPlace answered null");
+                    inbound = () -> in;
+                    checked = consumerOf(component, def.id(), f.delivery()).apply(in);   // a refusal is this deploy's problem line
                 }
-                String key = f.id() + "/from";
-                Consumer first = consumer == null ? null : polls ? leased(key, consumer, build) : consumer;
-                Supplier<Consumer> fresh = polls ? () -> leased(key, build.get(), build) : build;
-                with.add(f.with(new RestartingConsumer(f.id(), first, fresh, polls, config.stopDeadline(), timer, clock, t -> scrubber().failure(t))));
+                Consumer first;
+                Supplier<Consumer> fresh;
+                if (place.isPresent()) {
+                    String held = place.get();
+                    String revision = f.flow().hash();
+                    Function<BooleanSupplier, Consumer> build = open -> consumerOf(component, def.id(), gated(component, f.delivery(), open)).apply(inbound.get());
+                    fresh = () -> new HeldConsumer(f.id(), config.nodeId(), held, revision, places, () -> barrier(f.id(), revision, held, "sha256:" + f.dir()), build, fence,
+                            config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t));
+                    first = fresh.get();
+                } else {
+                    fresh = () -> consumerOf(component, def.id(), f.delivery()).apply(inbound.get());
+                    first = checked;
+                }
+                with.add(f.with(new RestartingConsumer(f.id(), first, fresh, config.stopDeadline(), timer, clock, t -> scrubber().failure(t)), place.orElse(null)));
             } catch (RuntimeException refused) {
                 problems.add("flow '" + local(f.flow()) + "' does not build: " + reason(refused));
             }
         }
         return with;
+    }
+
+    /** The consumers {@code component} builds for the flow {@code flow}: an adapter's takes each message itself, a legacy one's enters through an entry. */
+    private static Function<Inbound, Consumer> consumerOf(Component component, String flow, Function<Envelope, Future<Ack>> handler) {
+        return component instanceof AdapterComponent ? in -> component.consumer(in, handler) : entering(component, Entries.admitting(flow, handler));
+    }
+
+    /**
+     * The handler of one generation of an input that receives on one node at a time, whose gate is {@code open}: {@code delivery},
+     * whose at-least-once save checks the gate as its last check; a legacy component's checks it first too, refusing {@code BUSY}
+     * while it is closed. An adapter's input checks it itself, at the arrival and before the flow.
+     */
+    private static Function<Envelope, Future<Ack>> gated(Component component, Delivery delivery, BooleanSupplier open) {
+        Function<Envelope, Future<Ack>> held = delivery.holding(open);
+        if (component instanceof AdapterComponent) return held;
+        return e -> open.getAsBoolean() ? held.apply(e) : Future.failedFuture(Intake.notHeld());
+    }
+
+    /**
+     * The start barrier of the generation of the flow {@code flow} at {@code revision} ({@link Inputs#barrier}), with the place of
+     * its exclusive input or null; while it is barred, the row of {@code place} is made when it has none and the package's record
+     * has the {@code content} the generation was built from ({@link DeploymentStore#ensureInput}): an input deployed before deploys
+     * wrote them.
+     */
+    private Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place, String content) {
+        return inputs.barrier(flow, revision, place).compose(answer -> {
+            if (answer.isPresent() || place == null) return Future.succeededFuture(answer);
+            String name = flow.substring(0, flow.indexOf('/'));
+            return records.ensureInput(name, content, new DeploymentStore.ExclusiveInput(place, flow, revision)).map(answer);
+        });
     }
 
     /**
@@ -3565,17 +3681,6 @@ public final class Deployments {
     }
 
     /**
-     * {@code first} under the lease {@code key} ({@code <package>/<flow>/from}), owned by {@code <nodeId>#<n>}, on the node's
-     * timer and clock with the ttl and renew period of its config; {@code fresh} builds each consumer after the first. A failure it
-     * logs goes through the node's scrubber first.
-     */
-    private LeasedConsumer leased(String key, Consumer first, Supplier<Consumer> fresh) {
-        NodeConfig.Leases lease = config.leases();
-        return new LeasedConsumer(leases, key, config.nodeId() + "#" + owners.incrementAndGet(), lease.ttl(), lease.renew(), timer, clock, first, fresh,
-                t -> scrubber().failure(t));
-    }
-
-    /**
      * Phase A of the swap, and the stop of an undeploy: every flow of {@code retiring} at once — stopped with the node's stop deadline, then closed
      * ({@link #stopAndClose}); a stop that fails, throws or does not complete in time is logged ({@code why} it stopped) and counts as settled, and keeps
      * no other flow from its stop. Returns once every one has settled: the barrier phase B waits behind. Never throws.
@@ -3605,12 +3710,13 @@ public final class Deployments {
         List<Future<Void>> calls = new ArrayList<>(flows.size());
         List<Future<Void>> started = new ArrayList<>(flows.size());
         for (Flow f : flows) {
-            Future<Void> call = Future.future(done -> f.consumer().start().onComplete(done));
+            Future<Void> call = f.place() == null && !unbarred(f) ? Future.succeededFuture()   // started once its barrier clears
+                    : Future.future(done -> f.consumer().start().onComplete(done));
             calls.add(call);
             // the worker starts inside the flow's start future: a throw fails it, the flow's failed start, where a
             // listener's throw would be lost
             started.add(call.transform(consumer -> {
-                boolean again = retry || consumer.failed() && consumer.cause() instanceof CannotServe;
+                boolean again = retry || consumer.failed() && (consumer.cause() instanceof CannotServe || consumer.cause() instanceof HeldConsumer.StillHeld);
                 if (consumer.failed() && !again) return Future.failedFuture(consumer.cause());
                 if (consumer.failed()) f.consumer().retry(consumer.cause());
                 if (f.worker() != null) f.worker().start();
@@ -3621,7 +3727,7 @@ public final class Deployments {
         List<Start> outcome = new ArrayList<>(flows.size());
         for (int i = 0; i < flows.size(); i++) {
             Future<Void> call = calls.get(i);
-            boolean again = retry || call.cause() instanceof CannotServe;
+            boolean again = retry || call.cause() instanceof CannotServe || call.cause() instanceof HeldConsumer.StillHeld;
             outcome.add(new Start(flows.get(i), started.get(i).cause(), again && call.failed() ? call.cause() : null));
         }
         for (Start s : outcome) {
@@ -3629,6 +3735,49 @@ public final class Deployments {
             for (AdapterUse use : s.flow().recipe().def().sends()) use.connection().ifPresent(key -> sends.prebuild(key, use.adapter()));
         }
         return outcome;
+    }
+
+    /** The exclusive input of each flow of {@code flows} that runs one, a place once: the rows a deploy's record writes. */
+    private static List<DeploymentStore.ExclusiveInput> exclusive(List<Flow> flows) {
+        Map<String, DeploymentStore.ExclusiveInput> byPlace = new LinkedHashMap<>();
+        for (Flow f : flows) {
+            if (f.place() != null && f.runs()) byPlace.putIfAbsent(f.place(), new DeploymentStore.ExclusiveInput(f.place(), f.id(), f.flow().hash()));
+        }
+        return List.copyOf(byPlace.values());
+    }
+
+    /**
+     * Whether the consumer of {@code f}, whose input is not exclusive, may start now: its start barrier is clear with no wait
+     * ({@link Inputs#barrier}). Otherwise its start comes on a virtual thread of its own once the barrier cleared and its wait
+     * passed, asked every {@link #HOLDING_TICK}: an older generation of the flow still holds its exclusive input on some node, or
+     * the deploy that makes this generation has not committed yet. A start that fails then is tried again
+     * ({@link RestartingConsumer#retry}); one after the flow's stop does nothing. A barrier that cannot be read bars it.
+     */
+    private boolean unbarred(Flow f) {
+        Future<Optional<Duration>> answer = Future.future(p -> inputs.barrier(f.id(), f.flow().hash(), null).onComplete(p));
+        answer.otherwiseEmpty().await();
+        if (answer.succeeded() && answer.result().filter(Duration::isZero).isPresent()) return true;
+        Thread.ofVirtual().name("rail8-barrier-" + f.id()).start(() -> {
+            Optional<Duration> wait = answer.succeeded() ? answer.result() : Optional.empty();
+            while (wait.isEmpty()) {
+                if (f.consumer().stopped()) return;
+                Promise<Void> later = Promise.promise();
+                timer.schedule(HOLDING_TICK, () -> later.tryComplete());
+                later.future().await();
+                Future<Optional<Duration>> again = Future.future(p -> inputs.barrier(f.id(), f.flow().hash(), null).onComplete(p));
+                again.otherwiseEmpty().await();
+                wait = again.succeeded() ? again.result() : Optional.empty();
+            }
+            if (wait.get().isPositive()) {
+                Promise<Void> passed = Promise.promise();
+                timer.schedule(wait.get(), () -> passed.tryComplete());
+                passed.future().await();
+            }
+            Future<Void> call = Future.future(done -> f.consumer().start().onComplete(done));
+            call.otherwiseEmpty().await();
+            if (call.failed()) f.consumer().retry(call.cause());
+        });
+        return false;
     }
 
     /**

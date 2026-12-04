@@ -12,7 +12,7 @@ import dev.rail8.runtime.deploy.Deployments;
 import dev.rail8.runtime.deploy.Doors;
 import dev.rail8.runtime.deploy.OptionSchemaSteps;
 import dev.rail8.runtime.deploy.InMemoryDeploymentStore;
-import dev.rail8.runtime.lease.InMemoryPollerLeases;
+import dev.rail8.runtime.deploy.OneNodeInputs;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.testkit.FakeRuntime;
@@ -90,7 +90,7 @@ class AdminServerStepsTest {
         deployments = new Deployments(NodeConfig.from(e), runtime, components, rt.clock(), rt.timer(),
                 List.of(new OptionSchemaSteps.Sheet(), new OptionSchemaSteps.Garbled(OptionSchemaSteps.Garbled.NOT_JSON)), List.of(), messages, dlq,
                 queue, () -> 0L, new InMemoryDeploymentStore(), new SequentialIntake(messages, queue),
-                new InMemoryPollerLeases(rt.clock()), new Targets(new Targets.Limit(3, Duration.ofMillis(750)), Map.of(), rt.timer()));
+                new OneNodeInputs(), new Targets(new Targets.Limit(3, Duration.ofMillis(750)), Map.of(), rt.timer()));
         Map<String, Supplier<Future<Health>>> checks = Map.of();
         server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, rt.blobs(),
                 new AdminServer.HealthProbe(checks, () -> 0L), Optional.of(deployments), new InMemoryWorkQueue(rt.clock()), Optional.empty());
