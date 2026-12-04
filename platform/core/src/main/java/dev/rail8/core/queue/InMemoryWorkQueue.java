@@ -116,14 +116,14 @@ public final class InMemoryWorkQueue implements WorkQueue {
     }
 
     @Override public synchronized Future<Boolean> complete(long seq, int attempts) {
-        if (!current(rows.get(seq), attempts)) return Future.succeededFuture(false);
+        if (!settles(rows.get(seq), attempts)) return Future.succeededFuture(false);
         rows.remove(seq);
         return Future.succeededFuture(true);
     }
 
     @Override public synchronized Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
         Row done = rows.get(seq);
-        if (!current(done, attempts)) return Future.succeededFuture(Completion.STALE);
+        if (!settles(done, attempts)) return Future.succeededFuture(Completion.STALE);
         rows.remove(seq);
         if (done.item.partitionKey() == null) return Future.succeededFuture(Completion.done(Optional.empty()));
         Instant now = clock.instant();
@@ -149,7 +149,7 @@ public final class InMemoryWorkQueue implements WorkQueue {
     @Override public synchronized Future<Boolean> defer(long seq, int attempts, Duration delay) {
         Objects.requireNonNull(delay, "delay");
         Row r = rows.get(seq);
-        if (!current(r, attempts)) return Future.succeededFuture(false);
+        if (!settles(r, attempts)) return Future.succeededFuture(false);
         r.availableAt = r.cancelled == null ? clock.instant().plus(delay) : null;
         r.lockedBy = null;      // no one's: the next hand-out is in no doubt
         r.lockedUntil = null;
@@ -158,7 +158,7 @@ public final class InMemoryWorkQueue implements WorkQueue {
 
     @Override public synchronized Future<Boolean> hold(long seq, int attempts) {
         Row r = rows.get(seq);
-        if (!current(r, attempts) || r.cancelled != null) return Future.succeededFuture(false);
+        if (!settles(r, attempts) || r.cancelled != null) return Future.succeededFuture(false);
         r.heldAt = clock.instant();
         return Future.succeededFuture(true);
     }
@@ -167,7 +167,7 @@ public final class InMemoryWorkQueue implements WorkQueue {
     @Override public synchronized Future<Boolean> stop(long seq, int attempts, Parked failure) {
         Objects.requireNonNull(failure, "failure");
         Row r = rows.get(seq);
-        if (!current(r, attempts) || r.cancelled != null || r.item.partitionKey() == null || !r.item.messageId().equals(failure.messageId())
+        if (!settles(r, attempts) || r.cancelled != null || r.item.partitionKey() == null || !r.item.messageId().equals(failure.messageId())
                 || !r.item.flow().equals(failure.flow())) {
             return Future.succeededFuture(false);
         }
@@ -376,6 +376,15 @@ public final class InMemoryWorkQueue implements WorkQueue {
      */
     private static boolean current(Row r, int attempts) {
         return r != null && r.heldAt == null && attempts > 0 && r.item.attempts() == attempts;
+    }
+
+    /**
+     * Whether a settle under {@code attempts} acts on {@code r}: the caller's claim is its current one and the row has a holder. A row
+     * handed back to the claim (deferred, released, retried in place) keeps its attempts but has none, so a settle sent again under its
+     * old token changes nothing.
+     */
+    private static boolean settles(Row r, int attempts) {
+        return current(r, attempts) && r.lockedBy != null;
     }
 
     /** The cursor after {@code last}: its seq. */

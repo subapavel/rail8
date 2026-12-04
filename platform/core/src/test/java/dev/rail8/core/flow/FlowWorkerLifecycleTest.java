@@ -117,17 +117,46 @@ class FlowWorkerLifecycleTest {
         w.rt.clock().advance(LEASE);
         w.dlq.failParks(new IllegalStateException("dlq down"));
         IllegalStateException holdDown = new IllegalStateException("pg away");
-        w.queue.failHolds(1, holdDown);
+        w.queue.failHolds(9, holdDown);   // every try of its window
         FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, 1));
 
         Future<Integer> round = w1.poll();
+        until(() -> !logs.at(java.util.logging.Level.WARNING, "sent again under the same attempt").isEmpty(), () -> "the hold failed: " + w.queue.holds());
+        for (long s = 0; s <= LEASE.multipliedBy(2).toSeconds() && !round.isComplete(); s++) w.rt.clock().advance(Duration.ofSeconds(1));
         until(round::isComplete, () -> "the round of the unparkable item");
-        assertTrue(round.failed(), "a hold that fails fails the round");
+        assertTrue(round.failed(), "a hold that fails for its whole window fails the round");
         assertEquals(holdDown, round.cause());
+        assertEquals(9, w.queue.holds().size(), "sent nine times: " + w.queue.holds());
         assertEquals(1, w.rows.size(), "nothing completed, nothing held");
         w.rt.clock().advance(LEASE);
         w1.poll().otherwiseEmpty().await(5, SECONDS);
         assertEquals(List.of(2, 3), w.claimedAttempts(), "its slot freed, the item is claimed again after its lease");
+    }
+
+    /**
+     * An unparkable item's hold fails once and the hold sent again answers false: that answer is no stale settle, and its ERROR says
+     * the item was not held by this send.
+     */
+    @Test
+    void aHoldSentAgainThatAnswersFalseIsNotCountedStale() throws Exception {
+        FlowDefinition def = FlowDefinition.from(flow(4, List.of(RunGate.STEP, TO_PARTNER)));
+        FlowBuilder b = w.builder();
+        w.accept(b.delivery(def, NO_FILES));
+        w.rows.claim("crashed", "orders", 1, LEASE).await();   // attempt 1: a worker claimed it and died at once
+        w.rt.clock().advance(LEASE);
+        w.dlq.failParks(new IllegalStateException("dlq down"));
+        w.queue.failHolds(1, new IllegalStateException("pg away"));
+        FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, 1));
+
+        Future<Integer> round = w1.poll();
+        until(() -> !logs.at(java.util.logging.Level.WARNING, "sent again under the same attempt").isEmpty(), () -> "the hold failed: " + w.queue.holds());
+        w.queue.answerHolds(false);
+        w.rt.clock().advance(Duration.ofSeconds(1));
+        assertEquals(1, round.await(5, SECONDS), "the round succeeds");
+        assertEquals(List.of(false), w.queue.holds().stream().skip(1).map(RecordingWorkQueue.HoldCall::answer).toList(), "sent again, answered false");
+        assertEquals(0, w1.staleSettles(), "an answer after a failed try is not counted stale");
+        assertEquals(1, w1.resentSettles());
+        assertEquals(1, logs.at(java.util.logging.Level.SEVERE, "not held by this send").size(), logs.all().toString());
     }
 
     @Test

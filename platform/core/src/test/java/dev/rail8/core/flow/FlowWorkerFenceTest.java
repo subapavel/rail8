@@ -76,12 +76,19 @@ class FlowWorkerFenceTest {
     final List<CountDownLatch> holds = new CopyOnWriteArrayList<>();
     final List<NodeLease> leases = new CopyOnWriteArrayList<>();
     final List<World> worlds = new CopyOnWriteArrayList<>();
+    final FlowWorkerTest.Logs logs = FlowWorkerTest.Logs.attach();
 
     @AfterEach
     void tearDown() {
         holds.forEach(CountDownLatch::countDown);   // no send stays held past its case
         leases.forEach(NodeLease::close);
         worlds.forEach(w -> { w.gate.open(); w.workers.forEach(FlowWorker::stop); });
+        logs.detach();
+    }
+
+    /** How many settles whose WARNING contains {@code of} had their first try withheld or failed and wait for the next one. */
+    int waitingSettles(String of) {
+        return (int) logs.at(java.util.logging.Level.WARNING, "sent again under the same attempt").stream().filter(t -> t.contains(of)).count();
     }
 
     /** One shared database: store, membership, queue and DLQ; the partner; the workers built over it. */
@@ -223,7 +230,10 @@ class FlowWorkerFenceTest {
         until(() -> w.queue.heldClaims() == 1, () -> "the claim issued: " + w.queue.claims());
         open.set(false);
         w.queue.releaseHeld();
-        assertEquals(3, fencedRound.await(10, SECONDS), "the round ends at once, the clock unmoved: the fenced send waited for no retry backoff");
+        until(() -> waitingSettles("message ghost-") == 2 && worker.unsettled() == 2, () -> "the two ghosts' settles withheld, the fenced send's item left: " + logs.all());
+        assertFalse(fencedRound.isComplete(), "the settles wait for the fence");
+        w.advance(LEASE.multipliedBy(2).plusSeconds(1));   // the settles' window: every try withheld under the closed fence
+        assertEquals(3, fencedRound.await(10, SECONDS), "the round ends with the window: the fenced send waited for no retry backoff");
         assertEquals(List.of(), w.partner.sent(), "nothing sent");
         assertEquals(List.of(), w.queue.completeCalls(), "neither complete nor completeAndTakeNext asked while fenced");
         assertEquals(List.of(), w.queue.holds());
@@ -351,7 +361,10 @@ class FlowWorkerFenceTest {
         until(() -> w.gate.entered() == 1, () -> "the run at the gate: " + w.gate.runs());
         open.set(false);                          // the fence closes before the step fails
         w.gate.runsOf(in.id()).get(0).release();
+        until(() -> waitingSettles("could not be deferred") == 1, () -> "the failed step's defer withheld: " + logs.all());
+        w.advance(LEASE.multipliedBy(2).plusSeconds(1));   // its defer's window: every try withheld under the closed fence
         assertEquals(1, round.await(10, SECONDS));
+        assertEquals(List.of(), w.queue.deferCalls(), "no defer sent");
         assertEquals(1, seen.size(), "the failing step ran: " + seen);
         assertInstanceOf(IllegalStateException.class, seen.get(0), "CORE-14a P6: no per-step park, the step's failure reaches the worker as it is: " + seen.get(0));
         assertEquals(List.of(), w.dlqRows(), "no DLQ row from a closed fence");

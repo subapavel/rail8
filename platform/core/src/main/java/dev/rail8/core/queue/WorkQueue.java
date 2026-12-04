@@ -300,13 +300,16 @@ public interface WorkQueue {
 
     /**
      * Removes a finished row for its current holder: {@code true} when this call removed it; {@code false} when the caller no
-     * longer holds it (claimed again, held, completed or unknown), and the row is left as it was.
+     * longer holds it (claimed again, held, completed, handed back to the claim or unknown), and the row is left as it was. Besides the token, a settle
+     * ({@link #complete}, {@link #completeRow}, {@link #completeUnkeyed}, {@link #completeAndTakeNext}, {@link #defer}, {@link #hold},
+     * {@link #stop}) needs the row to have a holder: a row handed back to the claim (a defer, a release, an operator's retry in
+     * place) keeps its attempts, and every settle under its old token answers false or stale and changes nothing.
      */
     Future<Boolean> complete(long seq, int attempts);
 
     /**
      * {@link #complete} answering, once the delete committed, what it did as a {@link Completion}: {@link Completion#STALE} when the
-     * caller no longer held {@code seq}; otherwise completed with nothing taken and, for a keyed row, the node of the key's
+     * caller no longer held {@code seq} (a row without a holder included); otherwise completed with nothing taken and, for a keyed row, the node of the key's
      * next row when that row is neither held nor lost and lies in another journal than the one this queue claims for: the
      * node that may claim it now.
      *
@@ -320,8 +323,8 @@ public interface WorkQueue {
 
     /**
      * {@link #completeRow} for a row without a partition key, which a queue may gather with other such completions into one
-     * statement: the answer comes once the delete committed. Each row is fenced by its own token, so a member the caller
-     * no longer holds answers {@link Completion#STALE} and its neighbours complete; a batching queue answers STALE for a keyed row
+     * statement: the answer comes once the delete committed. Each row is fenced by its own token and needs a holder, as
+     * {@link #complete}'s does, so a member the caller no longer holds answers {@link Completion#STALE} and its neighbours complete; a batching queue answers STALE for a keyed row
      * too, which it never completes this way.
      *
      * <p>This default completes by {@link #completeRow}, a keyed row included.
@@ -335,7 +338,8 @@ public interface WorkQueue {
     /**
      * Same-key fast path, under the same condition as {@link #complete}: completes {@code seq} and, if it had a key, leases the
      * next row of that key to the same worker in the same round-trip, so a busy partition never waits for a new claim round.
-     * {@link Completion#STALE} when the caller no longer holds {@code seq}: nothing is completed and nothing taken.
+     * {@link Completion#STALE} when the caller no longer holds {@code seq} (a row without a holder included): nothing is completed
+     * and nothing taken.
      */
     Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease);
 
@@ -363,22 +367,23 @@ public interface WorkQueue {
      * attempt and no doubt) and it is claimable only once {@code delay} passed on the queue's clock (Postgres: the database's
      * {@code now()}). Its seq, message id, attempts, doubts and body ref are kept, so it still heads its key and blocks the rows
      * behind it while it waits. {@code true} when deferred by this call; {@code false} when the caller no longer holds the row
-     * (claimed again, held, completed or unknown): nothing changed.
+     * (claimed again, held, completed, handed back to the claim or unknown: a row without a holder, as for {@link #complete}):
+     * nothing changed.
      *
      * @since 0.1
      */
     Future<Boolean> defer(long seq, int attempts, Duration delay);
 
     /**
-     * Marks {@code seq} held, under the same condition as {@link #renew}: it is never claimed again and blocks its key
-     * until a person deals with it. {@code true} when held by this call.
+     * Marks {@code seq} held, under the same condition as {@link #renew} and with a holder, as for {@link #complete}: it is never
+     * claimed again and blocks its key until a person deals with it. {@code true} when held by this call.
      */
     Future<Boolean> hold(long seq, int attempts);
 
     /**
      * Parks the message of the keyed row {@code seq} and stops its key, for the current holder, in one step: writes
      * {@code failure}'s parked row — unless the message is parked already: the first park wins — and holds the row, marked stopped,
-     * under the same condition as {@link #renew}; both or neither. A stopped row is never claimed, renewed, deferred or completed,
+     * under the same condition as {@link #renew} and with a holder, as for {@link #complete}; both or neither. A stopped row is never claimed, renewed, deferred or completed,
      * stays the oldest row of its key, so every later row of the key waits behind it, and is not {@linkplain #release released}:
      * only an operator's retry or cancel of its message moves the key on. {@code true} when stopped by this call; {@code false},
      * nothing written, when the caller no longer holds the row (claimed again, held, completed or unknown), when it has no key, or

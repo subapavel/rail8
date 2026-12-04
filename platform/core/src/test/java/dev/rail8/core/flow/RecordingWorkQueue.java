@@ -93,6 +93,7 @@ final class RecordingWorkQueue implements WorkQueue {
     private final List<CompleteCall> completeCalls = new CopyOnWriteArrayList<>();
     private final List<DeferCall> deferCalls = new CopyOnWriteArrayList<>();
     private final AtomicReference<Throwable> nextDeferFailure = new AtomicReference<>();
+    private final java.util.concurrent.ConcurrentLinkedDeque<Throwable> deferFailures = new java.util.concurrent.ConcurrentLinkedDeque<>();
     private final AtomicReference<Runnable> afterNextDefer = new AtomicReference<>();
     private final List<EnqueueLeasedCall> enqueueLeasedCalls = new CopyOnWriteArrayList<>();
     private final AtomicReference<Throwable> nextEnqueueFailure = new AtomicReference<>();
@@ -193,6 +194,12 @@ final class RecordingWorkQueue implements WorkQueue {
 
     /** The next defer fails with {@code cause} without reaching the delegate (the row stays as it was); later ones answer as before. */
     void failNextDefer(Throwable cause) { nextDeferFailure.set(Objects.requireNonNull(cause, "cause")); }
+
+    /** The next {@code times} defers fail with {@code cause} without reaching the delegate (the row stays as it was). */
+    void failDefers(int times, Throwable cause) {
+        Objects.requireNonNull(cause, "cause");
+        for (int i = 0; i < times; i++) deferFailures.addLast(cause);
+    }
 
     /** Runs {@code hook} once, on the caller's thread, right after the next defer the delegate answered, before that answer returns. */
     void afterNextDefer(Runnable hook) { afterNextDefer.set(Objects.requireNonNull(hook, "hook")); }
@@ -360,6 +367,7 @@ final class RecordingWorkQueue implements WorkQueue {
     public Future<Boolean> defer(long seq, int attempts, Duration delay) {
         Instant at = clock.instant();
         Throwable failure = nextDeferFailure.getAndSet(null);
+        if (failure == null) failure = deferFailures.pollFirst();
         Future<Boolean> answer = failure != null ? Future.failedFuture(failure) : delegate.defer(seq, attempts, delay);
         deferCalls.add(new DeferCall(seq, attempts, delay, at, answer.succeeded() ? answer.result() : null));
         Runnable hook = failure == null ? afterNextDefer.getAndSet(null) : null;

@@ -39,12 +39,13 @@ import static org.junit.jupiter.api.Assertions.fail;
  * CORE-7 C1 (D-122) in core: a worker settles an item to complete that has no partition key by {@link WorkQueue#completeUnkeyed},
  * a keyed one by {@link WorkQueue#completeRow} (no fast path: the chain bound 0, or the worker stopped) or by the fast path
  * {@link WorkQueue#completeAndTakeNext} — unchanged; never a keyed item by completeUnkeyed, never an unkeyed one by completeRow. What
- * the unkeyed complete answers is handled as completeRow's answer is: STALE is counted in {@code staleSettles}, a failure fails the
- * round and leaves the item to its lease (its lease-end wake claims again).
+ * the unkeyed complete answers is handled as completeRow's answer is: STALE is counted in {@code staleSettles}, a failure is sent
+ * again by the same entry point, and one that lasts the window fails the round and leaves the item to its lease (its lease-end
+ * wake claims again).
  *
  * <p>The queue is an in-memory one behind {@link Entries}, a decorator at the store boundary that logs which settle entry point
  * each call used ({@code unkeyed 1@1}, {@code row 2@1}, {@code take 3@1}, {@code complete 4@1}) and can answer the next
- * completeUnkeyed itself (STALE, or a failure) without reaching the rows. Delegated calls go to the in-memory queue's own
+ * completeUnkeyed, or every one, itself (STALE, or a failure) without reaching the rows. Delegated calls go to the in-memory queue's own
  * methods, so a default that routes one entry point through another logs only the entry the worker called.
  *
  * <p>The API assumed (CORE-7 packet): {@code Future<Completion> WorkQueue.completeUnkeyed(long seq, int attempts)}, a default
@@ -75,10 +76,14 @@ class FlowWorkerCompleteUnkeyedTest {
         final List<String> entries = new CopyOnWriteArrayList<>();
         final AtomicInteger claims = new AtomicInteger();
         final AtomicReference<Future<Completion>> nextUnkeyed = new AtomicReference<>();
+        final AtomicReference<Future<Completion>> everyUnkeyed = new AtomicReference<>();
 
         Entries(InMemoryWorkQueue rows) { this.rows = rows; }
 
         void answerNextUnkeyed(Future<Completion> answer) { nextUnkeyed.set(answer); }
+
+        /** Every completeUnkeyed from now on answers {@code answer}; null: the rows answer again. */
+        void answerEveryUnkeyed(Future<Completion> answer) { everyUnkeyed.set(answer); }
 
         List<String> sorted() { return entries.stream().sorted().toList(); }
 
@@ -98,6 +103,7 @@ class FlowWorkerCompleteUnkeyedTest {
         @Override public Future<Completion> completeUnkeyed(long seq, int attempts) {
             entries.add("unkeyed " + seq + "@" + attempts);
             Future<Completion> armed = nextUnkeyed.getAndSet(null);
+            if (armed == null) armed = everyUnkeyed.get();
             return armed != null ? armed : rows.completeUnkeyed(seq, attempts);
         }
         @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
@@ -175,17 +181,23 @@ class FlowWorkerCompleteUnkeyedTest {
         assertEquals(1, rows.size(), "the row as the stale answer left it: not completed by any other path");
     }
 
-    /** C1 "leftToLease on failure unchanged": a failed completeUnkeyed fails the round and the item's lease-end wake claims again. */
+    /**
+     * A completeUnkeyed that fails on every try is sent again by completeUnkeyed only, until its window of two leases ends; then the
+     * round fails with its cause and the item's lease-end wake claims again.
+     */
     @Test
     void aFailedCompleteUnkeyedFailsTheRoundAndLeavesTheItemToItsLease() throws Exception {
         queued(null);
         IllegalStateException cause = new IllegalStateException("the batch statement failed");
-        queue.answerNextUnkeyed(Future.failedFuture(cause));
+        queue.answerEveryUnkeyed(Future.failedFuture(cause));
         Future<Integer> round = worker(0).poll();
+        until(() -> !queue.entries.isEmpty(), () -> "the first try sent");
+        for (long s = 0; s <= LEASE.multipliedBy(2).toSeconds() && !round.isComplete(); s++) rt.clock().advance(Duration.ofSeconds(1));
         until(round::isComplete, () -> "the round ends");
-        assertTrue(round.failed(), "a completion that fails fails the round");
+        assertTrue(round.failed(), "a completion that fails for the whole window fails the round");
         assertSame(cause, round.cause());
-        assertEquals(List.of("unkeyed 1@1"), queue.sorted(), "tried once, by completeUnkeyed: no retry, no other entry point");
+        assertEquals(java.util.Collections.nCopies(9, "unkeyed 1@1"), queue.sorted(), "tried nine times, by completeUnkeyed: no other entry point");
+        queue.answerEveryUnkeyed(null);
         assertEquals(1, rows.size(), "the row stays");
         until(() -> worker.unsettled() == 0, () -> "the item is no longer running: " + worker.unsettled());
         int before = queue.claims.get();
