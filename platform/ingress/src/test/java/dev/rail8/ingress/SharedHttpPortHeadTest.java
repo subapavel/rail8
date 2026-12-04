@@ -5,6 +5,8 @@ import dev.rail8.api.Presented;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeTimer;
+import dev.rail8.testkit.OneContext;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
 import io.vertx.core.Vertx;
@@ -66,6 +68,7 @@ class SharedHttpPortHeadTest {
     }
 
     final Vertx vertx = Vertx.vertx();
+    final Context calls = vertx.getOrCreateContext();   // every client call is wired in one task on this context, so its body() is set before the response comes
     final FakeTimer timer = new FakeTimer(FakeClock.at(Instant.parse("2026-01-01T00:00:00Z")));
     final SharedHttpPort port = new SharedHttpPort(vertx, timer, "127.0.0.1", 0, Duration.ofSeconds(5));
     final AtomicReference<List<String>> head = new AtomicReference<>();
@@ -107,7 +110,7 @@ class SharedHttpPortHeadTest {
             for (int i = 0; i < headers.length; i += 2) h.add(headers[i], headers[i + 1]);
             RequestOptions options = new RequestOptions().setMethod(HttpMethod.POST).setHost("127.0.0.1").setPort(port.port())
                     .setURI("/http/orders").setHeaders(h);
-            Future<Integer> answer = client.request(options).compose(req -> req.send("body")).compose(res -> res.body().map(b -> res.statusCode()));
+            Future<Integer> answer = OneContext.call(calls, () -> client.request(options).compose(req -> req.send("body")).compose(res -> res.body().map(b -> res.statusCode())));
             assertEquals(200, answer.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS));
             assertEquals(over.seen, version.get(), "the request went " + over);
             return head.get();
@@ -202,9 +205,9 @@ class SharedHttpPortHeadTest {
         }).await();
         HttpClientAgent client = vertx.createHttpClient();
         try {
-            Future<Integer> answer = client.request(new RequestOptions().setMethod(HttpMethod.POST).setHost("127.0.0.1").setPort(port.port())
+            Future<Integer> answer = OneContext.call(calls, () -> client.request(new RequestOptions().setMethod(HttpMethod.POST).setHost("127.0.0.1").setPort(port.port())
                     .setURI("/http/throws").setHeaders(MultiMap.caseInsensitiveMultiMap().add("authorization", "Bearer tok-1")))
-                    .compose(req -> req.send("body")).compose(res -> res.body().map(b -> res.statusCode()));
+                    .compose(req -> req.send("body")).compose(res -> res.body().map(b -> res.statusCode())));
             assertEquals(500, answer.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS));
             assertEquals(new Presented.Nothing(LOOPBACK), port.presented(thrown.get()), "nothing is kept once a handler threw");
         } finally {
@@ -218,9 +221,9 @@ class SharedHttpPortHeadTest {
         HttpIngress.Mount draining = port.mount("http", new Inbound("slow", Optional.empty(), Map.of("address", "/slow"), 1024), held::complete).await();
         HttpClientAgent client = vertx.createHttpClient();
         try {
-            Future<Integer> first = client.request(new RequestOptions().setMethod(HttpMethod.POST).setHost("127.0.0.1").setPort(port.port())
+            Future<Integer> first = OneContext.call(calls, () -> client.request(new RequestOptions().setMethod(HttpMethod.POST).setHost("127.0.0.1").setPort(port.port())
                     .setURI("/http/slow").setHeaders(MultiMap.caseInsensitiveMultiMap().add("authorization", "Bearer tok-old")))
-                    .compose(req -> req.send("body")).compose(res -> res.body().map(b -> res.statusCode()));
+                    .compose(req -> req.send("body")).compose(res -> res.body().map(b -> res.statusCode())));
             HttpServerRequest old = held.get(10, TimeUnit.SECONDS);
             Future<Void> closed = draining.close();
             assertFalse(closed.isComplete(), "the mount drains its open request");
@@ -232,9 +235,9 @@ class SharedHttpPortHeadTest {
                 oldInside.set(port.presented(old));
                 req.response().end("fresh");
             }).await();
-            Future<Integer> second = client.request(new RequestOptions().setMethod(HttpMethod.POST).setHost("127.0.0.1").setPort(port.port())
+            Future<Integer> second = OneContext.call(calls, () -> client.request(new RequestOptions().setMethod(HttpMethod.POST).setHost("127.0.0.1").setPort(port.port())
                     .setURI("/http/slow").setHeaders(MultiMap.caseInsensitiveMultiMap().add("authorization", "Bearer tok-new")))
-                    .compose(req -> req.send("body")).compose(res -> res.body().map(b -> res.statusCode()));
+                    .compose(req -> req.send("body")).compose(res -> res.body().map(b -> res.statusCode())));
             assertEquals(200, second.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS));
 
             assertEquals(new Presented.Bearer("tok-new", LOOPBACK), inside.get(), "the replacement's handler reads its own request's");
