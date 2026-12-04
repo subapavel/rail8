@@ -34,6 +34,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -344,7 +345,7 @@ class AdminServerWorkTest {
         }
 
         @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) { return delegate.enqueue(messageId, flow, step, partitionKey); }
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) { return delegate.claim(workerId, flow, max, lease); }
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) { return delegate.claim(workerId, flow, max, lease, holding); }
         @Override public Future<Boolean> complete(long seq, int attempts) { return delegate.complete(seq, attempts); }
         @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
             return delegate.completeAndTakeNext(seq, attempts, workerId, lease);

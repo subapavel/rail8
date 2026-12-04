@@ -3,6 +3,7 @@ package dev.rail8.core.flow;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -13,11 +14,15 @@ import java.util.concurrent.ConcurrentHashMap;
  * so the item it saves is written leased to the node and run by that slot after the commit, with no claim; an item saved
  * without a slot is a plain row, and {@link #wake} tells the worker after the commit that rows wait for a claim.
  *
+ * <p>Besides the started worker, it keeps each flow's holders: every worker of the flow started here that may still hold items,
+ * a stopped one until its last item settled. A worker's claim skips the items all of them hold ({@link #holders}).
+ *
  * @since 0.1
  */
 public final class Workers {
 
     private final Map<String, FlowWorker> started = new ConcurrentHashMap<>();
+    private final Map<String, Set<FlowWorker>> holders = new ConcurrentHashMap<>();
 
     /** A registry with no worker in it. */
     public Workers() {
@@ -47,9 +52,21 @@ public final class Workers {
         for (FlowWorker worker : started.values()) worker.wake("on a wake of every flow");
     }
 
-    /** {@code worker} runs {@code flow} here from now on, in the place of any worker started for it before. */
+    /** {@code worker} runs {@code flow} here from now on, in the place of any worker started for it before, and is one of its holders. */
     void register(String flow, FlowWorker worker) {
+        holders.computeIfAbsent(flow, f -> ConcurrentHashMap.newKeySet()).add(worker);
         started.put(flow, worker);
+    }
+
+    /** The workers of {@code flow} here that may still hold items: the started one, and the stopped ones until they let go. */
+    Set<FlowWorker> holders(String flow) {
+        return holders.getOrDefault(flow, Set.of());
+    }
+
+    /** {@code worker} is stopped and holds nothing: it leaves {@code flow}'s holders. */
+    void letGo(String flow, FlowWorker worker) {
+        Set<FlowWorker> of = holders.get(flow);
+        if (of != null) of.remove(worker);
     }
 
     /** {@code worker} stopped: it leaves {@code flow}'s place, unless a worker started later holds it. */

@@ -3,6 +3,7 @@ package dev.rail8.core.queue;
 import dev.rail8.core.node.InMemoryMembership;
 import dev.rail8.core.record.Page;
 import dev.rail8.testkit.FakeClock;
+import io.vertx.core.Future;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
@@ -71,6 +72,41 @@ class InMemoryWorkQueueTest {
         List<WorkQueue.Item> second = claim("w2", 1, LEASE);
         assertEquals("x1", second.get(0).messageId(), "an expired lease re-delivers the same row");
         assertEquals(first.get(0).seq(), second.get(0).seq());
+    }
+
+    /**
+     * A claim with {@code holding} skips the rows its node still holds, a lapsed own row among them; with an empty set it returns
+     * that row again with attempt 2, as the claim without {@code holding} does.
+     */
+    @Test
+    void aClaimSkipsTheRowsItsNodeHolds() {
+        enqueue("h1", null);
+        enqueue("h2", "K");
+        List<WorkQueue.Item> first = claim("n1", 10, LEASE);
+        assertEquals(2, first.size());
+        clock.advance(LEASE.plusSeconds(1));   // both leases ran out
+        Set<Long> held = first.stream().map(WorkQueue.Item::seq).collect(Collectors.toSet());
+        assertEquals(List.of(), queue.claim("n1", "t", 10, LEASE, () -> held).await(), "the rows the node holds are skipped");
+        long h1 = first.get(0).seq();
+        assertEquals(List.of(new WorkQueue.Item(h1, "h1", "t", 1, null, 2, 1, 0)), queue.claim("n1", "t", 10, LEASE, () -> Set.of(first.get(1).seq())).await(),
+                "only those: the other row is taken again, attempt 2");
+        clock.advance(LEASE.plusSeconds(1));
+        assertEquals(List.of(3, 2), queue.claim("n1", "t", 10, LEASE, Set::of).await().stream().map(WorkQueue.Item::attempts).toList(),
+                "an empty set skips nothing");
+        clock.advance(LEASE.plusSeconds(1));
+        assertEquals(List.of(4, 3), claim("n1", 10, LEASE).stream().map(WorkQueue.Item::attempts).toList(), "the claim without the set skips nothing either");
+    }
+
+    /** A {@code holding} that throws or answers null fails the claim, and nothing is handed out. */
+    @Test
+    void aClaimWhoseSetToSkipFailsFailsAndHandsOutNothing() {
+        enqueue("f1", null);
+        IllegalStateException thrown = new IllegalStateException("no set");
+        Future<List<WorkQueue.Item>> failed = queue.claim("n1", "t", 10, LEASE, () -> { throw thrown; });
+        assertTrue(failed.failed() && failed.cause() == thrown, "the throw fails the claim: " + failed);
+        Future<List<WorkQueue.Item>> nulled = queue.claim("n1", "t", 10, LEASE, () -> null);
+        assertTrue(nulled.failed() && nulled.cause() instanceof NullPointerException, "a null set fails the claim: " + nulled);
+        assertEquals(1, claim("n1", 10, LEASE).get(0).attempts(), "nothing was handed out before");
     }
 
     @Test

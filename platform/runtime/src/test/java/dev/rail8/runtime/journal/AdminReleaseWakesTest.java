@@ -31,8 +31,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -114,7 +116,7 @@ class AdminReleaseWakesTest {
     /** {@code rows} behind a queue that answers only {@code release}: {@code releaseRow} left to the interface's default. */
     record Untold(InMemoryWorkQueue rows) implements WorkQueue {
         @Override public io.vertx.core.Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) { return rows.enqueue(messageId, flow, step, partitionKey); }
-        @Override public io.vertx.core.Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) { return rows.claim(workerId, flow, max, lease); }
+        @Override public io.vertx.core.Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) { return rows.claim(workerId, flow, max, lease, holding); }
         @Override public io.vertx.core.Future<Boolean> complete(long seq, int attempts) { return rows.complete(seq, attempts); }
         @Override public io.vertx.core.Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
             return rows.completeAndTakeNext(seq, attempts, workerId, lease);

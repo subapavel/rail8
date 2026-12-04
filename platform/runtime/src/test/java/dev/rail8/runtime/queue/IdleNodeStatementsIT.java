@@ -131,9 +131,9 @@ class IdleNodeStatementsIT {
         Counting(WorkQueue inner) { this.inner = inner; }
 
         @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) { return inner.enqueue(messageId, flow, step, partitionKey); }
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
             issued.incrementAndGet();
-            return inner.claim(workerId, flow, max, lease).onComplete(done -> answered.incrementAndGet());
+            return inner.claim(workerId, flow, max, lease, holding).onComplete(done -> answered.incrementAndGet());
         }
         @Override public Future<Boolean> complete(long seq, int attempts) { return inner.complete(seq, attempts); }
         @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {

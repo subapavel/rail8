@@ -17,7 +17,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 
 /**
  * In-memory {@link WorkQueue} with the same eligibility rule as the Postgres claim (not held, due, oldest row of its
@@ -95,12 +97,19 @@ public final class InMemoryWorkQueue implements WorkQueue {
         return Future.succeededFuture(heads ? Optional.of(take(row, workerId, clock.instant(), lease)) : Optional.empty());
     }
 
-    @Override public synchronized Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+    /** {@code holding} is asked under this queue's monitor, right before the rows are read. */
+    @Override public synchronized Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
+        Set<Long> skip;
+        try {
+            skip = Objects.requireNonNull(holding.get(), "the rows the claim skips");
+        } catch (RuntimeException failed) {
+            return Future.failedFuture(failed);
+        }
         Instant now = clock.instant();
         List<Item> taken = new ArrayList<>();
         for (Row r : rows.values()) {
             if (taken.size() >= max) break;
-            if (!r.item.flow().equals(flow) || r.heldAt != null || notDue(r, now) || live(r, now) || !eligible(r) || !released(r, workerId, now)) continue;
+            if (!r.item.flow().equals(flow) || skip.contains(r.item.seq()) || r.heldAt != null || notDue(r, now) || live(r, now) || !eligible(r) || !released(r, workerId, now)) continue;
             taken.add(take(r, workerId, now, lease));
         }
         return Future.succeededFuture(taken);

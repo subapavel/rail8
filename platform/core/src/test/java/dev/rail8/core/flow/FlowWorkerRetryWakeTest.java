@@ -209,11 +209,11 @@ class FlowWorkerRetryWakeTest {
 
     /**
      * A claim of this worker that lands once a failed run's defer reached the queue and before the run's chain ended — here at
-     * the row's due, as a retry wake or a reconciliation fired by a clock that moved on would — hands the row out again: that
-     * hand-out runs as the retry, it is not taken for the finished run's own and left without a run.
+     * the row's due, as a retry wake or a reconciliation fired by a clock that moved on would — skips the row: the node holds it
+     * until its chain lets go. The retry runs all the same, once, at the worker's own retry wake.
      */
     @Test
-    void aClaimBetweenADeferAndTheEndOfItsChainRunsTheRetry() throws Exception {
+    void aClaimBetweenADeferAndTheEndOfItsChainSkipsTheRowAndTheRetryRunsAtItsWake() throws Exception {
         CountDownLatch answered = new CountDownLatch(1);
         w.failures.add(() -> {   // the run fails once the delivery answered: the clock moved below passes no save deadline
             try {
@@ -234,8 +234,10 @@ class FlowWorkerRetryWakeTest {
         Envelope in = w.accept(b.delivery(def, NO_FILES));
         answered.countDown();
         until(() -> claim.get() != null, () -> "the claim after the defer: defers " + w.queue.deferCalls());
-        assertEquals(1, claim.get().await(5, SECONDS), "fixture: the claim at the due took the row");
+        assertEquals(0, claim.get().await(5, SECONDS), "the claim at the due skips the row the run's chain still holds");
+        w.settled(worker);
 
+        w.rt.clock().set(w.t0.plus(Duration.ofMinutes(2)));   // the retry wake: the defer's wait from its answer
         w.sent(worker, 1);
         assertEquals(List.of(in.id()), w.sentIds(), "the retry ran and went through");
         assertEquals(2, w.failRuns.get(), "the first run and its retry");

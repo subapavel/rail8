@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,8 +61,8 @@ import java.util.function.BooleanSupplier;
  *
  * <p><b>Cancel.</b> An item marked by an operator's cancel ({@link WorkQueue.Item#cancel()}) ends: a run of one marked at its
  * claim, or learnt before its run is registered, starts already stopped ({@link Runs#stoppedFromStart}), so its first step
- * records the cancel; a mark the lease's renewal ({@link WorkQueue#renewRow}) or a later claim tells of after that stops the run
- * that is going ({@link Runs#stop}). Either way, and for a run stopped by a cancel taken on this node, the item is completed once
+ * records the cancel; a mark the lease's renewal ({@link WorkQueue#renewRow}) tells of after that stops the run that is going
+ * ({@link Runs#stop}), as does one a claim tells of in the rare case where a claim returns a running item (below). Either way, and for a run stopped by a cancel taken on this node, the item is completed once
  * its run returned — after its sends settled — whatever the run did, and it is not parked, past its bound or not: before it parks
  * an item without a key, the worker asks the queue for its mark, and the queue refuses the stop of a keyed one that is marked.
  *
@@ -95,11 +96,17 @@ import java.util.function.BooleanSupplier;
  * names the message, the flow, the attempts and the cause, whatever the hold answers; a hold that fails is named in it
  * too and leaves the item to its lease. A message without an ingress snapshot is completed as above.
  *
- * <p><b>A second claim of a running item.</b> A claim that returns an item this worker still runs starts no second run:
- * the run adopts that claim. Its attempts become the token by which the lease is renewed and the item settled, and a
- * renewal stopped as lost resumes. A claim that returns the item once its settle has read the token is not adopted: it is
- * a hand-out of its own, and it runs once the chain of the run before has ended. Its claim came either after that settle
- * reached the queue (a deferred row at its due) or before it, and then that settle, fenced by the older token, answers false.
+ * <p><b>A claim skips what the node holds.</b> A claim skips every item a worker of the flow on this node holds (this one and
+ * the stopped ones that still settle, {@link Workers#holders}): from its claim, hand-off or fast-path take until its chain lets
+ * go of it — its settle answered, or it was left to its lease. Renewals end with the run, so an item's lease can run out before
+ * its settle answers; no claim of this node hands it out again meanwhile, the settle lands under the token it read and the
+ * message runs once. A settle that answers after the lease ran out (the send of its hand-out or of its last renewal that
+ * answered renewed, plus the lease) logs one WARNING. The queue asks for the items to skip as late as it can, so a claim
+ * returns a running item only when the item was handed out after that and its lease ran out before the claim read the rows.
+ * Such a claim is counted ({@link #reclaims()}), logged at WARNING, and starts no second run: the run adopts it — its attempts
+ * become the token by which the lease is renewed and the item settled, and a renewal stopped as lost resumes —, or, once the
+ * settle has read the token, it is a hand-out of its own that runs once the chain of the run before has ended, while that
+ * settle, fenced by the older token, answers false.
  *
  * <p><b>Stale settles.</b> The queue completes or holds an item only for its current holder. A complete that answers
  * false (the item was claimed again, held or completed meanwhile) leaves the row to its holder as it is; it is logged
@@ -201,7 +208,9 @@ public final class FlowWorker {
     private Instant retryWakeAt;                                 // guarded by lock: what it is armed for; null: none
     private boolean stopped;                                     // guarded by lock
     private Promise<Void> closed;                                // guarded by lock: null until close(); then the close every call returns
+    private boolean holder;                                      // guarded by lock: one of the flow's holders in workers
     private final AtomicLong staleSettles = new AtomicLong();
+    private final AtomicLong reclaims = new AtomicLong();
 
     FlowWorker(String flow, String workerId, int max, WorkerPolicy policy, RetryPolicy retries, WorkQueue queue, MessageStore store, BlobStore blobs,
                Pipeline pipeline, Parking parking, StepConfig firstStep, Clock clock, Timer timer, Producers producers, BooleanSupplier fence,
@@ -253,13 +262,34 @@ public final class FlowWorker {
             asking = room;
             since = wakes;
         }
+        Instant sent = clock.instant();
         Future<List<WorkQueue.Item>> claim;
         try {
-            claim = queue.claim(workerId, flow, room, policy.lease());
+            claim = queue.claim(workerId, flow, room, policy.lease(), this::holding);
         } catch (Throwable thrown) {   // a queue that throws instead of failing its future: the same failed round, never a wedged worker
             claim = Future.failedFuture(thrown);
         }
-        return claim.transform(answer -> claimed(answer, room, since));
+        return claim.transform(answer -> claimed(answer, room, since, sent));
+    }
+
+    /**
+     * The items a claim of this worker skips: those it holds and those every other holder of its flow on this node holds, each
+     * copied under its own worker's lock in turn, never one inside another.
+     */
+    private Set<Long> holding() {
+        Set<Long> seqs = new HashSet<>();
+        heldInto(seqs);
+        for (FlowWorker other : workers.holders(flow)) {
+            if (other != this) other.heldInto(seqs);
+        }
+        return seqs;
+    }
+
+    /** Adds the items this worker holds to {@code seqs}. */
+    private void heldInto(Set<Long> seqs) {
+        synchronized (lock) {
+            seqs.addAll(running.keySet());
+        }
     }
 
     /**
@@ -274,6 +304,7 @@ public final class FlowWorker {
             long every = Math.max(1, policy.pollInterval().toMillis());
             tick = timer.schedule(policy.pollInterval().plusMillis(Math.floorMod(flow.hashCode(), every)), this::tick);
             workers.register(flow, this);   // under the lock: a stop that comes meanwhile finds it registered and removes it
+            holder = true;
         }
         pollFor("at the start");
     }
@@ -281,7 +312,8 @@ public final class FlowWorker {
     /**
      * Leaves the node's {@link Workers}, cancels the tick and the lease-end wake; from now on no round starts and no slot is
      * reserved. Items already claimed — those of a claim in flight and of a fast path in flight included — and slots already
-     * reserved run to their end and keep their lease renewed; a finished item takes no next one and polls no more.
+     * reserved run to their end and keep their lease renewed; a finished item takes no next one and polls no more. The worker
+     * stays one of its flow's holders until it holds nothing: no claim in flight, no item running, no slot reserved.
      */
     public void stop() {
         synchronized (lock) {
@@ -294,6 +326,7 @@ public final class FlowWorker {
             retryWake = null;
             retryWakeAt = null;
             dues.clear();   // the rows wait in the queue for whichever worker claims them at their due
+            letGoWhenDone();
         }
         workers.deregister(flow, this);
     }
@@ -308,6 +341,7 @@ public final class FlowWorker {
     public final class Slot {
 
         private final AtomicBoolean used = new AtomicBoolean();
+        private final Instant at = clock.instant();   // the reserve: the item's lease runs from no earlier
 
         private Slot() {
         }
@@ -326,7 +360,7 @@ public final class FlowWorker {
         public void run(WorkQueue.Item leased) {
             Objects.requireNonNull(leased, "leased");
             use();
-            handedOff(leased);
+            handedOff(leased, at);
         }
 
         /**
@@ -396,6 +430,12 @@ public final class FlowWorker {
     public long staleSettles() { return staleSettles.get(); }
 
     /**
+     * Claims of this worker that returned an item it still ran: the item was handed out after the claim asked what to skip, and its
+     * lease ran out before the claim read the rows. Each is logged at WARNING and adopted by the run, or run after it.
+     */
+    public long reclaims() { return reclaims.get(); }
+
+    /**
      * The items this worker claimed or was handed and still runs: none of them completed, held or left to its lease in the queue
      * yet. A {@link #close()} waits for them, and for the slots this worker reserved.
      */
@@ -420,12 +460,13 @@ public final class FlowWorker {
     }
 
     /**
-     * The claim of {@code asked} items, issued after {@code since} wakes, returned: start what this worker does not run yet, then
-     * the follow-up round if one was requested.
+     * The claim of {@code asked} items, issued after {@code since} wakes and sent at {@code sent}, returned: start what this worker
+     * does not run yet, then the follow-up round if one was requested.
      */
-    private Future<Integer> claimed(AsyncResult<List<WorkQueue.Item>> claim, int asked, long since) {
+    private Future<Integer> claimed(AsyncResult<List<WorkQueue.Item>> claim, int asked, long since, Instant sent) {
         List<Lease> fresh = new ArrayList<>();
         List<Lease> marked = new ArrayList<>();
+        List<WorkQueue.Item> again = new ArrayList<>();
         Promise<Integer> next;
         Promise<Void> due;
         synchronized (lock) {
@@ -439,10 +480,11 @@ public final class FlowWorker {
                 for (WorkQueue.Item item : claim.result()) {
                     Lease ours = running.get(item.seq());
                     if (ours != null) {   // a run of ours that is still going takes this claim on; once it settles, the claim runs after it
-                        if (ours.adopt(item)) marked.add(ours);
+                        again.add(item);
+                        if (ours.adopt(item, sent)) marked.add(ours);
                         continue;
                     }
-                    Lease lease = new Lease(item);
+                    Lease lease = new Lease(item, sent);
                     running.put(item.seq(), lease);
                     fresh.add(lease);
                 }
@@ -450,6 +492,12 @@ public final class FlowWorker {
             due = closeDue();   // a claim that returned nothing new to a closed worker running nothing
         }
         closeProducers(due);
+        for (WorkQueue.Item item : again) {
+            reclaims.incrementAndGet();
+            LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " (work item " + item.seq() + ", attempt "
+                    + item.attempts() + ") was claimed again by worker " + workerId + " while it still ran there: its lease ran out before the claim"
+                    + " read the rows; no second run starts");
+        }
         marked.forEach(Lease::stopRun);
         List<Future<Void>> done = new ArrayList<>(fresh.size());
         for (Lease lease : fresh) done.add(process(lease, 0));
@@ -459,13 +507,13 @@ public final class FlowWorker {
     }
 
     /**
-     * A reserved slot runs {@code item}, written leased to the node: in the running items from now on, out of the reserved
+     * A reserved slot, reserved at {@code reservedAt}, runs {@code item}, written leased to the node: in the running items from now on, out of the reserved
      * ones. A run that cannot start — its renewal not armed (the timer threw), or its virtual thread not started once the renewal
      * was armed — has its lease stopped, is out of the running items again (a close it was the last to hold completes) and its
      * item left to its lease; the throw is passed on, a throw of that cleanup carried on it as suppressed, never in its place.
      */
-    private void handedOff(WorkQueue.Item item) {
-        Lease lease = new Lease(item);
+    private void handedOff(WorkQueue.Item item, Instant reservedAt) {
+        Lease lease = new Lease(item, reservedAt);
         synchronized (lock) {
             reserved--;
             running.put(item.seq(), lease);
@@ -623,20 +671,23 @@ public final class FlowWorker {
             return settle(lease, verdict).map(Optional.empty());
         }
         int token = lease.settling();
-        return queue.completeAndTakeNext(item.seq(), token, workerId, policy.lease()).map(taken -> taken(item, token, taken));
+        Instant sent = clock.instant();
+        return queue.completeAndTakeNext(item.seq(), token, workerId, policy.lease()).map(taken -> taken(lease, token, taken, sent));
     }
 
     /**
-     * What the fast path answered for {@code item}: stale (counted and logged, nothing taken), nothing taken — the key's next row,
+     * What the fast path sent at {@code sent} answered for {@code done}'s item: stale (counted and logged, nothing taken), nothing taken — the key's next row,
      * if it lies on another node, announced to that node ({@link WorkSignals}), the fast path's commit
      * acknowledged —, or the next item, which takes the finished one's slot — unless a claim of this worker answered after the take started it
      * already, under a newer token: then that run goes on and this chain ends.
      */
-    private Optional<Lease> taken(WorkQueue.Item item, int token, WorkQueue.Completion taken) {
+    private Optional<Lease> taken(Lease done, int token, WorkQueue.Completion taken, Instant sent) {
+        WorkQueue.Item item = done.item;
         if (!taken.completed()) {
             stale(item, token, "completed");
             return Optional.empty();
         }
+        late(done, token, "completed");
         if (taken.next().isEmpty()) {
             taken.nextNode().ifPresent(this::announce);   // committed: the key's next row is that node's to claim
             return Optional.empty();
@@ -645,7 +696,7 @@ public final class FlowWorker {
         synchronized (lock) {
             if (running.containsKey(next.seq())) return Optional.empty();
             running.remove(item.seq());
-            Lease lease = new Lease(next);
+            Lease lease = new Lease(next, sent);
             running.put(next.seq(), lease);
             return Optional.of(lease);
         }
@@ -837,7 +888,8 @@ public final class FlowWorker {
                 leftToLease();
                 return Future.failedFuture(removed.cause());
             }
-            if (!removed.result().completed()) stale(item, token, "completed");
+            if (removed.result().completed()) late(lease, token, "completed");
+            else stale(item, token, "completed");
             removed.result().nextNode().ifPresent(this::announce);   // committed: the key's next row is that node's
             return Future.succeededFuture();
         });
@@ -847,8 +899,12 @@ public final class FlowWorker {
                 leftToLease();
                 return Future.failedFuture(deferred.cause());
             }
-            if (deferred.result()) deferredUntil(clock.instant().plus(wait), wait);   // the queue's due is no later: its now() came first
-            else stale(item, token, "deferred");
+            if (deferred.result()) {
+                late(lease, token, "deferred");
+                deferredUntil(clock.instant().plus(wait), wait);   // the queue's due is no later: its now() came first
+            } else {
+                stale(item, token, "deferred");
+            }
             return Future.succeededFuture();
         });
         Parked parked = verdict.stop();
@@ -861,6 +917,7 @@ public final class FlowWorker {
                 return Future.failedFuture(stopped.cause());
             }
             if (stopped.result()) {
+                late(lease, token, "stopped");
                 LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " is parked and stops its key " + item.partitionKey()
                         + " (work item " + item.seq() + ", attempt " + token + "): the key's later messages wait until an operator retries or cancels it");
             } else {
@@ -882,6 +939,7 @@ public final class FlowWorker {
                 return Future.failedFuture(held.cause());
             }
             if (held.result()) {
+                late(lease, token, "held");
                 LOG.log(System.Logger.Level.ERROR, alert + " held for a human (never claimed again, it blocks its key)", unparkable);
             } else {
                 staleSettles.incrementAndGet();
@@ -890,6 +948,19 @@ public final class FlowWorker {
             }
             return Future.succeededFuture();
         });
+    }
+
+    /**
+     * A settle of {@code lease}'s item under {@code token} that the queue answered as done ({@code what}): one WARNING when it answered
+     * after the item's lease ran out. The row was skipped by this node's claims meanwhile, so it ran once all the same.
+     */
+    private void late(Lease lease, int token, String what) {
+        Instant until = lease.until();
+        Instant now = clock.instant();
+        if (!now.isAfter(until)) return;
+        WorkQueue.Item item = lease.item;
+        LOG.log(System.Logger.Level.WARNING, "message " + item.messageId() + " of flow " + flow + " (work item " + item.seq() + ", attempt " + token
+                + ") was " + what + " at worker " + workerId + " " + Duration.between(until, now) + " after its lease ran out at " + until);
     }
 
     /** A complete, fast path or defer the queue answered stale: counted, one WARNING, never tried again; {@code not} names what was not done. */
@@ -913,7 +984,7 @@ public final class FlowWorker {
             running.remove(item.seq());
             WorkQueue.Item reclaimed = lease.reclaimed();
             if (reclaimed != null) {
-                again = new Lease(reclaimed);
+                again = new Lease(reclaimed, lease.reclaimedAt());
                 running.put(item.seq(), again);
             }
             due = closeDue();
@@ -927,10 +998,20 @@ public final class FlowWorker {
     /**
      * The close to run now: the asked one, once nothing runs, no slot is reserved and no claim is in flight; else null. Under the
      * lock. After the stop no claim starts, no slot is reserved and a fast path keeps its item in the slot until the next one
-     * takes it, so that state is final: it is reached once — by the close, a claim's return, a slot's cancel or a chain's end.
+     * takes it, so that state is final: it is reached once — by the close, a claim's return, a slot's cancel or a chain's end. A
+     * stopped worker that reached it leaves its flow's holders.
      */
     private Promise<Void> closeDue() {
+        letGoWhenDone();
         return closed != null && !claiming && running.isEmpty() && reserved == 0 ? closed : null;
+    }
+
+    /** Under the lock: a stopped worker that holds nothing (no claim in flight, no item running, no slot reserved) leaves its flow's holders. */
+    private void letGoWhenDone() {
+        if (holder && stopped && !claiming && running.isEmpty() && reserved == 0) {
+            holder = false;
+            workers.letGo(flow, this);
+        }
     }
 
     private void closeProducers(Promise<Void> due) {
@@ -960,7 +1041,8 @@ public final class FlowWorker {
      * The lease of one running item: renewed every third of the policy's lease, fenced by its token — the attempts of this
      * worker's newest claim of the item, read when a renewal fires — until the run ends or it is lost; a claim adopted later
      * moves the token and resumes a lost lease. Once the settle has read the token, a claim of the item is kept for the run
-     * after this one instead.
+     * after this one instead. It knows when the lease runs out at the latest: the send of its hand-out, of an adopted claim or of
+     * its last renewal that answered renewed, plus the policy's lease.
      */
     private final class Lease {
         final WorkQueue.Item item;          // as the run was started with
@@ -970,12 +1052,18 @@ public final class FlowWorker {
         private WorkQueue.Cancel cancel;    // guarded by this: the operator's cancel the item is known to be marked with, null: none
         private boolean settling;           // guarded by this: the settle has read the token
         private WorkQueue.Item reclaimed;   // guarded by this: the claim of the item that came once the settle read the token
+        private Instant reclaimedAt;        // guarded by this: when that claim was sent
+        private Instant until;              // guarded by this: when the lease runs out at the latest
 
-        Lease(WorkQueue.Item item) {
+        /** The lease of {@code item}, handed out by a call sent at {@code sent}. */
+        Lease(WorkQueue.Item item, Instant sent) {
             this.item = item;
             this.token = item.attempts();
             this.cancel = item.cancel().orElse(null);
+            this.until = sent.plus(policy.lease());
         }
+
+        synchronized Instant until() { return until; }
 
         synchronized WorkQueue.Cancel cancel() { return cancel; }
 
@@ -1009,17 +1097,22 @@ public final class FlowWorker {
         /** The claim of the item that came once the settle had read the token; null when there was none. */
         synchronized WorkQueue.Item reclaimed() { return reclaimed; }
 
+        /** When {@link #reclaimed()}'s claim was sent. */
+        synchronized Instant reclaimedAt() { return reclaimedAt; }
+
         /**
-         * This worker claimed the item again while it runs: the newer attempts are the token from now on; a lost lease is renewed
+         * This worker claimed the item again while it runs, by a claim sent at {@code sent}: the newer attempts are the token from now on; a lost lease is renewed
          * again. True when the claim told of a cancel this lease did not know of: the caller stops the run. Once the settle has
          * read the token the claim is only kept, for the run after this one ({@link #reclaimed()}), and the answer is false.
          */
-        synchronized boolean adopt(WorkQueue.Item again) {
+        synchronized boolean adopt(WorkQueue.Item again, Instant sent) {
             if (settling) {
                 reclaimed = again;
+                reclaimedAt = sent;
                 return false;
             }
             token = again.attempts();
+            until = sent.plus(policy.lease());
             if (renewal == Renewal.LOST) {
                 renewal = Renewal.RENEWING;
                 renewLater();
@@ -1044,17 +1137,20 @@ public final class FlowWorker {
                 if (renewal == Renewal.ENDED) return;   // fired as the run ended
                 asked = token;
             }
-            queue.renewRow(item.seq(), asked, policy.lease()).onComplete(answer -> renewed(asked, answer));
+            Instant sent = clock.instant();
+            queue.renewRow(item.seq(), asked, policy.lease()).onComplete(answer -> renewed(asked, sent, answer));
         }
 
         /**
          * A false answer is a lost lease only for the token still current; one for a token an adopted claim superseded is not. An
-         * answer that tells of a cancel stops the run.
+         * answer that tells of a cancel stops the run. A renewal sent at {@code sent} that answered renewed holds the lease until
+         * then plus the policy's lease.
          */
-        private void renewed(int asked, AsyncResult<WorkQueue.Renewal> answer) {
+        private void renewed(int asked, Instant sent, AsyncResult<WorkQueue.Renewal> answer) {
             boolean lost;
             boolean marked;
             synchronized (this) {
+                if (answer.succeeded() && answer.result().renewed()) until = sent.plus(policy.lease());
                 if (renewal == Renewal.ENDED) return;   // the run ended while the renewal was in flight: its answer no longer matters
                 lost = answer.succeeded() && !answer.result().renewed() && asked == token;
                 if (lost) renewal = Renewal.LOST;

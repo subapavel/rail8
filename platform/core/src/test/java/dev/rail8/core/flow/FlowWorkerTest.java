@@ -322,6 +322,22 @@ class FlowWorkerTest {
                     () -> "the lease-end wake of " + workerId + " claimed and its runs settled: claims " + queue.claims() + ", running " + worker.unsettled());
         }
 
+        /**
+         * The one way a claim returns an item its worker still runs: {@code worker} reserves a slot, then its claim asks what to
+         * skip — nothing runs yet — and is held; then the flow's one claimable row, leased to {@code workerId} as the intake writes
+         * it, runs in the slot. The held claim reads the rows only at {@link RecordingWorkQueue#releaseHeld()}, with that answer,
+         * and returns the item once its lease ran out. {@code worker} must know of no backlog: its last claim found nothing to
+         * take. Returns the held claim's round.
+         */
+        Future<Integer> claimBehindAHandOff(FlowWorker worker, String workerId) {
+            FlowWorker.Slot slot = worker.reserve().orElseThrow(() -> new AssertionError("fixture: no slot: a backlog known or no room"));
+            queue.holdNextAskingNow();
+            Future<Integer> claim = worker.poll();
+            until(() -> queue.heldClaims() == 1, () -> "fixture: the claim held: " + queue.claims());
+            slot.run(rows.claim(workerId, "orders", 1, slot.lease()).await().get(0));
+            return claim;
+        }
+
         void close() {
             workers.forEach(FlowWorker::stop);
             queue.claimsOk();
@@ -512,9 +528,7 @@ class FlowWorkerTest {
         w.rt.clock().advance(LEASE);   // the claim's lease ran out long ago
         Future<Integer> again = w1.poll();
         until(() -> w.queue.claimsBy("w1").size() == 2 && w.queue.claimsInFlight() == 0, () -> "the re-claim: " + w.queue.claims());
-        List<WorkQueue.Item> reclaimed = w.queue.claimsBy("w1").get(1).items;
-        assertEquals(List.of(seq), seqs(reclaimed), "the same worker re-claims the item it still runs");
-        assertEquals(2, reclaimed.get(0).attempts());
+        assertEquals(List.of(), w.queue.claimsBy("w1").get(1).items, "the worker's own claim skips the item it still runs, its lease run out or not");
 
         w.gate.runs().get(0).release();
         assertEquals(1, first.await(5, SECONDS));
@@ -524,7 +538,9 @@ class FlowWorkerTest {
         assertEquals(List.of(), w.gate.overlaps(), "never two runs of the message at once");
         assertEquals(1, w.gate.entered(), "the re-claim started no run");
         assertEquals(List.of(in.id()), w.sentIds(), "sent once");
+        assertEquals(List.of(new RecordingWorkQueue.CompleteCall(seq, 1, true)), w.queue.completeCalls(), "completed under the token it ran with");
         assertEquals(0, w.rows.size());
+        assertEquals(0, w1.reclaims(), "no claim returned the running item");
     }
 
     @Test
@@ -846,30 +862,39 @@ class FlowWorkerTest {
     }
 
     /**
-     * w1's lease is found lost while its run goes on, the lease runs out, and w1 itself claims the item again (attempt 2): no
-     * second run, the claim is adopted — the renewal, stopped when the lease was found lost, resumes a third of the lease later
-     * fenced by attempt 2 and extends the lease; the run's end completes the item under attempt 2, and nothing is stale.
+     * A claim of w1 returns the item w1 still runs: it asked what to skip before the item entered its slot and read the rows once
+     * the item's lease, found lost, ran out — the only way into the adoption, since a claim skips what its node holds. No second
+     * run: the claim is counted, logged at WARNING and adopted — the renewal, stopped when the lease was found lost, resumes a
+     * third of the lease later fenced by attempt 2 and extends the lease; the run's end completes the item under attempt 2, and
+     * nothing is stale.
      */
     @Test
     void aReclaimedRunRenewsAndCompletesUnderItsNewAttempts() throws Exception {
         FlowDefinition def = FlowDefinition.from(flow(4, List.of(RunGate.STEP, TO_PARTNER)));
         FlowBuilder b = w.builder();
-        Envelope in = w.accept(b.delivery(def, NO_FILES));
         FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, 5));
+        assertEquals(0, w1.poll().await(5, SECONDS), "fixture: nothing to claim, no backlog known");
+        Envelope in = w.accept(b.delivery(def, NO_FILES));
 
-        Future<Integer> first = w1.poll();
+        Future<Integer> again = w.claimBehindAHandOff(w1, "w1");
         until(() -> w.gate.entered() == 1 && w.rt.timer().pending() == 1, () -> "the run at the gate with its renewal scheduled");
-        long seq = w.queue.claimsBy("w1").get(0).items.get(0).seq();
+        long seq = w.rows.snapshot().get(0).seq();
         w.queue.answerRenews(false);
         w.rt.clock().advance(LEASE.dividedBy(3));
         until(() -> w.queue.renews().size() == 1, () -> "the renewal, answered false");
         assertEquals(0, w.rt.timer().pending(), "fixture: the lease found lost, nothing scheduled");
         w.queue.renewsOk();
-        w.rt.clock().advance(LEASE);   // the claim's lease ran out
+        w.rt.clock().advance(LEASE);   // the hand-out's lease ran out
 
-        Future<Integer> again = w1.poll();
-        until(() -> w.queue.claimsBy("w1").size() == 2 && w.queue.claimsInFlight() == 0, () -> "the re-claim: " + w.queue.claims());
-        assertEquals(List.of(new WorkQueue.Item(seq, in.id(), "orders", 1, null, 2)), w.queue.claimsBy("w1").get(1).items, "fixture: w1 claims its own item again");
+        w.queue.releaseHeld();
+        until(() -> w.queue.claimsInFlight() == 0, () -> "the held claim answered: " + w.queue.claims());
+        assertEquals(List.of(new WorkQueue.Item(seq, in.id(), "orders", 1, null, 2)), w.queue.claimsBy("w1").get(1).items,
+                "fixture: the claim returns the item w1 still runs");
+        assertEquals(1, w1.reclaims(), "the claim of a running item is counted");
+        List<String> reclaimed = logs.at(Level.WARNING, "was claimed again by worker w1 while it still ran there");
+        assertEquals(1, reclaimed.size(), "and logged once at WARNING: " + logs.all());
+        assertTrue(reclaimed.get(0).contains(in.id()) && reclaimed.get(0).contains("work item " + seq) && reclaimed.get(0).contains("attempt 2"),
+                "naming the message, the work item and the attempts: " + reclaimed.get(0));
         until(() -> w.rt.timer().pending() == 1, () -> "the renewal resumed under the adopted claim; renewals " + w.queue.renews());
         assertEquals(LEASE.dividedBy(3), w.rt.timer().nextDelay(), "a third of the lease after the re-claim");
         w.rt.clock().advance(LEASE.dividedBy(3));
@@ -879,25 +904,26 @@ class FlowWorkerTest {
         assertEquals(Boolean.TRUE, renewed.answer(), "and extends the lease");
 
         w.gate.runs().get(0).release();
-        assertEquals(1, first.await(5, SECONDS));
-        again.otherwiseEmpty().await(5, SECONDS);
+        assertEquals(1, again.await(5, SECONDS));
+        w.gate.open();   // a second run, had one started, passes now
         w.gate.joinPassed();
-        until(() -> w.queue.claimsInFlight() == 0, () -> "claims answered");
+        until(() -> w.queue.claimsInFlight() == 0 && w1.unsettled() == 0, () -> "claims answered, the item settled");
         assertEquals(List.of(new RecordingWorkQueue.CompleteCall(seq, 2, true)), w.queue.completeCalls(), "completed under the adopted attempt 2");
         assertEquals(0, w.rows.size());
         assertEquals(0, w1.staleSettles(), "nothing stale");
         assertEquals(List.of(), logs.at(Level.WARNING, "left to its holder"), logs.all().toString());
-        assertEquals(1, w.gate.entered(), "one run");
+        assertEquals(List.of(), w.gate.overlaps(), "never two runs of the message at once");
+        assertEquals(1, w.gate.entered(), "one run: the claim started none");
         assertEquals(List.of(in.id()), w.sentIds());
     }
 
     /**
-     * The other branch of the adoption: w1's renewals fail (the store is away), so its lease is never found lost, yet it runs out
-     * while the next renewal is scheduled. w1 claims its own item again (attempt 2) and adopts the claim without a second renewal:
-     * the one already scheduled fires fenced by attempt 2 — the token is read when it fires, not when it was scheduled.
+     * w1's renewals fail (the store is away), so its lease is never found lost, yet it runs out while the next renewal is
+     * scheduled. w1's own claim skips the item it still runs; the scheduled renewal fires fenced by attempt 1, the token the row
+     * still has, and extends the lease again. The run's end completes the item under attempt 1.
      */
     @Test
-    void aReclaimWhileARenewalIsScheduledKeepsOneRenewalUnderTheNewAttempts() throws Exception {
+    void aLeaseThatRanOutWhileItsRenewalsFailedIsRenewedAgainUnderTheSameAttempts() throws Exception {
         FlowDefinition def = FlowDefinition.from(flow(4, List.of(RunGate.STEP, TO_PARTNER)));
         FlowBuilder b = w.builder();
         Envelope in = w.accept(b.delivery(def, NO_FILES));
@@ -915,8 +941,54 @@ class FlowWorkerTest {
         w.queue.renewsOk();
 
         w1.poll();
-        until(() -> w.queue.claimsBy("w1").size() == 2 && w.queue.claimsInFlight() == 0, () -> "the re-claim: " + w.queue.claims());
-        assertEquals(List.of(new WorkQueue.Item(seq, in.id(), "orders", 1, null, 2)), w.queue.claimsBy("w1").get(1).items, "fixture: w1 claims its own item again");
+        until(() -> w.queue.claimsBy("w1").size() == 2 && w.queue.claimsInFlight() == 0, () -> "the second claim: " + w.queue.claims());
+        assertEquals(List.of(), w.queue.claimsBy("w1").get(1).items, "w1's own claim skips the item it still runs");
+        assertEquals(1, w.rt.timer().pending(), "one renewal scheduled");
+        w.rt.clock().advance(LEASE.dividedBy(3));
+        until(() -> w.queue.renews().size() == 4 && w.rt.timer().pending() == 1, () -> "the scheduled renewal: " + w.queue.renews());
+        RecordingWorkQueue.RenewCall renewed = w.queue.renews().get(3);
+        assertEquals(List.of(seq, 1L), List.of(renewed.seq(), (long) renewed.attempts()), "fenced by attempt 1: " + renewed);
+        assertEquals(Boolean.TRUE, renewed.answer(), "and extends the lease that ran out");
+
+        w.gate.runs().get(0).release();
+        assertEquals(1, first.await(5, SECONDS));
+        w.gate.joinPassed();
+        until(() -> w.queue.claimsInFlight() == 0, () -> "claims answered");
+        assertEquals(List.of(new RecordingWorkQueue.CompleteCall(seq, 1, true)), w.queue.completeCalls(), "completed under attempt 1");
+        assertEquals(0, w1.staleSettles());
+        assertEquals(0, w1.reclaims());
+        assertEquals(List.of(in.id()), w.sentIds(), "sent once");
+    }
+
+    /**
+     * The other branch of the adoption: w1's renewals fail (the store is away), so its lease is never found lost, yet it runs out
+     * while the next renewal is scheduled. A claim that asked what to skip before the item entered its slot returns it (attempt 2)
+     * and w1 adopts it without a second renewal: the one already scheduled fires fenced by attempt 2 — the token is read when it
+     * fires, not when it was scheduled.
+     */
+    @Test
+    void aReclaimWhileARenewalIsScheduledKeepsOneRenewalUnderTheNewAttempts() throws Exception {
+        FlowDefinition def = FlowDefinition.from(flow(4, List.of(RunGate.STEP, TO_PARTNER)));
+        FlowBuilder b = w.builder();
+        FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, 5));
+        assertEquals(0, w1.poll().await(5, SECONDS), "fixture: nothing to claim, no backlog known");
+        Envelope in = w.accept(b.delivery(def, NO_FILES));
+
+        Future<Integer> again = w.claimBehindAHandOff(w1, "w1");
+        until(() -> w.gate.entered() == 1 && w.rt.timer().pending() == 1, () -> "the run at the gate with its renewal scheduled");
+        long seq = w.rows.snapshot().get(0).seq();
+        w.queue.failRenews(new IllegalStateException("pg away"));
+        for (int r = 1; r <= 3; r++) {   // the renewals at +10 s, +20 s and +30 s fail: the hand-out's lease runs out at +30 s
+            w.rt.clock().advance(LEASE.dividedBy(3));
+            int renewals = r;
+            until(() -> w.queue.renews().size() == renewals && w.rt.timer().pending() == 1, () -> "failed renewal " + renewals + ": " + w.queue.renews());
+        }
+        w.queue.renewsOk();
+
+        w.queue.releaseHeld();
+        until(() -> w.queue.claimsInFlight() == 0, () -> "the held claim answered: " + w.queue.claims());
+        assertEquals(List.of(new WorkQueue.Item(seq, in.id(), "orders", 1, null, 2)), w.queue.claimsBy("w1").get(1).items,
+                "fixture: the claim returns the item w1 still runs");
         assertEquals(1, w.rt.timer().pending(), "one renewal scheduled: the adoption adds none");
         w.rt.clock().advance(LEASE.dividedBy(3));
         until(() -> w.queue.renews().size() == 4 && w.rt.timer().pending() == 1, () -> "the scheduled renewal: " + w.queue.renews());
@@ -925,42 +997,44 @@ class FlowWorkerTest {
         assertEquals(Boolean.TRUE, renewed.answer(), "and extends the lease");
 
         w.gate.runs().get(0).release();
-        assertEquals(1, first.await(5, SECONDS));
+        assertEquals(1, again.await(5, SECONDS));
         w.gate.joinPassed();
-        until(() -> w.queue.claimsInFlight() == 0, () -> "claims answered");
+        until(() -> w.queue.claimsInFlight() == 0 && w1.unsettled() == 0, () -> "claims answered, the item settled");
         assertEquals(List.of(new RecordingWorkQueue.CompleteCall(seq, 2, true)), w.queue.completeCalls(), "completed under the adopted attempt 2");
         assertEquals(0, w1.staleSettles());
+        assertEquals(1, w1.reclaims());
     }
 
     /**
-     * Q-1 (implementer): a lease resumed by an adoption renews as any other. w1's lease is found lost, runs out, and w1 claims its
-     * item again (attempt 2): the renewal resumes. Then the store is away, the renewals fail, the lease runs out once more and w1
-     * claims the item a third time (attempt 3): that adoption finds the renewal going and adds none — still one scheduled, fenced by
-     * attempt 3 when it fires — and the run's end completes the item under attempt 3.
+     * A lease resumed by an adoption renews as any other. w1's lease is found lost and runs out, and a claim
+     * that asked what to skip before the item entered its slot returns it (attempt 2): the renewal resumes. Then the store is away,
+     * the renewals fail and the lease runs out once more; w1's own claim now skips the item, and the one renewal scheduled fires
+     * fenced by attempt 2 and extends the lease. The run's end completes the item under attempt 2.
      */
     @Test
-    void aSecondReclaimAfterAResumedRenewalKeepsOneRenewal() throws Exception {
+    void aLeaseResumedByAnAdoptionRenewsAsAnyOther() throws Exception {
         FlowDefinition def = FlowDefinition.from(flow(4, List.of(RunGate.STEP, TO_PARTNER)));
         FlowBuilder b = w.builder();
-        Envelope in = w.accept(b.delivery(def, NO_FILES));
         FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, 5));
+        assertEquals(0, w1.poll().await(5, SECONDS), "fixture: nothing to claim, no backlog known");
+        Envelope in = w.accept(b.delivery(def, NO_FILES));
 
-        Future<Integer> first = w1.poll();
+        Future<Integer> again = w.claimBehindAHandOff(w1, "w1");
         until(() -> w.gate.entered() == 1 && w.rt.timer().pending() == 1, () -> "the run at the gate with its renewal scheduled");
-        long seq = w.queue.claimsBy("w1").get(0).items.get(0).seq();
+        long seq = w.rows.snapshot().get(0).seq();
         w.queue.answerRenews(false);
         w.rt.clock().advance(LEASE.dividedBy(3));
         until(() -> w.queue.renews().size() == 1, () -> "the renewal, answered false");
         assertEquals(0, w.rt.timer().pending(), "fixture: the lease found lost, nothing scheduled");
         w.queue.renewsOk();
-        w.rt.clock().advance(LEASE);   // the first claim's lease ran out
+        w.rt.clock().advance(LEASE);   // the hand-out's lease ran out
 
-        w1.poll();
-        until(() -> w.queue.claimsBy("w1").size() == 2 && w.queue.claimsInFlight() == 0, () -> "the second claim: " + w.queue.claims());
+        w.queue.releaseHeld();
+        until(() -> w.queue.claimsInFlight() == 0, () -> "the held claim answered: " + w.queue.claims());
         assertEquals(2, w.queue.claimsBy("w1").get(1).items.get(0).attempts(), "fixture: attempt 2");
-        assertEquals(1, w.rt.timer().pending(), "fixture: the renewal resumed");
+        until(() -> w.rt.timer().pending() == 1, () -> "fixture: the renewal resumed");
         w.queue.failRenews(new IllegalStateException("pg away"));
-        for (int r = 2; r <= 4; r++) {   // the renewals 10 s, 20 s and 30 s after the second claim fail: its lease runs out at 30 s
+        for (int r = 2; r <= 4; r++) {   // the renewals 10 s, 20 s and 30 s after the adoption fail: its lease runs out at 30 s
             w.rt.clock().advance(LEASE.dividedBy(3));
             int renewals = r;
             until(() -> w.queue.renews().size() == renewals && w.rt.timer().pending() == 1, () -> "failed renewal " + renewals + ": " + w.queue.renews());
@@ -969,27 +1043,28 @@ class FlowWorkerTest {
 
         w1.poll();
         until(() -> w.queue.claimsBy("w1").size() == 3 && w.queue.claimsInFlight() == 0, () -> "the third claim: " + w.queue.claims());
-        assertEquals(List.of(new WorkQueue.Item(seq, in.id(), "orders", 1, null, 3)), w.queue.claimsBy("w1").get(2).items, "fixture: attempt 3");
-        assertEquals(1, w.rt.timer().pending(), "one renewal scheduled: the second adoption found the renewal going and added none");
+        assertEquals(List.of(), w.queue.claimsBy("w1").get(2).items, "w1's own claim skips the item it still runs");
+        assertEquals(1, w.rt.timer().pending(), "one renewal scheduled");
         w.rt.clock().advance(LEASE.dividedBy(3));
         until(() -> w.queue.renews().size() == 5 && w.rt.timer().pending() == 1, () -> "the scheduled renewal: " + w.queue.renews());
         RecordingWorkQueue.RenewCall renewed = w.queue.renews().get(4);
-        assertEquals(List.of(seq, 3L), List.of(renewed.seq(), (long) renewed.attempts()), "fenced by attempt 3: " + renewed);
+        assertEquals(List.of(seq, 2L), List.of(renewed.seq(), (long) renewed.attempts()), "fenced by the adopted attempt 2: " + renewed);
         assertEquals(Boolean.TRUE, renewed.answer(), "and extends the lease");
 
         w.gate.runs().get(0).release();
-        assertEquals(1, first.await(5, SECONDS));
+        assertEquals(1, again.await(5, SECONDS));
         w.gate.joinPassed();
-        until(() -> w.queue.claimsInFlight() == 0, () -> "claims answered");
-        assertEquals(List.of(new RecordingWorkQueue.CompleteCall(seq, 3, true)), w.queue.completeCalls(), "completed under attempt 3");
+        until(() -> w.queue.claimsInFlight() == 0 && w1.unsettled() == 0, () -> "claims answered, the item settled");
+        assertEquals(List.of(new RecordingWorkQueue.CompleteCall(seq, 2, true)), w.queue.completeCalls(), "completed under attempt 2");
         assertEquals(0, w1.staleSettles());
         assertEquals(1, w.gate.entered(), "one run");
     }
 
     /**
-     * Q-1 (implementer): the hold is fenced by the lease's token too. w1's claim is past the bound (attempt 2 of maxAttempts 1)
-     * and its park waits on the DLQ; meanwhile its lease is found lost, runs out, and w1 claims the item again (attempt 3), adopting
-     * the claim. The park then fails: the item is held under attempt 3 — w1 is its current holder — and nothing is stale.
+     * The hold is fenced by the lease's token too. w1's slot runs an item past the bound (attempt 2 of
+     * maxAttempts 1) and its park waits on the DLQ; meanwhile its lease is found lost and runs out, and a claim that asked what to
+     * skip before the item entered the slot returns it (attempt 3): w1 adopts it. The park then fails: the item is held under
+     * attempt 3 — w1 is its current holder — and nothing is stale.
      */
     @Test
     void anAdoptedClaimIsHeldUnderItsAttempts() throws Exception {
@@ -1009,10 +1084,11 @@ class FlowWorkerTest {
                 .recording(w.store, Meter.system()).queue(w.queue).dlq(waiting);
         Envelope in = w.accept(b.delivery(def, NO_FILES));
         assertEquals(1, w.rows.claim("crashed", "orders", 1, LEASE).await().get(0).attempts(), "a worker claimed it and died at once");
-        w.rt.clock().advance(LEASE);
         FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, 1));
+        assertEquals(0, w1.poll().await(5, SECONDS), "fixture: the row leased to the dead worker, nothing to claim, no backlog known");
+        w.rt.clock().advance(LEASE);
 
-        Future<Integer> round = w1.poll();
+        Future<Integer> round = w.claimBehindAHandOff(w1, "w1");
         until(() -> parks.size() == 1 && w.rt.timer().pending() == 1, () -> "the park of attempt 2 waiting, its renewal scheduled");
         long seq = w.rows.snapshot().get(0).seq();
         assertEquals(1, w.queue.renews().size(), "the ask for the item's mark before its park, an unkeyed one: " + w.queue.renews());
@@ -1020,13 +1096,14 @@ class FlowWorkerTest {
         w.rt.clock().advance(LEASE.dividedBy(3));
         until(() -> w.queue.renews().size() == 2 && w.rt.timer().pending() == 0, () -> "the lease found lost");
         w.queue.renewsOk();
-        w.rt.clock().advance(LEASE);   // the claim's lease ran out
-        w1.poll();
-        until(() -> w.queue.claimsBy("w1").size() == 2 && w.queue.claimsInFlight() == 0, () -> "the re-claim: " + w.queue.claims());
+        w.rt.clock().advance(LEASE);   // the hand-out's lease ran out
+        w.queue.releaseHeld();
+        until(() -> w.queue.claimsInFlight() == 0, () -> "the held claim answered: " + w.queue.claims());
         assertEquals(List.of(new WorkQueue.Item(seq, in.id(), "orders", 1, null, 3)), w.queue.claimsBy("w1").get(1).items, "fixture: attempt 3, adopted");
+        assertEquals(1, round.await(5, SECONDS));
 
         parks.get(0).fail(new IllegalStateException("dlq down"));
-        assertEquals(1, round.await(5, SECONDS));
+        until(() -> w.queue.holds().size() == 1 && w1.unsettled() == 0, () -> "the hold answered: " + w.queue.holds());
         assertEquals(List.of(new RecordingWorkQueue.HoldCall(seq, 3, true)), w.queue.holds(), "held under the adopted attempt 3");
         assertEquals(List.of(new WorkQueue.Item(seq, in.id(), "orders", 1, null, 3)),
                 w.rows.held(Optional.empty(), Page.MAX_LIMIT).await().items().stream().map(WorkQueue.Held::item).toList(), "the item is held");

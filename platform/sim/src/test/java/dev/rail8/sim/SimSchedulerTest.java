@@ -222,8 +222,8 @@ class SimSchedulerTest {
                 @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) {
                     return call("enqueue", messageId, () -> sim.enqueue(messageId, flow, step, partitionKey));
                 }
-                @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
-                    return call("claim", null, () -> noted(sim.claim(workerId, flow, max, lease)));
+                @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
+                    return call("claim", null, () -> noted(sim.claim(workerId, flow, max, lease, holding)));
                 }
                 @Override public Future<Boolean> complete(long seq, int attempts) {
                     return call("complete", id(seq), () -> sim.complete(seq, attempts));
@@ -278,9 +278,9 @@ class SimSchedulerTest {
                 @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) {
                     return sim.enqueue(messageId, flow, step, partitionKey);
                 }
-                @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+                @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
                     Thread caller = Thread.currentThread();
-                    return sim.claim(workerId, flow, max, lease).onSuccess(items -> claims.add(new Call(caller, max, items.size())));
+                    return sim.claim(workerId, flow, max, lease, holding).onSuccess(items -> claims.add(new Call(caller, max, items.size())));
                 }
                 @Override public Future<Boolean> complete(long seq, int attempts) {
                     chainEnds.add(Thread.currentThread());
