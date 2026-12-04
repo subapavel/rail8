@@ -955,8 +955,9 @@ to give to `--plugins` or `RAIL8_PLUGINS`.
 Two tools start a new adapter and run it (`docs/ADAPTERS.md`):
 
 - **Template.** `rail8 new-adapter <dir> --scheme <scheme> [--package <package>]` writes the sample
-  under the new scheme, Java package and class names: its build, the component with its forms, the
-  plugin, the contract tests of the component and of its mock, and a package that
+  under the new scheme, Java package and class names: its build, the adapter with its description and
+  forms, the service file that names it, the contract tests of the adapter and of its mock, its own
+  tests, and a package that
   uses it, as a git repository on `main` with a first commit. It builds and passes the contract suite
   as written; the comments marked `HTTP:` are where another protocol goes. The cli jar carries the sample's files, copied at build time. A
   scheme the node already has, `rail8`, a name that is not a valid scheme or Java package, and a

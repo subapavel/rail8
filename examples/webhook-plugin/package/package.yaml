@@ -1,4 +1,4 @@
-# A package over the webhook plugin: a node or the command line needs the plugin to build it.
+# A package over the webhook adapter: a node or the command line needs the adapter's jar to build it.
 schemaVersion: 1
 kind: package
 name: webhook-relay

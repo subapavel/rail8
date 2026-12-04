@@ -4,5 +4,7 @@
   "webhook.field.timeoutMs.label": "Тайм-аут (мс)",
   "webhook.field.timeoutMs.help": "Сколько может длиться запрос, в миллисекундах.",
   "webhook.field.address.label": "Адрес",
-  "webhook.field.address.help": "Путь под префиксом адаптера на HTTP-порту узла, который вызывает Sender, например /orders; должен совпадать точно."
+  "webhook.field.address.help": "Путь под префиксом адаптера на HTTP-порту узла, который вызывает Sender, например /orders; должен совпадать точно.",
+  "webhook.field.path.label": "Путь",
+  "webhook.field.path.help": "Путь, добавляемый к URL для сообщений этого потока, например /orders; без него сообщения отправляются на сам URL."
 }

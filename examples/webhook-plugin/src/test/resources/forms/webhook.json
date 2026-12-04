@@ -65,6 +65,17 @@
     "required" : true,
     "directions" : [ "in" ],
     "pattern" : "^(?=.{2,256}$)(/(?!\\.\\.?(/|$))[A-Za-z0-9._~-]+)+$"
+  }, {
+    "name" : "path",
+    "type" : "text",
+    "label" : "Path",
+    "labelKey" : "webhook.field.path.label",
+    "help" : "The path added to the connection's URL for this flow's messages, such as /orders; none sends to the URL as it is.",
+    "helpKey" : "webhook.field.path.help",
+    "tab" : "general",
+    "required" : false,
+    "directions" : [ "out" ],
+    "pattern" : "^(?=.{2,256}$)(/(?!\\.\\.?(/|$))[A-Za-z0-9._~-]+)+$"
   } ],
   "rules" : [ ]
 }

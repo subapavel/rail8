@@ -90,8 +90,8 @@ public final class Cli {
                   first administrator is made or administrators are locked out; unset it on the node afterwards
               new-adapter <dir> --scheme <scheme> [--package <java package>]
                   write the skeleton of a new adapter into <dir>, which must not exist or be empty, as a git repository
-                  with one commit: its Maven build, the component of <scheme> with its settings description, the plugin,
-                  the contract tests of the component and of its mock, and a package that uses it; it builds and passes
+                  with one commit: its Maven build, the adapter of type <scheme> with its description and forms, the
+                  contract tests of the adapter and of its mock, its own tests, and a package that uses it; it builds and passes
                   the contract suite as written, over HTTP, the protocol to replace (scheme: a lower-case letter, then
                   lower-case letters and digits, not a scheme the node has; package: --package, else com.example.<scheme>)
               help

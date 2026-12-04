@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@code rail8 new-adapter}: the sample adapter under a new scheme, package and class names. A skeleton it writes compiles,
- * passes its own contract tests and component tests, and loads as a plugin under which its package validates and its flow
+ * passes the contract tests of the adapter and of its mock and its own tests, and loads as a plugin under which its package validates and its flow
  * tests pass. A scheme that is no lower-case name, a Java keyword, {@code rail8} or one the node has, a package that is no Java
  * name, a directory that is not empty, and a missing scheme are usage errors with nothing written.
  */
@@ -71,14 +71,13 @@ class NewAdapterTest {
                 "package/flows/relay.yaml",
                 "package/package.yaml",
                 "pom.xml",
-                PATH + "AcmeComponent.java",
-                PATH + "AcmePlugin.java",
+                PATH + "AcmeAdapter.java",
                 "src/main/resources/META-INF/rail8/texts/acme/cs.json",
                 "src/main/resources/META-INF/rail8/texts/acme/de.json",
                 "src/main/resources/META-INF/rail8/texts/acme/ru.json",
-                "src/main/resources/META-INF/services/dev.rail8.api.plugin.Plugin",
-                "src/test/java/org/acme/rail8/adapter/AcmeComponentContractTest.java",
-                "src/test/java/org/acme/rail8/adapter/AcmeComponentTest.java",
+                "src/main/resources/META-INF/services/dev.rail8.api.adapter.Adapter",
+                "src/test/java/org/acme/rail8/adapter/AcmeAdapterContractTest.java",
+                "src/test/java/org/acme/rail8/adapter/AcmeAdapterTest.java",
                 "src/test/java/org/acme/rail8/adapter/AcmeMockContractTest.java",
                 "src/test/resources/forms/acme.json"), files);
         assertTrue(ran.outLines().containsAll(files.stream().map(f -> "  " + f).toList()), "every file written is named: " + ran);
@@ -86,8 +85,8 @@ class NewAdapterTest {
             String text = Files.readString(dir.resolve(file)).toLowerCase(Locale.ROOT);
             assertFalse(text.contains("webhook") || text.contains("examples") || text.contains("sample"), file + " keeps a name of the sample");
         }
-        assertEquals("org.acme.rail8.adapter.AcmePlugin\n", Files.readString(dir.resolve("src/main/resources/META-INF/services/dev.rail8.api.plugin.Plugin")));
-        assertTrue(Files.readString(dir.resolve(PATH + "AcmeComponent.java")).contains("public static final String SCHEME = \"acme\";"));
+        assertEquals("org.acme.rail8.adapter.AcmeAdapter\n", Files.readString(dir.resolve("src/main/resources/META-INF/services/dev.rail8.api.adapter.Adapter")));
+        assertTrue(Files.readString(dir.resolve(PATH + "AcmeAdapter.java")).contains("public static final String TYPE = \"acme\";"));
         assertTrue(Files.readString(dir.resolve("pom.xml")).contains("<groupId>org.acme.rail8.adapter</groupId>"));
         assertTrue(Files.readString(dir.resolve("package/endpoints/orders-in.yaml")).contains("scheme: acme"));
         JsonObject cs = new JsonObject(Files.readString(dir.resolve("src/main/resources/META-INF/rail8/texts/acme/cs.json")));
@@ -126,7 +125,7 @@ class NewAdapterTest {
         Path dir = Files.createDirectory(temp.resolve("empty"));
         Ran ran = run("new-adapter", dir.toString(), "--scheme", "files2");
         assertEquals(0, ran.exit(), ran.toString());
-        assertTrue(Files.isRegularFile(dir.resolve("src/main/java/com/example/files2/Files2Component.java")), ran.toString());
+        assertTrue(Files.isRegularFile(dir.resolve("src/main/java/com/example/files2/Files2Adapter.java")), ran.toString());
     }
 
     @Test
@@ -136,8 +135,8 @@ class NewAdapterTest {
 
         Path main = compile(dir.resolve("src/main/java"), temp.resolve("classes"), List.of());
         Path tests = compile(dir.resolve("src/test/java"), temp.resolve("test-classes"), List.of(main));
-        Files.copy(dir.resolve("src/main/resources/META-INF/services/dev.rail8.api.plugin.Plugin"),
-                Files.createDirectories(main.resolve("META-INF/services")).resolve("dev.rail8.api.plugin.Plugin"));
+        Files.copy(dir.resolve("src/main/resources/META-INF/services/dev.rail8.api.adapter.Adapter"),
+                Files.createDirectories(main.resolve("META-INF/services")).resolve("dev.rail8.api.adapter.Adapter"));
         Files.copy(dir.resolve("src/test/resources/forms/acme.json"), Files.createDirectories(tests.resolve("forms")).resolve("acme.json"));
         Path texts = Files.createDirectories(main.resolve("META-INF/rail8/texts/acme"));
         for (String language : List.of("cs", "de", "ru")) {
@@ -145,7 +144,7 @@ class NewAdapterTest {
         }
 
         try (URLClassLoader loader = new URLClassLoader(new URL[] {main.toUri().toURL(), tests.toUri().toURL()}, getClass().getClassLoader())) {
-            List<String> classes = List.of("AcmeComponentContractTest", "AcmeMockContractTest", "AcmeComponentTest");
+            List<String> classes = List.of("AcmeAdapterContractTest", "AcmeMockContractTest", "AcmeAdapterTest");
             LauncherDiscoveryRequestBuilder request = LauncherDiscoveryRequestBuilder.request();
             for (String test : classes) request.selectors(selectClass(loader.loadClass(PACKAGE + "." + test)));
             TestExecutionSummary summary = launch(request.build(), loader);
