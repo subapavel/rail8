@@ -3,6 +3,7 @@ package dev.rail8.core.node;
 import dev.rail8.api.adapter.Mode;
 import io.vertx.core.Future;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,10 +21,34 @@ import java.util.TreeMap;
  */
 public final class InMemoryInputs implements Inputs {
 
-    /** One place's row: free while {@code holder} is null; {@code freeAfter} null or the instant before which nothing is granted. */
-    private record Row(String flow, String revision, Mode mode, boolean gone, String holder, long epoch, long token, Instant freeAfter) {
-        Row free(Instant after) {
-            return new Row(flow, revision, mode, gone, null, 0, 0, after);
+    /**
+     * One place's row: free while {@code holder} is null, else held by its {@code holder}'s incarnation {@code epoch} under
+     * {@code token}, granted by that incarnation's call {@code attempt}, with the holder's fence at its longest; {@code handoff}
+     * the wait the next grant answers (zero after a voluntary release); {@code freeAfter} null or the instant before which
+     * nothing is granted.
+     */
+    private record Row(String flow, String revision, Mode mode, boolean gone, String holder, long epoch, long token, long attempt,
+                       Duration fence, Duration handoff, Instant freeAfter) {
+        Row deployed(String flow, String revision, Mode mode) {
+            return new Row(flow, revision, mode, false, holder, epoch, token, attempt, fence, handoff, freeAfter);
+        }
+
+        Row undeployed() {
+            return new Row(flow, revision, mode, true, holder, epoch, token, attempt, fence, handoff, freeAfter);
+        }
+
+        Row held(String node, long epoch, long token, long attempt, Duration fence, Duration handoff) {
+            return new Row(flow, revision, mode, false, node, epoch, token, attempt, fence, handoff, freeAfter);
+        }
+
+        /** Free, the next grant waiting {@code handoff}, and for none before {@code after} (null: none). */
+        Row free(Duration handoff, Instant after) {
+            return new Row(flow, revision, mode, gone, null, 0, 0, 0, null, handoff, after);
+        }
+
+        /** The wait a grant answers now: the old holder's fence after a forced handoff, at least what an earlier one left. */
+        Duration forced() {
+            return holder == null ? handoff : later(handoff, fence);
         }
     }
 
@@ -46,8 +71,8 @@ public final class InMemoryInputs implements Inputs {
         if (Objects.requireNonNull(mode, "mode") == Mode.LISTENS) throw new IllegalArgumentException("a listening input is not exclusive: " + place);
         synchronized (members) {
             Row old = rows.get(place);
-            rows.put(place, old == null ? new Row(flow, revision, mode, false, null, 0, 0, null)
-                    : new Row(flow, revision, mode, false, old.holder(), old.epoch(), old.token(), old.freeAfter()));
+            rows.put(place, old == null ? new Row(flow, revision, mode, false, null, 0, 0, 0, null, Duration.ZERO, null)
+                    : old.deployed(flow, revision, mode));
         }
     }
 
@@ -55,7 +80,7 @@ public final class InMemoryInputs implements Inputs {
     public void gone(String place) {
         synchronized (members) {
             Row r = rows.get(place);
-            if (r != null) rows.put(place, new Row(r.flow(), r.revision(), r.mode(), true, r.holder(), r.epoch(), r.token(), r.freeAfter()));
+            if (r != null) rows.put(place, r.undeployed());
         }
     }
 
@@ -69,17 +94,18 @@ public final class InMemoryInputs implements Inputs {
         }
     }
 
-    @Override public Future<Tick> tick(String node, long epoch, List<Claim> claims, Set<Long> adopted) {
+    @Override public Future<Tick> tick(String node, long epoch, long attempt, Duration fence, List<Claim> claims, Set<Long> adopted) {
         Objects.requireNonNull(node, "node");
+        Objects.requireNonNull(fence, "fence");
         Set<Long> used = Set.copyOf(adopted);
         synchronized (members) {
             List<Holding> released = new ArrayList<>();
             rows.replaceAll((place, r) -> {
-                if (!node.equals(r.holder()) || r.epoch() != epoch || used.contains(r.token())) return r;
+                if (!node.equals(r.holder()) || r.epoch() != epoch || r.attempt() >= attempt || used.contains(r.token())) return r;
                 released.add(new Holding(place, r.token()));
-                return r.free(r.freeAfter());
+                return r.free(r.handoff(), r.freeAfter());   // never used: the wait it was granted with carries over
             });
-            List<Holding> granted = new ArrayList<>();
+            List<Grant> granted = new ArrayList<>();
             if (members.holds(node, epoch)) {
                 Instant now = members.now();
                 Map<String, String> wanted = new TreeMap<>();
@@ -90,8 +116,9 @@ public final class InMemoryInputs implements Inputs {
                     if (r.holder() != null && members.holds(r.holder(), r.epoch())) return;   // held by a live incarnation, lease run out or not
                     if (r.freeAfter() != null && r.freeAfter().isAfter(now)) return;
                     long token = ++tokens;
-                    rows.put(place, new Row(r.flow(), r.revision(), r.mode(), false, node, epoch, token, r.freeAfter()));
-                    granted.add(new Holding(place, token));
+                    Duration wait = r.forced();
+                    rows.put(place, r.held(node, epoch, token, attempt, fence, wait));
+                    granted.add(new Grant(new Holding(place, token), wait));
                 });
             }
             return Future.succeededFuture(new Tick(released, granted));
@@ -102,15 +129,22 @@ public final class InMemoryInputs implements Inputs {
         synchronized (members) {
             Row r = rows.get(holding.place());
             if (r == null || !node.equals(r.holder()) || r.epoch() != epoch || r.token() != holding.token()) return Future.succeededFuture(false);
-            rows.put(holding.place(), r.free(r.freeAfter()));
+            rows.put(holding.place(), r.free(Duration.ZERO, r.freeAfter()));
             return Future.succeededFuture(true);
         }
     }
 
-    /** The membership's join of {@code node}: every holding of its earlier incarnations is freed, no grant before {@code oldLeaseEnd}. */
+    /**
+     * The membership's join of {@code node}: every holding of its earlier incarnations is freed, no grant before {@code oldLeaseEnd},
+     * and the next grant waits for the old holder's fence: a forced handoff.
+     */
     void stamp(String node, Instant oldLeaseEnd) {
         synchronized (members) {
-            rows.replaceAll((place, r) -> node.equals(r.holder()) ? r.free(oldLeaseEnd) : r);
+            rows.replaceAll((place, r) -> node.equals(r.holder()) ? r.free(r.forced(), oldLeaseEnd) : r);
         }
+    }
+
+    private static Duration later(Duration a, Duration b) {
+        return a.compareTo(b) >= 0 ? a : b;
     }
 }
