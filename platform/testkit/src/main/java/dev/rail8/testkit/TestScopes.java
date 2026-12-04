@@ -21,6 +21,7 @@ import dev.rail8.api.CredentialKind;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.IdGenerator;
+import dev.rail8.api.Inbound;
 import dev.rail8.api.Keys;
 import dev.rail8.api.Presented;
 import dev.rail8.api.Props;
@@ -43,6 +44,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.streams.ReadStream;
 import org.jspecify.annotations.Nullable;
 
@@ -62,8 +64,9 @@ import java.util.function.Function;
  * its in-memory blob store. They do what the node does: {@link InputScope#arrive} admits every caller with a kind the
  * receive side presents, and {@link Arrival#deliver} mints the id, streams the body into the store within the limit, builds
  * the envelope and hands it to the flow on a virtual thread of its own, once per arrival, completing on the caller's context.
- * A stopped input refuses with {@link Refused} {@code BUSY}, and a body stored after its stop began is not handed on. There
- * is no HTTP port: {@link AdapterScope#http()} is {@link HttpIngress#NONE}.
+ * A stopped input refuses with {@link Refused} {@code BUSY}, and a body stored after its stop began is not handed on. Without
+ * an HTTP port, {@link AdapterScope#http()} is {@link HttpIngress#NONE}; with one, such as a test's own loopback port, an
+ * adapter mounts its inputs there under {@code "/" + type}, as on the node.
  *
  * <p>On the send side, {@link #send} builds the part with its {@link ConnectionScope} and starts its prepare in the
  * background. Each send hands the part the envelope with its message id header set, the flow's {@link Use} and one
@@ -79,17 +82,30 @@ public final class TestScopes implements Scopes {
 
     private final FakeRuntime rt;
     private final Vertx vertx;
+    private final HttpIngress http;
     private final Map<Adapter, AdapterScope> scopes = new HashMap<>();
 
-    /** Scopes over {@code rt}, their Vert.x {@code vertx}. */
+    /** Scopes over {@code rt}, their Vert.x {@code vertx}, with no HTTP port. */
     public TestScopes(FakeRuntime rt, Vertx vertx) {
+        this(rt, vertx, HttpIngress.NONE);
+    }
+
+    /**
+     * Scopes over {@code rt}, their Vert.x {@code vertx}, whose adapters mount their inputs on {@code http}, such as a test's own
+     * {@code SharedHttpPort.loopback} listening for each adapter's type: an input's {@code address} under {@code "/" + type}.
+     *
+     * @since 0.5
+     */
+    public TestScopes(FakeRuntime rt, Vertx vertx, HttpIngress http) {
         this.rt = Objects.requireNonNull(rt, "rt");
         this.vertx = Objects.requireNonNull(vertx, "vertx");
+        this.http = Objects.requireNonNull(http, "http");
     }
 
     @Override
     public synchronized AdapterScope adapter(Adapter adapter, Description description) {
-        return scopes.computeIfAbsent(adapter, a -> new TestAdapterScope(rt.clock(), rt.timer(), rt.ids(), vertx, HttpIngress.NONE));
+        HttpIngress port = http == HttpIngress.NONE ? HttpIngress.NONE : new TypedPort(description.type(), http);
+        return scopes.computeIfAbsent(adapter, a -> new TestAdapterScope(rt.clock(), rt.timer(), rt.ids(), vertx, port));
     }
 
     @Override
@@ -126,8 +142,35 @@ public final class TestScopes implements Scopes {
         return Map.copyOf(typed);
     }
 
-    /** The adapter's scope: the runtime's clock, timer and ids, Vert.x, and no HTTP port. */
+    /** The adapter's scope: the runtime's clock, timer and ids, Vert.x, and the HTTP port as the adapter sees it. */
     private record TestAdapterScope(Clock clock, Timer timer, IdGenerator ids, Vertx vertx, HttpIngress http) implements AdapterScope {}
+
+    /** The HTTP port as the adapter of {@code type} sees it: an input mounts its {@code address} under {@code "/" + type}. */
+    @SuppressWarnings("deprecation")   // the port's mount by prefix, which an input's mount goes through
+    private record TypedPort(String type, HttpIngress port) implements HttpIngress {
+
+        @Override
+        public Future<Mount> mount(String scheme, Inbound in, Handler<HttpServerRequest> requests) {
+            return port.mount(scheme, in, requests);
+        }
+
+        @Override
+        public Future<Mount> mount(InputScope input, Handler<HttpServerRequest> requests) {
+            String address = input.find(ADDRESS);
+            Map<String, Object> settings = address == null ? Map.of() : Map.of(ADDRESS.name(), address);
+            return port.mount(type, new Inbound(input.flow(), Optional.empty(), settings, input.maxBodyBytes()), requests);
+        }
+
+        @Override
+        public Presented presented(HttpServerRequest request) {
+            return port.presented(request);
+        }
+
+        @Override
+        public void refuse(HttpServerRequest request, Refused refused) {
+            port.refuse(request, refused);
+        }
+    }
 
     /** One build of the receive part. */
     private static final class Run implements ReceiveRun {

@@ -1,0 +1,55 @@
+{
+  "format" : 2,
+  "reach" : {
+    "in" : "none",
+    "out" : "connection"
+  },
+  "described" : {
+    "connection" : true,
+    "flow" : true
+  },
+  "tabs" : [ {
+    "id" : "general",
+    "label" : "General",
+    "labelKey" : "rail8.tab.general",
+    "common" : true
+  }, {
+    "id" : "retry",
+    "label" : "Retry",
+    "labelKey" : "rail8.tab.retry",
+    "common" : true
+  }, {
+    "id" : "recording",
+    "label" : "Recording",
+    "labelKey" : "rail8.tab.recording",
+    "common" : true
+  }, {
+    "id" : "security",
+    "label" : "Security",
+    "labelKey" : "rail8.tab.security",
+    "common" : true
+  } ],
+  "connection" : [ {
+    "name" : "partner",
+    "type" : "text",
+    "label" : "Partner",
+    "labelKey" : "memory.field.partner.label",
+    "help" : "The in-memory partner the connection sends to.",
+    "helpKey" : "memory.field.partner.help",
+    "tab" : "general",
+    "required" : true,
+    "directions" : [ "out" ]
+  } ],
+  "flow" : [ {
+    "name" : "queue",
+    "type" : "text",
+    "label" : "Queue",
+    "labelKey" : "memory.field.queue.label",
+    "help" : "The in-memory queue the input listens on.",
+    "helpKey" : "memory.field.queue.help",
+    "tab" : "general",
+    "required" : true,
+    "directions" : [ "in" ]
+  } ],
+  "rules" : [ ]
+}

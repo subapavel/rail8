@@ -1,26 +1,45 @@
 package dev.rail8.examples.webhook;
 
-import dev.rail8.api.BlobStore;
-import dev.rail8.api.Component;
-import dev.rail8.api.Inbound;
-import dev.rail8.api.Timer;
+import dev.rail8.api.Ack;
+import dev.rail8.api.Headers;
+import dev.rail8.api.Presented;
+import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.plugin.HttpIngress;
-import dev.rail8.testkit.ComponentContract;
-import dev.rail8.testkit.RecordingComponent;
+import dev.rail8.testkit.AdapterContract;
+import dev.rail8.testkit.InMemoryAdapter;
+import dev.rail8.testkit.ReceiveRun;
+import dev.rail8.testkit.SendPartner;
+import io.vertx.core.Future;
+import io.vertx.core.buffer.Buffer;
+import io.vertx.core.streams.ReadStream;
+
+import java.util.Map;
 
 /**
- * The mock of the webhook scheme, the testkit's {@link RecordingComponent} reading the credentials the component reads, passes
- * the same contract suite as the component:
- * a test of code that sends to or receives from a webhook endpoint runs against it, with no socket.
+ * The webhook adapter's mock passes the same contract suite as the adapter: the testkit's in-memory adapter under the
+ * webhook's description, its inputs listening on their address and its connections sending to a partner in memory named
+ * by their URL. A test that needs the webhook adapter without HTTP takes the mock.
  */
-class WebhookMockContractTest extends ComponentContract {
+class WebhookMockContractTest extends AdapterContract {
 
-    @Override protected Component component() { return new RecordingComponent(WebhookComponent.SCHEME).reading(HttpIngress.READS); }
+    static final String PARTNER = "https://partner.example/hook";
 
-    @Override protected Component component(Timer timer) { return new RecordingComponent(WebhookComponent.SCHEME, timer).reading(HttpIngress.READS); }
+    /** The webhook adapter's mock. */
+    static InMemoryAdapter mock() {
+        return new InMemoryAdapter(WebhookAdapter.DESCRIPTION, HttpIngress.ADDRESS, WebhookAdapter.URL);
+    }
 
-    /** The mock stores nothing: what it delivers is what its producer was sent. */
-    @Override protected Component component(BlobStore blobs) { return component(); }
+    @Override protected InMemoryAdapter adapter() { return mock(); }
 
-    @Override protected Inbound inbound() { return RecordingComponent.inbound("in"); }
+    @Override protected Map<String, Object> values() { return Map.of(HttpIngress.ADDRESS.name(), "/in"); }
+
+    @Override protected Map<String, Object> connectionValues() { return Map.of(WebhookAdapter.URL.name(), PARTNER); }
+
+    @Override protected SendPartner partner(Sends adapter) { return ((InMemoryAdapter) adapter).partner(PARTNER); }
+
+    @Override
+    protected Future<Ack> send(Receives adapter, ReceiveRun started, Presented presented, ReadStream<Buffer> body) {
+        return ((InMemoryAdapter) adapter).send("/in", presented, Headers.empty(), body);
+    }
 }

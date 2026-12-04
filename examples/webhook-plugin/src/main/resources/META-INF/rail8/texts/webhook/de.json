@@ -4,5 +4,7 @@
   "webhook.field.timeoutMs.label": "Zeitlimit (ms)",
   "webhook.field.timeoutMs.help": "Wie lange eine Anfrage dauern darf, in Millisekunden.",
   "webhook.field.address.label": "Adresse",
-  "webhook.field.address.help": "Der Pfad unter dem Präfix des Adapters am HTTP-Port des Knotens, den ein Sender aufruft, etwa /orders; er muss genau übereinstimmen."
+  "webhook.field.address.help": "Der Pfad unter dem Präfix des Adapters am HTTP-Port des Knotens, den ein Sender aufruft, etwa /orders; er muss genau übereinstimmen.",
+  "webhook.field.path.label": "Pfad",
+  "webhook.field.path.help": "Der Pfad, der für die Nachrichten dieses Flows an die URL angehängt wird, etwa /orders; ohne ihn wird an die URL selbst gesendet."
 }

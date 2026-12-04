@@ -4,5 +4,7 @@
   "webhook.field.timeoutMs.label": "Časový limit (ms)",
   "webhook.field.timeoutMs.help": "Jak dlouho smí požadavek trvat, v milisekundách.",
   "webhook.field.address.label": "Adresa",
-  "webhook.field.address.help": "Cesta pod předponou adaptéru na portu HTTP uzlu, kterou volá Sender, například /orders; musí se shodovat přesně."
+  "webhook.field.address.help": "Cesta pod předponou adaptéru na portu HTTP uzlu, kterou volá Sender, například /orders; musí se shodovat přesně.",
+  "webhook.field.path.label": "Cesta",
+  "webhook.field.path.help": "Cesta přidaná k URL pro zprávy tohoto toku, například /orders; bez ní se zprávy posílají přímo na URL."
 }

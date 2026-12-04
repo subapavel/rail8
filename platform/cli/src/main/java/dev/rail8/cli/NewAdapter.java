@@ -32,10 +32,10 @@ import javax.lang.model.SourceVersion;
 
 /**
  * {@code rail8 new-adapter <dir> --scheme <scheme> [--package <java package>]}: writes the skeleton of a new adapter into
- * {@code <dir>}, which must not exist or be empty. The skeleton is the sample adapter, the webhook plugin, under the new names:
- * its Maven build, the component with its forms and their translations, the plugin and its service file, the contract tests of the
- * component and of its mock, the component's own tests, and a package that uses it ({@code package/}). It builds and passes
- * the contract suite as written; its HTTP code is what the developer replaces with their protocol. {@code <dir>} is made a git
+ * {@code <dir>}, which must not exist or be empty. The skeleton is the sample adapter, the webhook adapter, under the new names:
+ * its Maven build, the adapter with its description, forms and their translations, the service file that names it, the
+ * contract tests of the adapter and of its mock, the adapter's own tests, the recorded connection form, and a package that uses it ({@code package/}). It
+ * builds and passes the contract suite as written; its HTTP code is what the developer replaces with their protocol. {@code <dir>} is made a git
  * repository on {@code main} whose first commit holds every file written, with a {@code .gitattributes} of {@code * -text}, so git
  * keeps every file's bytes as written, and a {@code .gitignore} of the build's {@code target/}: a node deploys its package from
  * a commit ({@code RAIL8_GIT_PATH=package}). The commit's author is the user's git identity, as git reads it.
@@ -43,8 +43,8 @@ import javax.lang.model.SourceVersion;
  * <p>The scheme is a lower-case letter, then lower-case letters and digits, at most {@value #SCHEME_MAX} characters, not a Java
  * keyword, not {@code rail8} (the skeleton's HTTP prefix is {@code /<scheme>}, and {@code /rail8} is the platform's), not
  * {@code step} (the text keys of the steps start with it), and not the
- * scheme of a component the node ships or of the platform's mock. The class names start with the scheme,
- * its first letter upper-cased ({@code acme}: {@code AcmeComponent}, {@code AcmePlugin}). The Java package, also the Maven group,
+ * scheme of an adapter or component the node ships or of the platform's mock. The class names start with the scheme,
+ * its first letter upper-cased ({@code acme}: {@code AcmeAdapter}, {@code AcmeAdapterTest}). The Java package, also the Maven group,
  * is {@code --package}, else {@code com.example.<scheme>}. A wrong scheme, package or directory is a usage error, exit 2, nothing
  * written; done, it prints what it wrote and the next commands, exit 0.
  */
