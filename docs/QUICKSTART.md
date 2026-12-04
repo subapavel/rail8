@@ -54,9 +54,11 @@ refuses a flow whose connection the environment does not set, so `deploy/quickst
 it imports `deploy/quickstart/config/`, a file per connection and per system (the partners at the echo,
 `http://localhost:8090`; `billing/sftp` at the stack's SFTP server, its password and host key as `secret://` references to
 the two secrets below; the instance names `ACME-ERP-DEV`, `GLOBEX-ERP-DEV` and `BILLING-DEV`), and puts each in force. A
-second run puts nothing in force that is already. To change the quickstart's environment, change a file there and run the
-script again, or use `bin/rail8 config` (`bin/rail8 help`). `--role connection-administrator --role secret-administrator`
-gives `deploy` the two roles the script needs, so that each activation also consents to where a connection sends its
+second run puts nothing in force that is already. The UI's **Systems** screen, under Configure, shows the three systems
+with their instance names, and each connection with its adapter, the flows that use it and whether it is set, mocked,
+stopped or missing in this environment, never a value. The screen does not edit yet: to change the quickstart's
+environment, change a file there and run the script again, or use `bin/rail8 config` (`bin/rail8 help`).
+`--role connection-administrator --role secret-administrator` gives `deploy` the two roles the script needs, so that each activation also consents to where a connection sends its
 secrets. That is the quickstart's shortcut: outside it, an administrator gives these roles to an account on purpose, in
 **Users**, and only to an account that should change the environment.
 

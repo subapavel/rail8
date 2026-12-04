@@ -1411,6 +1411,10 @@ The Audit screen lists the whole audit, newest first, with each row's actor, how
 their session or token, narrowed by user, action and time. Export CSV saves every row the filters keep, read page by
 page, as a UTF-8 file with every column, up to 100,000 rows; a longer list asks for a narrower time.
 
+The Systems screen, under Configure, is read-only: it lists every system of the node's environment with its instance
+name, and each of its connections with its adapter, the flows that can reach it and its state there (set, mocked,
+stopped or missing), never a value, as `GET /admin/systems` answers them.
+
 The UI's end-to-end scenarios (`ui/e2e/`, Playwright) run nightly: the 20,128-field tree scrolled
 over a fake mapping service on a development-only page, and the `@stack` scenarios against the
 development server and the quickstart's node in Docker. The admin API answers JSON and refuses browsers. `site/` is the project's
@@ -1423,7 +1427,7 @@ public web page.
   runs that pin it, and push and pull, through the author's own git in the development server.
 - A server for the UI outside development, holding the token and talking to the node the same way.
 - The UI has three parts: Design (what is in git), Configure (what an environment holds) and Monitor.
-  The Systems screen under Configure replaces the endpoint form: the
+  The Systems screen under Configure replaces the endpoint form and gains editing: the
   settings of a connection are one form with its secrets, a change is saved as a draft and activated,
   every object has its history, and the screen shows which nodes have a change. The UI uses the admin
   API and nothing else. The secret store and the configuration of an environment are the two places

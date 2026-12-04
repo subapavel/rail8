@@ -13,11 +13,13 @@ import { sessionClient, type Me } from '../../src/session';
 import { SessionGate } from '../../src/SessionGate';
 import { Shell } from '../../src/Shell';
 import { secretsScreen } from '../../src/secrets/screen';
+import { systemsScreen } from '../../src/systems/screen';
 import { auditScreen, myTokensScreen, tokensScreen, usersScreen } from '../../src/users/screen';
 import { pictureAudit } from './audit';
 import { pictureEndpoints, pictureFlows } from './flows';
 import { pictureMessages, type CountsAnswer } from './messages';
 import { pictureSecrets } from './secrets';
+import { pictureSystems } from './systems';
 import { pictureUsers } from './users';
 import { NOW, pictureWorld } from './world';
 
@@ -42,6 +44,7 @@ const fakes: Record<string, Screen> = {
   audit: auditScreen(pictureAudit()),
   'my-tokens': myTokensScreen(people.tokens),
   secrets: secretsScreen(pictureSecrets(() => NOW)),
+  systems: systemsScreen(pictureSystems()),
 };
 const screens = screenList(home, modules).map((screen) => fakes[screen.id] ?? screen);
 

@@ -23,6 +23,7 @@
   "frame.git.refused.descriptionAt": "Until RAIL8_GIT_USER and RAIL8_GIT_TOKEN work again, a deploy fails, and a node that restarts with an empty git cache comes up without its packages. Messages keep flowing. The node's last check: {reason} at {at}.",
   "frame.group.account": "Account",
   "frame.group.administration": "Administration",
+  "frame.group.configure": "Configure",
   "frame.group.design": "Design",
   "frame.group.monitor": "Monitor",
   "frame.group.overview": "Overview",

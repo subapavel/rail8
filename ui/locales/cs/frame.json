@@ -23,6 +23,7 @@
   "frame.git.refused.descriptionAt": "Dokud RAIL8_GIT_USER a RAIL8_GIT_TOKEN znovu nefungují, nasazení selže a uzel, který se restartuje s prázdnou mezipamětí gitu, naběhne bez svých balíčků. Zprávy dál procházejí. Poslední kontrola uzlu: {reason} v {at}.",
   "frame.group.account": "Účet",
   "frame.group.administration": "Správa",
+  "frame.group.configure": "Configure",
   "frame.group.design": "Design",
   "frame.group.monitor": "Monitor",
   "frame.group.overview": "Přehled",
