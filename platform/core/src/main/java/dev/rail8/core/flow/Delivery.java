@@ -4,6 +4,7 @@ import dev.rail8.api.Ack;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Fault;
 import dev.rail8.api.Pipeline;
+import dev.rail8.api.Refused;
 import dev.rail8.api.Timer;
 import dev.rail8.core.admission.Admission;
 import dev.rail8.core.admission.AdmissionRefusedException;
@@ -13,6 +14,7 @@ import dev.rail8.core.record.Snapshot;
 import dev.rail8.core.record.Trail;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.HashSet;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -86,12 +89,14 @@ public final class Delivery implements Function<Envelope, Future<Ack>> {
     private final class Flight {
         private final Admission.Permit permit;
         private final String flow;
+        private final @Nullable BooleanSupplier holds;   // at-least-once from an exclusive input: asked by the intake before its last write
         private Thread thread;          // sync, at-most-once: interrupted at the deadline; set under the lock, null once it left (leave)
         private Promise<Ack> answer;    // at-least-once: a retryable Nack at the deadline while still pending; set under the lock
 
-        private Flight(Admission.Permit permit, String flow) {
+        private Flight(Admission.Permit permit, String flow, @Nullable BooleanSupplier holds) {
             this.permit = permit;
             this.flow = flow;
+            this.holds = holds;
         }
 
         /**
@@ -314,13 +319,14 @@ public final class Delivery implements Function<Envelope, Future<Ack>> {
                 // the one save; a save still running once the answer is decided finds itself abandoned and queues nothing
                 Future<String> saved;
                 try {
-                    saved = intake.save(e, ingress.apply(e), flow, key, keepInput, answer.future());
+                    saved = intake.save(e, ingress.apply(e), flow, key, keepInput, answer.future(), flight.holds);
                 } catch (RuntimeException failure) {   // an intake that throws instead of failing its future: the same failed save
                     saved = Future.failedFuture(failure);
                 }
                 saved.onComplete(done -> {
                     if (done.failed()) {
-                        answer.tryComplete(retryable(done.cause()));
+                        if (done.cause() instanceof Refused refused) answer.tryFail(refused);   // the input no longer holds its place
+                        else answer.tryComplete(retryable(done.cause()));
                         return;
                     }
                     answer.tryComplete(new Ack.Accepted(done.result()));
@@ -336,6 +342,20 @@ public final class Delivery implements Function<Envelope, Future<Ack>> {
      */
     @Override
     public Future<Ack> apply(Envelope e) {
+        return apply(e, null);
+    }
+
+    /**
+     * This delivery for the messages of an exclusive input: an at-least-once save asks {@code holds} as the last step before its
+     * last write, and when it answers false the delivery fails with the intake's {@link Refused} {@code BUSY}, nothing saved,
+     * so the input answers its source as it answers a message it did not take. Any other mode never asks it.
+     */
+    public Function<Envelope, Future<Ack>> holding(BooleanSupplier holds) {
+        Objects.requireNonNull(holds, "holds");
+        return e -> apply(e, holds);
+    }
+
+    private Future<Ack> apply(Envelope e, @Nullable BooleanSupplier holds) {
         Objects.requireNonNull(e, "envelope");
         long bytes = e.body().size();
         Flight flight;
@@ -347,7 +367,7 @@ public final class Delivery implements Function<Envelope, Future<Ack>> {
                         admission.maxRequests(), admission.maxBytes());
                 return Future.succeededFuture(new Ack.Nack(refused.getMessage(), true));
             }
-            flight = new Flight(permit.get(), e.flow());
+            flight = new Flight(permit.get(), e.flow(), holds);
             flights.add(flight);
             mode.board(e, flight);
         }

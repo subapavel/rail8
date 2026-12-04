@@ -1,8 +1,13 @@
 package dev.rail8.core.flow;
 
 import dev.rail8.api.Envelope;
+import dev.rail8.api.Refused;
 import dev.rail8.core.record.Snapshot;
 import io.vertx.core.Future;
+
+import java.time.Duration;
+import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 /**
  * The durable save an at-least-once {@link Delivery} answers by: the ingress body made durable, the ingress snapshot recorded
@@ -31,5 +36,22 @@ public interface Intake {
      * {@code RecordingPolicy.keepsBody()}): an intake with body references keeps one for the ingress body only when true
      * (false: the item names the body, nothing else does); an intake without references ignores it.
      */
-    Future<String> save(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput, Future<?> abandoned);
+    default Future<String> save(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput, Future<?> abandoned) {
+        return save(arrived, ingress, flow, partitionKey, keepInput, abandoned, null);
+    }
+
+    /**
+     * As {@link #save(Envelope, Snapshot, String, String, boolean, Future)}, for a message that came through an input which
+     * receives on one node at a time. {@code holds} answers whether this node still holds that input under the holding the
+     * message was admitted under, with its fence open. It is asked as the last step before the save's last write is sent, right
+     * after {@code abandoned}; false fails the save with {@link Refused} {@code BUSY} and nothing is saved for it. Null for a
+     * message of any other input: nothing is asked.
+     */
+    Future<String> save(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput, Future<?> abandoned,
+                        BooleanSupplier holds);
+
+    /** The failure of a save whose input no longer holds its place at the last write: refused, the caller tries again later. */
+    static Refused notHeld() {
+        return new Refused(Refused.Reason.BUSY, Optional.of(Duration.ofSeconds(1)));
+    }
 }

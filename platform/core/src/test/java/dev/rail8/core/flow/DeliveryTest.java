@@ -8,6 +8,7 @@ import dev.rail8.api.Envelope;
 import dev.rail8.api.Fault;
 import dev.rail8.api.Headers;
 import dev.rail8.api.NackException;
+import dev.rail8.api.Refused;
 import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
@@ -59,6 +60,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -1602,7 +1604,7 @@ class DeliveryTest {
      */
     static final class HeldIntake implements Intake {
         record Save(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput,
-                    Future<?> abandoned, Promise<String> answer) {
+                    Future<?> abandoned, BooleanSupplier holds, Promise<String> answer) {
             /** The save succeeded as the arrived message itself. */
             void saved() { answer.complete(arrived.id()); }
         }
@@ -1611,9 +1613,10 @@ class DeliveryTest {
         private final AtomicReference<RuntimeException> throwNext = new AtomicReference<>();
 
         @Override
-        public Future<String> save(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput, Future<?> abandoned) {
+        public Future<String> save(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput, Future<?> abandoned,
+                                   BooleanSupplier holds) {
             Promise<String> answer = Promise.promise();
-            saves.add(new Save(arrived, ingress, flow, partitionKey, keepInput, abandoned, answer));
+            saves.add(new Save(arrived, ingress, flow, partitionKey, keepInput, abandoned, holds, answer));
             RuntimeException thrown = throwNext.getAndSet(null);
             if (thrown != null) throw thrown;
             return answer.future();
@@ -1669,6 +1672,26 @@ class DeliveryTest {
         assertEquals(0, delivery.admission().inFlightRequests(), "the permit came back with the ACK");
         assertEquals(0, rt.timer().pending(), "the save timeout went with the answer");
         assertEquals(List.of(), partner.sent(), "nothing of the pipeline runs on the handler's thread");
+    }
+
+    @Test
+    void anAtLeastOnceDeliveryOfAnExclusiveInputHandsItsHoldingTestToTheIntakeAndFailsWithItsRefusal() {
+        HeldIntake intake = new HeldIntake();
+        Delivery delivery = builder().intake(intake).delivery(FlowDefinition.from(flow("at-least-once", List.of(TO_PARTNER))), NO_FILES);
+
+        delivery.apply(ingress(ORDER));
+        assertEquals(null, intake.only().holds(), "a message of any other input carries no holding test");
+        intake.only().saved();
+
+        BooleanSupplier holds = () -> true;
+        Future<Ack> ack = delivery.holding(holds).apply(ingress(ORDER));
+        HeldIntake.Save save = intake.saves.get(1);
+        assertSame(holds, save.holds(), "the intake gets the input's holding test");
+        Refused busy = Intake.notHeld();
+        save.answer().fail(busy);
+        assertSame(busy, settled(ack).cause(), "the intake's refusal is the delivery's answer: the input answers it as a message it did not take");
+        assertEquals(0, delivery.admission().inFlightRequests(), "the permit came back");
+        assertEquals(0, rt.timer().pending(), "the save timeout went with the answer");
     }
 
     /**

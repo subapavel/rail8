@@ -28,6 +28,7 @@ import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Tuple;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -88,6 +89,9 @@ import java.util.function.Supplier;
  * asked once more, just before the commit; one complete rolls the group back. Its completion also ends the wait of the body's
  * record for room under {@code RAIL8_JOURNAL_PENDING_BYTES} ({@link TieredBlobStore#forced(dev.rail8.api.BlobKey, Future)}:
  * retryable, nothing reserved).
+ *
+ * <p>{@code holds}, for a message of an exclusive input, is asked right after that last {@code abandoned} check: false rolls the
+ * group back and fails that member with {@link Intake#notHeld()}, never run again; the others run again alone.
  *
  * <p>Commit connections. Each group runs on a connection the intake owns ({@link #connecting}), never one of a pool. A connection
  * counts from its connect until its session is known over, and at most {@link NodeConfig.IntakeGroup#concurrency} count at once: a
@@ -160,13 +164,22 @@ public final class PgIntake implements Intake {
      */
     public record GroupStats(long groups, long members, long bytes, long reruns) {}
 
-    /** A save in a group: what it writes, its body made durable (null: another store's), its weight and its answer. */
+    /**
+     * A save in a group: what it writes, its body made durable (null: another store's), its weight and its answer; {@code holds},
+     * for a message of an exclusive input, whether that input still holds its place (null for any other input).
+     */
     private record Member(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput,
-                          Future<?> abandoned, TieredBlobStore.Durable durable, long weight, Promise<String> answer, AtomicBoolean taken) {
+                          Future<?> abandoned, @Nullable BooleanSupplier holds, TieredBlobStore.Durable durable, long weight,
+                          Promise<String> answer, AtomicBoolean taken) {
 
         /** Its answer decided: dropped, nothing sent for it. */
         boolean dropped() {
             return abandoned.isComplete();
+        }
+
+        /** Its exclusive input no longer holds its place: refused, nothing saved. */
+        boolean notHeld() {
+            return holds != null && !holds.getAsBoolean();
         }
 
         /** A member is itself: two saves are two members whatever they carry (and nothing deep is hashed). */
@@ -467,13 +480,14 @@ public final class PgIntake implements Intake {
     }
 
     @Override
-    public Future<String> save(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput, Future<?> abandoned) {
+    public Future<String> save(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput, Future<?> abandoned,
+                               @Nullable BooleanSupplier holds) {
         Body body = arrived.body();
         boolean ours = body.store() == blobs;
         // from a completed future on, so a store that throws fails the save instead of escaping it
         return Future.<Void>succeededFuture()
                 .compose(start -> ours ? blobs.forced(body.key(), abandoned) : body.store().persist(body.key()).map((TieredBlobStore.Durable) null))
-                .compose(durable -> joined(arrived, ingress, flow, partitionKey, keepInput, abandoned, durable));
+                .compose(durable -> joined(arrived, ingress, flow, partitionKey, keepInput, abandoned, holds, durable));
     }
 
     /**
@@ -481,11 +495,11 @@ public final class PgIntake implements Intake {
      * save and takes it out of the open saves, so its forced record is never kept open by a save that never ran.
      */
     private Future<String> joined(Envelope arrived, Snapshot ingress, String flow, String partitionKey, boolean keepInput, Future<?> abandoned,
-                                  TieredBlobStore.Durable durable) {
+                                  @Nullable BooleanSupplier holds, TieredBlobStore.Durable durable) {
         Member m = null;
         try {
             long weight = PgMessageStore.weight(ingress) + PgMessageStore.utf8(arrived.id()) + PgMessageStore.utf8(flow) + PgMessageStore.utf8(partitionKey);
-            Member member = new Member(arrived, ingress, flow, partitionKey, keepInput, abandoned, durable, weight, Promise.promise(), new AtomicBoolean());
+            Member member = new Member(arrived, ingress, flow, partitionKey, keepInput, abandoned, holds, durable, weight, Promise.promise(), new AtomicBoolean());
             m = member;
             if (wait != null) {   // past the window, which a free connection never waits beyond
                 Timer.Cancellable deadline = timer.schedule(window.plus(wait), () -> refused(member));
@@ -918,7 +932,10 @@ public final class PgIntake implements Intake {
             if (!shared && m.keepInput() && m.durable() != null && m.durable().ref() != null) replies.add(m.durable().keepIn(tx));
         }
         return Future.join(replies).compose(written -> {
-            for (Member m : g.members) if (m.abandoned().isComplete()) return Future.failedFuture(abandoned(m));
+            for (Member m : g.members) {
+                if (m.abandoned().isComplete()) return Future.failedFuture(abandoned(m));
+                if (m.notHeld()) return Future.failedFuture(Intake.notHeld());
+            }
             return Future.succeededFuture();
         });
     }
@@ -1068,6 +1085,10 @@ public final class PgIntake implements Intake {
         for (Member m : group) {
             if (m.dropped()) {
                 fail(m, abandoned(m));
+                continue;
+            }
+            if (m.notHeld()) {   // its input lost its place: refused, never run again
+                fail(m, Intake.notHeld());
                 continue;
             }
             reruns.increment();
