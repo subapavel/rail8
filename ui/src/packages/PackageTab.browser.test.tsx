@@ -239,8 +239,8 @@ describe('the tab of a package', () => {
     await expect.element(changeRow('first.txt')).toMatchTextContent('Deleted');
     await expect.element(changeRow('new.txt')).toMatchTextContent('Added');
     await expect.element(changeRow('in flows')).toMatchTextContent('ordersin flowsFlowModified');
-    await expect.element(changeRow('renamed.txt')).toMatchTextContent('renamed.txtfrom old.txtOtherRenamedstaged');
-    await expect.element(changeRow('staged.txt')).toMatchTextContent('Addedstaged');
+    await expect.element(changeRow('renamed.txt')).toMatchTextContent('renamed.txtfrom old.txtOtherRenamedprepared for the commit in a terminal');
+    await expect.element(changeRow('staged.txt')).toMatchTextContent('Addedprepared for the commit in a terminal');
     expect(changes().element().textContent).not.toContain('flows/orders.yaml');
     await expect.element(changes().getByRole('checkbox', { name: 'Choose Flow orders in flows', exact: true })).toBeVisible();
   });
@@ -394,7 +394,7 @@ describe('the tab of a package', () => {
     await expect.element(dialogRow('in flows')).toMatchTextContent('unsaved in an open tab');
     await expect.element(box('mixed.txt')).not.toBeChecked();
     await expect.element(box('mixed.txt')).toBeDisabled();
-    await expect.element(dialogRow('mixed.txt')).toMatchTextContent('staged in a terminal with other content: commit or unstage it there');
+    await expect.element(dialogRow('mixed.txt')).toMatchTextContent('prepared for the commit in a terminal, with other content: commit it there, or take it out of the commit there');
     await expect.element(box('big.txt')).not.toBeChecked();
     await expect.element(dialogRow('big.txt')).toMatchTextContent('too large to compare');
     await expect.element(commitButton()).toBeDisabled();
@@ -693,9 +693,9 @@ describe('discarding changes of a package', () => {
     await expect.element(listed('notes.txt')).toMatchTextContent('gets the last commit’s version');
     await expect.element(listed('gone.txt')).toMatchTextContent('comes back from the last commit');
     await expect.element(files().getByRole('row').filter({ hasText: /^new\.txtOther/ })).toMatchTextContent('is deleted: the last commit lacks it');
-    await expect.element(listed('in moved')).toMatchTextContent(/^new\.txtin movedfrom old\.txtOther.*is deleted: the last commit lacks it, and unstagedold\.txt comes back from the last commit/);
+    await expect.element(listed('in moved')).toMatchTextContent(/^new\.txtin movedfrom old\.txtOther.*is deleted and no longer prepared for the commit: the last commit lacks itold\.txt comes back from the last commit/);
     expect(files().element().textContent).not.toContain('moved/new.txt');
-    await expect.element(listed('staged.txt')).toMatchTextContent('gets the last commit’s version, and unstaged');
+    await expect.element(listed('staged.txt')).toMatchTextContent('gets the last commit’s version and is no longer prepared for the commit');
     await expect.element(listed('big.txt')).toMatchTextContent('too large to compare: you have not seen its change');
     const count = discardDialog().getByLabelText('Type 6 to discard 6 files. They cannot be brought back.');
     await count.fill('5');
