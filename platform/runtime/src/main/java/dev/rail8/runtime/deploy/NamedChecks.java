@@ -3,12 +3,14 @@ package dev.rail8.runtime.deploy;
 import dev.rail8.api.Component;
 import dev.rail8.api.Connection;
 import dev.rail8.api.Inbound;
+import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.core.flow.AdapterUse;
 import dev.rail8.core.flow.FlowDefinition;
 import dev.rail8.core.key.Keys;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.config.ConnectionState;
 import dev.rail8.runtime.config.Environment;
 import dev.rail8.runtime.deploy.DeploymentStore.Configuration;
@@ -59,7 +61,8 @@ final class NamedChecks {
 
     /**
      * The problems of the flow {@code id} of {@code schemaVersion: 2} on its own: each use's adapter on this node and serving its
-     * direction, a connection named exactly when the adapter connects in it, and its settings against the adapter's flow form.
+     * direction, a connection named exactly when the adapter connects in it, its settings against the adapter's flow form, and a
+     * sender's schedule given exactly when its adapter receives in rounds.
      */
     static List<String> flow(String id, FlowDefinition def, Map<String, Component> components) {
         List<String> problems = new ArrayList<>();
@@ -84,6 +87,14 @@ final class NamedChecks {
             }
             for (Settings.Problem p : forms.flow().check(use.settings(), use.direction())) {
                 problems.add(where + " settings." + field(p.path()) + ": " + p.message());
+            }
+            if (use.direction() == Direction.IN) {
+                boolean rounds = component instanceof AdapterComponent a && a.receiveMode().orElse(null) == Mode.ROUNDS;
+                if (rounds && use.schedule().isEmpty()) {
+                    problems.add(where + ": the adapter '" + use.adapter() + "' receives in rounds: give it a schedule (from.schedule: every, or at with zone)");
+                } else if (!rounds && use.schedule().isPresent()) {
+                    problems.add(where + ".schedule: the adapter '" + use.adapter() + "' does not receive in rounds: only one that does takes a schedule");
+                }
             }
         }
         return problems;

@@ -250,6 +250,11 @@ public final class AdapterComponent implements Component {
         return Optional.of(InetSocketAddress.createUnresolved(h, Math.toIntExact(p)));
     }
 
+    /** How its receive part takes messages; empty for an adapter that does not receive. */
+    public Optional<Mode> receiveMode() {
+        return description.receive().map(ReceiveSide::mode);
+    }
+
     /** For a receive side that connects, its place: each place field's name and value, in the order declared. */
     @Override
     public Optional<String> polledPlace(Inbound in) {
