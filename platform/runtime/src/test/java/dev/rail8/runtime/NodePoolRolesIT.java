@@ -1,6 +1,7 @@
 package dev.rail8.runtime;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.deploy.GitRepos;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
@@ -139,7 +140,7 @@ class NodePoolRolesIT {
     Node startDeployed(HttpClient client) throws Exception {
         SaxonXml xml = new SaxonXml();
         NodeConfig config = NodeConfig.from(env());
-        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())),
+        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)),
                 Stream.concat(xml.steps().stream(), new XsdValidate().steps().stream()).toList(), xml.languages()));
         nodes.add(node);
         HttpServer partner = vertx.createHttpServer().requestHandler(req -> req.response().setStatusCode(500).end("not expected")).listen(0, "127.0.0.1").await();
@@ -247,7 +248,7 @@ class NodePoolRolesIT {
 
             HttpResponse<String> probe = postNoXml(client, node);
             assertEquals(202, probe.statusCode(), "a save is accepted while the work pool is saturated: " + probe.body());
-            String id = probe.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("a 202 names its message: " + probe.headers()));
+            String id = probe.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("a 202 names its message: " + probe.headers()));
             assertEquals(1, count("select count(*) from messages where id = $1 and step = 0", id), "its ingress row is committed at the 202");
             assertEquals(2, workWaitingOnALock(), "the same two parks still wait: the save took no connection a park gave up: " + sessions());
             assertEquals(2L, sessions().getOrDefault(WORK, 0L), "and the work pool did not grow for it: " + sessions());

@@ -71,7 +71,7 @@ class ModuleBoundaryTest {
     }
     @Test void rail8PackagesAreFreeOfCycles() { Rules.NO_CYCLES.check(tree); }
     @Test void noRuntimeClassNamesAComponentOrStep() { Rules.RUNTIME_NAMES_NO_COMPONENT_OR_STEP.check(tree); }
-    @Test void theCliNamesNoComponentOrStepButTheMockAndTheHttpComponent() { Rules.CLI_NAMES_NO_COMPONENT_OR_STEP.check(tree); }
+    @Test void theCliNamesNoComponentOrStepButTheMockAndTheHttpAdapter() { Rules.CLI_NAMES_NO_COMPONENT_OR_STEP.check(tree); }
     @Test void onlyTheAdminApiOfTheCliMakesAnHttpClient() {
         assertTrue(tree.contain(Rules.ADMIN_API), "the rule checks the CLI, not an empty set");
         Rules.ONLY_THE_ADMIN_API_MAKES_AN_HTTP_CLIENT.check(tree);
@@ -89,7 +89,7 @@ class ModuleBoundaryTest {
      */
     @Test void theEntryPointTheCliAndTheShippedModulesAreOnTheArchtestClasspath() {
         for (String c : List.of("dev.rail8.runtime.Main", "dev.rail8.runtime.plugin.Plugins", "dev.rail8.cli.Cli", "dev.rail8.ingress.SharedHttpPort",
-                "dev.rail8.components.direct.DirectPlugin", "dev.rail8.components.http.HttpPlugin", "dev.rail8.components.sftp.SftpPlugin",
+                "dev.rail8.components.direct.DirectPlugin", "dev.rail8.components.http.HttpAdapter", "dev.rail8.components.sftp.SftpPlugin",
                 "dev.rail8.steps.jq.JqPlugin", "dev.rail8.steps.mapping.MappingPlugin", "dev.rail8.steps.validate.XsdPlugin",
                 "dev.rail8.steps.xslt.XsltPlugin")) {
             assertTrue(tree.contain(c), "the production tree holds " + c);

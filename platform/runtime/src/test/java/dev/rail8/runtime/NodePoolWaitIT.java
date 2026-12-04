@@ -1,6 +1,7 @@
 package dev.rail8.runtime;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.core.flow.FlowWorker;
 import dev.rail8.runtime.access.Argon2id;
 import dev.rail8.runtime.admin.AdminServer;
@@ -194,7 +195,7 @@ class NodePoolWaitIT {
     Node startNode(Map<String, String> env) throws Exception {
         SaxonXml xml = new SaxonXml();
         NodeConfig config = NodeConfig.from(env);
-        Node node = startedPastThePoolsWait(() -> OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())),
+        Node node = startedPastThePoolsWait(() -> OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)),
                 Stream.concat(xml.steps().stream(), new XsdValidate().steps().stream()).toList(), xml.languages())));
         nodes.add(node);
         HttpServer partner = vertx.createHttpServer().requestHandler(req -> req.response().setStatusCode(500).end("not expected")).listen(0, "127.0.0.1").await();
@@ -349,7 +350,7 @@ class NodePoolWaitIT {
     }
 
     static String id(HttpResponse<String> accepted) {
-        return accepted.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("a 202 names its message: " + accepted.headers()));
+        return accepted.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("a 202 names its message: " + accepted.headers()));
     }
 
     /** Two no-XML messages accepted whose parks hold the work pool's two connections, waiting on the locked {@code dlq}. */

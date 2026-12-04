@@ -1,7 +1,7 @@
 package dev.rail8.runtime.violation;
 
-/** Deliberate violation: a runtime class names a shipped component, which the node finds as a module instead. */
+/** Deliberate violation: a runtime class names a shipped adapter, which the node finds as a module instead. */
 public final class RuntimeDependsOnAComponent {
     private RuntimeDependsOnAComponent() {}
-    public static Class<?> component() { return dev.rail8.components.http.HttpComponent.class; }
+    public static Class<?> component() { return dev.rail8.components.http.HttpAdapter.class; }
 }

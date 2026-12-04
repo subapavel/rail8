@@ -17,7 +17,10 @@ import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
 import dev.rail8.api.Timer;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.api.plugin.ComponentContext;
+import dev.rail8.api.plugin.HttpIngress;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.core.batch.BatchingWriter;
 import dev.rail8.core.dlq.Parked;
 import dev.rail8.core.flow.FlowBuilder;
@@ -85,7 +88,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * FIX-107 (GATE run 1, check 7): an at-least-once flow on the Postgres work queue whose {@code to} step sends through the real
- * {@link HttpComponent} producer. A partner that refuses the connection (a loopback port bound, then closed: nothing listens)
+ * {@link HttpAdapter} connection. A partner that refuses the connection (a loopback port bound, then closed: nothing listens)
  * is the partner's failure like a 503 is: the step is retried by the flow's policy, then (CORE-14a, P6: the worker has no
  * per-step park; the node's retries at count 0) the message is parked by its ingress at step 1 with prop {@code attempt} 1 —
  * one DLQ row — and its work item is completed by the claim that ran it, with no WARNING "left to its lease". The 503
@@ -287,7 +290,7 @@ class PartnerFailureParkIT {
             blobs = new TieredBlobStore(new TieredBlobStore.Config(MIB, 1024, 16 * MIB, 4096), Hasher.sha256(), journal.journal(), journal.tenant(), pool);
             PgMessageStore messages = new PgMessageStore(pool, new VertxTimer(vertx), new BatchingWriter.Options(100, Duration.ofMillis(10), 2, 1000));
             messageStores.add(messages);
-            http = new Watched(new HttpComponent(vertx, blobs, rt.ids()));
+            http = new Watched(AdapterComponent.begun(new HttpAdapter(), new ComponentContext(vertx, blobs, rt.ids(), new VertxTimer(vertx), rt.clock(), HttpIngress.NONE)));
             Runtime runtime = new Runtime(rt.clock(), recordingTimer(), rt.ids(), blobs, rt.hasher(), Map.of(http.scheme(), http));
             Map<String, EndpointConfig> endpoints = Map.of("partner", new EndpointConfig("partner", partnerUri, Map.of("url", partnerUri.toString(), "maxBodyBytes", 65_536L)));
             builder = new FlowBuilder(runtime, List.of(stamp()), List.of(), endpoints)

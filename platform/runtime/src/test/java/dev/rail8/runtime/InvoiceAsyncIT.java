@@ -1,6 +1,7 @@
 package dev.rail8.runtime;
 
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.deploy.GitRepos;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
@@ -133,7 +134,7 @@ class InvoiceAsyncIT {
     Node startNode(String nodeId) throws Exception {
         SaxonXml xml = new SaxonXml();
         NodeConfig config = NodeConfig.from(env(nodeId));
-        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(new HttpComponent(ctx.vertx(), ctx.blobs(), ctx.ids(), ctx.timer(), ctx.http())),
+        Node node = OnVirtualThread.call(() -> Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)),
                 Stream.concat(xml.steps().stream(), new XsdValidate().steps().stream()).toList(), xml.languages()));
         nodes.add(node);
         return node;
@@ -202,7 +203,7 @@ class InvoiceAsyncIT {
             HttpResponse<String> accepted = NodeIT.send(client, "POST", node.httpPort(), "/http/in", Files.readAllBytes(DEMO.resolve("fixtures/sample-invoice.xml")), "application/xml");
 
             assertEquals(202, accepted.statusCode(), "accepted once saved and queued: " + accepted.body());
-            String id = accepted.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("a 202 names its message: " + accepted.headers()));
+            String id = accepted.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow(() -> new AssertionError("a 202 names its message: " + accepted.headers()));
             NodeIT.until(() -> partnerSaw.size() == 1, "the worker took the invoice from the queue and sent it on (the partner holds its answer)");
             List<Row> rows = workRows();
             assertEquals(1, rows.size(), "one work row while the partner holds its answer: " + describe(rows));
@@ -266,7 +267,7 @@ class InvoiceAsyncIT {
             HttpResponse<String> accepted = NodeIT.send(client, "POST", node.httpPort(), "/http/in", "this is no invoice".getBytes(StandardCharsets.UTF_8), "application/xml");
 
             assertEquals(202, accepted.statusCode(), "the save does not judge the body: " + accepted.body());
-            String id = accepted.headers().firstValue(HttpComponent.H_MESSAGE_ID).orElseThrow();
+            String id = accepted.headers().firstValue(HttpAdapter.H_MESSAGE_ID).orElseThrow();
             NodeIT.until(() -> {
                 long parked = db.query("select count(*) from dlq").execute().await().iterator().next().getLong(0);
                 return parked == 1 && workRows().isEmpty();

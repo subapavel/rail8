@@ -5,7 +5,10 @@ import dev.rail8.api.EndpointConfig;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Runtime;
-import dev.rail8.components.http.HttpComponent;
+import dev.rail8.api.plugin.ComponentContext;
+import dev.rail8.api.plugin.HttpIngress;
+import dev.rail8.components.http.HttpAdapter;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.core.batch.BatchingWriter;
 import dev.rail8.core.flow.FlowBuilder;
 import dev.rail8.core.flow.FlowDefinition;
@@ -70,7 +73,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * <p>The real {@link PgMessageStore} and {@link PgWorkQueue} (its unkeyed completions batched, as a node builds it) over one
  * Postgres; nodes are in-process workers, each over a pool of its own whose sessions are named {@code rerun@<node>}; the bodies in
  * the test's in-memory store (both nodes read it: no journal). The partner is a real HTTP server in this JVM, reached through the
- * real {@link HttpComponent}; it records each request's headers and body and answers or holds it. Staging, without sleeps:
+ * real {@link HttpAdapter}; it records each request's headers and body and answers or holds it. Staging, without sleeps:
  * a session of the test's own holds {@code lock table work in share mode} (the seam of {@code PgWorkQueueBatchedCompletionIT}), so
  * the node's DELETE of the work row waits in Postgres; the node's death is the loss of its database — every session of its pool
  * terminated while the DELETE waits, its pool closed, its worker abandoned — so the DELETE never runs; the lease's end is
@@ -295,7 +298,7 @@ class RerunWindowIT {
             VertxTimer timer = new VertxTimer(vertx);
             messages = new PgMessageStore(pool, timer, BatchingWriter.Options.defaults());   // as Node builds it
             work = new PgWorkQueue(pool, name, null, timer);                                  // unkeyed completions batched, as Node builds it
-            HttpComponent http = new HttpComponent(vertx, rt.blobs(), rt.ids(), rt.timer());
+            AdapterComponent http = AdapterComponent.begun(new HttpAdapter(), new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE));
             Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(http.scheme(), http));
             builder = new FlowBuilder(runtime, List.of(), List.of(), endpoints).recording(messages, Meter.system()).queue(work).dlq(new PgDlq(pool));
             worker = builder.worker(def, NO_FILES, name, new WorkerPolicy(LEASE, Duration.ofSeconds(1)));
