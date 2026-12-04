@@ -84,12 +84,12 @@ class ModuleBoundaryTest {
     }
 
     /**
-     * The two rules on naming a component or step check the node's entry point, the CLI, the six modules and the http adapter that ship with the
+     * The two rules on naming a component or step check the node's entry point, the CLI, the five modules and the direct and http adapters that ship with the
      * platform, not an empty set: all are on the archtest classpath.
      */
     @Test void theEntryPointTheCliAndTheShippedModulesAreOnTheArchtestClasspath() {
         for (String c : List.of("dev.rail8.runtime.Main", "dev.rail8.runtime.plugin.Plugins", "dev.rail8.cli.Cli", "dev.rail8.ingress.SharedHttpPort",
-                "dev.rail8.components.direct.DirectPlugin", "dev.rail8.components.http.HttpAdapter", "dev.rail8.components.sftp.SftpPlugin",
+                "dev.rail8.components.direct.DirectAdapter", "dev.rail8.components.http.HttpAdapter", "dev.rail8.components.sftp.SftpPlugin",
                 "dev.rail8.steps.jq.JqPlugin", "dev.rail8.steps.mapping.MappingPlugin", "dev.rail8.steps.validate.XsdPlugin",
                 "dev.rail8.steps.xslt.XsltPlugin")) {
             assertTrue(tree.contain(c), "the production tree holds " + c);

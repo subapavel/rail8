@@ -31,6 +31,11 @@
       <artifactId>rail8-component-http</artifactId>
     </dependency>
     <dependency>
+      <!-- the call bench (CallBenchMain) finds direct on the class path, as a node does -->
+      <groupId>dev.rail8</groupId>
+      <artifactId>rail8-component-direct</artifactId>
+    </dependency>
+    <dependency>
       <groupId>dev.rail8</groupId>
       <artifactId>rail8-step-xslt</artifactId>
     </dependency>

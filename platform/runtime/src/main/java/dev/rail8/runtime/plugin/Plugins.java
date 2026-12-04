@@ -444,33 +444,42 @@ public final class Plugins implements AutoCloseable {
             String other = owners.get(f.type());
             if (other != null) throw new IllegalStateException(f.where() + ": the type " + f.type() + " is " + other + "'s scheme already");
         }
-        for (Adapters.Found f : adapters) {
-            AdapterComponent component = new AdapterComponent(f.adapter(), f.description(), context, prepares);
-            try {
-                Adapters.call(f.where(), f.loader(), "begin()", () -> {
-                    f.adapter().begin(component.scope());
-                    return null;
-                });
-            } catch (IllegalArgumentException refused) {
-                throw new IllegalStateException(refused.getMessage(), refused.getCause());
-            }
-            begun.add(f);
-            all.add(component);
-        }
+        for (Adapters.Found f : adapters) all.add(begin(f, context, prepares));
         schemes = Map.copyOf(owned);
         return List.copyOf(all);
     }
 
+    /** {@code f}'s adapter as a component over {@code context}, begun over its scope and ended by {@link #close}. */
+    private AdapterComponent begin(Adapters.Found f, ComponentContext context, boolean prepares) {
+        AdapterComponent component = new AdapterComponent(f.adapter(), f.description(), context, prepares);
+        try {
+            Adapters.call(f.where(), f.loader(), "begin()", () -> {
+                f.adapter().begin(component.scope());
+                return null;
+            });
+        } catch (IllegalArgumentException refused) {
+            throw new IllegalStateException(refused.getMessage(), refused.getCause());
+        }
+        begun.add(f);
+        return component;
+    }
+
     /**
      * The components of the module or plugin named {@code name} alone, built over {@code context} and checked as
-     * {@link #components(ComponentContext)} checks them; none when no module or plugin has that name. For a caller that built
-     * every component once and needs one module's again over other fakes, as {@code rail8 test} needs the direct module's for each
-     * case.
+     * {@link #components(ComponentContext)} checks them; else the adapter of type {@code name} as a component, a fresh instance
+     * of its class begun over a scope of {@code context} and ended by {@link #close}; none when nothing has that name. For a
+     * caller that built every component once and needs one again over other fakes, as {@code rail8 test} needs the direct
+     * adapter for each case.
      */
     public List<Component> components(String name, ComponentContext context) {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(context, "context");
-        return components(loaded.stream().filter(l -> l.name().equals(name)).toList(), context, new HashMap<>());
+        List<Loaded> named = loaded.stream().filter(l -> l.name().equals(name)).toList();
+        if (!named.isEmpty()) return components(named, context, new HashMap<>());
+        for (Adapters.Found f : adapters) {
+            if (f.type().equals(name)) return List.of(begin(f.again(), context, true));
+        }
+        return List.of();
     }
 
     private static List<Component> components(List<Loaded> loaded, ComponentContext context, Map<String, List<String>> owned) {
