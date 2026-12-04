@@ -116,6 +116,7 @@ class FlowWorkerLateSettleTest {
         final InMemoryWorkQueue rows;
         final AtomicInteger claimsAnswered = new AtomicInteger();
         final Map<String, Boolean> armed = new ConcurrentHashMap<>();
+        final Map<String, Boolean> answeringLater = new ConcurrentHashMap<>();
         final Map<String, Throwable> failing = new ConcurrentHashMap<>();
         final Map<String, Throwable> failingAll = new ConcurrentHashMap<>();
         final Map<String, Throwable> losing = new ConcurrentHashMap<>();
@@ -128,6 +129,9 @@ class FlowWorkerLateSettleTest {
 
         /** The next call of {@code entry} waits for {@link #release}. */
         void hold(String entry) { armed.put(entry, true); }
+
+        /** The next call of {@code entry} reaches the rows now; its answer waits for {@link #release}. */
+        void answerLater(String entry) { answeringLater.put(entry, true); }
 
         /** The next call of {@code entry} fails with {@code cause}, the rows untouched. */
         void failNext(String entry, Throwable cause) { failing.put(entry, cause); }
@@ -166,6 +170,12 @@ class FlowWorkerLateSettleTest {
             if (cause != null) return Future.failedFuture(cause);
             Throwable lost = losing.remove(entry);
             if (lost != null) return call.get().transform(reached -> Future.failedFuture(lost));
+            if (answeringLater.remove(entry) != null) {
+                Future<T> reached = call.get();
+                Promise<T> answer = Promise.promise();
+                waiting.put(entry, () -> reached.onComplete(answer));
+                return answer.future();
+            }
             return armed.remove(entry) == null ? call.get() : held(entry, call);
         }
 
@@ -257,10 +267,14 @@ class FlowWorkerLateSettleTest {
         final Timer inner;
         final Set<Duration> refusing = ConcurrentHashMap.newKeySet();
         final List<IllegalStateException> refused = new CopyOnWriteArrayList<>();
+        final Map<Duration, Runnable> after = new ConcurrentHashMap<>();
 
         Refusing(Timer inner) { this.inner = inner; }
 
         void refuse(Duration... delays) { refusing.addAll(List.of(delays)); }
+
+        /** Runs {@code then} once, right after the next schedule of {@code delay} is accepted, on the thread that scheduled it. */
+        void afterSchedule(Duration delay, Runnable then) { after.put(delay, then); }
 
         @Override public Cancellable schedule(Duration delay, Runnable task) {
             if (refusing.remove(delay)) {
@@ -268,7 +282,10 @@ class FlowWorkerLateSettleTest {
                 refused.add(thrown);
                 throw thrown;
             }
-            return inner.schedule(delay, task);
+            Cancellable scheduled = inner.schedule(delay, task);
+            Runnable then = after.remove(delay);
+            if (then != null) then.run();
+            return scheduled;
         }
     }
 
@@ -695,6 +712,43 @@ class FlowWorkerLateSettleTest {
         until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the retry wake claimed it at its due: " + queue.calls);
         assertEquals(List.of(1, 2), queue.handedOut.stream().map(WorkQueue.Item::attempts).toList(), queue.handedOut.toString());
         assertEquals(0, w.staleSettles());
+    }
+
+    /**
+     * A defer lands at once, but its answer reaches the worker only after the item's lease ran out. The tick's claims skipped the
+     * row, which the worker still held, though it was due. Once the chain lets go of the item, the worker claims at once, with no
+     * clock move, and the retry runs.
+     */
+    @Test
+    void aDeferAnsweredAfterTheLeaseRanOutIsClaimedAgainWhenTheChainLetsGo() {
+        queued(null);
+        queue.answerLater("defer");
+        FlowWorker w = worker(5, 1, List.of(FAIL_FIRST), Duration.ofSeconds(1), TICK);
+        w.start();
+        until(() -> queue.holding("defer"), () -> "the defer landed, its answer held: " + queue.calls);
+
+        passLeases(1);   // the tick claims past the lease's end: the row is due, but the worker holds it
+        assertEquals(1, queue.handedOut.size(), "the held row skipped: " + queue.handedOut);
+
+        queue.release("defer");
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "claimed when the chain let go, and ran: " + queue.calls);
+        assertEquals(List.of(1, 2), queue.handedOut.stream().map(WorkQueue.Item::attempts).toList(), queue.handedOut.toString());
+    }
+
+    /**
+     * A defer's retry wake fires while the chain still holds the item: the clock reaches the due right after the wake is armed.
+     * The wake's claim skips the held row and its due is gone. Once the chain lets go of the item, the worker claims at once,
+     * and the retry runs.
+     */
+    @Test
+    void aRetryWakeThatFiresBeforeTheChainLetsGoIsNotLost() {
+        queued(null);
+        Duration retry = Duration.ofSeconds(5);
+        timer.afterSchedule(retry, () -> rt.clock().advance(retry));   // the retry wake is armed: its due comes before the chain lets go
+        FlowWorker w = worker(5, 1, List.of(FAIL_FIRST), retry, Duration.ofHours(1));
+        w.start();
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "claimed when the chain let go, and ran: " + queue.calls);
+        assertEquals(List.of(1, 2), queue.handedOut.stream().map(WorkQueue.Item::attempts).toList(), queue.handedOut.toString());
     }
 
     /**

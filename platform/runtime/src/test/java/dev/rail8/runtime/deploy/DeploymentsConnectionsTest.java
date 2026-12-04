@@ -83,6 +83,7 @@ class DeploymentsConnectionsTest {
     SecretStore store;
     InMemoryDlq dlq;
     CountingQueue queue;
+    Workers workers;
 
     @AfterEach
     void close() throws Exception {
@@ -114,7 +115,7 @@ class DeploymentsConnectionsTest {
         InMemoryMessageStore messages = new InMemoryMessageStore();
         queue = new CountingQueue(rt.clock());
         dlq = new InMemoryDlq();
-        Workers workers = new Workers();
+        workers = new Workers();
         deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq, queue,
                 () -> 0L, pool, new SequentialIntake(messages, queue, workers, "node-1"), new OneNodeInputs(),
                 new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), () -> true, workers, WorkSignals.NONE,
@@ -487,12 +488,14 @@ class DeploymentsConnectionsTest {
 
     /**
      * The fake clock moved a second at a time, each step once the node's work settled (no claim can still land, every row handed
-     * out was answered, so no run is going when its time limit could pass), until {@code condition} holds; at most two
+     * out was answered and its worker let go of it, so no run is going when its time limit could pass and no worker has yet to
+     * read a settle's answer), until {@code condition} holds; at most two
      * minutes of it: a retry's wake, armed as its run ends, fires on a later step.
      */
     void advancedUntil(BooleanSupplier condition, Supplier<String> what) {
         for (int s = 0; s < 120 && !condition.getAsBoolean(); s++) {
-            DeploymentsRetriesTest.until(() -> queue.claimsSettled() && queue.runsSettled(), () -> "the node's work settled: " + queue.claims());
+            DeploymentsRetriesTest.until(() -> queue.claimsSettled() && queue.runsSettled() && workers.unsettled() == 0,
+                    () -> "the node's work settled: " + queue.claims() + ", items held " + workers.unsettled());
             rt.clock().advance(Duration.ofSeconds(1));
         }
         DeploymentsRetriesTest.until(condition, what);
