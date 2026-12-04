@@ -23,10 +23,10 @@ with npm, Docker, git, `curl` and `openssl`. On Windows run everything inside WS
 adapter in the Linux file system, under `~`, not under `/mnt/c`, and give WSL a Docker, either Docker Desktop with its WSL
 integration turned on for the distribution or Docker Engine installed in it.
 
-Build the kit once, and again after a `git pull`:
+Build the kit once, and again after a `git pull`. The build starts with `clean`: a build after a pull must not keep what the pull removed.
 
 ```sh
-./mvnw -B -ntp -q install -DskipTests -pl :rail8-cli -am   # the contract and test suite in ~/.m2, the node's and the cli's jars
+./mvnw -B -ntp -q clean install -DskipTests -pl :rail8-cli -am   # the contract and test suite in ~/.m2, the node's and the cli's jars
 (cd ui && npm ci)                                           # the UI
 ```
 

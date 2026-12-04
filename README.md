@@ -28,7 +28,7 @@ three areas:
 
 - the platform, `platform/` and `bench/`, built from the root together with the engines its steps depend on (the jq
   step on the engine in `jq/`, the mapping step on the engine in `mapping/`):
-  `./mvnw -B -ntp verify -Drail8.engines.skipTests` for the unit tests, with `-Pit` to include the Testcontainers tests
+  `./mvnw -B -ntp clean verify -Drail8.engines.skipTests` for the unit tests, with `-Pit` to include the Testcontainers tests
   (Docker required); the switch skips the engines' own tests, which their own builds run. Modules:
   `rail8-api`, `-testkit`, `-core`, `-runtime`, `-components/*`, `-steps/*`, `-schemas`, `-cli`,
   `-sim`, `-archtest`, `-bench`.
