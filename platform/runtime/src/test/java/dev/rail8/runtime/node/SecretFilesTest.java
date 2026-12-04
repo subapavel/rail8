@@ -67,7 +67,7 @@ class SecretFilesTest {
         assertAll(
                 () -> assertEquals("pg-pass", c.pg().password()),
                 () -> assertEquals(Optional.of("admin-token"), c.admin().token()),
-                () -> assertEquals(Optional.of(URI.create("redis://user:pw@valkey:6379")), c.leases().valkey()),
+                () -> assertEquals(Optional.of(URI.create("redis://user:pw@valkey:6379")), c.cache().valkey()),
                 () -> assertEquals(List.of("RAIL8_GIT_TOKEN_FILE", "RAIL8_GIT_USER", "RAIL8_SECRET_PARTNER_TOKEN_FILE"), c.secrets().imports().names(),
                         "the import is given the file forms of a secret and of the git token as set"),
                 () -> assertEquals(Optional.empty(), c.secrets().resolve("secret://partner-token"), "no variable is a secret's value"));

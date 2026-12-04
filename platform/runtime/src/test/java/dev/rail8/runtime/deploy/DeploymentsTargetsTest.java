@@ -9,7 +9,6 @@ import dev.rail8.core.admission.Targets;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.flow.SequentialIntake;
 import dev.rail8.core.record.InMemoryMessageStore;
-import dev.rail8.runtime.lease.InMemoryPollerLeases;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.testkit.FakeRuntime;
@@ -51,7 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
  *
  * <p>The shape assumed (P2-09b test-author): the longest constructor of {@link Deployments} takes the node's {@link Targets} as
  * its last parameter — {@code Deployments(NodeConfig, Runtime, Map<String, Component>, Clock, Timer, List<StepFactory>,
- * List<Expressions>, MessageStore, Dlq, WorkQueue, Meter, DeploymentStore, Intake, PollerLeases, Targets)}.
+ * List<Expressions>, MessageStore, Dlq, WorkQueue, Meter, DeploymentStore, Intake, Inputs, Targets)}.
  */
 class DeploymentsTargetsTest {
 
@@ -107,7 +106,7 @@ class DeploymentsTargetsTest {
             // P2-16a (D-121 A6): no accept poll any more; the intake hands off to, or wakes, the node's workers
             dev.rail8.core.flow.Workers workers = new dev.rail8.core.flow.Workers();
             deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), rt.timer(), List.of(), List.of(),
-                    messages, dlq, queue, () -> 0L, rows, new SequentialIntake(messages, queue, workers, id), new InMemoryPollerLeases(rt.clock()),
+                    messages, dlq, queue, () -> 0L, rows, new SequentialIntake(messages, queue, workers, id), new OneNodeInputs(),
                     targets, () -> true, workers);
             peers.add(this);
         }

@@ -44,7 +44,7 @@ public interface Component {
     /**
      * A consumer that calls {@code handler} for every message and completes its protocol from the returned {@link Ack}. The
      * node may call it again for {@code in}, with the same handler, once the previous consumer of {@code in} stopped: after
-     * its start failed, after it broke ({@link Consumer#broken()}), after its poller lease moved, or when the connection
+     * its start failed, after it broke ({@link Consumer#broken()}), after the node gave its input up, or when the connection
      * changed. It starts each consumer at most once: a stopped consumer is never started again.
      *
      * @since 0.4
@@ -118,8 +118,8 @@ public interface Component {
     /**
      * What a consumer of {@code in} polls, within its connection, when it polls what another node may poll as well (for
      * {@code sftp}, its directory and glob); empty when it does not poll. Answered from {@code in} alone, already checked
-     * against the forms: nothing is opened. When present, the node runs a consumer of {@code in} only while it holds the
-     * flow's poller lease, the next one starts only once the one before it stopped, and a deploy refuses two flows whose
+     * against the forms: nothing is opened. When present, the input receives on one node at a time: the node runs a consumer of
+     * {@code in} only while it holds that place, the next one starts only once the one before it stopped, and a deploy refuses two flows whose
      * senders poll the same connection and place. The node calls it at deploy and at restore, on a virtual thread; a throw
      * is a problem line of that deploy.
      *

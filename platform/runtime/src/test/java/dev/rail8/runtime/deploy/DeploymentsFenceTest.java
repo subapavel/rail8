@@ -8,7 +8,6 @@ import dev.rail8.core.admission.Targets;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.flow.SequentialIntake;
 import dev.rail8.core.record.InMemoryMessageStore;
-import dev.rail8.runtime.lease.InMemoryPollerLeases;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.testkit.FakeRuntime;
@@ -68,7 +67,7 @@ class DeploymentsFenceTest {
         Runtime runtime = new Runtime(rt.clock(), timer, rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
         deployments = new Deployments(config, runtime, Map.of(Doors.SCHEME, doors), rt.clock(), timer, DeploymentsTest.STEPS, List.of(), messages, dlq,
                 queue, () -> 0L, new InMemoryDeploymentStore(), new SequentialIntake(messages, queue),
-                new InMemoryPollerLeases(rt.clock()), new Targets(config.targets().defaults(), config.targets().overrides(), timer), () -> {
+                new OneNodeInputs(), new Targets(config.targets().defaults(), config.targets().overrides(), timer), () -> {
                     asked.incrementAndGet();
                     return open.get();
                 });

@@ -25,7 +25,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
-import static dev.rail8.runtime.deploy.LeaseLog.until;
+import static dev.rail8.runtime.deploy.Spin.until;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -185,8 +185,8 @@ class RestartingConsumerTest {
     /** Sets up the next inner consumers built, in order. */
     void next(Arm... arms) { armed.addAll(List.of(arms)); }
 
-    RestartingConsumer restarting(Consumer first, boolean polls) {
-        restarting = new RestartingConsumer(FLOW, first, fresh, polls, BOUND, timer, clock, UnaryOperator.identity());
+    RestartingConsumer restarting(Consumer first) {
+        restarting = new RestartingConsumer(FLOW, first, fresh, BOUND, timer, clock, UnaryOperator.identity());
         return restarting;
     }
 
@@ -220,7 +220,7 @@ class RestartingConsumerTest {
     @Test
     void aStartThatSucceedsRunsTheConsumerAndSchedulesNothing() {
         Inner c1 = inner();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "the start completes");
         assertTrue(start.succeeded(), "as the inner start did: " + start);
         assertEquals(0, timer.pending(), "nothing due: its bound was cancelled");
@@ -231,7 +231,7 @@ class RestartingConsumerTest {
     @Test
     void aFailedStartFailsWithItsCauseStopsThatConsumerAndSchedulesNothing() {
         Inner c1 = inner().failStart("address in use");
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "the start completes");
         assertEquals("address in use", start.cause().getMessage());
         until(() -> c1.stops.get() == 1, "the consumer whose start failed is stopped: it may hold a session half open");
@@ -244,7 +244,7 @@ class RestartingConsumerTest {
     @Test
     void theStartCallsTheInnerStartOnTheCallersThreadAndDoesNotWaitForIt() {
         Inner c1 = inner().holdStart();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         assertSame(Thread.currentThread(), c1.startedOn, "the inner start was called before start() returned, on its caller's thread");
         assertFalse(start.isComplete(), "the inner start is held");
         c1.heldStart.complete();
@@ -255,7 +255,7 @@ class RestartingConsumerTest {
     /** An attempt after the first builds its consumer and calls its start on a virtual thread of its own, never the timer's. */
     @Test
     void aLaterAttemptStartsItsConsumerOnAVirtualThreadOfItsOwn() {
-        Future<Void> start = restarting(inner().failStart("address in use"), false).start();
+        Future<Void> start = restarting(inner().failStart("address in use")).start();
         until(start::isComplete, "c1's start failed");
         restarting.retry(start.cause());
         waitsFor(Duration.ofSeconds(1), 1);
@@ -268,7 +268,7 @@ class RestartingConsumerTest {
     @Test
     void aStartThatOutlastsTheBoundFailsAndItsConsumerStopsOnceItsStartCompleted() {
         Inner c1 = inner().holdStart();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(() -> c1.starts.get() == 1 && timer.pending() == 1, "the start is called and bounded on the timer");
         assertEquals(BOUND, timer.nextDelay());
         clock.advance(BOUND);
@@ -289,7 +289,7 @@ class RestartingConsumerTest {
         Inner c1 = inner().failStart("partner down");
         next(c -> c.failStart("partner down"), c -> c.failStart("partner down"), c -> c.failStart("partner down"),
                 c -> c.failStart("partner down"), c -> c.failStart("partner down"), c -> c.failStart("partner down"));
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "the first attempt failed");
         restarting.retry(start.cause());
         long[] seconds = {1, 2, 4, 8, 16, 30, 30};
@@ -312,7 +312,7 @@ class RestartingConsumerTest {
     void theFirstFailureIsAWarningWithItsStackTraceTheOthersAreDebug() {
         Inner c1 = inner().failStart("partner down");
         next(c -> c.failStart("partner down"));
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "the first attempt failed");
         restarting.retry(start.cause());
         waitsFor(Duration.ofSeconds(1), 1);
@@ -331,7 +331,7 @@ class RestartingConsumerTest {
     void aConsumerTheComponentRefusesToBuildIsAFailedAttempt() {
         Inner c1 = inner().failStart("partner down");
         refusals.set(1);
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "the first attempt failed");
         restarting.retry(start.cause());
         waitsFor(Duration.ofSeconds(1), 1);
@@ -347,7 +347,7 @@ class RestartingConsumerTest {
         Inner c1 = inner().failStart("partner down");
         builds.add(() -> { throw new NoClassDefFoundError("dev/partner/Client"); });
         builds.add(() -> null);
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "the first attempt failed");
         restarting.retry(start.cause());
         waitsFor(Duration.ofSeconds(1), 1);
@@ -366,7 +366,7 @@ class RestartingConsumerTest {
     @Test
     void retryAfterTheStopDoesNothingAndARetryWhileItRunsIsRefused() {
         Inner c1 = inner();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         assertThrows(IllegalStateException.class, () -> restarting.retry(new IllegalStateException("x")), "it runs: nothing to retry");
         Future<Void> stop = restarting.stop();
@@ -380,7 +380,7 @@ class RestartingConsumerTest {
     @Test
     void aBreakStopsTheConsumerAndAFreshOneStartsAfterOneSecond() {
         Inner c1 = inner();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         warningsHeld = new CountDownLatch(1);   // the break's WARNING comes as late as it may: after all of what follows
         c1.breakNow("the connection dropped");
@@ -402,7 +402,7 @@ class RestartingConsumerTest {
     void aBreakBeforeTheStartCompletedCountsRightAfterIt() {
         Inner c1 = inner();
         c1.breakInsideStart = true;
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "the start completes");
         assertTrue(start.succeeded(), "the start itself succeeded");
         waitsFor(Duration.ofSeconds(1), 1);
@@ -414,7 +414,7 @@ class RestartingConsumerTest {
     @Test
     void aShortRunContinuesTheCountAThirtySecondRunStartsItAgain() {
         Inner c1 = inner().failStart("partner down");
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "the first attempt failed");
         restarting.retry(start.cause());
         waitsFor(Duration.ofSeconds(1), 1);
@@ -433,7 +433,7 @@ class RestartingConsumerTest {
     @Test
     void aBreakAfterTheStopIsIgnored() {
         Inner c1 = inner();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         Future<Void> stop = restarting.stop();
         until(stop::isComplete, "stopped");
@@ -450,7 +450,7 @@ class RestartingConsumerTest {
     @Test
     void aRestartGivesUpTheConsumerThatRunsAndStartsAFreshOneAtOnce() {
         Inner c1 = inner();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         restarting.restart();
         until(() -> c1.stops.get() == 1 && timer.pending() == 1, "c1 is given up and the next attempt is due");
@@ -464,7 +464,7 @@ class RestartingConsumerTest {
     /** A restart while the consumer waits for its next attempt brings that attempt now. */
     @Test
     void aRestartWhileWaitingBringsTheNextAttemptNow() {
-        Future<Void> start = restarting(inner().failStart("connection 'erp/api' cannot serve"), false).start();
+        Future<Void> start = restarting(inner().failStart("connection 'erp/api' cannot serve")).start();
         until(start::isComplete, "c1's start failed");
         restarting.retry(start.cause());
         waitsFor(Duration.ofSeconds(1), 1);
@@ -485,7 +485,7 @@ class RestartingConsumerTest {
     void restartsDuringAnAttemptAreOneOnceItEnded() {
         Inner c1 = inner();
         next(Inner::holdStart);
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         c1.breakNow("dropped");
         waitsFor(Duration.ofSeconds(1), 1);
@@ -511,7 +511,7 @@ class RestartingConsumerTest {
     void aRestartWaitingForAnAttemptIsNotAppliedToTheNextAttempt() throws InterruptedException {
         Inner c1 = inner();
         next(c -> c.holdStart().holdStop());
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         c1.breakNow("dropped");
         waitsFor(Duration.ofSeconds(1), 1);
@@ -536,7 +536,7 @@ class RestartingConsumerTest {
     /** A restart before the start, after a failed start not tried again, and after the stop does nothing. */
     @Test
     void aRestartBeforeTheStartAfterAFailedStartOrAfterTheStopDoesNothing() {
-        restarting(inner().failStart("address in use"), false).restart();
+        restarting(inner().failStart("address in use")).restart();
         assertEquals(0, timer.pending(), "before the start: nothing");
         Future<Void> start = restarting.start();
         until(start::isComplete, "c1's start failed");
@@ -554,7 +554,7 @@ class RestartingConsumerTest {
     @Test
     void withoutAFirstConsumerTheStartBuildsOneAndAFailedBuildIsAFailedStart() {
         refusals.set(1);
-        Future<Void> start = restarting(null, false).start();
+        Future<Void> start = restarting(null).start();
         until(start::isComplete, "the build failed");
         assertInstanceOf(IllegalArgumentException.class, start.cause());
         assertEquals(0, timer.pending(), "nothing tried again before retry");
@@ -569,7 +569,7 @@ class RestartingConsumerTest {
     @Test
     void aStopWhileWaitingCancelsTheNextAttempt() {
         Inner c1 = inner();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         c1.breakNow("dropped");
         waitsFor(Duration.ofSeconds(1), 1);
@@ -585,7 +585,7 @@ class RestartingConsumerTest {
     void aStopDuringAnAttemptWaitsForItAndStopsWhatItStarted() {
         Inner c1 = inner();
         next(Inner::holdStart);
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         c1.breakNow("dropped");
         waitsFor(Duration.ofSeconds(1), 1);
@@ -602,7 +602,7 @@ class RestartingConsumerTest {
     @Test
     void theStopWaitsForTheStopOfAConsumerItGaveUp() {
         Inner c1 = inner().holdStop();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         c1.breakNow("dropped");
         waitsFor(Duration.ofSeconds(1), 1);
@@ -617,7 +617,7 @@ class RestartingConsumerTest {
         Inner c1 = inner().holdStop();
         java.util.concurrent.atomic.AtomicReference<Future<Void>> stop = new java.util.concurrent.atomic.AtomicReference<>();
         c1.onStop = () -> stop.set(restarting.stop());   // the node's stop, called just as the broken c1 is stopped
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         c1.breakNow("dropped");
         until(() -> stop.get() != null, "the stop came as c1 was given up; log " + log);
@@ -630,27 +630,9 @@ class RestartingConsumerTest {
     // --- never two at once
 
     @Test
-    void aPollingConsumerStartsOnlyOnceTheOneBeforeItStopped() {
+    void theNextConsumerWaitsForTheOneBeforeItAtMostTheBound() {
         Inner c1 = inner().holdStop();
-        Future<Void> start = restarting(c1, true).start();
-        until(start::isComplete, "it runs");
-        c1.breakNow("the session dropped");
-        waitsFor(Duration.ofSeconds(1), 1);
-        clock.advance(Duration.ofSeconds(1));
-        until(() -> timer.pending() == 1, "the attempt waits for c1's stop, bounded on the timer for its WARNING");
-        clock.advance(BOUND);
-        until(() -> logged(Level.WARNING).stream().anyMatch(r -> r.getMessage().contains("starts once it did")), "a WARNING at the bound: " + logged);
-        clock.advance(Duration.ofHours(1));
-        assertEquals(1, built.size(), "no second consumer while the first has not stopped: " + log);
-        c1.heldStop.complete();
-        runs(2);
-        assertEquals(List.of("build c1", "start c1", "stop c1", "stopped c1", "build c2", "start c2"), log);
-    }
-
-    @Test
-    void anyOtherConsumerWaitsForTheOneBeforeItAtMostTheBound() {
-        Inner c1 = inner().holdStop();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         until(start::isComplete, "it runs");
         c1.breakNow("the listener closed");
         waitsFor(Duration.ofSeconds(1), 1);
@@ -661,25 +643,6 @@ class RestartingConsumerTest {
         clock.advance(Duration.ofMillis(1));
         runs(2);
         assertTrue(logged(Level.WARNING).stream().anyMatch(r -> r.getMessage().contains("starts all the same")), "" + logged);
-    }
-
-    @Test
-    void theAttemptAfterAStartThatOutlastedTheBoundWaitsForItsLateStop() {
-        Inner c1 = inner().holdStart();
-        Future<Void> start = restarting(c1, true).start();
-        until(() -> c1.starts.get() == 1 && timer.pending() == 1, "the start is bounded");
-        clock.advance(BOUND);
-        until(start::isComplete, "the attempt failed at the bound");
-        restarting.retry(start.cause());
-        waitsFor(Duration.ofSeconds(1), 1);
-        clock.advance(Duration.ofSeconds(1));
-        until(() -> timer.pending() == 1, "the attempt waits for c1");
-        clock.advance(Duration.ofMinutes(5));
-        assertEquals(1, built.size(), "c1 has not stopped: " + log);
-        c1.heldStart.complete();
-        runs(2);
-        assertEquals(1, c1.stops.get(), "c1 stopped once its late start completed, before c2 was built");
-        assertTrue(log.indexOf("stopped c1") < log.indexOf("build c2"), "" + log);
     }
 
     @Test
@@ -714,7 +677,7 @@ class RestartingConsumerTest {
     void aRestartRacingAnAttemptTheTimerTookStartsOneConsumer() {
         Held held = new Held();
         Inner c1 = inner();
-        restarting = new RestartingConsumer(FLOW, c1, fresh, false, BOUND, held, clock, UnaryOperator.identity());
+        restarting = new RestartingConsumer(FLOW, c1, fresh, BOUND, held, clock, UnaryOperator.identity());
         assertTrue(restarting.start().await() == null);
         c1.breakNow("the session dropped");
         until(() -> restarting.waiting().isPresent(), "it waits for its next attempt; log " + log);
@@ -737,7 +700,7 @@ class RestartingConsumerTest {
     @Test
     void aStopWaitsForAConsumerWhoseLateStartCompletedBeforeIt() {
         Inner c1 = inner().holdStart().holdStop();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         clock.advance(BOUND);
         until(start::isComplete, "the start fails at its bound");
         c1.heldStart.complete();
@@ -757,7 +720,7 @@ class RestartingConsumerTest {
     @Test
     void aStopWaitsForALateStartThatCompletedAsItBegan() throws Exception {
         Inner c1 = inner().holdStart().holdStop();
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         clock.advance(BOUND);
         until(start::isComplete, "the start fails at its bound");
         java.lang.reflect.Field attempt = RestartingConsumer.class.getDeclaredField("attempt");
@@ -819,7 +782,7 @@ class RestartingConsumerTest {
             }
         }.holdStart();
         built.add(c1);
-        Future<Void> start = restarting(c1, false).start();
+        Future<Void> start = restarting(c1).start();
         clock.advance(BOUND);
         until(start::isComplete, "the start fails at its bound");
         until(() -> ((Future<?>) field("attempt")).isComplete(), "the attempt ended");
@@ -858,7 +821,7 @@ class RestartingConsumerTest {
             }
         };
         built.add(c1);
-        Future<Void> start = restarting(c1, true).start();
+        Future<Void> start = restarting(c1).start();
         assertTrue(start.await() == null);
         try {
             c1.breakNow("the session dropped");
@@ -897,7 +860,7 @@ class RestartingConsumerTest {
                 }
             };
             built.add(c1);
-            Future<Void> start = restarting(c1, false).start();
+            Future<Void> start = restarting(c1).start();
             until(start::isComplete, "the start failed");
             until(() -> onLoop.get() != null, "c1 was stopped; log " + log);
             assertFalse(onLoop.get(), "c1's stop ran on an event loop");

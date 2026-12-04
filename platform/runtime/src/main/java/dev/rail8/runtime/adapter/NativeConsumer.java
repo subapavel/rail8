@@ -5,12 +5,11 @@ import dev.rail8.api.adapter.Receives;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 
-import java.time.Instant;
 import java.util.Objects;
 
 /**
  * One build (one generation) of an adapter's receive part for one input, run as one of the node's consumers, so the node
- * starts, restarts and leases it as it does any consumer.
+ * starts and restarts it as it does any consumer, and gates an input that receives on one node at a time.
  *
  * <p>{@link #start()} builds the part on a virtual thread of its own ({@link Receives#receive}) and starts it; a throw of
  * either, a part of the wrong kind or a failed start fails it. {@link #broken()} fails with the first break the part reports
@@ -18,7 +17,7 @@ import java.util.Objects;
  * once, and completes when that stop and the {@code Ack} of every message handed to the flow have both completed.
  */
 @SuppressWarnings("deprecation")   // the node's consumer, which the node's lifecycle runs
-final class NativeConsumer implements dev.rail8.api.Consumer, LeaseGate {
+final class NativeConsumer implements dev.rail8.api.Consumer, InputGate {
 
     private final String type;
     private final Receives receives;
@@ -72,7 +71,7 @@ final class NativeConsumer implements dev.rail8.api.Consumer, LeaseGate {
     }
 
     @Override
-    public void leaseUntil(Instant until) {
-        input.leaseUntil(until.isBefore(Instant.EPOCH) ? Long.MIN_VALUE : until.toEpochMilli());
+    public void gate(java.util.function.BooleanSupplier open) {
+        input.gate(open);
     }
 }

@@ -10,7 +10,7 @@ import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.deploy.Deployments;
 import dev.rail8.runtime.deploy.Doors;
 import dev.rail8.runtime.deploy.InMemoryDeploymentStore;
-import dev.rail8.runtime.lease.InMemoryPollerLeases;
+import dev.rail8.runtime.deploy.OneNodeInputs;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.testkit.FakeRuntime;
@@ -87,7 +87,7 @@ class AdminServerSystemsTest {
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
         deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq,
                 queue, () -> 0L, new InMemoryDeploymentStore(), new SequentialIntake(messages, queue),
-                new InMemoryPollerLeases(rt.clock()), new Targets(new Targets.Limit(3, Duration.ofMillis(750)), Map.of(), rt.timer()));
+                new OneNodeInputs(), new Targets(new Targets.Limit(3, Duration.ofMillis(750)), Map.of(), rt.timer()));
     }
 
     @AfterEach
