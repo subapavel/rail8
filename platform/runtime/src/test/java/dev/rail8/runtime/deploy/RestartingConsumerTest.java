@@ -318,7 +318,6 @@ class RestartingConsumerTest {
         waitsFor(Duration.ofSeconds(1), 1);
         clock.advance(Duration.ofSeconds(1));
         waitsFor(Duration.ofSeconds(2), 2);
-        until(() -> !logged(Level.WARNING).isEmpty(), "the WARNING, written after the first failure's next attempt is due");
         assertEquals(1, logged(Level.WARNING).size(), "one WARNING: " + logged);
         LogRecord warning = logged(Level.WARNING).getFirst();
         assertTrue(warning.getMessage().contains("did not start") && warning.getMessage().contains("partner down")
