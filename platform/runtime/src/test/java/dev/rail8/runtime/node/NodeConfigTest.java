@@ -215,70 +215,34 @@ class NodeConfigTest {
                 "deployed is no record component: no constructor takes a flag that could contradict env");
     }
 
-    // --- P2-02L (D-083): poller leases
+    // --- the cache of custom code
 
-    /**
-     * {@code RAIL8_VALKEY_URI} is optional (none: leases in memory), a redis:// or rediss:// URI; {@code RAIL8_POLLER_LEASE_TTL}
-     * (PT30S) and {@code RAIL8_POLLER_LEASE_RENEW} (PT10S) are ISO-8601, each &gt; 0 and &le; PT10M, with 2 × renew &le; ttl; every
-     * refusal names its key (one between the two names both). The shape assumed (P2-02L test-author): a component
-     * {@code NodeConfig.Leases leases()} — {@code record Leases(Optional<URI> valkey, Duration ttl, Duration renew)}.
-     */
+    /** {@code RAIL8_VALKEY_URI} is optional (none: the cache in memory), a redis:// or rediss:// URI; a refusal names the key. */
     @Test
-    void leaseDefaultsAndRefusals() {
-        NodeConfig defaults = NodeConfig.from(minimal());
-        assertEquals(new NodeConfig.Leases(Optional.empty(), Duration.ofSeconds(30), Duration.ofSeconds(10)), defaults.leases(),
-                "no Valkey, ttl PT30S, renew PT10S");
-
-        NodeConfig set = NodeConfig.from(with(with(with(minimal(), "RAIL8_VALKEY_URI", "rediss://valkey.internal:6380"),
-                "RAIL8_POLLER_LEASE_TTL", "PT1M"), "RAIL8_POLLER_LEASE_RENEW", "PT20S"));
-        assertEquals(new NodeConfig.Leases(Optional.of(URI.create("rediss://valkey.internal:6380")), Duration.ofMinutes(1), Duration.ofSeconds(20)),
-                set.leases(), "every key read under its own name");
-        assertEquals(Optional.of(URI.create("redis://valkey:6379")), NodeConfig.from(with(minimal(), "RAIL8_VALKEY_URI", "redis://valkey:6379")).leases().valkey());
-
-        // the edges: ttl PT10M; 2 × renew = ttl; the smallest positive pair
-        for (String[] edge : new String[][] {{"PT10M", "PT5M"}, {"PT20S", "PT10S"}, {"PT0.002S", "PT0.001S"}}) {
-            NodeConfig c = NodeConfig.from(with(with(minimal(), "RAIL8_POLLER_LEASE_TTL", edge[0]), "RAIL8_POLLER_LEASE_RENEW", edge[1]));
-            assertEquals(List.of(Duration.parse(edge[0]), Duration.parse(edge[1])), List.of(c.leases().ttl(), c.leases().renew()), "accepted: " + List.of(edge));
-        }
-
-        List<Map.Entry<String, Map<String, String>>> refused = List.of(
-                Map.entry("RAIL8_POLLER_LEASE_TTL", with(minimal(), "RAIL8_POLLER_LEASE_TTL", "PT0S")),
-                Map.entry("RAIL8_POLLER_LEASE_TTL", with(minimal(), "RAIL8_POLLER_LEASE_TTL", "PT-30S")),
-                Map.entry("RAIL8_POLLER_LEASE_TTL", with(minimal(), "RAIL8_POLLER_LEASE_TTL", "PT10M0.001S")),
-                Map.entry("RAIL8_POLLER_LEASE_TTL", with(minimal(), "RAIL8_POLLER_LEASE_TTL", "30s")),
-                Map.entry("RAIL8_POLLER_LEASE_RENEW", with(minimal(), "RAIL8_POLLER_LEASE_RENEW", "PT0S")),
-                Map.entry("RAIL8_POLLER_LEASE_RENEW", with(minimal(), "RAIL8_POLLER_LEASE_RENEW", "PT-10S")),
-                Map.entry("RAIL8_POLLER_LEASE_RENEW", with(with(minimal(), "RAIL8_POLLER_LEASE_TTL", "PT10M"), "RAIL8_POLLER_LEASE_RENEW", "PT10M0.001S")),
-                Map.entry("RAIL8_POLLER_LEASE_RENEW", with(minimal(), "RAIL8_POLLER_LEASE_RENEW", "10s")),
-                Map.entry("RAIL8_VALKEY_URI", with(minimal(), "RAIL8_VALKEY_URI", "http://valkey:6379")),
-                Map.entry("RAIL8_VALKEY_URI", with(minimal(), "RAIL8_VALKEY_URI", "valkey:6379")),
-                Map.entry("RAIL8_VALKEY_URI", with(minimal(), "RAIL8_VALKEY_URI", "redis://valkey:6379/ x")));
-        for (Map.Entry<String, Map<String, String>> r : refused) {
-            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> NodeConfig.from(r.getValue()), "refused: " + r.getValue());
-            assertTrue(String.valueOf(e.getMessage()).contains(r.getKey()), "the refusal names " + r.getKey() + ": " + e.getMessage());
-        }
-
-        // 2 × renew > ttl: by default ttl, by an explicit pair, by a millisecond (the leases' grain: review r1)
-        for (String[] pair : new String[][] {{null, "PT15.001S"}, {"PT1M", "PT31S"}, {"PT20S", "PT10.001S"}}) {
-            Map<String, String> env = with(with(minimal(), "RAIL8_POLLER_LEASE_TTL", pair[0]), "RAIL8_POLLER_LEASE_RENEW", pair[1]);
-            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> NodeConfig.from(env), "refused: " + env);
-            assertTrue(String.valueOf(e.getMessage()).contains("RAIL8_POLLER_LEASE_RENEW") && e.getMessage().contains("RAIL8_POLLER_LEASE_TTL"),
-                    "a renew period above half the ttl is refused naming both keys: " + e.getMessage());
+    void cacheDefaultsAndRefusals() {
+        assertEquals(new NodeConfig.Cache(Optional.empty()), NodeConfig.from(minimal()).cache(), "no Valkey");
+        assertEquals(Optional.of(URI.create("rediss://valkey.internal:6380")),
+                NodeConfig.from(with(minimal(), "RAIL8_VALKEY_URI", "rediss://valkey.internal:6380")).cache().valkey());
+        assertEquals(Optional.of(URI.create("redis://valkey:6379")), NodeConfig.from(with(minimal(), "RAIL8_VALKEY_URI", "redis://valkey:6379")).cache().valkey());
+        for (String refused : List.of("http://valkey:6379", "valkey:6379", "redis://valkey:6379/ x")) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> NodeConfig.from(with(minimal(), "RAIL8_VALKEY_URI", refused)),
+                    "refused: " + refused);
+            assertTrue(String.valueOf(e.getMessage()).contains("RAIL8_VALKEY_URI"), "the refusal names the key: " + e.getMessage());
         }
     }
 
-    /** The Valkey password never shows: not in the config's line, not in its leases' line, not in a refusal of the URI. */
+    /** The Valkey password never shows: not in the config's line, not in its cache's line, not in a refusal of the URI. */
     @Test
     void theValkeyPasswordIsRedacted() {
         String password = "valkey-pass-4711";
         NodeConfig c = NodeConfig.from(with(minimal(), "RAIL8_VALKEY_URI", "redis://rail8:" + password + "@valkey.internal:6379"));
-        assertEquals(Optional.of(URI.create("redis://rail8:" + password + "@valkey.internal:6379")), c.leases().valkey(),
+        assertEquals(Optional.of(URI.create("redis://rail8:" + password + "@valkey.internal:6379")), c.cache().valkey(),
                 "the password is read: the checks below are not vacuous");
-        for (Object shown : new Object[] {c, c.leases()}) {
+        for (Object shown : new Object[] {c, c.cache()}) {
             String text = shown.toString();
             assertFalse(text.contains(password), "a log line of " + shown.getClass().getSimpleName() + " must not carry the Valkey password: " + text);
         }
-        assertTrue(c.leases().toString().contains("valkey.internal"), "the rest still shows: " + c.leases());
+        assertTrue(c.cache().toString().contains("valkey.internal"), "the rest still shows: " + c.cache());
         assertTrue(c.toString().contains("valkey.internal"), "the config's line shows its Valkey host: " + c);
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
@@ -289,7 +253,7 @@ class NodeConfigTest {
 
     /**
      * Review r1: of the Valkey URI only {@code scheme://host:port[/db]} is ever printed — not its user info, not its query (a
-     * {@code ?password=} is as secret as the user info) — in the leases' line, the config's line and every refusal; the client
+     * {@code ?password=} is as secret as the user info) — in the cache's line, the config's line and every refusal; the client
      * still gets the whole URI.
      */
     @Test
@@ -300,8 +264,8 @@ class NodeConfigTest {
         List<String> secrets = List.of("s3cr3t", "password=x", "?password", "u:p@");   // the Pg line's own "password=***" is no leak
         for (Map.Entry<String, String> uri : printedAs.entrySet()) {
             NodeConfig c = NodeConfig.from(with(minimal(), "RAIL8_VALKEY_URI", uri.getKey()));
-            assertEquals(Optional.of(URI.create(uri.getKey())), c.leases().valkey(), "the whole URI is read: the client gets its secret");
-            for (String text : List.of(c.leases().toString(), c.toString())) {
+            assertEquals(Optional.of(URI.create(uri.getKey())), c.cache().valkey(), "the whole URI is read: the client gets its secret");
+            for (String text : List.of(c.cache().toString(), c.toString())) {
                 assertTrue(text.contains(uri.getValue()), "printed as " + uri.getValue() + ": " + text);
                 assertFalse(text.contains(uri.getValue() + "?"), "no query printed after " + uri.getValue() + ": " + text);
                 for (String secret : secrets) assertFalse(text.contains(secret), "'" + secret + "' is not printed: " + text);
@@ -312,11 +276,7 @@ class NodeConfigTest {
                 Map.entry("RAIL8_VALKEY_URI", with(minimal(), "RAIL8_VALKEY_URI", "http://valkey:6379?password=s3cr3t")),
                 Map.entry("RAIL8_VALKEY_URI", with(minimal(), "RAIL8_VALKEY_URI", "valkey:6379?password=s3cr3t")),
                 Map.entry("RAIL8_VALKEY_URI", with(minimal(), "RAIL8_VALKEY_URI", "redis://valkey:6379/ x?password=s3cr3t")),
-                Map.entry("RAIL8_VALKEY_URI", with(minimal(), "RAIL8_VALKEY_URI", "http://u:p@h:6380/2?password=s3cr3t")),
-                Map.entry("RAIL8_POLLER_LEASE_TTL", with(with(minimal(), "RAIL8_VALKEY_URI", "rediss://u:p@h:6380/2?password=s3cr3t"),
-                        "RAIL8_POLLER_LEASE_TTL", "PT0S")),
-                Map.entry("RAIL8_POLLER_LEASE_RENEW", with(with(with(minimal(), "RAIL8_VALKEY_URI", "redis://valkey:6379?password=s3cr3t"),
-                        "RAIL8_POLLER_LEASE_TTL", "PT1M"), "RAIL8_POLLER_LEASE_RENEW", "PT31S")));
+                Map.entry("RAIL8_VALKEY_URI", with(minimal(), "RAIL8_VALKEY_URI", "http://u:p@h:6380/2?password=s3cr3t")));
         for (Map.Entry<String, Map<String, String>> r : refused) {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> NodeConfig.from(r.getValue()), "refused: " + r.getKey());
             String text = String.valueOf(e.getMessage());
@@ -354,7 +314,7 @@ class NodeConfigTest {
     @Test
     void aValkeyUriWithoutAPortPrintsNone() {
         NodeConfig c = NodeConfig.from(with(minimal(), "RAIL8_VALKEY_URI", "redis://valkey/2"));
-        for (String shown : List.of(c.leases().toString(), c.toString())) {
+        for (String shown : List.of(c.cache().toString(), c.toString())) {
             assertTrue(shown.contains("redis://valkey/2"), "no port, none printed: " + shown);
             assertFalse(shown.contains(":-1"), "no port number made up: " + shown);
         }
@@ -364,33 +324,12 @@ class NodeConfigTest {
     @Test
     void onlyADbPathOfTheValkeyUriPrints() {
         NodeConfig c = NodeConfig.from(with(minimal(), "RAIL8_VALKEY_URI", "redis://valkey:6379/notadb"));
-        for (String shown : List.of(c.leases().toString(), c.toString())) {
+        for (String shown : List.of(c.cache().toString(), c.toString())) {
             assertTrue(shown.contains("redis://valkey:6379"), "printed as redis://valkey:6379: " + shown);
             assertFalse(shown.contains("/notadb"), "a path that is no /<digits> database is not printed: " + shown);
         }
         NodeConfig db = NodeConfig.from(with(minimal(), "RAIL8_VALKEY_URI", "redis://valkey:6379/3"));
-        assertTrue(db.leases().toString().contains("redis://valkey:6379/3"), "a /<digits> database is printed: " + db.leases());
-    }
-
-    /**
-     * Review r1: the leases count in whole milliseconds (Valkey's PX), so a ttl or a renew period with a part below a millisecond
-     * is refused naming its key — however small (PT0.0005S) or large (PT10.0005S) the rest.
-     */
-    @Test
-    void aSubMillisecondTtlOrRenewIsRefused() {
-        List<Map.Entry<String, Map<String, String>>> refused = List.of(
-                Map.entry("RAIL8_POLLER_LEASE_TTL", with(with(minimal(), "RAIL8_POLLER_LEASE_TTL", "PT10.0005S"), "RAIL8_POLLER_LEASE_RENEW", "PT5S")),
-                Map.entry("RAIL8_POLLER_LEASE_TTL", with(with(minimal(), "RAIL8_POLLER_LEASE_TTL", "PT30.0005S"), "RAIL8_POLLER_LEASE_RENEW", "PT10S")),
-                Map.entry("RAIL8_POLLER_LEASE_RENEW", with(with(minimal(), "RAIL8_POLLER_LEASE_TTL", "PT30S"), "RAIL8_POLLER_LEASE_RENEW", "PT10.0005S")),
-                Map.entry("RAIL8_POLLER_LEASE_RENEW", with(with(minimal(), "RAIL8_POLLER_LEASE_TTL", "PT30S"), "RAIL8_POLLER_LEASE_RENEW", "PT0.0005S")));
-        for (Map.Entry<String, Map<String, String>> r : refused) {
-            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> NodeConfig.from(r.getValue()), "refused: " + r.getValue());
-            assertTrue(String.valueOf(e.getMessage()).contains(r.getKey()), "the refusal names " + r.getKey() + ": " + e.getMessage());
-        }
-        // both below a millisecond: refused, whichever key it names first
-        Map<String, String> both = with(with(minimal(), "RAIL8_POLLER_LEASE_TTL", "PT0.0005S"), "RAIL8_POLLER_LEASE_RENEW", "PT0.00025S");
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> NodeConfig.from(both), "refused: " + both);
-        assertTrue(e.getMessage().contains("RAIL8_POLLER_LEASE_TTL") || e.getMessage().contains("RAIL8_POLLER_LEASE_RENEW"), e.getMessage());
+        assertTrue(db.cache().toString().contains("redis://valkey:6379/3"), "a /<digits> database is printed: " + db.cache());
     }
 
     /** P2-07 (D-088): the retention job's keys default to a max age of P7D, an interval of PT1H and batches of 1000 rows. */
@@ -493,7 +432,7 @@ class NodeConfigTest {
         assertEquals(Optional.empty(), NodeConfig.from(with(minimal(), "RAIL8_CPU_SAMPLING", "off")).cpuSampling(), "off");
         NodeConfig built = new NodeConfig("node-1", "ci", new AdminServer.Config("127.0.0.1", 0, Optional.empty()), Path.of("/tmp/rail8"),
                 Duration.ofSeconds(10), 64 * MIB, new NodeConfig.Pg("localhost", 5432, "rail8", "rail8", "", 16),
-                new NodeConfig.Blobs(8 * MIB, MIB, 256 * MIB, MIB), Secrets.fromEnv(Map.of()), NodeConfig.Leases.DEFAULTS,
+                new NodeConfig.Blobs(8 * MIB, MIB, 256 * MIB, MIB), Secrets.fromEnv(Map.of()), NodeConfig.Cache.DEFAULTS,
                 new Retention.Config(Duration.ofDays(7), Duration.ofHours(1), 1000));
         assertEquals(Optional.empty(), built.cpuSampling(), "the constructor of every key before FIX-108 stays, sampling off");
     }

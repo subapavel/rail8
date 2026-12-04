@@ -141,7 +141,7 @@ public final class AdapterComponent implements Component {
     public Consumer consumer(Inbound in, Function<Envelope, Future<Ack>> handler) {
         ReceiveSide side = receive();
         NativeInput input = new NativeInput(scope, in.flow() + "/from", in.flow(), in.maxBodyBytes(), values(in), side.presentedKinds(), handler,
-                LateBlobStore.resolved(blobs), ids, clock, side.mode() != Mode.LISTENS);
+                LateBlobStore.resolved(blobs), ids, side.mode() != Mode.LISTENS);
         return new NativeConsumer(description.type(), (Receives) adapter, input);
     }
 

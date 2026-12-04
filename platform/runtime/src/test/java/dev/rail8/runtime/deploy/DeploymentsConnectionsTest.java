@@ -28,7 +28,6 @@ import dev.rail8.runtime.config.ConnectionState;
 import dev.rail8.runtime.config.InMemoryEnvironment;
 import dev.rail8.runtime.deploy.DeploymentStore.ConnectionUse;
 import dev.rail8.runtime.deploy.DeploymentStore.DeployedSystem;
-import dev.rail8.runtime.lease.InMemoryPollerLeases;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.runtime.refusal.RefusalCode;
@@ -117,7 +116,7 @@ class DeploymentsConnectionsTest {
         dlq = new InMemoryDlq();
         Workers workers = new Workers();
         deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq, queue,
-                () -> 0L, pool, new SequentialIntake(messages, queue, workers, "node-1"), new InMemoryPollerLeases(rt.clock()),
+                () -> 0L, pool, new SequentialIntake(messages, queue, workers, "node-1"), new OneNodeInputs(),
                 new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), () -> true, workers, WorkSignals.NONE,
                 new InMemoryCache(rt.clock(), InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), 0, env);
         return deployments;

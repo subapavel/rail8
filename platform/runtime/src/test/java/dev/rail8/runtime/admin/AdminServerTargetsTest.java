@@ -11,7 +11,7 @@ import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.deploy.Deployments;
 import dev.rail8.runtime.deploy.Doors;
 import dev.rail8.runtime.deploy.InMemoryDeploymentStore;
-import dev.rail8.runtime.lease.InMemoryPollerLeases;
+import dev.rail8.runtime.deploy.OneNodeInputs;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.testkit.FakeRuntime;
@@ -59,7 +59,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 2.5 s — a maxWait across a whole second) and {@code https://b.example:443} with the defaults (3 calls, 0.75 s — below one second).
  *
  * <p>The shape assumed (P2-09b test-author): the longest {@link Deployments} constructor takes the node's {@link Targets} last
- * ({@code ..., Intake, PollerLeases, Targets}); the route is served where {@code GET /admin/flows} is (with a
+ * ({@code ..., Intake, Inputs, Targets}); the route is served where {@code GET /admin/flows} is (with a
  * {@link Deployments}) and lists that Deployments' Targets.
  */
 class AdminServerTargetsTest {
@@ -104,7 +104,7 @@ class AdminServerTargetsTest {
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
         deployments = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq,
                 queue, () -> 0L, new InMemoryDeploymentStore(), new SequentialIntake(messages, queue),
-                new InMemoryPollerLeases(rt.clock()), targets);
+                new OneNodeInputs(), targets);
     }
 
     @AfterEach

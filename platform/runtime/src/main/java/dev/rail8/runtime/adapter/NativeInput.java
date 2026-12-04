@@ -29,7 +29,6 @@ import io.vertx.core.buffer.Buffer;
 import io.vertx.core.streams.ReadStream;
 import org.jspecify.annotations.Nullable;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
@@ -37,6 +36,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -50,8 +50,8 @@ import java.util.function.Function;
  * <p>The generation is live until {@link #stop()}: from then on {@code arrive} and {@code deliver} are refused with
  * {@link Refused} {@code BUSY}, and a body stored after it is not handed to the flow: it is never made durable, and retention
  * removes it. {@link #stop()} completes once every
- * message handed to the flow has its {@link Ack}. An input run under the flow's lease is refused as well once the lease
- * this node holds lapsed ({@link #leaseUntil}).
+ * message handed to the flow has its {@link Ack}. An input that receives on one node at a time is refused as well while its
+ * gate is closed ({@link #gate}): closed until the node sets it.
  */
 final class NativeInput implements InputScope {
 
@@ -67,26 +67,24 @@ final class NativeInput implements InputScope {
     private final Function<Envelope, Future<Ack>> delivery;
     private final BlobStore blobs;
     private final IdGenerator ids;
-    private final Clock clock;
-    private final boolean leased;
     private final String threadName;
 
     private final Promise<Void> broken = Promise.promise();
     private final AtomicInteger inFlight = new AtomicInteger();
     private final Promise<Void> drained = Promise.promise();
     private volatile boolean stopping;
-    /** The end of the lease this node holds, in epoch milliseconds, for an input run under its flow's lease. */
-    private volatile long leaseUntil = Long.MIN_VALUE;
+    /** Whether a new message may enter, besides the generation being live: always true for an input that listens. */
+    private volatile BooleanSupplier gate;
 
     /**
      * @param values   the value of each field of either form that serves in and is set, defaults filled in, a secret field's as
      *                 its handle, a whole number as a {@link Long}
      * @param kinds    the kinds of credential the receive side presents
      * @param delivery the flow's delivery: the envelope of one message to its {@link Ack}
-     * @param leased   whether the input takes messages only while the node holds its flow's lease ({@link #leaseUntil})
+     * @param exclusive whether the input receives on one node at a time: it takes messages only while its {@link #gate} is open
      */
     NativeInput(AdapterScope adapter, String key, String flow, long maxBodyBytes, Map<String, Object> values, Set<CredentialKind> kinds,
-                   Function<Envelope, Future<Ack>> delivery, BlobStore blobs, IdGenerator ids, Clock clock, boolean leased) {
+                   Function<Envelope, Future<Ack>> delivery, BlobStore blobs, IdGenerator ids, boolean exclusive) {
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.key = Objects.requireNonNull(key, "key");
         this.flow = Objects.requireNonNull(flow, "flow");
@@ -97,8 +95,7 @@ final class NativeInput implements InputScope {
         this.delivery = Objects.requireNonNull(delivery, "delivery");
         this.blobs = Objects.requireNonNull(blobs, "blobs");
         this.ids = Objects.requireNonNull(ids, "ids");
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.leased = leased;
+        this.gate = exclusive ? () -> false : () -> true;
         this.threadName = "rail8-in-" + flow;
     }
 
@@ -139,14 +136,14 @@ final class NativeInput implements InputScope {
         return broken.future();
     }
 
-    /** The end of the lease this node holds now, in epoch milliseconds; {@link Long#MIN_VALUE} when it holds none. */
-    void leaseUntil(long epochMillis) {
-        leaseUntil = epochMillis;
+    /** From now on a new message enters only while {@code open} answers true, and the generation is live. */
+    void gate(BooleanSupplier open) {
+        gate = Objects.requireNonNull(open, "open");
     }
 
-    /** Whether a new message may enter now: the generation is live and, under a lease, the lease is held. */
+    /** Whether a new message may enter now: the generation is live and the gate is open. */
     private boolean takes() {
-        return !stopping && (!leased || clock.millis() < leaseUntil);
+        return !stopping && gate.getAsBoolean();
     }
 
     @Override
