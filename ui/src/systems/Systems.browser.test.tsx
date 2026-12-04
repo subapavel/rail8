@@ -196,16 +196,37 @@ describe('the Systems screen', () => {
     await expect.element(page.getByText('No flow of the node uses it')).toBeVisible();
   });
 
-  test('says on its tab that a system has left the environment once read again', async () => {
-    const reads = render('systems', DEMO, DEMO, {
-      ...DEMO,
-      systems: DEMO.systems.filter((s) => s.key !== 'crm'),
-    });
-    await openSystem('crm');
-    await expect.element(rowIn('Connections', 'api')).toBeVisible();
+  test('says on its tab, under its name, that a system has left the environment once read again', async () => {
+    const gone = { ...DEMO, systems: DEMO.systems.filter((s) => s.key !== 'acme/erp') };
+    const reads = render('systems', DEMO, DEMO, gone);
+    await openSystem('erp', 'acme');
+    await expect.element(rowIn('Connections', 'rest')).toBeVisible();
     await page.getByRole('button', { name: 'Refresh' }).click();
     await expect.element(page.getByText('The environment no longer holds this system')).toBeVisible();
+    await expect.element(heading('erp (acme)')).toBeVisible();
     expect(reads.count).toBe(3);
+  });
+
+  test('narrows where a system is used as a search is typed', async () => {
+    render('systems', DEMO);
+    await openSystem('erp', 'acme');
+    await page.getByRole('button', { name: 'Where used', exact: true }).first().click();
+    await page.getByRole('searchbox', { name: 'Search the flows' }).fill('partner');
+    await expect.element(heading('Where used: erp (acme) (1)')).toBeVisible();
+    await expect.element(rowIn('Where used', 'sftp-invoice')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search the flows' }).fill('nowhere');
+    await expect.element(page.getByText('Nothing matches “nowhere”')).toBeVisible();
+  });
+
+  test('says where a connection is used that it has left the environment once read again', async () => {
+    const gone = { ...DEMO, systems: DEMO.systems.filter((s) => s.key !== 'crm') };
+    const reads = render('systems', DEMO, DEMO, DEMO, gone);
+    await openSystem('crm');
+    await rowIn('Connections', 'api').getByRole('button', { name: 'Where used' }).click();
+    await expect.element(rowIn('Where used', 'customer-sync')).toBeVisible();
+    await page.getByRole('button', { name: 'Refresh' }).last().click();
+    await expect.element(page.getByText('The environment no longer holds it')).toBeVisible();
+    expect(reads.count).toBe(4);
   });
 
   test('says when the environment holds no system', async () => {

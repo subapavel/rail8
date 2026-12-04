@@ -35,13 +35,14 @@ export function whereUsedTab(api: SystemsApi, system: SystemEntry, connection?: 
 
 /** The tab of `system`: its id is `system:` and the system's key, its title its name with its partner. */
 export function systemTab(api: SystemsApi, system: SystemEntry): Screen {
+  const title = systemTitle(textsIn(currentLanguage()), system);
   return {
     id: `system:${system.key}`,
-    title: systemTitle(textsIn(currentLanguage()), system),
+    title,
     group: CONFIGURE,
     icon: <ApiOutlined aria-hidden />,
     action: 'deployment.read',
-    render: (open) => <SystemTab api={api} systemKey={system.key} onWhereUsed={(s, c) => open(whereUsedTab(api, s, c))} />,
+    render: (open) => <SystemTab api={api} systemKey={system.key} title={title} onWhereUsed={(s, c) => open(whereUsedTab(api, s, c))} />,
   };
 }
 

@@ -37,6 +37,8 @@ export interface SystemTabProps {
   api: SystemsApi;
   /** The key of the system the tab shows. */
   systemKey: string;
+  /** The system's name with its partner, the heading of the tab while it is read, or once it is gone. */
+  title: string;
   /** Opens the flows that use the system, or one of its connections. */
   onWhereUsed: (system: SystemEntry, connection?: SystemConnection) => void;
 }
@@ -47,7 +49,7 @@ export interface SystemTabProps {
  * connections, one row each, with its name, its type, its state in the environment and its description, and Where used;
  * a row opens to the connection's facts. Never a value. A system the environment no longer holds says so.
  */
-export function SystemTab({ api, systemKey, onWhereUsed }: SystemTabProps) {
+export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps) {
   const { read, refresh } = useSystems(api);
   const texts = useText();
   const { t } = texts;
@@ -55,7 +57,7 @@ export function SystemTab({ api, systemKey, onWhereUsed }: SystemTabProps) {
 
   if (read.kind !== 'read') {
     return (
-      <Page title={systemKey} extra={[refreshButton]}>
+      <Page title={title} extra={[refreshButton]}>
         <NotRead read={read} refresh={refresh} />
       </Page>
     );
@@ -63,7 +65,7 @@ export function SystemTab({ api, systemKey, onWhereUsed }: SystemTabProps) {
   const system = read.list.systems.find((s) => s.key === systemKey);
   if (system === undefined) {
     return (
-      <Page title={systemKey} extra={[refreshButton]}>
+      <Page title={title} extra={[refreshButton]}>
         <ProCard>
           <Empty description={<Typography.Title level={2}>{t('systems.gone')}</Typography.Title>} />
         </ProCard>

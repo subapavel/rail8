@@ -41,7 +41,10 @@
   "systems.use.step": "На шаге {step}",
   "systems.whereUsed": "Где используется",
   "systems.whereUsed.count": "Где используется: {name} ({count})",
+  "systems.whereUsed.gone": "В среде этого больше нет",
   "systems.whereUsed.none": "Ни один поток узла его не использует",
   "systems.whereUsed.of": "Где используется: {name}",
+  "systems.whereUsed.search": "Искать потоки",
+  "systems.whereUsed.search.placeholder": "Пакет, поток, подключение или шаг",
   "systems.withPartner": "{name} ({partner})"
 }
