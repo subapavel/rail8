@@ -3,6 +3,7 @@ package dev.rail8.runtime.journal;
 import dev.rail8.api.BlobKey;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
+import dev.rail8.api.Refused;
 import dev.rail8.core.batch.OverloadedException;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
@@ -50,8 +51,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import static dev.rail8.runtime.journal.JournalWorld.bytes;
@@ -381,6 +384,50 @@ class PgIntakeGroupIT {
         assertEquals(3, intake.groupStats().reruns(), "every member of the failed group re-ran alone");
         assertEquals(4, sent(mark, "BEGIN"), "the group, then three transactions of one: " + wire.since(mark));
         assertEquals(2, sent(mark, "COMMIT"), "only the neighbours' own transactions commit: " + wire.since(mark));
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "no save left open");
+    }
+
+    /**
+     * A member whose exclusive input lost its place is refused at the group's last check, just before COMMIT: the group rolls
+     * back, that member fails with BUSY and never runs again, nothing of it saved and its body still local; the others save,
+     * each in a transaction of its own.
+     */
+    @Test
+    void aMemberWhoseInputLostItsPlaceIsRefusedAtTheLastCheckAndTheOthersSaveAlone() throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        Plug plug = plug("m-plug");
+        AtomicBoolean held = new AtomicBoolean(true);
+        AtomicInteger asked = new AtomicInteger();
+        BooleanSupplier holds = () -> {
+            asked.incrementAndGet();
+            return held.get();
+        };
+        Future<String> before = call("m-1", undecided());
+        Future<String> fenced = OnVirtualThread.join(OnVirtualThread.start(() -> {
+            Envelope e = arrive("m-fenced");
+            return intake.save(e, JournalWorld.ingress(e), FLOW, "K-1", true, undecided(), holds);
+        }));
+        Future<String> after = call("m-3", undecided());
+        held.set(false);   // its node lost the input's place while the save waited
+        assertEquals(0, asked.get(), "fixture: not asked before the group's last check");
+
+        int mark = wire.mark();
+        unplug(plug);
+        saved(before, "m-1");
+        assertTrue(settled(fenced).failed(), "the fenced member fails");
+        Refused busy = assertInstanceOf(Refused.class, fenced.cause(), "refused, as a message its input did not take: " + fenced.cause());
+        assertEquals(Refused.Reason.BUSY, busy.reason());
+        saved(after, "m-3");
+
+        nothingOf("m-fenced");
+        stillLocal("m-fenced");
+        savedWhole("m-1");
+        savedWhole("m-3");
+        assertEquals(2, asked.get(), "asked at the group's last check and again when the group failed, which runs it never again");
+        assertEquals(2, intake.groupStats().reruns(), "the two others re-ran alone");
+        assertEquals(3, sent(mark, "BEGIN"), "the group, then the two others alone: " + wire.since(mark));
+        assertEquals(2, sent(mark, "COMMIT"), "only the others' own transactions commit: " + wire.since(mark));
         assertEquals(List.of(), List.copyOf(intake.openSaves()), "no save left open");
     }
 
