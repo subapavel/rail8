@@ -1,8 +1,5 @@
 package dev.rail8.core.node;
 
-import io.vertx.core.json.JsonArray;
-import io.vertx.core.json.JsonObject;
-
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.SortedSet;
+import java.util.StringJoiner;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
@@ -60,7 +58,7 @@ public sealed interface Schedule permits Schedule.Every, Schedule.At {
      */
     Instant consumed(Instant lastSlot, Instant start);
 
-    /** The block as canonical JSON text: two blocks of the same slots have the same text, and {@link #parse(String)} reads it back. */
+    /** The block as canonical JSON text: two blocks of the same slots have the same text, and {@link #parse(Map)} reads it back once parsed. */
     String canonical();
 
     /**
@@ -87,11 +85,6 @@ public sealed interface Schedule permits Schedule.Every, Schedule.At {
         if (!block.containsKey("zone")) throw new IllegalArgumentException("schedule.zone: required with at, an IANA zone such as Europe/Prague");
         Object days = block.get("days");
         return At.of(strings(block.get("at"), "schedule.at"), days == null ? null : strings(days, "schedule.days"), text(block.get("zone"), "schedule.zone"));
-    }
-
-    /** The block of {@link #canonical()} text. */
-    static Schedule parse(String canonical) {
-        return parse(new JsonObject(canonical).getMap());
     }
 
     /**
@@ -136,7 +129,7 @@ public sealed interface Schedule permits Schedule.Every, Schedule.At {
         @Override public String canonical() {
             long ms = period.toMillis();
             String text = ms % 3_600_000 == 0 ? ms / 3_600_000 + "h" : ms % 60_000 == 0 ? ms / 60_000 + "m" : ms % 1000 == 0 ? ms / 1000 + "s" : ms + "ms";
-            return new JsonObject().put("every", text).encode();
+            return "{\"every\":\"" + text + "\"}";
         }
     }
 
@@ -229,13 +222,14 @@ public sealed interface Schedule permits Schedule.Every, Schedule.At {
             return slots;
         }
 
+        /** No value needs escaping: times are digits and a colon, days are letters, and an IANA zone id is letters, digits, {@code /_+-}. */
         @Override public String canonical() {
-            JsonArray at = new JsonArray();
             DateTimeFormatter hm = DateTimeFormatter.ofPattern("HH:mm");
+            StringJoiner at = new StringJoiner("\",\"", "[\"", "\"]");
             for (LocalTime t : times) at.add(t.format(hm));
-            JsonArray on = new JsonArray();
+            StringJoiner on = new StringJoiner("\",\"", "[\"", "\"]");
             for (DayOfWeek d : days) on.add(DAYS.get(d.getValue() - 1));
-            return new JsonObject().put("at", at).put("days", on).put("zone", zone.getId()).encode();
+            return "{\"at\":" + at + ",\"days\":" + on + ",\"zone\":\"" + zone.getId() + "\"}";
         }
     }
 
@@ -245,8 +239,7 @@ public sealed interface Schedule permits Schedule.Every, Schedule.At {
     }
 
     private static List<String> strings(Object value, String key) {
-        Iterable<?> items = value instanceof JsonArray a ? a : value instanceof List<?> l ? l : null;
-        if (items == null) throw new IllegalArgumentException(key + ": a list, was " + value);
+        if (!(value instanceof List<?> items)) throw new IllegalArgumentException(key + ": a list, was " + value);
         List<String> out = new ArrayList<>();
         for (Object o : items) out.add(text(o, key));
         return out;
