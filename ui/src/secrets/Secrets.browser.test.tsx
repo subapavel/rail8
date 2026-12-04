@@ -141,6 +141,8 @@ describe('the Secrets screen', () => {
     expect(rowOf('partner.sftp').element().textContent).not.toContain('acme/files/sftp');
     await expect.element(rowOf('rail8.git')).toMatchTextContent(/Credentials.*Platform \(git\).*import/);
     await expect.element(rowOf('old.token')).toMatchTextContent(/Plain value.*-.*Unreadable/);
+    // a secret's name reads as a name, not as code
+    expect(rowOf('erp.token').element().querySelector('code')).toBeNull();
     await expect.element(page.getByText('Answered by node-a')).toBeVisible();
 
     await rowOf('partner.sftp').getByRole('button', { name: /expand row/i }).click();
@@ -152,6 +154,7 @@ describe('the Secrets screen', () => {
     expect(rowOf('erp.token').getByRole('button', { name: /expand row/i }).query()).toBeNull();
 
     await expect.element(page.getByRole('table', { name: 'Used but not stored' }).getByRole('row').filter({ hasText: 'billing.api' })).toMatchTextContent('Flow invoice-out in billing');
+    expect(page.getByRole('table', { name: 'Used but not stored' }).element().querySelector('code')).toBeNull();
     const keys = page.getByRole('table', { name: 'Keys of the live nodes' });
     await expect.element(keys.getByRole('row').filter({ hasText: 'node-b' })).toMatchTextContent('node-bSameNot set');
     await expect.element(page.getByText('Same on every node')).toBeVisible();
@@ -282,6 +285,7 @@ describe('the Secrets screen', () => {
     await page.getByRole('table', { name: 'Used but not stored' }).getByRole('row').filter({ hasText: 'billing.api' }).getByRole('button', { name: 'Create…' }).click();
     await opened(dialog());
     await expect.element(dialog().getByText('billing.api', { exact: true })).toBeVisible();
+    expect(dialog().getByText('billing.api', { exact: true }).element().closest('code')).toBeNull();
     expect(dialog().getByRole('radiogroup').query()).toBeNull();
     await dialog().getByLabelText('Value', { exact: true }).fill('billing-value');
     await inDialog('Create').click();

@@ -8,5 +8,5 @@
   "http.field.address.label": "Adresse",
   "http.field.address.help": "Der Pfad unter dem Präfix des Adapters am HTTP-Port des Knotens, den ein Sender aufruft, etwa /orders; er muss genau übereinstimmen.",
   "http.field.path.label": "Pfad",
-  "http.field.path.help": "Der Pfad, an den ein Versand geht, angehängt an den Pfad der URL der Connection, etwa /orders. Keiner: die URL, wie sie ist."
+  "http.field.path.help": "Der Pfad, an den ein Versand geht, angehängt an den Pfad der URL der Verbindung, etwa /orders. Keiner: die URL, wie sie ist."
 }
