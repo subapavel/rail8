@@ -744,7 +744,9 @@ class FlowWorkerLateSettleTest {
     void aRetryWakeThatFiresBeforeTheChainLetsGoIsNotLost() {
         queued(null);
         Duration retry = Duration.ofSeconds(5);
-        timer.afterSchedule(retry, () -> rt.clock().advance(retry));   // the retry wake is armed: its due comes before the chain lets go
+        // The clock passes the retry wake's due as soon as the wake is armed, so the wake fires inside that schedule call,
+        // before the chain lets go.
+        timer.afterSchedule(retry, () -> rt.clock().advance(retry));
         FlowWorker w = worker(5, 1, List.of(FAIL_FIRST), retry, Duration.ofHours(1));
         w.start();
         until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "claimed when the chain let go, and ran: " + queue.calls);
