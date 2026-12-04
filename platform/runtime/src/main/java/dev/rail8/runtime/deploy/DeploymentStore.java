@@ -175,6 +175,18 @@ public interface DeploymentStore {
     record Reached(long version, boolean stopped) { }
 
     /**
+     * An input that receives on one node at a time, as a deploy writes its row: its place (the connection's key and the input's
+     * place fields), the flow that runs it ({@code <package>/<flow>}) and that flow's revision, its hash.
+     */
+    record ExclusiveInput(String place, String flow, String revision) {
+        public ExclusiveInput {
+            Objects.requireNonNull(place, "place");
+            Objects.requireNonNull(flow, "flow");
+            Objects.requireNonNull(revision, "revision");
+        }
+    }
+
+    /**
      * The answer of a save or a delete through the pool's lock was lost once its {@code COMMIT} may have been sent: the commit
      * was sent and its reply never came, came as a FATAL or PANIC error, came as an error after which neither the write's token
      * nor its transaction's status shows whether it landed, or did not come within the store's bound. Whether the write landed
@@ -278,6 +290,16 @@ public interface DeploymentStore {
     }
 
     /**
+     * Writes the row of {@code input}, whose flow is of package {@code name}, when its place has none and the package's record
+     * still has the content {@code content}: the row of an input deployed before deploys wrote them. Under the pool's lock taken
+     * without waiting: answers false, writing nothing, while another holds that lock, else true. A store that keeps no rows
+     * answers true.
+     */
+    default Future<Boolean> ensureInput(String name, String content, ExclusiveInput input) {
+        return Future.succeededFuture(true);
+    }
+
+    /**
      * The pool's lock, held: the one way to write records. Each write is one transaction that changes one record, raises the
      * generation by one and appends the write's audit row, and only while the generation is the one this lock read or last wrote:
      * otherwise it fails and writes nothing. A row that cannot be appended fails the write, and nothing of it is written.
@@ -336,8 +358,18 @@ public interface DeploymentStore {
         }
 
         /**
-         * Deletes the row of the package {@code name}, and no other, marking each flow it ran at-least-once with a copy of it, in one
-         * transaction with the undeploy's audit row: who undeployed ({@code by}, as {@link #audit} records it), the action
+         * As {@link #save(DeploymentRecord, Map, Configuration, Actor, JsonObject)}, and in the same transaction the row of each of
+         * {@code inputs} written: made, or its flow and revision replaced and its gone mark cleared, its holding kept; and every
+         * other row of a flow of the package marked gone. A store that keeps no rows saves without them.
+         */
+        default Future<Long> save(DeploymentRecord record, Map<String, Map<String, Set<Secret.Kind>>> uses, Configuration configuration,
+                                  List<ExclusiveInput> inputs, Actor by, JsonObject detail) {
+            return save(record, uses, configuration, by, detail);
+        }
+
+        /**
+         * Deletes the row of the package {@code name}, and no other, marking each flow it ran at-least-once with a copy of it and the
+         * row of each exclusive input of its flows gone, in one transaction with the undeploy's audit row: who undeployed ({@code by}, as {@link #audit} records it), the action
          * {@code undeploy}, the subject {@code package/<name>} and {@code detail}; answers the new generation, raised whether a row
          * was there or not. A failure is {@link RecordUnknown} when the delete may have landed; any other failure deleted nothing.
          *

@@ -572,4 +572,86 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
         assertTrue(known("shop"), "the record's uses are known");
         assertTrue(s.lock().await().map(l -> { l.close().await(); return true; }).orElse(false), "the backfill freed the lock");
     }
+
+    /** The rows of {@code inputs}, {@code <place> <flow> <revision> <gone|live> <holder or free>}, sorted by place. */
+    static List<String> inputRows() {
+        List<String> rows = new java.util.ArrayList<>();
+        pool.query("select place || ' ' || flow || ' ' || revision || ' ' || case when gone then 'gone' else 'live' end || ' '"
+                + " || coalesce(holder_node, 'free') from inputs order by place collate \"C\"").execute().await().forEach(r -> rows.add(r.getString(0)));
+        return rows;
+    }
+
+    /**
+     * A save writes the rows of its exclusive inputs in its transaction: a new place made, a place still deployed given the new
+     * revision and its gone mark cleared, a place of the package it no longer names marked gone, each holding kept; a save
+     * without inputs keeps the rows; a delete marks the package's rows gone and leaves other packages' rows alone.
+     */
+    @Test
+    void aSaveWritesTheRowsOfItsExclusiveInputsAndADeleteMarksThemGone() {
+        emptyStore();
+        pool.query("delete from inputs").execute().await();
+        pool.query("insert into inputs (place, flow, revision, mode) values ('other', 'billing/in', 'r1', 'connection')").execute().await();
+        DeploymentStore s = store(pool, connect);
+        DeploymentStore.PoolLock lock = s.lock().await().orElseThrow();
+        try {
+            lock.save(record("shop", "1.0.0", C_1, SHA_1, AT), Map.of(), null,
+                    List.of(new DeploymentStore.ExclusiveInput("a", "shop/orders", "r1"), new DeploymentStore.ExclusiveInput("b", "shop/stock", "r1")),
+                    BY, new JsonObject()).await();
+            assertEquals(List.of("a shop/orders r1 live free", "b shop/stock r1 live free", "other billing/in r1 live free"), inputRows());
+
+            pool.query("update inputs set holder_node = 'node-1', holder_epoch = 1, holding = 7, holder_attempt = 1, holder_fence_ms = 5000"
+                    + " where place in ('a', 'b')").execute().await();
+            lock.save(record("shop", "2.0.0", C_2, SHA_2, AT), Map.of(), null,
+                    List.of(new DeploymentStore.ExclusiveInput("a", "shop/orders", "r2")), BY, new JsonObject()).await();
+            assertEquals(List.of("a shop/orders r2 live node-1", "b shop/stock r1 gone node-1", "other billing/in r1 live free"), inputRows(),
+                    "a: the new revision, its holding kept; b: no longer named, gone, its holding kept");
+
+            lock.save(record("shop", "3.0.0", C_1, SHA_1, AT), Map.of(), null,
+                    List.of(new DeploymentStore.ExclusiveInput("b", "shop/stock", "r3")), BY, new JsonObject()).await();
+            assertEquals(List.of("a shop/orders r2 gone node-1", "b shop/stock r3 live node-1", "other billing/in r1 live free"), inputRows(),
+                    "b named again: its gone mark cleared");
+
+            lock.save(record("shop", "4.0.0", C_2, SHA_2, AT), BY, new JsonObject()).await();
+            assertEquals(List.of("a shop/orders r2 gone node-1", "b shop/stock r3 live node-1", "other billing/in r1 live free"), inputRows(),
+                    "a save without inputs keeps the rows");
+
+            lock.delete("shop", BY, new JsonObject()).await();
+            assertEquals(List.of("a shop/orders r2 gone node-1", "b shop/stock r3 gone node-1", "other billing/in r1 live free"), inputRows(),
+                    "the delete marks the package's rows gone, and no other");
+        } finally {
+            lock.close().await();
+        }
+    }
+
+    /**
+     * The row of an input deployed before deploys wrote them is made under the pool's lock taken without waiting: while another
+     * holds the lock nothing is written and the answer is false; a record whose content is no longer the one running writes
+     * nothing; an existing row is left as it is.
+     */
+    @Test
+    void aMissingRowIsWrittenOnlyUnderTheFreeLockAndOnlyForTheContentStillDeployed() {
+        DeploymentStore s = emptyStore();
+        pool.query("delete from inputs").execute().await();
+        save(record("shop", "1.0.0", C_1, SHA_1, AT));
+        DeploymentStore.ExclusiveInput orders = new DeploymentStore.ExclusiveInput("a", "shop/orders", "r1");
+
+        DeploymentStore.PoolLock held = s.lock().await().orElseThrow();
+        try {
+            assertEquals(false, s.ensureInput("shop", SHA_1, orders).await(), "the lock is held elsewhere");
+        } finally {
+            held.close().await();
+        }
+        assertEquals(List.of(), inputRows(), "nothing written");
+
+        assertEquals(true, s.ensureInput("shop", SHA_2, orders).await());
+        assertEquals(List.of(), inputRows(), "another content: the record no longer runs this revision");
+
+        assertEquals(true, s.ensureInput("shop", SHA_1, orders).await());
+        assertEquals(List.of("a shop/orders r1 live free"), inputRows());
+
+        pool.query("update inputs set gone = true").execute().await();
+        assertEquals(true, s.ensureInput("shop", SHA_1, new DeploymentStore.ExclusiveInput("a", "shop/orders", "r9")).await());
+        assertEquals(List.of("a shop/orders r1 gone free"), inputRows(), "an existing row is left as it is");
+        assertTrue(s.lock().await().map(l -> { l.close().await(); return true; }).orElse(false), "the write freed the lock");
+    }
 }

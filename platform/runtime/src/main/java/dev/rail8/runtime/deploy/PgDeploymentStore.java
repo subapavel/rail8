@@ -54,6 +54,12 @@ import java.util.function.Supplier;
  * lock, under READ COMMITTED — the mark deleted when no {@code work} row of the flow is left. A write of a message holds that lock
  * shared from before its admission check to its commit, so a mark never ends between a message's admission and its commit.
  *
+ * <p>The exclusive inputs a package's flows run are rows of {@code inputs}, one per place: a save given them marks the package's
+ * other rows gone and upserts its own (flow, revision and mode replaced, the gone mark cleared, the holding never touched), and a
+ * delete marks every row of the package's flows gone, each in the write's transaction. {@link #ensureInput} makes the row of an
+ * input deployed before deploys wrote them, on {@code pool} under {@code pg_try_advisory_xact_lock(294, 0)}, which conflicts with
+ * the pool's lock, and only while the package's record still has the content that runs it.
+ *
  * <p>The pool's lock is the session advisory lock {@code (294, 0)} ({@code 0x0126}), taken with {@code pg_try_advisory_lock} on
  * a connection of its own, opened for the one holder and never pooled: its writes run on that connection, and closing it frees
  * the lock, so a node that vanishes frees it once the server sees the connection gone. Reads run on {@code pool}. A store built
@@ -98,6 +104,20 @@ public final class PgDeploymentStore implements DeploymentStore {
             + "on conflict (package) do update set version = excluded.version, repository = excluded.repository, commit = excluded.commit, "
             + "content = excluded.content, deployed_at = excluded.deployed_at, dependencies = excluded.dependencies, at_least_once = excluded.at_least_once";
     private static final String DELETE = "delete from deployments where package = $1";
+    /**
+     * The row of each exclusive input a deploy runs ($1 places, $2 flows, $3 revisions): made, or its flow and revision replaced
+     * and its gone mark cleared; its holding stays.
+     */
+    private static final String INPUTS_PUT = "insert into inputs (place, flow, revision, mode) "
+            + "select place, flow, revision, 'connection' from unnest($1::text[], $2::text[], $3::text[]) i(place, flow, revision) "
+            + "on conflict (place) do update set flow = excluded.flow, revision = excluded.revision, mode = excluded.mode, gone = false";
+    /** Every other row of a flow of package $1 (not among the places $2) marked gone: never granted again; its holding stays. */
+    private static final String INPUTS_GONE = "update inputs set gone = true where starts_with(flow, $1 || '/') and not gone and place <> all($2::text[])";
+    /** Whether the pool's lock was free, taken until the transaction ends. */
+    private static final String TRY_LOCK_TX = "select pg_try_advisory_xact_lock(294, 0)";
+    /** The row of an exclusive input ($1 place, $2 flow, $3 revision) when it has none and package $4's record has content $5. */
+    private static final String INPUT_MISSING = "insert into inputs (place, flow, revision, mode) select $1, $2, $3, 'connection' "
+            + "where exists (select 1 from deployments where package = $4 and content = $5) on conflict (place) do nothing";
     /** Marks each flow package $1's row runs at-least-once that is not in $2, with a copy of the row. */
     private static final String MARK = "insert into retiring (flow, package, version, repository, commit, content, dependencies, deployed_at, marked_at) "
             + "select f, d.package, d.version, d.repository, d.commit, d.content, d.dependencies, d.deployed_at, now() "
@@ -229,6 +249,14 @@ public final class PgDeploymentStore implements DeploymentStore {
     /** {@code step} on {@code conn}, which is closed when it has not answered within the bound. */
     private <T> Future<T> bounded(SqlConnection conn, String step, Future<T> call) {
         return timer == null ? call : Deadlines.within(timer, bound, call, step + " on the deploy connection", conn::close);
+    }
+
+    @Override
+    public Future<Boolean> ensureInput(String name, String content, ExclusiveInput input) {
+        return PgTx.inTransaction(pool, conn -> conn.query(TRY_LOCK_TX).execute().compose(taken -> {
+            if (!taken.iterator().next().getBoolean(0)) return Future.succeededFuture(false);
+            return conn.preparedQuery(INPUT_MISSING).execute(Tuple.of(input.place(), input.flow(), input.revision(), name, content)).map(true);
+        }));
     }
 
     @Override
@@ -481,6 +509,12 @@ public final class PgDeploymentStore implements DeploymentStore {
         @Override
         public Future<Long> save(DeploymentRecord r, Map<String, Map<String, Set<Secret.Kind>>> uses, Configuration configuration, Actor by,
                                  JsonObject detail) {
+            return save(r, uses, configuration, null, by, detail);
+        }
+
+        @Override
+        public Future<Long> save(DeploymentRecord r, Map<String, Map<String, Set<Secret.Kind>>> uses, Configuration configuration,
+                                 List<ExclusiveInput> inputs, Actor by, JsonObject detail) {
             JsonArray pins = new JsonArray();
             for (DeploymentRecord.Pin p : r.dependencies()) {
                 pins.add(new JsonObject().put("name", p.name()).put("version", p.version()).put("content", p.content()).put("repository", p.repository())
@@ -490,8 +524,16 @@ public final class PgDeploymentStore implements DeploymentStore {
             List<Map.Entry<String, Tuple>> statements = new ArrayList<>(List.of(Map.entry(MARK, Tuple.of(r.name(), (Object) runs))));
             if (configuration != null) statements.add(Map.entry(USES_RETIRE, Tuple.of(r.name(), (Object) runs)));   // a save without one keeps the uses
             statements.addAll(List.of(Map.entry(REVIVE, Tuple.of((Object) runs)),
-                    Map.entry(SAVE, Tuple.of(r.name(), r.version(), r.repository(), r.commit(), r.content(), r.deployedAt().atOffset(ZoneOffset.UTC), pins, runs)),
-                    Map.entry(AUDIT, audit(by, "deploy", "repository/" + r.repository(), detail))));
+                    Map.entry(SAVE, Tuple.of(r.name(), r.version(), r.repository(), r.commit(), r.content(), r.deployedAt().atOffset(ZoneOffset.UTC), pins, runs))));
+            if (inputs != null) {   // a save without them keeps the rows
+                String[] places = inputs.stream().map(ExclusiveInput::place).toArray(String[]::new);
+                statements.add(Map.entry(INPUTS_GONE, Tuple.of(r.name(), (Object) places)));
+                if (places.length > 0) {
+                    statements.add(Map.entry(INPUTS_PUT, Tuple.of((Object) places, inputs.stream().map(ExclusiveInput::flow).toArray(String[]::new),
+                            inputs.stream().map(ExclusiveInput::revision).toArray(String[]::new))));
+                }
+            }
+            statements.add(Map.entry(AUDIT, audit(by, "deploy", "repository/" + r.repository(), detail)));
             return write(statements,
                     conn -> {
                         Future<Void> written = configuration == null ? Future.succeededFuture() : configuration(conn, r, configuration);
@@ -544,7 +586,8 @@ public final class PgDeploymentStore implements DeploymentStore {
         public Future<Long> delete(String name, Actor by, JsonObject detail) {
             String[] none = new String[0];
             return write(List.of(Map.entry(MARK, Tuple.of(name, (Object) none)), Map.entry(USES_RETIRE, Tuple.of(name, (Object) none)),
-                    Map.entry(DELETE, Tuple.of(name)), Map.entry(USES_DELETE, Tuple.of(name)), Map.entry(SYSTEMS_DELETE, Tuple.of(name)),
+                    Map.entry(DELETE, Tuple.of(name)), Map.entry(INPUTS_GONE, Tuple.of(name, (Object) none)), Map.entry(USES_DELETE, Tuple.of(name)),
+                    Map.entry(SYSTEMS_DELETE, Tuple.of(name)),
                     Map.entry(AUDIT, audit(by, "undeploy", "package/" + name, detail))),
                     secrets == null ? null : conn -> replaced(conn, name, Map.of()).<Void>mapEmpty());
         }

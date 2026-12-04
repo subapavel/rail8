@@ -1,6 +1,8 @@
 package dev.rail8.runtime.deploy;
 
+import dev.rail8.api.adapter.Mode;
 import dev.rail8.core.audit.Actor;
+import dev.rail8.core.node.InMemoryInputs;
 import dev.rail8.core.node.InMemoryMembership;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
@@ -61,7 +63,10 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
         this.membership = null;
     }
 
-    /** A store whose listings are checked against {@code membership}'s leases, as the Postgres store checks them against {@code nodes}. */
+    /**
+     * A store whose listings are checked against {@code membership}'s leases, as the Postgres store checks them against
+     * {@code nodes}, and whose records write the rows of their exclusive inputs into {@code membership}'s inputs.
+     */
     public InMemoryDeploymentStore(InMemoryMembership membership) {
         this.membership = Objects.requireNonNull(membership, "membership");
     }
@@ -73,6 +78,15 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
 
     private Snapshot snapshot() {
         return new Snapshot(generation, new ArrayList<>(rows.values()), marks);
+    }
+
+    @Override
+    public synchronized Future<Boolean> ensureInput(String name, String content, ExclusiveInput input) {
+        if (membership == null) return Future.succeededFuture(true);
+        if (holder != null) return Future.succeededFuture(false);
+        DeploymentRecord r = rows.get(name);
+        if (r != null && r.content().equals(content)) membership.inputs().putIfAbsent(input.place(), input.flow(), input.revision(), Mode.CONNECTION);
+        return Future.succeededFuture(true);
     }
 
     @Override
@@ -180,26 +194,33 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
 
         @Override
         public Future<Long> save(DeploymentRecord record, Actor by, JsonObject detail) {
-            return write(record.name(), record, null, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
+            return write(record.name(), record, null, null, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
         }
 
         @Override
         public Future<Long> save(DeploymentRecord record, Map<String, Map<String, Set<dev.rail8.api.Secret.Kind>>> secretUses, Configuration configuration,
                                  Actor by, JsonObject detail) {
-            return write(record.name(), record, configuration, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
+            return write(record.name(), record, configuration, null, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
+        }
+
+        @Override
+        public Future<Long> save(DeploymentRecord record, Map<String, Map<String, Set<dev.rail8.api.Secret.Kind>>> secretUses, Configuration configuration,
+                                 List<ExclusiveInput> inputs, Actor by, JsonObject detail) {
+            return write(record.name(), record, configuration, inputs, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
         }
 
         @Override
         public Future<Long> delete(String name, Actor by, JsonObject detail) {
-            return write(name, null, null, new Audited(by.name(), "undeploy", "package/" + name, detail.copy()));
+            return write(name, null, null, List.of(), new Audited(by.name(), "undeploy", "package/" + name, detail.copy()));
         }
 
         /**
          * Writes {@code record} as {@code name}'s row, or deletes the row when it is null, with its audit row {@code row}; with
          * {@code configuration}, the package's systems and uses replaced with its own. A delete removes the package's systems and
-         * uses; a save without a configuration keeps them. The uses of a flow marked here stay under its qualified id.
+         * uses; a save without a configuration keeps them. The uses of a flow marked here stay under its qualified id. With
+         * {@code inputs} and a membership, the rows of the package's exclusive inputs written as the Postgres store writes them.
          */
-        private Future<Long> write(String name, DeploymentRecord record, Configuration configuration, Audited row) {
+        private Future<Long> write(String name, DeploymentRecord record, Configuration configuration, List<ExclusiveInput> inputs, Audited row) {
             synchronized (InMemoryDeploymentStore.this) {
                 if (holder != this) return Future.failedFuture(new IllegalStateException("the pool's lock is no longer held"));
                 if (generation != read) return Future.failedFuture(new IllegalStateException("the pool's generation moved from " + read + " to " + generation));
@@ -232,6 +253,11 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
                     configuration.systems().forEach(sys -> systems.put(sys.key(), sys));
                     uses.addAll(configuration.uses());
                     checked.put(name, configuration.generation());
+                }
+                if (inputs != null && membership != null) {
+                    InMemoryInputs rowsOf = membership.inputs();
+                    rowsOf.goneUnless(name + "/", inputs.stream().map(ExclusiveInput::place).collect(java.util.stream.Collectors.toSet()));
+                    inputs.forEach(i -> rowsOf.put(i.place(), i.flow(), i.revision(), Mode.CONNECTION));
                 }
                 audited.add(row);
                 read = ++generation;
