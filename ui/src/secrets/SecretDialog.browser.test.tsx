@@ -10,7 +10,7 @@ const NOW = new Date('2026-11-26T10:00:00Z');
 
 const empty = (): FakeSecrets => ({
   secrets: [],
-  uses: { 'erp.login': [{ kind: 'connection', id: 'erp', kinds: ['credentials'] }] },
+  uses: { 'erp.login': [{ kind: 'connection', id: 'erp/rest', kinds: ['credentials'] }] },
   unknown: [],
   key: { nodes: [{ node: 'node-a', joined: true, key: 'a1b2c3d4', previous: null }], common: 'a1b2c3d4', rowsUnderAnotherKey: 0, previousSet: false },
   node: 'node-a',
