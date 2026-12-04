@@ -3,6 +3,7 @@ package dev.rail8.runtime.node;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.core.node.Inputs;
 import dev.rail8.core.node.Inputs.Claim;
+import dev.rail8.core.node.Inputs.Grant;
 import dev.rail8.core.node.Inputs.Holding;
 import dev.rail8.core.node.Membership;
 import io.vertx.core.Future;
@@ -29,6 +30,11 @@ abstract class InputsContract {
     static final Duration L = Duration.ofSeconds(30);
     static final String P = "partner-sftp|in";
     static final String REV = "rev-1";
+    /** A claimant's fence at its longest: half its lease. */
+    static final Duration F = L.dividedBy(2);
+
+    /** The calls of every node's queue so far, counted together: each tick is a later call than every one before it. */
+    long attempts;
 
     abstract Inputs inputs();
 
@@ -59,12 +65,24 @@ abstract class InputsContract {
         return await(membership().join(node, L));
     }
 
+    /** A tick as the next call of a node's queue, with the fence {@link #F}. */
     Inputs.Tick tick(String node, long epoch, Set<Long> adopted, String... places) {
-        return await(inputs().tick(node, epoch, java.util.Arrays.stream(places).map(p -> new Claim(p, REV)).toList(), adopted));
+        return tick(node, epoch, ++attempts, F, adopted, places);
+    }
+
+    Inputs.Tick tick(String node, long epoch, long attempt, Duration fence, Set<Long> adopted, String... places) {
+        return await(inputs().tick(node, epoch, attempt, fence, java.util.Arrays.stream(places).map(p -> new Claim(p, REV)).toList(), adopted));
     }
 
     List<Holding> claim(String node, long epoch, String... places) {
-        return tick(node, epoch, Set.of(), places).granted();
+        return tick(node, epoch, Set.of(), places).granted().stream().map(Grant::holding).toList();
+    }
+
+    /** The one grant of {@code place} to a claimant whose fence is {@code fence}. */
+    Grant grant(String node, long epoch, Duration fence, String place) {
+        List<Grant> granted = tick(node, epoch, ++attempts, fence, Set.of(), place).granted();
+        assertEquals(1, granted.size(), "granted: " + place);
+        return granted.get(0);
     }
 
     boolean release(String node, long epoch, Holding h) {
@@ -100,8 +118,8 @@ abstract class InputsContract {
         put(P, "shop/orders", REV, Mode.CONNECTION);
         long a = join("n-a");
         long b = join("n-b");
-        Future<Inputs.Tick> first = inputs().tick("n-a", a, List.of(new Claim(P, REV)), Set.of());
-        Future<Inputs.Tick> second = inputs().tick("n-b", b, List.of(new Claim(P, REV)), Set.of());
+        Future<Inputs.Tick> first = inputs().tick("n-a", a, 1, F, List.of(new Claim(P, REV)), Set.of());
+        Future<Inputs.Tick> second = inputs().tick("n-b", b, 1, F, List.of(new Claim(P, REV)), Set.of());
         int held = await(first).granted().size() + await(second).granted().size();
         assertEquals(1, held, "exactly one of two claimants holds the place");
     }
@@ -162,7 +180,7 @@ abstract class InputsContract {
         long a = join("n-a");
         long b = join("n-b");
         Holding lost = claim("n-a", a, P).get(0);           // its answer was lost: the node never adopted it
-        Holding used = tick("n-a", a, Set.of(lost.token()), "other|in").granted().get(0);   // adopted from here on
+        Holding used = tick("n-a", a, Set.of(lost.token()), "other|in").granted().get(0).holding();   // adopted from here on
         Inputs.Tick t = tick("n-a", a, Set.of(used.token()));
         assertEquals(List.of(lost), t.released(), "the holding the node never adopted is released by its exact token");
         assertEquals(List.of(), t.granted());
@@ -181,7 +199,7 @@ abstract class InputsContract {
         Inputs.Tick t = tick("n-a", a, Set.of(), P);
         assertEquals(List.of(lost), t.released());
         assertEquals(1, t.granted().size(), "the place the node runs is granted again in the same tick");
-        assertNotEquals(lost.token(), t.granted().get(0).token(), "under a new token");
+        assertNotEquals(lost.token(), t.granted().get(0).holding().token(), "under a new token");
     }
 
     @Test
@@ -230,5 +248,64 @@ abstract class InputsContract {
         time(Duration.ofHours(1));
         assertEquals(1, claim("n-b", b, P).size(), "past it, the place is granted");
         assertFalse(release("n-a", old, h));
+    }
+
+    @Test
+    void aTickThatReachesTheStoreLateNeverReleasesWhatALaterCallGranted() {
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        long a = join("n-a");
+        Holding used = tick("n-a", a, 2, F, Set.of(), P).granted().get(0).holding();   // call 2 granted it, and the node adopted it
+        Inputs.Tick late = tick("n-a", a, 1, F, Set.of(), P);   // call 1, abandoned before it reached the store, lands now
+        assertEquals(List.of(), late.released(), "an earlier call never releases what a later one granted, though it never adopted it");
+        assertEquals(List.of(), late.granted(), "nor takes the place again");
+        long b = join("n-b");
+        assertEquals(List.of(), claim("n-b", b, P), "the place stays held");
+        assertTrue(release("n-a", a, used), "under the token the node uses");
+    }
+
+    @Test
+    void aGrantAfterAJoinStampedThePlaceWaitsForTheOldFenceAlsoWhenTheStoresClockStepsForward() {
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        long old = join("n-a");
+        assertEquals(Duration.ZERO, grant("n-a", old, F, P).handoff(), "a free row: no wait");
+        time(Duration.ofSeconds(1));
+        long current = join("n-a");   // stamps the old holding: no grant before its lease end, 29 s from here
+        time(Duration.ofMinutes(1));  // the store's clock steps a minute forward: the old lease end is past
+        assertEquals(F, grant("n-a", current, Duration.ofSeconds(20), P).handoff(),
+                "a forced handoff: the new holder waits for the old holder's fence on its own monotonic clock");
+    }
+
+    @Test
+    void aHolderReleasedByAPeerHandsOnWithItsOwnFenceAndAVoluntaryReleaseWithNone() {
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        Duration longer = Duration.ofSeconds(40);
+        long a = join("n-a");
+        grant("n-a", a, longer, P);   // a runs a longer lease: its fence lasts up to 40 s after its last renewed send
+        long b = join("n-b");
+        time(L.plusSeconds(1));
+        assertTrue(await(membership().renew("n-b", b, L)).renewed(), "fixture: b is live");
+        assertEquals(List.of("n-a"), await(membership().release(List.of("n-a"))), "a peer releases a's row");
+        Grant taken = grant("n-b", b, F, P);
+        assertEquals(longer, taken.handoff(), "the old holder's own fence, not the new one's");
+        assertTrue(release("n-b", b, taken.holding()), "b releases it, voluntarily");
+        long c = join("n-c");
+        assertEquals(Duration.ZERO, grant("n-c", c, F, P).handoff(), "after a voluntary release the next holder waits for nothing");
+    }
+
+    @Test
+    void aWaitNotYetObservedCarriesOverAnOrphanAndAnotherStamp() {
+        put(P, "shop/orders", REV, Mode.CONNECTION);
+        long old = join("n-a");
+        grant("n-a", old, Duration.ofSeconds(40), P);
+        long current = join("n-a");
+        time(L.plusSeconds(1));
+        Grant lost = grant("n-a", current, Duration.ofSeconds(10), P);   // its answer was lost: the node never adopted it
+        assertEquals(Duration.ofSeconds(40), lost.handoff());
+        Inputs.Tick t = tick("n-a", current, Set.of(), P);
+        assertEquals(List.of(lost.holding()), t.released(), "the orphan is released");
+        assertEquals(Duration.ofSeconds(40), t.granted().get(0).handoff(), "and its wait, never observed, carries over to the next grant");
+        long again = join("n-a");   // a stamp of a holding still in its wait
+        time(L.plusSeconds(1));
+        assertEquals(Duration.ofSeconds(40), grant("n-a", again, F, P).handoff(), "the longer of the waits left and the stamped holder's fence");
     }
 }

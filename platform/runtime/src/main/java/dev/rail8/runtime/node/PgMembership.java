@@ -28,7 +28,8 @@ import java.util.function.Supplier;
  * pool's: a renew never waits behind the node's own statements for a pooled connection, and the pool's load never delays it. The
  * leases are measured by the database clock. A renew is one statement — the renew and what it found together — and releases
  * nothing; a release asks for expired rows only, so a renew and a release racing on two connections are serialised by the row
- * lock and exactly one of them wins. A join is one transaction. A node id never seen is inserted as epoch 1, and that is all;
+ * lock and exactly one of them wins; it locks them {@code for update}, so a grant of an exclusive input to one of them (V42)
+ * commits before the release or finds the row released. A join is one transaction. A node id never seen is inserted as epoch 1, and that is all;
  * when the row exists already (also one another join inserted meanwhile), the old row is locked {@code for update}, the node's
  * own unheld work items moved to no earlier than the previous incarnation's lease end ({@code old lease_until}: its fence closed
  * by then whatever lease it ran under), the old incarnation's holdings of exclusive inputs (V42) stamped free with no grant
@@ -54,8 +55,12 @@ public final class PgMembership implements Membership {
     /** The old row, locked for the rest of the join: a grant to the old incarnation holds it {@code for key share} until it commits. */
     private static final String LOCK_OLD = "select 1 from nodes where node = $1 for update";
 
-    /** The old incarnation's holdings, free; no grant before its lease end (null: a released row, whose fence closed long ago). */
-    private static final String STAMP = "update inputs set holder_node = null, holder_epoch = null, holding = null,"
+    /**
+     * The old incarnation's holdings, free; no grant before its lease end (null: a released row), and the next grant waits for the
+     * old holder's fence on its own monotonic clock, at least what an earlier forced handoff left: a forced handoff.
+     */
+    private static final String STAMP = "update inputs set holder_node = null, holder_epoch = null, holding = null, holder_attempt = null,"
+            + " holder_fence_ms = null, handoff_ms = greatest(handoff_ms, holder_fence_ms),"
             + " free_after = (select lease_until from nodes where node = $1) where holder_node = $1";
 
     /**
@@ -94,7 +99,13 @@ public final class PgMembership implements Membership {
                    array(select node from peers order by node), array(select peer_address from peers order by node),
                    array(select epoch from peers order by node)""";
 
-    private static final String RELEASE = "update nodes set lease_until = null where node = any($1) and lease_until < now() returning node";
+    /**
+     * The expired rows locked {@code for update} first, which waits for a grant holding one {@code for key share}: a grant to an
+     * incarnation commits before its release or not at all.
+     */
+    private static final String RELEASE = """
+            with expired as (select node from nodes where node = any($1) and lease_until < now() for update)
+            update nodes n set lease_until = null from expired e where n.node = e.node returning n.node""";
 
     private static final String OTHERS = "select count(*)::int from nodes where node <> $1 and lease_until >= now()";
 
