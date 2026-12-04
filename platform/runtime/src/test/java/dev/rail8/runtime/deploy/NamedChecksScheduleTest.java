@@ -25,11 +25,15 @@ import org.junit.jupiter.api.Test;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** A flow's {@code from.schedule}: required exactly when its adapter receives in rounds, and refused otherwise. */
+/**
+ * A flow's {@code from.schedule}: required exactly when its adapter receives in rounds, and refused otherwise. A flow of
+ * schemaVersion 1, which has no schedule, is refused over such an adapter.
+ */
 class NamedChecksScheduleTest {
 
     static final Forms FORMS = new Forms(Settings.NONE, Settings.of(Field.text("topic", "Topic", "What it reads.").in()),
@@ -82,6 +86,21 @@ class NamedChecksScheduleTest {
     void aScheduleOnAnAdapterThatDoesNotReceiveInRoundsIsRefused() {
         assertEquals(List.of("flow 'orders' from.schedule: the adapter 'hook' does not receive in rounds: only one that does takes a schedule"),
                 NamedChecks.flow("orders", flow("hook", Map.of("every", "30s")), components()));
+    }
+
+    static FlowDefinition endpointFlow() {
+        return FlowDefinition.from(Map.of("schemaVersion", 1, "kind", "flow", "id", "orders", "version", "1.0.0", "from", Map.of("endpoint", "orders-in"),
+                "delivery", Map.of("mode", "at-most-once"), "limits", Map.of("maxBodyBytes", 4096), "steps", List.of(Map.of("type", "log"))));
+    }
+
+    @Test
+    void aFlowOfSchemaVersionOneOverAnAdapterThatReceivesInRoundsIsRefused() {
+        assertEquals(Optional.of("flow 'orders' consumes from endpoint 'orders-in' of the adapter 'tick', which receives in rounds: "
+                        + "name that adapter in a flow of schemaVersion 2, with its from.schedule"),
+                Deployments.roundsProblem("orders", endpointFlow(), components().get("tick")));
+        assertEquals(Optional.empty(), Deployments.roundsProblem("orders", endpointFlow(), components().get("hook")));
+        assertEquals(Optional.empty(), Deployments.roundsProblem("orders", flow("tick", Map.of("every", "30s")), components().get("tick")),
+                "a flow of schemaVersion 2 has its schedule checked with its sender");
     }
 
     @Test
