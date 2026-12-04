@@ -483,7 +483,7 @@ public final class HttpAdapter implements Receives, Sends {
                 out.headers().asMap().forEach((k, v) -> { if (!HOP_BY_HOP.contains(k)) req.putHeader(k, v); });
                 req.putHeader("content-length", String.valueOf(out.body().size()));
                 // Registered before the send, so it runs in the event-loop callback that delivers the response: nothing flows
-                // until reply() attached its handlers (the store resumes a 2xx reply, head() any other), which runs a deferred
+                // until reply() attached its handlers (the store resumes a 2xx reply, drain() any other), which runs a deferred
                 // task later; otherwise a small reply could end unheard in between ("Response already ended") and be sent again by a retry.
                 req.response().onSuccess(HttpClientResponse::pause);
                 return req.send(out.body().open());

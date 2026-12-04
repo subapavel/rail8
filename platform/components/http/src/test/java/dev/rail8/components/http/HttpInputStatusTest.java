@@ -93,8 +93,8 @@ class HttpInputStatusTest {
         failures.put("downstream-retryable", new NackException("partner is busy", true));
         failures.put("internal", new TestFault(Fault.Kind.INTERNAL, "stylesheet raised an error"));
         failures.put("no-fault", new IllegalStateException("boom"));
-        failures.put("partner-5xx", new HttpStatusException(500, "partner exploded"));
-        failures.put("partner-4xx", new HttpStatusException(404, "no such partner path"));
+        failures.put("partner-5xx", new HttpStatusException(500, "partner"));
+        failures.put("partner-4xx", new HttpStatusException(404, "partner"));
         input = parts.input("orders", "/in", 1024, (Envelope e) -> Future.<Ack>failedFuture(failures.get(e.headers().get("x-case"))));
         input.start().await();
 
