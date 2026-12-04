@@ -18,9 +18,23 @@ const USER_WORDS: Record<string, string> = {
   platform: 'secrets.user.platform',
 };
 
-/** A user of a secret in words, such as "Flow orders/order-in"; a kind of user the screen does not know shows its id. */
-export const userWords = ({ t }: Texts, user: SecretUser) =>
-  Object.hasOwn(USER_WORDS, user.kind) ? t(USER_WORDS[user.kind]!, { id: user.id }) : `${user.kind} ${user.id}`;
+/** The ids of the words of each kind of user that belongs to a package, each taking the user's `name` and its `package`. */
+const IN_PACKAGE_WORDS: Record<string, string> = {
+  flow: 'secrets.user.flowIn',
+  drain: 'secrets.user.drainIn',
+};
+
+/**
+ * A user of a secret in words: a flow, whose id is its package and its name joined by a slash, reads "Flow order-in in
+ * orders"; any other user, such as a connection, reads by its id; a kind of user the screen does not know shows its id.
+ */
+export function userWords({ t }: Texts, user: SecretUser): string {
+  const cut = user.id.lastIndexOf('/');
+  if (Object.hasOwn(IN_PACKAGE_WORDS, user.kind) && cut > 0) {
+    return t(IN_PACKAGE_WORDS[user.kind]!, { name: user.id.slice(cut + 1), package: user.id.slice(0, cut) });
+  }
+  return Object.hasOwn(USER_WORDS, user.kind) ? t(USER_WORDS[user.kind]!, { id: user.id }) : `${user.kind} ${user.id}`;
+}
 
 /** The users of a secret as tags, and how many more there are than `usedBy` names; `-` when it has none. */
 export function UsedBy({ usedBy, users }: { usedBy: readonly SecretUser[]; users: number }) {
