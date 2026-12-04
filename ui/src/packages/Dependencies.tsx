@@ -3,7 +3,6 @@ import { Alert, App, Badge, Button, Empty, Flex, Tooltip, Typography } from 'ant
 import { useState } from 'react';
 import { msg, say, useText, type Message, type Texts } from '../language';
 import { PackagesError, type Dependency, type PackagesApi, type PackageState } from './api';
-import { short } from './parts';
 
 /** A dependency's state as a status with its word, and what it means on hover: the status vocabulary. */
 const STATE: Record<Dependency['state'], { status: 'success' | 'warning' | 'error'; text: Message; hint: Message }> = {
@@ -24,27 +23,21 @@ function lockRefused({ t }: Texts, writable: boolean): string | null {
   return null;
 }
 
-/** A folder or repository at a commit, the commit short, with the whole id, and the content digest when given, on hover. */
-function At({ name, commit, content }: { name: string; commit: string | null; content?: string }) {
+/** A candidate by its folder, which says so when the folder has no commit. */
+function Candidate({ folder, head }: { folder: string; head: string | null }) {
   const { t } = useText();
   return (
     <Typography.Text>
-      {name}{' '}
-      {commit === null ? (
-        <Typography.Text type="secondary">{t('packages.dependency.noCommit')}</Typography.Text>
-      ) : (
-        <Typography.Text code title={content === undefined ? commit : `${commit}\n${content}`}>
-          {short(commit)}
-        </Typography.Text>
-      )}
+      {folder}
+      {head === null && <Typography.Text type="secondary"> {t('packages.dependency.noCommit')}</Typography.Text>}
     </Typography.Text>
   );
 }
 
 /**
- * The dependencies of the package `repository` in a titled card: each one's name and version from `package.yaml`, its
- * pin from `package.lock`, its candidate, the folder of the working folder that Lock would pin, at its `HEAD`, its
- * state, and the commit the node resolved for it when it runs the package. Lock, the card's action, is disabled with
+ * The dependencies of the package `repository` in a titled card: each one's name and version from `package.yaml`, the
+ * repository `package.lock` pins it to, its candidate, the folder of the working folder that Lock would pin, its
+ * state, and, when the node runs the package, whether the node resolved it to the pinned commit. Lock, the card's action, is disabled with
  * the reason as its title when the server takes no writes. Its pins are a notification and
  * its answer's state goes to `onState`; a refusal stays above the table, with the problems `rail8 lock` named, until it
  * is dismissed or Lock runs again. A refusal because the package or a candidate changed reads the package again.
@@ -76,7 +69,7 @@ export function DependenciesCard({ api, repository, state, writable, onState }: 
       notification.success({
         key: `lock:${repository}`,
         title: t('packages.lock.done', { count: answer.pins.length }),
-        description: answer.pins.map((p) => t('packages.lock.pin', { name: p.name, version: p.version, repository: p.repository, commit: short(p.commit) })).join('; '),
+        description: answer.pins.map((p) => t('packages.lock.pin', { name: p.name, version: p.version, repository: p.repository })).join('; '),
         duration: 8,
         role: 'status',
         closable: { 'aria-label': t('packages.lock.dismiss') },
@@ -142,8 +135,8 @@ export function DependenciesCard({ api, repository, state, writable, onState }: 
             columns={[
               { title: t('packages.dependency'), dataIndex: 'name' },
               { title: t('packages.version'), dataIndex: 'version', width: 112 },
-              { title: t('packages.pin'), key: 'pin', render: (_, d) => (d.pin === null ? '-' : <At name={d.pin.repository} commit={d.pin.commit} content={d.pin.content} />) },
-              { title: t('packages.dependency.candidate'), key: 'candidate', render: (_, d) => (d.candidate === null ? '-' : <At name={d.candidate.folder} commit={d.candidate.head} />) },
+              { title: t('packages.pin'), key: 'pin', render: (_, d) => (d.pin === null ? '-' : d.pin.repository) },
+              { title: t('packages.dependency.candidate'), key: 'candidate', render: (_, d) => (d.candidate === null ? '-' : <Candidate folder={d.candidate.folder} head={d.candidate.head} />) },
               {
                 title: t('packages.dependency.state'),
                 key: 'state',
@@ -158,14 +151,7 @@ export function DependenciesCard({ api, repository, state, writable, onState }: 
                 title: t('packages.dependency.running'),
                 key: 'running',
                 width: 112,
-                render: (_, d) =>
-                  d.running === undefined ? (
-                    '-'
-                  ) : (
-                    <Typography.Text code title={`${d.running.commit}\n${d.running.content}`}>
-                      {short(d.running.commit)}
-                    </Typography.Text>
-                  ),
+                render: (_, d) => (d.running === undefined ? '-' : d.running.commit === d.pin?.commit ? t('packages.dependency.running.pinned') : t('packages.dependency.running.other')),
               },
             ]}
           />

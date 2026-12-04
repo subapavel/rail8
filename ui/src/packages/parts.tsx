@@ -1,6 +1,6 @@
 import { ProTable } from '@ant-design/pro-components';
 import { Alert, Badge, Button, Flex, Tag, Tooltip, Typography, type DescriptionsProps } from 'antd';
-import { useCallback, useContext, type ReactNode } from 'react';
+import { useCallback, useContext } from 'react';
 import { ArtifactKinds } from '../artifacts';
 import { msg, say, useText, type Message, type Texts } from '../language';
 import { ReadSpinner } from '../ReadSpinner';
@@ -22,12 +22,6 @@ export const BUSY: Record<Exclude<Busy, null>, Message> = {
   bisect: msg('packages.busy.bisect'),
   conflict: msg('packages.busy.conflict'),
 };
-
-/** The `<code>` tag of a text: what it encloses, shown as code. */
-export const code = (chunks: ReactNode[]) => <Typography.Text code>{chunks}</Typography.Text>;
-
-/** The short form of a commit's id. */
-export const short = (id: string) => id.slice(0, 7);
 
 /** When `at` was, as its age with the time itself on hover. */
 export function Age({ at, now }: { at: string; now: Date }) {
@@ -271,14 +265,15 @@ export function PackageAlerts({ state }: { state: PackageState }) {
 
 /**
  * The files `changes` lists, dense, each row the artifact it is, by its name, folder and kind, opening its readable
- * change between the revisions `before` and `after`. With `choice`, each row has a tick box, ticked when
+ * change between the revisions `before` and `after`; an artifact of `artifacts` at a row's path is named by its id. With `choice`, each row has a tick box, ticked when
  * `choice.picked` holds its path, except a row whose index `differs`, which cannot be ticked; `choice.onPick` gets the
  * ticked paths after each tick.
  */
-export function ChangesTable({ api, repository, changes, before, after, onStale, label, choice }: {
+export function ChangesTable({ api, repository, changes, artifacts, before, after, onStale, label, choice }: {
   api: PackagesApi;
   repository: string;
   changes: Change[];
+  artifacts: readonly Artifact[];
   before: string | null;
   after: string;
   onStale: () => void;
@@ -287,7 +282,7 @@ export function ChangesTable({ api, repository, changes, before, after, onStale,
 }) {
   const texts = useText();
   const { t } = texts;
-  const shown = shownOf(texts, filesOf(changes));
+  const shown = shownOf(texts, filesOf(changes, artifacts));
   return (
     <ProTable<Change>
       aria-label={label}
@@ -338,7 +333,7 @@ export function CommitChanges({ api, repository, commit }: { api: PackagesApi; r
   return (
     <Flex vertical gap="small">
       {read.truncated && <Alert type="warning" showIcon title={t('packages.commit.changes.truncated', { max: MAX_LISTED })} />}
-      <ChangesTable api={api} repository={repository} changes={read.changes} before={parent} after={commit.id} onStale={ignore} label={t('packages.commit.changes', { subject: commit.subject })} />
+      <ChangesTable api={api} repository={repository} changes={read.changes} artifacts={[]} before={parent} after={commit.id} onStale={ignore} label={t('packages.commit.changes', { subject: commit.subject })} />
     </Flex>
   );
 }

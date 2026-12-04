@@ -2,7 +2,7 @@ import { parse } from 'yaml';
 import { msg, type Message } from '../language';
 import { leaves, same, type SettingChange } from '../leaves';
 
-/** One dependency that differs between two versions, by name: its version and its pin on each side, `none` when absent. */
+/** One dependency that differs between two versions, by name: its version and the repository it is pinned to on each side, `none` when absent. */
 export interface DependencyChange {
   name: string;
   status: 'added' | 'removed' | 'changed';
@@ -18,7 +18,8 @@ export interface DependencyChange {
  *   `modified` otherwise.
  * - `fields`: every top-level field but `dependencies`, leaf by leaf.
  * - `dependencies`: each dependency added, removed or changed, by name, in the newer version's order and then the
- *   older one's. A pin is `package.lock`'s repository, commit and content digest; `package.yaml` pins nothing.
+ *   older one's. A pin is `package.lock`'s repository, commit and content digest, of which a change shows the
+ *   repository alone; `package.yaml` pins nothing.
  */
 export interface PackageFileChanges {
   status: 'added' | 'deleted' | 'modified' | 'formatting' | 'same' | 'unreadable';
@@ -29,17 +30,17 @@ export interface PackageFileChanges {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** A pin on one line: the repository and the commit, then the content digest. */
-function pinOf(entry: Record<string, unknown>): string {
+/** A pin as it is compared, its repository, commit and content digest, and as it is shown, its repository; `none` for both when there is none. */
+function pinOf(entry: Record<string, unknown>): { pin: string; shown: string } {
   const { repository, commit, content } = entry;
-  if (repository === undefined && commit === undefined && content === undefined) return 'none';
-  return `${String(repository)} at ${String(commit)}, ${String(content)}`;
+  if (repository === undefined && commit === undefined && content === undefined) return { pin: 'none', shown: 'none' };
+  return { pin: JSON.stringify([repository, commit, content]), shown: String(repository) };
 }
 
 /** The dependencies of a version, by name, each with its version and pin. */
-function dependenciesOf(doc: Record<string, unknown> | null): Map<string, { version: string; pin: string }> {
+function dependenciesOf(doc: Record<string, unknown> | null): Map<string, { version: string; pin: string; shown: string }> {
   const list = doc !== null && Array.isArray(doc.dependencies) ? doc.dependencies : [];
-  return new Map(list.filter(isRecord).map((d) => [String(d.name), { version: d.version === undefined ? 'none' : String(d.version), pin: pinOf(d) }]));
+  return new Map(list.filter(isRecord).map((d) => [String(d.name), { version: d.version === undefined ? 'none' : String(d.version), ...pinOf(d) }]));
 }
 
 /** How the package file changed from `before` to `after`, each its text or null when the file has no version there, as {@link PackageFileChanges} describes. */
@@ -74,7 +75,7 @@ export function packageFileChanges(before: string | null, after: string | null):
       name,
       status: was === undefined ? 'added' : is === undefined ? 'removed' : 'changed',
       version: { before: was?.version ?? 'none', after: is?.version ?? 'none' },
-      pin: { before: was?.pin ?? 'none', after: is?.pin ?? 'none' },
+      pin: { before: was?.shown ?? 'none', after: is?.shown ?? 'none' },
     });
   }
   return { ...out, status: before === null ? 'added' : after === null ? 'deleted' : 'modified' };

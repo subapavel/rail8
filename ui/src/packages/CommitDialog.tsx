@@ -72,7 +72,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
 
   const ticked = (change: Change) => change.index !== 'differs' && (choices.get(change.path) ?? tickedAtFirst(change, open));
   const chosen = state.changes.filter(ticked);
-  const named = shownOf(texts, filesOf(state.changes));
+  const named = shownOf(texts, filesOf(state.changes, state.artifacts));
   const identity = state.identity;
 
   const commit = async (deploy: boolean) => {
@@ -148,7 +148,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
           ];
     return (
       <MountedModal title={t('packages.commit.committed')} onCancel={onClose} footer={footer} width={720}>
-        <Committed answer={shown.answer} head={shown.head} known={filesOf(state.changes)} />
+        <Committed answer={shown.answer} head={shown.head} known={filesOf(state.changes, state.artifacts)} />
       </MountedModal>
     );
   }
@@ -178,7 +178,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
           <Alert
             type="warning"
             showIcon
-            title={t('packages.commit.dirtied', { paths: phrasesOf(texts, dirtied, filesOf(state.changes)), count: dirtied.length })}
+            title={t('packages.commit.dirtied', { paths: phrasesOf(texts, dirtied, filesOf(state.changes, state.artifacts)), count: dirtied.length })}
           />
         )}
         {shown.kind === 'refused' && (
