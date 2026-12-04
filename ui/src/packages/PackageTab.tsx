@@ -97,7 +97,7 @@ function HistoryCard({ api, repository, state, now, onDeploy }: { api: PackagesA
         </Button>
       )}
     >
-      {read && commits.length === 0 ? <Empty description={t('packages.history.none')} /> : <HistoryTable api={api} repository={repository} commits={commits} loading={!read} host={state.deployed.host} now={now} onDeploy={onDeploy} />}
+      {read && commits.length === 0 ? <Empty description={t('packages.history.none')} /> : <HistoryTable api={api} repository={repository} commits={commits} loading={!read} now={now} onDeploy={onDeploy} />}
     </ProCard>
   );
 }

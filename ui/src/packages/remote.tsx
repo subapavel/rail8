@@ -3,8 +3,8 @@ import { useState, type ReactNode } from 'react';
 import { msg, say, useText, type Message, type Texts } from '../language';
 import { useWorkingFiles } from '../workingFiles';
 import { PackagesError, type PackagesApi, type PackageState } from './api';
-import { inside } from './data';
-import { BUSY, short } from './parts';
+import { phrasesOf } from './names';
+import { BUSY } from './parts';
 
 /** What the last fetch, pull or push gave that the page shows: nothing, a refusal with git's lines, or files a pull is kept from. */
 type Shown = { kind: 'none' } | { kind: 'refused'; title: Message; error: string; output?: string } | { kind: 'unsaved'; paths: string[]; show: () => void };
@@ -20,7 +20,7 @@ function remoteRefused(texts: Texts, action: 'fetch' | 'pull' | 'push', writable
   if (state.busy !== null) return t('packages.busy', { operation: say(texts, BUSY[state.busy]) });
   if (state.branch === null) return t('packages.detached');
   if (state.upstream === null) return t('packages.remote.noUpstream', { command: 'git push -u <remote> <branch>' }); // untranslated: a git command
-  if (action === 'push' && state.upstream.ahead === 0) return t('packages.push.nothing', { upstream: state.upstream.name });
+  if (action === 'push' && state.upstream.ahead === 0) return t('packages.push.nothing');
   return null;
 }
 
@@ -63,7 +63,7 @@ export function useRemote(api: PackagesApi, repository: string, state: PackageSt
       const upstream = answer.package?.upstream;
       return {
         package: answer.package,
-        done: upstream ? t('packages.fetch.done', { upstream: upstream.name, behind: upstream.behind, ahead: upstream.ahead }) : t('packages.fetch.doneAlone'),
+        done: upstream ? t('packages.fetch.done', { behind: upstream.behind, ahead: upstream.ahead }) : t('packages.fetch.doneAlone'),
       };
     });
 
@@ -86,8 +86,8 @@ export function useRemote(api: PackagesApi, repository: string, state: PackageSt
           answer.head === body.head
             ? t('packages.pull.nothing')
             : count === undefined
-              ? t('packages.pull.done', { commit: short(answer.head) })
-              : t('packages.pull.doneFiles', { commit: short(answer.head), count }),
+              ? t('packages.pull.done')
+              : t('packages.pull.doneFiles', { count }),
       };
     });
   };
@@ -97,7 +97,7 @@ export function useRemote(api: PackagesApi, repository: string, state: PackageSt
     const body = { branch: state.branch!, head: state.head.id, upstream: state.upstream?.name ?? null };
     void run('push', msg('packages.push.refused'), async () => {
       const answer = await api.push(repository, body);
-      return { package: answer.package, done: t('packages.push.done', { commit: short(answer.pushed.to), upstream: state.upstream?.name ?? answer.pushed.ref }) };
+      return { package: answer.package, done: t('packages.push.done') };
     });
   };
 
@@ -136,7 +136,7 @@ export function useRemote(api: PackagesApi, repository: string, state: PackageSt
         type="warning"
         showIcon
         title={t('packages.pull.unsaved')}
-        description={t('packages.pull.unsaved.description', { paths: shown.paths.map(inside).join(', '), count: shown.paths.length })}
+        description={t('packages.pull.unsaved.description', { paths: phrasesOf(texts, shown.paths, state?.artifacts ?? []), count: shown.paths.length })}
         closable={{ 'aria-label': t('packages.warning.dismiss'), onClose: () => setShown({ kind: 'none' }) }}
         action={<Button onClick={shown.show}>{t('packages.showTab')}</Button>}
       />

@@ -86,13 +86,14 @@ afterEach(() => {
 });
 
 describe('the Definition tab panes', () => {
-  test('shows the source and target messages in the table view: Structure, Occurrences, Type and Description', async () => {
+  test('shows the source and target messages by their names alone in the table view: Structure, Occurrences, Type and Description', async () => {
     await renderDefinition();
 
     await expect.element(pane('source').getByRole('heading', { level: 2, name: 'Order' })).toBeVisible();
-    await expect.element(pane('source')).toMatchTextContent('Source message');
-    await expect.element(pane('target')).toMatchTextContent('Target message');
-    await expect.element(pane('source').getByText('order.xsd')).toBeVisible();
+    await expect.element(pane('target').getByRole('heading', { level: 2, name: 'Order' })).toBeVisible();
+    for (const [side, title] of [['source', 'Source message'], ['target', 'Target message']] as const) {
+      expect(pane(side).element().querySelector('.ant-card-head')?.textContent).toBe(`${title}Order`);
+    }
     await expect.element(viewButton('source', 'Table')).toHaveAttribute('aria-pressed', 'true');
     const headers = fields('target').getByRole('columnheader');
     await expect.element(headers).toHaveLength(4);
@@ -443,13 +444,13 @@ describe('the Definition tab panes', () => {
     await expect.poll(() => store.getState().tab).toBe('signature');
   });
 
-  test('a JSON message shows its format as JSON and its value types as the service names them', async () => {
+  test('a JSON message shows no format and its value types as the service names them', async () => {
     const order = (await fakeApiClient().getMapping(MAPPING)).model;
     const json = { ...order, source: { ...order.source!, root: { json: '$' as const } }, target: { ...order.target!, root: { json: '$' as const } } };
     await renderDefinition({ api: fakeApiClient({ [MAPPING]: json }) });
 
-    await expect.element(pane('source').getByRole('button', { name: 'Change source message' })).toHaveTextContent('JSON');
     await expect.element(row('source', 'Note').getByRole('cell').nth(2)).toHaveTextContent('xs:string');
+    expect(pane('source').element().querySelector('.ant-card-head')?.textContent).not.toMatch(/JSON|XML|order\.xsd/);
   });
 
   test('a splitter dragged with the pointer keeps its new share', async () => {

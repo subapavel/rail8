@@ -321,7 +321,6 @@
   "studio.pane.filter": "{side, select, source {Filter source fields} other {Filter target fields}}",
   "studio.pane.findField": "Find a field",
   "studio.pane.findXsd": "Find in XSD",
-  "studio.pane.format": "{side, select, source {Choose source message format} other {Choose target message format}}",
   "studio.pane.loading": "{side, select, source {Loading the source structure…} other {Loading the target structure…}}",
   "studio.pane.mapping": "Mapping",
   "studio.pane.noMatch": "No matching fields.",

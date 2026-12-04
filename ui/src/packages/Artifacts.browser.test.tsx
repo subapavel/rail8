@@ -127,13 +127,14 @@ const names = () =>
     .map((r) => `${'  '.repeat(Number(r.className.match(/ant-table-row-level-(\d+)/)?.[1] ?? 0))}${r.querySelector('td')?.textContent ?? ''}`);
 
 describe('the artifacts of a package', () => {
-  test('are one tree of its folders, folders first, each folder with its namespace and every artifact with its kind', async () => {
+  test('are one tree of its folders, folders first, each folder by its name alone and every artifact with its kind', async () => {
     render(NESTED);
     await openArtifacts('orders');
     await expect.element(page.getByRole('heading', { level: 2, name: 'Artifacts' })).toBeVisible();
-    await expect.poll(names).toEqual(['billingurn:acme:billing', '  inbound', '    invoice', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt', 'package.yaml']);
-    await expect.element(row('billing').getByLabelText('Namespace urn:acme:billing')).toBeVisible();
+    await expect.poll(names).toEqual(['billing', '  inbound', '    invoice', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt', 'Package settings']);
+    expect(tree().element().textContent).not.toContain('urn:acme:billing');
     await expect.element(row('invoice')).toMatchTextContent(/Flow/);
+    await expect.element(tree().getByRole('row').filter({ hasText: 'Package settings' })).toMatchTextContent(/^Package settingsPackage/);
     await expect.element(tree().getByRole('row').filter({ hasText: 'orders-test' })).toMatchTextContent(/Test/);
     expect(page.getByRole('heading', { level: 2, name: 'Flows' }).elements()).toHaveLength(0);
   });
@@ -157,34 +158,38 @@ describe('the artifacts of a package', () => {
     await expect.element(button('New flow in orders within its own folder')).toBeVisible();
   });
 
-  test('filter by kind in one click and by text in names, paths and namespaces', async () => {
+  test('filter by kind in one click and by text in names only', async () => {
     render(NESTED);
     await openArtifacts('orders');
     const kinds = page.getByRole('radiogroup', { name: 'Kinds shown' });
     await kinds.getByText('Flows 2').click();
-    await expect.poll(names).toEqual(['billingurn:acme:billing', '  inbound', '    invoice', 'flows', '  orders']);
+    await expect.poll(names).toEqual(['billing', '  inbound', '    invoice', 'flows', '  orders']);
+    await kinds.getByText('Other 2').click();
+    await expect.poll(names).toEqual(['first.txt', 'Package settings']);
     await kinds.getByText('All').click();
 
-    const filter = page.getByRole('searchbox', { name: 'Filter by name, path or namespace' });
-    await filter.fill('acme:billing');
-    await expect.poll(names).toEqual(['billingurn:acme:billing', '  inbound', '    invoice']);
-    await filter.fill('tests/');
-    await expect.poll(names).toEqual(['tests', '  orders-test']);
-    await filter.fill('nothing like it');
-    await expect.element(page.getByText('No artifact matches the filter.')).toBeVisible();
+    const filter = page.getByRole('searchbox', { name: 'Filter by name' });
+    await filter.fill('BILL');
+    await expect.poll(names).toEqual(['billing', '  inbound', '    invoice']);
+    await filter.fill('orders');
+    await expect.poll(names).toEqual(['flows', '  orders', 'tests', '  orders-test']);
+    for (const text of ['acme:billing', 'tests/', 'orders.yaml']) {
+      await filter.fill(text);
+      await expect.element(page.getByText('No artifact matches the filter.')).toBeVisible();
+    }
   });
 
   test('keep the folders closed while the tab lives, and Expand all opens them', async () => {
     render(NESTED);
     await openArtifacts('orders');
     await row('billing').getByRole('button', { name: /expand|collapse/i }).click();
-    await expect.poll(names).toEqual(['billingurn:acme:billing', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt', 'package.yaml']);
+    await expect.poll(names).toEqual(['billing', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt', 'Package settings']);
     await page.getByRole('tab', { name: /^Changes/ }).click();
     await page.getByRole('tab', { name: /^Artifacts \(\d+\)$/ }).click();
-    await expect.poll(names).toEqual(['billingurn:acme:billing', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt', 'package.yaml']);
+    await expect.poll(names).toEqual(['billing', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt', 'Package settings']);
 
     await button('Collapse all').click();
-    await expect.poll(names).toEqual(['billingurn:acme:billing', 'endpoints', 'flows', 'tests', 'first.txt', 'package.yaml']);
+    await expect.poll(names).toEqual(['billing', 'endpoints', 'flows', 'tests', 'first.txt', 'Package settings']);
     await button('Expand all').click();
     await expect.poll(names).toHaveLength(11);
   });
@@ -209,10 +214,11 @@ describe('the artifacts of a package', () => {
     await dialog.getByRole('button', { name: 'Create' }).click();
 
     await expect.element(dialog).not.toBeInTheDocument();
-    await expect.element(row('outbound').getByLabelText('Namespace urn:acme:billing:out')).toBeVisible();
     await expect.element(button('outbound')).toHaveAttribute('aria-pressed', 'true');
     await expect.element(button('New flow in orders within "billing/outbound"')).toBeVisible();
     await expect.element(tree().getByRole('row').filter({ hasText: 'outbound' })).toMatchTextContent(/Added/);
+    await button('Edit folder billing/outbound…').click();
+    await expect.element(page.getByRole('dialog', { name: 'Folder billing/outbound' }).getByRole('textbox', { name: 'Namespace' })).toHaveValue('urn:acme:billing:out');
   });
 
   test('Edit folder… sets the namespace of a folder, keeping what else its folder.yaml says', async () => {
@@ -225,14 +231,17 @@ describe('the artifacts of a package', () => {
     const dialog = page.getByRole('dialog', { name: 'Folder flows' });
     await dialog.getByRole('textbox', { name: 'Namespace' }).fill('urn:acme:orders');
     await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect.element(row('flows').getByLabelText('Namespace urn:acme:orders')).toBeVisible();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await button('Edit folder flows…').click();
+    await expect.element(page.getByRole('dialog', { name: 'Folder flows' }).getByRole('textbox', { name: 'Namespace' })).toHaveValue('urn:acme:orders');
+    await page.getByRole('dialog', { name: 'Folder flows' }).getByRole('button', { name: 'Cancel' }).click();
 
     await button('Edit folder billing…').click();
     const billing = page.getByRole('dialog', { name: 'Folder billing' });
     await expect.element(billing.getByRole('textbox', { name: 'Namespace' })).toHaveValue('urn:acme:billing');
     await billing.getByRole('textbox', { name: 'Namespace' }).fill('urn:acme:invoices');
     await billing.getByRole('button', { name: 'Save' }).click();
-    await expect.element(row('billing').getByLabelText('Namespace urn:acme:invoices')).toBeVisible();
+    await expect.element(billing).not.toBeInTheDocument();
     const written = await api.file('orders', 'work', 'orders/billing/folder.yaml');
     expect('text' in written && written.text).toBe('# the billing of orders\nschemaVersion: 1\nkind: folder\nnamespace: urn:acme:invoices\n');
   });
@@ -257,12 +266,13 @@ describe('the artifacts of the demo package', () => {
     const structures = shown.indexOf('  structures');
     expect(shown.slice(structures, structures + 4)).toEqual(['  structures', '    greeting', '      greeting.xsd', '      person.schema.json']);
     const line = (name: string) => tree().getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
-    await expect.element(line('acme-erp.yaml')).toMatchTextContent(/^acme-erp\.yamlFile-/);
-    await expect.element(line('person.schema.json')).toMatchTextContent(/greeting\/mappings\/greeting\.mapping\.json/);
-    await expect.element(line('notes.md')).toMatchTextContent(/^notes\.mdFile-/);
+    await expect.element(line('acme-erp.yaml')).toMatchTextContent(/^acme-erp\.yamlOther-/);
+    await expect.element(line('person.schema.json')).toMatchTextContent(/^person\.schema\.jsonOtherMapping greeting in demo--$/);
+    expect(line('person.schema.json').element().textContent).not.toContain('greeting.mapping.json');
+    await expect.element(line('notes.md')).toMatchTextContent(/^notes\.mdOther-/);
   });
 
-  test('keep in every filter each row on one line: a long name in a nested folder keeps its indent, a folder with a namespace its toggle, name and namespace', async () => {
+  test('keep in every filter each row on one line: a long name in a nested folder keeps its indent, a folder its toggle and name', async () => {
     const long = 'a-folder-whose-name-is-longer-than-any-name-column-could-hold-at-this-width-of-the-screen';
     const longFile = 'a-structure-whose-name-is-longer-than-any-name-column-could-hold-at-this-width.xsd';
     render({ clones: [{ ...DEMO.clones![0]!, files: { ...DEMO.clones![0]!.files, [`docs/${long}/folder.yaml`]: 'schemaVersion: 1\nkind: folder\nnamespace: urn:rail8:demo:long\n', [`docs/${long}/${longFile}`]: '<xs:schema/>\n' } }] });
@@ -270,18 +280,17 @@ describe('the artifacts of the demo package', () => {
     const box = (locator: { element: () => Element }) => locator.element().getBoundingClientRect();
     const middle = (locator: { element: () => Element }) => box(locator).top + box(locator).height / 2;
     const name = (text: string) => tree().getByText(text, { exact: true });
-    const namespaced = tree().getByRole('row').filter({ has: page.getByLabelText('Namespace urn:rail8:demo:greeting') });
-    for (const filter of ['All', /^Files \d+$/]) {
+    const folderRow = (name: string) => tree().getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) }).first();
+    const greeting = folderRow('greeting');
+    for (const filter of ['All', /^Other \d+$/]) {
       await page.getByRole('radiogroup', { name: 'Kinds shown' }).getByText(filter).click();
       await expect.element(name('invoice-to-partner.xsl')).toBeVisible();
       expect(box(name('invoice-to-partner.xsl')).left).toBeCloseTo(box(name('invoice.xsd')).left, 0);
       expect(box(name('person.schema.json')).left).toBeCloseTo(box(name('greeting.xsd')).left, 0);
       expect(box(name('person.schema.json')).left).toBeGreaterThan(box(tree().getByRole('button', { name: 'systems', exact: true })).left);
-      const toggle = namespaced.getByRole('button', { name: /expand|collapse/i });
-      for (const part of [namespaced.getByRole('button', { name: 'greeting', exact: true }), namespaced.getByLabelText('Namespace urn:rail8:demo:greeting')]) {
-        expect(Math.abs(middle(part) - middle(toggle))).toBeLessThan(6);
-      }
-      const longRow = tree().getByRole('row').filter({ has: page.getByLabelText('Namespace urn:rail8:demo:long') });
+      const toggle = greeting.getByRole('button', { name: /expand|collapse/i });
+      expect(Math.abs(middle(greeting.getByRole('button', { name: 'greeting', exact: true })) - middle(toggle))).toBeLessThan(6);
+      const longRow = folderRow(long);
       expect(Math.abs(middle(longRow.getByRole('button', { name: long, exact: true })) - middle(longRow.getByRole('button', { name: /expand|collapse/i })))).toBeLessThan(6);
       expect(box(name(longFile)).left).toBeGreaterThan(box(longRow.getByRole('button', { name: long, exact: true })).left);
       expect(box(name(longFile)).height).toBeLessThan(box(name('notes.md')).height * 1.5);

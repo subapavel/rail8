@@ -85,12 +85,11 @@ test('@stack the real node: edit a flow, commit it, deploy the commit, and a mes
   await commit.getByLabel('Message', { exact: true }).fill('Say hi');
   await commit.getByRole('button', { name: 'Commit and deploy' }).click();
 
-  const deploy = page.getByRole('dialog', { name: /^Deploy [0-9a-f]{7} to / });
-  await expect(deploy.getByText(/^The check passed\. .* runs nothing of this repository yet\.$/)).toBeVisible();
+  const deploy = page.getByRole('dialog', { name: 'Deploy to this node' });
+  await expect(deploy.getByText('The check passed. This node runs nothing of this repository yet.')).toBeVisible();
   await expect(deploy.getByRole('row', { name: /^Adds/ })).toContainText(`${NAME}/greet`);
   await deploy.getByRole('button', { name: 'Deploy', exact: true }).click();
-  const head = git('rev-parse', 'HEAD').toString().trim();
-  await expect(deploy.getByText(new RegExp(`runs ${head.slice(0, 7)}\\.$`))).toBeVisible();
+  await expect(deploy.getByText('This node runs the commit now.')).toBeVisible();
   await deploy.getByText('Close', { exact: true }).click();
   await expect(page.getByLabel(NAME, { exact: true }).getByText('Deployed', { exact: true }).last()).toBeVisible();
 
