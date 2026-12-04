@@ -1104,6 +1104,28 @@ so it cannot act after others think it dead. A node replaced by a newer start of
   generation waits behind the same barrier. The node that deploys reads that barrier on its deploy
   lock's own connection, inside the deploy, with the same statement the other nodes read through the
   work pool, so a deploy never waits for a pool connection that its own transaction holds.
+- **Inputs in rounds** (an adapter's `ROUNDS` input, with the flow's `from.schedule`). The place is
+  held for one round at a time, not between rounds: a node's queue claims the place when its next
+  round is due by the row's slots, and the grant hands the round with it. The node builds the part once
+  per generation, and for each grant runs one round on a virtual thread with its window open; the
+  input takes an arrival only while the round runs, its window is open, the holding is held and the
+  fence is open. The window closes at the first of 10 minutes after the round's start, the start of
+  the generation's stop, or the fence closing. A body already streaming in when it closes still
+  reaches the flow, and the round ends once each delivery counted from its first check has its `Ack`;
+  an arrival never delivered lapses with its round. The node then releases the holding with the
+  round's result: a round cut by the 10 minutes continues at once, one that threw is retried after
+  1, 2, 4, 8, 16 and then 30 s by the failures in a row, and any other waits for its next slot. A
+  stop closes the window, waits for the round, releases its holding and then stops the part once. A
+  round that has not returned one minute after its window closed logs an ERROR naming the node, and
+  keeps the input held until it returns or the node restarts; the round is never interrupted. Each
+  round logs DEBUG at its start, and at its end INFO when it found messages or failed, WARNING for the
+  first failure in a row, DEBUG otherwise. A node that runs alone (dev, tools) runs rounds by the
+  schedule its flows give, from the first claim of each schedule on.
+  Measured cost of 100 inputs at `every: 1s` on 3 nodes (`bench/RESULTS.md`, Postgres 18.6 as the
+  image ships it, 4 vCPU): 100 rounds a second, from 3 ticks a second (one per node, each claiming
+  all 100 places, tick p50 5.3 ms, p99 13–18 ms) and 100 releases a second (p50 0.7 ms, p99 1.6 ms):
+  about 103 commits, 200 row updates (all of them HOT) and 45 KB of WAL a second, and 2–4 % of one
+  core of the Postgres server. Per message there is no statement: the checks are in memory.
 - **Deploys** (part 4). One deploy or undeploy at a time per pool, under a Postgres advisory lock that
   a dead node frees with its connection. Every node follows the records every 5 s and writes what it
   runs, which any node answers for the pool; a node whose lease ended drops out of that answer. A removed
