@@ -79,6 +79,7 @@
   "frame.quickOpen.reading": "Načítají se artefakty pracovní složky",
   "frame.quickOpen.shortcut": "Rychle otevřít (Ctrl+K nebo ⌘K)",
   "frame.quickOpen.unread": "Artefakty se nepodařilo načíst: {reason}",
+  "frame.row.more": "Další akce",
   "frame.screens": "Obrazovky",
   "frame.session.answered": "UI server odpověděl {status}",
   "frame.session.late": "UI server neodpověděl do {seconds} s",

@@ -79,6 +79,7 @@
   "frame.quickOpen.reading": "Читаются артефакты рабочей папки",
   "frame.quickOpen.shortcut": "Быстрое открытие (Ctrl+K или ⌘K)",
   "frame.quickOpen.unread": "Не удалось прочитать артефакты: {reason}",
+  "frame.row.more": "Другие действия",
   "frame.screens": "Экраны",
   "frame.session.answered": "UI-сервер ответил {status}",
   "frame.session.late": "UI-сервер не ответил за {seconds} с",

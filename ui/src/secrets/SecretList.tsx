@@ -1,15 +1,18 @@
-import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { ProCard, ProTable } from '@ant-design/pro-components';
-import { Alert, App, Badge, Button, Descriptions, Flex, Space, Table, Typography } from 'antd';
+import { Alert, App, Button, Descriptions, Flex, Table, Typography } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { instant, useText } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
-import { Allowed } from '../SessionGate';
+import { ActionIcon, KindWord, RowActions, StateTag, UserName, type KindName } from '../rows';
+import { Allowed, useAccess } from '../SessionGate';
 import { KINDS, type KeyState, type MissingSecret, type NodeKeys, type SecretEntry, type SecretKind, type SecretList as Listed, type SecretsApi } from './api';
 import { DeleteSecretDialog } from './DeleteSecretDialog';
 import { kindWords, UsedBy } from './parts';
 import { SecretDialog } from './SecretDialog';
+
+/** The icon of each kind of secret. */
+const KIND_ICONS: Record<SecretKind, KindName> = { value: 'value', credentials: 'credentials', 'key-pair': 'keyPair' };
 
 /** The secrets on one page of the list. */
 const PAGE_SIZE = 25;
@@ -39,6 +42,7 @@ export function SecretList({ api }: { api: SecretsApi }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const refresh = useCallback(() => setAsked((n) => n + 1), []);
   const { notification } = App.useApp();
+  const access = useAccess();
   const texts = useText();
   const { t } = texts;
 
@@ -82,11 +86,11 @@ export function SecretList({ api }: { api: SecretsApi }) {
             <Typography.Text key="node" type="secondary">
               {t('secrets.node', { node: list.node })}
             </Typography.Text>,
-            <Button key="refresh" icon={<ReloadOutlined aria-hidden />} onClick={refresh}>
+            <Button key="refresh" icon={<ActionIcon name="refresh" />} onClick={refresh}>
               {t('secrets.refresh')}
             </Button>,
             <Allowed key="new" action="secret.write">
-              <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setDialog({ kind: 'create' })}>
+              <Button type="primary" icon={<ActionIcon name="new" />} onClick={() => setDialog({ kind: 'create' })}>
                 {t('secrets.new')}
               </Button>
             </Allowed>,
@@ -96,7 +100,6 @@ export function SecretList({ api }: { api: SecretsApi }) {
             {
               title: t('secrets.name'),
               dataIndex: 'name',
-              width: 220,
               render: (_, entry) => (
                 <Flex vertical gap="small" align="flex-start">
                   <Typography.Text>{entry.name}</Typography.Text>
@@ -104,39 +107,38 @@ export function SecretList({ api }: { api: SecretsApi }) {
                 </Flex>
               ),
             },
-            { title: t('secrets.kind'), dataIndex: 'kind', width: 150, render: (_, entry) => kindWords(texts, entry.kind) },
-            { title: t('secrets.scope'), dataIndex: 'scope', width: 110, render: (_, entry) => (entry.scope === 'installation' ? t('secrets.scope.installation') : entry.scope) },
+            { title: t('secrets.kind'), dataIndex: 'kind', className: 'rail8-nowrap', render: (_, entry) => <KindWord kind={KIND_ICONS[entry.kind]} text={kindWords(texts, entry.kind)} /> },
+            { title: t('secrets.scope'), dataIndex: 'scope', className: 'rail8-nowrap', render: (_, entry) => (entry.scope === 'installation' ? t('secrets.scope.installation') : entry.scope) },
             { title: t('secrets.usedBy'), key: 'usedBy', render: (_, entry) => <UsedBy usedBy={entry.usedBy} users={entry.users} /> },
             {
               title: t('secrets.state'),
               key: 'state',
-              width: 120,
+              className: 'rail8-nowrap',
               render: (_, entry) =>
-                entry.unreadable ? <Badge status="error" text={t('secrets.unreadable')} /> : <Badge status="success" text={t('secrets.readable')} />,
+                entry.unreadable ? <StateTag status="error" text={t('secrets.unreadable')} /> : <StateTag status="success" text={t('secrets.readable')} />,
             },
             {
               title: t('secrets.changed'),
               key: 'changed',
-              width: 240,
-              render: (_, entry) => t('secrets.changedBy', { by: entry.changedBy, at: instant(texts, entry.changedAt) }),
+              className: 'rail8-nowrap',
+              render: (_, entry) => (
+                <Flex vertical>
+                  <UserName name={entry.changedBy} />
+                  <Typography.Text type="secondary">{instant(texts, entry.changedAt)}</Typography.Text>
+                </Flex>
+              ),
             },
             {
               title: t('secrets.actions'),
               key: 'actions',
-              width: 170,
+              className: 'rail8-nowrap',
               render: (_, entry) => (
-                <Space size={0}>
-                  <Allowed action="secret.write">
-                    <Button type="link" size="small" onClick={() => setDialog({ kind: 'overwrite', entry })}>
-                      {t('secrets.overwrite.open')}
-                    </Button>
-                  </Allowed>
-                  <Allowed action="secret.delete">
-                    <Button type="link" size="small" danger onClick={() => setDialog({ kind: 'delete', entry })}>
-                      {t('secrets.delete.open')}
-                    </Button>
-                  </Allowed>
-                </Space>
+                <RowActions
+                  actions={[
+                    { key: 'overwrite', icon: 'edit', label: t('secrets.overwrite.open'), may: access('secret.write'), run: () => setDialog({ kind: 'overwrite', entry }) },
+                    { key: 'delete', icon: 'delete', label: t('secrets.delete.open'), danger: true, may: access('secret.delete'), run: () => setDialog({ kind: 'delete', entry }) },
+                  ]}
+                />
               ),
             },
           ]}
@@ -155,13 +157,19 @@ export function SecretList({ api }: { api: SecretsApi }) {
               {
                 title: t('secrets.actions'),
                 key: 'actions',
-                width: 170,
+                width: 230,
                 render: (_, missing) => (
-                  <Allowed action="secret.write">
-                    <Button type="link" size="small" onClick={() => setDialog({ kind: 'create', name: missing.name, kinds: kindsOf(missing) })}>
-                      {t('secrets.missing.create')}
-                    </Button>
-                  </Allowed>
+                  <RowActions
+                    actions={[
+                      {
+                        key: 'create',
+                        icon: 'new',
+                        label: t('secrets.missing.create'),
+                        may: access('secret.write'),
+                        run: () => setDialog({ kind: 'create', name: missing.name, kinds: kindsOf(missing) }),
+                      },
+                    ]}
+                  />
                 ),
               },
             ]}
@@ -206,9 +214,9 @@ function CertificateEnd({ entry }: { entry: SecretEntry }) {
   if (facts?.certificate === undefined || facts.notAfter === undefined) return null;
   const at = instant(texts, facts.notAfter);
   return facts.certificate === 'ended' ? (
-    <Badge status="error" text={texts.t('secrets.certificate.ended', { at })} />
+    <StateTag status="error" text={texts.t('secrets.certificate.ended', { at })} />
   ) : (
-    <Badge status="warning" text={texts.t('secrets.certificate.ending', { at })} />
+    <StateTag status="warning" text={texts.t('secrets.certificate.ending', { at })} />
   );
 }
 
@@ -256,11 +264,11 @@ function KeyCards({ state }: { state: KeyState }) {
   const differing = state.nodes.filter((node) => !node.joined || node.key !== most).map((node) => node.node);
   const common =
     state.common !== null ? (
-      <Badge status="success" text={t('secrets.key.same')} />
+      <StateTag status="success" text={t('secrets.key.same')} />
     ) : most !== null && differing.length > 0 ? (
-      <Badge status="warning" text={t('secrets.key.differsOn', { nodes: differing.join(', ') })} />
+      <StateTag status="warning" text={t('secrets.key.differsOn', { nodes: differing.join(', ') })} />
     ) : (
-      <Badge status="warning" text={t('secrets.key.differ')} />
+      <StateTag status="warning" text={t('secrets.key.differ')} />
     );
   return (
     <>
@@ -275,15 +283,15 @@ function KeyCards({ state }: { state: KeyState }) {
               label: t('secrets.key.rows'),
               children:
                 state.rowsUnderAnotherKey === 0 ? (
-                  <Badge status="success" text={t('secrets.key.rows.none')} />
+                  <StateTag status="success" text={t('secrets.key.rows.none')} />
                 ) : (
-                  <Badge status="processing" text={t('secrets.key.rows.some', { count: state.rowsUnderAnotherKey })} />
+                  <StateTag status="processing" text={t('secrets.key.rows.some', { count: state.rowsUnderAnotherKey })} />
                 ),
             },
             {
               key: 'previous',
               label: t('secrets.key.previous'),
-              children: state.previousSet ? <Badge status="warning" text={t('secrets.key.previous.set')} /> : <Badge status="success" text={t('secrets.key.previous.unset')} />,
+              children: state.previousSet ? <StateTag status="warning" text={t('secrets.key.previous.set')} /> : <StateTag status="success" text={t('secrets.key.previous.unset')} />,
             },
           ]}
         />
@@ -303,11 +311,11 @@ function KeyCards({ state }: { state: KeyState }) {
               key: 'key',
               render: (_, node) =>
                 !node.joined ? (
-                  <Badge status="default" text={t('secrets.key.notJoined')} />
+                  <StateTag status="default" text={t('secrets.key.notJoined')} />
                 ) : node.key !== null && node.key === most ? (
-                  <Badge status="success" text={t('secrets.key.current.same')} />
+                  <StateTag status="success" text={t('secrets.key.current.same')} />
                 ) : (
-                  <Badge status="warning" text={t('secrets.key.current.differs')} />
+                  <StateTag status="warning" text={t('secrets.key.current.differs')} />
                 ),
             },
             { title: t('secrets.key.previousOf'), key: 'previous', render: (_, node) => t(node.previous === null ? 'secrets.key.previous.unset' : 'secrets.key.previousOf.set') },
