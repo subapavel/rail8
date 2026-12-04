@@ -5,7 +5,7 @@ import { Page } from '../Page';
 import type { SystemConnection, SystemEntry, SystemsApi } from './api';
 import { connectionName, NotRead, partnerOf, RefreshButton, State, systemTitle, useSystems } from './parts';
 
-/** What a connection's row opens to: its type, its state, its description, and its key, small, to copy into a flow file. */
+/** What a connection's row opens to: its type, its state in the environment and its whole description. */
 function ConnectionFacts({ connection }: { connection: SystemConnection }) {
   const { t } = useText();
   return (
@@ -27,16 +27,6 @@ function ConnectionFacts({ connection }: { connection: SystemConnection }) {
           label: t('systems.description'),
           span: 2,
           children: connection.description || '-',
-        },
-        {
-          key: 'key',
-          label: t('systems.connection.key'),
-          span: 2,
-          children: (
-            <Typography.Text type="secondary" code copyable={{ tooltips: [t('systems.copy'), t('systems.copied')] }}>
-              {connection.key}
-            </Typography.Text>
-          ),
         },
       ]}
     />

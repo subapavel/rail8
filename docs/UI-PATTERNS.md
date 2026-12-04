@@ -6,6 +6,14 @@ How a screen of the Rail8 UI (`ui/`) looks and behaves. The frame and the pages 
 show both side by side. Every component is antd 6 or ProComponents v3, every size and colour a design token, in the
 compact size and in both themes.
 
+## What a screen shows
+
+A screen shows objects, their names and how they relate, as a person thinks of them: a partner with its systems, a
+system with its connections, a flow that uses a connection. It never shows how they are stored: no composed key, no
+path, no kind of file and no layout of folders, not as a column, not in a detail, not even small. Where a person seems
+to need an internal identifier, to copy it or to search by it, the screen leaves it out and the case goes to the owner.
+What a person wants to do in the UI is not refused because of how the thing is stored.
+
 ## The frame
 
 `ui/src/Shell.tsx` draws the frame with ProLayout; screens never draw it.
