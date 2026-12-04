@@ -9,7 +9,7 @@ import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
-import { account, byAttempt, duration, flowWords, INGRESS, latestState, type Row, type WaitReason } from './progress';
+import { account, byAttempt, duration, flowWords, INGRESS, latestState, mediaWords, type Row, type WaitReason } from './progress';
 
 export interface MessageViewProps {
   api: AdminApi;
@@ -336,10 +336,11 @@ function PayloadsTable({ api, id, steps, opened, onOpened }: PayloadsTableProps)
 
 type PayloadLoad = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'loaded'; payload: Payload };
 
-/** The payload after one step of one attempt, read when it shows: its content type and size and its text, the first part only when it is large. */
+/** The payload after one step of one attempt, read when it shows: its media type in words and its size and its text, the first part only when it is large. */
 function PayloadView({ api, id, step }: { api: AdminApi; id: string; step: StepRecord }) {
   const [load, setLoad] = useState<PayloadLoad>({ kind: 'loading' });
-  const { t } = useText();
+  const texts = useText();
+  const { t } = texts;
 
   useEffect(() => {
     let current = true;
@@ -362,7 +363,7 @@ function PayloadView({ api, id, step }: { api: AdminApi; id: string; step: StepR
       {load.kind === 'failed' && <Alert showIcon type="error" title={t('messages.payload.unread')} description={load.message} />}
       {load.kind === 'loaded' && (
         <Flex vertical gap="small">
-          <Typography.Text type="secondary">{t('messages.payload.facts', { type: load.payload.contentType, size: step.body.size })}</Typography.Text>
+          <Typography.Text type="secondary">{t('messages.payload.facts', { type: mediaWords(texts, load.payload.contentType), size: step.body.size })}</Typography.Text>
           {!load.payload.complete && <Alert showIcon type="info" title={t('messages.payload.part', { shown: PAYLOAD_SHOWN, size: step.body.size })} />}
           <pre className="rail8-payload">{load.payload.text}</pre>
         </Flex>

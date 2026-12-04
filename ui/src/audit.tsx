@@ -55,6 +55,10 @@ export const AUDIT_ACTIONS: readonly string[] = [
   'config.stop',
   'config.mocks',
   'config.import',
+  'secret.create',
+  'secret.overwrite',
+  'secret.delete',
+  'secret.key-changed',
 ];
 
 /** The words of the act `id` in `texts`' language; an act the list does not know shows its id. */
@@ -81,6 +85,7 @@ const SINGLE_SUBJECTS: Record<string, string> = {
   'emergency-key': 'audit.subject.emergencyKey',
   'config/mocks': 'audit.subject.mocks',
   'config/import': 'audit.subject.import',
+  'secret-store': 'audit.subject.secretStore',
 };
 
 /**
@@ -92,12 +97,14 @@ const SINGLE_SUBJECTS: Record<string, string> = {
  * - `config/connection/acme/erp/rest`, a connection of a system of a partner: "Connection rest of erp (acme)"; without
  *   the partner, `config/connection/erp/rest`: "Connection rest of erp";
  * - `config/system/acme/erp`, a system of a partner: "System erp (acme)"; without the partner: "System erp";
- * - `token-ceiling`, `emergency-key`, `config/mocks` and `config/import`: "The longest life of a token", "Emergency key",
- *   "Mocks" and "Configuration".
+ * - `work/991`, a row of the queue held or lost, by the message `detail` names: "Message m-7f3a";
+ * - `token-ceiling`, `emergency-key`, `config/mocks`, `config/import` and `secret-store`: "The longest life of a token",
+ *   "Emergency key", "Mocks", "Configuration" and "The secret store".
  * A subject of another shape shows as it is.
  */
-export function auditSubject({ t }: Texts, subject: string): string {
+export function auditSubject({ t }: Texts, subject: string, detail: Record<string, unknown> = {}): string {
   if (Object.hasOwn(SINGLE_SUBJECTS, subject)) return t(SINGLE_SUBJECTS[subject]!);
+  if (subject.startsWith('work/') && typeof detail.messageId === 'string') return t('audit.subject.message', { name: detail.messageId });
   const cut = subject.indexOf('/');
   const kind = subject.slice(0, cut);
   const key = subject.slice(cut + 1);
