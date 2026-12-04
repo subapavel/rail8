@@ -88,12 +88,13 @@ public final class Cli {
               key new
                   print a new emergency key, rail8k_ and 43 base64url characters, for the node's RAIL8_ADMIN_TOKEN while the
                   first administrator is made or administrators are locked out; unset it on the node afterwards
-              new-adapter <dir> --scheme <scheme> [--package <java package>]
+              new-adapter <dir> --scheme <scheme> [--package <package>] [--language java|kotlin|groovy]
                   write the skeleton of a new adapter into <dir>, which must not exist or be empty, as a git repository
                   with one commit: its Maven build, the adapter of type <scheme> with its description and forms, the
                   contract tests of the adapter and of its mock, its own tests, and a package that uses it; it builds and passes
                   the contract suite as written, over HTTP, the protocol to replace (scheme: a lower-case letter, then
-                  lower-case letters and digits, not a scheme the node has; package: --package, else com.example.<scheme>)
+                  lower-case letters and digits, not a scheme the node has; package: --package, else com.example.<scheme>;
+                  language: --language, else java)
               help
                   print this text, with the command each module brings
               <module> [arguments]
@@ -157,7 +158,7 @@ public final class Cli {
                 }
                 case "lock" -> Lock.run(options("lock", args, Set.of("--deps")), out);
                 case "new-adapter" -> {
-                    Options options = parse("new-adapter", args, Set.of("--scheme", "--package"));
+                    Options options = parse("new-adapter", args, Set.of("--scheme", "--package", "--language"));
                     if (options.dir() == null) throw new Usage("new-adapter: the adapter directory is missing");
                     yield NewAdapter.run(options, modules, out);
                 }

@@ -31,8 +31,9 @@ import java.util.stream.Stream;
 import javax.lang.model.SourceVersion;
 
 /**
- * {@code rail8 new-adapter <dir> --scheme <scheme> [--package <java package>]}: writes the skeleton of a new adapter into
- * {@code <dir>}, which must not exist or be empty. The skeleton is the sample adapter, the webhook adapter, under the new names:
+ * {@code rail8 new-adapter <dir> --scheme <scheme> [--package <package>] [--language java|kotlin|groovy]}: writes the skeleton of
+ * a new adapter into {@code <dir>}, which must not exist or be empty. The skeleton is the sample adapter, the webhook adapter, in
+ * the language of {@code --language}, else Java, under the new names:
  * its Maven build, the adapter with its description, forms and their translations, the service file that names it, the
  * contract tests of the adapter and of its mock, the adapter's own tests, the recorded connection form, and a package that uses it ({@code package/}). It
  * builds and passes the contract suite as written; its HTTP code is what the developer replaces with their protocol. {@code <dir>} is made a git
@@ -44,14 +45,27 @@ import javax.lang.model.SourceVersion;
  * keyword, not {@code rail8} (the skeleton's HTTP prefix is {@code /<scheme>}, and {@code /rail8} is the platform's), not
  * {@code step} (the text keys of the steps start with it), and not the
  * scheme of an adapter or component the node ships or of the platform's mock. The class names start with the scheme,
- * its first letter upper-cased ({@code acme}: {@code AcmeAdapter}, {@code AcmeAdapterTest}). The Java package, also the Maven group,
- * is {@code --package}, else {@code com.example.<scheme>}. A wrong scheme, package or directory is a usage error, exit 2, nothing
- * written; done, it prints what it wrote and the next commands, exit 0.
+ * its first letter upper-cased ({@code acme}: {@code AcmeAdapter}, {@code AcmeAdapterTest}). The package, also the Maven group,
+ * is {@code --package}, else {@code com.example.<scheme>}. The Java sample has tests of its own besides the contract tests; the
+ * Kotlin and Groovy samples have the contract tests, and their jar carries their language's runtime, which the node does not
+ * have. A wrong scheme, package, language or directory is a usage error, exit 2, nothing written; done, it prints what it wrote
+ * and the next commands, exit 0.
  */
 final class NewAdapter {
 
-    /** Where the sample adapter's files are on the class path: the build copies them there. */
-    static final String TEMPLATE = "/adapter-template";
+    /** Where the sample adapter's files are on the class path, by language: the build copies them there. */
+    static final Map<String, String> TEMPLATES = Map.of(
+            "java", "/adapter-template",
+            "kotlin", "/adapter-template-kotlin",
+            "groovy", "/adapter-template-groovy");
+    /**
+     * The keywords of each language that a package name may not hold beside Java's, which {@link SourceVersion#isName} refuses:
+     * Kotlin's hard keywords and Groovy's reserved words.
+     */
+    private static final Map<String, Set<String>> KEYWORDS = Map.of(
+            "java", Set.of(),
+            "kotlin", Set.of("as", "fun", "in", "is", "object", "typealias", "typeof", "val", "var", "when"),
+            "groovy", Set.of("as", "def", "in", "trait", "var"));
     /** The longest scheme taken. */
     static final int SCHEME_MAX = 32;
     /** The longest Java package taken. */
@@ -72,9 +86,13 @@ final class NewAdapter {
         Path dir = options.dir();
         String scheme = options.value("--scheme").orElseThrow(() -> new Cli.Usage("new-adapter: --scheme is missing"));
         checkScheme(scheme, modules);
+        String language = options.value("--language").orElse("java");
+        String template = TEMPLATES.get(language);
+        if (template == null) throw new Cli.Usage("new-adapter: --language '" + language + "' is not one of " + new TreeSet<>(TEMPLATES.keySet()));
         String pkg = options.value("--package").orElse("com.example." + scheme);
-        if (pkg.length() > PACKAGE_MAX || !SourceVersion.isName(pkg)) {
-            throw new Cli.Usage("new-adapter: --package '" + pkg + "' is not a Java package name of at most " + PACKAGE_MAX + " characters");
+        if (pkg.length() > PACKAGE_MAX || !SourceVersion.isName(pkg)
+                || Stream.of(pkg.split("\\.")).anyMatch(KEYWORDS.get(language)::contains)) {
+            throw new Cli.Usage("new-adapter: --package '" + pkg + "' is not a " + language + " package name of at most " + PACKAGE_MAX + " characters");
         }
         if (Files.exists(dir) && !emptyDirectory(dir)) throw new Cli.Usage("new-adapter: " + dir + " is not an empty directory");
 
@@ -85,14 +103,14 @@ final class NewAdapter {
                 "dev.rail8.examples", pkg,
                 "Webhook", name,
                 "webhook", scheme);
-        List<String> written = new ArrayList<>(copy(names, dir));
+        List<String> written = new ArrayList<>(copy(template, names, dir));
         for (Map.Entry<String, String> file : REPOSITORY_FILES.entrySet()) {
             Files.writeString(dir.resolve(file.getKey()), file.getValue(), StandardCharsets.UTF_8);
             written.add(file.getKey());
         }
         written.sort(null);
         String commit = FirstCommit.write(dir, "The adapter as rail8 new-adapter wrote it\n");
-        out.println("wrote the adapter '" + scheme + "' (package " + pkg + ") into " + dir + ", a git repository with the first commit " + commit + ":");
+        out.println("wrote the adapter '" + scheme + "' in " + language + " (package " + pkg + ") into " + dir + ", a git repository with the first commit " + commit + ":");
         written.forEach(file -> out.println("  " + file));
         out.println("next: mvn -f " + dir.resolve("pom.xml") + " verify   # its build and contract tests");
         out.println("      bin/run-adapter " + dir + "   # a node with the adapter, and the UI");
@@ -142,12 +160,12 @@ final class NewAdapter {
     }
 
     /**
-     * Copies every file of the template into {@code dir}, each path and text with the sample's names replaced by
-     * {@code names}; returns the written paths relative to {@code dir}, sorted.
+     * Copies every file of the template at {@code template} on the class path into {@code dir}, each path and text with the
+     * sample's names replaced by {@code names}; returns the written paths relative to {@code dir}, sorted.
      */
-    private static List<String> copy(Map<String, String> names, Path dir) throws IOException {
-        URL marker = NewAdapter.class.getResource(TEMPLATE + "/pom.xml");
-        if (marker == null) throw new IOException("the adapter template is missing from the cli's class path at " + TEMPLATE);
+    private static List<String> copy(String template, Map<String, String> names, Path dir) throws IOException {
+        URL marker = NewAdapter.class.getResource(template + "/pom.xml");
+        if (marker == null) throw new IOException("the adapter template is missing from the cli's class path at " + template);
         URI uri;
         try {
             uri = marker.toURI();
@@ -156,7 +174,7 @@ final class NewAdapter {
         }
         if ("jar".equals(uri.getScheme())) {
             try (FileSystem jar = FileSystems.newFileSystem(uri, Map.of())) {
-                return copy(jar.getPath(TEMPLATE), names, dir);
+                return copy(jar.getPath(template), names, dir);
             }
         }
         return copy(Path.of(uri).getParent(), names, dir);

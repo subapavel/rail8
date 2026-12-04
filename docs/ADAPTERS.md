@@ -1,6 +1,6 @@
 # Writing an adapter
 
-An adapter connects Rail8 to one kind of outside system. It is one Java class that implements `Adapter`, and `Receives`,
+An adapter connects Rail8 to one kind of outside system. It is one class that implements `Adapter`, and `Receives`,
 `Sends` or both: its description says what it is, its receive part takes messages in for a flow's input, and its send part
 sends them out through a connection. It is built with the development kit:
 
@@ -9,7 +9,8 @@ sends them out through a connection. It is built with the development kit:
 - **the test suite**, `rail8-testkit`: the contract suite `AdapterContract`, which every adapter and its mock pass,
   `TestScopes`, the node's scopes over fakes, and `InMemoryAdapter`, from which a mock is made;
 - **the sample**, `examples/webhook-plugin`: the adapter `webhook`, which receives HTTP POSTs and sends each message as an
-  HTTP POST to a URL, and a package that uses it;
+  HTTP POST to a URL, and a package that uses it; the same adapter in Kotlin, `examples/webhook-kotlin`, and in Groovy,
+  `examples/webhook-groovy`;
 - **the template**, `bin/rail8 new-adapter`: the sample under your names;
 - **the local run**, `bin/run-adapter`: a node with the adapter and the UI on your machine.
 
@@ -55,6 +56,13 @@ the sample under the new names:
 
 The folder is a git repository on `main`, and its first commit holds every file above; the commit's author is your git
 identity. A node deploys the package from a commit, never from the files beside it: commit what you want deployed.
+
+`--language kotlin` or `--language groovy` writes the same adapter in that language: `src/main/kotlin` or
+`src/main/groovy` in place of `src/main/java`, the same for the tests, and no `AcmeAdapterTest`. Its `pom.xml` puts the
+language's runtime into the adapter's jar, since the node does not have it, so that jar is a few megabytes. The contract
+is the same Java API from either language: in Kotlin the fields of the description are `@JvmField` constants of the
+adapter's companion object; in Groovy the classes are `@CompileStatic`, and since a closure fits both of Vert.x's
+`Future.map` methods, the one taking a function and the one taking a value, the sample uses `compose` and `mapEmpty`.
 
 It builds and passes the contract suite as written; it speaks HTTP. The comments marked `HTTP:` in `AcmeAdapter.java` are
 where your protocol goes. The rest is what every adapter keeps: a message arrives before any byte of it is read, its answer

@@ -27,6 +27,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -44,8 +45,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * {@code rail8 new-adapter}: the sample adapter under a new scheme, package and class names. A skeleton it writes compiles,
  * passes the contract tests of the adapter and of its mock and its own tests, and loads as a plugin under which its package validates and its flow
- * tests pass. A scheme that is no lower-case name, a Java keyword, {@code rail8} or one the node has, a package that is no Java
- * name, a directory that is not empty, and a missing scheme are usage errors with nothing written.
+ * tests pass. With {@code --language kotlin} or {@code groovy} the skeleton is the sample in that language. A scheme that is no
+ * lower-case name, a Java keyword, {@code rail8} or one the node has, a package that is no name in the skeleton's language, a
+ * language other than Java, Kotlin and Groovy, a directory that is not empty, and a missing scheme are usage errors with nothing
+ * written.
  */
 class NewAdapterTest {
 
@@ -94,6 +97,51 @@ class NewAdapterTest {
                 "the translations' keys take the new scheme: " + cs.fieldNames());
         assertEquals("* -text\n", Files.readString(dir.resolve(".gitattributes")), "git keeps the bytes as written: no line ending changes");
         assertEquals("target/\n", Files.readString(dir.resolve(".gitignore")), "the build's output is never committed");
+    }
+
+    /**
+     * With {@code --language kotlin} or {@code groovy}, the skeleton is the sample in that language, with the contract tests of
+     * the adapter and of its mock, under the new names, and the same package as the Java skeleton's.
+     */
+    @Test
+    void inKotlinOrGroovyTheSkeletonIsThatLanguagesSampleUnderTheNewNames() throws IOException {
+        Map<String, String> typeLines = Map.of("kotlin", "const val TYPE = \"acme\"", "groovy", "public static final String TYPE = 'acme'");
+        for (String language : List.of("kotlin", "groovy")) {
+            Path dir = temp.resolve("acme-" + language);
+            Ran ran = run("new-adapter", dir.toString(), "--scheme", "acme", "--package", PACKAGE, "--language", language);
+            assertEquals(0, ran.exit(), ran.toString());
+
+            String ext = language.equals("kotlin") ? "kt" : "groovy";
+            String main = "src/main/" + language + "/org/acme/rail8/adapter/";
+            String test = "src/test/" + language + "/org/acme/rail8/adapter/";
+            List<String> files = files(dir);
+            assertEquals(List.of(
+                    ".gitattributes",
+                    ".gitignore",
+                    "package/endpoints/orders-in.yaml",
+                    "package/endpoints/partner.yaml",
+                    "package/fixtures/order.xml",
+                    "package/flows/relay.test.yaml",
+                    "package/flows/relay.yaml",
+                    "package/package.yaml",
+                    "pom.xml",
+                    main + "AcmeAdapter." + ext,
+                    "src/main/resources/META-INF/rail8/texts/acme/cs.json",
+                    "src/main/resources/META-INF/rail8/texts/acme/de.json",
+                    "src/main/resources/META-INF/rail8/texts/acme/ru.json",
+                    "src/main/resources/META-INF/services/dev.rail8.api.adapter.Adapter",
+                    test + "AcmeAdapterContractTest." + ext,
+                    test + "AcmeMockContractTest." + ext,
+                    "src/test/resources/forms/acme.json"), files, language);
+            for (String file : files) {
+                String text = Files.readString(dir.resolve(file)).toLowerCase(Locale.ROOT);
+                assertFalse(text.contains("webhook") || text.contains("examples") || text.contains("sample"), file + " keeps a name of the sample");
+            }
+            assertTrue(ran.out().contains(" in " + language + " "), ran.toString());
+            assertEquals("org.acme.rail8.adapter.AcmeAdapter\n", Files.readString(dir.resolve("src/main/resources/META-INF/services/dev.rail8.api.adapter.Adapter")));
+            assertTrue(Files.readString(dir.resolve(main + "AcmeAdapter." + ext)).contains(typeLines.get(language)), language);
+            assertTrue(Files.readString(dir.resolve("pom.xml")).contains("<groupId>org.acme.rail8.adapter</groupId>"), language);
+        }
     }
 
     /** The skeleton is a git repository on {@code main} with one commit, which holds every file written: nothing is left uncommitted. */
@@ -176,6 +224,15 @@ class NewAdapterTest {
             assertEquals(2, ran.exit(), pkg + ": " + ran);
             assertTrue(ran.err().contains("--package"), pkg + ": " + ran);
             assertFalse(Files.exists(dir), pkg + ": nothing written");
+        }
+        for (String[] wrong : List.of(new String[] {"--language", "scala"}, new String[] {"--language", "kotlin", "--package", "org.fun.acme"},
+                new String[] {"--language", "groovy", "--package", "org.def.acme"})) {
+            List<String> args = new ArrayList<>(List.of("new-adapter", dir.toString(), "--scheme", "acme"));
+            args.addAll(List.of(wrong));
+            Ran ran = run(args.toArray(String[]::new));
+            assertEquals(2, ran.exit(), String.join(" ", wrong) + ": " + ran);
+            assertTrue(ran.err().contains(wrong.length == 2 ? "--language 'scala' is not one of [groovy, java, kotlin]" : "--package"), ran.toString());
+            assertFalse(Files.exists(dir), String.join(" ", wrong) + ": nothing written");
         }
         Ran missing = run("new-adapter", dir.toString());
         assertEquals(2, missing.exit(), missing.toString());
