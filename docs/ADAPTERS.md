@@ -208,7 +208,9 @@ next step's message. The send side's exchange says which of the two the adapter 
 once: a second call, or a call after the send's future settled, fails.
 
 **A refusal** fails the future with a `NackException`, retryable (the partner is busy or down) or final (the message is
-wrong for it). Any other failure counts as retryable.
+wrong for it). Any other failure counts as retryable. Its reason names what failed and where, such as `HTTP 500 from
+partner`, and never the partner's answer: the reason is logged and shown to every operator, while the answer may hold what
+only the message's readers may see.
 
 **The deadline.** The part re-reads `message.deadline()` while a send is open and cuts its transport once no time is left,
 also for a request it obtained after that moment: such a request is reset and never reaches the partner. With no time

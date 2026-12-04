@@ -33,7 +33,6 @@ import io.vertx.core.AsyncResult
 import io.vertx.core.Future
 import io.vertx.core.MultiMap
 import io.vertx.core.Promise
-import io.vertx.core.buffer.Buffer
 import io.vertx.core.http.HttpClientAgent
 import io.vertx.core.http.HttpClientRequest
 import io.vertx.core.http.HttpClientResponse
@@ -61,7 +60,8 @@ import java.util.concurrent.TimeoutException
  * optional, added to the URL). A send POSTs the message's body, streamed from a fresh `open()`, with its headers, among them
  * its id in `x-message-id`. A 204 means the partner took the message, which goes on as it was ([Dispatch.sent]); any other
  * 2xx is the reply, whose body goes on as the next step's ([Dispatch.reply]). Any other status fails the send with a
- * [NackException] whose reason holds the start of the response's body: retryable for 429 and 5xx, final otherwise. A send
+ * [NackException] whose reason names the status and the connection only, never the response's body, which may hold what the
+ * partner tells only of the message: retryable for 429 and 5xx, final otherwise. A send
  * that times out fails retryably, and so does one still open when the message's deadline runs out: its request is reset.
  *
  * **What is HTTP here.** The parts marked `HTTP:` are this adapter's protocol, which an adapter of another protocol replaces
@@ -120,9 +120,6 @@ class WebhookAdapter : Receives, Sends {
         /** Headers that describe one connection, never copied from a message to a request or a response, or back. */
         private val HOP_BY_HOP =
                 setOf("content-length", "transfer-encoding", "connection", "host", "keep-alive", "upgrade", "expect", "te", "trailer")
-
-        /** How much of a refusal's response body the send's failure names. */
-        const val REASON_BYTES = 512
 
         /** `raw` as a message's headers: names in lower case, the hop-by-hop ones left out. */
         private fun headers(raw: MultiMap): Headers {
@@ -275,19 +272,15 @@ class WebhookAdapter : Receives, Sends {
             }
             if (status / 100 == 2) return message.reply(headers(res.headers()), out.props(), out.keys(), res)
             val retryable = status == 429 || status / 100 == 5
-            return head(res).compose { reason -> Future.failedFuture(NackException("HTTP $status from $name: $reason", retryable)) }
+            return drain(res).compose { Future.failedFuture(NackException("HTTP $status from $name", retryable)) }
         }
 
-        /** The first [REASON_BYTES] bytes of the response body as text; the rest is read and dropped. */
-        private fun head(res: HttpClientResponse): Future<String> {
-            val done = Promise.promise<String>()
-            val kept = Buffer.buffer()
-            res.exceptionHandler { done.tryComplete(kept.toString()) }
-            res.endHandler { done.tryComplete(kept.toString()) }
-            res.handler { chunk ->
-                val room = REASON_BYTES - kept.length()
-                if (room > 0) kept.appendBuffer(chunk, 0, minOf(room, chunk.length()))
-            }
+        /** The response body read to its end and dropped, so the connection can carry the next request. */
+        private fun drain(res: HttpClientResponse): Future<Void> {
+            val done = Promise.promise<Void>()
+            res.exceptionHandler { done.tryComplete() }
+            res.endHandler { done.tryComplete() }
+            res.handler { }
             res.resume()
             return done.future()
         }
