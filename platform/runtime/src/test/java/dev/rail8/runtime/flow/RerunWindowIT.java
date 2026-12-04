@@ -314,16 +314,24 @@ class RerunWindowIT {
 
         /**
          * The node loses its database while its round is in {@code round}: every session of its pool terminated — its DELETE waiting
-         * on the stall among them, so it never runs — its round ended by that failure, its worker stopped, its pool closed.
+         * on the stall among them, so it never runs —, its worker stopped and its pool closed once that settle failed and its next
+         * try was armed; the clock then passes the settle's window, every try failing without a pool, and its round ends failed.
          */
         void losesItsDatabase(Future<Integer> round) {
+            int armed = rt.timer().pending();
             assertTrue(count("select count(*) from (select pg_terminate_backend(pid) from pg_stat_activity where application_name = $1) t", session(name)) >= 1,
                     "fixture: " + name + " had sessions to terminate");
             until(() -> sessionsOf(name) == 0, () -> "every session of " + name + " gone");
-            until(round::isComplete, () -> name + "'s round ends with its lost settle");
-            assertTrue(round.failed(), "fixture: " + name + "'s settle failed with its sessions: " + round.result());
+            until(() -> round.isComplete() || rt.timer().pending() > armed, () -> name + "'s settle failed with its sessions");
             close();
             assertEquals(0, sessionsOf(name), "fixture: " + name + " has no session left");
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!round.isComplete() && System.nanoTime() < deadline) {
+                if (rt.timer().pending() > 0) rt.clock().advance(rt.timer().nextDelay().plusMillis(1));   // the settle's next try, without a pool
+                else Thread.onSpinWait();
+            }
+            until(round::isComplete, () -> name + "'s round ends with its lost settle");
+            assertTrue(round.failed(), "fixture: " + name + "'s settle failed with its sessions: " + round.result());
         }
 
         void close() {
