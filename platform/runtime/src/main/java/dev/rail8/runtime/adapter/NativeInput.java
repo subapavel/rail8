@@ -18,6 +18,8 @@ import dev.rail8.api.adapter.AdapterScope;
 import dev.rail8.api.adapter.Arrival;
 import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.InputScope;
+import dev.rail8.api.adapter.Mode;
+import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import io.vertx.core.AsyncResult;
@@ -36,6 +38,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -52,6 +56,10 @@ import java.util.function.Function;
  * removes it. {@link #stop()} completes once every
  * message handed to the flow has its {@link Ack}. An input that receives on one node at a time is refused as well while its
  * gate is closed ({@link #gate}): closed until the node sets it.
+ *
+ * <p>An input in {@code ROUNDS} takes an arrival only while a round is open ({@link #open}) and that round's window is open.
+ * Each arrival belongs to its round, under the round's holding: its {@code deliver} is refused once the round is closed, but not
+ * when only the window closed, and the round's close waits for every delivery that passed, its body still streaming included.
  */
 final class NativeInput implements InputScope {
 
@@ -77,16 +85,21 @@ final class NativeInput implements InputScope {
     private volatile BooleanSupplier gate;
     /** Whether the input receives on one node at a time; one that does not never asks its gate. */
     private final boolean exclusive;
+    /** Whether the input works in rounds: it takes an arrival only within a round. */
+    private final boolean rounds;
+    /** The round open now, for an input in rounds; null between rounds. */
+    private final AtomicReference<@Nullable OpenRound> current = new AtomicReference<>();
 
     /**
      * @param values   the value of each field of either form that serves in and is set, defaults filled in, a secret field's as
      *                 its handle, a whole number as a {@link Long}
      * @param kinds    the kinds of credential the receive side presents
      * @param delivery the flow's delivery: the envelope of one message to its {@link Ack}
-     * @param exclusive whether the input receives on one node at a time: it takes messages only while its {@link #gate} is open
+     * @param mode     the side's mode: an input that does not listen takes messages only while its {@link #gate} is open, and
+     *                 one in rounds only within a round
      */
     NativeInput(AdapterScope adapter, String key, String flow, long maxBodyBytes, Map<String, Object> values, Set<CredentialKind> kinds,
-                   Function<Envelope, Future<Ack>> delivery, BlobStore blobs, IdGenerator ids, boolean exclusive) {
+                   Function<Envelope, Future<Ack>> delivery, BlobStore blobs, IdGenerator ids, Mode mode) {
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.key = Objects.requireNonNull(key, "key");
         this.flow = Objects.requireNonNull(flow, "flow");
@@ -97,7 +110,8 @@ final class NativeInput implements InputScope {
         this.delivery = Objects.requireNonNull(delivery, "delivery");
         this.blobs = Objects.requireNonNull(blobs, "blobs");
         this.ids = Objects.requireNonNull(ids, "ids");
-        this.exclusive = exclusive;
+        this.exclusive = Objects.requireNonNull(mode, "mode") != Mode.LISTENS;
+        this.rounds = mode == Mode.ROUNDS;
         this.gate = () -> false;
         this.threadName = "rail8-in-" + flow;
     }
@@ -144,9 +158,34 @@ final class NativeInput implements InputScope {
         gate = Objects.requireNonNull(open, "open");
     }
 
+    /** Whether the input works in rounds. */
+    boolean rounds() {
+        return rounds;
+    }
+
+    /**
+     * Opens a round of {@code part} whose arrivals are taken while {@code window} answers true; see {@link RoundsInput#open}.
+     *
+     * @throws IllegalStateException when the input does not work in rounds, or a round is open already
+     */
+    RoundsInput.Round open(Receive.Rounds part, BooleanSupplier window) {
+        if (!rounds) throw new IllegalStateException("the input of flow '" + flow + "' does not work in rounds");
+        OpenRound round = new OpenRound(Objects.requireNonNull(part, "part"), Objects.requireNonNull(window, "window"));
+        if (!current.compareAndSet(null, round)) throw new IllegalStateException("a round of flow '" + flow + "' is open already");
+        return round;
+    }
+
     /** Whether a new message may enter now: the generation is live and the gate is open. */
     private boolean takes() {
         return !stopping && (!exclusive || gate.getAsBoolean());
+    }
+
+    /**
+     * Whether a delivery of an arrival of {@code round} (null: of no round) that passed its first check may reach the flow now: a
+     * delivery of a round is counted from that check, so the round's holding is held until it has its {@code Ack}.
+     */
+    private boolean takes(@Nullable OpenRound round) {
+        return round == null ? takes() : round.live();
     }
 
     @Override
@@ -156,8 +195,14 @@ final class NativeInput implements InputScope {
             return Future.failedFuture(new IllegalStateException("the input presents no " + kind(presented) + ": its description declares "
                     + kinds.stream().sorted().toList()));
         }
+        if (rounds) {
+            OpenRound round = current.get();
+            if (round == null || !round.admits()) return Future.failedFuture(BUSY);
+            round.found.increment();
+            return Future.succeededFuture(new NativeArrival(round));
+        }
         if (!takes()) return Future.failedFuture(BUSY);
-        return Future.succeededFuture(new NativeArrival());
+        return Future.succeededFuture(new NativeArrival(null));
     }
 
     private static CredentialKind kind(Presented presented) {
@@ -179,10 +224,10 @@ final class NativeInput implements InputScope {
         return drained.future();
     }
 
-    /** Counts a message that may reach the flow; false, counting nothing, once the input does not take messages. */
-    private boolean enter() {
+    /** Counts a message of {@code round} that may reach the flow; false, counting nothing, once its delivery may not go on. */
+    private boolean enter(@Nullable OpenRound round) {
         inFlight.incrementAndGet();
-        if (takes()) return true;
+        if (takes(round)) return true;
         leave();
         return false;
     }
@@ -191,7 +236,82 @@ final class NativeInput implements InputScope {
         if (inFlight.decrementAndGet() == 0 && stopping) drained.tryComplete();
     }
 
-    /** One message of this generation. */
+    /**
+     * One round of the part: its window, its holding until {@link #close}, and the deliveries that passed and have no {@code Ack}
+     * yet, each counted from its first check until its {@code Ack}.
+     */
+    private final class OpenRound implements RoundsInput.Round {
+
+        private final Receive.Rounds part;
+        private final BooleanSupplier window;
+        private final LongAdder found = new LongAdder();
+        private final LongAdder delivered = new LongAdder();
+        private final AtomicInteger pending = new AtomicInteger();
+        private final Promise<Void> settled = Promise.promise();
+        /** Set by the close: the round's holding counts as released. */
+        private volatile boolean closed;
+
+        OpenRound(Receive.Rounds part, BooleanSupplier window) {
+            this.part = part;
+            this.window = window;
+        }
+
+        /** Whether an arrival may be taken now. */
+        boolean admits() {
+            return holds() && window.getAsBoolean();
+        }
+
+        /** Whether a delivery of the round may begin now: its holding is held, the generation is live and the gate is open. */
+        boolean holds() {
+            return !closed && live();
+        }
+
+        /** Whether the generation is live and the gate is open. */
+        boolean live() {
+            return !stopping && gate.getAsBoolean();
+        }
+
+        /** Counts a delivery that may go on; false, counting nothing, when it may not. */
+        boolean enter() {
+            pending.incrementAndGet();
+            if (holds()) return true;
+            leave();
+            return false;
+        }
+
+        void leave() {
+            if (pending.decrementAndGet() == 0 && closed) settled.tryComplete();
+        }
+
+        /** {@code answer}, once completed, uncounted, an {@code Accepted} or {@code Reply} counted as delivered. */
+        Future<Ack> counted(Future<Ack> answer) {
+            return answer.andThen(done -> {
+                if (done.succeeded() && (done.result() instanceof Ack.Accepted || done.result() instanceof Ack.Reply)) delivered.increment();
+                leave();
+            });
+        }
+
+        @Override public void run() throws Exception {
+            part.round();
+        }
+
+        @Override public Future<Void> close() {
+            closed = true;
+            current.compareAndSet(this, null);
+            if (pending.get() == 0) settled.tryComplete();
+            return settled.future();
+        }
+
+        @Override public long found() {
+            return found.sum();
+        }
+
+        @Override public long delivered() {
+            return delivered.sum();
+        }
+    }
+
+    /** One message of this generation, of {@code round} when the input works in rounds. */
     private final class NativeArrival implements Arrival {
 
         private static final AtomicIntegerFieldUpdater<NativeArrival> TAKEN = AtomicIntegerFieldUpdater.newUpdater(NativeArrival.class, "taken");
@@ -199,6 +319,11 @@ final class NativeInput implements InputScope {
         @SuppressWarnings("unused")   // through TAKEN
         private volatile int taken;
         private volatile @Nullable String id;
+        private final @Nullable OpenRound round;
+
+        NativeArrival(@Nullable OpenRound round) {
+            this.round = round;
+        }
 
         @Override
         public String messageId() {
@@ -221,7 +346,13 @@ final class NativeInput implements InputScope {
             Objects.requireNonNull(props, "props");
             Objects.requireNonNull(body, "body");
             if (!TAKEN.compareAndSet(this, 0, 1)) return Future.failedFuture(new IllegalStateException("an arrival delivers once"));
+            if (round != null) return round.enter() ? round.counted(stream(headers, props, body)) : Future.failedFuture(BUSY);
             if (!takes()) return Future.failedFuture(BUSY);
+            return stream(headers, props, body);
+        }
+
+        /** Streams {@code body} into the blob store, then hands the message to the flow. */
+        private Future<Ack> stream(Headers headers, Props props, ReadStream<Buffer> body) {
             String messageId = messageId();
             Context context = Vertx.currentContext();
             Promise<Ack> answer = Promise.promise();
@@ -245,16 +376,16 @@ final class NativeInput implements InputScope {
             Objects.requireNonNull(keys, "keys");
             Objects.requireNonNull(body, "body");
             if (!TAKEN.compareAndSet(this, 0, 1)) return Future.failedFuture(new IllegalStateException("an arrival delivers once"));
-            if (!takes()) return Future.failedFuture(BUSY);
-            if (body.store() != blobs) {
-                return Future.failedFuture(new BodyNotTaken(new IllegalArgumentException("the body " + body.key() + " is not in the node's blob store")));
-            }
-            if (body.size() > maxBodyBytes) {
-                return Future.failedFuture(new BodyNotTaken(new BodyTooLargeException(body.key(), body.size(), maxBodyBytes)));
-            }
+            if (round == null ? !takes() : !round.enter()) return Future.failedFuture(BUSY);
             Promise<Ack> answer = Promise.promise();
-            run(new Envelope(messageId(), flow, 0, headers, props, keys, body, Map.of(), new Views()), Vertx.currentContext(), answer);
-            return answer.future();
+            if (body.store() != blobs) {
+                answer.fail(new BodyNotTaken(new IllegalArgumentException("the body " + body.key() + " is not in the node's blob store")));
+            } else if (body.size() > maxBodyBytes) {
+                answer.fail(new BodyNotTaken(new BodyTooLargeException(body.key(), body.size(), maxBodyBytes)));
+            } else {
+                run(new Envelope(messageId(), flow, 0, headers, props, keys, body, Map.of(), new Views()), Vertx.currentContext(), answer);
+            }
+            return round == null ? answer.future() : round.counted(answer.future());
         }
 
         /**
@@ -262,7 +393,7 @@ final class NativeInput implements InputScope {
          * {@code answer} on {@code context}.
          */
         private void run(Envelope in, @Nullable Context context, Promise<Ack> answer) {
-            if (!enter()) {
+            if (!enter(round)) {
                 complete(context, answer, Future.failedFuture(BUSY));
                 return;
             }

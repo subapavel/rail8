@@ -692,23 +692,23 @@ public final class Deployments {
      */
     private final class NodePlaces implements HeldConsumer.Places, Holdings.Claimant {
 
-        private final Map<String, HeldConsumer> held = new ConcurrentHashMap<>();
+        private final Map<String, Claimer> held = new ConcurrentHashMap<>();
         private Holdings queue;   // guarded by this
 
         @Override
-        public boolean take(String place, HeldConsumer consumer) {
+        public boolean take(String place, Claimer consumer) {
             if (held.putIfAbsent(place, consumer) != null) return false;
             queue();
             return true;
         }
 
         @Override
-        public void leave(String place, HeldConsumer consumer) {
+        public void leave(String place, Claimer consumer) {
             held.remove(place, consumer);
         }
 
         @Override
-        public Optional<HeldConsumer> of(String place) {
+        public Optional<Claimer> of(String place) {
             return Optional.ofNullable(held.get(place));
         }
 
@@ -718,15 +718,30 @@ public final class Deployments {
         }
 
         @Override
+        public Future<Void> release(Inputs.Holding holding, Inputs.Round round, Inputs.Result result) {
+            return queue().release(holding, round, result).<Void>mapEmpty().otherwiseEmpty();   // as above
+        }
+
+        @Override
         public List<Inputs.Claim> claims() {
-            return held.entrySet().stream().filter(e -> e.getValue().claiming()).map(e -> new Inputs.Claim(e.getKey(), e.getValue().revision())).toList();
+            return held.entrySet().stream().filter(e -> e.getValue().claiming())
+                    .map(e -> new Inputs.Claim(e.getKey(), e.getValue().revision(), e.getValue().mode())).toList();
         }
 
         @Override
         public void granted(Inputs.Holding holding) {
-            HeldConsumer consumer = held.get(holding.place());
+            claimer(holding).granted(holding);
+        }
+
+        @Override
+        public void granted(Inputs.Holding holding, Inputs.Round round) {
+            claimer(holding).granted(holding, round);
+        }
+
+        private Claimer claimer(Inputs.Holding holding) {
+            Claimer consumer = held.get(holding.place());
             if (consumer == null) throw new IllegalStateException("no flow of node " + config.nodeId() + " claims input '" + holding.place() + "'");
-            consumer.granted(holding);
+            return consumer;
         }
 
         /** The node's queue, started by the first call; the start runs outside this lock, since it asks every consumer. */
@@ -3530,7 +3545,8 @@ public final class Deployments {
      * stop of the one before bounded by the node's stop deadline. An endpoint that receives on one node at a time — its component
      * names a place it polls ({@code Component.polledPlace}, an adapter's for a side that connects or polls) — runs each generation
      * as a {@link HeldConsumer} on the node's holding of its place: the sender's connection key and that place for an adapter,
-     * the component's polled place for a legacy one; its revision is the flow's hash. Its consumer takes a message only while
+     * the component's polled place for a legacy one; its revision is the flow's hash. An input in rounds runs each generation as a
+     * {@link RoundsConsumer}, which holds its place for one round at a time. Its consumer takes a message only while
      * its gate is open: an adapter's input asks the gate itself ({@code InputGate}), a legacy component's handler asks it before
      * the flow, and an at-least-once save asks it once more as its last check ({@link Delivery#holding}). Nothing is started: a
      * consumer never started is never stopped.
@@ -3564,8 +3580,11 @@ public final class Deployments {
                     String revision = f.flow().hash();
                     Function<BooleanSupplier, Consumer> build = open -> consumerOf(component, def.id(), gated(component, f.delivery(), open)).apply(inbound.get());
                     Inputs.Placed row = placed(f, held);
-                    fresh = () -> new HeldConsumer(f.id(), config.nodeId(), held, revision, places, () -> barrier(row, "sha256:" + f.dir()), build, fence,
-                            config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t));
+                    fresh = row.mode() == Mode.ROUNDS
+                            ? () -> new RoundsConsumer(f.id(), config.nodeId(), held, revision, places, () -> barrier(row, "sha256:" + f.dir()), build,
+                                    fence, config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t))
+                            : () -> new HeldConsumer(f.id(), config.nodeId(), held, revision, places, () -> barrier(row, "sha256:" + f.dir()), build,
+                                    fence, config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t));
                     first = fresh.get();
                 } else {
                     fresh = () -> consumerOf(component, def.id(), f.delivery()).apply(inbound.get());

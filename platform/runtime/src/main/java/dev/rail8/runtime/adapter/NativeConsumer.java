@@ -4,26 +4,30 @@ import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.Receives;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * One build (one generation) of an adapter's receive part for one input, run as one of the node's consumers, so the node
  * starts and restarts it as it does any consumer, and gates an input that receives on one node at a time.
  *
- * <p>{@link #start()} builds the part on a virtual thread of its own ({@link Receives#receive}) and starts it; a throw of
- * either, a part of the wrong kind or a failed start fails it. {@link #broken()} fails with the first break the part reports
- * through its input. {@link #stop()} refuses new messages at once, then, once the start settled, calls the part's stop
- * once, and completes when that stop and the {@code Ack} of every message handed to the flow have both completed.
+ * <p>{@link #start()} builds the part on a virtual thread of its own ({@link Receives#receive}) and starts a {@code Listener};
+ * a part in rounds opens nothing, and the node's driver runs its rounds ({@link #open}). A throw of either, a part of the wrong
+ * kind for the side's mode or a failed start fails it. {@link #broken()} fails with the first break the part reports through
+ * its input. {@link #stop()} refuses new messages at once, then, once the start settled, calls the part's stop once, and
+ * completes when that stop and the {@code Ack} of every message handed to the flow have both completed; a part in rounds is
+ * stopped only after those {@code Ack}s.
  */
 @SuppressWarnings("deprecation")   // the node's consumer, which the node's lifecycle runs
-final class NativeConsumer implements dev.rail8.api.Consumer, InputGate {
+final class NativeConsumer implements dev.rail8.api.Consumer, InputGate, RoundsInput {
 
     private final String type;
     private final Receives receives;
     private final NativeInput input;
     private final Promise<Void> started = Promise.promise();
-    private volatile Receive.@org.jspecify.annotations.Nullable Listener part;
+    private volatile @Nullable Receive part;
 
     NativeConsumer(String type, Receives receives, NativeInput input) {
         this.type = Objects.requireNonNull(type, "type");
@@ -36,12 +40,14 @@ final class NativeConsumer implements dev.rail8.api.Consumer, InputGate {
         Thread.ofVirtual().name("rail8-receive-" + input.flow()).start(() -> {
             try {
                 Receive built = receives.receive(input);
-                if (!(built instanceof Receive.Listener listener)) {
-                    throw new IllegalStateException("adapter '" + type + "' built " + (built == null ? "no receive part" : "a part that runs in rounds")
-                            + " for flow '" + input.flow() + "', whose receive side listens or connects");
+                if (input.rounds() ? !(built instanceof Receive.Rounds) : !(built instanceof Receive.Listener)) {
+                    throw new IllegalStateException("adapter '" + type + "' built " + (built == null ? "no receive part" : built instanceof Receive.Rounds
+                            ? "a part that runs in rounds" : "a part that listens or connects") + " for flow '" + input.flow() + "', whose receive side "
+                            + (input.rounds() ? "runs in rounds" : "listens or connects"));
                 }
-                part = listener;
-                Future.<Void>future(begun -> listener.start().onComplete(begun)).onComplete(started);
+                part = built;
+                if (built instanceof Receive.Listener listener) Future.<Void>future(begun -> listener.start().onComplete(begun)).onComplete(started);
+                else started.tryComplete();   // a part in rounds opens nothing
             } catch (Throwable failed) {   // an Error of the adapter's code fails this start, as a throw of a consumer's start does
                 started.tryFail(failed);
             }
@@ -57,12 +63,17 @@ final class NativeConsumer implements dev.rail8.api.Consumer, InputGate {
     @Override
     public Future<Void> stop() {
         Future<Void> drained = input.stop();
-        Future<Void> stopped = started.future().transform(settled -> {
-            Receive.Listener listener = part;
-            if (listener == null) return Future.succeededFuture();
-            return Future.<Void>future(done -> listener.stop().onComplete(done));
+        return started.future().transform(settled -> switch (part) {
+            case Receive.Listener listener -> Future.join(drained, Future.<Void>future(done -> listener.stop().onComplete(done))).mapEmpty();
+            case Receive.Rounds rounds -> drained.transform(acked -> Future.<Void>future(done -> rounds.stop().onComplete(done)));
+            case null -> drained;
         });
-        return Future.join(drained, stopped).mapEmpty();
+    }
+
+    @Override
+    public RoundsInput.Round open(BooleanSupplier window) {
+        if (!(part instanceof Receive.Rounds rounds)) throw new IllegalStateException("flow '" + input.flow() + "' has no part in rounds built");
+        return input.open(rounds, window);
     }
 
     /** The input this build was given. */
@@ -71,7 +82,7 @@ final class NativeConsumer implements dev.rail8.api.Consumer, InputGate {
     }
 
     @Override
-    public void gate(java.util.function.BooleanSupplier open) {
+    public void gate(BooleanSupplier open) {
         input.gate(open);
     }
 }
