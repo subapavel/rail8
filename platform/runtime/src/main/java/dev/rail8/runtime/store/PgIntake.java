@@ -127,11 +127,14 @@ public final class PgIntake implements Intake {
     static final String XACT_STATUS = "select x, pg_xact_status(x::xid8) from unnest($1::text[]) x";
     /**
      * One row: whether one of the ingress records ({@code $2} ids, {@code $3} steps, {@code $4} attempts) is visible with an
-     * {@code xmin} equal to the low 32 bits of transaction id {@code $1}; and that transaction's status. A record is never
-     * updated, so its {@code xmin} stays the transaction that inserted it, but 32 bits match an id of an earlier epoch too.
+     * {@code xmin} equal to the low 32 bits of transaction id {@code $1} and a {@code created_at} equal to that transaction's
+     * start time {@code $5}; and that transaction's status. A record is never updated, so its {@code xmin} stays the transaction
+     * that inserted it, but 32 bits match an id of an earlier epoch too; its {@code created_at}, the inserting transaction's
+     * {@code now()}, tells such a record apart.
      */
     static final String WRITTEN = "select exists (select 1 from messages m join unnest($2::text[], $3::int[], $4::int[]) k(id, step, attempt) "
-            + "on m.id = k.id and m.step = k.step and m.attempt = k.attempt where m.xmin = $1::xid8::xid), pg_xact_status($1::xid8)";
+            + "on m.id = k.id and m.step = k.step and m.attempt = k.attempt where m.xmin = $1::xid8::xid and m.created_at = $5::text::timestamptz), "
+            + "pg_xact_status($1::xid8)";
 
     private static final System.Logger LOG = System.getLogger(PgIntake.class.getName());
 
@@ -193,13 +196,14 @@ public final class PgIntake implements Intake {
         boolean ending;
     }
 
-    /** One group's transaction: its members in call order, the transaction id their items answered. */
+    /** One group's transaction: its members in call order, the transaction id and start time their items answered. */
     private static final class Group {
         final List<Member> members;
         final Map<Member, FlowWorker.Slot> slots = new HashMap<>();   // a member with a hand-off slot reserved
         final Map<Member, WorkQueue.Item> leased = new ConcurrentHashMap<>();   // a member whose item was written leased
         final Map<Member, String> elsewhere = new ConcurrentHashMap<>();       // a member whose copied ref lies in another node's journal
         final AtomicReference<String> xid = new AtomicReference<>();
+        final AtomicReference<String> started = new AtomicReference<>();
         /** Set: the commit failed, yet a record of the group carries its transaction id — learnt late, so no slot runs its item. */
         volatile boolean committedByStatus;
         /** Set: the transaction ended with its COMMIT or its ROLLBACK answered success, so its connection may serve the next group. */
@@ -847,21 +851,21 @@ public final class PgIntake implements Intake {
      * The outcome of {@code g}'s commit, which failed with {@code failed} (its connection is dropped after): with no transaction
      * id known, that failure itself. An error reply of a class a commit is refused with ({@link PgTx#commitRefused}) is checked
      * on another connection of the pool, in one statement ({@link #WRITTEN}): a member's ingress record inserted by the
-     * transaction, and {@code pg_xact_status} of the id saying committed, succeeds — the commit landed after all — and marks
-     * {@code g} {@link Group#committedByStatus}; else that status saying aborted fails {@link Refused}. Anything else —
+     * transaction (its {@code xmin} and its {@code created_at}), and {@code pg_xact_status} of the id saying committed, succeeds
+     * — the commit landed after all — and marks {@code g} {@link Group#committedByStatus}; else that status saying aborted fails
+     * {@link Refused}. Anything else —
      * committed with no such record, a record with any other status, in progress, the check failing, any other failure of the
      * commit — fails {@link InDoubt}.
      *
      * <p>The status alone never proves the commit: after a crash, Postgres can hand an id out again whose transaction never
      * reached the disk, and "committed" then belongs to another transaction. Aborted is the transaction's own: a committed
-     * transaction is on the disk, so its id is never handed out again. The record alone never proves it either: it carries only
-     * the low 32 bits of the id, which a record written an epoch earlier (about four billion transactions) can share.
+     * transaction is on the disk, so its id is never handed out again. The record's {@code xmin} alone never proves it either: it
+     * carries only the low 32 bits of the id, which a record written an epoch earlier (about four billion transactions) can
+     * share; that record's {@code created_at} is its own transaction's start, earlier than this one's.
      *
      * <p>Accepted: when every member's record was there before the transaction (a message saved again under its id, so its
      * insert wrote nothing), a commit that landed reads in doubt — each member fails as for a lost reply, its message saved, and
-     * the sender's retry saves it once more. Left open: such a message whose record from an earlier epoch shares those 32 bits,
-     * and whose id was handed out again after a crash to a transaction that committed, is answered saved though its transaction
-     * never landed.
+     * the sender's retry saves it once more.
      */
     private Future<Void> failedCommit(Group g, Throwable failed) {
         String xid = g.xid.get();
@@ -877,7 +881,8 @@ public final class PgIntake implements Intake {
             steps[i] = record.step();
             attempts[i] = record.attempt();
         }
-        return Future.<Void>succeededFuture().compose(start -> pool.preparedQuery(WRITTEN).execute(Tuple.of(xid, ids, steps, attempts)))
+        String started = g.started.get();
+        return Future.<Void>succeededFuture().compose(start -> pool.preparedQuery(WRITTEN).execute(Tuple.of(xid, ids, steps, attempts, started)))
                 .transform(asked -> {
                     Row row = asked.succeeded() && asked.result().iterator().hasNext() ? asked.result().iterator().next() : null;
                     if (row != null && Boolean.TRUE.equals(row.getBoolean(0)) && "committed".equals(row.getString(1))) {
@@ -933,12 +938,14 @@ public final class PgIntake implements Intake {
         if (durable.ref() == null || shared(m)) {
             return queue.enqueue(tx, id, m.flow(), 1, m.partitionKey(), m.arrived().body().key(), holder, lease).map(copied -> {
                 g.xid.set(copied.xid());   // a failed commit is asked by this id; an in-doubt one keeps a record forced open by it
+                g.started.set(copied.started());
                 copied.elsewhere().ifPresent(node -> g.elsewhere.put(m, node));   // announced once committed
                 return leased(g, m, copied.leased());
             });
         }
         return queue.enqueue(tx, id, m.flow(), 1, m.partitionKey(), durable.node(), durable.ref(), holder, lease).map(written -> {
             g.xid.set(written.xid());
+            g.started.set(written.started());
             return leased(g, m, written.leased());
         });
     }
