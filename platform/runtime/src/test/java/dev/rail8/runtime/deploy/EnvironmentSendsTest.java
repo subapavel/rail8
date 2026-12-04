@@ -101,6 +101,14 @@ class EnvironmentSendsTest {
     }
 
     @Test
+    void aConnectionWhoseTargetCannotBeReadFailsRetryablyAndBuildsNoProducer() {
+        environment.connection(KEY, values(1, "http://bad host/"));
+        NackException refused = assertThrows(NackException.class, () -> sends.attempt(KEY, "web", WITHIN));
+        assertTrue(refused.retryable());
+        assertEquals(List.of(), web.built, "no part is built that the refusal would leave open");
+    }
+
+    @Test
     void aVersionSetBackIsAChangeToo() {
         environment.connection(KEY, values(5, "https://five.example"));
         sends.attempt(KEY, "web", WITHIN).settled();

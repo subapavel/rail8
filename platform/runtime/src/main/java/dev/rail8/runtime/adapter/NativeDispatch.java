@@ -169,19 +169,21 @@ final class NativeDispatch implements Dispatch, Use, Handler<AsyncResult<Envelop
     @Override
     public void handle(AsyncResult<Envelope> settled) {
         settled();
-        if (settled.failed()) {
-            outcome.fail(settled.cause());
+        if (settled.failed()) {   // try: a future of the adapter's that calls its handler twice changes nothing
+            outcome.tryFail(settled.cause());
         } else if (settled.result() != null && settled.result() == produced) {
-            outcome.complete(settled.result());
+            outcome.tryComplete(settled.result());
         } else {
-            outcome.fail(new IllegalStateException("adapter '" + type + "': the send of message " + out.id()
+            outcome.tryFail(new IllegalStateException("adapter '" + type + "': the send of message " + out.id()
                     + " completed with an envelope its dispatch did not produce; a send completes with what sent or reply gives"));
         }
     }
 
-    /** The send settled, or ended without a future of the part's: no answer is taken from now on, and the producer is told. */
+    /**
+     * The send settled, or ended without a future of the part's: no answer is taken from now on, and the producer is told,
+     * once, even when a future of the adapter's calls its handler twice.
+     */
     void settled() {
-        STATE.set(this, SETTLED);
-        from.left();
+        if (STATE.getAndSet(this, SETTLED) != SETTLED) from.left();
     }
 }
