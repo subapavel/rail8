@@ -149,7 +149,7 @@ class HttpAdapterTargetTest {
             assertEquals("connection 'partner-orders': the setting 'url' is no http(s) URL the producer can send to", refused.getMessage(), url);
             assertNoSecret(url, refused);
         }
-        for (String url : List.of("x:abc", "https://u:Secret@h:abc/x")) {
+        for (String url : List.of("x:abc", "https://u:Secret@h:abc/x", "https://u:Secret@my_host:70000/x")) {
             assertNoSecret(url, assertThrows(IllegalArgumentException.class, () -> target(url), url + ": no target can be read"));
         }
     }

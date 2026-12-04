@@ -45,9 +45,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * way, and presents the kinds it was built with. Its part listens on its queue from its start until its stop; a message sent
  * to a queue nothing listens on fails. On the send side a connection sends to the partner its {@link #PARTNER} names
  * ({@link #partner}): each send streams the message's body to the partner, ends with the partner's reply, or, when it gives
- * none, one way, or with an empty reply where the send side only replies ({@link Exchange#REQUEST_REPLY}), and is cut, failing retryably, once its deadline has no time left, re-read on the adapter's timer. It shows the
- * smallest receive side and send side, and the tests of the platform run the contract suite over it. Built with another
- * adapter's description, it is that adapter's mock.
+ * none, one way, or with an empty reply where the send side only replies ({@link Exchange#REQUEST_REPLY}), and is cut,
+ * failing retryably, once its deadline has no time left, re-read on the adapter's timer. It shows the smallest receive side
+ * and send side, and the tests of the platform run the contract suite over it. Built with another adapter's description, it
+ * is that adapter's mock.
  *
  * @since 0.5
  */
