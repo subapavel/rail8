@@ -48,6 +48,7 @@ import dev.rail8.core.record.MessageStore;
 import dev.rail8.core.scope.MessageContext;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.config.ConnectionState;
@@ -2642,6 +2643,7 @@ public final class Deployments {
             feeds.computeIfAbsent(def.fromEndpoint(), endpoint -> new ArrayList<>()).add(id);
             String scheme = schemes.get(def.fromEndpoint());   // none for an endpoint missing or refused, whose lines say so
             if (scheme != null) exchangeProblem(id, def, components.get(scheme)).ifPresent(problems::add);
+            if (scheme != null) roundsProblem(id, def, components.get(scheme)).ifPresent(problems::add);
             if (outs.contains(def.fromEndpoint())) {
                 problems.add("flow '" + id + "' consumes from endpoint '" + def.fromEndpoint() + "', whose direction is out: a flow's from is an in endpoint");
             }
@@ -3617,6 +3619,19 @@ public final class Deployments {
                     + "' receives a request and answers it: only a sync flow gives the answer");
         }
         return Optional.empty();
+    }
+
+    /**
+     * Why the flow {@code id} of {@code schemaVersion: 1}, whose from endpoint {@code component} serves, cannot run: its adapter
+     * receives in rounds, whose schedule only a flow of {@code schemaVersion: 2} gives ({@code from.schedule}). Empty for a flow of
+     * {@code schemaVersion: 2}, whose sender's checks cover it, and for any other component.
+     */
+    static Optional<String> roundsProblem(String id, FlowDefinition def, @Nullable Component component) {
+        if (def.sender().isPresent() || !(component instanceof AdapterComponent adapter) || adapter.receiveMode().orElse(null) != Mode.ROUNDS) {
+            return Optional.empty();
+        }
+        return Optional.of("flow '" + id + "' consumes from endpoint '" + def.fromEndpoint() + "' of the adapter '" + adapter.scheme()
+                + "', which receives in rounds: name that adapter in a flow of schemaVersion 2, with its from.schedule");
     }
 
     /** The consumers {@code component} builds, each entering through {@code entry}. */
