@@ -26,6 +26,7 @@ import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.json.JsonObject;
 import org.jspecify.annotations.Nullable;
@@ -47,6 +48,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -114,17 +116,27 @@ class DeploymentsHeldInputTest {
         @Override public Optional<String> polledPlace(Inbound in) { return Optional.of(inner.endpoint(in).name()); }
     }
 
-    /** The pool's inputs as one node calls them: each tick's claims and grants, in order. */
+    /**
+     * The pool's inputs as one node calls them: each tick's claims and grants, in order, and the places its ticks released as
+     * orphans. The answer of the next tick that claims a place can be held back until a promise completes.
+     */
     static final class Calls implements Inputs {
         final Inputs pool;
         final List<String> ticks = new CopyOnWriteArrayList<>();
+        final List<String> orphans = new CopyOnWriteArrayList<>();
+        /** When set, the next tick that claims a place answers only once this completes; the store has granted it already. */
+        final AtomicReference<@Nullable Promise<Void>> holdNextClaim = new AtomicReference<>();
 
         Calls(Inputs pool) { this.pool = pool; }
 
         @Override
         public Future<Tick> tick(String node, long epoch, long attempt, Duration fence, List<Claim> claims, Set<Long> adopted) {
-            return pool.tick(node, epoch, attempt, fence, claims, adopted).onSuccess(t -> ticks.add(
-                    "claims " + claims.stream().map(Claim::place).toList() + " granted " + t.granted().stream().map(g -> g.holding().place()).toList()));
+            Future<Tick> answer = pool.tick(node, epoch, attempt, fence, claims, adopted).onSuccess(t -> {
+                t.released().forEach(h -> orphans.add(h.place()));
+                ticks.add("claims " + claims.stream().map(Claim::place).toList() + " granted " + t.granted().stream().map(g -> g.holding().place()).toList());
+            });
+            @Nullable Promise<Void> hold = claims.isEmpty() ? null : holdNextClaim.getAndSet(null);
+            return hold == null ? answer : hold.future().compose(v -> answer);
         }
 
         @Override public Future<Boolean> release(String node, long epoch, Holding holding) { return pool.release(node, epoch, holding); }
@@ -153,6 +165,8 @@ class DeploymentsHeldInputTest {
         final Doors doors;
         final Doors partner = new Doors();
         final AtomicBoolean fence = new AtomicBoolean(true);
+        /** The node's monotonic clock, in nanoseconds: moved only by a test. */
+        final AtomicLong nanos = new AtomicLong();
         final Calls inputs = new Calls(membership.inputs());
         /** When set, the node's fence closes as a save reaches the intake: after the message entered, before the save's last write. */
         final AtomicBoolean closeAtSave = new AtomicBoolean();
@@ -186,7 +200,7 @@ class DeploymentsHeldInputTest {
             deployments = new Deployments(config, runtime, components, wall, rt.timer(), List.of(), List.of(), messages, new InMemoryDlq(), queue,
                     () -> 0L, records, intake, inputs,
                     new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), fence::get, new Workers(), WorkSignals.NONE,
-                    new dev.rail8.core.cache.InMemoryCache(wall, dev.rail8.core.cache.InMemoryCache.MAX_ENTRIES, dev.rail8.core.cache.InMemoryCache.MAX_BYTES), epoch);
+                    new dev.rail8.core.cache.InMemoryCache(wall, dev.rail8.core.cache.InMemoryCache.MAX_ENTRIES, dev.rail8.core.cache.InMemoryCache.MAX_BYTES), epoch, nanos::get);
             nodes.add(this);
         }
 
@@ -370,6 +384,27 @@ class DeploymentsHeldInputTest {
         drain.release();
         close.join();
         runs(b, "shop/feed", b);
+    }
+
+    /**
+     * A tick's answer that comes once its bound has passed on the node's monotonic clock is ignored, even before the timer of
+     * that bound has run: the place it granted is released as an orphan by the next tick, and is used only once granted again.
+     */
+    @Test
+    void aTickAnswerLateOnTheNodesMonotonicClockIsIgnoredAndItsGrantReleasedAsAnOrphan() throws Exception {
+        Node a = new Node("node-a");
+        Promise<Void> late = Promise.promise();
+        a.inputs.holdNextClaim.set(late);
+        a.deploy(shop("1.0.0", "feed"));
+        tickUntil(() -> granted(a), a);
+        assertTrue(granted(a), "the store granted the place: " + a.inputs.ticks);
+
+        a.nanos.addAndGet(NODE_LEASE.dividedBy(2).toNanos());
+        late.complete();
+        tick(a);
+        assertEquals(List.of(PLACE), a.inputs.orphans, "the next tick released the late grant as an orphan: " + a.inputs.ticks);
+        Doors.Door door = runs(a, "shop/feed", a);
+        assertInstanceOf(Ack.Reply.class, send(door, "shop/feed"), "the place granted again receives");
     }
 
     /** Case b: the gate is the node's fence on its monotonic clock; a wall clock stepped back never opens it again. */
