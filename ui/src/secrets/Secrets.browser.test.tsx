@@ -135,7 +135,8 @@ describe('the Secrets screen', () => {
   test('shows a developer each secret with its kind, users, state and last change, a key pair’s facts, the names not stored, the key and the node, and no write', async () => {
     render(seed(), DEVELOPER);
     await expect.element(page.getByRole('heading', { level: 1, name: 'Secrets' })).toBeVisible();
-    await expect.element(rowOf('erp.token')).toMatchTextContent(/Plain value.*Installation.*Flow orders\/order-in.*Readable.*sam, Nov 20, 2026, 09:00 UTC/);
+    await expect.element(rowOf('erp.token')).toMatchTextContent(/Plain value.*Installation.*Flow order-in in orders.*Readable.*sam, Nov 20, 2026, 09:00 UTC/);
+    await expect.element(rowOf('erp.token')).not.toHaveTextContent('orders/order-in');
     await expect.element(rowOf('partner.sftp')).toMatchTextContent(/Key pair.*Connection partner-sftp/);
     await expect.element(rowOf('rail8.git')).toMatchTextContent(/Credentials.*Platform \(git\).*import/);
     await expect.element(rowOf('old.token')).toMatchTextContent(/Plain value.*-.*Unreadable/);
@@ -149,7 +150,7 @@ describe('the Secrets screen', () => {
     await expect.element(page.getByText('9e1f00aa')).toBeVisible();
     expect(rowOf('erp.token').getByRole('button', { name: /expand row/i }).query()).toBeNull();
 
-    await expect.element(page.getByRole('table', { name: 'Used but not stored' }).getByRole('row').filter({ hasText: 'billing.api' })).toMatchTextContent('Flow billing/invoice-out');
+    await expect.element(page.getByRole('table', { name: 'Used but not stored' }).getByRole('row').filter({ hasText: 'billing.api' })).toMatchTextContent('Flow invoice-out in billing');
     const keys = page.getByRole('table', { name: 'Keys of the live nodes' });
     await expect.element(keys.getByRole('row').filter({ hasText: 'node-b' })).toMatchTextContent(new RegExp(`node-b${KEY}-`));
     await expect.element(page.getByText('1 row', { exact: true })).toBeVisible();
@@ -206,7 +207,7 @@ describe('the Secrets screen', () => {
 
     await rowOf('erp.token').getByRole('button', { name: 'Delete…' }).click();
     await opened(dialog());
-    await expect.element(dialog()).toMatchTextContent(/erp\.token has 1 user:.*Flow orders\/order-in/);
+    await expect.element(dialog()).toMatchTextContent(/erp\.token has 1 user:.*Flow order-in in orders/);
     await expect.element(inDialog('Delete')).toBeDisabled();
     await dialog().getByLabelText('Type erp.token to delete it.').fill('erp.toke');
     await expect.element(inDialog('Delete')).toBeDisabled();
