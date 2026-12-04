@@ -63,12 +63,22 @@ public final class AdapterComponent implements Component {
     private final BlobStore blobs;
     private final IdGenerator ids;
     private final Clock clock;
+    private final boolean prepares;
 
     /**
      * {@code adapter}, described by {@code description}, which the node checked when it loaded it, run over a scope of its own
      * built from {@code context}: the node's clock, timer, ids and Vert.x, and its HTTP port under the prefix {@code "/" + type}.
      */
     public AdapterComponent(Adapter adapter, Description description, ComponentContext context) {
+        this(adapter, description, context, true);
+    }
+
+    /**
+     * As above; with {@code prepares} false, for a build that only checks a package, a send part is built without its
+     * {@code prepare}, so the check contacts no partner.
+     */
+    public AdapterComponent(Adapter adapter, Description description, ComponentContext context, boolean prepares) {
+        this.prepares = prepares;
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.description = Objects.requireNonNull(description, "description");
         this.scope = new NodeAdapterScope(context.clock(), context.timer(), context.ids(), context.vertx(), new AdapterPort(description.type(), context.http()));
@@ -123,7 +133,8 @@ public final class AdapterComponent implements Component {
 
     /**
      * A fresh build (generation) of the send part for {@code out}'s connection, on the caller's thread: its connection reads
-     * the values of the connection, defaults of the connection form filled in. The part's prepare starts in the background.
+     * the values of the connection, defaults of the connection form filled in. The part's prepare starts in the background,
+     * unless the component was built for a check.
      * A throw of the adapter's {@code send}, or no part, fails the build. Without a connection, the scope's key is the
      * adapter's type.
      */
@@ -135,7 +146,8 @@ public final class AdapterComponent implements Component {
         Send part = ((Sends) adapter).send(connection);
         if (part == null) throw new IllegalStateException("adapter '" + description.type() + "' built no send part for connection '" + connection.key() + "'");
         NativeProducer producer = new NativeProducer(description.type(), part, connection, side.exchange(), blobs, clock);
-        producer.prepare();
+        if (prepares) producer.prepare();
+        else producer.unprepared();
         return producer;
     }
 
@@ -159,12 +171,24 @@ public final class AdapterComponent implements Component {
             } catch (URISyntaxException unreadable) {
                 throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL cannot be read (" + unreadable.getReason() + ")");
             }
-            if (parsed.getScheme() == null || parsed.getHost() == null) {
+            String host = parsed.getHost();
+            int port = parsed.getPort();
+            if (host == null && parsed.getRawAuthority() != null) {   // a host name java.net.URI does not take as one, such as one with _
+                String hostPort = parsed.getRawAuthority().substring(parsed.getRawAuthority().lastIndexOf('@') + 1);
+                int colon = hostPort.lastIndexOf(':');
+                host = colon < 0 ? hostPort : hostPort.substring(0, colon);
+                try {
+                    port = colon < 0 || colon == hostPort.length() - 1 ? -1 : Integer.parseInt(hostPort.substring(colon + 1));
+                } catch (NumberFormatException notAPort) {
+                    throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL's port is no number");
+                }
+            }
+            if (parsed.getScheme() == null || host == null || host.isEmpty()) {
                 throw new IllegalArgumentException("adapter '" + description.type() + "': the target URL names no scheme and host");
             }
             String scheme = parsed.getScheme().toLowerCase(Locale.ROOT);
-            int port = parsed.getPort() >= 0 ? parsed.getPort() : DEFAULT_PORTS.getOrDefault(scheme, -1);
-            return Optional.of(scheme + "://" + parsed.getHost().toLowerCase(Locale.ROOT) + (port >= 0 ? ":" + port : ""));
+            if (port < 0) port = DEFAULT_PORTS.getOrDefault(scheme, -1);
+            return Optional.of(scheme + "://" + host.toLowerCase(Locale.ROOT) + (port >= 0 ? ":" + port : ""));
         }
         if (side.targetScheme().isPresent() && side.targetHost().isPresent() && side.targetPort().isPresent()) {
             if (!(values.get(side.targetHost().get().name()) instanceof String host) || !(values.get(side.targetPort().get().name()) instanceof Long port)) {

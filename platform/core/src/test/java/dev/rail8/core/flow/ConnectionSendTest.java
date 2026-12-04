@@ -36,6 +36,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
@@ -252,7 +253,7 @@ class ConnectionSendTest {
     }
 
     /** An adapter's send part as the node runs it: each send records the use it is handed; it is never handed a call. */
-    static final class Part implements Producer, UseProducer {
+    static class Part implements Producer, UseProducer {
         final List<Use> uses = new CopyOnWriteArrayList<>();
 
         @Override public Future<Envelope> send(Envelope e, Use use) { return send(e, use, () -> Duration.ofSeconds(30)); }
@@ -293,6 +294,24 @@ class ConnectionSendTest {
         Map<String, Object> step = new HashMap<>(Map.of("type", "to", "name", "call", "adapter", "local", "settings", Map.of("path", "/orders")));
         Pipeline own = builder(local, sends, new InMemoryMessageStore()).build(FlowDefinition.from(doc(HTTP_SENDER, List.of(step))), NO_FILES);
         assertEquals("/orders", run(own, message()).get().headers().get("sent"), "a part of its own, without a connection, too");
+    }
+
+    @Test
+    void aSendPartsDeadlineIsTheFlowsOwnTimeoutCountedFromTheRunsStart() throws Exception {
+        List<Duration> left = new CopyOnWriteArrayList<>();
+        Sends sends = new Sends();
+        sends.producer = new Part() {
+            @Override public Future<Envelope> send(Envelope e, Use use, Deadline d) {
+                left.add(d.remaining());
+                return super.send(e, use, d);
+            }
+        };
+        Map<String, Object> doc = doc(HTTP_SENDER, List.of(send(Map.of())));
+        doc.put("delivery", Map.of("mode", "sync", "timeout", "7s"));
+        Pipeline p = builder(new Partner(true), sends, new InMemoryMessageStore()).build(FlowDefinition.from(doc), NO_FILES);
+        rt.clock().advance(Duration.ofMinutes(5));   // counted from the run's start, not from the build
+        run(p, message()).get(5, TimeUnit.SECONDS);
+        assertEquals(List.of(Duration.ofSeconds(7)), left, "the flow's timeout, not a default of the part's");
     }
 
     @Test

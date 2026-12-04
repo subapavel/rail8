@@ -427,6 +427,14 @@ public final class Plugins implements AutoCloseable {
      * whose {@code begin} throws, naming it. Their schemes are what {@link #list()} lists from then on. Called once.
      */
     public List<Component> components(ComponentContext context) {
+        return components(context, true);
+    }
+
+    /**
+     * As {@link #components(ComponentContext)}; with {@code prepares} false, for a build that only checks a package, each
+     * adapter's send parts are built without their {@code prepare}, so the check contacts no partner. Called once.
+     */
+    public List<Component> components(ComponentContext context, boolean prepares) {
         Objects.requireNonNull(context, "context");
         Map<String, List<String>> owned = new HashMap<>();
         List<Component> all = new ArrayList<>(components(loaded, context, owned));
@@ -437,7 +445,7 @@ public final class Plugins implements AutoCloseable {
             if (other != null) throw new IllegalStateException(f.where() + ": the type " + f.type() + " is " + other + "'s scheme already");
         }
         for (Adapters.Found f : adapters) {
-            AdapterComponent component = new AdapterComponent(f.adapter(), f.description(), context);
+            AdapterComponent component = new AdapterComponent(f.adapter(), f.description(), context, prepares);
             try {
                 Adapters.call(f.where(), f.loader(), "begin()", () -> {
                     f.adapter().begin(component.scope());

@@ -3,6 +3,7 @@ package dev.rail8.runtime.adapter;
 import dev.rail8.api.Call;
 import dev.rail8.api.Connection;
 import dev.rail8.api.Envelope;
+import dev.rail8.api.Fault;
 import dev.rail8.api.Headers;
 import dev.rail8.api.NackException;
 import dev.rail8.api.Outbound;
@@ -110,6 +111,11 @@ class NativeProducerTest {
         assertEquals(Optional.empty(), post.target(new Outbound(Optional.empty())), "an unset target names none");
         assertThrows(IllegalArgumentException.class, () -> post.target(connection(Map.of("url", "erp.example/orders"))));
         assertThrows(IllegalArgumentException.class, () -> post.target(connection(Map.of("url", "http://bad host/"))));
+        assertEquals(Optional.of("http://my_erp.example:8080"), post.target(connection(Map.of("url", "http://My_ERP.example:8080/orders"))),
+                "a host name with _");
+        assertEquals(Optional.of("https://my_erp.example:443"), post.target(connection(Map.of("url", "https://user:pw@my_erp.example/orders"))),
+                "a host name with _ after user information, the scheme's default port filled in");
+        assertThrows(IllegalArgumentException.class, () -> post.target(connection(Map.of("url", "http://my_erp.example:80x/"))), "a port that is no number");
 
         AdapterComponent queue = component(byHost(), SENT);
         assertEquals(Optional.of("amqp://broker.example:9000"), queue.target(connection(Map.of("host", "Broker.Example"))), "the port's default filled in");
@@ -180,6 +186,61 @@ class NativeProducerTest {
 
         assertEquals(Duration.ofSeconds(20), seen.get().deadline().remaining());
         producer.close().await();
+    }
+
+    @Test
+    void aSendAfterTheCloseWasAskedFailsRetryablyAndNeverReachesThePart() {
+        List<Envelope> called = new CopyOnWriteArrayList<>();
+        Send part = (out, use, message) -> {
+            called.add(out);
+            return Future.succeededFuture(message.sent(out.headers(), out.props(), out.keys()));
+        };
+        NativeProducer producer = (NativeProducer) component(byUrl(), part).producer(connection(Map.of("url", "http://erp.example")));
+        Envelope e = rt.ingress("shop/out", Headers.empty(), Buffer.buffer("x"));
+        Call call = new Call("shop/out", "post", Map.of(), 1024, Optional.empty());
+        producer.close().await();
+
+        Future<Envelope> plain = producer.send(e, call);
+        Future<Envelope> bounded = producer.send(e, call, () -> Duration.ofSeconds(5));
+
+        assertTrue(assertInstanceOf(NackException.class, plain.cause()).retryable());
+        assertTrue(assertInstanceOf(NackException.class, bounded.cause()).retryable());
+        assertEquals(List.of(), called, "a closed generation's part never sees a send");
+    }
+
+    @Test
+    void anEnvelopeTheDispatchDidNotProduceFailsTheSendAsAnInternalFault() {
+        Send part = (out, use, message) -> Future.succeededFuture(out);   // not what sent gives
+        NativeProducer producer = (NativeProducer) component(byUrl(), part).producer(connection(Map.of("url", "http://erp.example")));
+        Envelope e = rt.ingress("shop/out", Headers.empty(), Buffer.buffer("x"));
+
+        Throwable failure = producer.send(e, new Call("shop/out", "post", Map.of(), 1024, Optional.empty())).cause();
+
+        assertInstanceOf(IllegalStateException.class, failure);
+        assertEquals(Fault.Kind.INTERNAL, assertInstanceOf(Fault.class, failure).kind());
+        producer.close().await();
+    }
+
+    @Test
+    void aBuildThatOnlyChecksDoesNotPrepareThePart() {
+        List<String> prepared = new CopyOnWriteArrayList<>();
+        Send part = new Send() {
+            @Override public Future<Envelope> send(Envelope out, Use use, Dispatch message) { throw new AssertionError("never sent"); }
+            @Override public Future<Void> prepare() {
+                prepared.add("prepared");
+                return Future.succeededFuture();
+            }
+        };
+        Sends adapter = new Sends() {
+            @Override public Description describe() { return byUrl(); }
+            @Override public Send send(ConnectionScope connection) { return part; }
+        };
+        ComponentContext context = new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE);
+
+        new AdapterComponent(adapter, byUrl(), context, false).producer(connection(Map.of("url", "http://erp.example"))).close().await();
+        assertEquals(List.of(), prepared, "a check contacts no partner");
+        new AdapterComponent(adapter, byUrl(), context, true).producer(connection(Map.of("url", "http://erp.example"))).close().await();
+        assertEquals(List.of("prepared"), prepared, "witness: the node's build prepares");
     }
 
     @Test
