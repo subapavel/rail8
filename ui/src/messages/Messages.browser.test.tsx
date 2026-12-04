@@ -237,7 +237,7 @@ describe('Messages', () => {
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(day));
 
     await page.getByRole('combobox', { name: 'Flow' }).click();
-    await page.getByRole('option', { name: 'demo/orders', exact: true }).click();
+    await page.getByRole('option', { name: 'orders in demo', exact: true }).click();
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...day, flow: 'demo/orders' }));
 
     await page.getByRole('combobox', { name: 'Status' }).click();
@@ -273,7 +273,7 @@ describe('Messages', () => {
     await expect.element(page.getByRole('table', { name: 'Messages' }).getByRole('button', { name: 'm-1' })).toBeVisible();
 
     await page.getByRole('combobox', { name: 'Flow' }).click();
-    await page.getByRole('option', { name: 'demo/orders', exact: true }).click();
+    await page.getByRole('option', { name: 'orders in demo', exact: true }).click();
     await vi.waitFor(() => expect(api.counts).toHaveBeenLastCalledWith({ ...lastHour, flow: 'demo/orders', status: 'failed' }));
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...lastHour, flow: 'demo/orders', status: 'failed' }));
 
@@ -436,7 +436,8 @@ describe('Messages', () => {
     const second = page.getByRole('table', { name: 'Steps of attempt 2' });
     await expect.element(second.getByText('4 B, not kept')).toBeVisible();
 
-    await expect.element(page.getByRole('tabpanel', { name: 'm-1' }).getByText('demo/orders')).toBeVisible();
+    await expect.element(page.getByRole('tabpanel', { name: 'm-1' }).getByText('orders in demo')).toBeVisible();
+    expect(page.getByRole('tabpanel', { name: 'm-1' }).element().textContent).not.toContain('demo/orders');
     await expect.element(page.getByText('Step 1 (send) of attempt 2 failed', { exact: false })).toBeVisible();
   });
 
@@ -445,9 +446,9 @@ describe('Messages', () => {
     await page.getByRole('textbox', { name: 'Message id' }).fill('m-4');
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     const first = page.getByRole('table', { name: 'Steps of attempt 1' });
-    await expect.element(first.getByText('through acme/erp/rest')).toBeVisible();
+    await expect.element(first.getByText('through Connection rest of erp (acme)')).toBeVisible();
     await expect.element(first.getByText("connection 'acme/erp/rest' cannot serve the send: stopped by ops at 2026-11-17T09:58:00Z")).toBeVisible();
-    await expect.element(page.getByRole('table', { name: 'Steps of attempt 2' }).getByText('through acme/erp/rest')).toBeVisible();
+    await expect.element(page.getByRole('table', { name: 'Steps of attempt 2' }).getByText('through Connection rest of erp (acme)')).toBeVisible();
     expect(first.getByText('through', { exact: false }).elements()).toHaveLength(1);
   });
 
@@ -580,7 +581,7 @@ describe('Messages', () => {
     await expect.element(header.getByRole('heading', { level: 1, name: 'Message m-1' })).toBeVisible();
     await expect.element(header.getByText('Attempts')).toBeVisible();
     const facts = header.element().querySelector('.ant-page-header .ant-descriptions');
-    expect(facts?.textContent).toBe('Flowdemo/ordersStarted at2026-11-17T10:01:00ZAttempts2');
+    expect(facts?.textContent).toBe('Floworders in demoStarted at2026-11-17T10:01:00ZAttempts2');
     const state = header.getByText('State').element().closest('.ant-statistic');
     expect(state?.textContent).toBe('StateFailed');
     expect(state?.querySelector('.ant-badge-status-error')).not.toBeNull();
