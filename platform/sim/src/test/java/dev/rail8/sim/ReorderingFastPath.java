@@ -13,7 +13,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 
 /**
  * Broken variant REORDERING_FAST_PATH (D-143): the same-key fast path ({@link WorkQueue#completeAndTakeNext}) hands out the
@@ -58,12 +60,13 @@ final class ReorderingFastPath implements World {
             return Future.succeededFuture();
         }
 
-        @Override public synchronized Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+        @Override public synchronized Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
+            Set<Long> skip = holding.get();
             Instant now = clock.instant();
             List<Item> taken = new ArrayList<>();
             for (Row r : rows.values()) {
                 if (taken.size() >= max) break;
-                if (!r.item.flow().equals(flow) || r.heldAt != null || live(r, now)) continue;
+                if (!r.item.flow().equals(flow) || skip.contains(r.item.seq()) || r.heldAt != null || live(r, now)) continue;
                 if (r.item.partitionKey() != null && (!oldestOfKey(r) || keyLeased(r, now))) continue;
                 taken.add(take(r, now, lease));
             }

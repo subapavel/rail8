@@ -8,7 +8,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 
 /**
  * An {@link InMemoryWorkQueue} that records who asked it what: every claim as {@code "<workerId> <flow>"} and every enqueue as
@@ -121,10 +123,10 @@ public final class CountingQueue implements WorkQueue {
     }
 
     @Override
-    public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+    public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
         claimers.add(Thread.currentThread());
         claims.add(workerId + " " + flow);
-        Future<List<Item>> items = inner.claim(workerId, flow, max, lease);
+        Future<List<Item>> items = inner.claim(workerId, flow, max, lease, holding);
         items.onSuccess(taken -> taken.forEach(i -> {   // in-memory: already complete, runs here
             claimed.add(i.messageId());
             out.add(i.seq());

@@ -188,10 +188,12 @@ public final class PgWorkQueue implements WorkQueue {
      * Handed out in seq order, as {@code InMemoryWorkQueue} does: an UPDATE's RETURNING has no order of its own. The UPDATE takes
      * the rows the locking subselect chose by {@code seq = any(array(..))}, an init plan whose array is the primary key's index
      * condition in the generic plan and the custom one alike; {@code seq in (..)} let the generic plan of the cached statement
-     * join the subselect to a Seq Scan of {@code work}, O(queue depth) per claim.
+     * join the subselect to a Seq Scan of {@code work}, O(queue depth) per claim. The rows the node still holds, {@code $6}, are
+     * skipped in the subselect only, as a filter: an empty array skips nothing (a null one would skip every row).
      */
     private static final String CLAIM = "with taken as (" + TAKE + " where w.seq = any(array(" + ELIGIBLE
-            + " order by w1.seq limit $3 for update skip locked))" + ITEM + ") select t.*, " + MARK_COLUMNS + " from taken t" + MARK + " order by t.seq";
+            + " and not (w1.seq = any($6::bigint[])) order by w1.seq limit $3 for update skip locked))" + ITEM + ") select t.*, " + MARK_COLUMNS
+            + " from taken t" + MARK + " order by t.seq";
 
     /**
      * The node of the key's next row for the fast path that took nothing: the oldest row of key {@code $3} of flow
@@ -559,9 +561,19 @@ public final class PgWorkQueue implements WorkQueue {
         return Optional.ofNullable(node);
     }
 
-    @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+    /** {@code holding} is asked once a connection is acquired, right before the claim is sent on it. */
+    @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
         if (lease.isNegative()) return Future.failedFuture(new IllegalArgumentException("negative lease: " + lease));
-        return pool.preparedQuery(CLAIM).execute(Tuple.of(workerId, flow, max, seconds(lease), node)).map(this::items);
+        Objects.requireNonNull(holding, "holding");
+        return pool.withConnection(conn -> {
+            Long[] skip;
+            try {
+                skip = Objects.requireNonNull(holding.get(), "the rows the claim skips").toArray(Long[]::new);
+            } catch (RuntimeException failed) {
+                return Future.failedFuture(failed);
+            }
+            return conn.preparedQuery(CLAIM).execute(Tuple.of(workerId, flow, max, seconds(lease), node).addArrayOfLong(skip));
+        }).map(this::items);
     }
 
     @Override public Future<Boolean> complete(long seq, int attempts) {

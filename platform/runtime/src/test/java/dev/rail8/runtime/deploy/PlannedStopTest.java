@@ -25,9 +25,10 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.core.streams.ReadStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -65,6 +66,10 @@ import static org.junit.jupiter.api.Assertions.fail;
  * deadline, while node 2 polls. Each message reaches the partners exactly once: the stop waits for the run and the send it
  * holds, keeps their leases renewed so that node 2 does not take them, hands the saved message to node 2 and refuses the
  * late one, which node 2 then accepts.
+ *
+ * <p>The case runs twice. Once the clock waits, before each step, until every run the case does not hold has answered its row.
+ * Once it steps on at once, so a run can still be going, or its answer on its way, when its lease runs out: the node that runs
+ * it neither claims nor runs it again, and its late answer still settles the row.
  */
 @Timeout(60)
 class PlannedStopTest {
@@ -93,6 +98,8 @@ class PlannedStopTest {
     Deployments node1;
     Deployments node2;
     OnVirtualThread.Call<Void> stopping;
+    /** Whether {@link #advance} waits for the runs the case does not hold before each step of the clock. */
+    boolean clockWaitsForRuns;
 
     @BeforeEach
     void startBothNodes() throws Exception {
@@ -134,7 +141,8 @@ class PlannedStopTest {
 
     /**
      * Package {@code relay}: the at-least-once flow {@code orders} from its door {@code in} through the step {@code gate} to
-     * {@code partner}. A run's time limit (5 min) outlasts the stop deadline, so no run is cut while the case holds it.
+     * {@code partner}. A run's time limit (an hour) outlasts the stop deadline and every advance of the clock, so no run is cut,
+     * neither one the case holds nor one the clock steps past without waiting for it.
      */
     static PackageDraft relay() {
         JsonArray steps = new JsonArray().add(new JsonObject().put("type", GateStep.TYPE).put("name", "hold")).addAll(PackageDraft.toPartner());
@@ -142,7 +150,7 @@ class PlannedStopTest {
                 .endpoint("in", "in", new JsonObject().put("path", "/orders"))
                 .endpoint("partner", "out", new JsonObject().put("url", "rec://partner"))
                 .flow("orders", "1.0.0", "at-least-once", "in", 1024, steps);
-        p.flowDoc("orders").getJsonObject("delivery").put("timeout", "5m");
+        p.flowDoc("orders").getJsonObject("delivery").put("timeout", "1h");
         p.flowDoc("orders").getJsonObject("limits").put("maxInFlight", 8);
         return p;
     }
@@ -178,17 +186,17 @@ class PlannedStopTest {
     }
 
     /**
-     * Advances the fake clock by {@code by} in one-second steps, so every timer due meanwhile fires at its own second. Before each
-     * step it waits until every row handed out, but those of the messages in {@code held}, has been answered: the clock never moves
-     * while a run the case does not hold is still going, so no run is ever stalled for longer than a lease, which would make its
-     * row run again whatever the planned stop does.
+     * Advances the fake clock by {@code by} in one-second steps, so every timer due meanwhile fires at its own second. When
+     * {@link #clockWaitsForRuns}, before each step it waits until every row handed out, but those of the messages in {@code held},
+     * has been answered: the clock never moves while a run the case does not hold is still going. Otherwise it steps on at once,
+     * and a run can outlast its lease.
      */
     void advance(Duration by, Set<String> held) {
         for (long s = 0; s < by.toSeconds(); s++) {
-            settled(held);
+            if (clockWaitsForRuns) settled(held);
             rt.clock().advance(Duration.ofSeconds(1));
         }
-        settled(held);
+        if (clockWaitsForRuns) settled(held);
     }
 
     /** Waits until every row handed out, but those of the messages in {@code held}, has been answered by its run. */
@@ -208,8 +216,10 @@ class PlannedStopTest {
 
     // --- the case
 
-    @Test
-    void messagesBeingReceivedProcessedOrSentAreDeliveredOnce() throws Exception {
+    @ParameterizedTest(name = "the clock waits for runs: {0}")
+    @ValueSource(booleans = {true, false})
+    void messagesBeingReceivedProcessedOrSentAreDeliveredOnce(boolean waitForRuns) throws Exception {
+        clockWaitsForRuns = waitForRuns;
         // being sent: its run passed the gate, its send is held at node 1's partner
         CountDownLatch send = holdNextSend();
         Envelope sending = message(rt.blobs());
@@ -262,6 +272,8 @@ class PlannedStopTest {
 
         // long after the stop: every lease has run out many times, node 2 polls, nothing is sent again
         advance(Duration.ofMinutes(10), Set.of());
+        until(() -> deliveries(late.id()) == 1, () -> "node 2 sent the late message: " + queue.describeRows());
+        settled(Set.of());
         assertEquals(List.of(), dlq.list(Optional.empty(), 100).await().items().stream().map(Parked::messageId).toList(), "no message was parked");
         List<String> once = new ArrayList<>();
         for (Envelope e : List.of(sending, inStep, receiving, late)) {

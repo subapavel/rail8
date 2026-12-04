@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -82,9 +83,9 @@ class FlowWorkerCompleteUnkeyedTest {
         List<String> sorted() { return entries.stream().sorted().toList(); }
 
         @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) { return rows.enqueue(messageId, flow, step, partitionKey); }
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
             claims.incrementAndGet();
-            return rows.claim(workerId, flow, max, lease);
+            return rows.claim(workerId, flow, max, lease, holding);
         }
         @Override public Future<Boolean> complete(long seq, int attempts) {
             entries.add("complete " + seq + "@" + attempts);

@@ -13,7 +13,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 
 /**
  * Broken variant: a claim hands out the due rows in seq order without regard to their key — a row whose key is still leased
@@ -58,12 +60,13 @@ final class KeyBlindClaim implements World {
             return Future.succeededFuture();
         }
 
-        @Override public synchronized Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+        @Override public synchronized Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
+            Set<Long> skip = holding.get();
             Instant now = clock.instant();
             List<Item> taken = new ArrayList<>();
             for (Row r : rows.values()) {
                 if (taken.size() >= max) break;
-                if (r.item.flow().equals(flow) && r.heldAt == null && !live(r, now)) taken.add(take(r, now, lease));   // THE DEFECT: no key rule
+                if (r.item.flow().equals(flow) && !skip.contains(r.item.seq()) && r.heldAt == null && !live(r, now)) taken.add(take(r, now, lease));   // THE DEFECT: no key rule
             }
             return Future.succeededFuture(taken);
         }

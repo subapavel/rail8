@@ -48,9 +48,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -149,9 +151,9 @@ class DeploymentsPoolIT {
         /** Whether every claim issued so far has its answer. */
         boolean settled() { return answered.get() == issued.get(); }
 
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
             issued.incrementAndGet();
-            Future<List<Item>> claimed = blind ? Future.succeededFuture(List.of()) : inner.claim(workerId, flow, max, lease);
+            Future<List<Item>> claimed = blind ? Future.succeededFuture(List.of()) : inner.claim(workerId, flow, max, lease, holding);
             return claimed.onComplete(done -> answered.incrementAndGet());
         }
         @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) { return inner.enqueue(messageId, flow, step, partitionKey); }

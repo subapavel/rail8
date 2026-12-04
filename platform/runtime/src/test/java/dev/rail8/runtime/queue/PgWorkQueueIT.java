@@ -95,6 +95,45 @@ class PgWorkQueueIT {
         assertEquals(first.get(0).seq(), second.get(0).seq());
     }
 
+    /**
+     * A claim with {@code holding} skips the rows its node still holds, a lapsed own row among them; with an empty set it returns
+     * that row again with attempt 2, as the claim without {@code holding} does.
+     */
+    @Test
+    void aClaimSkipsTheRowsItsNodeHolds() {
+        enqueue("h1", null);
+        enqueue("h2", "K");
+        List<WorkQueue.Item> first = claim("n1", 10, LEASE);
+        assertEquals(2, first.size());
+        lapse();
+        Set<Long> held = first.stream().map(WorkQueue.Item::seq).collect(Collectors.toSet());
+        assertEquals(List.of(), queue.claim("n1", "t", 10, LEASE, () -> held).await(), "the rows the node holds are skipped");
+        List<WorkQueue.Item> other = queue.claim("n1", "t", 10, LEASE, () -> Set.of(first.get(1).seq())).await();
+        assertEquals(List.of("h1"), other.stream().map(WorkQueue.Item::messageId).toList(), "only those: the other row is taken again");
+        assertEquals(2, other.get(0).attempts(), "with attempt 2");
+        lapse();
+        assertEquals(List.of(3, 2), queue.claim("n1", "t", 10, LEASE, Set::of).await().stream().map(WorkQueue.Item::attempts).toList(),
+                "an empty set skips nothing");
+        lapse();
+        assertEquals(List.of(4, 3), claim("n1", 10, LEASE).stream().map(WorkQueue.Item::attempts).toList(), "the claim without the set skips nothing either");
+    }
+
+    /** A {@code holding} that throws or answers null fails the claim, and nothing is handed out. */
+    @Test
+    void aClaimWhoseSetToSkipFailsFailsAndHandsOutNothing() {
+        enqueue("f1", null);
+        IllegalStateException thrown = new IllegalStateException("no set");
+        assertEquals(thrown, assertThrows(IllegalStateException.class, () -> queue.claim("n1", "t", 10, LEASE, () -> { throw thrown; }).await()),
+                "the throw fails the claim");
+        assertThrows(NullPointerException.class, () -> queue.claim("n1", "t", 10, LEASE, () -> null).await(), "a null set fails the claim");
+        assertEquals(1, claim("n1", 10, LEASE).get(0).attempts(), "nothing was handed out before");
+    }
+
+    /** Every lease runs out, by the database clock: moved into the past instead of sleeping. */
+    private void lapse() {
+        pool.query("update work set locked_until = now() - interval '1 second' where locked_until is not null").execute().await();
+    }
+
     @Test
     void completeRemovesTheRow() {
         enqueue("c1", null);

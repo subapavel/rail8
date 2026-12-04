@@ -11,6 +11,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Durable work between a consumer's durable save and the pipeline, for at-least-once flows: one row per message,
@@ -278,8 +280,23 @@ public interface WorkQueue {
      * node's row is claimable only once that holder has no live membership row (released, or none at all), and a restarted
      * node's own rows only after its previous incarnation's lease end. A row handed out while an earlier holder left it unsettled
      * counts one more {@linkplain Item#doubts() doubt}.
+     *
+     * <p>This default claims by the claim with {@code holding} and skips no row.
      */
-    Future<List<Item>> claim(String workerId, String flow, int max, Duration lease);
+    default Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+        return claim(workerId, flow, max, lease, Set::of);
+    }
+
+    /**
+     * {@link #claim(String, String, int, Duration)}, skipping the rows whose seq {@code holding} answers: the rows the caller's node
+     * still holds, from their hand-out until their settle answered. The queue asks {@code holding} once per claim, as late as it
+     * can: once the claim is about to read the rows, so a row handed out on the node until then is skipped. A {@code holding} that
+     * throws or answers null fails the claim; an empty set skips nothing. A queue that wraps another passes {@code holding} on
+     * without asking it.
+     *
+     * @since 0.1
+     */
+    Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding);
 
     /**
      * Removes a finished row for its current holder: {@code true} when this call removed it; {@code false} when the caller no

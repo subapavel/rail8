@@ -9,6 +9,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Broken variant: every claim reaching the queue hands out one item more than it asked for, so a worker near its limit runs
@@ -26,8 +28,8 @@ final class OverClaim implements World {
             @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) {
                 return sim.enqueue(messageId, flow, step, partitionKey);
             }
-            @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
-                return sim.claim(workerId, flow, max + 1, lease);   // THE DEFECT
+            @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
+                return sim.claim(workerId, flow, max + 1, lease, holding);   // THE DEFECT
             }
             @Override public Future<Boolean> complete(long seq, int attempts) { return sim.complete(seq, attempts); }
             @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {

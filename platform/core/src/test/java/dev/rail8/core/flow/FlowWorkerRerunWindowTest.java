@@ -28,8 +28,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static dev.rail8.core.flow.FlowWorkerTest.NO_FILES;
 import static dev.rail8.core.flow.FlowWorkerTest.until;
@@ -112,8 +114,8 @@ class FlowWorkerRerunWindowTest {
         @Override public Future<Optional<Item>> enqueueLeased(String messageId, String flow, int step, String partitionKey, String workerId, Duration lease) {
             return dead ? unanswered() : rows.enqueueLeased(messageId, flow, step, partitionKey, workerId, lease);
         }
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
-            return dead ? unanswered() : rows.claim(workerId, flow, max, lease).onSuccess(handedOut::addAll);
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
+            return dead ? unanswered() : rows.claim(workerId, flow, max, lease, holding).onSuccess(handedOut::addAll);
         }
         @Override public Future<Boolean> complete(long seq, int attempts) {
             return dead ? unanswered() : rows.complete(seq, attempts);

@@ -15,11 +15,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /**
  * A {@link WorkQueue} decorator over an {@link InMemoryWorkQueue} — a mock at the store boundary, never of the worker — that
@@ -78,7 +80,7 @@ final class RecordingWorkQueue implements WorkQueue {
     /** One leased enqueue (P2-16a, D-121 A2): what it asked for and what it answered ({@code null}: it failed). */
     record EnqueueLeasedCall(String messageId, String partitionKey, String workerId, Duration lease, Optional<Item> answer) {}
 
-    private record Held(ClaimCall call, String flow, Promise<List<Item>> promise) {}
+    private record Held(ClaimCall call, String flow, Supplier<Set<Long>> holding, Promise<List<Item>> promise) {}
 
     private final InMemoryWorkQueue delegate;
     private final Clock clock;
@@ -99,6 +101,7 @@ final class RecordingWorkQueue implements WorkQueue {
     private int inFlight;                                 // guarded by this
     private int peakInFlight;                             // guarded by this
     private boolean holdNext;                             // guarded by this
+    private boolean askNow;                               // guarded by this: the next held claim asks what to skip at its call
     private volatile Throwable claimFailure;
     private final AtomicReference<Throwable> nextClaimFailure = new AtomicReference<>();
     private final AtomicReference<RuntimeException> nextClaimThrows = new AtomicReference<>();
@@ -119,6 +122,15 @@ final class RecordingWorkQueue implements WorkQueue {
     /** The next claim stays open until {@link #releaseHeld()}; it reaches the delegate only then. */
     synchronized void holdNext() { holdNext = true; }
 
+    /**
+     * As {@link #holdNext()}, but the claim asks what to skip at its call and reads the rows at its release with that answer: a
+     * claim whose statement runs long while its worker hands out more.
+     */
+    synchronized void holdNextAskingNow() {
+        holdNext = true;
+        askNow = true;
+    }
+
     /** Answers every held claim (against the delegate, now) and completes it; clears a pending {@link #holdNext()}. */
     void releaseHeld() {
         List<Held> now;
@@ -126,8 +138,9 @@ final class RecordingWorkQueue implements WorkQueue {
             now = new ArrayList<>(held);
             held.clear();
             holdNext = false;
+            askNow = false;
         }
-        for (Held h : now) answer(h.call(), h.flow()).onComplete(h.promise());
+        for (Held h : now) answer(h.call(), h.flow(), h.holding()).onComplete(h.promise());
     }
 
     synchronized int heldClaims() { return held.size(); }
@@ -257,7 +270,7 @@ final class RecordingWorkQueue implements WorkQueue {
     }
 
     @Override
-    public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+    public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
         RuntimeException thrown = nextClaimThrows.getAndSet(null);
         if (thrown != null) {
             ClaimCall call = new ClaimCall(workerId, max, lease, claimsInFlight(), runningProbe.getAsInt());
@@ -273,19 +286,25 @@ final class RecordingWorkQueue implements WorkQueue {
             claims.add(call);
             if (holdNext) {
                 holdNext = false;
+                Supplier<Set<Long>> asked = holding;
+                if (askNow) {
+                    askNow = false;
+                    Set<Long> now = holding.get();
+                    asked = () -> now;
+                }
                 Promise<List<Item>> promise = Promise.promise();
-                held.add(new Held(call, flow, promise));
+                held.add(new Held(call, flow, asked, promise));
                 return promise.future();
             }
         }
-        return answer(call, flow);
+        return answer(call, flow, holding);
     }
 
     /** Runs the claim against the delegate (or fails it) and records the answer before anybody sees it. */
-    private Future<List<Item>> answer(ClaimCall call, String flow) {
+    private Future<List<Item>> answer(ClaimCall call, String flow, Supplier<Set<Long>> holding) {
         Throwable once = nextClaimFailure.getAndSet(null);
         Throwable failure = once != null ? once : claimFailure;
-        Future<List<Item>> result = failure != null ? Future.failedFuture(failure) : delegate.claim(call.workerId, flow, call.max, call.lease);
+        Future<List<Item>> result = failure != null ? Future.failedFuture(failure) : delegate.claim(call.workerId, flow, call.max, call.lease, holding);
         synchronized (this) {
             if (result.succeeded()) {
                 call.items = List.copyOf(result.result());

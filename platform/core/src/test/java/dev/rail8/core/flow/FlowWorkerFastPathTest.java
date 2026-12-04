@@ -169,8 +169,8 @@ class FlowWorkerFastPathTest {
             return inner.enqueue(messageId, flow, step, keys.getOrDefault(messageId, partitionKey));
         }
 
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
-            return inner.claim(workerId, flow, max, lease).andThen(r -> events.add("claim " + workerId + " -> "
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
+            return inner.claim(workerId, flow, max, lease, holding).andThen(r -> events.add("claim " + workerId + " -> "
                     + (r.succeeded() ? r.result().stream().map(FlowWorkerFastPathTest::at).toList() : "failed")));
         }
 

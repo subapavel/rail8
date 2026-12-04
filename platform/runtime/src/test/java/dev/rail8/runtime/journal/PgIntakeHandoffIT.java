@@ -47,11 +47,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import static dev.rail8.runtime.journal.JournalWorld.FLOW;
 import static dev.rail8.runtime.journal.JournalWorld.bytes;
@@ -127,9 +129,9 @@ class PgIntakeHandoffIT {
         @Override public Future<Optional<Item>> enqueueLeased(String messageId, String flow, int step, String partitionKey, String workerId, Duration lease) {
             return inner.enqueueLeased(messageId, flow, step, partitionKey, workerId, lease);
         }
-        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease) {
+        @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) {
             calls.incrementAndGet();
-            return inner.claim(workerId, flow, max, lease).onComplete(done -> {
+            return inner.claim(workerId, flow, max, lease, holding).onComplete(done -> {
                 if (done.succeeded()) items.addAll(done.result());
             });
         }
