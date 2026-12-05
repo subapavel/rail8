@@ -1162,7 +1162,6 @@ public abstract class AdapterContract {
         @Override public Send send(ConnectionScope connection) { return part; }
     }
 
-    /** The flow of a case: records each envelope and answers it, as it is set to. */
     /**
      * The adapter under test, its receive parts held: a listener's {@code start} waits for {@link #go} before the adapter's
      * own runs, and {@link #built} counts the parts its {@code receive} returned.
@@ -1196,6 +1195,7 @@ public abstract class AdapterContract {
         }
     }
 
+    /** The flow of a case: records each envelope and answers it, as it is set to. */
     private static final class Flow {
         final List<Envelope> got = new CopyOnWriteArrayList<>();
         volatile @Nullable Throwable failing;
