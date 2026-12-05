@@ -82,7 +82,8 @@ import java.util.regex.Pattern;
  * the message's body, with the props {@code sftp.file}, {@code sftp.path} and {@code sftp.mtime}, and the round waits for
  * the flow's answer. {@link Ack.Accepted} or {@link Ack.Reply}, which an at-least-once flow gives only once the message is
  * committed, deletes the file or renames it into {@code moveTo} ({@code <name>.<id>} when the name is taken there, the id
- * being the message's); a file already gone counts as done. Nothing is kept to recognise a file delivered before: a file
+ * being the message's); a file already gone counts as done, while a {@code moveTo} or {@code errorDir} that does not exist
+ * fails the round and keeps the file. Nothing is kept to recognise a file delivered before: a file
  * whose delete or move failed after it was accepted is delivered again in a later round as a new message, and so is a file
  * uploaded again. A retryable Nack, a delivery refused or failed by the flow, keeps the file and ends the round. A final
  * Nack, or a body that grew above the limit while it was read, moves the file into {@code errorDir} if set, else leaves it
@@ -339,7 +340,19 @@ public final class SftpAdapter implements Receives {
             try {
                 remote.rename(file.path(), target);
             } catch (SftpException e) {
-                if (!noSuchFile(e)) throw e;   // gone already: done
+                // the same status says the file is gone (done) or the directory 'to' is missing (the file stays: not done)
+                if (!noSuchFile(e) || exists(remote, file.path())) throw e;
+            }
+        }
+
+        /** Whether {@code path} is on the server. */
+        private static boolean exists(SftpClient remote, String path) throws IOException {
+            try {
+                remote.lstat(path);
+                return true;
+            } catch (SftpException e) {
+                if (noSuchFile(e)) return false;
+                throw e;
             }
         }
 
