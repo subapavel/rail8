@@ -50,6 +50,7 @@ import java.util.SequencedMap;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -203,6 +204,8 @@ public final class Plugins implements AutoCloseable {
     private final List<URLClassLoader> adapterLoaders;
     /** The adapters begun ({@link #components(ComponentContext)}), each ended once by {@link #close}. */
     private final List<Adapters.Found> begun = Collections.synchronizedList(new ArrayList<>());
+    /** Set once {@link #components(ComponentContext, boolean)} has begun the adapters' own instances. */
+    private final AtomicBoolean built = new AtomicBoolean();
     private final List<StepFactory> steps;
     private final List<Expressions> languages;
     /** The step types and the languages each one brings, by its name, sorted. */
@@ -424,7 +427,9 @@ public final class Plugins implements AutoCloseable {
      * Each module's components, then each plugin's, built over {@code context}, then each adapter as a component, begun over a
      * scope of {@code context} ({@link Adapter#begin}); an {@link IllegalStateException} for a refusal (see the class comment),
      * as {@code Node.start} does for two components of one scheme, and for an adapter whose type is a component's scheme or
-     * whose {@code begin} throws, naming it. Their schemes are what {@link #list()} lists from then on. Called once.
+     * whose {@code begin} throws, naming it. Their schemes are what {@link #list()} lists from then on. The first call begins the
+     * instance each adapter was described by; a later one, as {@code rail8 test} makes after its check, begins a fresh instance of
+     * its class, so no instance is begun twice.
      */
     public List<Component> components(ComponentContext context) {
         return components(context, true);
@@ -432,7 +437,7 @@ public final class Plugins implements AutoCloseable {
 
     /**
      * As {@link #components(ComponentContext)}; with {@code prepares} false, for a build that only checks a package, each
-     * adapter's send parts are built without their {@code prepare}, so the check contacts no partner. Called once.
+     * adapter's send parts are built without their {@code prepare}, so the check contacts no partner.
      */
     public List<Component> components(ComponentContext context, boolean prepares) {
         Objects.requireNonNull(context, "context");
@@ -444,7 +449,8 @@ public final class Plugins implements AutoCloseable {
             String other = owners.get(f.type());
             if (other != null) throw new IllegalStateException(f.where() + ": the type " + f.type() + " is " + other + "'s scheme already");
         }
-        for (Adapters.Found f : adapters) all.add(begin(f, context, prepares));
+        boolean again = built.getAndSet(true);
+        for (Adapters.Found f : adapters) all.add(begin(again ? f.again() : f, context, prepares));
         schemes = Map.copyOf(owned);
         return List.copyOf(all);
     }

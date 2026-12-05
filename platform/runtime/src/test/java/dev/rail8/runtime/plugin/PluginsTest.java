@@ -34,6 +34,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -636,6 +637,30 @@ class PluginsTest {
         assertEquals("hook;", System.getProperty(PluginFixtures.ENDED), "end() is called once, at the close");
         plugins.close();
         assertEquals("hook;", System.getProperty(PluginFixtures.ENDED), "and never again");
+    }
+
+    /**
+     * A check's build and then a run's, as {@code rail8 test} makes them on one loaded set: each build begins its own instance of
+     * the adapter, never one already begun, and the close ends each instance once.
+     */
+    @Test
+    void aSecondBuildBeginsAFreshInstanceAndTheCloseEndsEachOnce() throws IOException {
+        System.clearProperty(PluginFixtures.HOOK_BEGUN);
+        System.clearProperty(PluginFixtures.HOOK_ENDED);
+        jar("hooks.jar", List.of(), List.of(PluginFixtures.Hook.class));
+        Plugins plugins = load();
+        try {
+            assertEquals(List.of("hook"), schemes(plugins.components(context(), false)));
+            assertEquals(List.of("hook"), schemes(plugins.components(context())));
+        } finally {
+            plugins.close();
+        }
+        List<String> begun = List.of(System.getProperty(PluginFixtures.HOOK_BEGUN, "").split(";"));
+        assertEquals(2, begun.size(), "each build began an instance: " + begun);
+        assertEquals(2, Set.copyOf(begun).size(), "no instance was begun twice: " + begun);
+        List<String> ended = List.of(System.getProperty(PluginFixtures.HOOK_ENDED, "").split(";"));
+        assertEquals(Set.copyOf(begun), Set.copyOf(ended), "the close ended each instance begun");
+        assertEquals(2, ended.size(), "each one once: " + ended);
     }
 
     @Test
