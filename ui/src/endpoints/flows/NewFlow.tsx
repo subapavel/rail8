@@ -1,7 +1,8 @@
 import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Modal, Space } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Space } from 'antd';
 import { useId, useState } from 'react';
 import type { NewArtifactProps } from '../../artifacts';
+import type { EndpointsApi } from '../api';
 import { useText, type Texts } from '../../language';
 import { FlowsError, type FlowsApi } from './api';
 import { edit } from './edit';
@@ -9,8 +10,9 @@ import { freeSlug, MAX_TITLE, titleRule } from '../../titles';
 
 /**
  * What the New flow dialog holds: the file's path within its folder, whether it was typed rather than made from the id,
- * the flow's title and the endpoints of its first keys, and the ids its package's flows have, which the id made from the
- * title is kept free of; null while they are read.
+ * the flow's title, the endpoints chosen for its first keys ('' until one is), the ids its package's flows have, which
+ * the id made from the title is kept free of, and the names of its package's inbound and outbound endpoints, by name;
+ * each null while it is read.
  */
 interface Draft {
   path: string;
@@ -19,11 +21,11 @@ interface Draft {
   from: string;
   to: string;
   taken: ReadonlySet<string> | null;
+  inbound: readonly string[] | null;
+  outbound: readonly string[] | null;
 }
 
-type Typed = 'path' | 'title' | 'from' | 'to';
-
-const ID = /^[a-z][a-z0-9-]*$/;
+type Typed = 'path' | 'title';
 
 /** Why each value of `draft` cannot make a flow, by its name, in `texts`' language. */
 function wrongOf({ t }: Texts, draft: Draft): Partial<Record<Typed, string>> {
@@ -31,7 +33,6 @@ function wrongOf({ t }: Texts, draft: Draft): Partial<Record<Typed, string>> {
   if (!/^[^/].*\.ya?ml$/.test(draft.path) || draft.path.split('/').includes('..')) wrong.path = t('flows.new.badPath');
   const title = titleRule(draft.title.trim());
   if (title !== null) wrong.title = t(`flows.new.title.${title}`, { max: MAX_TITLE });
-  for (const k of ['from', 'to'] as const) if (!ID.test(draft[k])) wrong[k] = t('flows.new.badId');
   return wrong;
 }
 
@@ -61,13 +62,15 @@ export const newFlowText = (title: string, id: string, from: string, to: string)
 
 /**
  * New flow, and the dialog it opens: the flow's title, its file's path within `folder`, made in the folder `within`,
- * else in `flows/`, from the id the title gives until the path is typed, the endpoint it arrives at and the one its step
- * sends to. The id is the title's slug, made free of the ids of the flows already in `folder`, which the dialog reads
- * as it opens. Create writes a flow file that does not exist yet in `folder`, then tells `onCreated` and opens it with
- * `openFlow`.
+ * else in `flows/`, from the id the title gives until the path is typed, and the endpoint it arrives at and the one its
+ * step sends to, each chosen by name from the inbound and the outbound endpoints of `folder` that `endpoints` lists; a
+ * package with none of one says to create one first. The id is the title's slug, made free of the ids of the flows
+ * already in `folder`; the dialog reads both as it opens. Create writes a flow file that does not exist yet in
+ * `folder`, then tells `onCreated` and opens it with `openFlow`.
  */
-export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pick<NewArtifactProps, 'folder' | 'within' | 'onCreated'> & {
+export function NewFlow({ api, endpoints, folder, within: chosen, onCreated, openFlow }: Pick<NewArtifactProps, 'folder' | 'within' | 'onCreated'> & {
   api: FlowsApi;
+  endpoints: EndpointsApi;
   /** Opens the flow file at `path`, relative to the working folder, whose id is `id`. */
   openFlow: (path: string, id: string) => void;
 }) {
@@ -80,8 +83,9 @@ export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pi
   // the folder within `folder` a new flow goes in, with its slash: the one chosen, its root for '', else flows/
   const within = chosen === undefined ? 'flows/' : chosen === '' ? '' : `${chosen}/`;
   const wrong = draft === null ? {} : wrongOf(texts, draft);
+  const ready = draft !== null && draft.taken !== null && draft.from !== '' && draft.to !== '' && Object.keys(wrong).length === 0;
   const create = async () => {
-    if (draft === null || draft.taken === null || Object.keys(wrong).length > 0) return;
+    if (draft === null || !ready) return;
     const path = `${folder}/${draft.path}`;
     const title = draft.title.trim();
     const id = idOf(draft);
@@ -100,7 +104,15 @@ export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pi
   };
   const open = () => {
     setFailure(null);
-    setDraft({ path: within, pathTyped: false, title: '', from: '', to: '', taken: null });
+    setDraft({ path: within, pathTyped: false, title: '', from: '', to: '', taken: null, inbound: null, outbound: null });
+    endpoints.list().then(
+      ({ items }) => {
+        const mine = items.flatMap((item) => ('id' in item && item.path.startsWith(`${folder}/`) ? [item] : []));
+        const named = (direction: 'in' | 'out') => mine.filter((e) => e.direction === direction).map((e) => e.id).sort((a, b) => a.localeCompare(b));
+        setDraft((d) => (d === null ? d : { ...d, inbound: named('in'), outbound: named('out') }));
+      },
+      (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)),
+    );
     api.list().then(
       ({ items }) => {
         const ids = items.flatMap((item) => ('id' in item && item.path.startsWith(`${folder}/`) ? [item.id] : []));
@@ -114,6 +126,27 @@ export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pi
         setFailure(error instanceof Error ? error.message : String(error));
         setDraft((d) => (d === null ? d : { ...d, taken: new Set() }));
       },
+    );
+  };
+  /** The choice of the endpoint `name`, among `names`, by name and searchable; with none to choose, it says to create one first. */
+  const endpointField = (name: 'from' | 'to', names: readonly string[] | null, label: string, help: string, none: string) => {
+    const empty = names !== null && names.length === 0;
+    return (
+      <Form.Item label={label} required htmlFor={`${ids}-${name}`} validateStatus={empty ? 'warning' : undefined} help={<span id={`${ids}-${name}-help`}>{empty ? none : help}</span>}>
+        <Select
+          id={`${ids}-${name}`}
+          aria-label={label}
+          aria-describedby={`${ids}-${name}-help`}
+          virtual={false}
+          showSearch={{ optionFilterProp: 'label' }}
+          placeholder={t('flows.new.endpoint')}
+          loading={names === null && failure === null}
+          disabled={empty}
+          value={draft?.[name] || undefined}
+          options={(names ?? []).map((n) => ({ value: n, label: n }))}
+          onChange={(value: string) => setDraft((d) => (d === null ? d : { ...d, [name]: value }))}
+        />
+      </Form.Item>
     );
   };
   const field = (name: Typed, label: string, help: string) => {
@@ -164,7 +197,7 @@ export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pi
         title={t('flows.new')}
         okText={t('flows.new.create')}
         confirmLoading={creating}
-        okButtonProps={{ 'aria-label': t('flows.new.create'), 'aria-busy': creating, htmlType: 'submit', form: `${ids}-form`, disabled: creating || draft === null || draft.taken === null || Object.keys(wrong).length > 0 }}
+        okButtonProps={{ 'aria-label': t('flows.new.create'), 'aria-busy': creating, htmlType: 'submit', form: `${ids}-form`, disabled: creating || !ready }}
         cancelButtonProps={{ disabled: creating }}
         onCancel={() => !creating && setDraft(null)}
       >
@@ -172,8 +205,8 @@ export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pi
         <Form layout="vertical" id={`${ids}-form`} onFinish={() => void create()}>
           {field('title', t('flows.new.title'), t('flows.new.title.help'))}
           {field('path', t('flows.new.file'), t('flows.new.path.help'))}
-          {field('from', t('flows.new.from'), t('flows.new.from.help'))}
-          {field('to', t('flows.new.to'), t('flows.new.to.help'))}
+          {endpointField('from', draft?.inbound ?? null, t('flows.new.from'), t('flows.new.from.help'), t('flows.new.from.none'))}
+          {endpointField('to', draft?.outbound ?? null, t('flows.new.to'), t('flows.new.to.help'), t('flows.new.to.none'))}
           {failure !== null && <Alert type="error" showIcon title={t('flows.new.failed')} description={failure} />}
         </Form>
       </Modal>

@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
 import { page, userEvent, type Locator } from 'vitest/browser';
-import { opened } from '../../motion-test';
+import { opened } from './motion-test';
 
 /** Chooses the visible option in an openable combobox. */
 export async function chooseOption(control: Locator, label: string) {

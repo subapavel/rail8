@@ -22,3 +22,16 @@ describe('the context of a flow of schemaVersion 2', () => {
     });
   });
 });
+
+describe('the context of a flow', () => {
+  it('gives each flow its title, by which people choose it, and none to a flow without one', () => {
+    const survey = surveyOf([
+      { path: 'demo/flows/orders.yaml', text: flow('orders', '{ adapter: direct, settings: { address: /orders } }').replace('id: orders', 'title: Order intake\nid: orders') },
+      { path: 'demo/flows/inbox.yaml', text: flow('inbox', '{ adapter: direct, settings: { address: /inbox } }') },
+    ]);
+    expect(contextOf(survey, 'demo/flows/inbox.yaml', false).flows).toEqual([
+      { path: 'demo/flows/orders.yaml', id: 'orders', title: 'Order intake', mode: 'sync', address: '/orders' },
+      { path: 'demo/flows/inbox.yaml', id: 'inbox', mode: 'sync', address: '/inbox' },
+    ]);
+  });
+});
