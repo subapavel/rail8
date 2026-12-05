@@ -94,7 +94,8 @@ import static org.junit.jupiter.api.Assertions.fail;
  * round finds it ({@link #leave}), and runs the rounds cases in place of the ones above that send to a started part: no
  * arrival is taken outside a round; each message left reaches the flow once in a round; a round whose {@code arrive} turns
  * BUSY partway leaves the rest for the next round; a body still streaming in when the window closes reaches the flow, and
- * the round ends after its {@code Ack}; and an arrival of a round never delivered lapses with the round.
+ * the round ends after its {@code Ack}; an arrival of a round never delivered lapses with the round; and it is refused while
+ * the next round runs.
  *
  * <p>The send cases: a build sends nothing; each send reaches the partner with the message id and its body, and its outcome
  * keeps the message's identity; with no time left nothing reaches the partner; a send still open at its deadline is cut and
@@ -573,6 +574,31 @@ public abstract class AdapterContract {
         busy(settled(unused.deliver(Headers.empty(), Props.empty(), body("too late"))), "it lapsed with its round");
         assertEquals(stored, rt.blobs().objects(), "nothing is stored for it");
         assertEquals(1, flow.got.size());
+        stopped(run);
+    }
+
+    @Test
+    public void anArrivalOfARoundIsRefusedWhileTheNextRoundRuns() {
+        Receives adapter = roundsBegun();
+        Flow flow = new Flow();
+        ReceiveRun run = started(receive(adapter, flow));
+        Promise<Ack> first = Promise.promise();
+        flow.answer = first.future();
+        leave(adapter, "one");
+        Future<Void> round = run.round(() -> true);
+        waitFor(() -> flow.got.size() == 1, "the first round runs");
+        Arrival unused = settled(run.input().arrive(nothing())).result();   // taken while the first round runs
+        first.complete(new Ack.Accepted(flow.got.getFirst().id()));
+        assertTrue(settled(round).succeeded());
+        Promise<Ack> second = Promise.promise();
+        flow.answer = second.future();
+        leave(adapter, "two");
+        Future<Void> next = run.round(() -> true);
+        waitFor(() -> flow.got.size() == 2, "the next round runs");
+        busy(settled(unused.deliver(Headers.empty(), Props.empty(), body("too late"))), "an arrival of the round before is refused while the next one runs");
+        second.complete(new Ack.Accepted(flow.got.get(1).id()));
+        assertTrue(settled(next).succeeded());
+        assertEquals(List.of("one", "two"), bodies(flow), "nothing of the round before reaches the flow");
         stopped(run);
     }
 

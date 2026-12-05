@@ -101,6 +101,11 @@ class HeldConsumerTest {
         }
 
         @Override
+        public void claimsAgain(String place) {
+            throw new AssertionError("a lasting holding runs no round");
+        }
+
+        @Override
         public Future<Void> release(Inputs.Holding holding) {
             log.add("release " + holding.token());
             return Future.succeededFuture();
