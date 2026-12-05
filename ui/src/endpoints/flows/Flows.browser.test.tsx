@@ -228,14 +228,14 @@ describe('Flows', () => {
     await button('Properties').click();
     const properties = page.getByRole('region', { name: 'Flow properties' });
     expect(properties.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(canvas().element().getBoundingClientRect().bottom - 1);
-    await expect.element(page.getByRole('heading', { name: 'Flow Invoice' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Flow invoice' })).toBeVisible();
     await expect.element(page.getByRole('textbox', { name: 'description' })).toHaveValue('Validate an invoice and send it on.');
     await expect.element(page.getByRole('textbox', { name: 'delivery.mode' })).toHaveValue('sync');
   });
 
   test('opens the flow properties from the surrounding canvas, frame interior and description', async () => {
     await open();
-    const flowHeading = page.getByRole('heading', { name: 'Flow Invoice' });
+    const flowHeading = page.getByRole('heading', { name: 'Flow invoice' });
     await expect.element(button('Properties')).toHaveAttribute('aria-expanded', 'false');
     await expect.element(button('Collapse flow')).toBeVisible();
     await canvas().click({ position: { x: 6, y: 6 } });
@@ -264,7 +264,7 @@ describe('Flows', () => {
     await page.getByRole('tab', { name: 'Step', exact: true }).click();
     await expect.element(page.getByLabelText('name', { exact: false })).toHaveValue('validate');
     await button("Show the flow's settings").click();
-    await expect.element(page.getByRole('heading', { name: 'Flow Invoice' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Flow invoice' })).toBeVisible();
   });
 
   test("shows a route's rules and a to's endpoints as tables", async () => {
@@ -462,7 +462,7 @@ describe('Editing a flow', () => {
     await page.getByRole('menuitem', { name: /^filter/ }).click();
     await expect.element(page.getByRole('heading', { name: 'filter', level: 2 })).toBeVisible();
     await button('Undo').click();
-    await expect.element(page.getByRole('heading', { name: 'Flow Invoice' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Flow invoice' })).toBeVisible();
   });
 
   test('the canvas takes the arrows, Ctrl+Z and Delete while it has the focus, and never the keys typed into a field', async () => {

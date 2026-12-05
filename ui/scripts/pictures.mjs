@@ -165,7 +165,7 @@ const SCENES = {
   'packages-get-refused': [menu('Packages'), press('Get a package…'), fill('Address', 'https://git.example.com/acme/payroll.git'), press('Get')],
   'packages-got': [menu('Packages'), press('Get a package…'), fill('Address', 'https://git.example.com/acme/invoices.git'), press('Get')],
   'packages-new': [menu('Packages'), press('New package'), fill('Title', 'Invoices to the partner')],
-  'packages-new-refused': [menu('Packages'), press('New package'), fill('Title', 'Orders'), press('Create')],
+  'packages-new-refused': [menu('Packages'), press('New package'), fill('Title', 'Notes'), press('Create')],
   'menu-collapsed': [menu('Packages'), pkg('orders'), collapse],
   canvas: [...studio, tab('Definition')],
   login: [visit('out')],
