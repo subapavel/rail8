@@ -225,6 +225,30 @@ describe('Messages', () => {
     await expect.element(page.getByRole('form', { name: 'Filters' }).getByText('All statuses', { exact: true })).toBeVisible();
   });
 
+  test('opens, for a link, a tab of one status over one time range, which Reset keeps, or the tab of one message', async () => {
+    const api = fakeApi();
+    const screen = messagesScreen(api, () => NOW);
+    expect(screen.focus?.({ status: 'failed', minutes: '20' })).toBeNull();
+    expect(screen.focus?.({ status: 'lost', minutes: '1440' })).toBeNull();
+    expect(screen.focus?.({ message: 'm-1' })?.id).toBe('message:m-1');
+    const failed = screen.focus?.({ status: 'failed', minutes: '1440' });
+    expect(failed?.id).toBe('messages:failed-1440');
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    root.render(<Shell screens={[screen, failed!]} start={failed!.id} />);
+    const lastDay = { from: '2026-11-18T08:00:00.000Z', to: '2026-11-19T08:00:00.000Z', status: 'failed' };
+    await expect.element(tab('Failed messages')).toHaveAttribute('aria-selected', 'true');
+    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(lastDay));
+    const form = page.getByRole('form', { name: 'Filters' });
+    await expect.element(form.getByText('Last 24 hours', { exact: true })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Status' }).click();
+    await page.getByRole('option', { name: 'Completed', exact: true }).click();
+    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...lastDay, status: 'completed' }));
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(lastDay));
+  });
+
   test('narrows the list with each filter: time range, flow and status when chosen, business key and step with Search', async () => {
     const api = fakeApi();
     render(api);

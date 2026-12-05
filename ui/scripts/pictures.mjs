@@ -47,6 +47,8 @@ const collapse = (page) => page.getByRole('button', { name: 'Collapse menu' }).c
 const visit = (scene) => (page) => page.goto(`${page.url().split('?')[0]}?session=${scene}`);
 /** Opens the page again over a node whose counts by status answer as `answer` (bound, ended or no-route) says. */
 const counting = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?counts=${answer}`);
+/** Opens the page again with Home over a node that `answer` (empty or loading) describes. */
+const overview = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?overview=${answer}`);
 /** Types `text` into the field labelled `label`. */
 const fill = (label, text) => (page) => page.getByLabel(label, { exact: true }).fill(text);
 /** Presses `action` in the row of the user `name` on the Users screen. */
@@ -127,6 +129,11 @@ const target = (name) => (page) =>
 /** The steps that show each scene, from the application as it starts, with Home open. */
 const SCENES = {
   home: [],
+  'home-empty': [overview('empty')],
+  'home-loading': [overview('loading')],
+  'home-cs': [speak('Čeština')],
+  'home-empty-cs': [overview('empty'), speak('Čeština')],
+  'home-loading-cs': [overview('loading'), speak('Čeština')],
   packages: [menu('Packages')],
   'packages-search': [menu('Packages'), fill('Search packages', 'order')],
   'packages-empty': [emptyFolder, menu('Packages')],
@@ -243,18 +250,6 @@ const SCENES = {
   'secrets-cs': [visit('secrets'), menu('Secrets'), speak('Čeština')],
   'git-refused-home': [],
   'git-refused-packages': [menu('Packages')],
-  'certificates-home': [],
-};
-
-/** What the node lists of its secrets in the scenes whose name starts with `certificates`: a key pair whose certificate ends soon, and one whose certificate has ended. */
-const CERTIFICATES = {
-  secrets: [
-    { name: 'bank.tls', kind: 'key-pair', keyPair: { algorithm: 'EC', size: 256, fingerprint: '7d2e', notAfter: '2026-12-09T00:00:00Z', certificate: 'ending' } },
-    { name: 'old-partner.tls', kind: 'key-pair', keyPair: { algorithm: 'RSA', size: 2048, fingerprint: 'c18f', notAfter: '2026-11-18T00:00:00Z', certificate: 'ended' } },
-  ],
-  missing: [],
-  key: { nodes: [], common: null, rowsUnderAnotherKey: 0, previousSet: false },
-  node: 'node-a',
 };
 
 /** What the node answers for its check of the git credentials in the scenes whose name starts with `git-refused`. */
@@ -292,7 +287,6 @@ async function application(browser, base, scenes, out) {
       for (const theme of THEMES) {
         const context = await browser.newContext({ viewport: size, deviceScaleFactor: 1, colorScheme: theme });
         if (scene.startsWith('git-refused')) await context.route('**/admin/git', (route) => route.fulfill({ json: REFUSED }));
-        if (scene.startsWith('certificates')) await context.route('**/admin/secrets', (route) => route.fulfill({ json: CERTIFICATES }));
         const page = await context.newPage();
         await page.goto(`${base}scripts/pictures/index.html`);
         await settled(page);
