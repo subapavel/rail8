@@ -389,10 +389,14 @@ describe('the Definition tab panes', () => {
     await renderDefinition();
 
     await tool('target', 'Show Selection Column').click();
+    const note = row('target', 'Note').getByRole('switch', { name: 'Select /Order/Note' });
     // the switch's toggle covers its input, which takes the click
-    await row('target', 'Note').getByRole('switch', { name: 'Select /Order/Note' }).click({ force: true });
+    await note.click({ force: true });
+    // each step is seen to take before the next, so a step that does not take fails at its own line
+    await expect.element(note).toHaveAttribute('aria-checked', 'true');
     await tool('target', 'Filter Tree options').click();
     await filterChoice('Show Selected Fields').click();
+    await expect.element(tool('target', 'Filter Tree')).toHaveAttribute('aria-pressed', 'true');
 
     await expect.element(field('target', 'Note')).toBeVisible();
     await expect.element(field('target', 'OrderId')).not.toBeInTheDocument();
