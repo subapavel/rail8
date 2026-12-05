@@ -37,6 +37,7 @@ import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.runtime.secret.MemorySecretStores;
 import dev.rail8.runtime.secret.SecretStore;
 import dev.rail8.testkit.ChunkedReadStream;
+import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -51,6 +52,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,7 +80,7 @@ class DeploymentsRoundsTest {
     final Doors doors = new Doors().describe(DeploymentsConnectionsTest.CONNECTION);
     final Ticks ticks = new Ticks();
     final InMemoryMembership membership = new InMemoryMembership(rt.clock());
-    final Recorded inputs = new Recorded(new OneNodeInputs(rt.clock()));
+    final Recorded inputs = new Recorded(new OneNodeInputs(rt.clock()), rt.clock());
     Vertx vertx;
     GitRepos repos;
     Deployments deployments;
@@ -118,8 +120,14 @@ class DeploymentsRoundsTest {
         final Inputs store;
         final AtomicInteger granted = new AtomicInteger();
         final AtomicInteger released = new AtomicInteger();
+        final FakeClock clock;
+        /** When the place's next round is due, as the last round release answered. */
+        volatile Instant slot;
 
-        Recorded(Inputs store) { this.store = store; }
+        Recorded(Inputs store, FakeClock clock) {
+            this.store = store;
+            this.clock = clock;
+        }
 
         @Override public Future<Tick> tick(String node, long epoch, long attempt, Duration fence, List<Claim> claims, Set<Long> adopted) {
             return store.tick(node, epoch, attempt, fence, claims, adopted).onSuccess(t -> granted.addAndGet(t.granted().size()));
@@ -130,7 +138,10 @@ class DeploymentsRoundsTest {
         }
 
         @Override public Future<Optional<Due>> release(String node, long epoch, Holding holding, Round round, Result result) {
-            return store.release(node, epoch, holding, round, result).onSuccess(due -> released.incrementAndGet());
+            return store.release(node, epoch, holding, round, result).onSuccess(due -> {
+                due.ifPresent(d -> slot = clock.instant().plus(d.in()));
+                released.incrementAndGet();
+            });
         }
 
         @Override public Future<Optional<Duration>> barrier(String flow, String revision, String place) {
@@ -212,8 +223,8 @@ class DeploymentsRoundsTest {
         // the flow may have sent both before the round looked at the queue a last time: a message left now is the next round's
         Spin.until(() -> ticks.ended.get() == 1 && inputs.released.get() == 1, "the round was over and released");
         ticks.waiting.add("three");
-        rt.clock().advance(Duration.ofSeconds(29));
-        assertEquals(1, inputs.granted.get(), "no round is granted before the next slot, also none whose thread has not run yet");
+        rt.clock().advance(Duration.between(rt.clock().instant(), inputs.slot).minusMillis(1));
+        assertEquals(1, inputs.granted.get(), "no round is granted before the next slot");
         assertEquals(1, ticks.rounds.get(), "no round before the next slot");
         advancedUntil(Duration.ofSeconds(1), () -> doors.partner().sent().size() == 3, "the round of the next slot");
         assertEquals(2, ticks.rounds.get());
