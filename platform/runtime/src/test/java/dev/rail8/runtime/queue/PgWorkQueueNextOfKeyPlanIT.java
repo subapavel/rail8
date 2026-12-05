@@ -103,7 +103,7 @@ class PgWorkQueueNextOfKeyPlanIT {
             try {
                 conn.query("set local plan_cache_mode = " + planCacheMode).execute().await();
                 Row row = conn.query("explain (analyze, buffers, format json) execute \"" + next.getFirst().replace("\"", "\"\"")
-                        + "\"('fix130', 't', 'k1', " + LEASE.toSeconds() + ".0, '" + NODE + "')").execute().await().iterator().next();
+                        + "\"('fix130', 't', 'k1', " + LEASE.toSeconds() + ".0, '" + NODE + "', 1, 1)").execute().await().iterator().next();
                 explain = row.getJsonArray(0).getJsonObject(0);
             } finally {
                 conn.query("rollback").execute().await();
