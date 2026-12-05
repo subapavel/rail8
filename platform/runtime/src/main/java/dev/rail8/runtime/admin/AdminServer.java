@@ -1220,7 +1220,7 @@ public final class AdminServer {
     /**
      * The flow {@code running} as this node runs it now, for the message whose rows are {@code timeline}: its package version,
      * commit (null: deployed with no origin), delivery and recording, each step with its number, name and the recording it runs
-     * under — the arrival as step 0, recorded always by an at-least-once flow, and a step's own {@code recording} over the flow's —
+     * under — the arrival as step 0, recorded always and with its body by an at-least-once flow, and a step's own {@code recording} over the flow's —
      * and {@code attempts}: the message's recorded attempts whose rows name this package version and this commit, the attempts
      * these settings ran. A flow deployed with no origin names no commit, and no attempt is known to have run it.
      */
@@ -1228,7 +1228,7 @@ public final class AdminServer {
         DeployedFlow f = running.flow();
         FlowDefinition def = running.definition();
         RecordingPolicy flowRecording = def.recording();
-        RecordingPolicy arrival = "at-least-once".equals(f.delivery()) ? new RecordingPolicy(RecordingPolicy.Level.ALL, flowRecording.payload()) : flowRecording;
+        RecordingPolicy arrival = "at-least-once".equals(f.delivery()) ? RecordingPolicy.DEFAULT : flowRecording;
         JsonArray steps = new JsonArray().add(new JsonObject().put("step", 0).put("name", Recorder.INGRESS).put("recording", recording(arrival)));
         for (StepConfig step : def.steps()) {
             steps.add(new JsonObject().put("step", step.index()).put("name", step.name())
