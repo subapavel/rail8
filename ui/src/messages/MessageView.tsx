@@ -2,15 +2,13 @@ import { ProCard } from '@ant-design/pro-components';
 import { Alert, Badge, Button, Descriptions, Empty, Flex, Statistic, Table, theme, Typography, type TableColumnsType } from 'antd';
 import { useEffect, useState } from 'react';
 import { auditAction, auditActor, AuditHow } from '../audit';
-import { connectionParts } from '../keys';
 import { instant, msg, preciseInstant, say, useText, type Message } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
-import { flowWords } from '../keys';
-import { account, byAttempt, duration, INGRESS, latestState, mediaWords, type Row, type WaitReason } from './progress';
+import { account, byAttempt, connectionWords, duration, flowTitled, INGRESS, latestState, mediaWords, type Row, type WaitReason } from './progress';
 import { spanWords, stepNames, StepTimeline, unrecordedWords } from './StepTimeline';
 
 export interface MessageViewProps {
@@ -145,7 +143,7 @@ export function MessageView({ api, id }: MessageViewProps) {
         )}
         {accounted.attempts.map(({ attempt, rows }) => (
           <ProCard key={attempt} title={<h2>{t('messages.attempt', { attempt })}</h2>} headerBordered>
-            <StepsTable attempt={attempt} rows={rows} runs={timeline.runs} onShow={showPayload} />
+            <StepsTable attempt={attempt} rows={rows} runs={timeline.runs} connections={timeline.connections} onShow={showPayload} />
           </ProCard>
         ))}
         {timeline.steps.length > 0 && (
@@ -181,7 +179,7 @@ export function MessageView({ api, id }: MessageViewProps) {
             size="small"
             column={2}
             items={[
-              { key: 'flow', label: t('messages.flow'), children: flowWords(texts, timeline.flow) },
+              { key: 'flow', label: t('messages.flow'), children: flowTitled(texts, timeline.flowTitle, timeline.packageTitle) },
               { key: 'started', label: t('messages.startedAt'), children: timeline.steps.length === 0 ? '-' : instant(texts, byStart(timeline.steps)[0]!.startedAt) },
               { key: 'attempts', label: t('messages.attempts'), children: accounted.attempts.length },
               ...(accounted.otherNanos > 0 ? [{ key: 'other', label: t('messages.otherTime'), children: duration(texts, accounted.otherNanos) }] : []),
@@ -215,10 +213,10 @@ const byStart = (steps: readonly StepRecord[]) => byAttempt(steps).flatMap((a) =
 /**
  * The rows of one attempt: each recorded step, and each wait between two steps across the columns from the step's name
  * to its start, with its time under the wall time, and each run of steps not recorded across the same columns with the
- * time between the recorded steps around it. `ingress` times nothing, so its wall
+ * time between the recorded steps around it; a send names its connection by `connections`. `ingress` times nothing, so its wall
  * and CPU time show `-`.
  */
-function StepsTable({ attempt, rows, runs, onShow }: { attempt: number; rows: Row[]; runs: Timeline['runs']; onShow: (step: StepRecord) => void }) {
+function StepsTable({ attempt, rows, runs, connections, onShow }: { attempt: number; rows: Row[]; runs: Timeline['runs']; connections: Timeline['connections']; onShow: (step: StepRecord) => void }) {
   const texts = useText();
   const { t } = texts;
   const step = (row: Row) => (row.kind === 'step' ? row.step : null);
@@ -234,7 +232,7 @@ function StepsTable({ attempt, rows, runs, onShow }: { attempt: number; rows: Ro
       key: 'name',
       onCell: across(3),
       render: (_, row) => {
-        if (row.kind === 'step') return <StepName step={row.step} />;
+        if (row.kind === 'step') return <StepName step={row.step} connections={connections} />;
         if (row.kind === 'wait') return spanWords(texts, row, waitLabels, row.then ? stepNames(runs, attempt, row.then.from, row.then.to) : null);
         return <Typography.Text type="secondary">{unrecordedWords(texts, row, stepNames(runs, attempt, row.from, row.to))}</Typography.Text>;
       },
@@ -299,22 +297,17 @@ function StepsTable({ attempt, rows, runs, onShow }: { attempt: number; rows: Ro
 }
 
 /**
- * A step's name, and below it the connection a send went through, when it went through one: by its name, its system and
- * the system's partner, or by its key when the key has another shape.
+ * A step's name, and below it the connection a send went through, when it went through one, by the names `connections`
+ * gives for its key.
  */
-function StepName({ step }: { step: StepRecord }) {
-  const { t } = useText();
+function StepName({ step, connections }: { step: StepRecord; connections: Timeline['connections'] }) {
+  const texts = useText();
   const connection = step.versions?.connection;
   if (connection === undefined) return step.name;
-  const parts = connectionParts(connection);
-  let words = t('messages.step.connection', { connection });
-  if (parts !== null) {
-    words = parts.partner === undefined ? t('messages.step.connectionOf', parts) : t('messages.step.connectionOfPartner', { ...parts, partner: parts.partner });
-  }
   return (
     <Flex vertical>
       {step.name}
-      <Typography.Text type="secondary">{words}</Typography.Text>
+      <Typography.Text type="secondary">{connectionWords(texts, connections?.[connection])}</Typography.Text>
     </Flex>
   );
 }

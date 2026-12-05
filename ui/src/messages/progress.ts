@@ -1,5 +1,5 @@
 import type { Texts } from '../language';
-import type { Outcome, StepRecord, Timeline } from './admin';
+import type { ConnectionNames, Outcome, StepRecord, Timeline } from './admin';
 
 /** The recorded steps of one attempt, in step order. */
 export interface Attempt {
@@ -154,4 +154,26 @@ export function mediaWords({ t }: Texts, contentType: string): string {
   if (type === 'application/xml' || type === 'text/xml' || type.endsWith('+xml')) return t('messages.media.xml');
   if (type === 'text/plain') return t('messages.media.text');
   return contentType;
+}
+
+/**
+ * A flow as a person names it: its title in its package's, such as "Orders in Demo", its title alone for a package of no
+ * title, and "Removed flow" for one the node does not run, whose title is null or not known.
+ */
+export function flowTitled({ t }: Texts, title: string | null | undefined, packageTitle: string | null | undefined): string {
+  if (title === null || title === undefined) return t('messages.flow.removed');
+  return packageTitle === null || packageTitle === undefined ? title : t('messages.flowIn', { name: title, package: packageTitle });
+}
+
+/**
+ * The connection a send went through, by its names: its own, its system's and the system's partner's, each one removed
+ * since marked so; "a connection not set in this environment" when the environment holds no such connection or its names
+ * are not known.
+ */
+export function connectionWords({ t }: Texts, names: ConnectionNames | undefined): string {
+  if (names === undefined || names.name === null) return t('messages.step.connectionNotSet');
+  const name = names.removed ? t('messages.removed', { name: names.name }) : names.name;
+  if (names.system === null) return t('messages.step.connection', { name });
+  const system = names.system.removed ? t('messages.removed', { name: names.system.name }) : names.system.name;
+  return names.partner === null ? t('messages.step.connectionOf', { name, system }) : t('messages.step.connectionOfPartner', { name, system, partner: names.partner.name });
 }

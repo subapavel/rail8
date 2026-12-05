@@ -1,63 +1,104 @@
 import type { SystemList, SystemsApi } from '../../src/systems/api';
 
+const DEMO = { name: 'demo', title: 'Demo invoices and orders' };
+const ORDERS = { name: 'orders', title: 'Orders' };
+const INVOICE = { flow: { id: 'demo/invoice-sync', title: 'Invoice to the partner' }, package: DEMO };
+const FILE = { flow: { id: 'demo/sftp-invoice', title: 'Invoice file from SFTP' }, package: DEMO };
+
 /**
- * The systems of the pictures' environment `dev`, as the node lists them: the demo's three, with the names and descriptions of their files, the
- * foreign partner's ERP mocked, a second connection of billing stopped, and a CRM that a deployed flow sends to and the
- * environment does not hold yet, with no instance name and its connection missing. So each state of a connection shows
- * once.
+ * The systems of the pictures' environment `dev`, as the node lists them, by partner name and name: the demo's three,
+ * named as the quickstart names them, the foreign partner's ERP mocked, a second connection of Billing stopped, a CRM
+ * whose connection a deployed flow sends to and the environment does not hold yet, with no instance name, and a directory
+ * a flow uses that the environment does not hold at all. Initech is a partner with no system yet. So each state of a
+ * connection shows once.
  */
 const SYSTEMS: SystemList = {
   environment: 'dev',
+  partners: [
+    { key: 'acme', name: 'ACME Corporation', description: 'Our domestic partner, which takes our invoices.' },
+    { key: 'globex', name: 'Globex Trading', description: 'Our foreign partner.' },
+    { key: 'initech', name: 'Initech', description: null },
+  ],
   systems: [
     {
       key: 'acme/erp',
-      name: 'erp',
+      name: 'ACME ERP',
       description: "The domestic partner's ERP, which takes our invoices.",
+      partner: { key: 'acme', name: 'ACME Corporation' },
       instanceName: 'ACME-ERP-DEV',
       connections: [
         {
           key: 'acme/erp/rest',
-          name: 'rest',
+          name: 'REST API',
           adapter: 'http',
           description: 'Its invoice API.',
           state: 'set',
           flows: [
-            { flow: 'demo/invoice-sync', step: 'send' },
-            { flow: 'demo/sftp-invoice', step: 'partner' },
+            { ...INVOICE, step: 'send' },
+            { ...FILE, step: 'partner' },
           ],
         },
       ],
     },
     {
+      key: 'globex/erp',
+      name: 'Globex ERP',
+      description: "The foreign partner's ERP, which takes our invoices.",
+      partner: { key: 'globex', name: 'Globex Trading' },
+      instanceName: 'GLOBEX-ERP-DEV',
+      connections: [{ key: 'globex/erp/rest', name: 'REST API', adapter: 'http', description: 'Its invoice API.', state: 'mocked', flows: [] }],
+    },
+    {
       key: 'billing',
-      name: 'billing',
+      name: 'Billing',
       description: 'Our billing system, which drops each invoice as a file on its SFTP server.',
+      partner: null,
       instanceName: 'BILLING-DEV',
       connections: [
-        { key: 'billing/archive', name: 'archive', adapter: 'sftp', description: 'Invoices kept for ten years.', state: 'stopped', flows: [] },
+        { key: 'billing/archive', name: 'Archive', adapter: 'sftp', description: 'Invoices kept for ten years.', state: 'stopped', flows: [] },
         {
           key: 'billing/sftp',
-          name: 'sftp',
+          name: 'SFTP outbox',
           adapter: 'sftp',
           description: 'Its outbox: the folder /inbox of the SFTP server.',
           state: 'set',
-          flows: [{ flow: 'demo/sftp-invoice', step: 'from' }],
+          flows: [{ ...FILE, step: 'from' }],
         },
       ],
     },
     {
       key: 'crm',
-      name: 'crm',
+      name: 'CRM',
       description: 'Our customer database.',
+      partner: null,
       instanceName: null,
-      connections: [{ key: 'crm/api', name: 'api', adapter: 'http', state: 'missing', flows: [{ flow: 'orders/customer-sync', step: 'send-customer' }] }],
+      connections: [
+        {
+          key: 'crm/api',
+          name: null,
+          description: null,
+          adapter: 'http',
+          state: 'missing',
+          flows: [{ flow: { id: 'orders/customer-sync', title: 'Customer to the CRM' }, package: ORDERS, step: 'send-customer' }],
+        },
+      ],
     },
     {
-      key: 'globex/erp',
-      name: 'erp',
-      description: "The foreign partner's ERP, which takes our invoices.",
-      instanceName: 'GLOBEX-ERP-DEV',
-      connections: [{ key: 'globex/erp/rest', name: 'rest', adapter: 'http', description: 'Its invoice API.', state: 'mocked', flows: [] }],
+      key: 'directory',
+      name: null,
+      description: null,
+      partner: null,
+      instanceName: null,
+      connections: [
+        {
+          key: 'directory/ldap',
+          name: null,
+          description: null,
+          adapter: 'http',
+          state: 'missing',
+          flows: [{ flow: { id: 'orders/staff-sync', title: 'Staff to the directory' }, package: ORDERS, step: 'send' }],
+        },
+      ],
     },
   ],
 };

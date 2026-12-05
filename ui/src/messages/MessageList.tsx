@@ -5,9 +5,8 @@ import { instant, msg, say, useText, type Message, type Texts } from '../languag
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
-import { AdminError, type AdminApi, type Counts, type Listed, type ListQuery, type Status } from './admin';
-import { flowWords } from '../keys';
-import { duration } from './progress';
+import { AdminError, type AdminApi, type Counts, type FlowTitle, type Listed, type ListQuery, type Status } from './admin';
+import { duration, flowTitled } from './progress';
 
 export interface MessageListProps {
   api: AdminApi;
@@ -51,7 +50,7 @@ const DEFAULTS: Filters = { minutes: 60, flow: '', status: '', keyName: '', keyV
 const AT_ONCE: readonly (keyof Filters)[] = ['minutes', 'flow', 'status'];
 
 /** The deployed flows the flow filter picks from: being read, read, or refused. */
-type Flows = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'loaded'; ids: string[] };
+type Flows = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'loaded'; flows: FlowTitle[] };
 
 /** What the list read last: the query, the messages, the cursor of the next page, and whether that page is being read. */
 interface Shown {
@@ -95,7 +94,8 @@ export function StatusBadge({ status }: { status: string }) {
 
 /**
  * The columns of the list and the fields of its search form, in `texts`' language: the time range, the flow, the status,
- * and the business key and step name, which only search; the flow picks from `flows`, and the id opens the message.
+ * and the business key and step name, which only search; the flow picks from `flows` and is named by its title there,
+ * `-` while they are not read, and the id opens the message.
  * They stay the same while `texts` and `flows` do, so the search form keeps its fields.
  */
 function columnsIn(texts: Texts, flows: Flows, start: Filters): ProColumns<Listed, 'text'>[] {
@@ -127,9 +127,13 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters): ProColumns<Liste
         ...select,
         'aria-label': t('messages.flow'),
         disabled: flows.kind !== 'loaded',
-        options: [{ label: t('messages.flow.all'), value: '' }, ...(flows.kind === 'loaded' ? flows.ids.map((value) => ({ label: flowWords(texts, value), value })) : [])],
+        options: [{ label: t('messages.flow.all'), value: '' }, ...(flows.kind === 'loaded' ? flows.flows.map((flow) => ({ label: flowTitled(texts, flow.title, flow.packageTitle), value: flow.id })) : [])],
       },
-      render: (_, row) => flowWords(texts, row.flow),
+      render: (_, row) => {
+        if (flows.kind !== 'loaded') return '-';
+        const flow = flows.flows.find(({ id }) => id === row.flow);
+        return flowTitled(texts, flow?.title, flow?.packageTitle);
+      },
     },
     {
       title: t('messages.status'),
@@ -240,7 +244,7 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: Messa
 
   useEffect(() => {
     api.flows().then(
-      (ids) => setFlows({ kind: 'loaded', ids }),
+      (listed) => setFlows({ kind: 'loaded', flows: listed }),
       (failed: unknown) => setFlows({ kind: 'failed', message: reason(failed) }),
     );
   }, [api]);

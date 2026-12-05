@@ -126,9 +126,9 @@ const systemOf = (name, text) => [
   (page) => shown(page).getByRole('table', { name: 'Systems' }).getByRole('row').filter({ hasText: text }).getByRole('button', { name, exact: true }).click(),
 ];
 /** Opens ACME's ERP. */
-const acmeErp = systemOf('erp', 'ACME-ERP-DEV');
+const acmeErp = systemOf('ACME ERP', 'ACME-ERP-DEV');
 /** Opens billing. */
-const billing = systemOf('billing', 'BILLING-DEV');
+const billing = systemOf('Billing', 'BILLING-DEV');
 /** Presses Where used in the row of the shown system's connection that holds `text`. */
 const used = (text) => (page) =>
   shown(page).getByRole('table', { name: 'Connections' }).getByRole('row').filter({ hasText: text }).getByRole('button', { name: 'Where used', exact: true }).click();
@@ -253,11 +253,13 @@ const SCENES = {
   'systems-cs': [visit('developer'), menu('Systems'), speak('Čeština')],
   partners: [visit('developer'), menu('Partners')],
   'partners-cs': [visit('developer'), menu('Partners'), speak('Čeština')],
-  system: [...acmeErp, expand('Connections', 'invoice API')],
-  'system-cs': [...acmeErp, expand('Connections', 'invoice API'), speak('Čeština')],
+  system: [...acmeErp, expand('Connections', 'REST API')],
+  'system-cs': [...acmeErp, expand('Connections', 'REST API'), speak('Čeština')],
   'system-where-used': [...acmeErp, systemUsed],
   'system-where-used-cs': [...acmeErp, systemUsed, speak('Čeština')],
-  'connection-where-used': [...billing, used('outbox')],
+  'connection-where-used': [...billing, used('SFTP outbox')],
+  'message-connection-cs': [menu('Messages'), message('m-7f3a'), speak('Čeština')],
+  'messages-cs': [menu('Messages'), speak('Čeština')],
   secrets: [visit('developer'), menu('Secrets'), expand('Secrets', 'partner.sftp')],
   'secrets-key': [visit('developer'), menu('Secrets'), reveal('Keys of the live nodes')],
   'secrets-new-value': [...secrets, press('New secret'), fill('Name', 'billing.api'), fill('Value', 'picture only')],

@@ -221,6 +221,29 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     @Override
+    public Map<Ref, Label> labels(Set<Ref> refs) {
+        Objects.requireNonNull(refs, "refs");
+        if (refs.isEmpty()) return Map.of();
+        return rows.read(tx -> {
+            Map<Ref, ConfigRows.ObjectRow> held = new HashMap<>();
+            for (ConfigRows.ObjectRow r : tx.labelled(refs)) held.put(r.ref, r);
+            Map<Ref, Label> labels = new HashMap<>();
+            for (Ref ref : refs) {
+                ConfigRows.ObjectRow r = held.get(ref);
+                if (r == null) continue;
+                Optional<Label> partner = Optional.ofNullable(r.partner).map(p -> held.get(Ref.partner(p))).map(p -> label(p, Optional.empty()));
+                labels.put(ref, label(r, partner));
+            }
+            return labels;
+        });
+    }
+
+    /** The label of the row {@code r}, with its partner's. */
+    private static Label label(ConfigRows.ObjectRow r, Optional<Label> partner) {
+        return new Label(r.ref, r.name, Optional.ofNullable(r.description), partner, r.removed());
+    }
+
+    @Override
     public Page<ObjectView> list(Query query) {
         Objects.requireNonNull(query, "query");
         if (query.limit() < 1 || query.limit() > MAX_PAGE) throw badRequest("a page holds 1 to " + MAX_PAGE + " objects");

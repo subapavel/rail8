@@ -5,30 +5,31 @@ import { ActionIcon, StateTag } from '../rows';
 import { ReadSpinner } from '../ReadSpinner';
 import type { ConnectionUse, SystemConnection, SystemEntry, SystemList, SystemsApi } from './api';
 
-/** The partner of `system`: the first segment of its key when the key has two; null for a system of no partner. */
-export const partnerOf = (system: SystemEntry): string | null => (system.key.includes('/') ? system.key.slice(0, system.key.indexOf('/')) : null);
+/** The name a person reads for `system`: its name, or that the environment does not hold it. */
+export const systemName = ({ t }: Texts, system: SystemEntry): string => system.name ?? t('systems.notSet');
 
-/** The name a person reads for `system`: its name, else the last segment of its key. */
-export const systemName = (system: SystemEntry): string => system.name ?? system.key.slice(system.key.lastIndexOf('/') + 1);
+/** The name a person reads for `connection`: its name, or that the environment does not hold it. */
+export const connectionName = ({ t }: Texts, connection: SystemConnection): string => connection.name ?? t('systems.notSet');
 
-/** The name a person reads for `connection`: its name, else the last segment of its key. */
-export const connectionName = (connection: SystemConnection): string => connection.name ?? connection.key.slice(connection.key.lastIndexOf('/') + 1);
+/** `system`'s name with its partner's, as a tab names it: `ERP (ACME)`, or the name alone for a system of no partner. */
+export const systemTitle = (texts: Texts, system: SystemEntry): string =>
+  system.partner === null ? systemName(texts, system) : texts.t('systems.withPartner', { name: systemName(texts, system), partner: system.partner.name });
 
-/** `system`'s name with its partner, as a tab names it: `erp (acme)`, or the name alone for a system of no partner. */
-export const systemTitle = ({ t }: Texts, system: SystemEntry): string => {
-  const partner = partnerOf(system);
-  return partner === null ? systemName(system) : t('systems.withPartner', { name: systemName(system), partner });
-};
-
-/** A flow's id split into its package and its own id, as `<package>/<flow>` names it. */
-export const flowOf = (use: ConnectionUse): { pkg: string; flow: string } => {
-  const at = use.flow.indexOf('/');
-  return at < 0 ? { pkg: '', flow: use.flow } : { pkg: use.flow.slice(0, at), flow: use.flow.slice(at + 1) };
-};
+/** The title of the flow of `use`, or that the node runs it no more. */
+export const flowTitle = ({ t }: Texts, use: ConnectionUse): string => use.flow.title ?? t('systems.flow.removed');
 
 /** How a flow uses a connection, in words: as its sender, or at its step. */
 export const usedAs = ({ t }: Texts, use: ConnectionUse): string =>
   use.step === 'from' ? t('systems.use.sender') : t('systems.use.step', { step: use.step });
+
+/** Which flows use `connections` and how, as a sentence, for what the environment does not hold: `Used by Orders (At step send)`. */
+export const usedBy = (texts: Texts, connections: readonly SystemConnection[]): string =>
+  texts.t('systems.notSet.usedBy', {
+    uses: connections
+      .flatMap((connection) => connection.flows)
+      .map((use) => texts.t('systems.notSet.use', { flow: flowTitle(texts, use), use: usedAs(texts, use) }))
+      .join(', '),
+  });
 
 const STATES: Readonly<Record<string, { status: 'success' | 'warning' | 'default' | 'error'; word: string }>> = {
   set: { status: 'success', word: 'systems.state.set' },

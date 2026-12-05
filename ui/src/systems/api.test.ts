@@ -11,7 +11,11 @@ afterEach(() => {
 describe('the systems of the admin API', () => {
   it('reads GET /admin/systems as JSON', async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
-    const listed = { environment: 'dev', systems: [{ key: 'billing', instanceName: 'BILLING-DEV', connections: [] }] };
+    const listed = {
+      environment: 'dev',
+      partners: [],
+      systems: [{ key: 'billing', name: 'Billing', description: null, partner: null, instanceName: 'BILLING-DEV', connections: [] }],
+    };
     const send = (async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ url: String(input), init });
       return json(200, listed);
