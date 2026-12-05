@@ -247,6 +247,7 @@
   "packages.list.count": "Pakete ({count})",
   "packages.list.inFolder": "im Ordner {folder}",
   "packages.list.none": "Keine Pakete",
+  "packages.list.none.text": "Ein Paket enthält die Flows, Endpunkte, Mappings und Tests, die ein Knoten ausführt.",
   "packages.list.truncated": "Nicht jeder Ordner des Arbeitsordners ist aufgelistet",
   "packages.list.truncated.description": "Der Arbeitsordner enthält mehr als {max} Pakete oder mehr als {max} Ordner, die kein Paket sind; nur die ersten sind aufgelistet.",
   "packages.lock": "Pinnen",

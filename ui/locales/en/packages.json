@@ -247,6 +247,7 @@
   "packages.list.count": "Packages ({count})",
   "packages.list.inFolder": "in the folder {folder}",
   "packages.list.none": "No packages",
+  "packages.list.none.text": "A package holds the flows, endpoints, mappings and tests a node runs.",
   "packages.list.truncated": "Not every folder of the working folder is listed",
   "packages.list.truncated.description": "The working folder holds more than {max} packages, or more than {max} folders that are no package; only the first ones are listed.",
   "packages.lock": "Lock",

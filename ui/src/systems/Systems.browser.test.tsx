@@ -232,9 +232,10 @@ describe('the Systems screen', () => {
     expect(reads.count).toBe(4);
   });
 
-  test('says when the environment holds no system', async () => {
+  test('says when the environment holds no system, and what is listed here', async () => {
     render('systems', { environment: 'dev', systems: [] });
-    await expect.element(page.getByText('No system in this environment')).toBeVisible();
+    await expect.element(page.getByText('No systems', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('The systems of this environment and their connections are listed here.')).toBeVisible();
   });
 
   test('shows why the systems could not be read, and reads them again on Try again', async () => {
@@ -285,6 +286,7 @@ describe('the Partners screen', () => {
       environment: 'dev',
       systems: DEMO.systems.filter((s) => !s.key.includes('/')),
     });
-    await expect.element(page.getByText('No system in this environment names a partner')).toBeVisible();
+    await expect.element(page.getByText('No partners', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('A partner is listed here once a system of this environment names one.')).toBeVisible();
   });
 });
