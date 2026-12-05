@@ -2,6 +2,7 @@ import type { ArtifactKind, NewArtifactProps, Side } from '../artifacts';
 import { Page } from '../Page';
 import type { Screen, UnsavedChanges } from '../screens';
 import { msg } from '../language';
+import { KindIcon } from '../rows';
 import { EndpointChange } from './EndpointChange';
 import { EndpointForm } from './EndpointForm';
 import type { EndpointsApi } from './api';
@@ -22,6 +23,7 @@ export function endpointTab(api: EndpointsApi, path: string, id: string): Screen
   return {
     id: `endpoint:${path}`,
     title: id,
+    icon: <KindIcon kind="endpoint" />,
     group: msg('frame.group.design'),
     render: () => (
       <Page title={false}>
@@ -58,6 +60,7 @@ export function flowTab(flows: FlowsApi, endpoints: EndpointsApi, path: string, 
   return {
     id: `flow:${path}`,
     title: id,
+    icon: <KindIcon kind="flow" />,
     group: msg('frame.group.design'),
     render: (open) => (
       <FlowPicture
