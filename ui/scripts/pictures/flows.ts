@@ -125,6 +125,11 @@ export function pictureFlows(packages: PackagesApi): FlowsApi {
     }),
     // the flow of schemaVersion 2 as a folder that could be written shows it, so the editor says why it shows it read-only
     read: async (path) => ({ file: { path, text: await textOf(path), editable: FLOWS[path] === INVOICE_OUT, context }, etag: '"1"' }),
+    readUnder: async (folder) => {
+      const { artifacts } = await packages.artifacts(folder.split('/')[0]!, 'work');
+      const paths = new Set([...Object.keys(FLOWS), ...artifacts.filter((a) => a.kind === 'flow').map((a) => a.path)]);
+      return Promise.all([...paths].filter((path) => path.startsWith(`${folder}/`)).map(async (path) => ({ path, text: await textOf(path), context })));
+    },
     save: refused,
     steps: async () => [],
     // a node that names no HTTP prefix and whose sftp adapter receives in rounds: the flow of schemaVersion 2 gives its sender no schedule

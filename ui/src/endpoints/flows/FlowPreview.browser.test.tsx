@@ -4,9 +4,11 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { RoutePicture } from '../../RoutePicture';
 import { Rail8Theme } from '../../theme';
+import type { EndpointsApi } from '../api';
 import type { FlowFile } from '../files/flowFiles';
+import { flowKinds } from '../screen';
 import type { FlowsApi } from './api';
-import { FlowPreview } from './FlowPreview';
+import { FlowPreview, sharedReads } from './FlowPreview';
 
 let root: Root | null = null;
 
@@ -41,31 +43,55 @@ steps:
   - { type: to, name: hand-over, endpoint: order-call }
 `;
 
-/** A FlowsApi that reads `files` by path, and refuses any other path; nothing else of it is called. */
-const flowsOf = (files: Record<string, string>): FlowsApi =>
-  ({
-    read: async (path: string) => {
-      const text = files[path];
-      if (text === undefined) throw new Error(`no file ${path}`);
-      return { file: { path, text, editable: true, context }, etag: '"1"' };
+/** A FlowsApi that gives `files` under any folder, each in `context`, and counts its requests; nothing else of it is called. */
+const flowsOf = (files: Record<string, string>) => {
+  const counted = { requests: 0 };
+  const api = {
+    readUnder: async () => {
+      counted.requests += 1;
+      return Object.entries(files).map(([path, text]) => ({ path, text, context }));
     },
-  }) as unknown as FlowsApi;
+  } as unknown as FlowsApi;
+  return { api, counted };
+};
+
+/** A FlowsApi whose every request fails. */
+const failing = { readUnder: () => Promise.reject(new Error('no answer')) } as unknown as FlowsApi;
+
+const preview = (api: FlowsApi, path: string, name: string) => <FlowPreview reads={sharedReads(api)} folder="demo" path={path} name={name} />;
 
 describe('the route of a flow', () => {
   test('names where its messages come from, its steps, and where they go, read from its file', async () => {
-    show(<FlowPreview api={flowsOf({ 'demo/flows/invoice.yaml': INVOICE })} path="demo/flows/invoice.yaml" name="invoice" />);
+    show(preview(flowsOf({ 'demo/flows/invoice.yaml': INVOICE }).api, 'demo/flows/invoice.yaml', 'invoice'));
     await expect.element(page.getByRole('list', { name: 'Route of invoice' })).toBeVisible();
     expect(titles('Route of invoice')).toEqual(['From http-in', 'validate', 'hand-over', 'To order-call']);
   });
 
-  test('says so when its file cannot be read or is no flow', async () => {
+  test('says so when its file is not among the flows read, is no flow, or the flows cannot be read', async () => {
+    const { api } = flowsOf({ 'demo/flows/note.yaml': 'just: text\n' });
     show(
       <>
-        <FlowPreview api={flowsOf({})} path="demo/flows/gone.yaml" name="gone" />
-        <FlowPreview api={flowsOf({ 'demo/flows/note.yaml': 'just: text\n' })} path="demo/flows/note.yaml" name="note" />
+        {preview(api, 'demo/flows/gone.yaml', 'gone')}
+        {preview(api, 'demo/flows/note.yaml', 'note')}
+        {preview(failing, 'demo/flows/invoice.yaml', 'invoice')}
       </>,
     );
-    await expect.poll(() => page.getByText('Cannot be read', { exact: true }).elements()).toHaveLength(2);
+    await expect.poll(() => page.getByText('Cannot be read', { exact: true }).elements()).toHaveLength(3);
+  });
+
+  test("reads every flow of a package's list in one request, not one per row", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `flow-${i}`);
+    const { api, counted } = flowsOf(Object.fromEntries(names.map((name) => [`demo/flows/${name}.yaml`, INVOICE.replace('id: invoice', `id: ${name}`)])));
+    const Preview = flowKinds(api, {} as EndpointsApi).find((kind) => kind.kind === 'flow')!.Preview!;
+    show(
+      <>
+        {names.map((name) => (
+          <Preview key={name} folder="demo" path={`demo/flows/${name}.yaml`} name={name} />
+        ))}
+      </>,
+    );
+    await expect.poll(() => page.getByRole('list', { name: /^Route of flow-/ }).elements()).toHaveLength(12);
+    expect(counted.requests).toBe(1);
   });
 });
 

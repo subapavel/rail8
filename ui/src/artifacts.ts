@@ -59,8 +59,11 @@ export interface ArtifactKind {
   open(path: string): Screen;
   /** The readable change between two versions of the file at `path`; a side is null when the file has no version there. */
   Change: ComponentType<{ path: string; before: Side | null; after: Side | null }>;
-  /** A small picture of the file at `path`, which goes by `name`, for its row in a list; absent when the kind draws none. */
-  Preview?: ComponentType<{ path: string; name: string }>;
+  /**
+   * A small picture of the file at `path`, which goes by `name`, for its row in the list of the folder `folder`; absent
+   * when the kind draws none. The rows of one list may read their files under `folder` together.
+   */
+  Preview?: ComponentType<{ folder: string; path: string; name: string }>;
   /** The button that writes a new file of the kind, with the dialog it opens; absent when the kind has none. */
   New?: ComponentType<NewArtifactProps>;
   /**
