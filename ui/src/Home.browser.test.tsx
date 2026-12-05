@@ -1,0 +1,214 @@
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, test } from 'vitest';
+import { page } from 'vitest/browser';
+import { homeScreen } from './Home';
+import { HOURS, type Failure, type OverviewApi, type StatusCounts } from './overview';
+import { RegisteredScreens, type Screen } from './screens';
+import { SessionGate } from './SessionGate';
+import { sessionClient, type Me } from './session';
+
+const NOW = new Date('2026-11-23T10:00:00Z');
+const hosts: HTMLElement[] = [];
+
+afterEach(() => {
+  for (const host of hosts.splice(0)) host.remove();
+});
+
+const counts = (completed: number, failed: number, running = 0, cancelled = 0, since: string | null = null): StatusCounts => ({ completed, failed, running, cancelled, since });
+
+/** A node with messages in every hour, failures, two packages, a flow that failed, connections not set and things that expire soon. */
+function busy(): OverviewApi & { asked: string[] } {
+  const asked: string[] = [];
+  return {
+    asked,
+    counts: async (from, to) => {
+      asked.push(`counts ${from} ${to}`);
+      // the newest hour holds 3 failures, every hour 10 completed
+      return to === NOW.toISOString() ? counts(10, 3, 2, 1) : counts(10, 0);
+    },
+    failures: async (): Promise<Failure[]> => [
+      { id: 'm-7f3a', flow: 'demo/orders', startedAt: '2026-11-23T09:50:00Z', keys: { order: 'A-7' } },
+      { id: 'm-7f30', flow: 'demo/invoices', startedAt: '2026-11-23T09:12:00Z', keys: {} },
+    ],
+    packages: async () => [
+      { name: 'demo', state: 'RUNNING' },
+      { name: 'orders', state: 'RUNNING' },
+    ],
+    flows: async () => [
+      { name: 'demo/orders', state: 'RUNNING' },
+      { name: 'demo/invoices', state: 'RUNNING' },
+      { name: 'orders/returns', state: 'FAILED' },
+    ],
+    unsetConnections: async () => 2,
+    tokens: async () => [{ name: 'release', user: 'ci-deploy', expiresAt: '2026-11-30T08:00:00Z' }],
+    certificates: async () => [{ name: 'bank.tls', notAfter: '2026-11-18T00:00:00Z', certificate: 'ended' }],
+  };
+}
+
+/** A node that runs nothing and has seen no message. */
+const quiet = (): OverviewApi => ({
+  counts: async () => counts(0, 0),
+  failures: async () => [],
+  packages: async () => [],
+  flows: async () => [],
+  unsetConnections: async () => 0,
+  tokens: async () => [],
+  certificates: async () => [],
+});
+
+/** A screen of the navigation whose tab says its id, and opens the focus its links ask for as a tab named after it. */
+const plain = (id: string): Screen => ({
+  id,
+  title: id,
+  render: () => <p>{id}</p>,
+  focus: (focus) => ({ id: `${id}:${JSON.stringify(focus)}`, title: JSON.stringify(focus), render: () => null }),
+});
+
+/** Home over `api`, among the screens Home links to, with the ids of the screens it opened; inside a gate when `me` is given. */
+async function show(api: OverviewApi, me?: Me) {
+  const opened: string[] = [];
+  const host = document.createElement('div');
+  document.body.append(host);
+  hosts.push(host);
+  const home = homeScreen(api, () => NOW);
+  const screens = [home, ...['messages', 'packages', 'systems', 'secrets', 'tokens'].map(plain)];
+  const content = <RegisteredScreens.Provider value={screens}>{home.render((screen) => opened.push(screen.id))}</RegisteredScreens.Provider>;
+  const client =
+    me &&
+    sessionClient({
+      send: (async () => new Response(JSON.stringify(me), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch,
+      reload: () => undefined,
+      timer: () => new Promise(() => undefined),
+    });
+  await act(async () => createRoot(host).render(client ? <SessionGate client={client}>{content}</SessionGate> : content));
+  return opened;
+}
+
+const region = (name: string) => page.getByRole('region', { name, exact: true });
+
+describe('Home', () => {
+  test('counts the messages of the last 24 hours in each status, each count opening the messages it counts', async () => {
+    const api = busy();
+    const opened = await show(api);
+    const messages = region('Messages in the last 24 hours');
+    await expect.element(messages.getByRole('button', { name: 'Completed 240', exact: true })).toBeVisible();
+    await expect.element(messages.getByRole('button', { name: 'Failed 3', exact: true })).toBeVisible();
+    await expect.element(messages.getByRole('button', { name: 'Running 2', exact: true })).toBeVisible();
+    await expect.element(messages.getByRole('button', { name: 'Cancelled 1', exact: true })).toBeVisible();
+    // one count per hour, back to back, the last ending now
+    const hours = api.asked.map((line) => line.split(' ').slice(1));
+    expect(hours).toHaveLength(HOURS);
+    expect(hours[0]![0]).toBe('2026-11-22T10:00:00.000Z');
+    expect(hours.at(-1)![1]).toBe(NOW.toISOString());
+    expect(hours.every(([, to], n) => n === hours.length - 1 || hours[n + 1]![0] === to)).toBe(true);
+    await messages.getByRole('button', { name: 'Failed 3', exact: true }).click();
+    expect(opened).toEqual(['messages:{"status":"failed","minutes":"1440"}']);
+  });
+
+  test('draws a bar per hour, which names its hour and its counts', async () => {
+    await show(busy());
+    const chart = region('Messages in the last 24 hours').getByRole('list', { name: 'Messages per hour', exact: true });
+    await expect.element(chart).toBeVisible();
+    const bars = chart.getByRole('listitem').elements();
+    expect(bars).toHaveLength(HOURS);
+    expect(bars.at(-1)!.getAttribute('aria-label')).toBe('09:00–10:00 UTC: Completed 10, Failed 3, Running 2, Cancelled 1');
+  });
+
+  test('marks each count as a lower bound when the node counted only the newest messages', async () => {
+    const api = { ...quiet(), counts: async () => counts(2_000_000, 5, 0, 0, '2026-11-23T09:29:59Z') };
+    await show(api);
+    await expect.element(region('Messages in the last 24 hours').getByRole('button', { name: 'Completed at least 48,000,000', exact: true })).toBeVisible();
+  });
+
+  test('lists the latest failures by flow and business keys, each opening its message, and never shows its id', async () => {
+    const opened = await show(busy());
+    const failures = region('Latest failures');
+    const table = failures.getByRole('table');
+    await expect.element(table.getByText('orders in demo')).toBeVisible();
+    await expect.element(table.getByText('order=A-7')).toBeVisible();
+    expect(failures.element().textContent).not.toContain('m-7f3a');
+    await table.getByRole('button', { name: 'Nov 23, 2026, 09:50 UTC', exact: true }).click();
+    expect(opened).toEqual(['messages:{"message":"m-7f3a"}']);
+  });
+
+  test('counts what the node runs and the connections not set, each opening the screen that shows it', async () => {
+    const opened = await show(busy());
+    const deployed = region('Deployed');
+    await expect.element(deployed.getByRole('button', { name: 'Packages 2', exact: true })).toBeVisible();
+    await expect.element(deployed.getByRole('button', { name: 'Flows 3', exact: true })).toBeVisible();
+    await expect.element(deployed.getByText('1 flow failed to start')).toBeVisible();
+    await expect.element(deployed.getByRole('button', { name: 'Connections not set 2', exact: true })).toBeVisible();
+    await deployed.getByRole('button', { name: 'Packages 2', exact: true }).click();
+    await deployed.getByRole('button', { name: 'Connections not set 2', exact: true }).click();
+    expect(opened).toEqual(['packages', 'systems']);
+  });
+
+  test('lists what expires soon, each opening the screen where it is renewed', async () => {
+    const opened = await show(busy());
+    const expires = region('Expires soon');
+    await expect.element(expires.getByText('Ended')).toBeVisible();
+    await expect.element(expires.getByText('ci-deploy')).toBeVisible();
+    await expires.getByRole('button', { name: 'bank.tls', exact: true }).click();
+    await expires.getByRole('button', { name: 'release', exact: true }).click();
+    expect(opened).toEqual(['secrets', 'tokens']);
+  });
+
+  test('says what is empty on a node that runs nothing', async () => {
+    await show(quiet());
+    await expect.element(region('Messages in the last 24 hours').getByText('No message arrived in the last 24 hours')).toBeVisible();
+    await expect.element(region('Latest failures').getByText('No message failed in the last 24 hours')).toBeVisible();
+    await expect.element(region('Deployed').getByText('No package is deployed')).toBeVisible();
+    await expect.element(region('Expires soon').getByText('Nothing expires soon')).toBeVisible();
+  });
+
+  test('shows a part the node refused with its reason, and the rest', async () => {
+    await show({ ...busy(), flows: async () => Promise.reject(new Error('the node is busy')) });
+    await expect.element(page.getByRole('alert')).toBeVisible();
+    expect(page.getByRole('alert').element().textContent).toContain('The flows could not be read: the node is busy');
+    await expect.element(region('Deployed').getByRole('button', { name: 'Packages 2', exact: true })).toBeVisible();
+    await expect.element(region('Latest failures').getByText('orders in demo')).toBeVisible();
+  });
+
+  test('reads and shows only what the caller may read', async () => {
+    const asked: string[] = [];
+    const api = Object.fromEntries(
+      Object.entries(busy()).map(([name, read]) => [name, typeof read === 'function' ? (...args: never[]) => (asked.push(name), (read as (...a: never[]) => unknown)(...args)) : read]),
+    ) as unknown as OverviewApi;
+    const me: Me = {
+      name: 'dana',
+      kind: 'person',
+      roles: ['developer'],
+      actions: ['self.read', 'deployment.read', 'secret.list'],
+      refused: { 'message.read': { code: 'not-allowed', needs: ['operator'] }, 'token.read': { code: 'not-allowed', needs: ['administrator'] } },
+      via: 'session',
+      firstPassword: false,
+      expiresAt: '2026-11-24T23:00:00Z',
+      emergencyKey: false,
+      session: '0123456789abcdef',
+    };
+    await show(api, me);
+    await expect.element(region('Deployed')).toBeVisible();
+    await expect.element(region('Expires soon').getByRole('button', { name: 'bank.tls', exact: true })).toBeVisible();
+    expect(region('Messages in the last 24 hours').query()).toBeNull();
+    expect(region('Latest failures').query()).toBeNull();
+    expect([...new Set(asked)].sort()).toEqual(['certificates', 'flows', 'packages', 'unsetConnections']);
+  });
+
+  test('says so when the caller may read none of it', async () => {
+    const me: Me = {
+      name: 'bob',
+      kind: 'person',
+      roles: [],
+      actions: ['self.read'],
+      refused: {},
+      via: 'session',
+      firstPassword: false,
+      expiresAt: '2026-11-24T23:00:00Z',
+      emergencyKey: false,
+      session: '0123456789abcdef',
+    };
+    await show(busy(), me);
+    await expect.element(page.getByRole('heading', { level: 2, name: 'Nothing to show for your roles' })).toBeVisible();
+  });
+});

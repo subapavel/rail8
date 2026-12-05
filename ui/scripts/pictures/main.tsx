@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArtifactKinds } from '../../src/artifacts';
 import { flowKinds } from '../../src/endpoints/screen';
-import { home } from '../../src/Home';
+import { homeScreen } from '../../src/Home';
 import { fakeApiClient } from '../../src/mapping/api/fake/fake-api';
 import { mappingKind } from '../../src/mapping/screen';
 import { messagesScreen } from '../../src/messages/screen';
@@ -18,6 +18,7 @@ import { auditScreen, myTokensScreen, tokensScreen, usersScreen } from '../../sr
 import { pictureAudit } from './audit';
 import { pictureEndpoints, pictureFlows } from './flows';
 import { pictureMessages, type CountsAnswer } from './messages';
+import { pictureOverview, type OverviewAnswer } from './overview';
 import { pictureSecrets } from './secrets';
 import { pictureSystems } from './systems';
 import { pictureUsers } from './users';
@@ -48,6 +49,8 @@ const fakes: Record<string, Screen> = {
   partners: partnersScreen(systems),
   systems: systemsScreen(systems),
 };
+// with ?overview=empty or loading, Home shows a node that runs nothing yet, or one that has not answered yet
+const home = homeScreen(pictureOverview((query.get('overview') ?? 'busy') as OverviewAnswer), () => NOW);
 const screens = screenList(home, modules).map((screen) => fakes[screen.id] ?? screen);
 
 // With ?session=out, first, in, none, admin, developer, secrets or failed, the frame stands behind the session's gate over a

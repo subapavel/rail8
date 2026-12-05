@@ -443,7 +443,7 @@ any option, once, when the flow builds. Tests and validation use a placeholder. 
 the same way; its code takes it through the API for custom code (part 5). The store
 (`docs/SECRET-STORE.md`) keeps each secret sealed in Postgres under a key the nodes hold and Postgres
 never does; a change reaches every node without a restart. A key pair whose leaf certificate ends
-within 30 days, or has ended, is a WARNING in each node's log once a day and a warning on Home and on
+within 30 days, or has ended, is a WARNING in each node's log once a day, a row of Expires soon on Home, and a warning on
 the Secrets screen. No flow is built again for a secret: a flow
 of endpoint files takes a changed value at its next deploy, restore or the node's restart, and a
 deploy or restore keeps a running flow only when its files and the values its endpoints resolved are
@@ -1326,7 +1326,10 @@ where `-am` builds the engine in the same build; the engine's own tests run in `
 
 The Rail8 web application in `ui/` uses React, Ant Design 6 and ProComponents v3. The theme
 provider applies compact sizing and the light or dark algorithm to both the workspace and its dialogs.
-The screen registry supplies the menu's groups and the Home screen's shortcuts. The frame is ProLayout: a header with
+The screen registry supplies the menu's groups. Home is an overview of the node, read through the admin API: the
+messages of the last 24 hours counted by status, hour by hour, the latest failures, what the node runs, the connections
+not set, and the certificates and tokens that end soon; each number opens the screen that shows it, narrowed to it
+where that screen takes a focus. The frame is ProLayout: a header with
 Quick open and the theme switch, a side menu that stays in place and collapses to its icons (Ctrl+B or Cmd+B, and by
 itself below 1280 px wide), and the workspace tabs in a row of their own under the header. Each screen draws its page in
 PageContainer, with a breadcrumb back to the screen that opened it; the flow editor and the mapping studio fill the
