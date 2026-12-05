@@ -43,6 +43,15 @@ public final class Keys {
         return parse("connection", key, 2, 3);
     }
 
+    /**
+     * {@code key} when it is a partner key: one segment.
+     *
+     * @throws IllegalArgumentException naming the key and the rule it breaks
+     */
+    public static String partner(String key) {
+        return parse("partner", key, 1, 1);
+    }
+
     /** The key of the system a connection key belongs to: every segment but the last. */
     public static String systemOf(String connectionKey) {
         String key = connection(connectionKey);
@@ -57,7 +66,7 @@ public final class Keys {
         String[] segments = key.split("/", -1);
         if (segments.length < fewest || segments.length > most) {
             throw new IllegalArgumentException(at + "has " + segments.length + " segments; a " + kind + " key has "
-                    + fewest + " or " + most + ", joined by '/'");
+                    + (fewest == most ? fewest : fewest + " or " + most) + ", joined by '/'");
         }
         for (String segment : segments) {
             if (!SEGMENT.matcher(segment).matches()) {

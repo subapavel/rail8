@@ -22,7 +22,7 @@ class ConfigFilesTest {
 
     private static final ConfigFiles STANDARD = ConfigFiles.STANDARD;
 
-    /** Format 1 of a system names its instance {@code name}; format 2 calls it {@code instanceName}. */
+    /** Format 1 of a system names its instance {@code title}; format 2 calls it {@code instanceName}. */
     private static final FormatUpgrade RENAME = new FormatUpgrade() {
         @Override
         public int from() {
@@ -32,7 +32,7 @@ class ConfigFilesTest {
         @Override
         public JsonNode apply(JsonNode body) {
             ObjectNode copy = body.deepCopy();
-            copy.set("instanceName", copy.remove("name"));
+            copy.set("instanceName", copy.remove("title"));
             return copy;
         }
     };
@@ -74,12 +74,12 @@ class ConfigFilesTest {
 
     @Test
     void anOlderFormatIsUpgradedAndANewerOneNamesTheNewestOfEachKind() {
-        ConfigFiles.Read old = TWO_FORMATS.read("system/acme.yaml", "schemaVersion: 1\nkind: environment.system\nkey: acme\nname: ACME\n");
+        ConfigFiles.Read old = TWO_FORMATS.read("system/acme.yaml", "schemaVersion: 1\nkind: environment.system\nkey: acme\ntitle: ACME\n");
         assertEquals(List.of(), old.problems());
         assertEquals(new JsonObject().put("instanceName", "ACME"), old.body().orElseThrow());
         ConfigFiles.Read current = TWO_FORMATS.read("system/acme.yaml", "schemaVersion: 2\nkind: environment.system\nkey: acme\ninstanceName: ACME\n");
         assertEquals(new JsonObject().put("instanceName", "ACME"), current.body().orElseThrow());
-        assertEquals(new JsonObject().put("instanceName", "ACME"), TWO_FORMATS.upgrade(Ref.Kind.SYSTEM, 1, new JsonObject().put("name", "ACME")),
+        assertEquals(new JsonObject().put("instanceName", "ACME"), TWO_FORMATS.upgrade(Ref.Kind.SYSTEM, 1, new JsonObject().put("title", "ACME")),
                 "a stored body is upgraded by the same chain");
         assertEquals(2, TWO_FORMATS.newest(Ref.Kind.SYSTEM));
 
@@ -87,7 +87,7 @@ class ConfigFilesTest {
         assertEquals(List.of("format"), codes(newer));
         assertEquals(new JsonObject().put("environment.connection", 1).put("environment.system", 2), newer.problems().getFirst().getJsonObject("newest"));
         assertTrue(newer.ref().isEmpty() && newer.body().isEmpty());
-        assertEquals(List.of("format"), codes(STANDARD.read("x.yaml", "schemaVersion: 1\nkind: environment.partner\nkey: acme\n")));
+        assertEquals(List.of("format"), codes(STANDARD.read("x.yaml", "schemaVersion: 1\nkind: environment.tenant\nkey: acme\n")));
         assertThrows(IllegalStateException.class, () -> TWO_FORMATS.upgrade(Ref.Kind.SYSTEM, 3, new JsonObject()));
     }
 
@@ -137,11 +137,16 @@ class ConfigFilesTest {
                 .put("values", new JsonObject().put("zeta", "0012").put("token", "secret://partner.token").put("timeoutMs", 30_000)
                         .put("verifyTls", false).put("url", "https://partner.example/api").put("allowedHosts", new io.vertx.core.json.JsonArray().add("a.example")));
         Ref api = Ref.connection("acme/api");
-        String text = STANDARD.text(api, body, Optional.of(form), new JsonObject().put("partner.token", new JsonObject().put("kind", "value")));
+        JsonObject labels = new JsonObject().put("name", "Partner API").put("description", "Orders\nand invoices.");
+        String text = STANDARD.text(api, body, Optional.of(form), new JsonObject().put("partner.token", new JsonObject().put("kind", "value")), labels);
         assertEquals("""
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: environment.connection
                 key: acme/api
+                name: Partner API
+                description: |-
+                  Orders
+                  and invoices.
                 adapter: web
                 mock:
                   reply: echo
@@ -159,5 +164,6 @@ class ConfigFilesTest {
         ConfigFiles.Read back = STANDARD.read(ConfigFiles.path(api), text);
         assertEquals(List.of(), back.problems());
         assertEquals(ConfigFiles.withoutDefaults(body, form), back.body().orElseThrow());
+        assertEquals(labels, back.labels(), "the labels read back");
     }
 }

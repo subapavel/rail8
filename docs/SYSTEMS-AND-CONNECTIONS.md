@@ -685,16 +685,18 @@ team does, through that design's import:
 
 ```yaml
 # deploy/quickstart/config/connection/billing/sftp.yaml
-schemaVersion: 1
+schemaVersion: 2
 kind: environment.connection
 key: billing/sftp
+name: SFTP outbox
 adapter: sftp
 values: { host: sftp, port: 22, user: demo, password: "secret://sftp-password", hostKey: "secret://sftp-host-key" }
 ```
 
 - `deploy/quickstart/config/` holds a file per connection and per system of the demo: `acme/erp/rest` and
   `globex/erp/rest` at the partner echo, `http://localhost:8090`; `billing/sftp` at the stack's SFTP server, above; and
-  the instance names `ACME-ERP-DEV`, `GLOBEX-ERP-DEV` and `BILLING-DEV`. Its secrets are those that the secret store's
+  the instance names `ACME-ERP-DEV`, `GLOBEX-ERP-DEV` and `BILLING-DEV`. Each file names its object for people: the
+  systems ACME ERP, Globex ERP and Billing, their connections REST API and SFTP outbox. Its secrets are those that the secret store's
   import took from the stack's variables at the node's first start.
 - `deploy/quickstart/configure` imports the folder and activates each object, by that design's pipeline. The quickstart
   runs it after `rail8 bootstrap`, with the technical account's token. `rail8 bootstrap --role connection-administrator

@@ -1644,22 +1644,29 @@ public final class AdminServer {
 
     private static final String MOCKS_SHAPE = "the body is {\"expect\": true | false, \"allowed\": true | false, \"confirm\"?: \"<digest>\"}";
     private static final String CONNECTION_SAVE_SHAPE = "the body is {\"expect\", \"adapter\", \"values\": {…}, \"mock\"?: {\"reply\","
-            + " \"delay\"?, \"fail\"?}}, {\"expect\", \"removed\": true} or {\"expect\", \"fromVersion\": <version>}";
-    private static final String SYSTEM_SAVE_SHAPE = "the body is {\"expect\", \"instanceName\"}, {\"expect\", \"removed\": true} or"
+            + " \"delay\"?, \"fail\"?}, \"name\"?}, {\"expect\", \"removed\": true} or {\"expect\", \"fromVersion\": <version>}";
+    private static final String SYSTEM_SAVE_SHAPE = "the body is {\"expect\", \"instanceName\", \"name\"?}, {\"expect\", \"removed\": true} or"
             + " {\"expect\", \"fromVersion\": <version>}";
+    private static final String NAME_SHAPE = "the body is {\"expect\", \"name\"?, \"description\"?: \"<text>\" | null, \"partner\"?: \"<key>\" | null},"
+            + " partner for a system only";
+    private static final String PARTNER_CREATE_SHAPE = "the body is {\"name\", \"description\"?}";
+    private static final String SYSTEM_CREATE_SHAPE = "the body is {\"name\", \"description\"?, \"partner\"?, \"instanceName\"}";
+    private static final String CONNECTION_CREATE_SHAPE = "the body is {\"system\", \"name\", \"description\"?, \"adapter\", \"values\": {…},"
+            + " \"mock\"?: {\"reply\", \"delay\"?, \"fail\"?}}";
     private static final String EXPECT_SHAPE = "the body is {\"expect\": \"<etag>\"}";
     private static final String CONSENT_SHAPE = "the body is {\"expect\": \"<etag>\", \"digest\": \"<digest>\" | null}";
     private static final String ACTIVATE_SHAPE = "the body is {\"expect\": \"<etag>\", \"confirm\"?: \"<digest>\", \"note\"?: \"<text>\"}";
     private static final String RUN_SHAPE = "the body is {\"expect\": \"<run>\"}";
-    private static final String IMPORT_SHAPE = "the body is {\"scope\": {\"kind\"?: \"connection\" | \"system\", \"prefix\"?: \"<text>\"},"
+    private static final String IMPORT_SHAPE = "the body is {\"scope\": {\"kind\"?: \"connection\" | \"system\" | \"partner\", \"prefix\"?: \"<text>\"},"
             + " \"files\": [{\"path\", \"text\"}, …], \"expect\"?: \"<digest>\", \"note\"?: \"<text>\"}, with expect unless check=true";
     /** The most bytes the body of an import takes: the files of one call, as JSON. */
     static final int IMPORT_BODY_MAX = 4 * 1024 * 1024;
 
     /**
-     * The routes of {@code /admin/config}: the environment and its switch of mocks, and for connections and systems the list,
-     * one object, its history and each verb, a route of its own behind its action. A write answers the object as this node reads
-     * it once its own environment has read the store again.
+     * The routes of {@code /admin/config}: the environment and its switch of mocks, and for connections, systems and partners the
+     * list, one object, its history, its create and each verb, a route of its own behind its action: a partner's behind
+     * {@code config.partners}, the others' behind theirs. A write answers the object as this node reads it once its own
+     * environment has read the store again.
      */
     private static void mountConfiguration(Admin admin, Configuration config) {
         admin.get("/admin/config", Action.CONFIG_READ, (c, who) -> Json.of(200, environment(config.store().overview())));
@@ -1683,12 +1690,21 @@ public final class AdminServer {
         for (Ref.Kind kind : Ref.Kind.values()) {
             String base = "/admin/config/" + kind.id() + "s";
             boolean connection = kind == Ref.Kind.CONNECTION;
+            Action writes = kind == Ref.Kind.PARTNER ? Action.CONFIG_PARTNERS : Action.CONFIG_CONNECTIONS;
             admin.get(base, Action.CONFIG_READ, (c, who) -> configList(c, config, kind));
+            admin.post(base + "/-/create", writes, CONFIG_BODY_MAX, (c, who) -> configCreate(c, who, config, kind, writes));
             admin.keyed(HttpMethod.GET, base + "/{key}", Action.CONFIG_READ, 0, (c, who) -> {
                 Ref ref = configRef(c, kind);
                 return Json.of(200, shown(config, config.store().read(ref).json()));
             });
             admin.keyed(HttpMethod.GET, base + "/{key}/-/history", Action.CONFIG_READ, 0, (c, who) -> configHistory(c, config, kind));
+            admin.keyed(HttpMethod.POST, base + "/{key}/-/name", writes, CONFIG_BODY_MAX,
+                    (c, who) -> configWrite(c, who, config, kind, writes, () -> name(c, kind)));
+            if (kind == Ref.Kind.PARTNER) {
+                admin.keyed(HttpMethod.POST, base + "/{key}/-/remove", writes, CONFIG_BODY_MAX,
+                        (c, who) -> configWrite(c, who, config, kind, writes, () -> new Change.Remove(expect(c, EXPECT_SHAPE, Set.of()))));
+                continue;
+            }
             admin.keyed(HttpMethod.POST, base + "/{key}/-/save", Action.CONFIG_CONNECTIONS, CONFIG_BODY_MAX,
                     (c, who) -> configWrite(c, who, config, kind, Action.CONFIG_CONNECTIONS, () -> save(c, kind)));
             admin.keyed(HttpMethod.POST, base + "/{key}/-/discard", Action.CONFIG_CONNECTIONS, CONFIG_BODY_MAX,
@@ -1715,9 +1731,57 @@ public final class AdminServer {
     }
 
     /**
+     * {@code POST /admin/config/<kind>s/-/create}: an object of {@code kind} under a key the store picks from its name, written
+     * by {@code action}; 201 with the object as this node reads it once its environment has read the store again.
+     */
+    private static Reply configCreate(RoutingContext ctx, Caller who, Configuration config, Ref.Kind kind, Action action) {
+        ConfigStore.Create create = switch (kind) {
+            case PARTNER -> {
+                JsonObject o = object(ctx, PARTNER_CREATE_SHAPE, Set.of("name"), Set.of("description"));
+                yield new ConfigStore.Create.Partner(text(o, "name", PARTNER_CREATE_SHAPE), optionalText(o, "description", PARTNER_CREATE_SHAPE));
+            }
+            case SYSTEM -> {
+                JsonObject o = object(ctx, SYSTEM_CREATE_SHAPE, Set.of("name", "instanceName"), Set.of("description", "partner"));
+                yield new ConfigStore.Create.System(text(o, "name", SYSTEM_CREATE_SHAPE), optionalText(o, "description", SYSTEM_CREATE_SHAPE),
+                        optionalText(o, "partner", SYSTEM_CREATE_SHAPE), text(o, "instanceName", SYSTEM_CREATE_SHAPE));
+            }
+            case CONNECTION -> {
+                String shape = CONNECTION_CREATE_SHAPE;
+                JsonObject o = object(ctx, shape, Set.of("system", "name", "adapter", "values"), Set.of("description", "mock"));
+                if (!(o.getValue("values") instanceof JsonObject values)) throw new Refused(shape);
+                yield new ConfigStore.Create.Connection(text(o, "system", shape), text(o, "name", shape), optionalText(o, "description", shape),
+                        text(o, "adapter", shape), values.getMap(), mock(o, shape));
+            }
+        };
+        JsonObject answer = config.store().create(configActor(ctx, who, action), create).json();
+        config.reread().get().otherwiseEmpty().await();   // a read that failed leaves the answer's nodes saying so
+        try {
+            return Json.of(201, shown(config, answer.copy()));
+        } catch (RuntimeException unlisted) {
+            return Json.of(201, answer);
+        }
+    }
+
+    /** A change of an object's name, description or, for a system, its partner: each member when given, null taking it away. */
+    private static Change name(RoutingContext ctx, Ref.Kind kind) {
+        JsonObject o = object(ctx, NAME_SHAPE, Set.of("expect"), kind == Ref.Kind.SYSTEM ? Set.of("name", "description", "partner")
+                : Set.of("name", "description"));
+        return new Change.Name(text(o, "expect", NAME_SHAPE), optionalText(o, "name", NAME_SHAPE), nullable(o, "description"),
+                nullable(o, "partner"));
+    }
+
+    /** The member {@code name} of {@code o}: absent when not given, a text, or none for null; else a 400. */
+    private static Optional<Optional<String>> nullable(JsonObject o, String name) {
+        if (!o.containsKey(name)) return Optional.empty();
+        Object value = o.getValue(name);
+        if (value != null && !(value instanceof String)) throw new Refused(NAME_SHAPE);
+        return Optional.of(Optional.ofNullable((String) value));
+    }
+
+    /**
      * {@code POST /admin/config/import?check}: with {@code check=true} the dry run of the body's files over its scope, else their
-     * write, all or none, given the {@code expect} of a dry run. The caller writes the kinds whose write it holds:
-     * {@code config.connections} for both.
+     * write, all or none, given the {@code expect} of a dry run. The caller writes the kinds whose write it holds: connections and
+     * systems for {@code config.connections}, partners for {@code config.partners}.
      */
     private static Reply configImport(RoutingContext ctx, Caller who, Configuration config) {
         String check = ctx.request().getParam("check");
@@ -1735,7 +1799,9 @@ public final class AdminServer {
             if (!(f instanceof JsonObject file) || !file.fieldNames().equals(Set.of("path", "text"))) throw new Refused(IMPORT_SHAPE);
             files.add(new ConfigStore.File(text(file, "path", IMPORT_SHAPE), text(file, "text", IMPORT_SHAPE)));
         }
-        Set<Ref.Kind> writes = who.may(Action.CONFIG_CONNECTIONS, PackageRef.ANY) ? EnumSet.allOf(Ref.Kind.class) : EnumSet.noneOf(Ref.Kind.class);
+        Set<Ref.Kind> writes = EnumSet.noneOf(Ref.Kind.class);
+        if (who.may(Action.CONFIG_CONNECTIONS, PackageRef.ANY)) writes.addAll(EnumSet.of(Ref.Kind.CONNECTION, Ref.Kind.SYSTEM));
+        if (who.may(Action.CONFIG_PARTNERS, PackageRef.ANY)) writes.add(Ref.Kind.PARTNER);
         if (dryRun) return Json.of(200, config.store().importCheck(writes, scope, files).json());
         if (!o.containsKey("expect")) throw new Refused(IMPORT_SHAPE);
         ConfigStore.Plan written = config.store().importWrite(configActor(ctx, who, Action.CONFIG_IMPORT), writes, scope, files,
@@ -1744,12 +1810,16 @@ public final class AdminServer {
         return Json.of(200, written.json());
     }
 
-    /** The scope of an export or an import: {@code kind}, {@code connection} or {@code system}, and {@code prefix}, each when given. */
+    /**
+     * The scope of an export or an import: {@code kind}, {@code connection}, {@code system} or {@code partner}, and
+     * {@code prefix}, each when given.
+     */
     private static ConfigStore.Scope scope(String kind, String prefix) {
         Optional<Ref.Kind> k = kind == null ? Optional.empty() : Optional.of(switch (kind) {
             case "connection" -> Ref.Kind.CONNECTION;
             case "system" -> Ref.Kind.SYSTEM;
-            default -> throw new Refused("kind is connection or system, was '" + kind + "'");
+            case "partner" -> Ref.Kind.PARTNER;
+            default -> throw new Refused("kind is connection, system or partner, was '" + kind + "'");
         });
         return new ConfigStore.Scope(k, Optional.ofNullable(prefix));
     }
@@ -1796,15 +1866,21 @@ public final class AdminServer {
         }
     }
 
-    /** A save: of a connection its values, mock or removal, or a copy of a version; of a system its instance name, removal or copy. */
+    /**
+     * A save: of a connection its values, mock or removal, or a copy of a version; of a system its instance name, removal or copy.
+     * A save of values or of an instance name that creates the object's row states its name.
+     */
     private static Change save(RoutingContext ctx, Ref.Kind kind) {
         boolean connection = kind == Ref.Kind.CONNECTION;
         String shape = connection ? CONNECTION_SAVE_SHAPE : SYSTEM_SAVE_SHAPE;
-        JsonObject o = object(ctx, shape, Set.of("expect"), connection ? Set.of("adapter", "values", "mock", "removed", "fromVersion")
-                : Set.of("instanceName", "removed", "fromVersion"));
+        JsonObject o = object(ctx, shape, Set.of("expect"), connection ? Set.of("adapter", "values", "mock", "removed", "fromVersion", "name")
+                : Set.of("instanceName", "removed", "fromVersion", "name"));
+        Optional<String> name = optionalText(o, "name", shape);
         String expect = text(o, "expect", shape);
         Set<String> given = new java.util.TreeSet<>(o.fieldNames());
         given.remove("expect");
+        if (name.isPresent() && (given.contains("removed") || given.contains("fromVersion"))) throw new Refused(shape);
+        given.remove("name");
         if (given.equals(Set.of("removed"))) {
             if (!Boolean.TRUE.equals(o.getValue("removed"))) throw new Refused(shape);
             return new Change.Remove(expect);
@@ -1815,19 +1891,21 @@ public final class AdminServer {
         }
         if (!connection) {
             if (!given.equals(Set.of("instanceName"))) throw new Refused(shape);
-            return new Change.SaveSystem(expect, text(o, "instanceName", shape));
+            return new Change.SaveSystem(expect, text(o, "instanceName", shape), name);
         }
         if (!given.equals(Set.of("adapter", "values")) && !given.equals(Set.of("adapter", "values", "mock"))) throw new Refused(shape);
         if (!(o.getValue("values") instanceof JsonObject values)) throw new Refused(shape);
-        Optional<Change.Mock> mock = Optional.empty();
-        if (o.containsKey("mock")) {
-            if (!(o.getValue("mock") instanceof JsonObject m) || !m.fieldNames().contains("reply")
-                    || !Set.of("reply", "delay", "fail").containsAll(m.fieldNames())) {
-                throw new Refused(shape);
-            }
-            mock = Optional.of(new Change.Mock(text(m, "reply", shape), optionalText(m, "delay", shape), optionalText(m, "fail", shape)));
+        return new Change.Save(expect, text(o, "adapter", shape), values.getMap(), mock(o, shape), name);
+    }
+
+    /** The member {@code mock} of {@code o}, {@code {reply, delay?, fail?}}, when given; else a 400 saying {@code shape} for another shape. */
+    private static Optional<Change.Mock> mock(JsonObject o, String shape) {
+        if (!o.containsKey("mock")) return Optional.empty();
+        if (!(o.getValue("mock") instanceof JsonObject m) || !m.fieldNames().contains("reply")
+                || !Set.of("reply", "delay", "fail").containsAll(m.fieldNames())) {
+            throw new Refused(shape);
         }
-        return new Change.Save(expect, text(o, "adapter", shape), values.getMap(), mock);
+        return Optional.of(new Change.Mock(text(m, "reply", shape), optionalText(m, "delay", shape), optionalText(m, "fail", shape)));
     }
 
     /** The {@code expect} of a body that holds it and the members of {@code optional} only; else a 400 saying {@code shape}. */
@@ -1867,19 +1945,23 @@ public final class AdminServer {
     }
 
     /**
-     * One object of a list: its key; its state, {@code missing} with nothing in force, else {@code stopped}, {@code mocked} or
-     * {@code set}; its version; whether a draft waits; the live nodes that do not hold it.
+     * One object of a list: its key, name and description, and a system's partner {@code {key, name}}; its state, a partner's
+     * {@code set} until its removal is in force, else {@code missing} with nothing in force, else {@code stopped}, {@code mocked}
+     * or {@code set}; its version; whether a draft waits; the live nodes that do not hold it.
      */
     private static JsonObject listed(JsonObject o) {
         JsonObject inForce = o.getJsonObject("inForce");
         JsonObject draft = o.getJsonObject("draft");
-        boolean connection = o.getString("kind").equals("connection");
-        String state = inForce == null || inForce.getBoolean("removed") ? "missing"
+        String kind = o.getString("kind");
+        boolean connection = kind.equals("connection");
+        String state = kind.equals("partner") ? (inForce != null && inForce.getBoolean("removed") ? "missing" : "set")
+                : inForce == null || inForce.getBoolean("removed") ? "missing"
                 : connection && o.getValue("stopped") != null ? "stopped"
                 : connection && inForce.getValue("mock") != null ? "mocked" : "set";
-        JsonObject item = new JsonObject().put("key", o.getString("key"));
+        JsonObject item = new JsonObject().put("key", o.getString("key")).put("name", o.getString("name"))
+                .put("description", o.getString("description"));
         if (connection) item.put("adapter", o.getString("adapter"));
-        else item.put("instanceName", inForce == null ? null : inForce.getString("instanceName"));
+        else if (kind.equals("system")) item.put("partner", o.getJsonObject("partner")).put("instanceName", inForce == null ? null : inForce.getString("instanceName"));
         item.put("state", state).put("version", o.getInteger("version")).put("draft", draft != null);
         if (connection) {
             JsonObject consent = draft == null ? null : draft.getJsonObject("consent");

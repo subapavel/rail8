@@ -24,8 +24,11 @@ class SchemasTest {
         assertTrue(json.getJsonArray("required").contains("schemaVersion"), "schemaVersion is required");
         assertTrue(json.getJsonArray("required").contains("kind"), "kind is required");
         JsonObject version = json.getJsonObject("properties").getJsonObject("schemaVersion");
-        if (schema == Schemas.FLOW || schema == Schemas.TEST) assertEquals(List.of(1, 2), version.getJsonArray("enum").getList());
-        else assertEquals(1, version.getInteger("const"));
+        if (schema == Schemas.FLOW || schema == Schemas.TEST || schema == Schemas.ENVIRONMENT_CONNECTION || schema == Schemas.ENVIRONMENT_SYSTEM) {
+            assertEquals(List.of(1, 2), version.getJsonArray("enum").getList());
+        } else {
+            assertEquals(1, version.getInteger("const"));
+        }
         assertEquals(schema.kind(), json.getJsonObject("properties").getJsonObject("kind").getString("const"));
         assertEquals(false, json.getBoolean("additionalProperties"), "unknown top-level keys are mistakes, not extensions");
         assertTrue(json.getString("title").toLowerCase().contains("draft"), "stamped draft — review at hand-over");

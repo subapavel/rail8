@@ -67,8 +67,21 @@ interface ConfigRows {
         /** The object's row; {@code for update} when {@code lock}. */
         Optional<ObjectRow> row(Ref ref, boolean lock);
 
-        /** Inserts or replaces the object's row; answers the row as the store holds it after the write. */
+        /** The partner's row {@code for share}, which a removal of the partner waits for. */
+        Optional<ObjectRow> share(Ref partner);
+
+        /**
+         * Inserts or replaces the object's row; answers the row as the store holds it after the write.
+         *
+         * @throws ConfigRefusal 409 {@code name-taken} when another row of its kind and scope that is not removed holds its name
+         */
         ObjectRow put(ObjectRow row);
+
+        /** The row of {@code kind} that is not removed, other than {@code except}, whose name in {@code scope} folds to {@code fold}. */
+        Optional<ObjectRow> named(Ref.Kind kind, String scope, String fold, Ref except);
+
+        /** The systems that are not removed and name the partner {@code partner}, by key. */
+        List<ObjectRow> systemsOf(String partner);
 
         /** Every row of {@code kind} whose key starts with {@code prefix} and sorts after {@code after}, by key, at most {@code limit}. */
         List<ObjectRow> rows(Ref.Kind kind, String prefix, String after, int limit);
@@ -153,7 +166,8 @@ interface ConfigRows {
      * @param head   the one row of {@code config_store}
      * @param system the deployed definition of the object's system (a connection's own system, or the system itself) when one
      *               is deployed; an empty object when its stored definition is not a JSON object
-     * @param uses   the deployed flows' uses of the connection, or of every connection of the system, in no order of their own
+     * @param uses   the deployed flows' uses of the connection, or of every connection of the system, in no order of their own;
+     *               none for a partner
      * @param kept   the object's activation rows of the history, newest first, each with its id, version, format, body,
      *               incarnation, activation, key id, tag and generation; its other members are not read
      */
@@ -172,10 +186,16 @@ interface ConfigRows {
 
     /**
      * One row of {@code config_objects}, as a mutable copy a write changes and puts back. A body crosses here as the JSON text
-     * the store holds, so a row read and put back holds what it held.
+     * the store holds, so a row read and put back holds what it held. Its name, description and partner sit beside its body:
+     * the rows store the fold of the name and the scope it is unique in, which the row's kind, key and partner give.
      */
     final class ObjectRow {
         Ref ref;
+        String name;
+        /** The description; null for none. */
+        String description;
+        /** A system's partner's key; null for none, and for the other kinds. */
+        String partner;
         long incarnation;
         long revision;
         int version;
@@ -206,6 +226,9 @@ interface ConfigRows {
         ObjectRow copy() {
             ObjectRow r = new ObjectRow();
             r.ref = ref;
+            r.name = name;
+            r.description = description;
+            r.partner = partner;
             r.incarnation = incarnation;
             r.revision = revision;
             r.version = version;
@@ -230,6 +253,20 @@ interface ConfigRows {
             r.stoppedAt = stoppedAt;
             r.stoppedBy = stoppedBy;
             return r;
+        }
+
+        /** Whether the row's removal is in force: it has had a version, and its body in force is none. */
+        boolean removed() {
+            return version > 0 && body == null;
+        }
+
+        /** The scope the row's name is unique in: none for a partner, a system's partner or none, a connection's system. */
+        String scope() {
+            return switch (ref.kind()) {
+                case PARTNER -> "";
+                case SYSTEM -> partner == null ? "" : partner;
+                case CONNECTION -> ref.key().substring(0, ref.key().lastIndexOf('/'));
+            };
         }
 
         /** Drops the draft and the consent to it. */

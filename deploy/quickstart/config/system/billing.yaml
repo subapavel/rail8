@@ -1,4 +1,5 @@
-schemaVersion: 1
+schemaVersion: 2
 kind: environment.system
 key: billing
+name: Billing
 instanceName: BILLING-DEV
