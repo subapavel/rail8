@@ -356,12 +356,12 @@ class NodeTakeoverLedgerIT {
     /** The files of the package {@code ledger}, each by its path, its flow's in-flight limit {@code maxInFlight}. */
     static Map<String, byte[]> ledgerPackage(int maxInFlight) {
         Map<String, JsonObject> files = new TreeMap<>();
-        files.put("package.yaml", doc("package").put("name", "ledger").put("version", "0.1.0"));
+        files.put("package.yaml", doc("package").put("title", "Ledger").put("name", "ledger").put("version", "0.1.0"));
         files.put("endpoints/in.yaml", doc("endpoint").put("id", "in").put("scheme", "http").put("direction", "in")
                 .put("config", new JsonObject().put("address", "/in")));
         files.put("endpoints/partner.yaml", doc("endpoint").put("id", "partner").put("scheme", "http").put("direction", "out")
                 .put("config", new JsonObject().put("url", "secret://partner-url").put("maxBodyBytes", 65536).put("timeoutMs", 300_000).put("poolSize", 8)));
-        files.put("flows/ledger.yaml", doc("flow").put("id", "ledger").put("version", "0.1.0").put("from", new JsonObject().put("endpoint", "in"))
+        files.put("flows/ledger.yaml", doc("flow").put("title", "Ledger").put("id", "ledger").put("version", "0.1.0").put("from", new JsonObject().put("endpoint", "in"))
                 .put("delivery", new JsonObject().put("mode", "at-least-once").put("timeout", "5m"))
                 .put("recording", new JsonObject().put("level", "all").put("payload", "metadata-only"))
                 .put("limits", new JsonObject().put("maxBodyBytes", 65536).put("maxInFlight", maxInFlight))
