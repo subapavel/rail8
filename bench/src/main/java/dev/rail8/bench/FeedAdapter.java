@@ -152,8 +152,9 @@ final class FeedAdapter implements Receives {
                 continue;
             }
             Across armed = across;
-            Held held = armed != null && armed.taken.compareAndSet(false, true) ? new Held(new ChunkedReadStream(List.of(body))) : null;
-            Future<Ack> ack = arrival.result().deliver(Headers.empty(), Props.empty(), held != null ? held : new ChunkedReadStream(List.of(body)));
+            ChunkedReadStream chunks = new ChunkedReadStream(List.of(body));
+            Held held = armed != null && armed.taken.compareAndSet(false, true) ? new Held(chunks) : null;
+            Future<Ack> ack = arrival.result().deliver(Headers.empty(), Props.empty(), held != null ? held : chunks);
             if (held != null) {
                 if (ack.isComplete()) {
                     armed.taken.set(false);   // refused at once: the next message is held instead
