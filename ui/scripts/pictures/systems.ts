@@ -62,7 +62,7 @@ const SYSTEMS: SystemList = {
   ],
 };
 
-/** The Partners and Systems screens' node in the pictures: it always answers {@link SYSTEMS}. */
-export function pictureSystems(): SystemsApi {
-  return { list: async () => SYSTEMS };
+/** The Partners and Systems screens' node in the pictures: it answers {@link SYSTEMS}, or with `empty` no system. */
+export function pictureSystems(empty = false): SystemsApi {
+  return { list: async () => (empty ? { ...SYSTEMS, systems: [] } : SYSTEMS) };
 }

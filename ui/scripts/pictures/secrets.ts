@@ -22,9 +22,9 @@ const entry = (name: string, kind: SecretEntry['kind'], changedAt: string, chang
  * still the old one, and two rows are not yet sealed again. A plain value two flows use, the credentials of a connection and
  * of the platform's git, a key pair with its certificate, one whose certificate ends within 30 days and one whose certificate
  * has ended, an unused value under the old key, and a name a flow uses that the
- * store does not hold.
+ * store does not hold. With `empty` the store holds no secret and no use names one.
  */
-export function pictureSecrets(now: () => Date) {
+export function pictureSecrets(now: () => Date, empty = false) {
   const state: FakeSecrets = {
     secrets: [
       { entry: entry('erp.token', 'value', '2026-11-21T09:12:00Z', 'sam'), value: { kind: 'value', value: 'picture' } },
@@ -97,5 +97,5 @@ export function pictureSecrets(now: () => Date) {
     },
     node: 'node-a',
   };
-  return httpSecretsApi(fakeSecretsNode(state, 'sam', now));
+  return httpSecretsApi(fakeSecretsNode(empty ? { ...state, secrets: [], uses: {} } : state, 'sam', now));
 }

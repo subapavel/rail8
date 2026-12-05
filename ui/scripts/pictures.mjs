@@ -45,6 +45,8 @@ const press = (name) => (page) => page.getByRole('button', { name, exact: true }
 const collapse = (page) => page.getByRole('button', { name: 'Collapse menu' }).click();
 /** Opens the page again behind the session's gate, with `scene` as its `session` (out, first, in, none, admin, developer, secrets or failed). */
 const visit = (scene) => (page) => page.goto(`${page.url().split('?')[0]}?session=${scene}`);
+/** Opens the page again behind the session's gate as `scene` says, over a node whose lists hold no row. */
+const emptyAs = (scene) => (page) => page.goto(`${page.url().split('?')[0]}?session=${scene}&lists=empty`);
 /** Opens the page again over a node whose counts by status answer as `answer` (bound, ended or no-route) says. */
 const counting = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?counts=${answer}`);
 /** Opens the page again with Home over a node that `answer` (empty or loading) describes. */
@@ -150,6 +152,7 @@ const SCENES = {
   packages: [menu('Packages')],
   'packages-search': [menu('Packages'), fill('Search packages', 'order')],
   'packages-empty': [emptyFolder, menu('Packages')],
+  'packages-empty-cs': [emptyFolder, menu('Packages'), speak('Čeština')],
   'package-changes': [menu('Packages'), pkg('orders'), expand('Changes', /^ordersin tests/)],
   'package-artifacts': [menu('Packages'), pkg('orders'), tab('Artifacts')],
   'package-history': [menu('Packages'), pkg('orders'), tab('History')],
@@ -204,6 +207,8 @@ const SCENES = {
   'users-tokens': [visit('admin'), menu('Users'), expand('Users', 'ci-deploy')],
   'users-token-new': [visit('admin'), menu('Users'), row('ci-deploy', 'New token…'), fill('Name', 'release')],
   'my-tokens': [visit('admin'), menu('My tokens')],
+  'my-tokens-empty': [emptyAs('admin'), menu('My tokens')],
+  'my-tokens-empty-cs': [emptyAs('admin'), menu('My tokens'), speak('Čeština')],
   'my-tokens-new': [visit('admin'), menu('My tokens'), press('New token'), fill('Name', 'build-server'), fill('The password you log in with', 'alice password')],
   'my-tokens-issued': [visit('admin'), menu('My tokens'), press('New token'), fill('Name', 'build-server'), fill('The password you log in with', 'alice password'), press('Issue')],
   'my-tokens-wrong-password': [visit('admin'), menu('My tokens'), press('New token'), fill('Name', 'build-server'), fill('The password you log in with', 'not it'), press('Issue')],
@@ -251,7 +256,11 @@ const SCENES = {
   'canvas-ru': [...studio, tab('Definition'), target('OrderId'), speak('Русский')],
   systems: [visit('developer'), menu('Systems')],
   'systems-cs': [visit('developer'), menu('Systems'), speak('Čeština')],
+  'systems-empty': [emptyAs('developer'), menu('Systems')],
+  'systems-empty-cs': [emptyAs('developer'), menu('Systems'), speak('Čeština')],
   partners: [visit('developer'), menu('Partners')],
+  'partners-empty': [emptyAs('developer'), menu('Partners')],
+  'partners-empty-cs': [emptyAs('developer'), menu('Partners'), speak('Čeština')],
   'partners-cs': [visit('developer'), menu('Partners'), speak('Čeština')],
   system: [...acmeErp, expand('Connections', 'invoice API')],
   'system-cs': [...acmeErp, expand('Connections', 'invoice API'), speak('Čeština')],
@@ -265,6 +274,8 @@ const SCENES = {
   'secrets-new-key-pair': [...secrets, press('New secret'), fill('Name', 'bank.tls'), kind('Key pair'), fill('Private key', PEM_KEY), fill('Certificates', PEM_CERTIFICATE)],
   'secrets-delete': [...secrets, secret('erp.token', 'Delete…'), fill('Type erp.token to delete it.', 'erp.token')],
   'secrets-cs': [visit('secrets'), menu('Secrets'), speak('Čeština')],
+  'secrets-empty': [emptyAs('secrets'), menu('Secrets')],
+  'secrets-empty-cs': [emptyAs('secrets'), menu('Secrets'), speak('Čeština')],
   'git-refused-home': [],
   'git-refused-packages': [menu('Packages')],
 };

@@ -140,8 +140,18 @@ describe('the My tokens screen', () => {
     const state = render('my-tokens');
     await revoke('Your tokens', 'laptop', 'Revoke the token laptop?');
     await expect.element(page.getByText('The token laptop is revoked')).toBeVisible();
-    await expect.element(page.getByRole('table', { name: 'Your tokens' })).toMatchTextContent('No live token. New token issues one for the command line.');
+    await expect.element(page.getByRole('table', { name: 'Your tokens' })).toMatchTextContent('No live tokenA token lets the command line act with your roles.New token');
     expect(state.users[0]!.tokens).toEqual([]);
+    await page.getByRole('table', { name: 'Your tokens' }).getByRole('button', { name: 'New token' }).click();
+    await expect.element(dialog()).toBeVisible();
+  });
+
+  test('offers no New token in the empty list to a caller who may not issue one', async () => {
+    const state = seed();
+    state.users[0]!.tokens = [];
+    render('my-tokens', state, { ...ALICE, via: 'token', session: null, actions: ['self.read', 'self.tokens'], refused: { 'self.token-issue': { code: 'session-required', needs: [] } } });
+    await expect.element(page.getByRole('table', { name: 'Your tokens' })).toMatchTextContent('No live tokenA token lets the command line act with your roles.');
+    expect(page.getByRole('table', { name: 'Your tokens' }).getByRole('button').elements()).toEqual([]);
   });
 
   test('disables New token without a session, saying why, and still revokes', async () => {

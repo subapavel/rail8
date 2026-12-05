@@ -242,6 +242,21 @@ describe('the Secrets screen', () => {
     expect(rowOf('old.partner').element().querySelector('.ant-tag-error')).not.toBeNull();
   });
 
+  test('says when the store holds no secret and what a secret holds, offers New secret in the empty list to a secret administrator, and to no one else', async () => {
+    const empty = { ...seed(), secrets: [], uses: {} };
+    render(empty);
+    await expect.element(table().getByText('No secrets', { exact: true })).toBeVisible();
+    await expect.element(table().getByText('A secret holds a value, credentials or a key pair, which flows, connections and the platform use by its name.')).toBeVisible();
+    await table().getByRole('button', { name: 'New secret' }).click();
+    await opened(dialog());
+    root?.unmount();
+    host?.remove();
+
+    render(empty, DEVELOPER);
+    await expect.element(table().getByText('No secrets', { exact: true })).toBeVisible();
+    expect(table().getByRole('button').elements()).toEqual([]);
+  });
+
   test('lets a secret administrator create a secret of each kind, overwrite one and delete one with the confirmation', async () => {
     const { state } = render();
     await create('erp.api', 'Plain value', { Value: 'api-value-1' });

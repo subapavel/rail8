@@ -247,6 +247,7 @@
   "packages.list.count": "Balíčky ({count})",
   "packages.list.inFolder": "ve složce {folder}",
   "packages.list.none": "Žádné balíčky",
+  "packages.list.none.text": "Balíček obsahuje toky, koncové body, mapování a testy, které uzel spouští.",
   "packages.list.truncated": "Nejsou uvedeny všechny složky pracovní složky",
   "packages.list.truncated.description": "Pracovní složka obsahuje víc než {max} balíčků nebo víc než {max} složek, které nejsou balíčkem; uvedeny jsou jen první.",
   "packages.lock": "Zamknout",
