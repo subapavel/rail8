@@ -1,4 +1,4 @@
-import { FolderAddOutlined, FolderOpenOutlined, FolderOutlined, WarningOutlined } from '@ant-design/icons';
+import { FolderOpenOutlined, FolderOutlined, WarningOutlined } from '@ant-design/icons';
 import { ProCard } from '@ant-design/pro-components';
 import { Button, Empty, Flex, Input, Segmented, Space, Table, Tag, theme, Tooltip, Typography } from 'antd';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -115,7 +115,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
         </Tag>
       )}
       {writable && folders !== undefined && (
-        <Button icon={<FolderAddOutlined aria-hidden />} onClick={() => setDialog({ under: within ?? '' })}>
+        <Button icon={<ActionIcon name="newFolder" />} onClick={() => setDialog({ under: within ?? '' })}>
           {t('packages.tree.newFolder')}
         </Button>
       )}
