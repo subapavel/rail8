@@ -12,7 +12,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * In-memory {@link Membership} with the rules of the Postgres one, its leases on an injected {@link Clock}: a lease is live
@@ -119,6 +121,16 @@ public final class InMemoryMembership implements Membership {
             if (m.leaseUntil() != null && !m.leaseUntil().isBefore(now)) leased.put(node, m.epoch());
         });
         return leased;
+    }
+
+    /** The nodes whose lease ended and that nobody released, by id as {@link String#compareTo} sorts. */
+    public synchronized SortedSet<String> ended() {
+        Instant now = clock.instant();
+        SortedSet<String> ended = new TreeSet<>();
+        members.forEach((node, m) -> {
+            if (m.leaseUntil() != null && m.leaseUntil().isBefore(now)) ended.add(node);
+        });
+        return ended;
     }
 
     /** {@code node}'s current epoch; 0 for a node that never joined. */

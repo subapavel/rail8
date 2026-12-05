@@ -35,6 +35,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.TimeoutException;
@@ -83,8 +84,8 @@ import java.util.function.Supplier;
  * {@code nodes} locked {@code for key share} — a join of the node, which locks that row {@code for update}, waits for the write,
  * while a renew or a release does not — and read to carry the epoch written with and a lease that was not released; then the node's
  * rows of every epoch deleted with those of every node whose epoch moved on or whose lease was released, and its new rows inserted.
- * {@link #listings} reads the records and the rows of the nodes whose lease holds by the database clock, of their current epoch, in
- * one read-only transaction at repeatable read: both reads see one snapshot.
+ * {@link #listings} reads the records, the rows of the nodes whose lease holds by the database clock, of their current epoch, and
+ * the nodes whose lease ended unreleased, in one read-only transaction at repeatable read: the three reads see one snapshot.
  *
  * @since 0.1
  */
@@ -150,6 +151,9 @@ public final class PgDeploymentStore implements DeploymentStore {
     /** Each node whose lease holds by the database clock, with each of its rows of its current epoch; one row with no package for a node that wrote none. */
     private static final String LISTED = "select n.node, p.package, p.version, p.repository, p.commit, p.deployed_at, p.state, p.behind "
             + "from nodes n left join node_packages p on p.node = n.node and p.epoch = n.epoch where n.lease_until >= now() limit " + (LISTINGS_MAX + 1);
+
+    /** Each node whose lease ended by the database clock and that nobody released, as many as a read of the listings takes and one more. */
+    private static final String ENDED = "select node from nodes where lease_until < now() order by node limit " + (LISTINGS_MAX + 1);
 
     /** The flows of package $1 marked to drain. */
     private static final String DRAINING = "select flow from retiring where package = $1";
@@ -353,12 +357,16 @@ public final class PgDeploymentStore implements DeploymentStore {
     @Override
     public Future<Listings> listings() {
         return pool.withTransaction(tx -> tx.query(SNAPSHOT).execute().compose(set -> tx.query(RECORDS).execute())
-                .compose(records -> tx.query(LISTED).execute().compose(rows -> listings(snapshot(records).records(), rows))));
+                .compose(records -> tx.query(LISTED).execute().compose(rows -> tx.query(ENDED).execute()
+                        .compose(ended -> listings(snapshot(records).records(), rows, ended)))));
     }
 
-    /** The listings of {@code records} and the rows {@link #LISTED} read; failed, naming the limit, when they are more than it. */
-    private static Future<Listings> listings(List<DeploymentRecord> records, RowSet<Row> rows) {
-        if ((long) records.size() + rows.size() > LISTINGS_MAX) return Future.failedFuture(new IllegalStateException("the pool holds more than " + LISTINGS_MAX
+    /**
+     * The listings of {@code records}, the rows {@link #LISTED} read and the nodes {@link #ENDED} read; failed, naming the limit,
+     * when they are more than it.
+     */
+    private static Future<Listings> listings(List<DeploymentRecord> records, RowSet<Row> rows, RowSet<Row> ended) {
+        if ((long) records.size() + rows.size() + ended.size() > LISTINGS_MAX) return Future.failedFuture(new IllegalStateException("the pool holds more than " + LISTINGS_MAX
                 + " records and rows of what each node runs together, the most one read takes"));
         SortedMap<String, List<NodePackage>> nodes = new TreeMap<>();
         for (Row r : rows) {
@@ -368,7 +376,9 @@ public final class PgDeploymentStore implements DeploymentStore {
                     r.getOffsetDateTime("deployed_at").toInstant(), DeployedPackage.State.valueOf(r.getString("state")), List.of(r.getArrayOfStrings("behind"))));
         }
         nodes.values().forEach(packages -> packages.sort(Comparator.comparing(NodePackage::name)));
-        return Future.succeededFuture(new Listings(records, nodes));
+        SortedSet<String> leaseEnded = new TreeSet<>();
+        for (Row r : ended) leaseEnded.add(r.getString("node"));
+        return Future.succeededFuture(new Listings(records, nodes, leaseEnded));
     }
 
     @Override

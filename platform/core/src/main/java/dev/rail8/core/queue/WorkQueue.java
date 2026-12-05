@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 /**
@@ -448,6 +449,53 @@ public interface WorkQueue {
     default Future<Page<Lost>> lost(Optional<String> after, int limit) {
         Page.requireLimit(limit);
         return Future.succeededFuture(new Page<>(List.of(), Optional.empty()));
+    }
+
+    /**
+     * How many rows of a kind there are, counted up to a bound.
+     *
+     * @param rows the rows counted, at most the bound
+     * @param more whether there are more rows than the bound
+     */
+    record Count(int rows, boolean more) {}
+
+    /**
+     * The rows an operator acts on, each kind counted up to the same bound.
+     *
+     * @param held the {@linkplain #held held} rows, the stopped ones left out
+     * @param stopped the {@linkplain #stopped stopped} rows
+     * @param lost the {@linkplain #lost lost} rows, a held one among them
+     */
+    record Counts(Count held, Count stopped, Count lost) {}
+
+    /**
+     * How many rows {@link #held}, {@link #stopped} and {@link #lost} list over all their pages, each counted up to {@code max}.
+     *
+     * <p>This default reads their pages until it has {@code max + 1} rows of each kind or the last page: a queue whose rows are
+     * many counts them in a cheaper way.
+     *
+     * @throws IllegalArgumentException {@code max} is not positive — thrown at the call, not as a failed future
+     * @since 0.1
+     */
+    default Future<Counts> counts(int max) {
+        if (max < 1) throw new IllegalArgumentException("max must be positive, was " + max);
+        return counted(max, this::held).compose(held -> counted(max, this::stopped)
+                .compose(stopped -> counted(max, this::lost).map(lost -> new Counts(held, stopped, lost))));
+    }
+
+    /** The rows {@code pages} lists, counted up to {@code max} by reading its pages until it has {@code max + 1} rows or the last page. */
+    private static <T> Future<Count> counted(int max, BiFunction<Optional<String>, Integer, Future<Page<T>>> pages) {
+        return counted(max, pages, Optional.empty(), 0);
+    }
+
+    private static <T> Future<Count> counted(int max, BiFunction<Optional<String>, Integer, Future<Page<T>>> pages,
+                                             Optional<String> after, int sofar) {
+        return pages.apply(after, Page.MAX_LIMIT).compose(page -> {
+            int rows = sofar + page.items().size();
+            if (rows > max) return Future.succeededFuture(new Count(max, true));
+            if (page.next().isEmpty()) return Future.succeededFuture(new Count(rows, false));
+            return counted(max, pages, page.next(), rows);
+        });
     }
 
     /**

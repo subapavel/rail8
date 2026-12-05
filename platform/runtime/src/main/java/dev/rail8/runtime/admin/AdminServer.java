@@ -40,6 +40,7 @@ import dev.rail8.runtime.deploy.DeployRefusedException;
 import dev.rail8.runtime.deploy.DeployResult;
 import dev.rail8.runtime.deploy.DeployedFlow;
 import dev.rail8.runtime.deploy.DeployedPackage;
+import dev.rail8.runtime.deploy.DeploymentRecord;
 import dev.rail8.runtime.deploy.DeploymentStore;
 import dev.rail8.runtime.deploy.Deployments;
 import dev.rail8.runtime.deploy.UndeployResult;
@@ -97,7 +98,10 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -773,6 +777,7 @@ public final class AdminServer {
                 admin.get("/admin/packages", Action.DEPLOYMENT_READ, (c, who) -> packages(d));
                 admin.get("/admin/systems", Action.DEPLOYMENT_READ, (c, who) -> Json.of(200, d.systems()));
                 admin.get("/admin/pool/packages", Action.DEPLOYMENT_READ, (c, who) -> poolPackages(d));
+                admin.get("/admin/nodes", Action.DEPLOYMENT_READ, (c, who) -> nodes(d));
                 admin.get("/admin/targets", Action.DEPLOYMENT_READ, (c, who) -> targets(d));
                 admin.get("/admin/components", Action.DEPLOYMENT_READ, (c, who) -> components(d));
                 admin.get("/admin/components/:scheme/texts/:language", Action.DEPLOYMENT_READ, (c, who) -> texts(c, d));
@@ -798,6 +803,7 @@ public final class AdminServer {
                 admin.get("/admin/work/stopped", Action.MESSAGE_READ, (c, who) -> stopped(c, q));
                 admin.post("/admin/work/:seq/release", Action.WORK_RELEASE, (c, who) -> release(c, who, q, workers, signals));
                 admin.get("/admin/work/lost", Action.MESSAGE_READ, (c, who) -> lost(c, q));
+                admin.get("/admin/work/counts", Action.MESSAGE_READ, (c, who) -> workCounts(q));
                 admin.post("/admin/work/:seq/discard", Action.WORK_DISCARD, (c, who) -> discard(c, who, q, workers, signals));
             });
             failed.ifPresent(f -> {
@@ -1383,6 +1389,22 @@ public final class AdminServer {
         } catch (RuntimeException | Error thrown) {   // the change committed: its answer stands, the body's node finds the row by reconciliation
             LOG.log(System.Logger.Level.WARNING, "announcing " + what + " failed: " + thrown, thrown);
         }
+    }
+
+    /** The most rows of each kind {@code GET /admin/work/counts} counts. */
+    static final int WORK_COUNT_MAX = 10_000;
+
+    /**
+     * {@code GET /admin/work/counts}: how many rows the held, stopped and lost lists hold over all their pages, each as
+     * {@code {rows, more}}, counted up to {@value #WORK_COUNT_MAX}: {@code more} says that there are more than {@code rows}.
+     */
+    private static Reply workCounts(WorkQueue work) {
+        WorkQueue.Counts counts = work.counts(WORK_COUNT_MAX).await();
+        return Json.of(200, new JsonObject().put("held", count(counts.held())).put("stopped", count(counts.stopped())).put("lost", count(counts.lost())));
+    }
+
+    private static JsonObject count(WorkQueue.Count count) {
+        return new JsonObject().put("rows", count.rows()).put("more", count.more());
     }
 
     private static Reply lost(RoutingContext ctx, WorkQueue work) {
@@ -2297,6 +2319,46 @@ public final class AdminServer {
             nodes.add(new JsonObject().put("node", node).put("packages", packages));
         });
         return Json.of(200, new JsonObject().put("records", records).put("nodes", nodes));
+    }
+
+    /**
+     * {@code GET /admin/nodes}: each node of the pool by id, {@code up} while its lease holds and {@code lease-ended} once it ended
+     * and nobody released it (it has stopped its own sends and completions), each with {@code behind}: the packages it runs other
+     * than the pool's records, sorted by name, each {@code {package, version, runs, why}} — the version the pool records (null: the
+     * pool no longer records the package), the version the node runs (null: it does not run it) and why its last install of the
+     * record was refused, one line each; null for a node whose lease ended, whose rows are not read. A node that left, its lease
+     * released, is not listed. The read fails as {@code GET /admin/pool/packages} fails, a 500 {@code {error}}.
+     */
+    private static Reply nodes(Deployments deployments) {
+        DeploymentStore.Listings listings;
+        try {
+            listings = deployments.listings();
+        } catch (DeployRefusedException refused) {
+            return refusal(refused);
+        }
+        Map<String, DeploymentRecord> records = new TreeMap<>();
+        listings.records().forEach(r -> records.put(r.name(), r));
+        SortedMap<String, JsonObject> items = new TreeMap<>();
+        listings.nodes().forEach((node, runs) -> items.put(node, new JsonObject().put("node", node).put("state", "up").put("behind", behind(records, runs))));
+        listings.ended().forEach(node -> items.put(node, new JsonObject().put("node", node).put("state", "lease-ended").putNull("behind")));
+        return Json.of(200, new JsonObject().put("items", new JsonArray(new ArrayList<>(items.values()))));
+    }
+
+    /** The packages a node that runs {@code runs} runs other than {@code records}, sorted by name, as {@link #nodes} answers them. */
+    private static JsonArray behind(Map<String, DeploymentRecord> records, List<DeploymentStore.NodePackage> runs) {
+        Map<String, DeploymentStore.NodePackage> byName = new TreeMap<>();
+        runs.forEach(p -> byName.put(p.name(), p));
+        SortedSet<String> names = new TreeSet<>(records.keySet());
+        names.addAll(byName.keySet());
+        JsonArray behind = new JsonArray();
+        for (String name : names) {
+            DeploymentRecord record = records.get(name);
+            DeploymentStore.NodePackage ran = byName.get(name);
+            if (record != null && ran != null && record.commit().equals(ran.commit())) continue;
+            behind.add(new JsonObject().put("package", name).put("version", record == null ? null : record.version())
+                    .put("runs", ran == null ? null : ran.version()).put("why", new JsonArray(ran == null ? List.of() : ran.behind())));
+        }
+        return behind;
     }
 
     private static Reply packages(Deployments deployments) {

@@ -166,8 +166,10 @@ public abstract class DeploymentStoreContract {
         assertTrue(write("node-b", b, running("shop", C_2)));
         expire("node-a");
         assertEquals(Map.of("node-b", List.of(running("shop", C_2))), nodes(), "a lease that ended drops out of the answer");
+        assertEquals(List.of("node-a"), List.copyOf(store.listings().await().ended()), "and is listed as ended while nobody released it");
         assertTrue(write("node-a", a, running("shop", C_3)), "a lease nobody released is still its node's: it writes");
         release("node-a");
+        assertEquals(List.of(), List.copyOf(store.listings().await().ended()), "a released lease is not listed");
         assertFalse(write("node-a", a, running("shop", C_1)), "a released lease writes nothing");
         assertTrue(write("node-b", b, running("shop", C_2)));
         long again = join("node-a");
