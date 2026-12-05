@@ -123,7 +123,7 @@ describe('the flow’s own settings', () => {
     expect(at, name).toBeDefined();
     expect(f.required, `${name} required`).toBe(required);
     const pattern = patternOf(at);
-    // the title's pattern is the title rule, which titles.test holds to the schema
+    // the title field has no pattern: its rule is checked on its own
     if (pattern !== undefined && f.type === 'text' && name !== 'title') expect(`^${f.pattern}$`, `${name} pattern`).toBe(pattern);
     if (Array.isArray(at.enum)) expect(f).toMatchObject({ type: 'choice', choices: at.enum });
     if (at.type === 'integer') expect(f).toMatchObject({ type: 'integer', min: at.minimum });
