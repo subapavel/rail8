@@ -139,7 +139,10 @@ function CountLink({ word, value, atLeast, onOpen }: { word: string; value: numb
   );
 }
 
-/** The counts of the hours as stacked bars, one per hour, each naming its hour and its counts in its tooltip. */
+/**
+ * The counts of the hours as stacked bars, one per hour, each naming its hour and its counts in its tooltip. The tooltip
+ * opens below the bars and lets the pointer through, so it never covers or blocks the counts above them.
+ */
 function HourBars({ hours }: { hours: { from: Date; to: Date; counts: StatusCounts }[] }) {
   const texts = useText();
   const { t } = texts;
@@ -167,7 +170,7 @@ function HourBars({ hours }: { hours: { from: Date; to: Date; counts: StatusCoun
             cancelled: texts.intl.formatNumber(counts.cancelled),
           });
           return (
-            <Tooltip key={from.toISOString()} title={label}>
+            <Tooltip key={from.toISOString()} title={label} placement="bottom" classNames={{ root: 'rail8-tooltip-passive' }}>
               <Flex role="listitem" aria-label={label} tabIndex={0} vertical justify="flex-end" gap={2} className="rail8-bar" style={{ height: '100%' }}>
                 {STATUSES.filter(({ status }) => counts[status] > 0)
                   .reverse()

@@ -51,6 +51,8 @@ const counting = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?co
 const overview = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?overview=${answer}`);
 /** Types `text` into the field labelled `label`. */
 const fill = (label, text) => (page) => page.getByLabel(label, { exact: true }).fill(text);
+/** Rests the pointer on what `locate` finds, where the picture is taken, so its hover shows. */
+const hover = (locate) => Object.assign((page) => locate(page).hover(), { resting: true });
 /** Presses `action` in the row of the user `name` on the Users screen. */
 const row = (name, action) => (page) =>
   shown(page).getByRole('table', { name: 'Users' }).getByRole('row').filter({ hasText: name }).first().getByRole('button', { name: action, exact: true }).click();
@@ -134,6 +136,7 @@ const SCENES = {
   'home-cs': [speak('Čeština')],
   'home-empty-cs': [overview('empty'), speak('Čeština')],
   'home-loading-cs': [overview('loading'), speak('Čeština')],
+  'home-hour-cs': [speak('Čeština'), hover((page) => page.getByRole('list', { name: 'Zprávy po hodinách', exact: true }).getByRole('listitem').nth(6))],
   packages: [menu('Packages')],
   'packages-search': [menu('Packages'), fill('Search packages', 'order')],
   'packages-empty': [emptyFolder, menu('Packages')],
@@ -297,8 +300,8 @@ async function application(browser, base, scenes, out) {
           await step(page);
           await settled(page);
         }
-        // the pointer rests on an empty corner of the content, so no control shows its hover
-        await page.mouse.move(size.width - 1, size.height - 1);
+        // the pointer rests on an empty corner of the content, so no control shows its hover, unless the scene ends on one
+        if (!SCENES[scene].at(-1)?.resting) await page.mouse.move(size.width - 1, size.height - 1);
         await settled(page);
         const file = `${scene}-${size.width}x${size.height}-${theme}.png`;
         await page.screenshot({ path: resolve(out, file), animations: 'disabled' });
