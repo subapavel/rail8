@@ -107,9 +107,9 @@ public final class Settings {
             this(path, code, message, null);
         }
 
-        /** A problem whose message is {@code phrase}'s English text. */
+        /** A problem whose message is {@code phrase}'s English text; a malformed phrase gives that text and no phrase. */
         Problem(String path, String code, Phrase phrase) {
-            this(path, code, phrase.english(), phrase);
+            this(path, code, phrase.english(), phrase.malformed() ? null : phrase);
         }
 
         @Override
