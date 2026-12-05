@@ -106,6 +106,28 @@ describe('Home', () => {
     expect(opened).toEqual(['messages:{"status":"failed","minutes":"1440"}']);
   });
 
+  test('asks the node for at most two counts at a time, the size of its pool for counts', async () => {
+    let open = 0;
+    let most = 0;
+    const answers: (() => void)[] = [];
+    const api = {
+      ...quiet(),
+      counts: async () => {
+        most = Math.max(most, ++open);
+        await new Promise<void>((done) => answers.push(done));
+        open--;
+        return counts(1, 0);
+      },
+    };
+    await show(api);
+    for (let n = 0; n < HOURS; n++) {
+      await expect.poll(() => answers.length).toBeGreaterThan(0);
+      answers.shift()!();
+    }
+    await expect.element(region('Messages in the last 24 hours').getByRole('button', { name: 'Completed 24', exact: true })).toBeVisible();
+    expect(most).toBe(2);
+  });
+
   test('draws a bar per hour, which names its hour and its counts', async () => {
     await show(busy());
     const chart = region('Messages in the last 24 hours').getByRole('list', { name: 'Messages per hour', exact: true });
@@ -141,7 +163,8 @@ describe('Home', () => {
     await expect.element(deployed.getByRole('button', { name: 'Connections not set 2', exact: true })).toBeVisible();
     await deployed.getByRole('button', { name: 'Packages 2', exact: true }).click();
     await deployed.getByRole('button', { name: 'Connections not set 2', exact: true }).click();
-    expect(opened).toEqual(['packages', 'systems']);
+    await deployed.getByRole('button', { name: '1 flow failed to start', exact: true }).click();
+    expect(opened).toEqual(['packages', 'systems', 'packages']);
   });
 
   test('lists what expires soon, each opening the screen where it is renewed', async () => {
@@ -168,6 +191,14 @@ describe('Home', () => {
     expect(page.getByRole('alert').element().textContent).toContain('The flows could not be read: the node is busy');
     await expect.element(region('Deployed').getByRole('button', { name: 'Packages 2', exact: true })).toBeVisible();
     await expect.element(region('Latest failures').getByText('orders in demo')).toBeVisible();
+  });
+
+  test('says the overview could not be read when the node refuses every part', async () => {
+    const refused = async () => Promise.reject(new Error('the node is busy'));
+    await show({ counts: refused, failures: refused, packages: refused, flows: refused, unsetConnections: refused, tokens: refused, certificates: refused });
+    await expect.element(page.getByRole('alert')).toBeVisible();
+    expect(page.getByRole('alert').element().textContent).toContain('The overview could not be read');
+    expect(page.getByRole('alert').element().closest('.ant-alert-error')).not.toBeNull();
   });
 
   test('reads and shows only what the caller may read', async () => {

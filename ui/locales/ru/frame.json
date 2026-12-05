@@ -63,6 +63,7 @@
   "frame.home.running": "Выполняется",
   "frame.home.state": "Состояние",
   "frame.home.unread": "Часть обзора не удалось прочитать",
+  "frame.home.unread.all": "Обзор не удалось прочитать",
   "frame.home.unread.certificates": "Сертификаты не удалось прочитать: {reason}",
   "frame.home.unread.connections": "Подключения не удалось прочитать: {reason}",
   "frame.home.unread.counts": "Количество сообщений не удалось прочитать: {reason}",
