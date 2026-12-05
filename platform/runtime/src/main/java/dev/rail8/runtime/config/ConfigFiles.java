@@ -30,9 +30,11 @@ import java.util.function.Function;
 
 /**
  * The files of an environment's configuration, one per object, in YAML: what the export writes and the import reads. A file is
- * {@code schemaVersion}, {@code kind} ({@code environment.connection} or {@code environment.system}), {@code key}, then the
- * object's body: a connection's {@code adapter}, {@code mock} and {@code values}, then {@code secrets}, which is written for the
- * reader and never read; a system's {@code instanceName}. Its path is {@code connection/<key>.yaml} or {@code system/<key>.yaml}.
+ * {@code schemaVersion}, {@code kind} ({@code environment.connection}, {@code environment.system} or
+ * {@code environment.partner}), {@code key}, the object's {@code name}, {@code description} and a system's {@code partner}, then
+ * the object's body: a connection's {@code adapter}, {@code mock} and {@code values}, then {@code secrets}, which is written for
+ * the reader and never read; a system's {@code instanceName}; a partner's none. Its path is {@code <kind>/<key>.yaml}, the kind
+ * being {@code connection}, {@code system} or {@code partner}. The name, description and partner are not part of the body.
  *
  * <p>Each kind has a JSON Schema for every format it reads and a chain of upgrades, one {@link FormatUpgrade} from each format
  * to the next: a file or a stored body of an older format is read in the newest one. A file of a newer format, or of a kind the
@@ -45,8 +47,10 @@ final class ConfigFiles {
 
     private static final String ALLOWED_HOSTS = "allowedHosts";
     private static final String NEWER = "its schemaVersion is newer than this node reads";
+    /** The members of a file that name the object for people, beside its body. */
+    private static final List<String> LABELS = List.of("name", "description", "partner");
     /** The members of a file around its body. */
-    private static final Set<String> ENVELOPE = Set.of("schemaVersion", "kind", "key", "secrets");
+    private static final Set<String> ENVELOPE = Set.of("schemaVersion", "kind", "key", "secrets", "name", "description", "partner");
     private static final ObjectMapper JSON = new ObjectMapper();
     /** The reader of a file: a number with a fraction is the BigDecimal its text writes, never a rounded double. */
     private static final ObjectMapper YAML_IN = new ObjectMapper(YAMLFactory.builder()
@@ -85,10 +89,31 @@ final class ConfigFiles {
         }
     }
 
-    /** The kinds this node reads: a connection and a system, each of format 1. */
+    /**
+     * The kinds this node reads: a connection and a system, each of format 1, without a name, or 2, with one, whose bodies are
+     * the same; and a partner of format 1.
+     */
     static final ConfigFiles STANDARD = new ConfigFiles(List.of(
-            new FileKind("environment.connection", Ref.Kind.CONNECTION, Map.of(1, Schemas.ENVIRONMENT_CONNECTION::validate), List.of()),
-            new FileKind("environment.system", Ref.Kind.SYSTEM, Map.of(1, Schemas.ENVIRONMENT_SYSTEM::validate), List.of())));
+            new FileKind("environment.connection", Ref.Kind.CONNECTION,
+                    Map.of(1, Schemas.ENVIRONMENT_CONNECTION::validate, 2, Schemas.ENVIRONMENT_CONNECTION::validate), List.of(same(1))),
+            new FileKind("environment.system", Ref.Kind.SYSTEM,
+                    Map.of(1, Schemas.ENVIRONMENT_SYSTEM::validate, 2, Schemas.ENVIRONMENT_SYSTEM::validate), List.of(same(1))),
+            new FileKind("environment.partner", Ref.Kind.PARTNER, Map.of(1, Schemas.ENVIRONMENT_PARTNER::validate), List.of())));
+
+    /** The upgrade from format {@code from} to the next that leaves the body as it is. */
+    static FormatUpgrade same(int from) {
+        return new FormatUpgrade() {
+            @Override
+            public int from() {
+                return from;
+            }
+
+            @Override
+            public JsonNode apply(JsonNode body) {
+                return body.deepCopy();
+            }
+        };
+    }
 
     private final Map<String, FileKind> byName = new TreeMap<>();
     private final Map<Ref.Kind, FileKind> byKind = new EnumMap<>(Ref.Kind.class);
@@ -101,14 +126,25 @@ final class ConfigFiles {
 
     /**
      * A file as the import read it: its path; the object its kind and key name, once both are read; its body in the newest format,
-     * once the whole file is read; and its problems, each {@code {path, code, text}} with the values it names, never a value of
-     * the file.
+     * once the whole file is read; the members that name the object for people, {@code name}, {@code description} and
+     * {@code partner}, each when the file holds it; and its problems, each {@code {path, code, text}} with the values it names,
+     * never a value of the file.
      */
-    record Read(String path, Optional<Ref> ref, Optional<JsonObject> body, List<JsonObject> problems) {
+    record Read(String path, Optional<Ref> ref, Optional<JsonObject> body, JsonObject labels, List<JsonObject> problems) {
         Read {
             Objects.requireNonNull(ref, "ref");
             body = body.map(JsonObject::copy);
+            labels = labels.copy();
             problems = List.copyOf(problems);
+        }
+
+        Read(String path, Optional<Ref> ref, Optional<JsonObject> body, List<JsonObject> problems) {
+            this(path, ref, body, new JsonObject(), problems);
+        }
+
+        @Override
+        public JsonObject labels() {
+            return labels.copy();
         }
     }
 
@@ -168,7 +204,9 @@ final class ConfigFiles {
         doc.forEach(e -> {
             if (!ENVELOPE.contains(e.getKey())) body.put(e.getKey(), e.getValue());
         });
-        return new Read(path, ref, Optional.of(upgrade(kind, format, body)), problems);
+        JsonObject labels = new JsonObject();
+        for (String label : LABELS) if (doc.containsKey(label)) labels.put(label, doc.getValue(label));
+        return new Read(path, ref, Optional.of(upgrade(kind, format, body)), labels, problems);
     }
 
     /** The newest format of {@code kind}, the one the node writes. */
@@ -199,25 +237,27 @@ final class ConfigFiles {
         }
     }
 
-    /** The path of the file of {@code ref}: {@code connection/<key>.yaml} or {@code system/<key>.yaml}. */
+    /** The path of the file of {@code ref}: {@code <kind>/<key>.yaml}. */
     static String path(Ref ref) {
         return ref.kind().id() + "/" + ref.key() + ".yaml";
     }
 
     /**
-     * The text of the file of {@code ref} whose body in force is {@code body}, of the newest format: its members in the order of
-     * the format; a connection's values in the order of its adapter's {@code form}, without the fields at their defaults, then
+     * The text of the file of {@code ref} whose body in force is {@code body} and whose {@code labels} are its name, its
+     * description and a system's partner, each when it has one, of the newest format: its members in the order of the format; a
+     * connection's values in the order of its adapter's {@code form}, without the fields at their defaults, then
      * {@code allowedHosts}, then any value the form does not know; and {@code secrets} when it names any.
      */
-    String text(Ref ref, JsonObject body, Optional<Settings> form, JsonObject secrets) {
+    String text(Ref ref, JsonObject body, Optional<Settings> form, JsonObject secrets, JsonObject labels) {
         FileKind kind = byKind.get(ref.kind());
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("schemaVersion", kind.newest());
         doc.put("kind", kind.name());
         doc.put("key", ref.key());
+        for (String label : LABELS) if (labels.getValue(label) != null) doc.put(label, labels.getValue(label));
         if (ref.kind() == Ref.Kind.SYSTEM) {
             doc.put("instanceName", body.getString("instanceName"));
-        } else {
+        } else if (ref.kind() == Ref.Kind.CONNECTION) {
             JsonObject shown = form.map(f -> withoutDefaults(body, f)).orElse(body);
             doc.put("adapter", shown.getString("adapter"));
             if (shown.getValue("mock") instanceof JsonObject mock) doc.put("mock", plain(mock));

@@ -1,15 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:rail8:schema:environment.connection:1",
-  "title": "Rail8 connection of an environment, schemaVersion 1 (draft — review at hand-over)",
-  "description": "One connection of an environment's configuration, as its export writes it and its import reads it, in a folder that is not a package, at connection/<key>.yaml. It holds references to secrets, never a value, and no state: no stop, revision, version, token, date, author, draft or consent. values are the fields of the adapter's connection form, a secret field as secret://<name>, and the platform's allowedHosts; the adapter's form checks them, not this schema. While mock is present the connection is mocked and its values are kept. secrets is written by the export for the reader: each secret the values name, with its kind and, for a key pair, its public facts; an import decides nothing from it.",
+  "title": "Rail8 connection of an environment, schemaVersion 1 or 2 (draft — review at hand-over)",
+  "description": "One connection of an environment's configuration, as its export writes it and its import reads it, in a folder that is not a package, at connection/<key>.yaml. A file of schemaVersion 2, the one the export writes, also holds the connection's name for people, 1 to 100 characters, and its description; a file of schemaVersion 1 holds neither. It holds references to secrets, never a value, and no state: no stop, revision, version, token, date, author, draft or consent. values are the fields of the adapter's connection form, a secret field as secret://<name>, and the platform's allowedHosts; the adapter's form checks them, not this schema. While mock is present the connection is mocked and its values are kept. secrets is written by the export for the reader: each secret the values name, with its kind and, for a key pair, its public facts; an import decides nothing from it.",
   "type": "object",
   "required": ["schemaVersion", "kind", "key", "adapter", "values"],
   "additionalProperties": false,
   "properties": {
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "enum": [1, 2] },
     "kind": { "const": "environment.connection" },
     "key": { "type": "string", "minLength": 1, "maxLength": 194 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "maxLength": 1000 },
     "adapter": { "type": "string", "pattern": "^[a-z][a-z0-9]*$", "maxLength": 64 },
     "mock": {
       "type": "object",
@@ -38,5 +40,10 @@
         }
       }
     }
-  }
+  },
+  "allOf": [{
+    "if": { "required": ["schemaVersion"], "properties": { "schemaVersion": { "const": 2 } } },
+    "then": { "required": ["name"] },
+    "else": { "properties": { "name": false, "description": false } }
+  }]
 }

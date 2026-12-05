@@ -1,4 +1,5 @@
-schemaVersion: 1
+schemaVersion: 2
 kind: environment.system
 key: acme/erp
+name: ACME ERP
 instanceName: ACME-ERP-DEV

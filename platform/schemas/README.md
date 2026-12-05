@@ -11,6 +11,7 @@ Published JSON Schemas (draft 2020-12) for the v1 file model, each carrying `sch
 | `test` | `flows/<id>.test.yaml` | `src/main/resources/schemas/test.schema.json` |
 | `environment.connection` | `connection/<key>.yaml` of an environment's configuration | `src/main/resources/schemas/environment.connection.schema.json` |
 | `environment.system` | `system/<key>.yaml` of an environment's configuration | `src/main/resources/schemas/environment.system.schema.json` |
+| `environment.partner` | `partner/<key>.yaml` of an environment's configuration | `src/main/resources/schemas/environment.partner.schema.json` |
 
 The jar packages them under `schemas/`; `dev.rail8.schemas.Schemas` validates a document
 (`Schemas.forKind(doc.getString("kind")).validate(doc)` → `Report` with JSON-pointer paths),

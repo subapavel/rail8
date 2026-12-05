@@ -1,0 +1,6 @@
+# expect: /
+schemaVersion: 2
+kind: environment.connection
+key: acme/rest
+adapter: web
+values: {}

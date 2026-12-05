@@ -258,8 +258,11 @@ class PgConfigStoreIT extends ConfigStoreContract {
     }
 
     @Test
-    void retentionByAgeKeepsTheActivationsOfAQuietObjectAndDropsARemovedOne() {
+    void retentionByAgeKeepsTheActivationsOfAQuietObjectAndDropsTheHistoryButNotTheRowOfARemovedOne() {
         Node a = node("a");
+        Ref partner = partner(a, "ACME");
+        Ref waiting = system(a, "ERP", Optional.of(partner));
+        assertEquals("acme", system(a, "Acme", Optional.empty()).key());
         inForce(a, API, PLAIN);
         inForce(a, API, with(PLAIN, "path", "/v2"));
         write(a, CONNECTIONS, API, new Change.Stop(read(a, API).run()));
@@ -271,9 +274,15 @@ class PgConfigStoreIT extends ConfigStoreContract {
                 Duration.ofHours(1), 1000));
         Retention.Run run = await(job.runOnce());
         assertEquals(List.of("activate", "activate"), history(a, API).stream().map(h -> h.getString("change")).toList());
-        assertEquals(3 + 4, run.configHistory(), "the two saves and the stop of the quiet object, and every row of the removed one");
-        assertEquals(1, run.configObjects());
-        assertThrows(ConfigRefusal.class, () -> a.store.read(FILES), "the removed object is gone");
+        assertEquals(3 + 4 + 2, run.configHistory(), "the two saves and the stop of the quiet object, every row of the removed one and the"
+                + " saves of the two systems never activated");
+        assertEquals(0, run.configObjects(), "no row of a connection, a system or a partner is deleted");
+        JsonObject removed = read(a, FILES).json();
+        assertEquals(List.of(2, true, nameOf(FILES)), List.of(removed.getInteger("version"), removed.getJsonObject("inForce").getBoolean("removed"),
+                removed.getString("name")), "the removed object keeps its key and its last name");
+        assertEquals("ACME", read(a, partner).json().getString("name"), "a partner stays");
+        assertEquals("ERP", read(a, waiting).json().getString("name"), "a system never activated stays");
+        assertEquals(List.of(), history(a, FILES), "the history of a removal older than the age goes");
         ConfigStore.ObjectView back = write(a, CONNECTIONS, API, new Change.GoBack(etag(a, API), 1));
         assertEquals(body(PLAIN).getJsonObject("values"), back.json().getJsonObject("draft").getJsonObject("values"));
         for (int v = 3; v <= 102; v++) {
@@ -285,6 +294,8 @@ class PgConfigStoreIT extends ConfigStoreContract {
         assertTrue(sql("select 1 from config_history where key = 'acme/api' and version in (1, 2)").isEmpty());
         assertEquals(100, historyRows(API), "the 100 newest activations stay");
         assertEquals(2, read(a, API).json().getInteger("version"), "the object itself stays");
+        assertEquals("files-2", Ref.connection(create(a, new ConfigStore.Create.Connection("acme", "Files", Optional.empty(), "web", PLAIN,
+                Optional.empty())).json().getString("key")).key().substring("acme/".length()), "a create never makes the removed key again");
     }
 
     @Test
@@ -312,12 +323,99 @@ class PgConfigStoreIT extends ConfigStoreContract {
         assertEquals("ok", read(a, FILES).json().getJsonObject("inForce").getString("binding"), "the rows after them are bound again");
     }
 
+    /** Runs each of {@code calls} on a virtual thread of its own and answers what each returned or threw, in their order. */
+    static List<Object> race(java.util.concurrent.Callable<?>... calls) throws InterruptedException {
+        Object[] out = new Object[calls.length];
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < calls.length; i++) {
+            int at = i;
+            threads.add(Thread.ofVirtual().start(() -> out[at] = attempt(calls[at])));
+        }
+        for (Thread t : threads) assertTrue(t.join(Duration.ofSeconds(30)), "a call of the race ended");
+        return java.util.Arrays.asList(out);
+    }
+
+    /** What {@code call} returned, or the exception it threw. */
+    static Object attempt(java.util.concurrent.Callable<?> call) {
+        try {
+            return call.call();
+        } catch (Exception thrown) {
+            return thrown;
+        }
+    }
+
+    /** {@code outcome} as {@code "<status> <code>"} for a refusal, or {@code "written"} for an object. */
+    static String outcome(Object outcome) {
+        return switch (outcome) {
+            case ConfigRefusal r -> r.status() + " " + r.code();
+            case ConfigStore.ObjectView v -> "written";
+            default -> throw new AssertionError("the call threw " + outcome, (Throwable) outcome);
+        };
+    }
+
+    @Test
+    void twoRenamesToOneNameEachCheckedBeforeTheOtherCommitsAndExactlyOneCommits() throws InterruptedException {
+        java.util.concurrent.atomic.AtomicInteger left = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CyclicBarrier both = new java.util.concurrent.CyclicBarrier(2);
+        rowsOf = rows -> after(rows, Set.of("named"), () -> left.getAndDecrement() > 0, () -> {
+            try {
+                both.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Exception e) {
+                throw new AssertionError("both renames checked the name", e);
+            }
+        });
+        Node a = node("a");
+        save(a, API, PLAIN);
+        save(a, FILES, PLAIN);
+        String api = etag(a, API);
+        String files = etag(a, FILES);
+        left.set(2);
+        List<String> outcomes = race(() -> a.store.write(CONNECTIONS, API, rename(api, "Twin")),
+                () -> a.store.write(CONNECTIONS, FILES, rename(files, "twin"))).stream().map(PgConfigStoreIT::outcome).sorted().toList();
+        assertEquals(List.of("409 name-taken", "written"), outcomes, "the unique index refuses the one that commits second");
+        assertEquals(1, sql("select count(*) from config_objects where name_fold = 'twin'").getFirst().getInteger(0));
+    }
+
+    @Test
+    void aMoveIntoAPartnerAndThePartnersRemovalRaceAndTheOneThatLocksSecondIsRefused() throws InterruptedException {
+        AtomicBoolean armed = new AtomicBoolean();
+        java.util.concurrent.atomic.AtomicReference<Runnable> second = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<Thread> started = new java.util.concurrent.atomic.AtomicReference<>();
+        rowsOf = rows -> after(rows, Set.of("share", "systemsOf"), () -> armed.compareAndSet(true, false),
+                () -> started.set(Thread.ofVirtual().start(second.get())));
+        Node a = node("a");
+        Ref acme = partner(a, "ACME");
+        Ref erp = system(a, "ERP", Optional.empty());
+        Ref crm = system(a, "CRM", Optional.empty());
+        java.util.concurrent.atomic.AtomicReference<Object> late = new java.util.concurrent.atomic.AtomicReference<>();
+
+        String removal = etag(a, acme);
+        second.set(() -> late.set(attempt(() -> a.store.write(BOTH, acme, new Change.Remove(removal)))));
+        armed.set(true);
+        write(a, CONNECTIONS, erp, move(etag(a, erp), Optional.of(acme)));
+        started.get().join(Duration.ofSeconds(30));
+        assertEquals("409 partner-in-use", outcome(late.get()), "the move read the partner first, so the removal waits and sees the system");
+
+        write(a, CONNECTIONS, erp, move(etag(a, erp), Optional.empty()));
+        String move = etag(a, crm);
+        second.set(() -> late.set(attempt(() -> a.store.write(CONNECTIONS, crm, move(move, Optional.of(acme))))));
+        armed.set(true);
+        write(a, BOTH, acme, new Change.Remove(etag(a, acme)));
+        started.get().join(Duration.ofSeconds(30));
+        assertEquals("422 invalid", outcome(late.get()), "the removal read the systems first, so the move waits and sees it");
+        assertNull(read(a, crm).json().getValue("partner"));
+    }
+
     /**
      * {@code rows}, whose transactions run {@code then} once {@code armed}, after their first read of the deployment's tables,
      * and disarm.
      */
     static ConfigRows afterADeploymentRead(ConfigRows rows, AtomicBoolean armed, Runnable then) {
-        Set<String> reads = Set.of("inputs", "uses");
+        return after(rows, Set.of("inputs", "uses"), () -> armed.compareAndSet(true, false), then);
+    }
+
+    /** {@code rows}, whose transactions run {@code then} after a call of one of {@code methods} for which {@code take} answers true. */
+    static ConfigRows after(ConfigRows rows, Set<String> methods, java.util.function.BooleanSupplier take, Runnable then) {
         Function<ConfigRows.Tx, ConfigRows.Tx> watched = tx -> (ConfigRows.Tx) Proxy.newProxyInstance(ConfigRows.Tx.class.getClassLoader(),
                 new Class<?>[] {ConfigRows.Tx.class}, (proxy, method, args) -> {
                     Object result;
@@ -326,7 +424,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
                     } catch (InvocationTargetException thrown) {
                         throw thrown.getCause();
                     }
-                    if (reads.contains(method.getName()) && armed.compareAndSet(true, false)) then.run();
+                    if (methods.contains(method.getName()) && take.getAsBoolean()) then.run();
                     return result;
                 });
         return new ConfigRows() {
@@ -373,7 +471,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
         save(a, API, PLAIN);
         String etag = etag(a, API);
         armed.set(true);
-        JsonObject saved = write(a, CONNECTIONS, API, new Change.Save(etag, "web", with(PLAIN, "path", "/v2"), Optional.empty())).json();
+        JsonObject saved = seen(a.store.write(CONNECTIONS, API, new Change.Save(etag, "web", with(PLAIN, "path", "/v2"), Optional.empty()))).json();
         assertFalse(armed.get(), "the other transaction committed while the save ran");
         String adapter = saved.getString("deployedAdapter");
         List<String> flows = saved.getJsonObject("usedBy").getJsonArray("flows").stream().map(u -> ((JsonObject) u).getString("flow")).toList();
@@ -599,15 +697,19 @@ class PgConfigStoreIT extends ConfigStoreContract {
             for (Ref.Kind kind : Ref.Kind.values()) {
                 boolean parses;
                 try {
-                    if (kind == Ref.Kind.SYSTEM) Keys.system(key); else Keys.connection(key);
+                    switch (kind) {
+                        case SYSTEM -> Keys.system(key);
+                        case CONNECTION -> Keys.connection(key);
+                        case PARTNER -> Keys.partner(key);
+                    }
                     parses = true;
                 } catch (IllegalArgumentException e) {
                     parses = false;
                 }
                 String state = null;
                 try {
-                    pool.preparedQuery("insert into config_objects (kind, key, incarnation, revision) values ($1, $2, $3, 0)")
-                            .execute(Tuple.of(kind.id(), key, incarnation++)).await();
+                    pool.preparedQuery("insert into config_objects (kind, key, incarnation, revision, name, name_fold, scope)"
+                            + " values ($1, $2, $3, 0, 'n' || $3, 'n' || $3, '')").execute(Tuple.of(kind.id(), key, incarnation++)).await();
                 } catch (PgException e) {
                     state = e.getSqlState();
                 }

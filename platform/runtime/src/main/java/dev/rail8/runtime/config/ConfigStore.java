@@ -43,6 +43,39 @@ public interface ConfigStore {
     /** One write of the object {@code ref}; answers the object as it is after it. */
     ObjectView write(Actor actor, Ref ref, Change change);
 
+    /**
+     * Creates an object under a key the store picks from its name, a key no row holds or held: a partner with version 1 of its
+     * body {@code {}} in force, a system or a connection with its first draft. Answers the object as a read shows it.
+     *
+     * @throws ConfigRefusal 409 {@code name-taken}; 409 {@code config-full}; 422 {@code invalid} naming the field, as a save does,
+     *                       and {@code partner} or {@code system} when that object is not there or is removed
+     */
+    ObjectView create(Actor actor, Create create);
+
+    /** What a create states: the object's name, its description, and the values its kind has. */
+    sealed interface Create {
+
+        /** The name of the object, 1 to 100 characters. */
+        String name();
+
+        /** The description of the object, when it has one. */
+        Optional<String> description();
+
+        /** A partner. */
+        record Partner(String name, Optional<String> description) implements Create { }
+
+        /** A system, under the partner of key {@code partner} or none, with its first instance name. */
+        record System(String name, Optional<String> description, Optional<String> partner, String instanceName) implements Create { }
+
+        /** A connection of the system of key {@code system}, with its first values, as a save states them. */
+        record Connection(String system, String name, Optional<String> description, String adapter, Map<String, Object> values,
+                          Optional<Change.Mock> mock) implements Create {
+            public Connection {
+                values = values == null ? null : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(values));
+            }
+        }
+    }
+
     /** The switch of mocks, which has no key. */
     void writeMocks(Actor actor, Change.Mocks change);
 

@@ -1,6 +1,7 @@
 package dev.rail8.runtime.config;
 
 import dev.rail8.api.Secret;
+import dev.rail8.core.key.Names;
 import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.secret.SecretStore;
 import io.vertx.core.Future;
@@ -44,7 +45,9 @@ final class PgConfigRows implements ConfigRows {
 
     private static final String COLUMNS = "kind, key, incarnation, revision, version, activation, format, body, key_id, tag, activated_at,"
             + " activated_by, draft_id, draft_format, draft, draft_at, draft_by, consent, consent_key_id, consent_tag, consent_at, consent_by,"
-            + " run, stopped_at, stopped_by";
+            + " run, stopped_at, stopped_by, name, name_fold, description, partner, scope";
+    /** What Postgres answers when a unique index refuses a row. */
+    private static final String UNIQUE_VIOLATION = "23505";
     /** The columns of {@link #COLUMNS} as a row is read: each body as the JSON text the table holds. */
     private static final String READ = COLUMNS.replace(" body,", " body::text as body,").replace(" draft,", " draft::text as draft,");
     private static final String HEAD = "select generation, stamp, mocks_allowed from config_store";
@@ -52,21 +55,29 @@ final class PgConfigRows implements ConfigRows {
     private static final String NOTIFY = "select pg_notify('" + ConfigObjects.CHANNEL + "', $1)";
     private static final String ROW = "select " + READ + " from config_objects where kind = $1 and key = $2";
     private static final String PUT = "insert into config_objects (" + COLUMNS + ") values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11,"
-            + " $12, $13, $14, $15::text::jsonb, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25) on conflict (kind, key) do update set"
+            + " $12, $13, $14, $15::text::jsonb, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)"
+            + " on conflict (kind, key) do update set"
             + " incarnation = excluded.incarnation, revision = excluded.revision, version = excluded.version, activation = excluded.activation,"
             + " format = excluded.format, body = excluded.body, key_id = excluded.key_id, tag = excluded.tag, activated_at = excluded.activated_at,"
             + " activated_by = excluded.activated_by, draft_id = excluded.draft_id, draft_format = excluded.draft_format, draft = excluded.draft,"
             + " draft_at = excluded.draft_at, draft_by = excluded.draft_by, consent = excluded.consent, consent_key_id = excluded.consent_key_id,"
             + " consent_tag = excluded.consent_tag, consent_at = excluded.consent_at, consent_by = excluded.consent_by, run = excluded.run,"
-            + " stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by returning " + READ;
+            + " stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by, name = excluded.name, name_fold = excluded.name_fold,"
+            + " description = excluded.description, partner = excluded.partner, scope = excluded.scope returning " + READ;
+    /** Whether a row is not removed, as the unique index of names reads it. */
+    private static final String ALIVE = "not (version > 0 and body is null)";
+    private static final String NAMED = "select " + READ + " from config_objects where kind = $1 and scope = $2 and name_fold = $3"
+            + " and not (kind = $1 and key = $4) and " + ALIVE;
+    private static final String SYSTEMS_OF = "select " + READ + " from config_objects where kind = 'system' and partner = $1 and " + ALIVE
+            + " order by key collate \"C\"";
     private static final String ROWS = "select " + READ + " from config_objects where kind = $1 and starts_with(key, $2) and key collate \"C\" > $3"
             + " order by key collate \"C\" limit $4";
     /** The rows in force, each read as {@link #READ} reads it but for its draft and consent, which are SQL NULL. */
     private static final String IN_FORCE = "select kind, key, incarnation, revision, version, activation, format, body::text as body, key_id, tag,"
             + " activated_at, activated_by, null::bigint as draft_id, null::smallint as draft_format, null::text as draft,"
             + " null::timestamptz as draft_at, null::text as draft_by, null::bytea as consent, null::bytea as consent_key_id,"
-            + " null::bytea as consent_tag, null::timestamptz as consent_at, null::text as consent_by, run, stopped_at, stopped_by"
-            + " from config_objects where body is not null order by kind, key";
+            + " null::bytea as consent_tag, null::timestamptz as consent_at, null::text as consent_by, run, stopped_at, stopped_by,"
+            + " name, name_fold, description, partner, scope from config_objects where body is not null order by kind, key";
     private static final String COUNT = "select count(*) from config_objects where kind = $1";
     private static final String BODY_BYTES = "select coalesce(sum(octet_length(body::text)), 0) from config_objects"
             + " where body is not null and not (kind = $1 and key = $2)";
@@ -90,7 +101,8 @@ final class PgConfigRows implements ConfigRows {
                  limit greatest(0, (select count(*) from config_history where kind = $1 and key = $2) - $3))""";
     /**
      * What one evaluation reads beside the row, by one statement so all of it is one state: the head, the deployed system
-     * {@code $3} (null when none is), the uses of the connection {@code $2} or of every connection of the system {@code $2}, and the
+     * {@code $3} (null when none is), the uses of the connection {@code $2} or of every connection of the system {@code $2}, none
+     * for a partner, and the
      * object's activations of the history, newest first.
      */
     private static final String INPUTS = """
@@ -100,7 +112,8 @@ final class PgConfigRows implements ConfigRows {
                                 'direction', direction, 'address', address)), '[]'::json)
                       from deployment_connection_uses
                      where case when $1 = 'connection' then connection = $2
-                                else starts_with(connection, $2 || '/') and position('/' in substr(connection, length($2) + 2)) = 0 end) as uses,
+                                when $1 = 'system' then starts_with(connection, $2 || '/') and position('/' in substr(connection, length($2) + 2)) = 0
+                                else false end) as uses,
                    (select coalesce(json_agg(json_build_object('id', id, 'generation', generation, 'version', version, 'format', format,
                                 'body', body::text, 'incarnation', incarnation, 'activation', activation, 'keyId', encode(key_id, 'hex'),
                                 'tag', encode(tag, 'hex')) order by id desc), '[]'::json)
@@ -277,6 +290,25 @@ final class PgConfigRows implements ConfigRows {
         }
 
         @Override
+        public Optional<ConfigRows.ObjectRow> share(Ref partner) {
+            RowSet<Row> found = run(ROW + " for share", Tuple.of(partner.kind().id(), partner.key()));
+            return found.size() == 0 ? Optional.empty() : Optional.of(object(found.iterator().next()));
+        }
+
+        @Override
+        public Optional<ConfigRows.ObjectRow> named(Ref.Kind kind, String scope, String fold, Ref except) {
+            RowSet<Row> found = run(NAMED + " limit 1", Tuple.of(kind.id(), scope, fold, except.key()));
+            return found.size() == 0 ? Optional.empty() : Optional.of(object(found.iterator().next()));
+        }
+
+        @Override
+        public List<ConfigRows.ObjectRow> systemsOf(String partner) {
+            List<ConfigRows.ObjectRow> rows = new ArrayList<>();
+            run(SYSTEMS_OF, Tuple.of(partner)).forEach(r -> rows.add(object(r)));
+            return rows;
+        }
+
+        @Override
         public ConfigRows.ObjectRow put(ConfigRows.ObjectRow r) {
             Tuple t = Tuple.tuple().addString(r.ref.kind().id()).addString(r.ref.key()).addLong(r.incarnation).addLong(r.revision)
                     .addInteger(r.version).addLong(r.activation).addValue(r.format == null ? null : r.format.shortValue()).addValue(r.body)
@@ -284,8 +316,16 @@ final class PgConfigRows implements ConfigRows {
                     .addLong(r.draftId).addValue(r.draftFormat == null ? null : r.draftFormat.shortValue()).addValue(r.draft)
                     .addValue(time(r.draftAt)).addString(r.draftBy).addValue(buffer(r.consent)).addValue(buffer(r.consentKeyId))
                     .addValue(buffer(r.consentTag)).addValue(time(r.consentAt)).addString(r.consentBy).addInteger(r.run)
-                    .addValue(time(r.stoppedAt)).addString(r.stoppedBy);
-            return object(run(PUT, t).iterator().next());
+                    .addValue(time(r.stoppedAt)).addString(r.stoppedBy).addString(r.name).addString(Names.fold(r.name))
+                    .addString(r.description).addString(r.partner).addString(r.scope());
+            try {
+                return object(run(PUT, t).iterator().next());
+            } catch (PgException refused) {
+                if (UNIQUE_VIOLATION.equals(refused.getSqlState()) && "config_objects_name_unique".equals(refused.getConstraint())) {
+                    throw ConfigObjects.nameTaken(r.ref.kind(), r.name);
+                }
+                throw refused;
+            }
         }
 
         @Override
@@ -348,8 +388,12 @@ final class PgConfigRows implements ConfigRows {
 
         @Override
         public Inputs inputs(Ref ref) {
-            String system = ref.kind() == Ref.Kind.CONNECTION ? ref.key().substring(0, ref.key().lastIndexOf('/')) : ref.key();
-            Row r = run(INPUTS, Tuple.of(ref.kind().id(), ref.key(), system)).iterator().next();
+            String system = switch (ref.kind()) {
+                case CONNECTION -> ref.key().substring(0, ref.key().lastIndexOf('/'));
+                case SYSTEM -> ref.key();
+                case PARTNER -> null;
+            };
+            Row r = run(INPUTS, Tuple.tuple().addString(ref.kind().id()).addString(ref.key()).addString(system)).iterator().next();
             Head head = new Head(r.getLong(0), r.getLong(1), r.getBoolean(2));
             Optional<JsonObject> definition = Optional.ofNullable(r.getJsonObject(3))
                     .map(found -> found.getValue("definition") instanceof JsonObject d ? d : new JsonObject());
@@ -445,6 +489,9 @@ final class PgConfigRows implements ConfigRows {
     private static ConfigRows.ObjectRow object(Row r) {
         ConfigRows.ObjectRow o = new ConfigRows.ObjectRow();
         o.ref = new Ref(Ref.Kind.of(r.getString("kind")), r.getString("key"));
+        o.name = r.getString("name");
+        o.description = r.getString("description");
+        o.partner = r.getString("partner");
         o.incarnation = r.getLong("incarnation");
         o.revision = r.getLong("revision");
         o.version = r.getInteger("version");

@@ -52,6 +52,7 @@ public enum Action {
     CONFIG_RUN("config.run", Who.ROLES, false, false, false, OPERATOR, CONNECTION_ADMINISTRATOR),
     CONFIG_CONSENT("config.consent", Who.ROLES, false, false, false, SECRET_ADMINISTRATOR),
     CONFIG_IMPORT("config.import", Who.ROLES, false, false, false, CONNECTION_ADMINISTRATOR, PARTNER_ADMINISTRATOR),
+    CONFIG_PARTNERS("config.partners", Who.ROLES, false, false, false, PARTNER_ADMINISTRATOR),
     SELF_READ("self.read", Who.EVERY, false, true, false),
     SELF_PASSWORD("self.password", Who.PERSON, true, false, false),
     SELF_LOGOUT("self.logout", Who.SESSION, true, false, false),
