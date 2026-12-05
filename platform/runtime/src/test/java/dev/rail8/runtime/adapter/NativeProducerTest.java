@@ -23,6 +23,9 @@ import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.PhrasedException;
+import dev.rail8.core.flow.Stamps;
 import dev.rail8.testkit.ChunkedReadStream;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
@@ -45,6 +48,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static dev.rail8.runtime.adapter.NativeInputTest.inherited;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -208,6 +212,35 @@ class NativeProducerTest {
         assertTrue(assertInstanceOf(NackException.class, plain.cause()).retryable());
         assertTrue(assertInstanceOf(NackException.class, bounded.cause()).retryable());
         assertEquals(List.of(), called, "a closed generation's part never sees a send");
+    }
+
+    @Test
+    void aComponentPhraseOutOfABuildOrASendIsStampedWithTheAdaptersSchemeAndAPlatformPhraseIsNot() {
+        Envelope e = rt.ingress("shop/out", Headers.empty(), Buffer.buffer("x"));
+        Call call = new Call("shop/out", "post", Map.of(), 1024, Optional.empty());
+        NackException answered = new NackException(Phrase.of("refused", "the partner refused it"), true);
+        NativeProducer producer = (NativeProducer) component(byUrl(), (out, use, message) -> Future.failedFuture(answered)).producer(connection(Map.of("url", "http://erp.example")));
+        assertSame(answered, producer.send(e, call).cause());
+        assertEquals("post", Stamps.scheme(answered));
+
+        NackException thrown = new NackException(Phrase.of("refused", "the partner refused it"), true);
+        producer = (NativeProducer) component(byUrl(), (out, use, message) -> { throw thrown; }).producer(connection(Map.of("url", "http://erp.example")));
+        assertSame(thrown, producer.send(e, call).cause());
+        assertEquals("post", Stamps.scheme(thrown));
+
+        PhrasedException unbuilt = new PhrasedException(Phrase.of("unbuilt", "no part"), Fault.Kind.INVALID);
+        Sends adapter = new Sends() {
+            @Override public Description describe() { return byUrl(); }
+            @Override public Send send(ConnectionScope connection) { throw unbuilt; }
+        };
+        AdapterComponent failing = new AdapterComponent(adapter, byUrl(), new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE));
+        assertSame(unbuilt, assertThrows(PhrasedException.class, () -> failing.producer(connection(Map.of("url", "http://erp.example")))));
+        assertEquals("post", Stamps.scheme(unbuilt));
+
+        NackException platform = new NackException(Phrase.platform("closed", "closed"), true);
+        producer = (NativeProducer) component(byUrl(), (out, use, message) -> Future.failedFuture(platform)).producer(connection(Map.of("url", "http://erp.example")));
+        assertSame(platform, producer.send(e, call).cause());
+        assertNull(Stamps.scheme(platform));
     }
 
     @Test

@@ -26,6 +26,7 @@ import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
+import dev.rail8.core.flow.Stamps;
 import dev.rail8.runtime.node.LateBlobStore;
 import io.vertx.core.Future;
 import org.jspecify.annotations.Nullable;
@@ -168,7 +169,12 @@ public final class AdapterComponent implements Component {
         SendSide side = sendSide();
         Map<String, Object> values = values(description.forms().connection().defaults(Direction.OUT), out.connection(), Map.of());
         NativeConnection connection = new NativeConnection(scope, description.type(), out.connection().map(Connection::key).orElse(description.type()), values);
-        Send part = ((Sends) adapter).send(connection);
+        Send part;
+        try {
+            part = ((Sends) adapter).send(connection);
+        } catch (RuntimeException failed) {
+            throw Stamps.stamp(failed, description.type());
+        }
         if (part == null) throw new IllegalStateException("adapter '" + description.type() + "' built no send part for connection '" + connection.key() + "'");
         NativeProducer producer = new NativeProducer(description.type(), part, connection, side.exchange(), blobs, clock);
         if (prepares) producer.prepare();
