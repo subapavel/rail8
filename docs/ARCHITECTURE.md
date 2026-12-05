@@ -1612,7 +1612,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/message-status-counts?from=…&to=…` | how many rows the list shows for `flow`, `key` and `step` are completed, failed, running and cancelled, with `since`: null when every number is exact, else the arrival of the oldest row counted |
 | `GET /admin/messages?key=…` | find messages by business key, each as `{id, flow}` |
 | `GET /admin/messages?flow=…&step=…` | find a flow's messages that passed a named step, newest first, each as `{id, flow}` |
-| `GET /admin/messages/{id}` | a message's steps with their times and the lines their code logged |
+| `GET /admin/messages/{id}` | a message's steps with their times and the lines their code logged; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, name and recording) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
 | `GET /admin/messages/{id}/steps/{n}/body` | the body after step `n` |
 | `GET /admin/messages/{id}/audit` | who retried, cancelled or viewed the body of a message, and how, newest first |
 | `GET /admin/audit?user=…&action=…&from=…&to=…` | the whole audit (administrator), newest first, 50 rows a page by default and 500 at most, narrowed by a user's name, an action and a time (`from` included, `to` left out) |

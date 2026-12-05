@@ -2,10 +2,15 @@ package dev.rail8.runtime.admin;
 
 import dev.rail8.runtime.deploy.TestActors;
 import dev.rail8.api.Ack;
+import dev.rail8.api.Envelope;
+import dev.rail8.api.Hash;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Health;
+import dev.rail8.api.Keys;
+import dev.rail8.api.Props;
 import dev.rail8.api.Runtime;
 import dev.rail8.core.dlq.InMemoryDlq;
+import dev.rail8.core.pattern.Split;
 import dev.rail8.core.queue.InMemoryWorkQueue;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.deploy.DeployedPackage;
@@ -597,6 +602,53 @@ class AdminServerDeployTest {
         Answer failed = request(at, HttpMethod.GET, "/admin/pool/packages", AUTH, null);
         assertError(500, failed, "a store that cannot read them");
         assertEquals("what each node runs could not be read: connection reset by peer", failed.json().getString("error"));
+    }
+
+    /** A row of message {@code id} of flow {@code flow} at {@code step} of {@code attempt}, run by {@code versions}, its props carrying {@code props}. */
+    static dev.rail8.core.record.Snapshot row(String id, String flow, int step, String name, int attempt, Map<String, String> versions, Props props) {
+        Props carried = attempt >= 2 ? props.with(Envelope.ATTEMPT, attempt) : props;
+        return new dev.rail8.core.record.Snapshot(id, flow, step, name, dev.rail8.core.record.Snapshot.Outcome.OK, Optional.empty(), Instant.parse("2026-01-01T00:00:00Z").plusSeconds(10L * attempt + step), 1_000L, 10L,
+                Headers.empty(), carried, Keys.empty(), new Hash("sha256-64", 9), 3, Optional.empty(), versions);
+    }
+
+    /**
+     * {@code GET /admin/messages/{id}} answers {@code runs}: the flow as this node runs it now, with its package version, commit,
+     * delivery, recording and each step's number, name and recording (a step's own {@code recording} over the flow's, the arrival
+     * as the delivery records it: always for an at-least-once flow), and the message's recorded attempts that ran that package version and commit; null for a flow
+     * not deployed here. {@code attemptsStartAt} is {@code arrival}, or {@code split} for a child a split made.
+     */
+    @Test
+    void aMessageAnswersTheFlowAsItRunsNowAndTheAttemptsThatRanIt() throws Exception {
+        PackageDraft p = pkg("shop", "1.0.0", Map.of("orders", "sync", "bills", "at-least-once"));
+        p.flowDoc("bills").put("recording", new JsonObject().put("level", "errors"));
+        p.flowDoc("orders").put("recording", new JsonObject().put("level", "ends").put("payload", "metadata-only"))
+                .put("steps", new JsonArray().add(new JsonObject().put("type", "sheet").put("name", "fill").put("template", "t")
+                        .put("recording", new JsonObject().put("level", "all"))).addAll(PackageDraft.toPartner()));
+        String commit = repos.commit(p);
+        assertJson(200, post(port, "", body("shop", commit, "none")), "fixture: shop deploys");
+        Map<String, String> now = Map.of("package", "shop@1.0.0", "commit", commit);
+        Map<String, String> before = Map.of("package", "shop@1.0.0", "commit", "e".repeat(40));
+        messages.record(row("m-1", "shop/orders", 0, "ingress", 1, before, Props.empty())).await();
+        messages.record(row("m-1", "shop/orders", 2, "send", 1, before, Props.empty())).await();
+        messages.record(row("m-1", "shop/orders", 1, "fill", 2, now, Props.empty())).await();
+        messages.record(row("m-1.0", "shop/orders", 2, "send", 1, now, Props.empty().with(Split.PARENT_ID, "m-1"))).await();
+        messages.record(row("m-9", "gone/flow", 0, "ingress", 1, now, Props.empty())).await();
+        messages.record(row("m-2", "shop/bills", 0, "ingress", 1, now, Props.empty())).await();
+
+        JsonObject m1 = get("/admin/messages/m-1").json();
+
+        JsonObject ends = new JsonObject().put("level", "ends").put("payload", "metadata-only");
+        assertEquals(new JsonObject().put("packageVersion", "1.0.0").put("commit", commit).put("delivery", "sync").put("recording", ends)
+                .put("steps", new JsonArray().add(new JsonObject().put("step", 0).put("name", "ingress").put("recording", ends))
+                        .add(new JsonObject().put("step", 1).put("name", "fill").put("recording", new JsonObject().put("level", "all").put("payload", "metadata-only")))
+                        .add(new JsonObject().put("step", 2).put("name", "send").put("recording", ends)))
+                .put("attempts", new JsonArray().add(2)), m1.getJsonObject("runs"), "attempt 1 ran another commit: only attempt 2 ran the flow as it runs now");
+        assertEquals("arrival", m1.getString("attemptsStartAt"), "a later attempt runs the message again from its arrival");
+        assertEquals("split", get("/admin/messages/m-1.0").json().getString("attemptsStartAt"), "a split's child is made again by its parent's later attempt");
+        assertEquals(new JsonObject().put("step", 0).put("name", "ingress").put("recording", new JsonObject().put("level", "all").put("payload", "keep")),
+                get("/admin/messages/m-2").json().getJsonObject("runs").getJsonArray("steps").getJsonObject(0), "an at-least-once flow records its arrival always");
+        JsonObject gone = get("/admin/messages/m-9").json();
+        assertTrue(gone.containsKey("runs") && gone.getValue("runs") == null, "a flow not deployed here: runs null: " + gone);
     }
 
     /**
