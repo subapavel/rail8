@@ -5,7 +5,6 @@ import { GitCredentialsAlert } from './GitCredentialsAlert';
 import { flowWords } from './keys';
 import { instant, msg, useText } from './language';
 import {
-  FAILURES,
   hourStarts,
   HOURS,
   httpOverviewApi,
@@ -57,6 +56,9 @@ const STATUSES: { status: MessageStatus; word: string; meaning: Status }[] = [
   { status: 'cancelled', word: 'frame.home.cancelled', meaning: 'default' },
 ];
 
+/** How many counts Home asks the node for at a time: the size of the node's pool of connections for counts. */
+const COUNTS_AT_ONCE = 2;
+
 /** The Messages screen's time range that matches the hours counted, in minutes. */
 const RANGE_MINUTES = String(HOURS * 60);
 
@@ -80,14 +82,19 @@ async function readOverview(api: OverviewApi, may: (action: string) => boolean, 
   const messages = may('message.read');
   const deployments = may('deployment.read');
   const [hours, failures, packages, flows, unset, tokens, certificates] = await Promise.all([
-    part(messages, () =>
-      Promise.all(
-        starts.slice(0, -1).map(async (from, n) => {
-          const to = starts[n + 1]!;
+    part(messages, async () => {
+      // at most COUNTS_AT_ONCE counts at a time: the node counts on a pool of that many connections, and a count that
+      // waits too long for one is refused
+      const hours: { from: Date; to: Date; counts: StatusCounts }[] = [];
+      for (let n = 0; n < HOURS; n += COUNTS_AT_ONCE) {
+        const batch = starts.slice(n, Math.min(n + COUNTS_AT_ONCE, HOURS)).map(async (from, i) => {
+          const to = starts[n + i + 1]!;
           return { from, to, counts: await api.counts(from.toISOString(), to.toISOString()) };
-        }),
-      ),
-    ),
+        });
+        hours.push(...(await Promise.all(batch)));
+      }
+      return hours;
+    }),
     part(messages, () => api.failures(starts[0]!.toISOString(), now.toISOString())),
     part(deployments, () => api.packages()),
     part(deployments, () => api.flows()),
@@ -243,7 +250,7 @@ function FailuresSection({ failures, show }: { failures: Part<Failure[]>; show: 
         size="small"
         rowKey="id"
         pagination={false}
-        dataSource={failures.kind === 'read' ? failures.value.slice(0, FAILURES) : []}
+        dataSource={failures.kind === 'read' ? failures.value : []}
         locale={{
           emptyText: (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={failures.kind === 'read' ? t('frame.home.failures.none', { hours: HOURS }) : t('frame.home.unread.short')} />
@@ -291,16 +298,17 @@ function DeployedSection({ overview, show }: { overview: Overview; show: (id: st
   const { packages, flows, unset } = overview;
   if (packages.kind === 'none') return null;
   const count = (items: Part<Deployed[]>): Part<number> => (items.kind === 'read' ? { kind: 'read', value: items.value.length } : items.kind === 'failed' ? items : { kind: 'none' });
+  // each state with a count is a link to Packages, which shows what the node runs
   const states: ReactNode[] = [];
-  if (packages.kind === 'read' && inState(packages.value, 'FAILED') > 0) {
-    states.push(<StateTag key="packages" status="error" text={t('frame.home.packages.failed', { count: inState(packages.value, 'FAILED') })} />);
-  }
-  if (flows.kind === 'read' && inState(flows.value, 'FAILED') > 0) {
-    states.push(<StateTag key="failed" status="error" text={t('frame.home.flows.failed', { count: inState(flows.value, 'FAILED') })} />);
-  }
-  if (flows.kind === 'read' && inState(flows.value, 'RESTARTING') > 0) {
-    states.push(<StateTag key="restarting" status="processing" text={t('frame.home.flows.restarting', { count: inState(flows.value, 'RESTARTING') })} />);
-  }
+  const state = (key: string, status: Status, text: string) =>
+    states.push(
+      <Button key={key} type="link" className="rail8-link" aria-label={text} onClick={() => show('packages')}>
+        <StateTag status={status} text={text} />
+      </Button>,
+    );
+  if (packages.kind === 'read' && inState(packages.value, 'FAILED') > 0) state('packages', 'error', t('frame.home.packages.failed', { count: inState(packages.value, 'FAILED') }));
+  if (flows.kind === 'read' && inState(flows.value, 'FAILED') > 0) state('failed', 'error', t('frame.home.flows.failed', { count: inState(flows.value, 'FAILED') }));
+  if (flows.kind === 'read' && inState(flows.value, 'RESTARTING') > 0) state('restarting', 'processing', t('frame.home.flows.restarting', { count: inState(flows.value, 'RESTARTING') }));
   const nothing = packages.kind === 'read' && packages.value.length === 0;
   return (
     <Section title={t('frame.home.deployed')}>
@@ -386,11 +394,12 @@ function Unread({ overview, again }: { overview: Overview; again: () => void }) 
     return read.kind === 'failed' ? [{ name, reason: read.reason }] : [];
   });
   if (failed.length === 0) return null;
+  const none = Object.values(overview).every((read: Part<unknown>) => read.kind !== 'read');
   return (
     <Alert
-      type="warning"
+      type={none ? 'error' : 'warning'}
       showIcon
-      title={t('frame.home.unread')}
+      title={t(none ? 'frame.home.unread.all' : 'frame.home.unread')}
       description={
         <ul>
           {failed.map(({ name, reason }) => (
@@ -423,7 +432,7 @@ function Home({ api, now, open }: { api: OverviewApi; now: () => Date; open: (sc
   const show = useOpener(open);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [asked, setAsked] = useState(0);
-  // the access is asked once per read: a change of role reads again
+  // the actions the caller may do, as one text, so that a read starts again only when they change
   const allowed = useMemo(
     () => ['message.read', 'deployment.read', 'token.read', 'secret.list'].filter((action) => access(action) === true).join(' '),
     [access],

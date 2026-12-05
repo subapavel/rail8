@@ -63,6 +63,7 @@
   "frame.home.running": "Running",
   "frame.home.state": "State",
   "frame.home.unread": "Part of the overview could not be read",
+  "frame.home.unread.all": "The overview could not be read",
   "frame.home.unread.certificates": "The certificates could not be read: {reason}",
   "frame.home.unread.connections": "The connections could not be read: {reason}",
   "frame.home.unread.counts": "The message counts could not be read: {reason}",
