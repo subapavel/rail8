@@ -20,8 +20,6 @@
   "sftp.field.dir.help": "Dotazovaný adresář; žádný: adresář po přihlášení.",
   "sftp.field.glob.label": "Názvy souborů",
   "sftp.field.glob.help": "Které názvy souborů kolo bere, jako glob, například *.xml.",
-  "sftp.field.intervalMs.label": "Interval (ms)",
-  "sftp.field.intervalMs.help": "Jak dlouho po kole začne další, v milisekundách.",
   "sftp.field.maxFilesPerPoll.label": "Souborů na kolo",
   "sftp.field.maxFilesPerPoll.help": "Nejvíce souborů, které vezme jedno kolo.",
   "sftp.field.minAgeMs.label": "Minimální stáří (ms)",
