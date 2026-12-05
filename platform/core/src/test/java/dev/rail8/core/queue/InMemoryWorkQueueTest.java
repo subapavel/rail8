@@ -124,15 +124,15 @@ class InMemoryWorkQueueTest {
         enqueue("a1", "A"); enqueue("n0", null); enqueue("a2", "A"); enqueue("a3", "A"); enqueue("b1", "B");
         WorkQueue.Item a1 = claim("w1", 1, LEASE).get(0);
         assertEquals("a1", a1.messageId());
-        WorkQueue.Completion done = queue.completeAndTakeNext(a1.seq(), a1.attempts(), "w1", LEASE).await();
+        WorkQueue.Completion done = queue.completeAndTakeNext(a1.seq(), a1.flow(), a1.partitionKey(), a1.attempts(), "w1", LEASE).await();
         assertTrue(done.completed(), "a1 completed by its holder");
         Optional<WorkQueue.Item> next = done.next();
         assertEquals("a2", next.orElseThrow().messageId(), "the next row of key A, skipping the older free row n0");
         assertEquals("w1", queue.leaseHolder(next.get().seq()).orElseThrow());
         assertEquals(Set.of("n0", "b1"), ids(claim("w2", 10, LEASE)), "w2 gets the rest; A is held by w1's fast path");
-        Optional<WorkQueue.Item> a3 = queue.completeAndTakeNext(next.get().seq(), next.get().attempts(), "w1", LEASE).await().next();
+        Optional<WorkQueue.Item> a3 = queue.completeAndTakeNext(next.get().seq(), next.get().flow(), next.get().partitionKey(), next.get().attempts(), "w1", LEASE).await().next();
         assertEquals("a3", a3.orElseThrow().messageId());
-        assertEquals(WorkQueue.Completion.done(Optional.empty()), queue.completeAndTakeNext(a3.get().seq(), a3.get().attempts(), "w1", LEASE).await(),
+        assertEquals(WorkQueue.Completion.done(Optional.empty()), queue.completeAndTakeNext(a3.get().seq(), a3.get().flow(), a3.get().partitionKey(), a3.get().attempts(), "w1", LEASE).await(),
                 "a3 completed; key A is drained");
         assertEquals(2, queue.size(), "only n0 and b1 (leased by w2) remain");
     }
@@ -141,7 +141,7 @@ class InMemoryWorkQueueTest {
     void fastPathOnANullKeyOrAnEmptyKeyJustCompletes() {
         enqueue("n1", null); enqueue("n2", null);
         WorkQueue.Item n1 = claim("w1", 1, LEASE).get(0);
-        assertEquals(WorkQueue.Completion.done(Optional.empty()), queue.completeAndTakeNext(n1.seq(), n1.attempts(), "w1", LEASE).await(),
+        assertEquals(WorkQueue.Completion.done(Optional.empty()), queue.completeAndTakeNext(n1.seq(), n1.flow(), n1.partitionKey(), n1.attempts(), "w1", LEASE).await(),
                 "completed; no ordering, no fast path");
         assertEquals(1, queue.size());
     }
@@ -149,7 +149,7 @@ class InMemoryWorkQueueTest {
     @Test
     void fastPathOnAnUnknownSeqIsANoOp() {
         enqueue("a1", "A");
-        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(999L, 1, "w1", LEASE).await(), "unknown: nothing completed, nothing taken");
+        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(999L, "t", "K", 1, "w1", LEASE).await(), "unknown: nothing completed, nothing taken");
         assertEquals(1, queue.size());
         assertTrue(queue.leaseHolder(999L).isEmpty());
         assertFalse(queue.complete(999L, 1).await(), "unknown: false");
@@ -161,7 +161,7 @@ class InMemoryWorkQueueTest {
         enqueue("a1", "A"); enqueue("a2", "A");
         WorkQueue.Item a1 = claim("w1", 1, Duration.ofSeconds(1)).get(0);
         clock.advance(Duration.ofMillis(900));
-        WorkQueue.Item a2 = queue.completeAndTakeNext(a1.seq(), a1.attempts(), "w1", Duration.ofSeconds(1)).await().next().orElseThrow();
+        WorkQueue.Item a2 = queue.completeAndTakeNext(a1.seq(), a1.flow(), a1.partitionKey(), a1.attempts(), "w1", Duration.ofSeconds(1)).await().next().orElseThrow();
         clock.advance(Duration.ofMillis(900));
         assertTrue(claim("w2", 1, LEASE).isEmpty(), "a2's lease started at the fast path, not at a1's claim");
         clock.advance(Duration.ofMillis(200));
@@ -174,7 +174,7 @@ class InMemoryWorkQueueTest {
         enqueue("a1", "A"); enqueue("a2", "A");
         List<WorkQueue.Item> t = claim("w1", 10, LEASE);
         assertEquals(List.of("a1"), t.stream().map(WorkQueue.Item::messageId).toList(), "keys are scoped per flow: u's row does not make a1 'not the oldest'");
-        Optional<WorkQueue.Item> next = queue.completeAndTakeNext(t.get(0).seq(), t.get(0).attempts(), "w1", LEASE).await().next();
+        Optional<WorkQueue.Item> next = queue.completeAndTakeNext(t.get(0).seq(), t.get(0).flow(), t.get(0).partitionKey(), t.get(0).attempts(), "w1", LEASE).await().next();
         assertEquals("a2", next.orElseThrow().messageId(), "the fast path stays inside flow t");
         assertEquals("u-a0", queue.claim("w2", "u", 10, LEASE).await().get(0).messageId(), "flow u is untouched");
     }
@@ -191,7 +191,7 @@ class InMemoryWorkQueueTest {
         WorkQueue.Item again = claim("w2", 10, LEASE).get(0);
         assertEquals(first.seq(), again.seq());
         assertEquals(2, again.attempts(), "a re-claim after the lease ran out is the second attempt");
-        WorkQueue.Item next = queue.completeAndTakeNext(again.seq(), again.attempts(), "w2", LEASE).await().next().orElseThrow();
+        WorkQueue.Item next = queue.completeAndTakeNext(again.seq(), again.flow(), again.partitionKey(), again.attempts(), "w2", LEASE).await().next().orElseThrow();
         assertEquals("x2", next.messageId());
         assertEquals(1, next.attempts(), "the fast path's claim counts as well");
         clock.advance(LEASE);
@@ -304,7 +304,7 @@ class InMemoryWorkQueueTest {
         queue.enqueue("q2", flow, 1, null).await();
         queue.enqueue("q3", flow, 1, "K").await();
         WorkQueue.Item q2 = queue.claim("w1", flow, 1, LEASE).await().get(0);
-        assertTrue(queue.completeAndTakeNext(q2.seq(), q2.attempts(), "w1", LEASE).await().completed(), "fixture");
+        assertTrue(queue.completeAndTakeNext(q2.seq(), q2.flow(), q2.partitionKey(), q2.attempts(), "w1", LEASE).await().completed(), "fixture");
         assertTrue(queue.hasItems(flow).await(), "one row completed, one still queued");
         for (WorkQueue.Item left : queue.claim("w1", flow, 10, LEASE).await()) assertTrue(queue.complete(left.seq(), left.attempts()).await(), "fixture");
         assertFalse(queue.hasItems(flow).await(), "every row completed");
@@ -487,7 +487,7 @@ class InMemoryWorkQueueTest {
         List<WorkQueue.Item> after = claim("w2", 10, LEASE);
         assertEquals(List.of(new WorkQueue.Item(a1.seq(), "a1", "t", 1, "A", 2)), after, "the released row comes first; a2 stays behind it");
         assertTrue(claim("w3", 10, LEASE).isEmpty(), "a1 leased again: key A blocked by its live lease");
-        WorkQueue.Item a2 = queue.completeAndTakeNext(a1.seq(), after.get(0).attempts(), "w2", LEASE).await().next().orElseThrow();
+        WorkQueue.Item a2 = queue.completeAndTakeNext(a1.seq(), a1.flow(), a1.partitionKey(), after.get(0).attempts(), "w2", LEASE).await().next().orElseThrow();
         assertEquals("a2", a2.messageId(), "a2 once a1 completed");
         assertEquals(1, a2.attempts());
     }
@@ -541,19 +541,21 @@ class InMemoryWorkQueueTest {
         assertEquals(mine.seq(), theirs.seq(), "fixture: claimed again");
         Map<Long, String> before = state();
 
-        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(mine.seq(), mine.attempts(), "w1", LEASE).await(),
+        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(mine.seq(), mine.flow(), mine.partitionKey(), mine.attempts(), "w1", LEASE).await(),
                 "the old holder's fast path is stale");
         assertEquals(before, state(), "x1 not completed, x2 not taken: still at attempt 0, leased to nobody");
 
-        WorkQueue.Completion done = queue.completeAndTakeNext(theirs.seq(), theirs.attempts(), "w2", LEASE).await();
+        WorkQueue.Completion done = queue.completeAndTakeNext(theirs.seq(), theirs.flow(), theirs.partitionKey(), theirs.attempts(), "w2", LEASE).await();
         WorkQueue.Item x2 = queue.snapshot().get(0);
         assertEquals(WorkQueue.Completion.done(Optional.of(new WorkQueue.Item(x2.seq(), "x2", "t", 1, "K", 1))), done,
                 "the current holder's fast path completes x1 and takes x2");
         assertEquals("w2", queue.leaseHolder(x2.seq()).orElseThrow());
         Map<Long, String> after = state();
-        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(theirs.seq(), theirs.attempts(), "w2", LEASE).await(),
-                "completed already: stale");
+        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(theirs.seq(), theirs.flow(), theirs.partitionKey(), theirs.attempts(), "w1", LEASE).await(),
+                "completed already, and x2 is not w1's: stale");
         assertEquals(after, state());
+        assertEquals(done, queue.completeAndTakeNext(theirs.seq(), theirs.flow(), theirs.partitionKey(), theirs.attempts(), "w2", LEASE).await(),
+                "completed already: the same call answers its hand-out of x2 again, nothing counted");
     }
 
     /**
@@ -590,7 +592,7 @@ class InMemoryWorkQueueTest {
         Map<Long, String> before = state();
 
         assertFalse(queue.complete(x1.seq(), x1.attempts()).await(), "a held row is not completed, not even by its holder");
-        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(x1.seq(), x1.attempts(), "w1", LEASE).await(),
+        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(x1.seq(), x1.flow(), x1.partitionKey(), x1.attempts(), "w1", LEASE).await(),
                 "nor through the fast path, which takes nothing");
         assertEquals(before, state(), "x1 and x2 as they were");
         assertEquals(List.of(x1), queue.held(Optional.empty(), Page.MAX_LIMIT).await().items().stream().map(WorkQueue.Held::item).toList(),
@@ -617,7 +619,7 @@ class InMemoryWorkQueueTest {
         assertFalse(queue.renew(q1, 0, LEASE).await(), "renew with token 0");
         assertFalse(queue.hold(q1, 0).await(), "hold with token 0");
         assertFalse(queue.complete(q1, 0).await(), "complete with token 0");
-        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(q1, 0, "w1", LEASE).await(), "fast path with token 0");
+        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(q1, "t", "K", 0, "w1", LEASE).await(), "fast path with token 0");
         assertEquals(before, state(), "nothing renewed, held, completed or taken");
         assertEquals(List.of(), queue.held(Optional.empty(), Page.MAX_LIMIT).await().items());
 
@@ -635,7 +637,7 @@ class InMemoryWorkQueueTest {
                 "completeAndTakeNext(seq, workerId, lease)");
         // witness: the same lookup finds the fenced forms
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> WorkQueue.class.getMethod("complete", long.class, int.class));
-        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> WorkQueue.class.getMethod("completeAndTakeNext", long.class, int.class, String.class, Duration.class));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> WorkQueue.class.getMethod("completeAndTakeNext", long.class, String.class, String.class, int.class, String.class, Duration.class));
     }
 
     /** The shapes of a fast path's answer: STALE (nothing completed, nothing next) or done(next); never not completed with a next item. */

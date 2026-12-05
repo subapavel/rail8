@@ -80,8 +80,8 @@ class FlowWorkerLifecycleTest {
         @Override public Future<Void> enqueue(String messageId, String flow, int step, String partitionKey) { return delegate.enqueue(messageId, flow, step, partitionKey); }
         @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) { return delegate.claim(workerId, flow, max, lease, holding); }
         @Override public Future<Boolean> complete(long seq, int attempts) { return delegate.complete(seq, attempts); }
-        @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
-            return delegate.completeAndTakeNext(seq, attempts, workerId, lease);
+        @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
+            return delegate.completeAndTakeNext(seq, flow, partitionKey, attempts, workerId, lease);
         }
         @Override public Future<Boolean> defer(long seq, int attempts, Duration delay) { return delegate.defer(seq, attempts, delay); }
         @Override public Future<Boolean> stop(long seq, int attempts, dev.rail8.core.dlq.Parked failure) { return delegate.stop(seq, attempts, failure); }

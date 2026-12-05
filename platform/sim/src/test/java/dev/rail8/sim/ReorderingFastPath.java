@@ -79,7 +79,7 @@ final class ReorderingFastPath implements World {
             return Future.succeededFuture(true);
         }
 
-        @Override public synchronized Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
+        @Override public synchronized Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
             Row done = rows.get(seq);
             if (!current(done, attempts)) return Future.succeededFuture(Completion.STALE);
             rows.remove(seq);

@@ -79,6 +79,20 @@ class PgBatchedWorkQueueContractIT extends WorkQueueContract {
     }
 
     @Override
+    protected boolean lose(long seq) {
+        pool.preparedQuery("update work set lost_at = now() where seq = $1").execute(io.vertx.sqlclient.Tuple.of(seq)).await();
+        return true;
+    }
+
+    /** The take of the version before V44: the claim's columns, the tag left as it is. */
+    @Override
+    protected boolean handOutAsAnEarlierVersion(long seq, String workerId) {
+        pool.preparedQuery("update work set locked_by = $2, locked_until = now() + interval '30 seconds', attempts = attempts + 1,"
+                + " doubts = doubts + (locked_by is not null)::int where seq = $1").execute(io.vertx.sqlclient.Tuple.of(seq, workerId)).await();
+        return true;
+    }
+
+    @Override
     protected Dlq dlq() {
         return new PgDlq(pool);
     }

@@ -46,7 +46,11 @@ import java.util.function.Supplier;
  * increments the row's {@code attempts}, the holder's fencing token for {@link #renew}, {@link #hold},
  * {@link #complete} and the fast path: each is guarded by the one
  * {@code CURRENT} condition, so a held row is never deleted. The same-key fast path completes and claims
- * the next row of the key in one transaction. {@link #held} pages the held rows on the {@code work_held}
+ * the next row of the key in one transaction, and tags that row with the completion that took it ({@code taken_after_seq},
+ * {@code taken_after_attempts}: the completed row's seq and token), so a fast path sent again after its answer was lost finds it
+ * ({@link #RETAKE}). Only {@link #CLAIM_NEXT_OF_KEY} writes the tag and only {@link #CLAIM} clears it, the only two statements that
+ * lease an existing row; no other statement need: a defer, a release, an operator's retry in place and an uncount clear
+ * {@code locked_by}, a hold and a stop set {@code held_at}, an accepted loss sets {@code lost_at}, and an insert leaves the tag null. {@link #held} pages the held rows on the {@code work_held}
  * index; {@link #release} clears a hold and its lease and keeps the attempts. {@link #stop} parks a keyed row's message and
  * holds the row, marked stopped ({@code stopped_at}), in one statement; {@link #stopped} pages the stopped rows on the
  * {@code work_stopped} index, which {@link #held} leaves out and {@link #release} refuses. Each held, stopped or lost row
@@ -189,11 +193,13 @@ public final class PgWorkQueue implements WorkQueue {
      * the rows the locking subselect chose by {@code seq = any(array(..))}, an init plan whose array is the primary key's index
      * condition in the generic plan and the custom one alike; {@code seq in (..)} let the generic plan of the cached statement
      * join the subselect to a Seq Scan of {@code work}, O(queue depth) per claim. The rows the node still holds, {@code $6}, are
-     * skipped in the subselect only, as a filter: an empty array skips nothing (a null one would skip every row).
+     * skipped in the subselect only, as a filter: an empty array skips nothing (a null one would skip every row). So is a row a fast
+     * path of one of them tagged: while that settle is unanswered, the row it may have leased stays with it. A claim's hand-out
+     * clears the tag.
      */
-    private static final String CLAIM = "with taken as (" + TAKE + " where w.seq = any(array(" + ELIGIBLE
-            + " and not (w1.seq = any($6::bigint[])) order by w1.seq limit $3 for update skip locked))" + ITEM + ") select t.*, " + MARK_COLUMNS
-            + " from taken t" + MARK + " order by t.seq";
+    private static final String CLAIM = "with taken as (" + TAKE + ", taken_after_seq = null, taken_after_attempts = null where w.seq = any(array("
+            + ELIGIBLE + " and not (w1.seq = any($6::bigint[])) and (w1.taken_after_seq is null or not (w1.taken_after_seq = any($6::bigint[])))"
+            + " order by w1.seq limit $3 for update skip locked))" + ITEM + ") select t.*, " + MARK_COLUMNS + " from taken t" + MARK + " order by t.seq";
 
     /**
      * The node of the key's next row for the fast path that took nothing: the oldest row of key {@code $3} of flow
@@ -205,11 +211,26 @@ public final class PgWorkQueue implements WorkQueue {
 
     /**
      * The fast path: same rule and the same {@code any(array(..))} take, restricted to one key, one row — always one row answered:
-     * the item taken (null columns: none) and {@link #NEXT_NODE}. Note the parameters: $3 is the key here, the int limit in CLAIM.
+     * the item taken (null columns: none) and {@link #NEXT_NODE}; the item tagged with the completion that took it, the completed row's
+     * seq {@code $6} and token {@code $7}. Note the parameters: $3 is the key here, the int limit in CLAIM.
      */
-    private static final String CLAIM_NEXT_OF_KEY = "with taken as (" + TAKE
+    private static final String CLAIM_NEXT_OF_KEY = "with taken as (" + TAKE + ", taken_after_seq = $6::bigint, taken_after_attempts = $7::int"
             + " where w.seq = any(array(" + ELIGIBLE + " and w1.partition_key = $3 order by w1.seq limit 1 for update skip locked))" + ITEM + ")"
             + " select t.*, " + NEXT_NODE + " as next_node, " + MARK_COLUMNS + " from (select 1) one left join taken t on true" + MARK;
+
+    /**
+     * The fast path sent again whose row is gone or carries another token: the oldest row of key {@code $3} of flow {@code $2}, when
+     * the completion of row {@code $4} under token {@code $5} tagged it and it is still leased to {@code $6}, its lease set to
+     * {@code $1} seconds from now and nothing counted — the same hand-out answered again. A claim since cleared the tag, a defer, a
+     * release, an operator's retry in place and an uncount cleared {@code locked_by}; {@code held_at is null} covers a stopped row
+     * too, as a stop sets {@code held_at} with {@code stopped_at}. One row at most, answered as a claim's item with its mark. Its plan:
+     * an InitPlan over {@code work_flow_key_seq}, then a {@code work_pkey} probe; it writes only {@code locked_until}, as {@link #RENEW}
+     * does. Under READ COMMITTED a claim that cleared the tag meanwhile fails the recheck: nothing is answered.
+     */
+    private static final String RETAKE = "with taken as (update work w set locked_until = now() + make_interval(secs => $1)"
+            + " where w.seq = (select o.seq from work o where o.flow = $2::text and o.partition_key = $3::text order by o.seq limit 1)"
+            + " and w.taken_after_seq = $4 and w.taken_after_attempts = $5 and w.locked_by = $6 and w.held_at is null and w.lost_at is null"
+            + ITEM + ") select t.*, " + MARK_COLUMNS + " from taken t" + MARK;
 
     /**
      * The holder's claim is the row's current one: it exists, is not held and was last handed out with
@@ -674,17 +695,32 @@ public final class PgWorkQueue implements WorkQueue {
         });
     }
 
-    /** One transaction: the guarded delete, then — only when it removed the row and the row had a key — the next-of-key claim. */
-    @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
+    /**
+     * One transaction: the guarded delete, then — only when it removed the row and the row had a key — the next-of-key claim, which
+     * tags the row it takes with this completion. When the delete removed nothing and {@code partitionKey} is not null, {@link #RETAKE}
+     * instead: an earlier call under this token may have landed with its answer lost. A first try that completes sends nothing more.
+     * The retaken item is told to the store as a claimed one is; the completed row's body was told read no more by the call that
+     * deleted it, whose delete answered before its commit was sent.
+     */
+    @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
         if (lease.isNegative()) return Future.failedFuture(new IllegalArgumentException("negative lease: " + lease));
         return PgTx.inTransaction(pool, conn -> conn.preparedQuery(COMPLETE).execute(Tuple.of(seq, attempts)).compose(deleted -> {
-            if (deleted.rowCount() == 0) return Future.succeededFuture(Completion.STALE);   // not the holder's: nothing taken either
+            if (deleted.rowCount() == 0) {   // not the holder's: nothing completed, at most the same hand-out answered again
+                if (partitionKey == null) return Future.succeededFuture(Completion.STALE);
+                return retake(conn, seq, flow, partitionKey, attempts, workerId, lease);
+            }
             Row done = deleted.iterator().next();
             completed(done);
             String key = done.getString("partition_key");
             if (key == null) return Future.succeededFuture(Completion.done(Optional.empty()));
-            return next(conn, workerId, done.getString("flow"), key, lease);
+            return next(conn, workerId, done.getString("flow"), key, lease, seq, attempts);
         }));
+    }
+
+    /** {@link #RETAKE}: the same hand-out again, or STALE. */
+    private Future<Completion> retake(SqlClient conn, long seq, String flow, String key, int attempts, String workerId, Duration lease) {
+        return conn.preparedQuery(RETAKE).execute(Tuple.of(seconds(lease), flow, key, seq, attempts, workerId))
+                .map(rows -> rows.rowCount() == 0 ? Completion.STALE : Completion.done(Optional.of(located(rows.iterator().next()))));
     }
 
     @Override public Future<Boolean> renew(long seq, int attempts, Duration lease) {
@@ -811,9 +847,12 @@ public final class PgWorkQueue implements WorkQueue {
         return pool.preparedQuery(HAS_ITEMS).execute(Tuple.of(flow)).map(rows -> rows.iterator().next().getBoolean(0));
     }
 
-    /** The next-of-key take: the item taken, or none and the node of the key's next row when that row lies elsewhere ({@link #NEXT_NODE}). */
-    private Future<Completion> next(SqlClient conn, String workerId, String flow, String key, Duration lease) {
-        return conn.preparedQuery(CLAIM_NEXT_OF_KEY).execute(Tuple.of(workerId, flow, key, seconds(lease), node)).map(rows -> {
+    /**
+     * The next-of-key take after the completion of {@code seq} under {@code attempts}: the item taken, tagged with that completion, or
+     * none and the node of the key's next row when that row lies elsewhere ({@link #NEXT_NODE}).
+     */
+    private Future<Completion> next(SqlClient conn, String workerId, String flow, String key, Duration lease, long seq, int attempts) {
+        return conn.preparedQuery(CLAIM_NEXT_OF_KEY).execute(Tuple.of(workerId, flow, key, seconds(lease), node, seq).addInteger(attempts)).map(rows -> {
             Row r = rows.iterator().next();
             if (r.getLong("seq") == null) return new Completion(true, Optional.empty(), Optional.ofNullable(r.getString("next_node")));
             return Completion.done(Optional.of(located(r)));

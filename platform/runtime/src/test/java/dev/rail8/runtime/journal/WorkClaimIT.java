@@ -102,7 +102,7 @@ class WorkClaimIT {
         item("b-k2", "K-7", "node-b");
         WorkQueue.Item first = onA.claim("w-a", "orders", 10, LEASE).await().getFirst();
         assertEquals("a-k1", first.messageId(), "fixture: node-a holds the key's first item");
-        WorkQueue.Completion done = onA.completeAndTakeNext(first.seq(), first.attempts(), "w-a", LEASE).await();
+        WorkQueue.Completion done = onA.completeAndTakeNext(first.seq(), first.flow(), first.partitionKey(), first.attempts(), "w-a", LEASE).await();
         assertTrue(done.completed(), "node-a completed its item");
         assertEquals(Optional.empty(), done.next(), "the key's next item is node-b's body: not taken by node-a's fast path");
         assertEquals(List.of("b-k2"), ids(onB.claim("w-b", "orders", 10, LEASE).await()), "node-b takes it");
@@ -126,7 +126,7 @@ class WorkClaimIT {
         item("old-k2", "K-8", null);
         WorkQueue.Item first = onA.claim("w-a", "orders", 10, LEASE).await().getFirst();
         assertEquals("a-k1", first.messageId(), "fixture");
-        WorkQueue.Completion done = onA.completeAndTakeNext(first.seq(), first.attempts(), "w-a", LEASE).await();
+        WorkQueue.Completion done = onA.completeAndTakeNext(first.seq(), first.flow(), first.partitionKey(), first.attempts(), "w-a", LEASE).await();
         assertEquals(Optional.of("old-k2"), done.next().map(WorkQueue.Item::messageId), "a pre-V12 next item of the key is node-a's to take");
     }
 }

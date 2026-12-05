@@ -136,8 +136,8 @@ public final class CountingQueue implements WorkQueue {
 
     @Override public Future<Boolean> complete(long seq, int attempts) { return answered(seq, inner.complete(seq, attempts)); }
 
-    @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
-        return inner.completeAndTakeNext(seq, attempts, workerId, lease).onSuccess(c -> {
+    @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
+        return inner.completeAndTakeNext(seq, flow, partitionKey, attempts, workerId, lease).onSuccess(c -> {
             if (c.completed()) out.remove(seq);
             c.next().ifPresent(i -> out.add(i.seq()));
         });

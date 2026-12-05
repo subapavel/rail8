@@ -89,7 +89,7 @@ class PgWorkQueueNextOfKeyPlanIT {
         PgWorkQueue queue = new PgWorkQueue(nodePool, NODE);
         List<Item> first = queue.claim("prepare", "p", 1, LEASE).await();
         assertEquals(1, first.size(), "the preparing claim takes the head of key prep");
-        Completion done = queue.completeAndTakeNext(first.getFirst().seq(), first.getFirst().attempts(), "prepare", LEASE).await();
+        Completion done = queue.completeAndTakeNext(first.getFirst().seq(), first.getFirst().flow(), first.getFirst().partitionKey(), first.getFirst().attempts(), "prepare", LEASE).await();
         assertTrue(done.next().isPresent(), "the preparing completion took the next row of key prep through the fast path");
 
         SqlConnection conn = nodePool.getConnection().await();
