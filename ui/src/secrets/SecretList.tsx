@@ -107,7 +107,7 @@ export function SecretList({ api }: { api: SecretsApi }) {
                 </Flex>
               ),
             },
-            { title: t('secrets.kind'), dataIndex: 'kind', render: (_, entry) => <KindWord kind={KIND_ICONS[entry.kind]} text={kindWords(texts, entry.kind)} /> },
+            { title: t('secrets.kind'), dataIndex: 'kind', className: 'rail8-nowrap', render: (_, entry) => <KindWord kind={KIND_ICONS[entry.kind]} text={kindWords(texts, entry.kind)} /> },
             { title: t('secrets.scope'), dataIndex: 'scope', className: 'rail8-nowrap', render: (_, entry) => (entry.scope === 'installation' ? t('secrets.scope.installation') : entry.scope) },
             { title: t('secrets.usedBy'), key: 'usedBy', render: (_, entry) => <UsedBy usedBy={entry.usedBy} users={entry.users} /> },
             {
