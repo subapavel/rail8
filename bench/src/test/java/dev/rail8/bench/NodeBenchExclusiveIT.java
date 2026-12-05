@@ -71,7 +71,7 @@ class NodeBenchExclusiveIT {
     void aClosedFenceRefusesTheFeedInputsMembersBusyWhileTheHttpInputsSave() throws Exception {
         String db = database();
         // the feed must still push after the fence closed: up to half a lease after the lock, a third into its messages
-        JsonObject json = run(db, "exclusive-fenced", 12_000, 8);
+        JsonObject json = run(db, "exclusive-fenced", 12_000, 64);
         assertTrue(json.getLong("refusedBusy") > 0, "deliveries refused BUSY while the fence was closed: " + json.encode());
         assertTrue(json.getLong("arriveBusy") > 0, "and arrivals refused at the closed gate: " + json.encode());
         assertEquals(0, json.getInteger("failed"), "every message of both inputs saved in the end: " + json.encode());
