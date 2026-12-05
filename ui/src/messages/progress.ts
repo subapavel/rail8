@@ -1,5 +1,5 @@
 import type { Texts } from '../language';
-import type { Outcome, StepRecord } from './admin';
+import type { Outcome, StepRecord, Timeline } from './admin';
 
 /** The recorded steps of one attempt, in step order. */
 export interface Attempt {
@@ -71,12 +71,13 @@ export type WaitReason = 'worker' | 'retry' | 'between';
 
 /**
  * A row of an attempt's timeline, each at `at`, the nanoseconds from the start of the message's arrival: a recorded step;
- * the time from the end of the row before it to the start of the next step; or the steps `from` to `to` that ran but were
- * not recorded, with the time from the end of the recorded step before them to the start of the one after them.
+ * the time from the end of the row before it to the start of the next step, which before a retry may also hold steps
+ * `then` that the retry ran and did not record; or the steps `from` to `to` that ran but were not recorded, with the time
+ * from the end of the recorded step before them to the start of the one after them.
  */
 export type Row =
   | { kind: 'step'; step: StepRecord; at: number }
-  | { kind: 'wait'; reason: WaitReason; at: number; nanos: number }
+  | { kind: 'wait'; reason: WaitReason; at: number; nanos: number; then?: { from: number; to: number } }
   | { kind: 'unrecorded'; from: number; to: number; at: number; nanos: number };
 
 /** A message's whole duration, row by row. */
@@ -96,11 +97,12 @@ export const WAIT_SHOWN_NANOS = 100_000;
  * The rows of `steps` with the waits between them that matter: a wait before the first step of a later attempt always, any
  * other wait when it is at least {@link WAIT_SHOWN_NANOS} and 1% of the duration. Steps run in the order of their numbers,
  * so a number missing between two recorded steps of one attempt is a step that ran and was not recorded: it always has its
- * row. Nothing is said of the steps before an attempt's first recorded step: a message a split made starts after its
- * parent's step, and a retry may not start from the arrival. The wall times, the waits, the time around the steps not
- * recorded and the other time add up to the duration.
+ * row. Of the steps before an attempt's first recorded step, only a later attempt that `startsAt` the arrival says
+ * something: it runs from step 1, so its steps before the first recorded one ran and were not recorded, and the wait before
+ * it holds them. Nothing is said of the first attempt's (a message a split made starts after its parent's step) nor of a
+ * split's. The wall times, the waits, the time around the steps not recorded and the other time add up to the duration.
  */
-export function account(steps: readonly StepRecord[]): Account {
+export function account(steps: readonly StepRecord[], startsAt?: Timeline['attemptsStartAt']): Account {
   const attempts = byAttempt(steps);
   const ordered = attempts.flatMap((a) => a.steps);
   const arrival = ordered.find((s) => s.attempt === 1 && s.step === 0) ?? ordered[0];
@@ -124,6 +126,9 @@ export function account(steps: readonly StepRecord[]): Account {
         const retry = i === 0;
         if (!retry && step.step > previous.step + 1) {
           out.push({ kind: 'unrecorded', from: previous.step + 1, to: step.step - 1, at, nanos: Math.max(0, nanos) });
+          shown += Math.max(0, nanos);
+        } else if (retry && startsAt === 'arrival' && step.step > 1) {
+          out.push({ kind: 'wait', reason: 'retry', at, nanos: Math.max(0, nanos), then: { from: 1, to: step.step - 1 } });
           shown += Math.max(0, nanos);
         } else if (nanos > 0 && (retry || nanos >= threshold)) {
           out.push({ kind: 'wait', reason: retry ? 'retry' : previous.name === INGRESS ? 'worker' : 'between', at, nanos });

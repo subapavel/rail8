@@ -1,4 +1,4 @@
-import type { Failure, OverviewApi, StatusCounts } from '../../src/overview';
+import type { Failure, OverviewApi, PoolNode, StatusCounts, WorkCounts } from '../../src/overview';
 import { NOW } from './world';
 
 /** What Home reads in the pictures: a busy node, a node that runs nothing yet, or a node that has not answered yet. */
@@ -15,7 +15,9 @@ const hourOf = (at: string) => 23 - Math.floor((NOW.getTime() - Date.parse(at) -
  * The overview of the pictures, at {@link NOW}: the busy node counts its messages hour by hour, the newest still running,
  * lists its latest failures, runs three packages, one of whose flows failed to start, lacks the value of a connection,
  * and has a certificate that ends soon, one that ended and two tokens that expire within 14 days, as the pictures of the
- * Secrets and Tokens screens show them. The empty node answers each read with nothing; the loading one never answers.
+ * Secrets and Tokens screens show them; its pool has three nodes, one of which runs an older commit of orders, as the
+ * Packages pictures show them, and it holds two messages and a stopped key. The empty node is alone in its pool and
+ * answers each other read with nothing; the loading one never answers.
  */
 export function pictureOverview(answer: OverviewAnswer): OverviewApi {
   const wait = <T>(value: T): Promise<T> => (answer === 'loading' ? new Promise(() => undefined) : Promise.resolve(value));
@@ -82,5 +84,25 @@ export function pictureOverview(answer: OverviewAnswer): OverviewApi {
             ]
           : [],
       ),
+    nodes: () =>
+      wait<PoolNode[]>(
+        busy
+          ? [
+              { node: 'node-a', state: 'up', behind: [] },
+              {
+                node: 'node-b',
+                state: 'up',
+                behind: [{ package: 'orders', version: '2.4.0', runs: '2.4.0', why: ['the commit could not be fetched from the git host: connection timed out'] }],
+              },
+              { node: 'node-c', state: 'up', behind: [] },
+            ]
+          : [{ node: 'node-a', state: 'up', behind: [] }],
+      ),
+    work: () =>
+      wait<WorkCounts>({
+        held: { rows: busy ? 2 : 0, more: false },
+        stopped: { rows: busy ? 1 : 0, more: false },
+        lost: { rows: 0, more: false },
+      }),
   };
 }

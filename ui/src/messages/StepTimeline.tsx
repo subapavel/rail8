@@ -2,28 +2,68 @@ import { Flex, theme, Tooltip, Typography } from 'antd';
 import type { CSSProperties } from 'react';
 import { say, useText, type Message, type Texts } from '../language';
 import { StateTag } from '../rows';
-import type { Outcome } from './admin';
+import type { Outcome, Runs } from './admin';
 import { duration, INGRESS, type Account, type Row, type WaitReason } from './progress';
 
 /** The points of the axis, as parts of the message's duration. */
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
 
-/** The words of a row that is not a step: its wait, or the steps that ran and were not recorded. */
-export function spanWords(texts: Texts, row: Exclude<Row, { kind: 'step' }>, waits: Record<WaitReason, Message>): string {
-  if (row.kind === 'wait') return say(texts, waits[row.reason]);
-  return texts.t('messages.unrecorded.steps', { count: row.to - row.from + 1, from: row.from, to: row.to });
+/**
+ * The names of steps `from` to `to` of `attempt`, from the flow as the node runs it now; null unless that attempt ran
+ * this version of the flow and the flow has each of those steps.
+ */
+export function stepNames(runs: Runs | null | undefined, attempt: number, from: number, to: number): string[] | null {
+  if (!runs?.attempts.includes(attempt)) return null;
+  const names: string[] = [];
+  for (let n = from; n <= to; n++) {
+    const known = runs.steps.find((s) => s.step === n);
+    if (known === undefined) return null;
+    names.push(known.name);
+  }
+  return names;
 }
 
-/** The words of steps that were not recorded with the time between the recorded steps around them, which is all that is known of them. */
-export function unrecordedWords(texts: Texts, row: Extract<Row, { kind: 'unrecorded' }>): string {
-  return texts.t('messages.unrecorded.between', {
-    count: row.to - row.from + 1,
-    from: row.from,
-    to: row.to,
-    before: row.from - 1,
-    after: row.to + 1,
-    took: duration(texts, row.nanos),
-  });
+/**
+ * The words of a row that is not a step: its wait, with the steps a retry ran and did not record in it; or the steps that
+ * ran and were not recorded. The steps are named when `names` gives their names.
+ */
+export function spanWords(texts: Texts, row: Exclude<Row, { kind: 'step' }>, waits: Record<WaitReason, Message>, names: string[] | null = null): string {
+  if (row.kind === 'unrecorded') return texts.t('messages.unrecorded.steps', { count: row.to - row.from + 1, from: row.from, to: row.to });
+  const label = say(texts, waits[row.reason]);
+  if (row.then === undefined) return label;
+  const { from, to } = row.then;
+  const values = { label, count: to - from + 1, from, to };
+  return names === null ? texts.t('messages.unrecorded.retry', values) : texts.t('messages.unrecorded.retryNamed', { ...values, names: texts.intl.formatList(names) });
+}
+
+/**
+ * The words of steps that were not recorded with the time between the recorded steps around them, which is all that is
+ * known of them, named when `names` gives their names.
+ */
+export function unrecordedWords(texts: Texts, row: Extract<Row, { kind: 'unrecorded' }>, names: string[] | null = null): string {
+  const values = { count: row.to - row.from + 1, from: row.from, to: row.to, before: row.from - 1, after: row.to + 1, took: duration(texts, row.nanos) };
+  return names === null ? texts.t('messages.unrecorded.between', values) : texts.t('messages.unrecorded.betweenNamed', { ...values, names: texts.intl.formatList(names) });
+}
+
+/** The steps a row of `attempt` says were not recorded, as from and to, or null when it says none. */
+const unrecordedOf = (row: Row): { from: number; to: number } | null => (row.kind === 'unrecorded' ? row : row.kind === 'wait' ? (row.then ?? null) : null);
+
+/**
+ * The words of why steps were not recorded: the flow's recording named when every attempt with such steps ran the version
+ * the node runs now and each of those steps runs under the flow's own recording; otherwise the recording settings unnamed.
+ */
+function whyWords(texts: Texts, accounted: Account, runs: Runs | null | undefined): string {
+  const level = runs?.recording.level;
+  const named = accounted.attempts.every(({ attempt, rows }) =>
+    rows.every((row) => {
+      const steps = unrecordedOf(row);
+      if (steps === null) return true;
+      if (!runs?.attempts.includes(attempt)) return false;
+      for (let n = steps.from; n <= steps.to; n++) if (runs.steps.find((s) => s.step === n)?.recording.level !== level) return false;
+      return true;
+    }),
+  );
+  return named && level !== undefined ? texts.t('messages.unrecorded.whyLevel', { level }) : texts.t('messages.unrecorded.why');
 }
 
 interface StepTimelineProps {
@@ -32,6 +72,8 @@ interface StepTimelineProps {
   waits: Record<WaitReason, Message>;
   /** The word of each outcome of a step. */
   outcomes: Record<Outcome, Message>;
+  /** The flow as the node runs it now, null when it is not deployed there, absent when the node does not tell. */
+  runs?: Runs | null;
 }
 
 /**
@@ -44,19 +86,23 @@ interface StepTimelineProps {
  * and its label say where it starts and how long it takes, or for steps not recorded the time between the recorded steps
  * around them. The first attempt's axis starts at the arrival, or at its first recorded step when that is not the
  * arrival, a later one's at its first step; a line under the rows says why steps were not recorded when some were not.
+ * With the flow as the node runs it now, a line above the attempts gives its steps and its recording, and which attempts
+ * ran that version when not all did; steps not recorded by an attempt that ran it are named, and the recording that left
+ * them out too when it is the flow's own.
  */
-export function StepTimeline({ accounted, waits, outcomes }: StepTimelineProps) {
+export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineProps) {
   const texts = useText();
   const { t } = texts;
   const { token } = theme.useToken();
   const first = accounted.attempts[0]?.rows[0];
   const arrival = first?.kind === 'step' && first.step.step === 0;
-  const unrecorded = accounted.attempts.some((a) => a.rows.some((r) => r.kind === 'unrecorded'));
+  const unrecorded = accounted.attempts.some((a) => a.rows.some((r) => unrecordedOf(r) !== null));
+  const ran = runs ? accounted.attempts.filter(({ attempt }) => runs.attempts.includes(attempt)).map(({ attempt }) => attempt) : [];
   const several = accounted.attempts.length > 1;
   const colours: Record<Outcome, string> = { OK: token.colorPrimary, FAILED: token.colorError, FILTERED: token.colorTextQuaternary };
 
   /** The words of `row` and what its line shows: its name, its outcome when it did not go through, its duration and its bar. */
-  function described(row: Row, start: number) {
+  function described(row: Row, start: number, attempt: number) {
     const at = duration(texts, row.at - start);
     if (row.kind === 'step') {
       const { step } = row;
@@ -82,7 +128,7 @@ export function StepTimeline({ accounted, waits, outcomes }: StepTimelineProps) 
     if (row.kind === 'unrecorded') {
       // only an outline, which the class of the bar draws, over the time between the recorded steps around them
       return {
-        label: unrecordedWords(texts, row),
+        label: unrecordedWords(texts, row, stepNames(runs, attempt, row.from, row.to)),
         name: <Typography.Text type="secondary">{words}</Typography.Text>,
         tag: null,
         took: '-',
@@ -100,6 +146,16 @@ export function StepTimeline({ accounted, waits, outcomes }: StepTimelineProps) 
 
   return (
     <Flex vertical gap="middle">
+      {runs && (
+        <Flex vertical>
+          <Typography.Text type="secondary">
+            {t('messages.runs.now', { count: runs.steps.filter((s) => s.step > 0).length, level: runs.recording.level, payload: runs.recording.payload })}
+          </Typography.Text>
+          {ran.length < accounted.attempts.length && (
+            <Typography.Text type="secondary">{t('messages.runs.attempts', { count: ran.length, list: texts.intl.formatList(ran.map(String)) })}</Typography.Text>
+          )}
+        </Flex>
+      )}
       {accounted.attempts.map(({ attempt, rows }) => {
         const retry = rows[0]?.kind === 'wait' && rows[0].reason === 'retry' ? rows[0] : null;
         const drawn = retry === null ? rows : rows.slice(1);
@@ -111,7 +167,14 @@ export function StepTimeline({ accounted, waits, outcomes }: StepTimelineProps) 
         return (
           <Flex key={attempt} vertical gap="small">
             {several && <Typography.Text strong>{t('messages.attempt', { attempt })}</Typography.Text>}
-            {retry && <Typography.Text type="secondary">{t('messages.timeline.retry', { label: spanWords(texts, retry, waits), took: duration(texts, retry.nanos) })}</Typography.Text>}
+            {retry && (
+              <Typography.Text type="secondary">
+                {t('messages.timeline.retry', {
+                  label: spanWords(texts, retry, waits, retry.then ? stepNames(runs, attempt, retry.then.from, retry.then.to) : null),
+                  took: duration(texts, retry.nanos),
+                })}
+              </Typography.Text>
+            )}
             <div className="rail8-timeline-row" aria-hidden>
               <Typography.Text type="secondary">{t('messages.timeline.axis', { since })}</Typography.Text>
               <div className="rail8-timeline-track">
@@ -125,7 +188,7 @@ export function StepTimeline({ accounted, waits, outcomes }: StepTimelineProps) 
             </div>
             <ol className="rail8-timeline" aria-label={t('messages.timeline.attempt', { attempt })}>
               {drawn.map((row, i) => {
-                const { label, name, tag, took, bar } = described(row, start);
+                const { label, name, tag, took, bar } = described(row, start, attempt);
                 return (
                   <Tooltip key={row.kind === 'step' ? `step-${row.step.step}-${i}` : `${row.kind}-${i}`} title={label} trigger={['hover', 'focus']}>
                     <li className="rail8-timeline-row" tabIndex={0} aria-label={label}>
@@ -151,7 +214,7 @@ export function StepTimeline({ accounted, waits, outcomes }: StepTimelineProps) 
           </Flex>
         );
       })}
-      {unrecorded && <Typography.Text type="secondary">{t('messages.unrecorded.why')}</Typography.Text>}
+      {unrecorded && <Typography.Text type="secondary">{whyWords(texts, accounted, runs)}</Typography.Text>}
     </Flex>
   );
 }

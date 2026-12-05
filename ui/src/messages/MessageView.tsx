@@ -11,7 +11,7 @@ import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
 import { flowWords } from '../keys';
 import { account, byAttempt, duration, INGRESS, latestState, mediaWords, type Row, type WaitReason } from './progress';
-import { spanWords, StepTimeline, unrecordedWords } from './StepTimeline';
+import { spanWords, stepNames, StepTimeline, unrecordedWords } from './StepTimeline';
 
 export interface MessageViewProps {
   api: AdminApi;
@@ -108,7 +108,7 @@ export function MessageView({ api, id }: MessageViewProps) {
 
   const timeline = load.kind === 'loaded' ? load.timeline : null;
   const state = timeline === null ? null : latestState(timeline.steps);
-  const accounted = timeline === null ? null : account(timeline.steps);
+  const accounted = timeline === null ? null : account(timeline.steps, timeline.attemptsStartAt);
   const statistic = { content: { fontSize: token.fontSizeHeading4 } };
 
   let body;
@@ -139,13 +139,13 @@ export function MessageView({ api, id }: MessageViewProps) {
         {accounted.attempts.length > 0 && (
           <section aria-label={t('messages.timeline')}>
             <ProCard title={<h2>{t('messages.timeline')}</h2>} headerBordered>
-              <StepTimeline accounted={accounted} waits={waitLabels} outcomes={outcomeWords} />
+              <StepTimeline accounted={accounted} waits={waitLabels} outcomes={outcomeWords} runs={timeline.runs} />
             </ProCard>
           </section>
         )}
         {accounted.attempts.map(({ attempt, rows }) => (
           <ProCard key={attempt} title={<h2>{t('messages.attempt', { attempt })}</h2>} headerBordered>
-            <StepsTable attempt={attempt} rows={rows} onShow={showPayload} />
+            <StepsTable attempt={attempt} rows={rows} runs={timeline.runs} onShow={showPayload} />
           </ProCard>
         ))}
         {timeline.steps.length > 0 && (
@@ -218,7 +218,7 @@ const byStart = (steps: readonly StepRecord[]) => byAttempt(steps).flatMap((a) =
  * time between the recorded steps around it. `ingress` times nothing, so its wall
  * and CPU time show `-`.
  */
-function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; onShow: (step: StepRecord) => void }) {
+function StepsTable({ attempt, rows, runs, onShow }: { attempt: number; rows: Row[]; runs: Timeline['runs']; onShow: (step: StepRecord) => void }) {
   const texts = useText();
   const { t } = texts;
   const step = (row: Row) => (row.kind === 'step' ? row.step : null);
@@ -235,7 +235,8 @@ function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; o
       onCell: across(3),
       render: (_, row) => {
         if (row.kind === 'step') return <StepName step={row.step} />;
-        return row.kind === 'wait' ? spanWords(texts, row, waitLabels) : <Typography.Text type="secondary">{unrecordedWords(texts, row)}</Typography.Text>;
+        if (row.kind === 'wait') return spanWords(texts, row, waitLabels, row.then ? stepNames(runs, attempt, row.then.from, row.then.to) : null);
+        return <Typography.Text type="secondary">{unrecordedWords(texts, row, stepNames(runs, attempt, row.from, row.to))}</Typography.Text>;
       },
     },
     { title: t('messages.outcome'), key: 'outcome', className: 'rail8-nowrap', onCell: across(0), render: (_, row) => row.kind === 'step' && <OutcomeLabel outcome={row.step.outcome} /> },
