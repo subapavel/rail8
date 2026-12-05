@@ -13,6 +13,15 @@ import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
+import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.AdapterScope;
+import dev.rail8.api.adapter.Description;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.InputScope;
+import dev.rail8.api.adapter.Mode;
+import dev.rail8.api.adapter.Receive;
+import dev.rail8.api.adapter.ReceiveSide;
+import dev.rail8.api.adapter.Receives;
 import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.plugin.Plugin;
@@ -21,6 +30,7 @@ import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
 
 import java.util.List;
 import java.util.Map;
@@ -50,6 +60,38 @@ public final class CliPlugins {
         @Override public String api() { return API; }
         @Override public List<Component> components(ComponentContext context) { return List.of(new AcmeComponent()); }
         @Override public List<StepFactory> steps() { return List.of(new Drop()); }
+    }
+
+    /** The system property {@link RunningEnd}'s {@code end()} sets to what it found its Vert.x doing. */
+    public static final String RUNNING_END = "rail8.cli.fixture.running.end";
+
+    /**
+     * An adapter of type {@code running} that listens one way, with no connection. Its {@code end} runs a task on the Vert.x it
+     * was begun over and sets {@link #RUNNING_END} to {@code ran} once that task ran, or to why it did not.
+     */
+    public static final class RunningEnd implements Receives {
+        private volatile Vertx vertx;
+
+        @Override public Description describe() {
+            return Description.of("running", Adapter.API)
+                    .forms(new Forms(Settings.NONE, Settings.NONE, Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
+                    .receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY)).build();
+        }
+
+        @Override public void begin(AdapterScope scope) { vertx = scope.vertx(); }
+
+        @Override public Future<Void> end() {
+            try {
+                return vertx.executeBlocking(() -> "ran")
+                        .onComplete(ran -> System.setProperty(RUNNING_END, ran.succeeded() ? ran.result() : "failed: " + ran.cause()))
+                        .mapEmpty();
+            } catch (RuntimeException refused) {
+                System.setProperty(RUNNING_END, "refused: " + refused);
+                return Future.failedFuture(refused);
+            }
+        }
+
+        @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
     }
 
     /** A plugin whose step's type is the shipped {@code xslt}. */
