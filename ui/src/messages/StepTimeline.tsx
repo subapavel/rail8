@@ -68,7 +68,8 @@ export function StepTimeline({ accounted, waits, outcomes }: StepTimelineProps) 
     }
     const words = spanWords(texts, row, waits);
     const timed = row.nanos > 0;
-    const style: CSSProperties = row.kind === 'wait' ? { background: token.colorFill } : { border: `${token.lineWidth}px dashed ${token.colorBorder}` };
+    // steps not recorded have only an outline, which the class of their bar draws
+    const style: CSSProperties = row.kind === 'wait' ? { background: token.colorFill } : {};
     return {
       label: timed ? t('messages.timeline.span', { label: words, at, took: duration(texts, row.nanos) }) : words,
       name: row.kind === 'wait' ? words : <Typography.Text type="secondary">{words}</Typography.Text>,
@@ -116,7 +117,7 @@ export function StepTimeline({ accounted, waits, outcomes }: StepTimelineProps) 
                       <div className="rail8-timeline-track">
                         {bar && (
                           <div
-                            className="rail8-timeline-bar"
+                            className={row.kind === 'unrecorded' ? 'rail8-timeline-bar rail8-timeline-unrecorded' : 'rail8-timeline-bar'}
                             data-outcome={bar.outcome}
                             style={{ ...bar.style, left: part(row.at - start), width: `max(${token.lineWidthBold}px, ${part(bar.nanos)})`, borderRadius: token.borderRadiusXS }}
                           />
