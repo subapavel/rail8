@@ -1,6 +1,14 @@
 import { httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type StepRecord, type Timeline } from '../../src/messages/admin';
 
-const step = (n: number, name: string, startedAt: string, outcome: StepRecord['outcome'] = 'OK', error: string | null = null, connection?: string): StepRecord => ({
+const step = (
+  n: number,
+  name: string,
+  startedAt: string,
+  outcome: StepRecord['outcome'] = 'OK',
+  error: string | null = null,
+  connection?: string,
+  extra: Partial<StepRecord> = {},
+): StepRecord => ({
   step: n,
   attempt: 1,
   name,
@@ -11,16 +19,23 @@ const step = (n: number, name: string, startedAt: string, outcome: StepRecord['o
   cpuNanos: n === 0 ? null : 900_000 + n * 100_000,
   body: { hash: `sha256:${'4f1c9a'.repeat(2)}${n}`, size: 412 + n * 37, kept: true },
   versions: connection === undefined ? {} : { connection },
+  ...extra,
 });
 
+const STOPPED = "connection 'acme/erp/rest' cannot serve the send: stopped by dirk at 2026-11-23T09:48:31Z";
+
+/** An order whose send failed while its connection was stopped, and failed again when a technical account retried it. */
 const orders: Timeline = {
   id: 'm-7f3a',
   flow: 'demo/orders',
   steps: [
-    step(0, 'ingress', '2026-11-23T09:50:00Z'),
-    step(1, 'orders/validate', '2026-11-23T09:50:00.004Z'),
-    step(2, 'orders/map', '2026-11-23T09:50:00.009Z'),
-    step(3, 'orders/send', '2026-11-23T09:50:00.015Z', 'FAILED', "connection 'acme/erp/rest' cannot serve the send: stopped by dirk at 2026-11-23T09:48:31Z", 'acme/erp/rest'),
+    step(0, 'ingress', '2026-11-23T09:50:00Z', 'OK', null, undefined, { wallNanos: 0 }),
+    step(1, 'orders/validate', '2026-11-23T09:50:00.004Z', 'OK', null, undefined, { wallNanos: 3_100_000 }),
+    step(2, 'orders/map', '2026-11-23T09:50:00.0075Z', 'OK', null, undefined, { wallNanos: 6_400_000 }),
+    step(3, 'orders/send', '2026-11-23T09:50:00.0142Z', 'FAILED', STOPPED, 'acme/erp/rest', { wallNanos: 1_200_000 }),
+    step(1, 'orders/validate', '2026-11-23T09:52:40.003Z', 'OK', null, undefined, { attempt: 2, wallNanos: 2_900_000 }),
+    step(2, 'orders/map', '2026-11-23T09:52:40.0062Z', 'OK', null, undefined, { attempt: 2, wallNanos: 5_800_000 }),
+    step(3, 'orders/send', '2026-11-23T09:52:40.0123Z', 'FAILED', STOPPED, 'acme/erp/rest', { attempt: 2, wallNanos: 1_100_000 }),
   ],
 };
 
@@ -29,10 +44,20 @@ const delivered: Timeline = {
   id: 'm-7f39',
   flow: 'demo/orders',
   steps: [
-    step(0, 'ingress', '2026-11-23T09:42:10Z'),
-    step(1, 'orders/validate', '2026-11-23T09:42:10.004Z'),
-    step(2, 'orders/map', '2026-11-23T09:42:10.009Z'),
-    step(3, 'orders/send', '2026-11-23T09:42:10.015Z', 'OK', null, 'acme/erp/rest'),
+    step(0, 'ingress', '2026-11-23T09:42:10Z', 'OK', null, undefined, { wallNanos: 0 }),
+    step(1, 'orders/validate', '2026-11-23T09:42:10.0042Z', 'OK', null, undefined, { wallNanos: 3_000_000 }),
+    step(2, 'orders/map', '2026-11-23T09:42:10.0075Z', 'OK', null, undefined, { wallNanos: 6_100_000 }),
+    step(3, 'orders/send', '2026-11-23T09:42:10.0141Z', 'OK', null, 'acme/erp/rest', { wallNanos: 38_400_000 }),
+  ],
+};
+
+/** An order of a flow that records only its arrival and its last step, so its steps in between have no record. */
+const sparse: Timeline = {
+  id: 'm-7f36',
+  flow: 'demo/orders',
+  steps: [
+    step(0, 'ingress', '2026-11-23T09:12:31Z', 'OK', null, undefined, { wallNanos: 0 }),
+    step(3, 'orders/send', '2026-11-23T09:12:31.0139Z', 'OK', null, 'acme/erp/rest', { wallNanos: 36_700_000 }),
   ],
 };
 
@@ -81,7 +106,8 @@ function countsOf(answer: CountsAnswer): AdminApi['counts'] {
 
 /**
  * The messages of the pictures: a few recent orders, one in each status, each with its business key; the failed one
- * failed at its last step and has an audit, the others have none. The counts by status are those rows' unless `answer`
+ * failed at its last step twice and has an audit, the others have none; and, opened by its id, an order of which only the
+ * arrival and the last step were recorded. The counts by status are those rows' unless `answer`
  * says otherwise.
  */
 export function pictureMessages(answer: CountsAnswer = 'exact'): AdminApi {
@@ -89,7 +115,7 @@ export function pictureMessages(answer: CountsAnswer = 'exact'): AdminApi {
     list: async (query) => ({ items: rowsOf(query).filter((row) => query.status === undefined || row.status === query.status), next: null }),
     counts: countsOf(answer),
     flows: async () => ['demo/orders'],
-    timeline: async (id) => [orders, delivered].find((t) => t.id === id) ?? null,
+    timeline: async (id) => [orders, delivered, sparse].find((t) => t.id === id) ?? null,
     payload: async () => ({ contentType: 'application/json', text: '{"order":"A-7"}', complete: true }),
     restart: async (id) => ({ id, attempt: 2 }),
     audit: async (id) => ({ items: id === orders.id ? audited : [], next: null }),

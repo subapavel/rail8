@@ -220,6 +220,8 @@ const SCENES = {
   'package-ru': [menu('Packages'), pkg('orders'), speak('Русский')],
   'message-de': [visit('in'), menu('Messages'), message('m-7f39'), speak('Deutsch')],
   'message-cs': [visit('in'), menu('Messages'), message('m-7f39'), speak('Čeština')],
+  'message-failed-cs': [visit('in'), menu('Messages'), message('m-7f3a'), speak('Čeština')],
+  'message-sparse-cs': [visit('in'), menu('Messages'), fill('Message id', 'm-7f36'), press('Open'), speak('Čeština')],
   'message-ru': [visit('in'), menu('Messages'), message('m-7f39'), speak('Русский')],
   'quick-open': [quick('order')],
   'quick-open-cs': [speak('Čeština'), quick('order')],

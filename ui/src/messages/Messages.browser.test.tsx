@@ -63,6 +63,20 @@ const throughConnection: Timeline = {
   ],
 };
 
+/** Recorded as a flow of the level ends records it: the arrival and the last step, steps 1 and 2 in between not recorded. */
+const ends: Timeline = {
+  id: 'm-5',
+  flow: 'demo/orders',
+  steps: [step(1, 0, 'ingress', { wallNanos: 0 }), step(1, 3, 'send', { startedAt: '2026-11-17T10:01:00.010Z', wallNanos: 4_000_000 })],
+};
+
+/** Recorded as a flow of the level errors records it: only the step that failed. */
+const errorsOnly: Timeline = {
+  id: 'm-6',
+  flow: 'demo/orders',
+  steps: [step(1, 2, 'send', { outcome: 'FAILED', error: 'partner refused: 503' })],
+};
+
 /** m-1's audit, newest first: a view of a payload by a session, a retry by a token, and on the next page a row from before users. */
 const audited: Audited[] = [
   { id: 9, at: '2026-11-17T10:05:00Z', action: 'message.body.view', actor: 'anna', via: 'session', credential: '0123456789abcdef', detail: { step: 1, remote: '10.0.0.7' } },
@@ -81,7 +95,7 @@ const NOW = new Date('2026-11-19T08:00:00Z');
 
 /** An admin API over the two messages above, listed newest first a page at a time; every call can be replaced in a test. */
 function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
-  const byId = new Map([failedTwice, delivered, waited, throughConnection].map((t) => [t.id, t]));
+  const byId = new Map([failedTwice, delivered, waited, throughConnection, ends, errorsOnly].map((t) => [t.id, t]));
   return {
     list: vi.fn(async (_query: ListQuery, after?: string) =>
       after === undefined
@@ -465,6 +479,72 @@ describe('Messages', () => {
     await expect.element(page.getByText('Step 1 (send) of attempt 2 failed', { exact: false })).toBeVisible();
   });
 
+  test('draws a bar per step and per wait on one time axis, attempts one under another, each with its words and the failed step marked', async () => {
+    render(fakeApi());
+    await page.getByRole('button', { name: 'm-1' }).click();
+    const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+    await expect.element(timeline.getByText('Time since the arrival')).toBeVisible();
+    const first = timeline.getByRole('list', { name: 'Timeline of attempt 1', exact: true }).getByRole('listitem');
+    expect(first.elements().map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Step 0 arrival, OK: starts at 0 ns, takes 2.5 ms',
+      'Between steps: starts at 2.5 ms, takes 997.5 ms',
+      'Step 1 send, Failed: starts at 1.00 s, takes 2.5 ms',
+    ]);
+    await expect.element(first.nth(2).getByText('Failed', { exact: true })).toBeVisible();
+    // a later attempt on an axis of its own, after the wait before it
+    await expect.element(timeline.getByText('Waiting to retry: 59.00 s')).toBeVisible();
+    await expect.element(timeline.getByText('Time since the attempt started')).toBeVisible();
+    const second = timeline.getByRole('list', { name: 'Timeline of attempt 2', exact: true }).getByRole('listitem');
+    expect(second.elements().map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Step 0 arrival, OK: starts at 0 ns, takes 2.5 ms',
+      'Between steps: starts at 2.5 ms, takes 997.5 ms',
+      'Step 1 send, Failed: starts at 1.00 s, takes 2.5 ms',
+    ]);
+    // the failed step's bar is the colour of an error, the others the colour of a step
+    const bar = (item: Element) => item.querySelector<HTMLElement>('.rail8-timeline-bar')!;
+    expect(bar(first.nth(2).element()).dataset.outcome).toBe('FAILED');
+    expect(bar(first.nth(0).element()).dataset.outcome).toBe('OK');
+    // the later attempt's first step starts its own axis
+    expect(parseFloat(bar(second.nth(0).element()).style.left)).toBe(0);
+    // each row is reached with the keyboard and says its words in a tooltip
+    (first.nth(0).element() as HTMLElement).focus();
+    await expect.element(page.getByRole('tooltip').getByText('Step 0 arrival, OK: starts at 0 ns, takes 2.5 ms')).toBeVisible();
+    // the table stays under it
+    await expect.element(page.getByRole('table', { name: 'Steps of attempt 1' })).toBeVisible();
+  });
+
+  test('places each bar on the time of the message, from the start of its arrival', async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-3');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const items = page.getByRole('list', { name: 'Timeline of attempt 1', exact: true }).getByRole('listitem');
+    await expect.element(items.nth(2)).toBeVisible();
+    // validate starts 19.6 ms into the 26.2 ms of the message and takes 2.2 ms of them
+    const bar = items.nth(2).element().querySelector<HTMLElement>('.rail8-timeline-bar')!;
+    expect(parseFloat(bar.style.left)).toBeCloseTo((19.6 / 26.2) * 100, 1);
+    expect(bar.style.width).toContain(((2.2 / 26.2) * 100).toFixed(3));
+  });
+
+  test('says which steps ran without being recorded, in the timeline and the table, and why', async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-5');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+    await expect.element(timeline.getByText('Steps 1–2 not recorded')).toBeVisible();
+    await expect.element(timeline.getByText("The flow's recording settings leave out the steps marked not recorded.")).toBeVisible();
+    await expect.element(page.getByRole('table', { name: 'Steps of attempt 1' }).getByText('Steps 1–2 not recorded')).toBeVisible();
+  });
+
+  test('says when the arrival was not recorded, and measures from the first recorded step', async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-6');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+    await expect.element(timeline.getByText('Arrival and step 1 not recorded')).toBeVisible();
+    await expect.element(timeline.getByText('Time since the first recorded step')).toBeVisible();
+    expect(timeline.getByRole('listitem').nth(0).element().querySelector('.rail8-timeline-bar')).toBeNull();
+  });
+
   test('names the connection a step sent through, and the reason a connection could not serve the send', async () => {
     render(fakeApi());
     await page.getByRole('textbox', { name: 'Message id' }).fill('m-4');
@@ -493,7 +573,7 @@ describe('Messages', () => {
     await expect.element(header.getByText('Other time between steps')).toBeVisible();
     await expect.element(header.getByText('100.0 µs')).toBeVisible();
     await expect.element(header.getByText('Duration')).toBeVisible();
-    await expect.element(header.getByText('26.2 ms')).toBeVisible();
+    expect(header.getByText('Duration').element().closest('.ant-statistic')!.textContent).toContain('26.2 ms');
     // the table of the steps keys its rows without the index antd no longer passes reliably, so it warns of nothing
     expect(warned.mock.calls.map((call) => String(call[0])).filter((text) => text.includes('rowKey'))).toEqual([]);
     warned.mockRestore();

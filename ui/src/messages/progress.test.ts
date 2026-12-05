@@ -76,8 +76,8 @@ describe('account', () => {
     return { ...step(attempt, n), name, startedAt, wallNanos };
   }
 
-  /** The nanoseconds the rows of an account show: every wall time and every wait. */
-  const shown = (rows: Row[]) => rows.reduce((sum, r) => sum + (r.kind === 'wait' ? r.nanos : r.step.wallNanos), 0);
+  /** The nanoseconds the rows of an account show: every wall time, every wait and the time of the steps not recorded. */
+  const shown = (rows: Row[]) => rows.reduce((sum, r) => sum + (r.kind === 'step' ? r.step.wallNanos : r.nanos), 0);
 
   it('shows the wait of a saved message for a worker, and the rows with the other time add up to the duration', () => {
     const steps = [
@@ -90,7 +90,7 @@ describe('account', () => {
     // 09:50:08.557800 + 4.3 ms - 09:50:08.535050
     expect(totalNanos).toBe(27_050_000);
     const rows = attempts[0]!.rows;
-    expect(rows.map((r) => (r.kind === 'wait' ? `wait ${r.reason} ${r.nanos}` : r.step.name))).toEqual([
+    expect(rows.map((r) => (r.kind === 'step' ? r.step.name : r.kind === 'wait' ? `wait ${r.reason} ${r.nanos}` : 'unrecorded'))).toEqual([
       'ingress',
       'wait worker 19579000',
       'validate',
@@ -121,7 +121,7 @@ describe('account', () => {
       at(1, 2, 'send', '2026-11-20T09:50:08.003010Z', 7_000_000),
     ];
     const rows = account(steps).attempts[0]!.rows;
-    expect(rows.filter((r) => r.kind === 'wait')).toEqual([{ kind: 'wait', reason: 'between', nanos: 2_000_000 }]);
+    expect(rows.filter((r) => r.kind === 'wait')).toEqual([{ kind: 'wait', reason: 'between', at: 1_010_000, nanos: 2_000_000 }]);
   });
 
   it('shows no wait under 100 µs, even when it is 1% of the duration or more', () => {
@@ -144,9 +144,58 @@ describe('account', () => {
     ];
     const { attempts, otherNanos, totalNanos } = account(steps);
     expect(attempts.map((a) => a.attempt)).toEqual([1, 2]);
-    expect(attempts[1]!.rows).toEqual([{ kind: 'wait', reason: 'retry', nanos: 50_000 }, { kind: 'step', step: steps[2] }]);
+    expect(attempts[1]!.rows).toEqual([
+      { kind: 'wait', reason: 'retry', at: 1_010_000, nanos: 50_000 },
+      { kind: 'step', step: steps[2], at: 1_060_000 },
+    ]);
     expect(totalNanos).toBe(2_060_000);
     expect(shown(attempts.flatMap((a) => a.rows)) + otherNanos).toBe(totalNanos);
+  });
+
+  it('places each row on the time of the message, from the start of its arrival', () => {
+    const steps = [
+      at(1, 0, 'ingress', '2026-11-20T09:50:08Z', 0),
+      at(1, 1, 'validate', '2026-11-20T09:50:08.003Z', 1_000_000),
+      at(1, 2, 'send', '2026-11-20T09:50:08.004Z', 2_000_000),
+    ];
+    expect(account(steps).attempts[0]!.rows.map((r) => [r.kind, r.at])).toEqual([
+      ['step', 0],
+      ['wait', 0],
+      ['step', 3_000_000],
+      ['step', 4_000_000],
+    ]);
+  });
+
+  it('shows the steps that ran between two recorded steps as not recorded, with their time, however short', () => {
+    const steps = [
+      at(1, 0, 'ingress', '2026-11-20T09:50:08Z', 0),
+      at(1, 1, 'validate', '2026-11-20T09:50:08.000010Z', 1_000_000),
+      at(1, 4, 'send', '2026-11-20T09:50:08.001060Z', 1_000_000),
+    ];
+    const { attempts, otherNanos, totalNanos } = account(steps);
+    const rows = attempts[0]!.rows;
+    expect(rows[2]).toEqual({ kind: 'unrecorded', from: 2, to: 3, at: 1_010_000, nanos: 50_000 });
+    expect(rows.map((r) => r.kind)).toEqual(['step', 'step', 'unrecorded', 'step']);
+    expect(shown(rows) + otherNanos).toBe(totalNanos);
+  });
+
+  it('shows an arrival that was not recorded, and the steps before the first recorded one', () => {
+    const steps = [at(1, 3, 'send', '2026-11-20T09:50:08Z', 1_000_000)];
+    const { attempts, totalNanos } = account(steps);
+    expect(attempts[0]!.rows).toEqual([
+      { kind: 'unrecorded', from: 0, to: 2, at: 0, nanos: 0 },
+      { kind: 'step', step: steps[0], at: 0 },
+    ]);
+    expect(totalNanos).toBe(1_000_000);
+  });
+
+  it('claims nothing about the steps before the first recorded step of a later attempt', () => {
+    const steps = [
+      at(1, 0, 'ingress', '2026-11-20T09:50:08Z', 0),
+      at(1, 1, 'send', '2026-11-20T09:50:08.000010Z', 1_000_000),
+      at(2, 3, 'send', '2026-11-20T09:50:09Z', 1_000_000),
+    ];
+    expect(account(steps).attempts[1]!.rows.map((r) => r.kind)).toEqual(['wait', 'step']);
   });
 
   it('is empty when nothing is recorded', () => {
