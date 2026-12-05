@@ -259,6 +259,17 @@ describe('view of a file it cannot draw', () => {
     expect(drawn.problems).toEqual([{ path: ['steps', 0], message: 'a step is a mapping with a text type' }]);
     expect(drawn.nodes.find((n) => n.id === '/steps/0')).toMatchObject({ label: 'step 1', locked: expect.stringContaining('no mapping') });
   });
+
+  it.each([
+    ['', 'is required'],
+    ["title: ' Orders'\n", 'The title starts or ends with a space'],
+    ['title: "Orders\\u200Bin"\n', 'The title holds a control or format character'],
+    [`title: ${'x'.repeat(101)}\n`, 'The title is longer than 100 characters'],
+  ])('draws a flow whose title is %j, with the problem at its title', (title, message) => {
+    const drawn = view(`schemaVersion: 1\nkind: flow\n${title}id: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - type: to\n    endpoint: partner-domestic\n`, demo, en);
+    expect(drawn.readable).toBe(true);
+    expect(drawn.problems).toEqual([{ path: ['title'], message }]);
+  });
 });
 
 describe('the rules of names and processes, shared with the node', () => {

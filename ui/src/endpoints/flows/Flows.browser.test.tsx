@@ -217,6 +217,14 @@ describe('Flows', () => {
     expect(text('demo / flows').elements()).toHaveLength(0);
   });
 
+  test('heads a flow without a title Untitled flow, with its problem', async () => {
+    render(fakeFlows({ 'demo/flows/invoice.yaml': invoice.replace('title: Invoice\n', '') }));
+    await button('invoice').click();
+    await expect.element(page.getByRole('heading', { name: 'Untitled flow', level: 1 })).toBeVisible();
+    await button('Show the problems').click();
+    await expect.element(text('title: is required')).toBeVisible();
+  });
+
   test("draws the flow's steps and opens its properties below the canvas", async () => {
     await open();
     await expect.element(button('Edit')).toBeVisible();
