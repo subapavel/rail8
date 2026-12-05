@@ -63,6 +63,7 @@
   "frame.home.running": "Läuft",
   "frame.home.state": "Zustand",
   "frame.home.unread": "Ein Teil der Übersicht konnte nicht gelesen werden",
+  "frame.home.unread.all": "Die Übersicht konnte nicht gelesen werden",
   "frame.home.unread.certificates": "Die Zertifikate konnten nicht gelesen werden: {reason}",
   "frame.home.unread.connections": "Die Verbindungen konnten nicht gelesen werden: {reason}",
   "frame.home.unread.counts": "Die Zahlen der Nachrichten konnten nicht gelesen werden: {reason}",
