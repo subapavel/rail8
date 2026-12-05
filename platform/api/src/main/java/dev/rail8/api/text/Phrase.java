@@ -26,12 +26,13 @@ import java.util.regex.Pattern;
  *         "max", 1024L, "field", Ref.setting("url")), false);
  * }</pre>
  *
- * <p>An argument is a {@link Ref}, a {@code String}, a {@code Number}, a {@code Boolean} or a {@link #quote}. A placeholder
+ * <p>An argument is a {@link Ref}, a {@code String}, a number (a {@code Byte}, {@code Short}, {@code Integer} or
+ * {@code Long}, or a finite {@code Double} or {@code Float}), a {@code Boolean} or a {@link #quote}. A placeholder
  * is a brace around a name of a letter followed by letters and digits; any other brace is text. A code and the names of its
  * placeholders never change once shipped.
  *
  * <p>Making a phrase never throws. A phrase is <em>malformed</em> when a placeholder has no argument, an argument has no
- * placeholder, it has more than 16 arguments, an argument is of another type or null, or the code or the template is
+ * placeholder, it has more than 16 arguments, an argument is of another type, a number that is not finite, or null, or the code or the template is
  * missing; such a phrase is no phrase ({@link #malformed()}): it keeps its English text, as far as its arguments fill it,
  * a throwable made with it carries no phrase, and the node logs one warning per code.
  *
@@ -174,7 +175,12 @@ public final class Phrase {
                     values.put(name, valueOf(r));
                 }
                 case String s -> values.put(name, s);
-                case Number n -> values.put(name, n);
+                case Byte n -> values.put(name, n);
+                case Short n -> values.put(name, n);
+                case Integer n -> values.put(name, n);
+                case Long n -> values.put(name, n);
+                case Double n when Double.isFinite(n) -> values.put(name, n);
+                case Float n when Float.isFinite(n) -> values.put(name, n);
                 case Boolean b -> values.put(name, b);
                 case Quote q -> values.put(name, q);
                 case null, default -> wrong = "the argument " + name + " is of no argument's type";
@@ -296,8 +302,9 @@ public final class Phrase {
      * The copy to store or send: {@code scrub} replaces secrets in the template, every text and quote, and the cause's;
      * then texts and quotes are cut to 2048 characters, keys to 256, lists to 256 entries and the template to 512; then,
      * while the whole is over 8 KiB of JSON, the longest text or quote is halved, down to 16 characters, and at last the
-     * cause is dropped. A phrase that still does not fit, or whose {@code scrub} throws, is malformed and keeps only what
-     * was scrubbed. Never throws.
+     * cause is dropped. A phrase that still does not fit, as its refs alone are too long, or whose {@code scrub} throws,
+     * is malformed and its English text is its code. A malformed phrase stays malformed, its English text scrubbed. Never
+     * throws.
      */
     public Phrase scrubbed(UnaryOperator<String> scrub) {
         try {
