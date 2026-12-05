@@ -1,8 +1,7 @@
-import { ReloadOutlined } from '@ant-design/icons';
-import { Alert, Button, Tooltip } from 'antd';
+import { Alert, Button } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useText, type Texts } from '../language';
-import { StateTag } from '../rows';
+import { ActionIcon, StateTag } from '../rows';
 import { ReadSpinner } from '../ReadSpinner';
 import type { ConnectionUse, SystemConnection, SystemEntry, SystemList, SystemsApi } from './api';
 
@@ -86,13 +85,13 @@ export function NotRead({ read, refresh }: { read: Read; refresh: () => void }):
   return null;
 }
 
-/** Refresh, as the icon button a page puts first in its corner. */
+/** Refresh, as the button with its icon and its text a page puts first in its corner. */
 export function RefreshButton({ onClick }: { onClick: () => void }) {
   const { t } = useText();
   return (
-    <Tooltip title={t('systems.refresh')}>
-      <Button aria-label={t('systems.refresh')} icon={<ReloadOutlined aria-hidden />} onClick={onClick} />
-    </Tooltip>
+    <Button icon={<ActionIcon name="refresh" />} onClick={onClick}>
+      {t('systems.refresh')}
+    </Button>
   );
 }
 
