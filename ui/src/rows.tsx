@@ -6,6 +6,7 @@ import {
   EditOutlined,
   EllipsisOutlined,
   ExclamationCircleOutlined,
+  HistoryOutlined,
   FieldStringOutlined,
   FileProtectOutlined,
   IdcardOutlined,
@@ -43,6 +44,7 @@ const ACTION_ICONS = {
   token: KeyOutlined,
   revoke: DisconnectOutlined,
   endSessions: LogoutOutlined,
+  older: HistoryOutlined,
 } satisfies Record<string, ComponentType<{ 'aria-hidden'?: boolean }>>;
 
 /** The name of an action that has an icon. */
