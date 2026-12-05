@@ -69,14 +69,21 @@ export function nanosBetween(from: string, to: string): number {
 /** Why a message waited before a step: saved after its arrival until a worker took it, before an attempt after the first, or between two steps. */
 export type WaitReason = 'worker' | 'retry' | 'between';
 
-/** A row of an attempt's timeline: a recorded step, or the time from the end of the row before it to the start of the next step. */
-export type Row = { kind: 'step'; step: StepRecord } | { kind: 'wait'; reason: WaitReason; nanos: number };
+/**
+ * A row of an attempt's timeline, each at `at`, the nanoseconds from the start of the message's arrival: a recorded step;
+ * the time from the end of the row before it to the start of the next step; or the steps `from` to `to` that ran but were
+ * not recorded, with the time between the recorded steps around them (none for an arrival that was not recorded).
+ */
+export type Row =
+  | { kind: 'step'; step: StepRecord; at: number }
+  | { kind: 'wait'; reason: WaitReason; at: number; nanos: number }
+  | { kind: 'unrecorded'; from: number; to: number; at: number; nanos: number };
 
 /** A message's whole duration, row by row. */
 export interface Account {
   /** The attempts in order, each with its steps in step order and the waits shown between them. */
   attempts: { attempt: number; rows: Row[] }[];
-  /** The time no row shows: the total less every wall time and every wait shown. */
+  /** The time no row shows: the total less every wall time, every wait shown and the time of the steps not recorded. */
   otherNanos: number;
   /** From the start of the arrival to the end of the step that started last, as the list of messages has it. */
   totalNanos: number;
@@ -87,8 +94,10 @@ export const WAIT_SHOWN_NANOS = 100_000;
 
 /**
  * The rows of `steps` with the waits between them that matter: a wait before the first step of a later attempt always, any
- * other wait when it is at least {@link WAIT_SHOWN_NANOS} and 1% of the duration. The wall times, the waits and the other
- * time add up to the duration.
+ * other wait when it is at least {@link WAIT_SHOWN_NANOS} and 1% of the duration. Steps run in the order of their numbers,
+ * so a number missing between two recorded steps of one attempt, or before the first recorded step of the first attempt,
+ * is a step that ran and was not recorded: it always has its row. The wall times, the waits, the time of the steps not
+ * recorded and the other time add up to the duration.
  */
 export function account(steps: readonly StepRecord[]): Account {
   const attempts = byAttempt(steps);
@@ -101,21 +110,27 @@ export function account(steps: readonly StepRecord[]): Account {
   });
   const totalNanos = Math.max(0, nanosBetween(arrival.startedAt, last.startedAt) + last.wallNanos);
   const threshold = Math.max(WAIT_SHOWN_NANOS, totalNanos / 100);
+  const since = (step: StepRecord) => nanosBetween(arrival.startedAt, step.startedAt);
 
   let previous: StepRecord | undefined;
   let shown = 0;
   const rows = attempts.map(({ attempt, steps: recorded }) => {
     const out: Row[] = [];
     recorded.forEach((step, i) => {
+      if (i === 0 && attempt === 1 && step.step > 0) out.push({ kind: 'unrecorded', from: 0, to: step.step - 1, at: 0, nanos: 0 });
       if (previous !== undefined) {
+        const at = since(previous) + previous.wallNanos;
         const nanos = nanosBetween(previous.startedAt, step.startedAt) - previous.wallNanos;
         const retry = i === 0;
-        if (nanos > 0 && (retry || nanos >= threshold)) {
-          out.push({ kind: 'wait', reason: retry ? 'retry' : previous.name === INGRESS ? 'worker' : 'between', nanos });
+        if (!retry && step.step > previous.step + 1) {
+          out.push({ kind: 'unrecorded', from: previous.step + 1, to: step.step - 1, at, nanos: Math.max(0, nanos) });
+          shown += Math.max(0, nanos);
+        } else if (nanos > 0 && (retry || nanos >= threshold)) {
+          out.push({ kind: 'wait', reason: retry ? 'retry' : previous.name === INGRESS ? 'worker' : 'between', at, nanos });
           shown += nanos;
         }
       }
-      out.push({ kind: 'step', step });
+      out.push({ kind: 'step', step, at: since(step) });
       shown += step.wallNanos;
       previous = step;
     });

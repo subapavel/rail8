@@ -1372,11 +1372,17 @@ are of different versions. Choosing a count narrows the list to that status, and
 every status. The page reads the list and the counts in two requests, which the browser neither answers
 from its cache nor keeps. A message's tab is a detail page: its header holds the flow, the start, the
 number of attempts and the time between steps that no row shows, and at its right the state of the latest
-attempt and the message's duration, the duration of the list. Below, one card per attempt shows it step by
-step: outcome, start, wall and CPU time, payload size and error; `ingress` times nothing and shows no wall
-or CPU time. Between two steps a row shows the time the message waited when it is at least 100 µs and 1%
-of its duration (saved and waiting for a worker after `ingress`, or between steps), and before a later
-attempt always (waiting to retry). The Payloads card lists the payload after every step; a kept one opens
+attempt and the message's duration, the duration of the list. Below, the Timeline card draws each attempt
+on a time axis of its own, like a browser's network panel: a bar per step, per wait and per run of steps not
+recorded, the failed step in the colour of an error and named Failed, each row reached with the keyboard and
+saying where it starts and how long it takes; the wait before a later attempt is a line between them. Then
+one card per attempt shows it step by step: outcome, start, wall and CPU time, payload size and error;
+`ingress` times nothing and shows no wall or CPU time. Between two steps a row shows the time the message
+waited when it is at least 100 µs and 1% of its duration (saved and waiting for a worker after `ingress`, or
+between steps), and before a later attempt always (waiting to retry). Steps run in the order of their numbers,
+so a number missing between two recorded steps of an attempt, or before the first recorded step of the first
+attempt, is a step that ran and was not recorded: its row says so, with the time between the recorded steps
+around it, and the timeline says that the flow's recording settings left it out. The Payloads card lists the payload after every step; a kept one opens
 in its row (its first MiB), read only then, and its size in the step's row opens it there too. When the
 latest attempt failed, its error is shown above the cards and the header offers Restart
 (`POST /admin/dlq/{id}/retry`).
