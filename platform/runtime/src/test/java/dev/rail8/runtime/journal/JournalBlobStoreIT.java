@@ -437,7 +437,7 @@ class JournalBlobStoreIT {
         assertEquals(List.of("m-done-1"), claimed.stream().map(WorkQueue.Item::messageId).toList(), "fixture: the oldest item claimed");
         assertEquals(firstBytes, opened(a.blobs, first.body().key()).result(), "witness: its body reads while its item is there");
 
-        WorkQueue.Completion next = queue.completeAndTakeNext(claimed.getFirst().seq(), claimed.getFirst().attempts(), "w-1", Duration.ofMinutes(5)).await();
+        WorkQueue.Completion next = queue.completeAndTakeNext(claimed.getFirst().seq(), claimed.getFirst().flow(), claimed.getFirst().partitionKey(), claimed.getFirst().attempts(), "w-1", Duration.ofMinutes(5)).await();
         assertTrue(next.completed(), "fixture: completed");
         assertEquals(Optional.of("m-done-2"), next.next().map(WorkQueue.Item::messageId), "fixture: and the next of its key taken");
         Future<Buffer> afterTakeNext = opened(a.blobs, first.body().key());

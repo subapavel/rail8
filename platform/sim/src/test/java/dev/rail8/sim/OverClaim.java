@@ -32,8 +32,8 @@ final class OverClaim implements World {
                 return sim.claim(workerId, flow, max + 1, lease, holding);   // THE DEFECT
             }
             @Override public Future<Boolean> complete(long seq, int attempts) { return sim.complete(seq, attempts); }
-            @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
-                return sim.completeAndTakeNext(seq, attempts, workerId, lease);
+            @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
+                return sim.completeAndTakeNext(seq, flow, partitionKey, attempts, workerId, lease);
             }
             @Override public Future<Boolean> renew(long seq, int attempts, Duration lease) { return sim.renew(seq, attempts, lease); }
             @Override public Future<Boolean> defer(long seq, int attempts, Duration delay) { return sim.defer(seq, attempts, delay); }

@@ -71,7 +71,7 @@ class PgWorkQueueEventSourcesIT {
     WorkQueue.Completion completeFirst(PgWorkQueue queue) {
         List<WorkQueue.Item> taken = queue.claim("node-a", "orders", 1, LEASE).await();
         assertEquals(1, taken.size(), "fixture: node-a holds the first row");
-        return queue.completeAndTakeNext(taken.get(0).seq(), taken.get(0).attempts(), "node-a", LEASE).await();
+        return queue.completeAndTakeNext(taken.get(0).seq(), taken.get(0).flow(), taken.get(0).partitionKey(), taken.get(0).attempts(), "node-a", LEASE).await();
     }
 
     @Test
@@ -82,6 +82,23 @@ class PgWorkQueueEventSourcesIT {
         assertTrue(c.completed());
         assertEquals(Optional.empty(), c.next(), "m-2's body lies on node-b: node-a cannot take it");
         assertEquals(Optional.of("node-b"), c.nextNode(), "and names node-b, whose journal holds it");
+    }
+
+    /** A fast path that landed and named the node of the key's next row answers stale when sent again, and leaves that row as it is. */
+    @Test
+    void aLandedFastPathThatNamedANodeIsStaleWhenSentAgain() {
+        row("m-1", "K", "node-a");
+        long far = row("m-2", "K", "node-b");
+        List<WorkQueue.Item> taken = onA.claim("node-a", "orders", 1, LEASE).await();
+        WorkQueue.Item first = taken.get(0);
+        assertEquals(Optional.of("node-b"), onA.completeAndTakeNext(first.seq(), "orders", "K", first.attempts(), "node-a", LEASE).await().nextNode(),
+                "fixture: m-2 is node-b's");
+
+        assertEquals(WorkQueue.Completion.STALE, onA.completeAndTakeNext(first.seq(), "orders", "K", first.attempts(), "node-a", LEASE).await(),
+                "nothing was taken: nothing to answer again, and the node is not named again");
+        Row m2 = pool.preparedQuery("select attempts, locked_by from work where seq = $1").execute(Tuple.of(far)).await().iterator().next();
+        assertEquals(List.of(0, "none"), List.of(m2.getInteger("attempts"), java.util.Objects.requireNonNullElse(m2.getString("locked_by"), "none")),
+                "m-2 untouched");
     }
 
     @Test

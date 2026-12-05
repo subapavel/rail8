@@ -179,14 +179,14 @@ class FlowWorkerFastPathTest {
                     + (r.succeeded() ? r.result() : "failed")));
         }
 
-        @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
+        @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
             Throwable failure = failNextTake.getAndSet(null);
             if (failure != null) {
                 events.add("take " + seq + "@" + attempts + " -> failed");
                 return Future.failedFuture(failure);
             }
             Promise<Void> hold = holdNextTake.getAndSet(null);
-            Future<Completion> answered = inner.completeAndTakeNext(seq, real(seq, attempts), workerId, lease);
+            Future<Completion> answered = inner.completeAndTakeNext(seq, flow, partitionKey, real(seq, attempts), workerId, lease);
             if (hold != null) {
                 answered = answered.andThen(r -> takesHeld.incrementAndGet()).compose(c -> hold.future().map(c));
             }
@@ -520,13 +520,11 @@ class FlowWorkerFastPathTest {
 
     /**
      * A1's fast path completes A1 and leases A2 to w1 (attempt 1), but its answer is late: before it reaches the worker, A2's
-     * lease runs out and a claim of w1 hands A2 out again (attempt 2), and the worker runs it. When the take's answer arrives,
-     * that run goes on and A1's chain ends there: A2 runs once in w1, not a second time in A1's slot; the claim's run settles A2
-     * under its own attempt, and once all is done the worker runs nothing (a poll asks for its whole max). Both claims answered
-     * less than they asked: no chain end claims (D-121 A6; until P2-16a each chain's end polled).
+     * lease runs out and w1 claims. The claim skips A2, which A1's unanswered settle took. When the take's answer arrives, A2 runs
+     * once, in A1's slot, under attempt 1. Both claims answered less than they asked: no chain end claims.
      */
     @Test
-    void aTakenItemAClaimStartedFirstIsNotRunTwice() throws Exception {
+    void aTakenItemWhoseAnswerIsLateIsNotClaimedMeanwhile() throws Exception {
         FlowBuilder b = l.builder();
         FlowDefinition def = Line.def(4, STEPS);
         Delivery delivery = b.delivery(def, NO_FILES);
@@ -540,42 +538,30 @@ class FlowWorkerFastPathTest {
         first.release();
         first.joined();
         until(() -> l.queue.takesHeld() == 1, () -> "A1's fast path answered by the queue, its answer held: " + l.queue.events());
-        assertEquals(List.of("claim w1 -> [1@1]"), l.queue.events(), "fixture: the take's answer has not reached the worker");
         assertEquals(1, l.attemptsOf(2), "fixture: the take leased A2 under attempt 1");
-        assertEquals(Optional.of("w1"), l.rows.leaseHolder(2));
 
         l.rt.clock().advance(LEASE.plus(TICK));   // A2's lease from the take ran out: nothing of w1 renews it yet
-        Future<Integer> again = w1.poll();
-        RunGate.Run claimed = runOf(a2);
-        assertEquals(List.of("claim w1 -> [1@1]", "claim w1 -> [2@2]"), l.queue.events(), "fixture: w1's claim hands A2 out again, first");
+        assertEquals(0, w1.poll().await(5, SECONDS), "w1's claim skips A2: A1's settle, which took it, is unanswered");
+        assertEquals(List.of("claim w1 -> [1@1]", "claim w1 -> []"), l.queue.events());
 
         take.complete();
-        until(() -> round.isComplete() || l.gate.runsOf(a2.id()).size() > 1,
-                () -> "A1's chain ends at the take's answer, or A2 runs a second time: " + l.gate.runs() + "; " + l.queue.events());
-        assertEquals(1, l.gate.runsOf(a2.id()).size(), "A2 runs once in w1, the claim's run: " + l.gate.runs());
-        assertEquals(1, round.await(5, SECONDS), "A1's chain ended at the take's answer: its round is done");
-        assertEquals(List.of(), l.gate.overlaps(), "no message ran twice at once");
-
-        claimed.release();
-        assertEquals(1, again.await(5, SECONDS), "the claim's round ends with A2's run");
-        claimed.joined();
-        until(() -> l.recorded.claimsInFlight() == 0 && l.rows.size() == 0, () -> "both chains ended: " + l.queue.events());
-        assertEquals(List.of("claim w1 -> [1@1]", "claim w1 -> [2@2]", "take 1@1 -> 2@1", "take 2@2 -> none"),
-                l.queue.events(), "A1's chain ends at the late answer; A2 is settled by the claim's run, under attempt 2; no chain end claims");
+        RunGate.Run second = runOf(a2);
+        second.release();
+        assertEquals(1, round.await(5, SECONDS), "A1's chain ran A2 and ended");
+        second.joined();
+        until(() -> l.recorded.claimsInFlight() == 0 && l.rows.size() == 0, () -> "the chain ended: " + l.queue.events());
+        assertEquals(List.of("claim w1 -> [1@1]", "claim w1 -> []", "take 1@1 -> 2@1", "take 2@1 -> none"), l.queue.events(),
+                "A2 ran in A1's slot under attempt 1; no chain end claims");
         assertEquals(List.of(a1.id(), a2.id()), l.sentIds(), "A2 sent once");
-        assertEquals(0, l.rows.size());
         assertEquals(0, w1.staleSettles());
-        assertEquals(0, w1.poll().await(5, SECONDS));
-        List<RecordingWorkQueue.ClaimCall> claims = l.recorded.claims();
-        assertEquals(4, claims.get(claims.size() - 1).max, "nothing runs: the claim asks for the whole max: " + claims);
     }
 
     /**
-     * A fast path that fails, the rows untouched, is sent again a second later as a plain complete, never as a fast path: A1 is
-     * completed and nothing is taken with it; the round succeeds, and the chain's end claims A2, which runs once.
+     * A fast path that fails, the rows untouched, is sent again a second later as the same call: A1 is completed and A2 taken with it,
+     * in the same chain; the round succeeds and A2 runs once.
      */
     @Test
-    void aFailedFastPathIsSentAgainAsAPlainComplete() throws Exception {
+    void aFailedFastPathIsSentAgainAsTheSameCall() throws Exception {
         FlowBuilder b = l.builder();
         FlowDefinition def = Line.def(4, STEPS);
         Delivery delivery = b.delivery(def, NO_FILES);
@@ -589,13 +575,13 @@ class FlowWorkerFastPathTest {
         until(() -> !logs.at(Level.WARNING, "sent again under the same attempt").isEmpty(), () -> "the fast path failed: " + l.queue.events());
         l.rt.clock().advance(Duration.ofSeconds(1));
         until(round::isComplete, () -> "the round ends: " + l.queue.events());
-        assertTrue(round.succeeded(), "the plain complete sent again landed: " + round);
-        until(() -> l.rows.size() == 0 && w1.unsettled() == 0, () -> "A2 claimed and run: " + l.queue.events());
+        assertTrue(round.succeeded(), "the fast path sent again landed: " + round);
+        until(() -> l.rows.size() == 0 && w1.unsettled() == 0, () -> "A2 run: " + l.queue.events());
 
         l.gate.joinPassed();
-        assertEquals(List.of("take 1@1 -> failed", "complete 1@1 -> true", "take 2@1 -> none"), l.queue.settles(),
-                "A1 sent again as a plain complete; A2's own chain by the fast path");
-        assertTrue(l.queue.claims().contains("claim w1 -> [2@1]"), "A2 handed out by a claim, once: " + l.queue.claims());
+        assertEquals(List.of("take 1@1 -> failed", "take 1@1 -> 2@1", "take 2@1 -> none"), l.queue.settles(),
+                "A1 sent again as the same call, which took A2");
+        assertEquals(List.of("claim w1 -> [1@1]"), l.queue.claims(), "A2 handed out by the fast path, not by a claim");
         assertEquals(List.of(a1.id(), a2.id()), l.sentIds(), "each message ran once");
         assertEquals(0, w1.staleSettles());
     }

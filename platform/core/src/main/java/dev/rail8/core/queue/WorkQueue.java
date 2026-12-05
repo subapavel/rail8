@@ -289,7 +289,9 @@ public interface WorkQueue {
 
     /**
      * {@link #claim(String, String, int, Duration)}, skipping the rows whose seq {@code holding} answers: the rows the caller's node
-     * still holds, from their hand-out until their settle answered. The queue asks {@code holding} once per claim, as late as it
+     * still holds, from their hand-out until their settle answered. It skips too a row that a {@linkplain #completeAndTakeNext fast
+     * path} of one of those rows handed out, even once its lease ran out: while that settle is unanswered, the row it may have leased
+     * stays with it. The queue asks {@code holding} once per claim, as late as it
      * can: once the claim is about to read the rows, so a row handed out on the node until then is skipped. A {@code holding} that
      * throws or answers null fails the claim; an empty set skips nothing. A queue that wraps another passes {@code holding} on
      * without asking it.
@@ -337,11 +339,28 @@ public interface WorkQueue {
 
     /**
      * Same-key fast path, under the same condition as {@link #complete}: completes {@code seq} and, if it had a key, leases the
-     * next row of that key to the same worker in the same round-trip, so a busy partition never waits for a new claim round.
-     * {@link Completion#STALE} when the caller no longer holds {@code seq} (a row without a holder included): nothing is completed
-     * and nothing taken.
+     * next row of that key to {@code workerId} in the same round-trip, counting one attempt (and one doubt when an earlier holder
+     * left that row unsettled), so a busy partition never waits for a new claim round. That hand-out records that the completion
+     * of ({@code seq}, {@code attempts}) made it.
+     *
+     * <p>The call is safe to send again under the same token after an answer was lost. When {@code seq}'s row is not the caller's
+     * (deleted, or carrying another token) and {@code partitionKey} is not null, the answer is {@link Completion#done done(next)}
+     * when the oldest row of ({@code flow}, {@code partitionKey}) was handed out by the completion of ({@code seq},
+     * {@code attempts}) to {@code workerId} and has not since been handed out again, deferred, released, held, stopped or lost:
+     * the same hand-out, with the same attempts and doubts and nothing counted, its lease set to {@code lease} from now (which
+     * revives it if it ran out). Otherwise the answer is {@link Completion#STALE}: nothing is completed and nothing taken. Any
+     * number of calls under one token hand out at most one row per completion. A completion that took nothing and named a
+     * {@link Completion#nextNode() next node} is not answered again: a call sent after it answers STALE.
+     *
+     * @param seq the row to complete
+     * @param flow the row's flow, which the queue cannot read once the row is deleted
+     * @param partitionKey the row's partition key, null for a row without one
+     * @param attempts the caller's fencing token: the attempts the row was handed out with
+     * @param workerId the worker the next row is leased to
+     * @param lease the next row's lease, from now; a negative one fails the call
+     * @return the completion, or a failed future on a database error: each call lands as a whole or not at all
      */
-    Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease);
+    Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease);
 
     /**
      * Extends the lease of {@code seq} to {@code lease} from now, while the row exists, is not held and was last

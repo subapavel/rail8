@@ -38,6 +38,16 @@ class InMemoryWorkQueueContractTest extends WorkQueueContract {
     }
 
     @Override
+    protected boolean lose(long seq) {
+        return false;   // the in-memory queue holds no bodies
+    }
+
+    @Override
+    protected boolean handOutAsAnEarlierVersion(long seq, String workerId) {
+        return false;   // the in-memory queue has no earlier version
+    }
+
+    @Override
     protected Dlq dlq() {
         return dlq;
     }

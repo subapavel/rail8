@@ -27,7 +27,10 @@ import java.util.function.Supplier;
  * {@link InMemoryMembership}, a restarted node's own rows only after its old lease's end), the same attempts, doubts and
  * fencing, and leases timed by an injected {@link Clock}. Its parked rows live in an {@link InMemoryDlq}, so a
  * {@linkplain #stop stop} writes the parked row and holds the work row in one step, as the Postgres queue does in one
- * statement; {@link InMemoryFailedMessages} retries and cancels over the two. Single process only and meant for tests:
+ * statement; {@link InMemoryFailedMessages} retries and cancels over the two. A row the same-key fast path hands out records the
+ * completion that made it (the completed row's seq and token), as the Postgres queue's {@code taken_after_*} columns do: only that
+ * fast path writes the record, only a claim clears it, and the claim skips such a row while its completion's seq is held. Single
+ * process only and meant for tests:
  * state whose loss loses messages belongs in Postgres.
  *
  * @since 0.1
@@ -43,6 +46,8 @@ public final class InMemoryWorkQueue implements WorkQueue {
         Instant stoppedAt;    // null: not stopped; else held too
         Instant availableAt;  // null: due; else not claimed before this instant (a deferred row)
         FailedMessages.Event cancelled;   // null: not marked; else the operator's cancel it is marked with
+        long takenAfterSeq;   // the completed row whose fast path last handed this one out; meaningful only while takenAfterAttempts > 0
+        int takenAfterAttempts;   // that completion's token; 0: handed out by a claim or an insert, or never
         Row(Item item) { this.item = item; }
     }
 
@@ -109,8 +114,9 @@ public final class InMemoryWorkQueue implements WorkQueue {
         List<Item> taken = new ArrayList<>();
         for (Row r : rows.values()) {
             if (taken.size() >= max) break;
-            if (!r.item.flow().equals(flow) || skip.contains(r.item.seq()) || r.heldAt != null || notDue(r, now) || live(r, now) || !eligible(r) || !released(r, workerId, now)) continue;
+            if (!r.item.flow().equals(flow) || skip.contains(r.item.seq()) || (r.takenAfterAttempts > 0 && skip.contains(r.takenAfterSeq)) || r.heldAt != null || notDue(r, now) || live(r, now) || !eligible(r) || !released(r, workerId, now)) continue;
             taken.add(take(r, workerId, now, lease));
+            r.takenAfterAttempts = 0;   // a claim's hand-out: no fast path made it
         }
         return Future.succeededFuture(taken);
     }
@@ -121,17 +127,50 @@ public final class InMemoryWorkQueue implements WorkQueue {
         return Future.succeededFuture(true);
     }
 
-    @Override public synchronized Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
+    /**
+     * Completes and takes the key's oldest row, recording the completion on it; a call whose row is not the caller's answers that row
+     * again when this completion handed it out to {@code workerId} and nothing moved it since (see {@link #retaken}).
+     */
+    @Override public synchronized Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId,
+                                                                        Duration lease) {
         Row done = rows.get(seq);
-        if (!settles(done, attempts)) return Future.succeededFuture(Completion.STALE);
+        Instant now = clock.instant();
+        if (!settles(done, attempts)) return Future.succeededFuture(retaken(seq, flow, partitionKey, attempts, workerId, now, lease));
         rows.remove(seq);
         if (done.item.partitionKey() == null) return Future.succeededFuture(Completion.done(Optional.empty()));
-        Instant now = clock.instant();
-        for (Row r : rows.values()) {   // seq order: the first row of the key is its oldest, and only the oldest is ever leased
-            if (!r.item.flow().equals(done.item.flow()) || !done.item.partitionKey().equals(r.item.partitionKey())) continue;
-            return Future.succeededFuture(Completion.done(Optional.of(take(r, workerId, now, lease))));   // not yet handed out: only a key's oldest row ever is
+        Row next = oldest(done.item.flow(), done.item.partitionKey());
+        if (next == null) return Future.succeededFuture(Completion.done(Optional.empty()));
+        Item taken = take(next, workerId, now, lease);   // not yet handed out: only a key's oldest row ever is
+        next.takenAfterSeq = seq;
+        next.takenAfterAttempts = attempts;
+        return Future.succeededFuture(Completion.done(Optional.of(taken)));
+    }
+
+    /**
+     * The answer to a fast path whose row is not the caller's: the key's oldest row again, its lease set to {@code lease} from
+     * {@code now} and nothing counted, when the completion of ({@code seq}, {@code attempts}) handed it out to {@code workerId} and it
+     * is still leased to that worker and not held (a stop holds it too); else {@link Completion#STALE}. A claim, a defer, a release
+     * or an operator's retry in place would have cleared the record or the holder.
+     */
+    private Completion retaken(long seq, String flow, String partitionKey, int attempts, String workerId, Instant now, Duration lease) {
+        if (partitionKey == null) return Completion.STALE;
+        Row r = oldest(flow, partitionKey);
+        if (r == null || r.takenAfterAttempts == 0 || r.takenAfterSeq != seq || r.takenAfterAttempts != attempts || !workerId.equals(r.lockedBy)
+                || r.heldAt != null) {
+            return Completion.STALE;
         }
-        return Future.succeededFuture(Completion.done(Optional.empty()));
+        r.lockedUntil = now.plus(lease);
+        Item i = r.item;
+        return Completion.done(Optional.of(new Item(i.seq(), i.messageId(), i.flow(), i.step(), i.partitionKey(), i.attempts(), i.doubts(), i.maxAttempts(),
+                mark(r))));   // with the mark it carries now, as a renewal tells it
+    }
+
+    /** The oldest row of ({@code flow}, {@code partitionKey}), null when it has none. */
+    private Row oldest(String flow, String partitionKey) {
+        for (Row r : rows.values()) {   // seq order: the first row of the key is its oldest
+            if (r.item.flow().equals(flow) && partitionKey.equals(r.item.partitionKey())) return r;
+        }
+        return null;
     }
 
     @Override public synchronized Future<Boolean> renew(long seq, int attempts, Duration lease) {

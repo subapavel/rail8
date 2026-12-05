@@ -22,9 +22,9 @@ class ReorderingFastPathTest {
     private static List<String> script(WorkQueue q) {
         for (String id : List.of("m-1", "m-2", "m-3")) q.enqueue(id, "alo", 1, "k").await();
         Item first = q.claim("a", "alo", 4, LEASE).await().getFirst();
-        Item next = q.completeAndTakeNext(first.seq(), first.attempts(), "a", LEASE).await().next().orElseThrow();
+        Item next = q.completeAndTakeNext(first.seq(), first.flow(), first.partitionKey(), first.attempts(), "a", LEASE).await().next().orElseThrow();
         List<Item> meanwhile = q.claim("b", "alo", 4, LEASE).await();
-        Item last = q.completeAndTakeNext(next.seq(), next.attempts(), "a", LEASE).await().next().orElseThrow();
+        Item last = q.completeAndTakeNext(next.seq(), next.flow(), next.partitionKey(), next.attempts(), "a", LEASE).await().next().orElseThrow();
         return List.of(first.messageId(), next.messageId(), Integer.toString(meanwhile.size()), last.messageId());
     }
 

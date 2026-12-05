@@ -202,8 +202,8 @@ class FlowWorkerLateSettleTest {
         @Override public Future<Boolean> complete(long seq, int attempts) { return gated("complete", () -> rows.complete(seq, attempts)); }
         @Override public Future<Completion> completeRow(long seq, int attempts) { return gated("row", () -> rows.completeRow(seq, attempts)); }
         @Override public Future<Completion> completeUnkeyed(long seq, int attempts) { return gated("unkeyed", () -> rows.completeUnkeyed(seq, attempts)); }
-        @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
-            return gated("take", () -> rows.completeAndTakeNext(seq, attempts, workerId, lease)).onSuccess(c -> c.next().ifPresent(handedOut::add));
+        @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
+            return gated("take", () -> rows.completeAndTakeNext(seq, flow, partitionKey, attempts, workerId, lease)).onSuccess(c -> c.next().ifPresent(handedOut::add));
         }
         @Override public Future<Boolean> renew(long seq, int attempts, Duration lease) { return rows.renew(seq, attempts, lease); }
         @Override public Future<Renewal> renewRow(long seq, int attempts, Duration lease) { return rows.renewRow(seq, attempts, lease); }
@@ -621,11 +621,11 @@ class FlowWorkerLateSettleTest {
     }
 
     /**
-     * A fast path that fails once, the rows untouched, is sent again as a plain complete: it takes nothing, and the key's next item is
-     * claimed once the chain ended and runs once.
+     * A fast path that fails once, the rows untouched, is sent again as the same call: it completes the item and takes the key's next
+     * one, which runs in the same chain, once.
      */
     @Test
-    void aFailedFastPathIsSentAgainAsAPlainCompleteAndTheKeysNextItemIsClaimed() {
+    void aFailedFastPathIsSentAgainAsTheSameCallAndTakesTheKeysNextItem() {
         queued("K");
         queued("K");
         queue.failNext("take", new IllegalStateException("the statement failed"));
@@ -635,7 +635,7 @@ class FlowWorkerLateSettleTest {
 
         rt.clock().advance(Duration.ofSeconds(1));
         until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "both items ran and completed: " + queue.calls);
-        assertEquals(List.of("claim", "take", "row", "claim"), queue.calls.subList(0, 4), "sent again as a plain complete, then the key claimed");
+        assertEquals(List.of("claim", "take", "take", "take"), queue.calls.subList(0, 4), "sent again as a fast path, which took the next item");
         assertEquals(List.of(1, 1), queue.handedOut.stream().map(WorkQueue.Item::attempts).toList(), "each handed out once: " + queue.handedOut);
         assertEquals(2, gate.entered(), "each message ran once");
         assertEquals(0, w.staleSettles());
@@ -643,11 +643,36 @@ class FlowWorkerLateSettleTest {
 
     /**
      * A fast path whose answer is lost after it landed: it completed the item and leased the key's next row to this worker unseen.
-     * The plain complete sent again answers stale (INFO, not counted); the lease-end wake claims the next row once its lease ran
-     * out, and it runs once.
+     * Sent again, it answers that same hand-out, which runs at once at its first attempt: with no retries (a bound of one hand-out)
+     * it runs once and is never parked.
      */
     @Test
-    void aFastPathWhoseAnswerWasLostArmsTheLeaseEndWakeAndTheNextItemRunsOnce() {
+    void aFastPathWhoseAnswerWasLostRunsTheItemItTookOnceAtABoundOfOne() {
+        queued("K");
+        String next = queued("K");
+        queue.loseNext("take", new IllegalStateException("the connection was lost before the answer"));
+        FlowWorker w = worker(5, 0, List.of(RunGate.STEP), RETRY, Duration.ofHours(1));
+        gate.open();
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the fast path's answer was lost: " + queue.calls);
+        assertEquals(1, rows.size(), "the lost fast path completed the first item and leased the next");
+
+        rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the next item ran in the chain: " + queue.calls);
+        assertEquals(List.of("claim", "take", "take", "take"), queue.calls.subList(0, 4), "the same call sent again; then the next item's own fast path");
+        assertEquals(2, gate.entered(), "each message ran once");
+        WorkQueue.Item taken = queue.handedOut.getLast();
+        assertEquals(List.of(next, 1, 0), List.of(taken.messageId(), taken.attempts(), taken.doubts()), "its first hand-out, not counted again: " + taken);
+        assertEquals(Optional.empty(), dlq.get(next).await(), "never parked");
+        assertEquals(List.of(0L, 1L), List.of(w.staleSettles(), w.resentSettles()));
+    }
+
+    /**
+     * A fast path whose answer is lost after it landed, and whose next item is held before the call is sent again: that call answers
+     * stale, logged at INFO and not counted.
+     */
+    @Test
+    void aStaleAnswerToAFastPathSentAgainIsNotCounted() {
         queued("K");
         queued("K");
         queue.loseNext("take", new IllegalStateException("the connection was lost before the answer"));
@@ -655,18 +680,47 @@ class FlowWorkerLateSettleTest {
         gate.open();
         w.start();
         until(() -> resendWarnings().size() == 1, () -> "the fast path's answer was lost: " + queue.calls);
-        assertEquals(1, rows.size(), "the lost fast path completed the first item and leased the next");
+        WorkQueue.Item leased = rows.snapshot().getFirst();
+        assertTrue(rows.hold(leased.seq(), leased.attempts()).await(), "fixture: the next item held before the call is sent again");
 
         rt.clock().advance(Duration.ofSeconds(1));
-        until(() -> w.unsettled() == 0, () -> "the plain complete sent again answered: " + queue.calls);
-        assertEquals(0, w.staleSettles());
-        assertEquals(1, gate.entered(), "the next item is leased, unseen, and not run yet");
+        until(() -> w.unsettled() == 0, () -> "the call sent again answered: " + queue.calls);
+        assertEquals(2, queue.count("take"), queue.calls.toString());
+        assertEquals(List.of(0L, 1L), List.of(w.staleSettles(), w.resentSettles()), "the stale answer to a call sent again is not counted");
+        assertEquals(1, logs.at(Level.INFO, "an earlier send may have landed").size(), logs.all().toString());
+        assertEquals(1, gate.entered(), "the held item did not run");
+    }
 
-        passLeases(1);
-        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the next item ran at its lease end: " + queue.calls);
+    /**
+     * A redeploy between a lost fast-path answer and the call sent again: W1 is stopped, and W2, started for the same flow on the same
+     * node, claims on every tick while the item W1's fast path leased runs out its lease; those claims skip it. Once the call sent
+     * again gets through, the stopped W1 runs that item, at its first attempt, completes it plainly and ends its chain.
+     */
+    @Test
+    void aWorkerStoppedBeforeItsFastPathIsSentAgainRunsTheItemItTookWhileANewWorkerSkipsIt() {
+        queued("K");
+        String next = queued("K");
+        queue.loseNext("take", new IllegalStateException("the connection was lost before the answer"));
+        FlowWorker w1 = worker(5);
+        w1.start();
+        until(() -> resendWarnings().size() == 1, () -> "the fast path's answer was lost: " + queue.calls);
+        queue.failAll("take", new IllegalStateException("the database is away"));
+        w1.stop();
+        FlowWorker w2 = worker(5);
+        w2.start();
+
+        for (int s = 0; s <= LEASE.toSeconds() + 1; s++) rt.clock().advance(Duration.ofSeconds(1));   // past the next item's lease, a claim each second
+        until(() -> queue.count("claim") > LEASE.toSeconds(), () -> "W2's claims: " + queue.calls);
+        assertEquals(1, queue.handedOut.size(), "W2's claims skip the item W1's fast path took: " + queue.handedOut);
+
+        queue.stopFailing("take");
+        for (int s = 0; s < LEASE.dividedBy(3).toSeconds() && w1.unsettled() > 0; s++) rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> rows.size() == 0 && w1.unsettled() == 0, () -> "W1 ran the item its fast path took: " + queue.calls);
         assertEquals(2, gate.entered(), "each message ran once");
-        WorkQueue.Item next = queue.handedOut.getLast();
-        assertEquals(List.of(2, 1), List.of(next.attempts(), next.doubts()), "the unseen hand-out counted: " + next);
+        WorkQueue.Item taken = queue.handedOut.getLast();
+        assertEquals(List.of(next, 1), List.of(taken.messageId(), taken.attempts()), "its first hand-out: " + taken);
+        assertEquals("row", queue.calls.getLast(), "the stopped worker completes it plainly, taking nothing: " + queue.calls);
+        assertEquals(0, w1.staleSettles());
     }
 
     /**

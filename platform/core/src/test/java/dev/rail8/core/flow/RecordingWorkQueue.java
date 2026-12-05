@@ -335,10 +335,10 @@ final class RecordingWorkQueue implements WorkQueue {
     }
 
     @Override
-    public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
+    public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
         onComplete.accept(seq);
         completes.add(seq);
-        Future<Completion> done = delegate.completeAndTakeNext(seq, attempts, workerId, lease);
+        Future<Completion> done = delegate.completeAndTakeNext(seq, flow, partitionKey, attempts, workerId, lease);
         completeCalls.add(new CompleteCall(seq, attempts, done.succeeded() ? done.result().completed() : null));
         if (done.succeeded() && done.result().next().isPresent()) handedOut.merge(workerId, 1, Integer::sum);
         return done;

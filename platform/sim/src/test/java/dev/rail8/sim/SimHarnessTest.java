@@ -181,8 +181,8 @@ class SimHarnessTest {
         }
         @Override public Future<List<Item>> claim(String workerId, String flow, int max, Duration lease, Supplier<Set<Long>> holding) { return sim.claim(workerId, flow, max, lease, holding); }
         @Override public Future<Boolean> complete(long seq, int attempts) { return sim.complete(seq, attempts); }
-        @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
-            return sim.completeAndTakeNext(seq, attempts, workerId, lease);
+        @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
+            return sim.completeAndTakeNext(seq, flow, partitionKey, attempts, workerId, lease);
         }
         @Override public Future<Boolean> renew(long seq, int attempts, Duration lease) { return sim.renew(seq, attempts, lease); }
         @Override public Future<Boolean> defer(long seq, int attempts, Duration delay) { return sim.defer(seq, attempts, delay); }

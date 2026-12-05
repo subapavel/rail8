@@ -148,9 +148,9 @@ public abstract class FailedMessagesContract {
         assertEquals(List.of(k1.seq(), 2, 2, 0), List.of(again.seq(), again.attempts(), again.maxAttempts(), again.doubts()),
                 "k1 first, in place: its seq, attempt 2 of its bound 2, no doubt");
         assertEquals(List.of(), claimable(), "k2 and k3 wait behind it");
-        WorkQueue.Completion next = await(queue.completeAndTakeNext(again.seq(), again.attempts(), "n2", LEASE));
+        WorkQueue.Completion next = await(queue.completeAndTakeNext(again.seq(), again.flow(), again.partitionKey(), again.attempts(), "n2", LEASE));
         assertEquals(Optional.of("k2"), next.next().map(WorkQueue.Item::messageId), "then k2");
-        WorkQueue.Completion last = await(queue.completeAndTakeNext(next.next().orElseThrow().seq(), 1, "n2", LEASE));
+        WorkQueue.Completion last = await(queue.completeAndTakeNext(next.next().orElseThrow().seq(), next.next().orElseThrow().flow(), next.next().orElseThrow().partitionKey(), 1, "n2", LEASE));
         assertEquals(Optional.of("k3"), last.next().map(WorkQueue.Item::messageId), "then k3");
     }
 
@@ -201,7 +201,7 @@ public abstract class FailedMessagesContract {
 
         WorkQueue.Item k2 = claimedOne("n2");
         assertEquals("k2", k2.messageId(), "the key's next row runs");
-        WorkQueue.Completion next = await(queue.completeAndTakeNext(k2.seq(), k2.attempts(), "n2", LEASE));
+        WorkQueue.Completion next = await(queue.completeAndTakeNext(k2.seq(), k2.flow(), k2.partitionKey(), k2.attempts(), "n2", LEASE));
         assertEquals(Optional.of("k3"), next.next().map(WorkQueue.Item::messageId), "then k3");
         assertTrue(await(queue.complete(next.next().orElseThrow().seq(), 1)), "fixture: k3 done");
         assertFalse(await(queue.hasItems("t")), "nothing of k1 is left to run");

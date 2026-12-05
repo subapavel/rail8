@@ -123,6 +123,27 @@ the commit; and every worker also checks the table every 30 s in case a signal w
 the node's own workers still hold, so a run whose lease ran out before it answered is not started
 again on that node; its late answer still settles the row, and a WARNING names it.
 
+When a worker finishes a message of an ordered flow, one transaction completes it and leases the
+key's next message to the same worker, which runs it at once (the same-key fast path). When the
+answer to that transaction is lost, the worker sends the same call again. The queue finds the next
+message by a tag the first call wrote on it (the finished row's seq and attempt) and answers it again
+as the same hand-out, with no attempt counted, so it runs as its first attempt. Until that answer
+comes, the node's claims skip the next message, even once its lease ran out.
+
+What stays open: when the call sent again is given up (its window of two leases ends, or the node
+closes), or when a claim's answer is lost, the message handed out stays leased to the node unseen. It
+is claimed at its lease end with one more attempt counted. With no attempt left (`retries` 0, or an
+operator's retry, which allows one more) it is parked as out of attempts without having run, and an
+operator's retry recovers it.
+
+**Upgrading to the fast path's tag.** The migration adds the columns `work.taken_after_seq` and
+`work.taken_after_attempts`. A node of the earlier version neither writes, clears nor skips the tag,
+and that is safe: it takes a row leased to another node only once that node's membership lapsed; the
+call sent again finds a row only while it is leased to the node that sends it; a call waiting to be
+sent again lives only in the memory of the node's process; and a tag left behind by a downgrade never
+matches, because a seq is never used twice. Stop a node's process before an earlier version starts
+under the same node id.
+
 ### Retry after a failure
 
 There are two levels:
