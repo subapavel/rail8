@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse, TYPE, type MessageFormatElement } from '@formatjs/icu-messageformat-parser';
 import { describe, expect, test } from 'vitest';
-import { LANGUAGES, messagesOf, pickLanguage, textsIn, textsOf } from './language';
+import { LANGUAGES, messagesOf, pickLanguage, preciseInstant, textsIn, textsOf } from './language';
 
 const files = import.meta.glob<Record<string, string>>('../locales/*/*.json', { eager: true, import: 'default' });
 const terms = import.meta.glob<string>('../locales/*/terms.md', { eager: true, query: '?raw', import: 'default' });
@@ -169,6 +169,13 @@ describe('textsIn', () => {
       '21 неизменённая строка',
       '112 неизменённых строк',
     ]);
+  });
+
+  test('an instant to the millisecond reads as an instant to the minute does, its seconds and milliseconds added', () => {
+    expect(preciseInstant(textsIn('en'), '2026-11-23T09:50:00.0142Z')).toBe('Nov 23, 2026, 09:50:00.014 UTC');
+    expect(preciseInstant(textsIn('cs'), '2026-11-23T09:50:00Z')).toBe('23. 11. 2026 9:50:00,000 UTC');
+    expect(preciseInstant(textsIn('de'), '2026-11-20T09:50:08.535050Z')).toBe('20.11.2026, 09:50:08,535 UTC');
+    expect(preciseInstant(textsIn('en'), 'not a time')).toBe('not a time');
   });
 
   test('numbers and lists follow the language', () => {

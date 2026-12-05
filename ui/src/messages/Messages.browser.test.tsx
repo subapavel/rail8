@@ -175,7 +175,7 @@ describe('Messages', () => {
     const list = page.getByRole('table', { name: 'Messages' });
     await expect.element(list.getByRole('button', { name: 'm-1' })).toBeVisible();
     expect(api.list).toHaveBeenCalledWith(lastHour);
-    await expect.element(list.getByText('2026-11-19T07:50:00Z')).toBeVisible();
+    await expect.element(list.getByText('Nov 19, 2026, 07:50 UTC')).toBeVisible();
     await expect.element(list.getByText('Failed')).toBeVisible();
     await expect.element(list.getByText('order=A-7')).toBeVisible();
 
@@ -467,7 +467,7 @@ describe('Messages', () => {
     await expect.element(page.getByRole('heading', { name: 'Attempt 1' })).toBeVisible();
     await expect.element(page.getByRole('heading', { name: 'Attempt 2' })).toBeVisible();
     const first = page.getByRole('table', { name: 'Steps of attempt 1' });
-    await expect.element(first.getByText('2026-11-17T10:01:01Z')).toBeVisible();
+    await expect.element(first.getByText('Nov 17, 2026, 10:01:01.000 UTC')).toBeVisible();
     await expect.element(first.getByText('partner refused: 503')).toBeVisible();
     await expect.element(first.getByText('1.5 µs')).toBeVisible();
     expect(first.getByText('2.5 ms').elements()).toHaveLength(2);
@@ -626,14 +626,14 @@ describe('Messages', () => {
 
     const audit = page.getByRole('table', { name: 'Audit of the message' });
     const rows = audit.getByRole('row');
-    await expect.element(rows.nth(1)).toHaveTextContent('2026-11-17T10:05:00ZViewed the payload after step 1annaSession');
+    await expect.element(rows.nth(1)).toHaveTextContent('Nov 17, 2026, 10:05 UTCViewed the payload after step 1annaSession');
     expect(rows.nth(1).element().textContent).not.toContain('0123456789abcdef');
-    await expect.element(rows.nth(2)).toHaveTextContent('2026-11-17T10:02:00ZRetriedci-deployToken');
+    await expect.element(rows.nth(2)).toHaveTextContent('Nov 17, 2026, 10:02 UTCRetriedci-deployToken');
     expect(rows.nth(2).element().textContent).not.toContain('fedcba9876543210');
     expect(api.audit).toHaveBeenCalledWith('m-1');
 
     await page.getByRole('button', { name: 'Show older' }).click();
-    await expect.element(rows.nth(3)).toHaveTextContent('2026-11-16T09:00:00ZCancelledopsName declared, before users');
+    await expect.element(rows.nth(3)).toHaveTextContent('Nov 16, 2026, 09:00 UTCCancelledopsName declared, before users');
     expect(api.audit).toHaveBeenLastCalledWith('m-1', 'older');
     await expect.element(page.getByRole('button', { name: 'Show older' })).not.toBeInTheDocument();
   });
@@ -690,7 +690,7 @@ describe('Messages', () => {
     await expect.element(header.getByRole('heading', { level: 1, name: 'Message m-1' })).toBeVisible();
     await expect.element(header.getByText('Attempts')).toBeVisible();
     const facts = header.element().querySelector('.ant-page-header .ant-descriptions');
-    expect(facts?.textContent).toBe('Floworders in demoStarted at2026-11-17T10:01:00ZAttempts2');
+    expect(facts?.textContent).toBe('Floworders in demoStarted atNov 17, 2026, 10:01 UTCAttempts2');
     const state = header.getByText('State').element().closest('.ant-statistic');
     expect(state?.textContent).toBe('StateFailed');
     expect(state?.querySelector('.ant-badge-status-error')).not.toBeNull();
