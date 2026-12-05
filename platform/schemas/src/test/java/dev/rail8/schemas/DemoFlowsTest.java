@@ -137,6 +137,15 @@ class DemoFlowsTest {
     }
 
     @Test
+    void greetMapsThePersonThenKeysTheMessageByTheGreetedName() throws IOException {
+        JsonObject flow = flow("greet");
+        assertEquals(List.of("mapping", "extractKey"), stepTypes(flow), "map, key");
+        JsonObject key = flow.getJsonArray("steps").getJsonObject(1);
+        assertEquals("name", key.getString("key"));
+        assertEquals("/Greeting/Name", key.getString("xpath"), "the name in the greeting the mapping made");
+    }
+
+    @Test
     void sftpInvoiceReadsTheSftpInboxAtLeastOnceAndSendsTheTransformedInvoiceToThePartner() throws IOException {
         JsonObject flow = flow("sftp-invoice");
         assertEquals(2, flow.getInteger("schemaVersion"), "it names systems' connections");
