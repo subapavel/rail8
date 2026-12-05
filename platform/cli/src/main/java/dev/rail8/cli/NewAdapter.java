@@ -141,14 +141,16 @@ final class NewAdapter {
      */
     static Set<String> shippedSchemes(ClassLoader modules) {
         FakeRuntime rt = FakeRuntime.create();
-        Vertx vertx = Vertx.vertx();
         try (Plugins loaded = Cli.plugins(modules, Optional.empty())) {
-            List<Component> shipped = loaded.components(new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE));
-            Set<String> schemes = shipped.stream().map(Component::scheme).collect(Collectors.toCollection(TreeSet::new));
-            schemes.add("mock");
-            return schemes;
-        } finally {
-            vertx.close().await();
+            Vertx vertx = Vertx.vertx();
+            try {
+                List<Component> shipped = loaded.components(new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE));
+                Set<String> schemes = shipped.stream().map(Component::scheme).collect(Collectors.toCollection(TreeSet::new));
+                schemes.add("mock");
+                return schemes;
+            } finally {
+                Cli.close(vertx, loaded);
+            }
         }
     }
 

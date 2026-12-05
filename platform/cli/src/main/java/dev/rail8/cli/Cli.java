@@ -1,7 +1,10 @@
 package dev.rail8.cli;
 
 import dev.rail8.api.plugin.CommandContext;
+import dev.rail8.runtime.Main;
 import dev.rail8.runtime.plugin.Plugins;
+import dev.rail8.runtime.time.VertxTimer;
+import io.vertx.core.Vertx;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -278,6 +281,18 @@ public final class Cli {
             return Plugins.load(modules, dir, Map.of());
         } catch (IllegalArgumentException refused) {
             throw new Refused(refused.getMessage());
+        }
+    }
+
+    /**
+     * Ends the adapters {@code plugins} began over {@code vertx}, waiting at most {@link Main#ADAPTERS_END} as a stopping node
+     * does, then closes {@code vertx}: an adapter's end may still use it.
+     */
+    static void close(Vertx vertx, Plugins plugins) {
+        try {
+            plugins.end(new VertxTimer(vertx), Main.ADAPTERS_END).await();
+        } finally {
+            vertx.close().await();
         }
     }
 

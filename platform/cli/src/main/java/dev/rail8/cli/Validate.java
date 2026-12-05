@@ -230,7 +230,7 @@ final class Validate {
                     node.close();
                 }
             } finally {
-                vertx.close().await();
+                Cli.close(vertx, plugins);
             }
         } finally {
             FlowTests.deleteTree(data);
