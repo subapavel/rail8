@@ -376,6 +376,26 @@ class NativeInputTest {
     }
 
     @Test
+    void anArrivalOfARoundIsRefusedWhileTheNextRoundRuns() {
+        NativeConsumer consumer = consumer(inRounds(), (Receive.Rounds) () -> {}, Map.of("place", "/in"));
+        consumer.start().await();
+        consumer.gate(() -> true);
+        RoundsInput.Round first = consumer.open(() -> true);
+        Arrival late = consumer.input().arrive(nothing()).await();
+        first.close().await();
+        RoundsInput.Round second = consumer.open(() -> true);
+        Arrival now = consumer.input().arrive(nothing()).await();
+        Future<Ack> refused = late.deliver(Headers.empty(), Props.empty(), Keys.empty(), rt.blobs().write(BlobKey.body("late", 0), Buffer.buffer("x"), 10).await());
+        refused.otherwiseEmpty().await();
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, refused.cause()).reason(), "the round it arrived in was released");
+        assertTrue(got.isEmpty(), "nothing of the round before reaches the flow");
+        Future<Ack> saved = now.deliver(Headers.empty(), Props.empty(), Keys.empty(), rt.blobs().write(BlobKey.body("now", 0), Buffer.buffer("y"), 10).await());
+        assertInstanceOf(Ack.Accepted.class, saved.await(), "an arrival of the round that runs is saved");
+        second.close().await();
+        assertEquals(1, second.delivered());
+    }
+
+    @Test
     void aListenerBuiltForASideInRoundsFailsTheStart() {
         Future<Void> started = consumer(inRounds(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).start();
         started.otherwiseEmpty().await();

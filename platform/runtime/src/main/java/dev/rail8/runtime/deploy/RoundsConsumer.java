@@ -14,7 +14,6 @@ import org.jspecify.annotations.Nullable;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -220,21 +219,14 @@ final class RoundsConsumer implements Consumer, Claimer {
                 return;
             }
             if (c instanceof InputGate gated) gated.gate(fence);
-            Future<Void> call = call(c::start);
+            Future<Void> call = HeldConsumer.call(c::start);
             synchronized (this) {
                 inner = c;
                 started = call;
             }
-            Promise<Void> bounded = Promise.promise();
-            Timer.Cancellable at = timer.schedule(bound, () -> bounded.tryFail(new TimeoutException("its start did not complete within " + bound)));
-            call.onComplete(r -> {
-                if (r.succeeded()) bounded.tryComplete();
-                else bounded.tryFail(r.cause());
-            });
-            bounded.future().otherwiseEmpty().await();
-            at.cancel();
-            if (bounded.future().failed() && !call.succeeded()) {   // a start that succeeded by now, even past the bound, is used
-                fail(bounded.future().cause());   // the part is stopped once its start settles
+            Future<Void> bounded = HeldConsumer.within(call, bound, timer);
+            if (bounded.failed() && !call.succeeded()) {   // a start that succeeded by now, even past the bound, is used
+                fail(bounded.cause());   // the part is stopped once its start settles
                 return;
             }
             Future.<Void>future(listened -> c.broken().onComplete(listened)).onComplete(done -> end(done.failed() ? done.cause()
@@ -270,9 +262,12 @@ final class RoundsConsumer implements Consumer, Claimer {
         return holding != null && fence.getAsBoolean();
     }
 
-    /** Whether the running round's window is open. */
+    /** Whether the running round's window is open: a closed fence, once read, closes it for good. */
     private boolean window() {
-        return !shut && fence.getAsBoolean();
+        if (shut) return false;
+        if (fence.getAsBoolean()) return true;
+        shut(false);
+        return false;
     }
 
     /**
@@ -355,7 +350,7 @@ final class RoundsConsumer implements Consumer, Claimer {
         return !stopping && state == State.ROUND;
     }
 
-    /** After a round's release: claims again, or ends as the stop or a break asked. */
+    /** After a round's release: claims again, and tells the node's queue so, or ends as the stop or a break asked. */
     private void after() {
         boolean stop;
         synchronized (this) {
@@ -363,6 +358,7 @@ final class RoundsConsumer implements Consumer, Claimer {
             if (!stop) state = State.CLAIMING;
         }
         if (stop) close();
+        else places.claimsAgain(place);
     }
 
     /** Every period while a round runs: a closed fence closes its window. */
@@ -469,7 +465,7 @@ final class RoundsConsumer implements Consumer, Claimer {
             c = inner;
             call = started;
         }
-        Future<Void> stopped = c == null ? Future.succeededFuture() : call.transform(settled -> call(c::stop)).onFailure(failed -> {
+        Future<Void> stopped = c == null ? Future.succeededFuture() : call.transform(settled -> HeldConsumer.call(c::stop)).onFailure(failed -> {
             Throwable shown = scrubbed.apply(failed);
             LOG.log(System.Logger.Level.WARNING, "flow '" + flow + "': its input's part did not stop cleanly: " + shown, shown);
         });
@@ -484,12 +480,4 @@ final class RoundsConsumer implements Consumer, Claimer {
         });
     }
 
-    /** The future {@code call} returned; a throw or no future fails it. */
-    private static Future<Void> call(Supplier<Future<Void>> call) {
-        try {
-            return Objects.requireNonNull(call.get(), "the consumer answered no future");
-        } catch (Throwable failed) {   // an Error of a plugin's consumer too
-            return Future.failedFuture(failed);
-        }
-    }
 }

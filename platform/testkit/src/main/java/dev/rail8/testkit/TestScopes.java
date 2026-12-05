@@ -218,8 +218,9 @@ public final class TestScopes implements Scopes {
             return started.future();
         }
 
+        /** Synchronized with {@link #round}: a round either is refused once the stop began, or is the last round it waits for. */
         @Override
-        public Future<Void> stop() {
+        public synchronized Future<Void> stop() {
             Future<Void> drained = input.stop();
             if (input.rounds) {   // the part ends once its last round returned and every Ack it was handed settled
                 return Future.join(drained, lastRound, started.future()).transform(settled -> part instanceof Receive.Rounds rounds
