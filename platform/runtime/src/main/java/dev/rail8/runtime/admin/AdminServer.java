@@ -2325,7 +2325,8 @@ public final class AdminServer {
      * {@code GET /admin/nodes}: each node of the pool by id, {@code up} while its lease holds and {@code lease-ended} once it ended
      * and nobody released it (it has stopped its own sends and completions), each with {@code behind}: the packages it runs other
      * than the pool's records, sorted by name, each {@code {package, version, runs, why}} — the version the pool records (null: the
-     * pool no longer records the package), the version the node runs (null: it does not run it) and why its last install of the
+     * pool no longer records the package), the version the node runs (null: it does not run it, also when it lists the package
+     * FAILED) and why its last install of the
      * record was refused, one line each; null for a node whose lease ended, whose rows are not read. A node that left, its lease
      * released, is not listed. The read fails as {@code GET /admin/pool/packages} fails, a 500 {@code {error}}.
      */
@@ -2354,9 +2355,10 @@ public final class AdminServer {
         for (String name : names) {
             DeploymentRecord record = records.get(name);
             DeploymentStore.NodePackage ran = byName.get(name);
-            if (record != null && ran != null && record.commit().equals(ran.commit())) continue;
+            boolean running = ran != null && ran.state() == DeployedPackage.State.RUNNING;
+            if (record != null && running && record.commit().equals(ran.commit())) continue;
             behind.add(new JsonObject().put("package", name).put("version", record == null ? null : record.version())
-                    .put("runs", ran == null ? null : ran.version()).put("why", new JsonArray(ran == null ? List.of() : ran.behind())));
+                    .put("runs", running ? ran.version() : null).put("why", new JsonArray(ran == null ? List.of() : ran.behind())));
         }
         return behind;
     }
