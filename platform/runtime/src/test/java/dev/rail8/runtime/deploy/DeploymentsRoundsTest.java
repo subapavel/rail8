@@ -79,10 +79,14 @@ class DeploymentsRoundsTest {
     GitRepos repos;
     Deployments deployments;
 
-    /** The adapter {@code tick}, which receives in rounds over a connection: each round delivers every message waiting. */
+    /**
+     * The adapter {@code tick}, which receives in rounds over a connection: each round delivers every message waiting.
+     * {@code rounds} counts the rounds begun, {@code ended} those whose last look at {@code waiting} found it empty.
+     */
     static final class Ticks implements Receives {
         final Queue<String> waiting = new ConcurrentLinkedQueue<>();
         final AtomicInteger rounds = new AtomicInteger();
+        final AtomicInteger ended = new AtomicInteger();
 
         @Override public Description describe() {
             return Description.of("tick", Adapter.API).forms(new Forms(Settings.of(dev.rail8.api.settings.Field.text("url", "URL", "Where it is.")
@@ -97,6 +101,7 @@ class DeploymentsRoundsTest {
                     Arrival arrival = input.arrive(new Presented.Nothing(Presented.Via.of("", false))).await();
                     arrival.deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of(Buffer.buffer(m)))).await();
                 }
+                ended.incrementAndGet();
             };
         }
     }
@@ -172,7 +177,8 @@ class DeploymentsRoundsTest {
         OnVirtualThread.call(() -> deployments.deploy("shop", commit, Deployments.ANY, TestActors.named("test")));
         advancedUntil(Duration.ofSeconds(1), () -> doors.partner().sent().size() == 2, "the first round ran at the first tick that claimed, and both messages reached the flow");
         assertEquals(List.of("one", "two"), doors.partner().sent().stream().map(e -> e.body().whole().toString()).sorted().toList());
-        Spin.until(() -> rt.timer().pending() > 0 && ticks.rounds.get() == 1, "the round was released");
+        // the flow may have sent both before the round looked at the queue a last time: a message left now is the next round's
+        Spin.until(() -> rt.timer().pending() > 0 && ticks.ended.get() == 1, "the round was over");
         ticks.waiting.add("three");
         rt.clock().advance(Duration.ofSeconds(29));
         assertEquals(1, ticks.rounds.get(), "no round before the next slot");
