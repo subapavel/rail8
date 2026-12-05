@@ -12,6 +12,7 @@ import { studioStore } from '../../Studio';
 import { StudioFrame } from '../../StudioFrame';
 import { expressionGraph } from './expression-graph';
 import { arrange, layoutOf } from './expression-layout';
+import { opened } from '../../../../motion-test';
 
 const ORDER = 'Q{urn:rail8:corpus:skeleton}Order';
 const ORDER_ID = `/${ORDER}/OrderId`;
@@ -601,6 +602,13 @@ describe('an orphaned reference and its remap', () => {
     return fakeApiClient({ [MAPPING]: model });
   }
   const remapDialog = () => page.getByRole('dialog', { name: 'Remap · Gone' });
+  /** Opens the Remap dialog from the node menu of the box reading Gone, each once it has finished opening. */
+  const openRemap = async () => {
+    await node(/^Source field Gone/).click({ button: 'right' });
+    await opened(menuItem('Remap'));
+    await menuItem('Remap').click();
+    await opened(remapDialog());
+  };
   const chooseField = async (label: string) => {
     const select = remapDialog().getByRole('combobox', { name: 'Source field' });
     await select.click();
@@ -624,8 +632,7 @@ describe('an orphaned reference and its remap', () => {
 
   test('Remap in the node menu points the box at the chosen source field, keeping its id and its wire, as one undo step', async () => {
     const store = await renderCanvas({ api: await orphanApi(), editing: true });
-    await node(/^Source field Gone/).click({ button: 'right' });
-    await menuItem('Remap').click();
+    await openRemap();
     await expect.element(remapDialog()).toMatchTextContent('The source structure has no field /Order/Gone.');
     await expect.element(remapDialog().getByRole('button', { name: 'Remap', exact: true })).toBeDisabled();
 
@@ -647,8 +654,7 @@ describe('an orphaned reference and its remap', () => {
 
   test('Cancel leaves the box as it is', async () => {
     const store = await renderCanvas({ api: await orphanApi(), editing: true });
-    await node(/^Source field Gone/).click({ button: 'right' });
-    await menuItem('Remap').click();
+    await openRemap();
     await chooseField('/Order/OrderId');
 
     await remapDialog().getByRole('button', { name: 'Cancel' }).click();
@@ -665,8 +671,7 @@ describe('an orphaned reference and its remap', () => {
     model.targetFieldMappings![ORDER_ID]!.boxes.a1 = { kind: 'source', field: '/Doc/Gone' };
     const store = await renderCanvas({ api: fakeApiClient({ [MAPPING]: model }), editing: true });
     const remapTo = async (field: string) => {
-      await node(/^Source field Gone/).click({ button: 'right' });
-      await menuItem('Remap').click();
+      await openRemap();
       await chooseField(field);
       await remapDialog().getByRole('button', { name: 'Remap', exact: true }).click();
     };
