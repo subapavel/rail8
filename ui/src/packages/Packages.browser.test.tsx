@@ -127,16 +127,14 @@ describe('the Packages screen', () => {
     await expect.poll(listed).toEqual(['orders', 'billing', 'stock']);
   });
 
-  test('has New package as its main action, Get a package… beside it, and Refresh as an icon with its name', async () => {
+  test('has New package as its main action, Get a package… beside it, and Refresh first with its icon and its text', async () => {
     open({ clones: [{ folder: 'orders' }] });
 
     const refresh = page.getByRole('button', { name: 'Refresh' });
-    await expect.element(refresh).toBeVisible();
-    expect(refresh.element().textContent).toBe('');
-    await refresh.hover();
-    await expect.element(page.getByRole('tooltip').getByText('Refresh')).toBeVisible();
-    const actions = [...document.querySelectorAll('.ant-page-header-heading-extra button')].map((b) => b.getAttribute('aria-label') ?? b.textContent);
-    expect(actions).toEqual(['Refresh', 'Get a package…', 'New package']);
+    await expect.element(refresh).toHaveTextContent('Refresh');
+    expect(refresh.element().querySelector('.anticon-reload')).not.toBeNull();
+    const actions = () => [...document.querySelectorAll('.ant-page-header-heading-extra button')].map((b) => b.textContent);
+    await expect.poll(actions).toEqual(['Refresh', 'Get a package…', 'New package']);
     await expect.element(page.getByRole('button', { name: 'New package' })).toHaveClass(/ant-btn-primary/);
     await expect.element(page.getByRole('button', { name: 'Get a package…' })).not.toHaveClass(/ant-btn-primary/);
   });
