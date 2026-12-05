@@ -83,6 +83,9 @@ interface ConfigRows {
         /** The systems that are not removed and name the partner {@code partner}, by key. */
         List<ObjectRow> systemsOf(String partner);
 
+        /** The rows of {@code refs} and the rows of the partners the systems among them name, in one statement. */
+        List<ObjectRow> labelled(Set<Ref> refs);
+
         /** Every row of {@code kind} whose key starts with {@code prefix} and sorts after {@code after}, by key, at most {@code limit}. */
         List<ObjectRow> rows(Ref.Kind kind, String prefix, String after, int limit);
 

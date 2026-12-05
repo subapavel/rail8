@@ -6,7 +6,7 @@ import { chooseOption, expectOptions } from '../../select-test';
 import { Rail8Theme } from '../../theme';
 import type { Op } from './edit';
 import { FlowPanel, type PanelEdit } from './FlowPanel';
-import type { FlowContext } from './types';
+import type { FlowContext, ServedSystem } from './types';
 import { problemPlace, view } from './view';
 
 const en = textsIn('en');
@@ -23,10 +23,12 @@ steps:
   - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
 `;
 
-const systems: FlowContext['systems'] = [
-  { key: 'acme/erp', name: 'erp', connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
+const systems: ServedSystem[] = [
+  { key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
   {
     key: 'billing',
+    name: 'billing',
+    partner: null,
     connections: [
       { key: 'billing/sftp', name: 'sftp', adapter: 'sftp' },
       { key: 'billing/archive', name: 'archive', adapter: 'sftp' },

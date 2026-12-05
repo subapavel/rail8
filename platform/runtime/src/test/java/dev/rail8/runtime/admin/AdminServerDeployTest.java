@@ -400,6 +400,15 @@ class AdminServerDeployTest {
         assertEquals(head, byRef.json().getString("commit"), "the commit the branch names: " + byRef.json());
     }
 
+    /** {@code GET /admin/flows} names each flow by its title and its package's title, as the node keeps them at install. */
+    @Test
+    void theFlowsAreListedWithTheirTitlesAndTheirPackagesTitles() throws Exception {
+        assertJson(200, deploy(pkg("shop", "1.0.0", Map.of("orders", "sync"))), "fixture: shop runs");
+        JsonObject orders = get("/admin/flows").json().getJsonArray("items").getJsonObject(0);
+        assertEquals(List.of("shop/orders", "Flow orders", "Package shop"), List.of(orders.getString("id"), orders.getString("title"),
+                orders.getString("packageTitle")));
+    }
+
     /**
      * {@code ?check=true} answers what the deploy would do, as the deploy answers it, and changes nothing: no flow starts, nothing
      * is listed, no record or audit row is written, nothing is left in {@code .incoming}; a refused check answers the deploy's
@@ -652,6 +661,10 @@ class AdminServerDeployTest {
                 get("/admin/messages/m-2").json().getJsonObject("runs").getJsonArray("steps").getJsonObject(0), "an at-least-once flow records its arrival always, with its body");
         JsonObject gone = get("/admin/messages/m-9").json();
         assertTrue(gone.containsKey("runs") && gone.getValue("runs") == null, "a flow not deployed here: runs null: " + gone);
+        assertEquals(List.of("Flow orders", "Package shop"), List.of(m1.getString("flowTitle"), m1.getString("packageTitle")),
+                "a message names its flow by the titles the node keeps");
+        assertTrue(gone.containsKey("flowTitle") && gone.getValue("flowTitle") == null && gone.getValue("packageTitle") == null,
+                "a flow not deployed here has no title: " + gone);
     }
 
     /**
