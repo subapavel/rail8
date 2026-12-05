@@ -7,6 +7,7 @@ import { sessionClient, type Me } from '../session';
 import type { Screen } from '../screens';
 import { Shell } from '../Shell';
 import type { TokensApi, User, UsersApi } from './api';
+import { opened } from '../motion-test';
 import { fakeTokensApi, fakeUsersApi, type FakeUsers } from './fake';
 import { usersScreen } from './screen';
 
@@ -115,6 +116,11 @@ const table = () => page.getByRole('table', { name: 'Users' });
 const rowOf = (name: string) => table().getByRole('row').filter({ has: page.getByText(name, { exact: true }) }).first();
 const button = (name: string) => page.getByRole('button', { name, exact: true });
 const dialog = () => page.getByRole('dialog');
+/** Opens the roles dialog of the user `row` and waits until it has finished opening, so that a click in it lands. */
+const roles = async (row: string) => {
+  await rowOf(row).getByRole('button', { name: 'Roles…' }).click();
+  await opened(dialog());
+};
 const menuItem = (name: string) => page.getByRole('navigation', { name: 'Screens' }).getByRole('menuitem', { name, exact: true });
 /** Issue in the open dialog; once it has been loading, antd keeps its hidden loading icon in the name. */
 const issue = () => dialog().getByRole('button', { name: /Issue$/ });
@@ -223,7 +229,7 @@ describe('the Users screen', () => {
         return fake.changeRoles(name, add, remove);
       },
     });
-    await rowOf('anna').getByRole('button', { name: 'Roles…' }).click();
+    await roles('anna');
     await expect.element(dialog().getByLabelText('Operator')).toBeChecked();
     await expect.element(button('Save')).toBeDisabled();
     await dialog().getByLabelText('Operator').click();
@@ -237,7 +243,7 @@ describe('the Users screen', () => {
 
   test('says that the message bodies role a user gives themselves is recorded as their own', async () => {
     render();
-    await rowOf('alice').getByRole('button', { name: 'Roles…' }).click();
+    await roles('alice');
     await dialog().getByLabelText('Message bodies').click();
     await expect.element(dialog().getByText('You give yourself the message bodies role')).toBeVisible();
     await expect.element(dialog().getByText(/The audit records it as your own assignment/)).toBeVisible();
@@ -245,7 +251,7 @@ describe('the Users screen', () => {
     await expect.element(page.getByText('alice gets Message bodies, recorded in the audit as your own')).toBeVisible();
     await expect.element(rowOf('alice')).toMatchTextContent('Message bodies (own)');
 
-    await rowOf('anna').getByRole('button', { name: 'Roles…' }).click();
+    await roles('anna');
     await dialog().getByLabelText('Message bodies').click();
     expect(page.getByText('You give yourself the message bodies role').query()).toBeNull();
   });
@@ -254,7 +260,7 @@ describe('the Users screen', () => {
     const state = seed();
     render(state, aliceIn(state));
     await expect.element(menuItem('Messages')).toHaveAttribute('aria-disabled', 'true');
-    await rowOf('alice').getByRole('button', { name: 'Roles…' }).click();
+    await roles('alice');
     await dialog().getByLabelText('Operator').click();
     await button('Save').click();
     await expect.element(page.getByText('alice gets Operator')).toBeVisible();
@@ -268,7 +274,7 @@ describe('the Users screen', () => {
     );
     render(state, aliceIn(state));
     await expect.element(menuItem('Messages')).not.toHaveAttribute('aria-disabled', 'true');
-    await rowOf('alice').getByRole('button', { name: 'Roles…' }).click();
+    await roles('alice');
     await dialog().getByLabelText('Operator').click();
     await button('Save').click();
     await expect.element(page.getByText('alice loses Operator')).toBeVisible();
@@ -302,7 +308,7 @@ describe('the Users screen', () => {
     await expect.element(page.getByText('alice was not blocked')).toBeVisible();
     await expect.element(page.getByText('Nobody blocks themselves.')).toBeVisible();
 
-    await rowOf('alice').getByRole('button', { name: 'Roles…' }).click();
+    await roles('alice');
     await dialog().getByLabelText('Administrator').click();
     await button('Save').click();
     await expect.element(dialog().getByText('The roles were not changed')).toBeVisible();
