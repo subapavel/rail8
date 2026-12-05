@@ -533,34 +533,69 @@ class DeploymentsConnectionsTest {
         }
     }
 
-    /** A sender whose start barrier stays closed logs one INFO line once it has waited the node's stop deadline. */
-    @Test
-    void aSenderWhoseStartBarrierStaysClosedLogsOneLineOnceItWaitedTheStopDeadline() throws Exception {
-        List<LogRecord> logged = new CopyOnWriteArrayList<>();
+    /** The messages {@link BarrierWait} logs while {@code body} runs. */
+    static List<String> barrierLines(ThrowingRunnable body) throws Exception {
+        List<String> logged = new CopyOnWriteArrayList<>();
         Logger logger = Logger.getLogger(BarrierWait.class.getName());
         Handler capture = new Handler() {
-            @Override public void publish(LogRecord r) { logged.add(r); }
+            @Override public void publish(LogRecord r) { logged.add(r.getMessage()); }
             @Override public void flush() {}
             @Override public void close() {}
         };
         logger.addHandler(capture);
         try {
+            body.run(logged);
+        } finally {
+            logger.removeHandler(capture);
+        }
+        return logged;
+    }
+
+    interface ThrowingRunnable {
+        void run(List<String> logged) throws Exception;
+    }
+
+    /** A sender whose start barrier stays closed logs one INFO line once it has waited the node's stop deadline. */
+    @Test
+    void aSenderWhoseStartBarrierStaysClosedLogsOneLineOnceItWaitedTheStopDeadline() throws Exception {
+        List<String> logged = barrierLines(lines -> {
             inputs.barred = true;
             adapter = new Polling(doors);
             node();
             serving();
             deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
             rt.clock().advance(Duration.ofSeconds(9));
-            assertEquals(List.of(), logged, "nothing before the stop deadline");
-            advancedUntil(() -> !logged.isEmpty(), () -> "the line of the barred sender");
-            String line = logged.getFirst().getMessage();
-            assertTrue(line.startsWith("flow 'erp/orders': its input 'acme/erp/inbox"), line);
-            assertTrue(line.contains("has waited 10s or longer at the start barrier of revision "), line);
+            assertEquals(List.of(), lines, "nothing before the stop deadline");
+            advancedUntil(() -> !lines.isEmpty(), () -> "the line of the barred sender");
             rt.clock().advance(Duration.ofSeconds(30));
-            assertEquals(1, logged.size(), "one line for the generation");
-        } finally {
-            logger.removeHandler(capture);
-        }
+        });
+        assertEquals(1, logged.size(), "one line for the generation: " + logged);
+        assertTrue(logged.getFirst().startsWith("flow 'erp/orders': its input 'acme/erp/inbox"), logged.getFirst());
+        assertTrue(logged.getFirst().contains("has waited 10s or longer at the start barrier of revision "), logged.getFirst());
+    }
+
+    /** A flow whose input is not exclusive, restored while its start barrier stays closed, logs one line that names no input. */
+    @Test
+    void aRestoredFlowWithNoPlaceWhoseStartBarrierStaysClosedLogsOneLine() throws Exception {
+        node();
+        serving();
+        deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
+        OnVirtualThread.call(() -> {
+            deployments.close();
+            return null;
+        });
+        List<String> logged = barrierLines(lines -> {
+            inputs.barred = true;
+            Deployments restarted = node("node-2");
+            OnVirtualThread.call(() -> {
+                restarted.restore();
+                return null;
+            });
+            advancedUntil(() -> !lines.isEmpty(), () -> "the line of the barred flow");
+            rt.clock().advance(Duration.ofSeconds(30));
+        });
+        assertEquals(1, logged.size(), "one line for the generation: " + logged);
+        assertTrue(logged.getFirst().startsWith("flow 'erp/orders' has waited 10s or longer at the start barrier of revision "), logged.getFirst());
     }
 
     List<Parked> parked() {

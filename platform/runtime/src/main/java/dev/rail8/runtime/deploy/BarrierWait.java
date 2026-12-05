@@ -13,7 +13,7 @@ import java.util.Optional;
  * How long one generation of a flow has waited at its start barrier: once it has been barred for {@code bound} or longer, one INFO
  * line names the flow, its exclusive input's place and its revision, and what the generation waits for. An operator then sees why
  * the input is not claimed. One line per generation, never one per answer. A barrier that cannot be read counts as barred, as the
- * generation then waits too. Safe to call from any thread.
+ * generation then waits too; when the answer that logs the line could not be read, the line says so. Safe to call from any thread.
  */
 final class BarrierWait {
 
@@ -54,13 +54,14 @@ final class BarrierWait {
                 if (Duration.between(since, now).compareTo(bound) < 0) return;
                 logged = true;
             }
-            LOG.log(System.Logger.Level.INFO, line());
+            LOG.log(System.Logger.Level.INFO, line(a.failed()));
         });
     }
 
-    private String line() {
-        String waits = "it starts once the deploy that made it committed and no older generation of the flow holds "
-                + (place == null ? "its exclusive input" : "the place") + " on any node";
+    private String line(boolean unread) {
+        String waits = unread ? "the barrier could not be read"
+                : "it starts once the deploy that made it committed and no older generation of the flow holds "
+                        + (place == null ? "its exclusive input" : "the place") + " on any node";
         return "flow '" + flow + "'" + (place == null ? "" : ": its input '" + place + "'") + " has waited "
                 + bound.toString().substring(2).toLowerCase(java.util.Locale.ROOT) + " or longer at the start barrier of revision " + revision + ": " + waits;
     }

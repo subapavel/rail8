@@ -67,6 +67,16 @@ class BarrierWaitTest {
     }
 
     @Test
+    void aFlowWithNoPlaceNamesNoInput() {
+        BarrierWait wait = new BarrierWait("shop/orders", null, "sha256:abc", clock, BOUND);
+        wait.answered(BARRED);
+        clock.advance(BOUND);
+        wait.answered(BARRED);
+        assertEquals(List.of("flow 'shop/orders' has waited 30s or longer at the start barrier of revision sha256:abc: it starts once the deploy"
+                + " that made it committed and no older generation of the flow holds its exclusive input on any node"), lines());
+    }
+
+    @Test
     void aBarrierThatCannotBeReadCountsAsBarredAndAClearOneDoesNot() {
         BarrierWait wait = new BarrierWait("shop/orders", null, "sha256:abc", clock, BOUND);
         wait.answered(Future.failedFuture("store down"));
@@ -75,7 +85,7 @@ class BarrierWaitTest {
         assertEquals(List.of(), lines(), "a clear answer logs nothing");
 
         wait.answered(Future.failedFuture("store down"));
-        assertEquals(List.of("flow 'shop/orders' has waited 30s or longer at the start barrier of revision sha256:abc: it starts once the deploy"
-                + " that made it committed and no older generation of the flow holds its exclusive input on any node"), lines());
+        assertEquals(List.of("flow 'shop/orders' has waited 30s or longer at the start barrier of revision sha256:abc: the barrier could not be read"),
+                lines());
     }
 }
