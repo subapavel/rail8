@@ -1,25 +1,48 @@
 import {
+  ApartmentOutlined,
+  ApiOutlined,
   CheckCircleOutlined,
+  CheckOutlined,
   CloseCircleOutlined,
+  CloudDownloadOutlined,
+  CloudSyncOutlined,
   DeleteOutlined,
   DisconnectOutlined,
+  DownloadOutlined,
   EditOutlined,
   EllipsisOutlined,
   ExclamationCircleOutlined,
+  ExperimentOutlined,
+  ExportOutlined,
+  EyeOutlined,
   FieldStringOutlined,
+  FileOutlined,
   FileProtectOutlined,
+  FolderOutlined,
+  HistoryOutlined,
   IdcardOutlined,
   KeyOutlined,
   LockOutlined,
   LogoutOutlined,
   MinusCircleOutlined,
+  MinusSquareOutlined,
+  NodeIndexOutlined,
   PlusOutlined,
+  PlusSquareOutlined,
+  ProfileOutlined,
+  PushpinOutlined,
+  RedoOutlined,
   ReloadOutlined,
   RobotOutlined,
+  RocketOutlined,
   SafetyOutlined,
+  SettingOutlined,
   StopOutlined,
+  SwapOutlined,
   SyncOutlined,
+  RollbackOutlined,
   UnlockOutlined,
+  UploadOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { App, Avatar, Button, Dropdown, Flex, Popconfirm, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
@@ -43,6 +66,21 @@ const ACTION_ICONS = {
   token: KeyOutlined,
   revoke: DisconnectOutlined,
   endSessions: LogoutOutlined,
+  deploy: RocketOutlined,
+  commit: CheckOutlined,
+  discard: RollbackOutlined,
+  fetch: CloudSyncOutlined,
+  pull: DownloadOutlined,
+  push: UploadOutlined,
+  get: CloudDownloadOutlined,
+  pin: PushpinOutlined,
+  expandAll: PlusSquareOutlined,
+  collapseAll: MinusSquareOutlined,
+  older: HistoryOutlined,
+  open: ExportOutlined,
+  whereUsed: NodeIndexOutlined,
+  restart: RedoOutlined,
+  show: EyeOutlined,
 } satisfies Record<string, ComponentType<{ 'aria-hidden'?: boolean }>>;
 
 /** The name of an action that has an icon. */
@@ -63,18 +101,32 @@ const KIND_ICONS = {
   value: FieldStringOutlined,
   credentials: IdcardOutlined,
   keyPair: FileProtectOutlined,
+  flow: ApartmentOutlined,
+  endpoint: ApiOutlined,
+  mapping: SwapOutlined,
+  test: ExperimentOutlined,
+  package: ProfileOutlined,
+  lock: LockOutlined,
+  folder: SettingOutlined,
+  directory: FolderOutlined,
+  file: FileOutlined,
 } satisfies Record<string, ComponentType<{ 'aria-hidden'?: boolean }>>;
 
 /** The name of a kind of object that has an icon. */
 export type KindName = keyof typeof KIND_ICONS;
 
+/** The icon of the kind `kind`, hidden from a screen reader: the kind's word names it. */
+export function KindIcon({ kind }: { kind: KindName }) {
+  const Icon = KIND_ICONS[kind];
+  return <Icon aria-hidden />;
+}
+
 /** A kind of object as its icon and its word, `text`. */
 export function KindWord({ kind, text }: { kind: KindName; text: string }) {
-  const Icon = KIND_ICONS[kind];
   return (
     <Space size="small">
       <Typography.Text type="secondary">
-        <Icon aria-hidden />
+        <KindIcon kind={kind} />
       </Typography.Text>
       {text}
     </Space>

@@ -1,8 +1,8 @@
-import { ReloadOutlined } from '@ant-design/icons';
 import { ProCard } from '@ant-design/pro-components';
 import { Alert, Badge, Button, Descriptions, Empty, Flex, Statistic, Tag, theme, Tooltip, Typography } from 'antd';
 import { useId, useState, type ReactNode } from 'react';
 import { say, useText, type Texts } from '../language';
+import { ActionIcon } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import type { Screen } from '../screens';
@@ -75,7 +75,7 @@ function DiscardButton({ refused, onClick }: { refused: string | null; onClick: 
           {refused}
         </Typography.Text>
       )}
-      <Button danger disabled={refused !== null} aria-describedby={refused === null ? undefined : reasonId} onClick={onClick}>
+      <Button danger icon={<ActionIcon name="discard" />} disabled={refused !== null} aria-describedby={refused === null ? undefined : reasonId} onClick={onClick}>
         {t('packages.discard.open')}
       </Button>
     </Flex>
@@ -92,7 +92,7 @@ function HistoryCard({ api, repository, state, now, onDeploy }: { api: PackagesA
       title={<h2>{state.branch === null ? t('packages.history.detached') : t('packages.history.on', { branch: state.branch })}</h2>}
       headerBordered
       extra={next !== null && (
-        <Button loading={more} onClick={() => older(next)}>
+        <Button icon={<ActionIcon name="older" />} loading={more} onClick={() => older(next)}>
           {t('packages.history.older')}
         </Button>
       )}
@@ -213,14 +213,20 @@ export function PackageTab({ api, repository, now, open, writable, pane: first =
                 {refused}
               </Typography.Text>
             )}
-            <Button icon={<ReloadOutlined aria-hidden />} onClick={refresh}>
+            <Button icon={<ActionIcon name="refresh" />} onClick={refresh}>
               {t('packages.refresh')}
             </Button>
             {remote.buttons}
-            <Button disabled={undeployable !== null} title={undeployable ?? undefined} onClick={() => state?.head && setDeploying(state.head)}>
+            <Button icon={<ActionIcon name="deploy" />} disabled={undeployable !== null} title={undeployable ?? undefined} onClick={() => state?.head && setDeploying(state.head)}>
               {t('packages.deploy.open')}
             </Button>
-            <Button type="primary" disabled={refused !== null} aria-describedby={refused !== null && state !== null ? refusedId : undefined} onClick={() => setCommitting(true)}>
+            <Button
+              type="primary"
+              icon={<ActionIcon name="commit" />}
+              disabled={refused !== null}
+              aria-describedby={refused !== null && state !== null ? refusedId : undefined}
+              onClick={() => setCommitting(true)}
+            >
               {t('packages.commit.open')}
             </Button>
           </Flex>

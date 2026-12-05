@@ -2,6 +2,7 @@ import { ProTable } from '@ant-design/pro-components';
 import { Alert, App, Button, Flex, Form, Input, Tag, Typography } from 'antd';
 import { useId, useState } from 'react';
 import { say, useText } from '../language';
+import { ActionIcon, KindWord } from '../rows';
 import { MountedModal } from '../MountedModal';
 import { useWorkingFiles, type WorkingFile } from '../workingFiles';
 import { PackagesError, type Change, type Commit, type CommitAnswer, type Kind, type PackagesApi, type PackageState } from './api';
@@ -133,6 +134,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
             <Button
               key="deploy"
               type="primary"
+              icon={<ActionIcon name="deploy" />}
               onClick={() => {
                 onClose();
                 onDeploy(made);
@@ -162,10 +164,10 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
         <Button key="cancel" disabled={committing !== null} onClick={onClose}>
           {t('frame.cancel')}
         </Button>,
-        <Button key="deploy" loading={committing === 'deploy'} disabled={committing === 'commit' || message.trim() === '' || chosen.length === 0} onClick={() => void commit(true)}>
+        <Button key="deploy" icon={<ActionIcon name="deploy" />} loading={committing === 'deploy'} disabled={committing === 'commit' || message.trim() === '' || chosen.length === 0} onClick={() => void commit(true)}>
           {t('packages.commit.andDeploy')}
         </Button>,
-        <Button key="commit" type="primary" loading={committing === 'commit'} disabled={committing === 'deploy' || message.trim() === '' || chosen.length === 0} onClick={() => void commit(false)}>
+        <Button key="commit" type="primary" icon={<ActionIcon name="commit" />} loading={committing === 'commit'} disabled={committing === 'deploy' || message.trim() === '' || chosen.length === 0} onClick={() => void commit(false)}>
           {t('packages.commit')}
         </Button>,
       ]}
@@ -222,7 +224,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
           }}
           columns={[
             { title: t('packages.name'), dataIndex: 'path', render: (_, c) => <ChangedName change={c} shown={named} /> },
-            { title: t('packages.kind'), dataIndex: 'kind', render: (_, c) => say(texts, KIND[c.kind]) },
+            { title: t('packages.kind'), dataIndex: 'kind', className: 'rail8-nowrap', render: (_, c) => <KindWord kind={c.kind} text={say(texts, KIND[c.kind])} /> },
             { title: t('packages.change'), dataIndex: 'status', render: (_, c) => <Tag color={COLOR[c.status]}>{say(texts, CHANGE[c.status].label)}</Tag> },
             {
               title: t('packages.commit.note'),

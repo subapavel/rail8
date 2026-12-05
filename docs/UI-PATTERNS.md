@@ -166,6 +166,20 @@ Every action shows its icon, and one action has the same icon on every screen, i
 | New token | `KeyOutlined` |
 | Revoke | `DisconnectOutlined` |
 | End sessions | `LogoutOutlined` |
+| Deploy | `RocketOutlined` |
+| Commit | `CheckOutlined` |
+| Discard changes | `RollbackOutlined` |
+| Fetch | `CloudSyncOutlined` |
+| Pull | `DownloadOutlined` |
+| Push | `UploadOutlined` |
+| Get a package | `CloudDownloadOutlined` |
+| Lock the dependencies | `PushpinOutlined` |
+| Expand all, Collapse all | `PlusSquareOutlined`, `MinusSquareOutlined` |
+| Older | `HistoryOutlined` |
+| Open, Show in its tab | `ExportOutlined` |
+| Where used | `NodeIndexOutlined` |
+| Restart | `RedoOutlined` |
+| Show | `EyeOutlined` |
 
 The actions of a row are one `RowActions` in the last column:
 
@@ -178,8 +192,11 @@ The actions of a row are one `RowActions` in the last column:
 - An action the caller may not do is disabled and says why (`may`): a shown one in its tooltip, one of the menu under
   its name.
 
-A kind of object shows its icon before its word (`KindWord`): a person `UserOutlined`, a technical account
-`RobotOutlined`, a plain value `FieldStringOutlined`, credentials `IdcardOutlined`, a key pair `FileProtectOutlined`.
+A kind of object shows its icon before its word (`KindWord`), and the same icon before its name where a list mixes
+kinds: a flow `ApartmentOutlined`, an endpoint `ApiOutlined`, a mapping `SwapOutlined`, a test `ExperimentOutlined`, a
+package's settings `ProfileOutlined`, its dependency versions `LockOutlined`, a folder's settings `SettingOutlined`, a
+folder `FolderOutlined`, any other file `FileOutlined`, a person `UserOutlined`, a technical account `RobotOutlined`, a
+plain value `FieldStringOutlined`, credentials `IdcardOutlined`, a key pair `FileProtectOutlined`.
 
 ## Status vocabulary
 
