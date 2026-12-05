@@ -1,42 +1,18 @@
-import {
-  ApartmentOutlined,
-  ApiOutlined,
-  ExperimentOutlined,
-  FileOutlined,
-  FolderAddOutlined,
-  FolderOpenOutlined,
-  FolderOutlined,
-  LockOutlined,
-  ProfileOutlined,
-  SettingOutlined,
-  SwapOutlined,
-  WarningOutlined,
-} from '@ant-design/icons';
+import { FolderAddOutlined, FolderOpenOutlined, FolderOutlined, WarningOutlined } from '@ant-design/icons';
 import { ProCard } from '@ant-design/pro-components';
 import { Button, Empty, Flex, Input, Segmented, Space, Table, Tag, theme, Tooltip, Typography } from 'antd';
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ArtifactKinds } from '../artifacts';
 import { say, useText } from '../language';
 import type { Screen } from '../screens';
-import type { Artifact, Kind, PackagesApi, PackageState } from './api';
+import type { Artifact, PackagesApi, PackageState } from './api';
 import { FolderDialog, type FolderDialogFor } from './FolderDialog';
 import { ArtifactName, ChangeBadge } from './parts';
 import { refusedIn } from './refusals';
 import { filtered, filterOf, foldersOf, treeOf, type FolderNode, type KindFilter, type TreeNode } from './tree';
 import { KIND } from './data';
 import { nameIn } from './names';
-
-/** The icon of each kind of file, before its name. */
-const ICON: Record<Kind, ReactNode> = {
-  flow: <ApartmentOutlined aria-hidden />,
-  endpoint: <ApiOutlined aria-hidden />,
-  mapping: <SwapOutlined aria-hidden />,
-  test: <ExperimentOutlined aria-hidden />,
-  package: <ProfileOutlined aria-hidden />,
-  lock: <LockOutlined aria-hidden />,
-  folder: <SettingOutlined aria-hidden />,
-  file: <FileOutlined aria-hidden />,
-};
+import { ActionIcon, KindIcon, KindWord } from '../rows';
 
 /** The kind filters in their order, each with the text of its choice. */
 const FILTERS: { value: KindFilter; label: string }[] = [
@@ -160,7 +136,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
     if (row.type === 'artifact') {
       return (
         <Space size="small">
-          {ICON[row.artifact.kind]}
+          <KindIcon kind={row.artifact.kind} />
           <ArtifactName artifact={row.artifact} open={open} />
         </Space>
       );
@@ -200,10 +176,10 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
             }))}
           />
           <Input.Search allowClear aria-label={t('packages.tree.filter')} placeholder={t('packages.tree.filter')} value={text} onChange={(e) => setText(e.target.value)} style={{ width: token.controlHeight * 12 }} />
-          <Button disabled={filtering} onClick={() => setClosed(new Set())}>
+          <Button icon={<ActionIcon name="expandAll" />} disabled={filtering} onClick={() => setClosed(new Set())}>
             {t('packages.tree.expandAll')}
           </Button>
-          <Button disabled={filtering} onClick={() => setClosed(new Set(all.map((f) => f.key)))}>
+          <Button icon={<ActionIcon name="collapseAll" />} disabled={filtering} onClick={() => setClosed(new Set(all.map((f) => f.key)))}>
             {t('packages.tree.collapseAll')}
           </Button>
         </Flex>
@@ -224,7 +200,13 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
             }}
             columns={[
               { title: t('packages.name'), key: 'name', width: used ? '40%' : undefined, ellipsis: { showTitle: false }, render: (_, row) => nameOfRow(row) },
-              { title: t('packages.kind'), key: 'kind', width: 128, render: (_, row) => (row.type === 'folder' ? t('packages.tree.folder') : say(texts, KIND[row.artifact.kind])) },
+              {
+                title: t('packages.kind'),
+                key: 'kind',
+                className: 'rail8-nowrap',
+                render: (_, row) =>
+                  row.type === 'folder' ? <KindWord kind="directory" text={t('packages.tree.folder')} /> : <KindWord kind={row.artifact.kind} text={say(texts, KIND[row.artifact.kind])} />,
+              },
               ...(used
                 ? [
                     {
@@ -239,7 +221,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
               {
                 title: t('packages.change'),
                 key: 'change',
-                width: 128,
+                className: 'rail8-nowrap',
                 render: (_, row) => {
                   const change = row.type === 'folder' ? row.settings?.change : row.artifact.change;
                   return change === undefined ? '-' : <ChangeBadge status={change} />;
@@ -250,10 +232,16 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
                     {
                       title: t('packages.action'),
                       key: 'action',
-                      width: 144,
+                      className: 'rail8-nowrap',
                       render: (_: unknown, row: Row) =>
                         row.type === 'folder' ? (
-                          <Button type="link" size="small" className="rail8-link" aria-label={t('packages.tree.editOf', { folder: row.inside })} onClick={() => setDialog({ edit: row.inside, settings: row.settings?.path })}>
+                          <Button
+                            type="link"
+                            size="small"
+                            className="rail8-link"
+                            icon={<ActionIcon name="edit" />}
+                            aria-label={t('packages.tree.editOf', { folder: row.inside })}
+                            onClick={() => setDialog({ edit: row.inside, settings: row.settings?.path })}>
                             {t('packages.tree.edit')}
                           </Button>
                         ) : (
