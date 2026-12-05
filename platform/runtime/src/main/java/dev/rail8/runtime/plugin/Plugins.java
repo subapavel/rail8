@@ -6,6 +6,7 @@ import dev.rail8.api.Entry;
 import dev.rail8.api.Expressions;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.StepFactory;
+import dev.rail8.api.Timer;
 import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.plugin.AdminService;
 import dev.rail8.api.plugin.Command;
@@ -17,6 +18,7 @@ import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.core.flow.FlowBuilder;
 import dev.rail8.runtime.adapter.AdapterComponent;
+import dev.rail8.runtime.db.Deadlines;
 import io.vertx.core.Future;
 
 import java.io.IOException;
@@ -33,6 +35,7 @@ import java.security.CodeSource;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -103,8 +106,9 @@ import java.util.stream.Stream;
  * <p>{@link #describe} gives each module and plugin as a line of the node's log, and {@link #list} gives each one with what it
  * brings, as the admin API lists them; both from the same values.
  *
- * <p>{@link #close} closes the plugins' class loaders: call it once nothing of theirs runs any more, after the node and its
- * Vert.x have stopped.
+ * <p>{@link #end} ends the adapters and waits for them, bounded: call it once the node has stopped, while its Vert.x still runs.
+ * {@link #close} closes the plugins' class loaders: call it once nothing of theirs runs any more, after the node and its Vert.x
+ * have stopped.
  *
  * @since 0.1
  */
@@ -202,7 +206,7 @@ public final class Plugins implements AutoCloseable {
     private final List<Adapters.Found> adapters;
     /** The class loaders of the entries of the plugin directory that name adapters and no plugin, closed with these plugins. */
     private final List<URLClassLoader> adapterLoaders;
-    /** The adapters begun ({@link #components(ComponentContext)}), each ended once by {@link #close}. */
+    /** The adapters begun ({@link #components(ComponentContext)}) and not ended yet, each ended once by {@link #end} or {@link #close}. */
     private final List<Adapters.Found> begun = Collections.synchronizedList(new ArrayList<>());
     /** Set once {@link #components(ComponentContext, boolean)} has begun the adapters' own instances. */
     private final AtomicBoolean built = new AtomicBoolean();
@@ -699,27 +703,57 @@ public final class Plugins implements AutoCloseable {
     }
 
     /**
-     * Ends every adapter begun ({@link Adapter#end}), a failure or a throw logged, without waiting for its end to complete,
-     * then closes every plugin's class loader; one that fails to close is logged and the others are still closed.
+     * Ends every adapter begun and not ended yet ({@link Adapter#end}), each with its class loader as the context class loader;
+     * the answer completes once each end has completed, or once {@code bound} has passed on {@code timer}, whichever comes first.
+     * A failure, a throw and the bound passing are logged, never the answer's failure. Call it while the Vert.x the adapters were
+     * begun over still runs, before {@link #close}.
+     */
+    public Future<Void> end(Timer timer, Duration bound) {
+        Objects.requireNonNull(timer, "timer");
+        Objects.requireNonNull(bound, "bound");
+        Future<Void> all = Future.all(taken().stream().map(Plugins::end).toList()).mapEmpty();
+        return Deadlines.within(timer, bound, all, "the adapters' end", () -> { }).otherwise(late -> {
+            LOG.log(System.Logger.Level.WARNING, late.getMessage());
+            return null;
+        });
+    }
+
+    /**
+     * Ends every adapter begun and not ended yet ({@link #end}) without waiting for its end to complete, then closes every
+     * plugin's class loader; one that fails to close is logged and the others are still closed.
      */
     @Override
     public void close() {
-        List<Adapters.Found> ending;
-        synchronized (begun) {
-            ending = List.copyOf(begun);
-            begun.clear();
-        }
-        for (Adapters.Found f : ending) {
-            try {
-                Future<Void> ended = Adapters.call(f.where(), f.loader(), "end()", f.adapter()::end);
-                if (ended == null) LOG.log(System.Logger.Level.WARNING, f.where() + ": end() answered null");
-                else ended.onFailure(failed -> LOG.log(System.Logger.Level.WARNING, f.where() + ": end() failed", failed));
-            } catch (IllegalArgumentException failed) {
-                LOG.log(System.Logger.Level.WARNING, failed.getMessage(), failed.getCause());
-            }
-        }
+        taken().forEach(Plugins::end);
         close(loaded);
         adapterLoaders.forEach(l -> close(l.getName(), l));
+    }
+
+    /** The adapters begun and not ended yet, from now on ended. */
+    private List<Adapters.Found> taken() {
+        synchronized (begun) {
+            List<Adapters.Found> ending = List.copyOf(begun);
+            begun.clear();
+            return ending;
+        }
+    }
+
+    /** {@code f}'s adapter ended: completes once its end has, a failure, a throw or a null answer logged, never failing. */
+    private static Future<Void> end(Adapters.Found f) {
+        try {
+            Future<Void> ended = Adapters.call(f.where(), f.loader(), "end()", f.adapter()::end);
+            if (ended == null) {
+                LOG.log(System.Logger.Level.WARNING, f.where() + ": end() answered null");
+                return Future.succeededFuture();
+            }
+            return ended.otherwise(failed -> {
+                LOG.log(System.Logger.Level.WARNING, f.where() + ": end() failed", failed);
+                return null;
+            });
+        } catch (IllegalArgumentException failed) {
+            LOG.log(System.Logger.Level.WARNING, failed.getMessage(), failed.getCause());
+            return Future.succeededFuture();
+        }
     }
 
     private static void close(List<Loaded> loaded) {

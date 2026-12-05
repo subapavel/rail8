@@ -14,6 +14,8 @@ import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.plugin.fixture.PluginFixtures;
 import dev.rail8.testkit.FakeRuntime;
 import dev.rail8.testkit.PluginJars;
+import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -30,6 +32,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +41,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -661,6 +665,48 @@ class PluginsTest {
         List<String> ended = List.of(System.getProperty(PluginFixtures.HOOK_ENDED, "").split(";"));
         assertEquals(Set.copyOf(begun), Set.copyOf(ended), "the close ended each instance begun");
         assertEquals(2, ended.size(), "each one once: " + ended);
+    }
+
+    /** Ending the adapters waits for each one's end; the close after it ends none of them again. */
+    @Test
+    void endingTheAdaptersWaitsForEachEndAndTheCloseEndsNoneAgain() throws IOException {
+        System.clearProperty(PluginFixtures.ENDED);
+        System.clearProperty(PluginFixtures.HELD_ENDED);
+        jar("hooks.jar", List.of(), List.of(PluginFixtures.Hook.class, PluginFixtures.HeldEnd.class));
+        Plugins plugins = load();
+        try {
+            plugins.components(context());
+            Future<Void> ending = plugins.end(RT.timer(), Duration.ofSeconds(10));
+            assertEquals("hook;", System.getProperty(PluginFixtures.ENDED), "each adapter's end was called");
+            assertEquals("held;", System.getProperty(PluginFixtures.HELD_ENDED));
+            assertFalse(ending.isComplete(), "the ending waits for the end still running");
+            heldEnd().complete();
+            assertTrue(ending.succeeded(), "and is over once it completed");
+        } finally {
+            plugins.close();
+        }
+        assertEquals("hook;", System.getProperty(PluginFixtures.ENDED), "the close ends no adapter again");
+        assertEquals("held;", System.getProperty(PluginFixtures.HELD_ENDED));
+    }
+
+    /** An end that does not complete within the bound is given up on: the ending is over, and it never fails. */
+    @Test
+    void endingTheAdaptersGivesUpOnAnEndThatOutlivesTheBound() throws IOException {
+        jar("held.jar", List.of(), List.of(PluginFixtures.HeldEnd.class));
+        try (Plugins plugins = load()) {
+            plugins.components(context());
+            Future<Void> ending = plugins.end(RT.timer(), Duration.ofSeconds(10));
+            RT.clock().advance(Duration.ofSeconds(9));
+            assertFalse(ending.isComplete(), "the ending waits within its bound");
+            RT.clock().advance(Duration.ofSeconds(1));
+            assertTrue(ending.succeeded(), "the bound passed: the ending is over, not failed");
+            heldEnd().complete();
+        }
+    }
+
+    private static Promise<Void> heldEnd() {
+        @SuppressWarnings("unchecked") Promise<Void> held = (Promise<Void>) System.getProperties().get(PluginFixtures.HELD_END);
+        return held;
     }
 
     @Test

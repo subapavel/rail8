@@ -3,6 +3,8 @@ package dev.rail8.runtime;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.runtime.node.TestJournalKey;
+import dev.rail8.runtime.plugin.fixture.PluginFixtures;
+import dev.rail8.testkit.PluginJars;
 import dev.rail8.testkit.Ports;
 import dev.rail8.testkit.SharedPostgres;
 import io.vertx.core.Future;
@@ -27,6 +29,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -180,6 +183,26 @@ class MainIT {
         assertEquals(0, witness.stopped.getCount(), "Vert.x is closed by the time the stopper returns: it waits for the close, not only starts it");
         assertTrue(recorded.succeeded(), "the node's close flushed the snapshot recorded before it, on a Vert.x still running: " + recorded.cause());
         NodeIT.until(() -> connections() == 0, "the node's pool is closed: no connection to the case database is left");
+    }
+
+    /** The stopper ends the plugins' adapters while the node's Vert.x still runs, and waits for their end before it returns. */
+    @Test
+    void theStopperEndsTheAdaptersWhileVertxStillRuns() throws Exception {
+        System.clearProperty(PluginFixtures.RUNNING_END);
+        Path plugins = Files.createDirectories(data.resolve("plugins"));
+        PluginJars.write(plugins.resolve("running.jar"), "1.0.0", List.of(), List.of(PluginFixtures.RunningEnd.class.getName()), PluginFixtures.classes());
+        Map<String, String> env = env(freePort());
+        env.put("RAIL8_PLUGINS", plugins.toString());
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        start(env, err);
+        assertEquals(0, started.code(), "the node serves: " + err.toString(StandardCharsets.UTF_8));
+        Runnable stopper = Main.stopper(started.node().orElseThrow(), started.vertx().orElseThrow(), started.plugins().orElseThrow());
+        OnVirtualThread.call(() -> {
+            stopper.run();
+            return null;
+        });
+        stopped = true;
+        assertEquals("ran", System.getProperty(PluginFixtures.RUNNING_END), "the adapter's end ran on its Vert.x before the stopper returned");
     }
 
     /**
