@@ -19,6 +19,7 @@ import dev.rail8.api.Timer;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.api.text.Phrased;
 import dev.rail8.core.admission.TargetLimit;
 import dev.rail8.core.admission.Targets;
 import dev.rail8.core.audit.Actor;
@@ -35,6 +36,7 @@ import dev.rail8.core.flow.FlowWorker;
 import dev.rail8.core.flow.Intake;
 import dev.rail8.core.flow.Runs;
 import dev.rail8.core.flow.Scrubber;
+import dev.rail8.core.flow.Stamps;
 import dev.rail8.core.flow.SecretSource;
 import dev.rail8.core.flow.SequentialIntake;
 import dev.rail8.core.flow.WorkSignals;
@@ -68,6 +70,7 @@ import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.plugin.ComponentTexts;
 import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.secret.SecretStore;
+import dev.rail8.runtime.text.PhraseWire;
 import dev.rail8.schemas.Package;
 import dev.rail8.schemas.Schemas;
 import io.vertx.core.Future;
@@ -2325,7 +2328,7 @@ public final class Deployments {
             if (!failed.isEmpty()) {
                 if (restoring == null && running == null) {   // a first deploy: the cleanup stops them all
                     throw refused(Kind.FAILED, RefusalCode.FLOW_DID_NOT_START, problem(failed.getFirst(), "did not start"),
-                            Map.of("flow", failed.getFirst().flow().id()));
+                            Map.of("flow", failed.getFirst().flow().id())).with(cause(failed.getFirst().failure()));
                 }
                 if (restoring == null) throw rollBack(Kind.FAILED, RefusalCode.ROLLED_BACK_UNSTARTED, version, "did not start", List.of(), running, retiring, started, packageDir, built, again);
                 unstarted(name, failed, now);   // a restore: those are listed FAILED, the others run
@@ -4166,7 +4169,20 @@ public final class Deployments {
         Map<String, Object> values = new LinkedHashMap<>();
         refused.values().forEach((key, value) -> values.put(key, value instanceof String text ? scrubber.text(text) : value));
         if (error.equals(refused.error()) && problems.equals(refused.problems()) && values.equals(refused.values())) return refused;
-        return new DeployRefusedException(refused.kind(), refused.code(), error, values, problems, refused.replaces());
+        return new DeployRefusedException(refused.kind(), refused.code(), error, values, problems, refused.replaces()).with(refused.detail());
+    }
+
+    /**
+     * The {@code cause} of a refusal {@code failure} caused, when it holds a phrase: scrubbed ({@link #scrubber}), its quotes
+     * dropped, and the {@code names} of its references; empty otherwise.
+     */
+    private JsonObject cause(Throwable failure) {
+        if (!(failure instanceof Phrased phrased) || phrased.phrase() == null) return new JsonObject();
+        Scrubber scrubber = scrubber();
+        Function<String, Forms> forms = forms()::get;
+        JsonObject detail = new JsonObject().put("cause", PhraseWire.phrase(phrased.phrase().scrubbed(scrubber::text), Stamps.scheme(failure), null, null, forms, false));
+        JsonObject names = PhraseWire.names(detail, forms);
+        return names.isEmpty() ? detail : detail.put("names", names);
     }
 
     private static String reason(Throwable failure) {

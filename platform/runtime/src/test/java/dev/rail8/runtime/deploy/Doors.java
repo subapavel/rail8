@@ -215,6 +215,13 @@ public final class Doors implements Component {
         return armed(startGates, flow, new Gate(0, Objects.requireNonNull(message, "message")));
     }
 
+    /** The next start() of a door whose {@code flow} option is {@code flow} (after the earlier gates of that flow) fails at once with {@code failure}. */
+    public Gate failStartOf(String flow, Throwable failure) {
+        Gate g = armed(startGates, flow, new Gate(0, null));
+        g.result.tryFail(Objects.requireNonNull(failure, "failure"));
+        return g;
+    }
+
     /**
      * The next stop() of a door whose {@code flow} option is {@code flow} (after the earlier gates of that flow) is called as
      * usual — the door refuses nothing new and drains — but its future completes only once its answers have completed and the

@@ -2,6 +2,8 @@ package dev.rail8.runtime.deploy;
 
 import dev.rail8.runtime.refusal.RefusalCode;
 
+import io.vertx.core.json.JsonObject;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -61,6 +63,7 @@ public final class DeployRefusedException extends Exception {
     private final Map<String, Object> values;
     private final List<String> problems;
     private final Optional<String> replaces;
+    private final JsonObject detail;
 
     /** No stack trace is kept; suppression is on: a cleanup that fails after the refusal is added to it, never in its place. */
     public DeployRefusedException(Kind kind, RefusalCode code, String error, Map<String, Object> values, List<String> problems) {
@@ -77,7 +80,30 @@ public final class DeployRefusedException extends Exception {
         this.values = Map.copyOf(values);
         this.problems = List.copyOf(problems);
         this.replaces = Objects.requireNonNull(replaces, "replaces");
+        this.detail = new JsonObject();
     }
+
+    private DeployRefusedException(DeployRefusedException refused, JsonObject detail) {
+        this(refused.kind, refused.code, refused.error, refused.values, refused.problems, refused.replaces);
+        this.detail.mergeIn(detail.copy());
+    }
+
+    /**
+     * This refusal with {@code detail} added to its answer's body: the {@code cause} of a refusal a phrased failure caused,
+     * already scrubbed, and the {@code names} of its references.
+     *
+     * @since 0.5
+     */
+    public DeployRefusedException with(JsonObject detail) {
+        return new DeployRefusedException(this, this.detail.copy().mergeIn(detail.copy()));
+    }
+
+    /**
+     * What the answer's body carries beside the error line: {@code cause} and {@code names}; empty when there is none.
+     *
+     * @since 0.5
+     */
+    public JsonObject detail() { return detail.copy(); }
 
     public Kind kind() { return kind; }
 
