@@ -56,9 +56,11 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongPredicate;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -234,6 +236,18 @@ public final class NodeBenchMain {
     static final Duration SETTLE_PAUSE = Duration.ofSeconds(1);
     /** The pause between a closed-loop settle's probes. */
     static final Duration POLL = Duration.ofMillis(5);
+
+    /**
+     * Waits, running {@code pause} between looks, until {@code accepted} reaches {@code after} or {@code pushing} turns
+     * false; true when it reached {@code after}.
+     */
+    static boolean awaitAccepted(LongSupplier accepted, long after, BooleanSupplier pushing, Runnable pause) {
+        while (accepted.getAsLong() < after) {
+            if (!pushing.getAsBoolean()) return false;
+            pause.run();
+        }
+        return true;
+    }
     /** The proc root a pid's Postgres CPU is read under ({@link CpuSource#of(String, Path)}). */
     static final Path PROC = Path.of("/proc");
     /** The block devices' counters {@code --io-device} is read from ({@link DiskSampler}). */
@@ -583,7 +597,8 @@ public final class NodeBenchMain {
      * {@value #EXIT_NOT_SETTLED} when an open-loop record's settle did not land ({@code settled} false, named on stderr with
      * the counts read at its deadline), whatever its failures; else 3 when the record counts a failure (named on stderr with the
      * first one), else 0. An open-loop record fails on its window's errors and timeouts only: its refusals (503 and other
-     * statuses) and its validity are what it measures; an echo record has no {@code settled}.
+     * statuses) and its validity are what it measures; an echo record has no {@code settled}. A record of the fenced scenario
+     * whose fence refused the feed input nothing, no arrival and no delivery, is 3 too: it measured no fenced member.
      */
     static int exitCode(JsonObject record) {
         JsonObject open = record.getJsonObject("open");
@@ -601,8 +616,8 @@ public final class NodeBenchMain {
             }
             return 0;
         }
-        if (cli(Scenario.EXCLUSIVE_FENCED).equals(record.getString("scenario")) && record.getLong("refusedBusy", 0L) == 0) {
-            System.err.println("the fence refused no delivery of the feed input: the run measured no fenced member");
+        if (cli(Scenario.EXCLUSIVE_FENCED).equals(record.getString("scenario")) && record.getLong("refusedBusy", 0L) + record.getLong("arriveBusy", 0L) == 0) {
+            System.err.println("the fence refused no arrival or delivery of the feed input: the run measured no fenced member");
             return 3;
         }
         int failed = record.getInteger("failed");
@@ -995,15 +1010,22 @@ public final class NodeBenchMain {
             Snapshot before = snapshot();
             Cost cost = Cost.start();
             AtomicLong accepted = new AtomicLong();
+            AtomicBoolean pushing = new AtomicBoolean(true);
             long started = System.nanoTime();
             FeedAdapter.Pushed pushed;
             Window http = null;
             try (ExecutorService sides = Executors.newVirtualThreadPerTaskExecutor()) {
                 java.util.concurrent.Future<Window> load = beside
                         ? sides.submit(() -> load(in, IN_PATH, httpMessages, accepted(), o.concurrency() - feedConcurrency)) : null;
-                if (o.scenario() == Scenario.EXCLUSIVE_FENCED) sides.execute(() -> stallRenewals(accepted, feedMessages / 3));
-                pushed = feed.push(feedMessages, feedConcurrency, body, FEED_LIVE, accepted);
+                java.util.concurrent.Future<?> stall = o.scenario() == Scenario.EXCLUSIVE_FENCED
+                        ? sides.submit(() -> stallRenewals(accepted, feedMessages / 3, pushing)) : null;
+                try {
+                    pushed = feed.push(feedMessages, feedConcurrency, body, FEED_LIVE, accepted);
+                } finally {
+                    pushing.set(false);
+                }
                 if (load != null) http = load.get();
+                if (stall != null) stall.get();
             } catch (InterruptedException | ExecutionException failure) {
                 throw new IllegalStateException("the exclusive window failed", failure);
             }
@@ -1025,9 +1047,10 @@ public final class NodeBenchMain {
         /**
          * Once {@code accepted} reached {@code after}, locks the node's own {@code nodes} row against its renewals for
          * {@link #FENCE_STALL} in a transaction of the bench's pool, then commits; the lock lets a grant's key-share lock pass.
+         * When the feed stops pushing before {@code after}, it locks nothing.
          */
-        private void stallRenewals(AtomicLong accepted, long after) {
-            while (accepted.get() < after) pause(POLL);
+        private void stallRenewals(AtomicLong accepted, long after, AtomicBoolean pushing) {
+            if (!awaitAccepted(accepted::get, after, pushing::get, () -> pause(POLL))) return;
             pool.withTransaction(conn -> conn.query("select 1 from nodes where node = 'node-bench' for no key update").execute()
                     .compose(locked -> vertx.timer(FENCE_STALL.toMillis()))).await();
         }
