@@ -30,6 +30,13 @@ const speak = (name) => async (page) => {
   await page.getByRole('button', { name: /^Language: / }).click();
   await page.getByRole('menuitem', { name, exact: true }).click();
 };
+/** Opens the list of the select labelled `label` in the dialog. */
+const list = (label) => (page) => page.getByRole('dialog').getByRole('combobox', { name: label, exact: true }).click();
+/** Chooses `option` in the select labelled `label` in the dialog. */
+const choose = (label, option) => async (page) => {
+  await list(label)(page);
+  await page.getByRole('listbox').getByRole('option', { name: option, exact: true }).click();
+};
 /** Opens the screen `name` from the side menu. */
 const menu = (name) => (page) => page.getByRole('navigation', { name: 'Screens' }).getByRole('menuitem', { name, exact: true }).click();
 /** Opens the package `name` from its row on the Packages screen. */
@@ -241,7 +248,11 @@ const SCENES = {
   'quick-open-cs': [speak('Čeština'), quick('order')],
   folder: folder('mappings', 'order-id-copy'),
   'folder-new-mapping': [...folder('mappings', 'order-id-copy'), press('New mapping')],
-  'package-new-flow': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-notes'), press('New flow'), fill('Title', 'Returns from the shop')],
+  'package-new-flow': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-notes'), press('New flow'), fill('Title', 'Returns from the shop'), choose('Arrives at', 'orders-in'), list('Sends to')],
+  'package-new-flow-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-notes'), speak('Čeština'), press('Nový tok'), fill('Název', 'Vratky z e-shopu'), choose('Přichází na', 'orders-in'), list('Posílá na')],
+  'package-new-flow-none': [menu('Packages'), pkg('common'), tab('Artifacts'), press('New flow'), fill('Title', 'Returns from the shop')],
+  'flow-add-call': [menu('Packages'), pkg('orders'), tab('Artifacts'), (page) => tree(page).getByRole('button', { name: 'invoices', exact: true }).last().click(), press('Edit'), press('Add a step at steps[1]')],
+  'flow-add-call-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), (page) => tree(page).getByRole('button', { name: 'invoices', exact: true }).last().click(), speak('Čeština'), press('Upravit'), press('Přidat krok na místo steps[1]')],
   'package-demo-artifacts': [menu('Packages'), pkg('demo'), tab('Artifacts'), fold('endpoints'), fold('fixtures'), fold('flows'), scrollTo('globex-erp.yaml')],
   'package-demo-files': [menu('Packages'), pkg('demo'), tab('Artifacts'), only('Other'), scrollTo('globex-erp.yaml')],
   'package-artifacts-filtered': [menu('Packages'), pkg('orders'), tab('Artifacts'), only('Flows'), fill('Filter by name', 'billing')],

@@ -6,12 +6,13 @@ import { chooseLanguage, currentLanguage } from '../../language';
 import type { Screen } from '../../screens';
 import { Shell } from '../../Shell';
 import { useWorkingFiles, type WorkingFiles } from '../../workingFiles';
-import type { EndpointFile, EndpointsApi } from '../api';
+import type { EndpointFile, EndpointItem, EndpointsApi } from '../api';
 import { filesScreen } from '../fake/files';
 import { flowTab } from '../screen';
 import { FlowsError, type FlowFile, type FlowsApi } from './api';
 import { NewFlow } from './NewFlow';
 import { opened } from '../../motion-test';
+import { chooseOption, expectOptions } from '../../select-test';
 
 const invoice = `schemaVersion: 1
 kind: flow
@@ -52,8 +53,8 @@ const context: FlowFile['context'] = {
   ],
   flows: [
     { path: 'demo/flows/invoice.yaml', id: 'invoice', mode: 'sync' },
-    { path: 'demo/flows/order.yaml', id: 'order', mode: 'at-least-once', address: '/orders' },
-    { path: 'demo/flows/payment.yaml', id: 'payment', mode: 'sync', address: '/payments' },
+    { path: 'demo/flows/order.yaml', id: 'order', title: 'Order intake', mode: 'at-least-once', address: '/orders' },
+    { path: 'demo/flows/payment.yaml', id: 'payment', title: 'Payment run', mode: 'sync', address: '/payments' },
   ],
   partial: false,
 };
@@ -116,9 +117,19 @@ const httpIn: EndpointFile = {
   environments: [],
 };
 
-function fakeEndpoints(): EndpointsApi {
+/** The endpoint files of the working folder New flow offers from: two inbound and two outbound in demo, one of another package, one that cannot be read. */
+const ENDPOINT_ITEMS: EndpointItem[] = [
+  { path: 'demo/endpoints/partner-domestic.yaml', id: 'partner-domestic', scheme: 'http', direction: 'out' },
+  { path: 'demo/endpoints/http-in.yaml', id: 'http-in', scheme: 'http', direction: 'in' },
+  { path: 'demo/endpoints/order-call.yaml', id: 'order-call', scheme: 'direct', direction: 'out' },
+  { path: 'demo/endpoints/orders-in.yaml', id: 'orders-in', scheme: 'direct', direction: 'in' },
+  { path: 'other/endpoints/elsewhere-in.yaml', id: 'elsewhere-in', scheme: 'http', direction: 'in' },
+  { path: 'demo/endpoints/broken.yaml', problem: 'the file is not YAML' },
+];
+
+function fakeEndpoints(items: EndpointItem[] = ENDPOINT_ITEMS): EndpointsApi {
   return {
-    list: vi.fn(async () => ({ configured: true, editable: true, truncated: false, items: [] })),
+    list: vi.fn(async () => ({ configured: true, editable: true, truncated: false, items })),
     read: vi.fn(async () => ({ file: httpIn, etag: '"1"' })),
     save: vi.fn(),
     create: vi.fn(async (path: string) => ({ file: { ...httpIn, path }, etag: '"1"' })),
@@ -170,7 +181,7 @@ function render(flows: FlowsApi, endpoints: EndpointsApi = fakeEndpoints(), with
   const files = filesScreen(
     () => flows.list(),
     tab,
-    (open) => <NewFlow api={flows} folder="demo" within={within} onCreated={() => {}} openFlow={(path, id) => open(tab(path, id))} />,
+    (open) => <NewFlow api={flows} endpoints={endpoints} folder="demo" within={within} onCreated={() => {}} openFlow={(path, id) => open(tab(path, id))} />,
   );
   root.render(<Shell screens={[probed(files)]} start="files" />);
 }
@@ -832,15 +843,20 @@ describe('Editing the rest of a flow', () => {
     await open(flows, endpoints);
     await button('Edit').click();
     await button('Add a step at steps[4]').click();
-    await opened(page.getByRole('menuitem', { name: /^order/ }));
-    await page.getByRole('menuitem', { name: /^order/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Order intake/ }));
+    // the dialog says where the step goes by the step before it, and names the flows by their titles, with the address
+    // each serves, never by a path or an id
+    await expect.element(page.getByRole('dialog').getByText('After the step hand-over', { exact: true })).toBeVisible();
+    expect(page.getByRole('dialog').element().textContent).not.toContain('steps[');
+    expect(page.getByRole('menu', { name: 'Flows to call' }).getByRole('menuitem').elements().map((e) => e.textContent)).toEqual(['Order intake Serves /orders', 'Payment run Serves /payments']);
+    await page.getByRole('menuitem', { name: /^Order intake/ }).click();
     await expect.element(page.getByRole('heading', { name: 'to', level: 2 })).toBeVisible();
     expect(endpoints.create).not.toHaveBeenCalled();
     const append = button('Add a step at steps[5]');
     await expect.poll(() => insideCanvas(append.element())).toBe(true);
     await append.click();
-    await opened(page.getByRole('menuitem', { name: /^payment/ }));
-    await page.getByRole('menuitem', { name: /^payment/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Payment run/ }));
+    await page.getByRole('menuitem', { name: /^Payment run/ }).click();
     await expect.element(page.getByRole('heading', { name: 'to-2', level: 2 })).toBeVisible();
     expect(endpoints.create).toHaveBeenCalledWith(
       'demo/endpoints/call-payment.yaml',
@@ -849,8 +865,8 @@ describe('Editing the rest of a flow', () => {
     // the picture knows the new endpoint: the step names one, and a second call goes through it
     await expect.element(page.getByText(/^\d+ problems?$/)).not.toBeInTheDocument();
     await button('Add a step at steps[6]').click();
-    await opened(page.getByRole('menuitem', { name: /^payment/ }));
-    await page.getByRole('menuitem', { name: /^payment/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Payment run/ }));
+    await page.getByRole('menuitem', { name: /^Payment run/ }).click();
     await expect.element(page.getByRole('heading', { name: 'to-3', level: 2 })).toBeVisible();
     expect(endpoints.create).toHaveBeenCalledTimes(1);
     await button('Save').click();
@@ -864,8 +880,8 @@ describe('Editing the rest of a flow', () => {
     await open(fakeFlows(), endpoints);
     await button('Edit').click();
     await button('Add a step at steps[4]').click();
-    await opened(page.getByRole('menuitem', { name: /^payment/ }));
-    await page.getByRole('menuitem', { name: /^payment/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Payment run/ }));
+    await page.getByRole('menuitem', { name: /^Payment run/ }).click();
     await expect.element(text('demo/endpoints/call-payment.yaml was not created: the file exists already')).toBeVisible();
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect.element(button('Save')).toBeDisabled();
@@ -878,8 +894,8 @@ describe('Editing the rest of a flow', () => {
     const file = page.getByRole('textbox', { name: 'File' });
     expect(page.getByRole('textbox', { name: 'Id' }).elements()).toHaveLength(0);
     await page.getByRole('textbox', { name: 'Title' }).fill('Order');
-    await page.getByRole('textbox', { name: 'Arrives at' }).fill('http-in');
-    await page.getByRole('textbox', { name: 'Sends to' }).fill('partner-domestic');
+    await chooseOption(page.getByRole('combobox', { name: 'Arrives at' }), 'http-in');
+    await chooseOption(page.getByRole('combobox', { name: 'Sends to' }), 'partner-domestic');
     await expect.element(file).toHaveValue('flows/order-2.yaml');
     await expect.element(page.getByRole('dialog', { name: 'New flow' }).getByText('demo/', { exact: true })).toBeVisible();
     await file.fill('flows/order.yaml');
@@ -909,6 +925,39 @@ steps:
       null,
     );
     await expect.element(page.getByRole('heading', { name: 'Payment', level: 1 })).toBeVisible();
+  });
+
+  test("New flow offers its package's inbound endpoints where the flow arrives and its outbound ones where it sends, by name and searchable, and takes no typed id", async () => {
+    render(fakeFlows());
+    await button('New flow').click();
+    const from = page.getByRole('combobox', { name: 'Arrives at' });
+    const to = page.getByRole('combobox', { name: 'Sends to' });
+    await expect.element(from).toBeVisible();
+    expect(page.getByRole('textbox', { name: 'Arrives at' }).elements()).toHaveLength(0);
+    expect(page.getByRole('textbox', { name: 'Sends to' }).elements()).toHaveLength(0);
+    await expect.element(page.getByText('The inbound endpoint of the package where the flow’s messages arrive.')).toBeVisible();
+    await expectOptions(from, ['http-in', 'orders-in']);
+    await expectOptions(to, ['order-call', 'partner-domestic']);
+    await to.fill('domes');
+    await expect.element(page.getByRole('listbox').getByRole('option')).toHaveLength(1);
+    await expect.element(page.getByRole('listbox').getByRole('option')).toHaveTextContent('partner-domestic');
+  });
+
+  test('New flow says which endpoint to create first when its package has no inbound or no outbound one, and creates nothing', async () => {
+    render(fakeFlows(), fakeEndpoints(ENDPOINT_ITEMS.filter((item) => !('direction' in item) || item.direction === 'in')));
+    await button('New flow').click();
+    await page.getByRole('textbox', { name: 'Title' }).fill('Refund');
+    await expect.element(page.getByText('The package has no outbound endpoint yet. Create one first, then the flow.')).toBeVisible();
+    await expect.element(page.getByRole('combobox', { name: 'Sends to' })).toBeDisabled();
+    await chooseOption(page.getByRole('combobox', { name: 'Arrives at' }), 'orders-in');
+    await expect.element(button('Create')).toBeDisabled();
+  });
+
+  test('New flow says so when its package has no endpoint at all', async () => {
+    render(fakeFlows(), fakeEndpoints([]));
+    await button('New flow').click();
+    await expect.element(page.getByText('The package has no inbound endpoint yet. Create one first, then the flow.')).toBeVisible();
+    await expect.element(page.getByText('The package has no outbound endpoint yet. Create one first, then the flow.')).toBeVisible();
   });
 
   test('New flow starts in flows/ when it is given no folder', async () => {
@@ -943,8 +992,8 @@ steps:
     await file.fill('refunds/refund.yaml');
     await page.getByRole('textbox', { name: 'Title' }).fill('Refund two');
     await expect.element(file).toHaveValue('refunds/refund.yaml');
-    await page.getByRole('textbox', { name: 'Arrives at' }).fill('http-in');
-    await page.getByRole('textbox', { name: 'Sends to' }).fill('partner-domestic');
+    await chooseOption(page.getByRole('combobox', { name: 'Arrives at' }), 'http-in');
+    await chooseOption(page.getByRole('combobox', { name: 'Sends to' }), 'partner-domestic');
     await opened(button('Create'));
     await button('Create').click();
     expect(vi.mocked(flows.save).mock.lastCall?.[0]).toBe('demo/refunds/refund.yaml');

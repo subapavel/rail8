@@ -1,4 +1,4 @@
-import { chooseOption } from '../select-test';
+import { chooseOption } from '../../../select-test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
