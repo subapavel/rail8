@@ -95,7 +95,7 @@
   "messages.timeline.step": "Step {step} {name}, {outcome}: starts at {at}, takes {took}",
   "messages.title": "Message {id}",
   "messages.unread": "The message could not be read",
-  "messages.unrecorded.arrival": "{to, plural, =0 {Arrival not recorded} =1 {Arrival and step 1 not recorded} other {Arrival and steps 1–# not recorded}}",
+  "messages.unrecorded.between": "{count, plural, =1 {Step {from} not recorded} other {Steps {from}–{to} not recorded}}, between step {before} and step {after}: {took}",
   "messages.unrecorded.steps": "{count, plural, =1 {Step {from} not recorded} other {Steps {from}–{to} not recorded}}",
   "messages.unrecorded.why": "The flow's recording settings leave out the steps marked not recorded.",
   "messages.wait.between": "Between steps",

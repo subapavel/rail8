@@ -1380,9 +1380,10 @@ one card per attempt shows it step by step: outcome, start, wall and CPU time, p
 `ingress` times nothing and shows no wall or CPU time. Between two steps a row shows the time the message
 waited when it is at least 100 µs and 1% of its duration (saved and waiting for a worker after `ingress`, or
 between steps), and before a later attempt always (waiting to retry). Steps run in the order of their numbers,
-so a number missing between two recorded steps of an attempt, or before the first recorded step of the first
-attempt, is a step that ran and was not recorded: its row says so, with the time between the recorded steps
-around it, and the timeline says that the flow's recording settings left it out. The Payloads card lists the payload after every step; a kept one opens
+so a number missing between two recorded steps of an attempt is a step that ran and was not recorded: its row
+says so, with the time between the recorded steps around it, and the timeline says that the flow's recording
+settings left it out. Nothing is said of the steps before an attempt's first recorded step: a message a split
+made starts after its parent's step, and a retry may not start from the arrival. The Payloads card lists the payload after every step; a kept one opens
 in its row (its first MiB), read only then, and its size in the step's row opens it there too. When the
 latest attempt failed, its error is shown above the cards and the header offers Restart
 (`POST /admin/dlq/{id}/retry`).
