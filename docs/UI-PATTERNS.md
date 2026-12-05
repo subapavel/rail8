@@ -217,7 +217,11 @@ an icon alone, and means the same on every screen. The icons of the states are t
 - Every size, gap and colour is a token: `theme.useToken()` in code, `var(--ant-…)` in CSS. The compact size sets them
   on an 8 px unit.
 - Cards and other blocks stand 16 px apart: `Flex gap="large"`, or the `marginLG` gutter of a `Row`.
-- `ci/change_guard.py` rejects a hard-coded colour on a changed line.
+- The theme's seeds are the mark's colours, from `ui/src/brand.ts`: `colorPrimary` and `colorInfo` are the mark's blue in
+  the light mode and its blue on a dark ground in the dark mode, so links, info and the primary colour are one blue; each
+  mode derives the rest from it. In the dark mode a primary button's text is the mark's ink, because white is too faint
+  on that light blue. That file holds the colours and nothing else.
+- `ci/change_guard.py` rejects a hard-coded colour on a changed line anywhere but `ui/src/brand.ts`.
 
 ## Texts and languages
 
