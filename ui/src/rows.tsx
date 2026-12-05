@@ -88,7 +88,7 @@ export interface RowAction {
   /** Tells the action from the row's other actions. */
   key: string;
   icon: ActionName;
-  /** The action's name: its text, or the tooltip and the accessible name of its icon. */
+  /** The action's name, shown beside its icon. */
   label: string;
   run: () => void | Promise<void>;
   /** The question asked before it runs, with the action's name as its answer; none runs it at once. */
@@ -105,8 +105,8 @@ export interface RowAction {
 const MORE = 'frame.row.more';
 
 /**
- * The actions of one row of a table. Up to two show as their icon and their name; with more, the frequent ones show as
- * their icon alone, named by a tooltip and an accessible name, and the rare ones in a menu behind More actions. An
+ * The actions of one row of a table, each shown as its icon and its name. With more than two, the rare ones go to a menu
+ * behind More actions, the one button of the row that shows its icon alone, named by a tooltip and an accessible name. An
  * action with `confirm` asks first: a shown one in a popover, one of the menu in a dialog. An action the caller may not
  * do is disabled and says why: a shown one in its tooltip, one of the menu under its name.
  */
@@ -147,7 +147,7 @@ export function RowActions({ actions }: { actions: readonly RowAction[] }) {
   return (
     <Space size="small">
       {shown.map((action) => (
-        <ShownAction key={action.key} action={action} iconOnly={!few} />
+        <ShownAction key={action.key} action={action} />
       ))}
       {menu.length > 0 && (
         <Tooltip title={t(MORE)}>
@@ -169,24 +169,22 @@ export function RowActions({ actions }: { actions: readonly RowAction[] }) {
   );
 }
 
-/** One action shown in its row: its icon and its name, or with `iconOnly` its icon with its name as tooltip. */
-function ShownAction({ action, iconOnly }: { action: RowAction; iconOnly: boolean }) {
+/** One action shown in its row: its icon and its name. */
+function ShownAction({ action }: { action: RowAction }) {
   const disabled = action.may !== undefined && action.may !== true;
   const button = (
     <Button
-      type={iconOnly ? 'text' : 'link'}
+      type="link"
       size="small"
       danger={action.danger === true}
       disabled={disabled}
       icon={<ActionIcon name={action.icon} />}
-      aria-label={iconOnly ? action.label : undefined}
       onClick={action.confirm === undefined ? () => void action.run() : undefined}
     >
-      {iconOnly ? null : action.label}
+      {action.label}
     </Button>
   );
-  const tip = disabled ? action.may : iconOnly ? action.label : undefined;
-  const tipped = tip === undefined ? button : <Tooltip title={tip}>{button}</Tooltip>;
+  const tipped = disabled ? <Tooltip title={action.may}>{button}</Tooltip> : button;
   if (action.confirm === undefined || disabled) return tipped;
   return (
     <Popconfirm

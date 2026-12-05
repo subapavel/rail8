@@ -51,7 +51,7 @@ describe('the actions of a row', () => {
     expect(pressed).toEqual(['Delete…']);
   });
 
-  test('with more, shows the frequent ones as icons named by their tooltip and the rare ones in a menu', async () => {
+  test('with more, shows the frequent ones as their icon and their name and the rare ones in a menu', async () => {
     show(
       <RowActions
         actions={[
@@ -63,10 +63,9 @@ describe('the actions of a row', () => {
       />,
     );
     const roles = page.getByRole('button', { name: 'Roles…', exact: true });
-    await expect.element(roles).toBeVisible();
-    expect(roles.element().textContent).toBe('');
-    await roles.hover();
-    await expect.element(page.getByRole('tooltip').filter({ hasText: 'Roles…' })).toBeVisible();
+    await expect.element(roles).toHaveTextContent('Roles…');
+    expect(roles.element().querySelector('.anticon-safety')).not.toBeNull();
+    await expect.element(page.getByRole('button', { name: 'New token…', exact: true })).toHaveTextContent('New token…');
     await roles.click();
     expect(page.getByRole('button', { name: 'Reset password' }).query()).toBeNull();
 
