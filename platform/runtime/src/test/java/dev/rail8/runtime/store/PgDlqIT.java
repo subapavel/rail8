@@ -144,6 +144,21 @@ class PgDlqIT {
     }
 
     @Test
+    void aParkedFailuresPhraseIsKeptAndOneWithoutAPhraseHasNone() {
+        Map<String, Object> phrase = Map.of("namespace", "platform", "code", "retries-exhausted", "template", "message {message} was claimed",
+                "values", Map.of("message", "m-p"), "refs", Map.of());
+        Parked p = parked("m-p", 1, Instant.parse("2026-01-01T00:00:01Z"));
+        Parked withPhrase = new Parked(p.messageId(), p.flow(), p.step(), p.stepName(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(),
+                p.bodyHash(), p.bodySize(), p.bodyKey(), p.versions(), p.partitionKey(), phrase);
+        dlq.park(withPhrase).await();
+        dlq.park(parked("m-q", 1, Instant.parse("2026-01-01T00:00:02Z"))).await();
+        assertEquals(phrase, dlq.get("m-p").await().orElseThrow().phrase());
+        assertEquals(List.of(phrase, Map.of()), dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items().stream().map(Parked::phrase).toList());
+        assertEquals(1L, pool.query("select count(*) from dlq where phrase is null").execute().await().iterator().next().getLong(0),
+                "a row without a phrase stores null");
+    }
+
+    @Test
     void dlqPagesOldestFirstWithTiesBrokenById() {
         Instant t1 = Instant.parse("2026-01-01T00:00:00.999999Z"), t2 = Instant.parse("2026-01-01T00:00:01.000000Z"), t3 = t2.plusNanos(1_000);
         dlq.park(parked("d-b", 3, t2)).await();

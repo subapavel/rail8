@@ -3,11 +3,14 @@ package dev.rail8.core.record;
 import dev.rail8.api.EndpointConfig;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
+import dev.rail8.api.NackException;
 import dev.rail8.api.Pipeline;
 import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Ref;
 import dev.rail8.core.flow.FlowBuilder;
 import dev.rail8.core.flow.FlowDefinition;
 import dev.rail8.testkit.FakeRuntime;
@@ -126,6 +129,24 @@ class RecorderTest {
         assertEquals(Snapshot.Outcome.FAILED, t2.get(2).outcome());
         assertTrue(t2.get(2).error().orElseThrow().contains("boom at x"));
         assertEquals("yes", t2.get(2).headers().get("seen-a"), "the failed step's snapshot shows what it was given");
+    }
+
+    @Test
+    void aFailedStepKeepsItsPhraseWithTheSchemeItWasStampedWithAndNoOtherRowHasOne() {
+        Phrase said = Phrase.of("refused", "refused at {path}", "path", Ref.setting("path"));
+        Pipeline p = buildWith(with("said", Stage.of(e -> { throw Stamps.stamp(new NackException(said, false), "http"); })),
+                Map.of("level", "all"), step("mark", "a"), step("said", "x"));
+        Envelope in = in();
+        NackException thrown = assertThrows(NackException.class, () -> p.apply(in));
+        List<Snapshot> t = store.timeline(in.id()).await();
+        assertEquals(List.of(Map.of(), Map.of()), List.of(t.get(0).phrase(), t.get(1).phrase()), "ingress and the step that went on have none");
+        assertEquals(Optional.of(thrown.toString()), t.get(2).error(), "the failure's text as before");
+        assertEquals(Phrases.recorded(thrown), t.get(2).phrase());
+        assertEquals("http", t.get(2).phrase().get("scheme"));
+
+        Envelope plain = in();
+        assertThrows(IllegalStateException.class, () -> build(Map.of("level", "all"), step("boom", "x")).apply(plain));
+        assertEquals(Map.of(), store.timeline(plain.id()).await().getLast().phrase(), "a failure without a phrase has none");
     }
 
     @Test

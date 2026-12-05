@@ -313,14 +313,14 @@ public final class PgWorkQueue implements WorkQueue {
             + " where held_at is not null and stopped_at is null and seq > $1 order by seq limit $2";
 
     /**
-     * The stop, one statement: {@code w} locks the row {@code $19} for its current holder ({@code $20}, {@link #SETTLES}'s
+     * The stop, one statement: {@code w} locks the row {@code $20} for its current holder ({@code $21}, {@link #SETTLES}'s
      * condition) when it is keyed, not marked by a cancel and of the parked message {@code $1} in its flow {@code $2}; {@link PgDlq#parking} writes the DLQ
      * row only while {@code w} found it (the first park of the message wins) and from the kept ref of its body; {@code st} holds the
      * row and marks it stopped only while that ref is there. Both or neither: each half reads what the other reads. Answers the
      * rows stopped, the rows {@code w} found, the refs found and {@link PgDlq#REF_LOST}. A stopped row keeps its lease columns, as a
      * held one does; it is never claimed while held.
      */
-    private static final String STOP = "with w as (select seq from work where seq = $19 and attempts = $20 and attempts > 0 and held_at is null and locked_by is not null"
+    private static final String STOP = "with w as (select seq from work where seq = $20 and attempts = $21 and attempts > 0 and held_at is null and locked_by is not null"
             + " and partition_key is not null and cancel_audit is null and id = $1 and flow = $2 for update),\n" + PgDlq.parking("exists (select 1 from w)")
             + ",\nst as (update work set held_at = now(), stopped_at = now() where seq in (select seq from w) and exists (select 1 from b) returning seq)"
             + "\nselect (select count(*) from st), (select count(*) from w), (select count(*) from b), " + PgDlq.REF_LOST;

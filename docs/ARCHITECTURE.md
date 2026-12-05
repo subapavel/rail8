@@ -283,7 +283,8 @@ Postgres 17 or newer: it bounds a transaction of the `inputs` table with `transa
 | --- | --- |
 | `work` | messages accepted and not yet done: flow, key, attempt, due time, lease, whether it is held, stops its key or is cancelled, and where the body is in the journal |
 | `messages`, `message_keys` | one record per step of each message (outcome, error, times, CPU, headers, props, keys, body hash and size, the lines the step's code logged), indexed by flow, step name and start for the search by step, by the start of each arrival (with its flow and step name) for the list of recent messages, by the start of each failed or retried row for the counts by status, and the business keys for search |
-| `dlq` | parked messages, by reference |
+| `message_phrases` | the phrase of a failed step that carries one, beside its row of `messages`: namespace, the adapter's scheme for a component's phrase, code, template, values, references and cause, at most 8 KiB. A batch with no such failure writes nothing here. The timeline and `GET /admin/dlq` carry it as `phrase` beside the English `error`, with one `names` table at the answer's top level for the references it holds |
+| `dlq` | parked messages, by reference, each with the phrase of its failure when it carries one |
 | `body_refs`, `journal_segments`, `journal_keys`, `journal_nodes`, `journal_losses` | where each durable body is, the journal files, their wrapped encryption keys, and losses an operator accepted |
 | `nodes` | node membership and leases, and what each node holds of the configuration of the environment: the generation and stamp it read, in which epoch, when, and the objects it left out; only the admin API's answers read those columns |
 | `inputs` | the right to receive on an input that runs on one node at a time: one row per place, held by one incarnation of one node under a token from the sequence `input_holdings`, never given twice; a join of the same node id frees the old incarnation's holdings after its lease end, and after such a forced handoff, or a holder released by a peer, the next holder first waits out the old holder's fence on its own monotonic clock. A lasting connection and a legacy polling consumer hold their input here (part 6) |
@@ -373,7 +374,8 @@ node that holds the body (see part 6).
 ### Retention
 
 Message history, kept bodies and delivery identities are deleted after 7 days
-(`RAIL8_RETENTION_MAX_AGE`), except for messages still in `work` or `dlq`. Parked messages are never
+(`RAIL8_RETENTION_MAX_AGE`), except for messages still in `work` or `dlq`. A failure's phrase goes with its message's
+record. Parked messages are never
 deleted.
 
 The audit is kept for `RAIL8_AUDIT_MAX_AGE`, from P30D to P3660D, P365D by default; a node whose

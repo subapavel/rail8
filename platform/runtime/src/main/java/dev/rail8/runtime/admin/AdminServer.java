@@ -12,6 +12,7 @@ import dev.rail8.api.Health;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.plugin.AdminService;
+import dev.rail8.api.settings.Forms;
 import dev.rail8.core.admission.TargetLimit;
 import dev.rail8.core.audit.Actor;
 import dev.rail8.core.dlq.Dlq;
@@ -62,6 +63,7 @@ import dev.rail8.runtime.queue.NotAdmittedException;
 import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.store.PgMessageList;
 import dev.rail8.runtime.store.StepLogJson;
+import dev.rail8.runtime.text.PhraseWire;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
@@ -112,6 +114,8 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * The admin read API over the stores: a message's timeline with wall and CPU nanos per step (the rows of
@@ -1208,13 +1212,14 @@ public final class AdminServer {
         String id = ctx.pathParam("id");
         List<Snapshot> timeline = messages.timeline(id).await();
         if (timeline.isEmpty()) return Json.of(404, error(RefusalCode.NO_MESSAGE, "no message " + id + " recorded", Map.of("id", id)));
+        Function<String, @Nullable Forms> forms = forms();
         JsonArray steps = new JsonArray();
-        for (Snapshot s : timeline) steps.add(step(s));
+        for (Snapshot s : timeline) steps.add(step(s, forms));
         String flow = timeline.getFirst().flow();
         boolean child = timeline.stream().anyMatch(s -> s.props().get(Split.PARENT_ID).isPresent());
         return Json.of(200, new JsonObject().put("id", id).put("flow", flow).put("steps", steps)
                 .put("runs", deployments.flatMap(d -> d.running(flow)).map(r -> runs(r, timeline)).orElse(null))
-                .put("attemptsStartAt", child ? "split" : "arrival"));
+                .put("attemptsStartAt", child ? "split" : "arrival").put("names", names(steps, forms)));
     }
 
     /**
@@ -1397,7 +1402,33 @@ public final class AdminServer {
     }
 
     private Reply dlq(RoutingContext ctx) {
-        return Json.of(200, page(refusable(() -> dlq.list(after(ctx), limit(ctx)).await()), AdminServer::parked));
+        Function<String, @Nullable Forms> forms = forms();
+        JsonObject page = page(refusable(() -> dlq.list(after(ctx), limit(ctx)).await()), p -> parked(p, forms));
+        return Json.of(200, page.put("names", names(page.getJsonArray("items"), forms)));
+    }
+
+    /** The forms of each adapter the node knows, by its scheme, as they are now. */
+    private Function<String, @Nullable Forms> forms() {
+        Map<String, Forms> all = deployments.<Map<String, Forms>>map(Deployments::forms).orElse(Map.of());
+        return all::get;
+    }
+
+    /** {@code recorded} on the wire ({@link PhraseWire#recorded}); null when there is none or it cannot be read. */
+    private static @Nullable JsonObject phrase(Map<String, Object> recorded, Function<String, @Nullable Forms> forms) {
+        if (recorded.isEmpty()) return null;
+        try {
+            JsonObject wire = PhraseWire.recorded(recorded, forms);
+            return wire.isEmpty() ? null : wire;
+        } catch (RuntimeException unreadable) {   // a stored phrase that is not one is left out; the row's error stays
+            return null;
+        }
+    }
+
+    /** The {@code names} of the phrases of {@code rows}, each a JSON object that may carry a {@code phrase}. */
+    private static JsonObject names(JsonArray rows, Function<String, @Nullable Forms> forms) {
+        JsonArray phrases = new JsonArray();
+        for (Object row : rows) if (row instanceof JsonObject o && o.getJsonObject("phrase") != null) phrases.add(o.getJsonObject("phrase"));
+        return PhraseWire.names(new JsonObject().put("phrases", phrases), forms);
     }
 
     private static Reply held(RoutingContext ctx, WorkQueue work) {
@@ -2555,13 +2586,14 @@ public final class AdminServer {
         return new JsonObject().put("items", items).put("next", page.next().orElse(null));
     }
 
-    private static JsonObject step(Snapshot s) {
+    private static JsonObject step(Snapshot s, Function<String, @Nullable Forms> forms) {
         return new JsonObject()
                 .put("step", s.step())
                 .put("attempt", s.attempt())
                 .put("name", s.stepName())
                 .put("outcome", s.outcome().name())
                 .put("error", s.error().orElse(null))
+                .put("phrase", phrase(s.phrase(), forms))
                 .put("startedAt", s.startedAt().toString())
                 .put("wallNanos", s.wallNanos())
                 .put("cpuNanos", s.cpuNanos() == Snapshot.CPU_UNKNOWN ? null : s.cpuNanos())
@@ -2583,13 +2615,14 @@ public final class AdminServer {
                 .put("keys", new JsonObject(new HashMap<>(m.keys())));
     }
 
-    private static JsonObject parked(Parked p) {
+    private static JsonObject parked(Parked p, Function<String, @Nullable Forms> forms) {
         return new JsonObject()
                 .put("id", p.messageId())
                 .put("flow", p.flow())
                 .put("step", p.step())
                 .put("name", p.stepName())
                 .put("error", p.error())
+                .put("phrase", phrase(p.phrase(), forms))
                 .put("parkedAt", p.parkedAt().toString())
                 .put("headers", new JsonObject(new HashMap<>(p.headers().asMap())))
                 .put("props", props(p.props().asMap()))

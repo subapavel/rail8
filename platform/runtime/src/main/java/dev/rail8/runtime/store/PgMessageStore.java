@@ -15,6 +15,7 @@ import dev.rail8.core.record.StepLog;
 import dev.rail8.runtime.batch.PgBatchSink;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
@@ -48,7 +49,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * message), numbered by {@code seq} in the order the message first carried the key — what {@link #findByKey} pages through
  * its {@code (name, value, seq)} index; the cursor is the page's last {@code seq}). {@link #findByStep} reads the
  * {@code (flow, step_name, started_at, id)} index backwards and passes over a row a later attempt of its message has at the same
- * step name; its cursor is the page's last start, in microseconds, and id. Reads are plain queries. A failed commit fails
+ * step name; its cursor is the page's last start, in microseconds, and id. A failed row's phrase goes to {@code message_phrases}, in the
+ * same transaction, from a batch that holds one only; the timeline reads it back beside its row. Reads are plain queries. A failed commit fails
  * the snapshot's future and counts in {@link #failed()}; the message path does not wait for it. On the node, the at-least-once
  * ingress row bypasses the writer: {@link #insert} writes it with the same statements in the intake's transaction.
  *
@@ -63,8 +65,18 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
             on conflict (id, step, attempt) do nothing""";
     private static final String INSERT_KEYS = "insert into message_keys(name, value, message_id, step) select * from unnest($1::text[], $2::text[], $3::text[], $4::int[]) "
             + "on conflict (name, value, message_id) do nothing";
-    private static final String TIMELINE = "select id, step, attempt, flow, step_name, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash, hash_algorithm, body_key, body_size, versions, log "
-            + "from messages where id = $1 order by attempt, step";
+    /** Only a batch that holds a failure with a phrase sends it. */
+    private static final String INSERT_PHRASES = "insert into message_phrases(id, step, attempt, phrase) select * from unnest($1::text[], $2::int[], $3::int[], $4::jsonb[]) "
+            + "on conflict (id, step, attempt) do nothing";
+    private static final String TIMELINE = "select m.id, m.step, m.attempt, m.flow, m.step_name, m.outcome, m.error, m.started_at, m.wall_ns, m.cpu_ns, m.headers, m.props, m.keys,"
+            + " m.body_hash, m.hash_algorithm, m.body_key, m.body_size, m.versions, m.log, p.phrase"
+            + " from messages m left join message_phrases p on p.id = m.id and p.step = m.step and p.attempt = m.attempt"
+            + " where m.id = $1 order by m.attempt, m.step";
+    /** The statements of a batch, in order: {@code messages}, {@code message_keys}, and {@code message_phrases} when a row of it has a phrase. */
+    static final List<PgBatchSink.Statement<Snapshot>> STATEMENTS = List.of(
+            new PgBatchSink.Statement<>(INSERT_MESSAGES, PgMessageStore::messages),
+            new PgBatchSink.Statement<>(INSERT_KEYS, PgMessageStore::keys),
+            new PgBatchSink.Statement<>(INSERT_PHRASES, PgMessageStore::phrases, batch -> batch.stream().anyMatch(s -> !s.phrase().isEmpty())));
     /** The messages that carried the key, each with the flow of the row that first carried it. */
     private static final String FIND_BY_KEY = "select k.message_id, k.seq, m.flow from message_keys k"
             + " join lateral (select flow from messages where id = k.message_id and step = k.step limit 1) m on true"
@@ -91,9 +103,7 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
 
     public PgMessageStore(Pool pool, Timer timer, BatchingWriter.Options options) {
         this.pool = Objects.requireNonNull(pool, "pool");
-        this.sink = new PgBatchSink<>(pool, List.of(
-                new PgBatchSink.Statement<>(INSERT_MESSAGES, PgMessageStore::messages),
-                new PgBatchSink.Statement<>(INSERT_KEYS, PgMessageStore::keys)));
+        this.sink = new PgBatchSink<>(pool, STATEMENTS);
         this.writer = new BatchingWriter<>(sink, timer, options);
     }
 
@@ -119,12 +129,13 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
 
     /**
      * The UTF-8 bytes {@code s}'s rows bind, at least: its id, flow and step name, its headers, props and keys as the JSON they
-     * are written as, and its log's lines by what they weigh (a group's byte limit weighs a member by them).
+     * are written as, its log's lines by what they weigh and its phrase as the JSON it is written as (a group's byte limit weighs a
+     * member by them).
      */
     static long weight(Snapshot s) {
         return utf8(s.messageId()) + utf8(s.flow()) + utf8(s.stepName()) + utf8(new JsonObject(new HashMap<>(s.headers().asMap())).encode())
                 + utf8(json(s.props().asMap()).encode()) + utf8(new JsonObject(new HashMap<>(s.keys().asMap())).encode())
-                + s.log().lines().stream().mapToLong(StepLog.Line::bytes).sum();
+                + s.log().lines().stream().mapToLong(StepLog.Line::bytes).sum() + (s.phrase().isEmpty() ? 0 : utf8(new JsonObject(s.phrase()).encode()));
     }
 
     /** The UTF-8 bytes of {@code text}; none for null. */
@@ -278,6 +289,25 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
         return Tuple.wrap(new Object[] {names, values, ids, steps});
     }
 
+    /** One row per snapshot of the batch with a phrase, in the order of {@link #messages}. */
+    private static Tuple phrases(List<Snapshot> unordered) {
+        List<Snapshot> batch = new ArrayList<>();
+        for (Snapshot s : unordered) if (!s.phrase().isEmpty()) batch.add(s);
+        batch.sort(Comparator.comparing(Snapshot::messageId).thenComparingInt(Snapshot::step).thenComparingInt(Snapshot::attempt));
+        int n = batch.size();
+        String[] ids = new String[n];
+        Integer[] steps = new Integer[n], attempts = new Integer[n];
+        JsonObject[] phrases = new JsonObject[n];
+        for (int i = 0; i < n; i++) {
+            Snapshot s = batch.get(i);
+            ids[i] = s.messageId();
+            steps[i] = s.step();
+            attempts[i] = s.attempt();
+            phrases[i] = new JsonObject(s.phrase());
+        }
+        return Tuple.wrap(new Object[] {ids, steps, attempts, phrases});
+    }
+
     /** Props as JSON: JSON-native values as they are, anything else by its string form (props never leave the runtime). */
     private static JsonObject json(Map<String, Object> props) {
         JsonObject o = new JsonObject();
@@ -298,7 +328,22 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
                 r.getOffsetDateTime("started_at").toInstant(), r.getLong("wall_ns"), cpu == null ? Snapshot.CPU_UNKNOWN : cpu,
                 new Headers(strings(r.getJsonObject("headers"))), new Props(r.getJsonObject("props").getMap()), new Keys(strings(r.getJsonObject("keys"))),
                 new Hash(r.getString("hash_algorithm"), r.getBuffer("body_hash").getLong(0)), r.getLong("body_size"),
-                Optional.ofNullable(r.getString("body_key")).map(PgMessageStore::blobKey), strings(r.getJsonObject("versions")), StepLogJson.log(r.getJsonObject("log")));
+                Optional.ofNullable(r.getString("body_key")).map(PgMessageStore::blobKey), strings(r.getJsonObject("versions")), StepLogJson.log(r.getJsonObject("log")),
+                plain(r.getJsonObject("phrase")));
+    }
+
+    /** {@code json} as plain maps and lists, in its order; empty for null. */
+    static Map<String, Object> plain(JsonObject json) {
+        if (json == null) return Map.of();
+        Map<String, Object> m = new LinkedHashMap<>();
+        json.forEach(e -> m.put(e.getKey(), plainValue(e.getValue())));
+        return m;
+    }
+
+    private static Object plainValue(Object value) {
+        if (value instanceof JsonObject o) return plain(o);
+        if (value instanceof JsonArray a) return a.stream().map(PgMessageStore::plainValue).toList();
+        return value;
     }
 
     private static Map<String, String> strings(JsonObject o) {

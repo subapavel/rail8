@@ -37,11 +37,13 @@ import java.util.Optional;
  * @param bodyKey where the body lives; empty when the flow records metadata only
  * @param versions the configuration versions the message ran with ({@code flow} = {@code id@version}, later partner directory and routing table)
  * @param log the lines the step's code logged while the step ran; {@link StepLog#EMPTY} for ingress
+ * @param phrase the phrase the failure was recorded with ({@link Phrases#recorded}); empty when it has none, and for every
+ *               row that did not fail
  * @since 0.1
  */
 public record Snapshot(String messageId, String flow, int step, int attempt, String stepName, Outcome outcome, Optional<String> error, Instant startedAt,
                        long wallNanos, long cpuNanos, Headers headers, Props props, Keys keys, Hash bodyHash, long bodySize,
-                       Optional<BlobKey> bodyKey, Map<String, String> versions, StepLog log) {
+                       Optional<BlobKey> bodyKey, Map<String, String> versions, StepLog log, Map<String, Object> phrase) {
 
     /** How a step ended. @since 0.1 */
     public enum Outcome { OK, FILTERED, FAILED }
@@ -62,13 +64,24 @@ public record Snapshot(String messageId, String flow, int step, int attempt, Str
         Objects.requireNonNull(bodyHash, "bodyHash");
         Objects.requireNonNull(bodyKey, "bodyKey");
         Objects.requireNonNull(log, "log");
+        Objects.requireNonNull(phrase, "phrase");
         if (step < 0) throw new IllegalArgumentException("step < 0");
         if (wallNanos < 0) throw new IllegalArgumentException("wallNanos < 0");
         if (cpuNanos < CPU_UNKNOWN) throw new IllegalArgumentException("cpuNanos must be a reading or CPU_UNKNOWN, was " + cpuNanos);
         if (bodySize < 0) throw new IllegalArgumentException("bodySize < 0");
         if ((outcome == Outcome.FAILED) != error.isPresent()) throw new IllegalArgumentException("a FAILED snapshot names its error and no other does");
+        if (outcome != Outcome.FAILED && !phrase.isEmpty()) throw new IllegalArgumentException("only a FAILED snapshot has a phrase");
         if (attempt < 1) throw new IllegalArgumentException("attempt must be at least 1, was " + attempt);
         versions = Map.copyOf(versions);
+        phrase = Phrases.frozen(phrase);
+    }
+
+    /** A snapshot without a phrase. @since 0.1 */
+    public Snapshot(String messageId, String flow, int step, int attempt, String stepName, Outcome outcome, Optional<String> error, Instant startedAt,
+                    long wallNanos, long cpuNanos, Headers headers, Props props, Keys keys, Hash bodyHash, long bodySize,
+                    Optional<BlobKey> bodyKey, Map<String, String> versions, StepLog log) {
+        this(messageId, flow, step, attempt, stepName, outcome, error, startedAt, wallNanos, cpuNanos, headers, props, keys, bodyHash, bodySize,
+                bodyKey, versions, log, Map.of());
     }
 
     /** A snapshot with no lines logged: {@link StepLog#EMPTY}. @since 0.1 */

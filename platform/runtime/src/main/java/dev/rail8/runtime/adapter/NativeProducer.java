@@ -8,7 +8,7 @@ import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Send;
 import dev.rail8.api.adapter.Use;
 import dev.rail8.core.flow.FlowDefinition;
-import dev.rail8.core.flow.Stamps;
+import dev.rail8.core.record.Stamps;
 import dev.rail8.core.flow.StepUse;
 import dev.rail8.core.flow.UseProducer;
 import io.vertx.core.Future;
