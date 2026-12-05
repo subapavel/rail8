@@ -269,8 +269,8 @@ final class RestartingConsumer implements Consumer {
 
     /**
      * One attempt: builds its consumer (after the first) and calls its start on this thread, bounded; once that start completed,
-     * or the bound came first, a virtual thread either runs the consumer or gives it up. {@code outcome} completes as the
-     * attempt did, {@code ended} once it settled.
+     * or the bound came first, a virtual thread either runs the consumer or gives it up. {@code ended} completes once the attempt
+     * settled, and {@code outcome} as it did right after: a restart called as the start completes finds the attempt ended.
      */
     private void attempt(Promise<Void> ended, Promise<Void> outcome) {
         Consumer c;
@@ -278,8 +278,8 @@ final class RestartingConsumer implements Consumer {
             c = first;
             first = null;
             if (stopping) {
-                outcome.fail(new IllegalStateException("flow '" + flow + "': its consumer was stopped before it started"));
                 ended.complete();
+                outcome.fail(new IllegalStateException("flow '" + flow + "': its consumer was stopped before it started"));
                 return;
             }
         }
@@ -288,9 +288,9 @@ final class RestartingConsumer implements Consumer {
                 c = Objects.requireNonNull(fresh.get(), "the component built no consumer");
             } catch (Throwable refused) {   // an Error of a plugin's build too: the attempt fails and, once retried, the next one comes
                 boolean retried = retrying();   // read before the failure is told: a retry() it leads to schedules the next attempt itself
-                outcome.fail(refused);
                 if (retried) failed(refused, "could not be built");
                 ended.complete();
+                outcome.fail(refused);
                 return;
             }
         }
@@ -303,11 +303,12 @@ final class RestartingConsumer implements Consumer {
             else bounded.tryFail(r.cause());
         });
         bounded.future().onComplete(r -> Thread.ofVirtual().name("rail8-consumer-" + flow).start(() -> {
+            Throwable failure = new IllegalStateException("flow '" + flow + "': its consumer's attempt broke off");
             try {
                 limit.cancel();
                 if (r.succeeded()) {
                     runs(inner);
-                    outcome.complete();
+                    failure = null;
                     return;
                 }
                 Promise<Void> down;
@@ -316,11 +317,12 @@ final class RestartingConsumer implements Consumer {
                 }
                 giveUp(inner, call, down);
                 boolean again = retrying();   // read before the failure is told: a retry() it leads to schedules the next attempt itself
-                outcome.fail(r.cause());
+                failure = r.cause();
                 if (again) failed(r.cause(), "did not start");
             } finally {
-                outcome.tryFail(new IllegalStateException("flow '" + flow + "': its consumer's attempt broke off"));
                 ended.complete();
+                if (failure == null) outcome.complete();
+                else outcome.fail(failure);
             }
         }));
     }
