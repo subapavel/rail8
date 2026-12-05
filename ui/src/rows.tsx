@@ -14,6 +14,7 @@ import {
   ExclamationCircleOutlined,
   ExperimentOutlined,
   ExportOutlined,
+  FolderAddOutlined,
   EyeOutlined,
   FieldStringOutlined,
   FileOutlined,
@@ -56,6 +57,7 @@ import { useText } from './language';
 const ACTION_ICONS = {
   refresh: ReloadOutlined,
   new: PlusOutlined,
+  newFolder: FolderAddOutlined,
   edit: EditOutlined,
   delete: DeleteOutlined,
   more: EllipsisOutlined,
