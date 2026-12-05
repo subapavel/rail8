@@ -6,6 +6,7 @@ import { AUDIT_ACTIONS, auditAction, auditActionName, auditActor, AuditHow, audi
 import { auditDetail } from './auditDetail';
 import { useText, type Texts } from '../language';
 import { Page } from '../Page';
+import { ActionIcon, UserName } from '../rows';
 import type { AuditApi, AuditEntry, AuditQuery } from './api';
 import { auditCsv, readAll } from './auditExport';
 import { reasonOf } from './words';
@@ -74,7 +75,7 @@ const columnsIn = (texts: Texts): ProColumns<AuditEntry>[] => [
     fieldProps: { placeholder: [texts.t('audit.from'), texts.t('audit.to')] },
     search: { transform: (value?: [string, string]) => (value === undefined ? {} : { from: value[0], to: value[1] }) },
   },
-  { title: texts.t('users.when'), dataIndex: 'at', key: 'at', width: 230, search: false, render: (_, row) => row.at },
+  { title: texts.t('users.when'), dataIndex: 'at', key: 'at', className: 'rail8-nowrap', search: false, render: (_, row) => row.at },
   {
     title: texts.t('audit.action'),
     dataIndex: 'action',
@@ -84,7 +85,14 @@ const columnsIn = (texts: Texts): ProColumns<AuditEntry>[] => [
     render: (_, row) => auditAction(texts, row),
   },
   { title: texts.t('audit.subject'), dataIndex: 'subject', search: false, render: (_, row) => auditSubject(texts, row.subject, row.detail) },
-  { title: texts.t('audit.who'), dataIndex: 'actor', search: false, render: (_, row) => auditActor(texts, row) },
+  {
+    title: texts.t('audit.who'),
+    dataIndex: 'actor',
+    className: 'rail8-nowrap',
+    search: false,
+    // a user shows the avatar of their initials; the emergency key, which is no user, shows its word
+    render: (_, row) => (auditActor(texts, row) === row.actor ? <UserName name={row.actor} /> : auditActor(texts, row)),
+  },
   { title: texts.t('users.how'), key: 'how', search: false, render: (_, row) => <AuditHow row={row} /> },
   {
     title: texts.t('audit.detail'),
@@ -216,7 +224,7 @@ export function AuditList({ api, now = BROWSER_CLOCK, save = saveWithLink }: Aud
         {shown.kind === 'read' && typeof shown.more === 'object' && <Alert type="error" showIcon title={t('audit.older.unread')} description={shown.more.failed} />}
         {shown.kind === 'read' && shown.next !== null && (
           <Flex justify="center">
-            <Button loading={shown.more === 'reading'} onClick={() => shown.next !== null && loadMore(shown.rows, shown.next)}>
+            <Button icon={<ActionIcon name="older" />} loading={shown.more === 'reading'} onClick={() => shown.next !== null && loadMore(shown.rows, shown.next)}>
               {t('audit.more')}
             </Button>
           </Flex>
