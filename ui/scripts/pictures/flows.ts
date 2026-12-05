@@ -3,6 +3,7 @@ import type { TextBundle } from '../../src/endpoints/componentTexts';
 import type { FlowFile, FlowsApi } from '../../src/endpoints/flows/api';
 import { DIRECT_FORMS, HTTP_FORMS, SFTP_FORMS } from '../../src/endpoints/fake/forms';
 import type { Options } from '../../src/endpoints/settings';
+import type { PackagesApi } from '../../src/packages/api';
 
 // The working folder that the pictures of the Endpoints and Flows screens show: the endpoints and flows of the orders
 // package, read-only. Nothing is ever saved.
@@ -108,8 +109,13 @@ const context: FlowFile['context'] = {
 
 const refused = () => Promise.reject(new Error('the pictures save nothing'));
 
-/** The flows of the folder, each as written above. */
-export function pictureFlows(): FlowsApi {
+/** The flows of the folder, each as written above, and any other flow of the working folder as `packages` holds it on disk. */
+export function pictureFlows(packages: PackagesApi): FlowsApi {
+  const textOf = async (path: string) => {
+    if (FLOWS[path] !== undefined) return FLOWS[path];
+    const found = await packages.file(path.slice(0, path.indexOf('/')), 'work', path);
+    return 'text' in found ? found.text : '';
+  };
   return {
     list: async () => ({
       configured: true,
@@ -118,7 +124,7 @@ export function pictureFlows(): FlowsApi {
       items: Object.keys(FLOWS).map((path) => ({ path, id: path.split('/').at(-1)!.replace('.yaml', '') })),
     }),
     // the flow of schemaVersion 2 as a folder that could be written shows it, so the editor says why it shows it read-only
-    read: async (path) => ({ file: { path, text: FLOWS[path] ?? '', editable: FLOWS[path] === INVOICE_OUT, context }, etag: '"1"' }),
+    read: async (path) => ({ file: { path, text: await textOf(path), editable: FLOWS[path] === INVOICE_OUT, context }, etag: '"1"' }),
     save: refused,
     steps: async () => [],
     // a node that names no HTTP prefix and whose sftp adapter receives in rounds: the flow of schemaVersion 2 gives its sender no schedule
