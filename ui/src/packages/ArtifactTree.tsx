@@ -129,7 +129,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
   const previewOf = (row: Row) => {
     if (row.type !== 'artifact') return '-';
     const Preview = kinds.get(row.artifact.kind)?.Preview;
-    return Preview === undefined ? '-' : <Preview path={row.artifact.path} name={nameIn(texts, row.artifact)} />;
+    return Preview === undefined ? '-' : <Preview folder={folder} path={row.artifact.path} name={nameIn(texts, row.artifact)} />;
   };
   const byPath = new Map(artifacts.map((a) => [a.path, a]));
   /** The artifact at `path` that names a file, as "Mapping greeting in demo". */
