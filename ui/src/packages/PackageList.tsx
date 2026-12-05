@@ -1,10 +1,10 @@
-import { CloudDownloadOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CloudDownloadOutlined, PlusOutlined } from '@ant-design/icons';
 import { ProCard, ProTable } from '@ant-design/pro-components';
 import { Alert, Button, Empty, Flex, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { GitCredentialsAlert } from '../GitCredentialsAlert';
 import { useText } from '../language';
-import { StateTag } from '../rows';
+import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import type { PackageList as Listed, PackageRow, PackagesApi } from './api';
@@ -95,9 +95,9 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
   }, [api, asked, now]);
 
   const refreshButton = (
-    <Tooltip key="refresh" title={t('packages.refresh')}>
-      <Button aria-label={t('packages.refresh')} icon={<ReloadOutlined aria-hidden />} onClick={refresh} />
-    </Tooltip>
+    <Button key="refresh" icon={<ActionIcon name="refresh" />} onClick={refresh}>
+      {t('packages.refresh')}
+    </Button>
   );
 
   const newButton = (writable: boolean) => (
