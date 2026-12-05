@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Descriptions, Empty, Flex, Statistic, Table, them
 import { useEffect, useState } from 'react';
 import { auditAction, auditActor, AuditHow } from '../audit';
 import { connectionParts } from '../keys';
-import { msg, say, useText, type Message } from '../language';
+import { instant, msg, preciseInstant, say, useText, type Message } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
@@ -182,7 +182,7 @@ export function MessageView({ api, id }: MessageViewProps) {
             column={2}
             items={[
               { key: 'flow', label: t('messages.flow'), children: flowWords(texts, timeline.flow) },
-              { key: 'started', label: t('messages.startedAt'), children: timeline.steps.length === 0 ? '-' : byStart(timeline.steps)[0]!.startedAt },
+              { key: 'started', label: t('messages.startedAt'), children: timeline.steps.length === 0 ? '-' : instant(texts, byStart(timeline.steps)[0]!.startedAt) },
               { key: 'attempts', label: t('messages.attempts'), children: accounted.attempts.length },
               ...(accounted.otherNanos > 0 ? [{ key: 'other', label: t('messages.otherTime'), children: duration(texts, accounted.otherNanos) }] : []),
             ]}
@@ -239,7 +239,7 @@ function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; o
       },
     },
     { title: t('messages.outcome'), key: 'outcome', className: 'rail8-nowrap', onCell: across(0), render: (_, row) => row.kind === 'step' && <OutcomeLabel outcome={row.step.outcome} /> },
-    { title: t('messages.startedAt'), key: 'started', width: 240, onCell: across(0), render: (_, row) => step(row)?.startedAt },
+    { title: t('messages.startedAt'), key: 'started', width: 240, onCell: across(0), render: (_, row) => (row.kind === 'step' ? preciseInstant(texts, row.step.startedAt) : '') },
     {
       title: t('messages.wallTime'),
       key: 'wall',
@@ -482,7 +482,7 @@ function MessageAudit({ api, id }: { api: AdminApi; id: string }) {
             rowKey="id"
             dataSource={load.rows}
             columns={[
-              { title: t('messages.audit.when'), dataIndex: 'at', width: 240 },
+              { title: t('messages.audit.when'), dataIndex: 'at', width: 240, render: (_, row) => instant(texts, row.at) },
               { title: t('audit.action'), key: 'action', render: (_, row) => auditAction(texts, row) },
               { title: t('audit.who'), dataIndex: 'actor', render: (_, row) => auditActor(texts, row) },
               { title: t('messages.audit.how'), key: 'how', render: (_, row) => <AuditHow row={row} /> },
