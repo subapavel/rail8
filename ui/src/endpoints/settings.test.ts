@@ -6,7 +6,10 @@ import { say, textsIn } from '../language';
 
 const en = textsIn('en');
 
-/** The cases the platform's check runs too, so that the form and the deploy judge alike. */
+/**
+ * The cases the platform's check runs too, so that the form and the deploy judge alike: the path, code and message of
+ * each problem. The text code, values and refs of a problem are the platform's, which this form does not make yet.
+ */
 const shared = JSON.parse(readFileSync(new URL('../../../platform/api/src/test/resources/dev/rail8/api/settings/check-cases.json', import.meta.url), 'utf8')) as {
   description: DescribedForm;
   cases: { name: string; direction: 'in' | 'out'; options: Options; problems: Problem[] }[];
@@ -15,7 +18,7 @@ const form = readForm(shared.description);
 
 describe('checkForm', () => {
   test.each(shared.cases)('$name', ({ direction, options, problems }) => {
-    expect(checkForm(en, form, options, direction)).toEqual(problems);
+    expect(checkForm(en, form, options, direction)).toEqual(problems.map(({ path, code, message }) => ({ path, code, message })));
   });
 
   test('a form that describes nothing is not judged here', () => {

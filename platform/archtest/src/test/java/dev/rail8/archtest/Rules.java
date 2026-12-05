@@ -6,6 +6,7 @@ import com.tngtech.archunit.core.domain.JavaConstructorCall;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaField;
 import com.tngtech.archunit.core.domain.JavaMember;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
@@ -324,4 +325,16 @@ final class Rules {
                             && d.getTargetClass().getName().equals(POOL_TRANSPORT))))
             .because("nothing but the Component SPI and the runtime's own listeners opens a socket; the node-to-node journal link is "
                     + "the one raw TCP user, and the Postgres pools' transport options open none");
+
+    /** What the platform says in its own voice, and the factory of the platform's own phrases. */
+    static final String PHRASE = "dev.rail8.api.text.Phrase";
+
+    private static final DescribedPredicate<JavaMethodCall> A_PLATFORM_PHRASE = describe("a call of " + PHRASE + ".platform",
+            call -> call.getTargetOwner().getName().equals(PHRASE) && call.getName().equals("platform"));
+
+    static final ArchRule ONLY_THE_PLATFORM_MAKES_ITS_OWN_PHRASES = noClasses().that().resideInAPackage("dev.rail8..")
+            .and().resideOutsideOfPackages("dev.rail8.api.settings", CORE, RUNTIME)
+            .should().callMethodWhere(A_PLATFORM_PHRASE)
+            .because("a phrase of the namespace check or platform is translated with the platform's texts; a component's phrase is "
+                    + "its own, made with Phrase.of, and translated with its own texts");
 }

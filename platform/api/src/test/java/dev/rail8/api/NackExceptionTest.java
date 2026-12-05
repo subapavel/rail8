@@ -19,6 +19,7 @@ class NackExceptionTest {
         NackException last = new NackException("malformed", false);
         assertFalse(last.retryable());
         assertEquals("not accepted (final): malformed", last.getMessage());
-        assertThrows(NullPointerException.class, () -> new NackException(null, true));
+        assertThrows(NullPointerException.class, () -> new NackException((String) null, true));
+        assertThrows(NullPointerException.class, () -> new NackException((dev.rail8.api.text.Phrase) null, true));
     }
 }

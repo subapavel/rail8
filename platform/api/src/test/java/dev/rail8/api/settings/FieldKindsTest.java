@@ -43,6 +43,10 @@ class FieldKindsTest {
         assertEquals(List.of(new Settings.Problem("/key", Settings.Problem.TYPE,
                         "must name a secret, secret://<name>, of kind key-pair or credentials: it takes no plain value")),
                 s.check(Map.of("key", "-----BEGIN PRIVATE KEY-----"), Direction.IN));
+        dev.rail8.api.text.Phrase phrase = s.check(Map.of("key", "-----BEGIN PRIVATE KEY-----"), Direction.IN).get(0).phrase();
+        assertEquals("check", phrase.namespace());
+        assertEquals("secretOnly", phrase.code(), "the text code of this wording");
+        assertEquals(Map.of("kinds", "key-pair or credentials"), phrase.values());
         assertEquals(List.of(), s.check(Map.of("key", "secret://sftp.key"), Direction.IN));
     }
 
