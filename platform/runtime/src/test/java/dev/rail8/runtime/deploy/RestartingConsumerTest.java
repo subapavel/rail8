@@ -461,6 +461,26 @@ class RestartingConsumerTest {
         assertTrue(logged(Level.INFO).stream().anyMatch(r -> r.getMessage().contains("the configuration of its connection changed")), "" + logged);
     }
 
+    /**
+     * The start completes once its attempt has ended: a restart called as it completes, before anything else runs, gives the
+     * consumer up and arms the next attempt with no delay at once, never once the attempt's thread gets to it.
+     */
+    @Test
+    void aRestartAsTheStartCompletesIsArmedAtOnce() {
+        Inner c1 = inner().holdStart();
+        Future<Void> start = restarting(c1).start();
+        AtomicInteger pending = new AtomicInteger(-1);
+        start.onSuccess(ran -> {
+            restarting.restart();
+            pending.set(timer.pending());
+        });
+        c1.heldStart.complete();
+        until(() -> pending.get() >= 0, "the start completed");
+        assertEquals(1, pending.get(), "the next attempt is armed: " + log);
+        assertEquals(Duration.ZERO, timer.nextDelay(), "with no delay");
+        assertEquals(1, c1.stops.get(), "c1 is given up: " + log);
+    }
+
     /** A restart while the consumer waits for its next attempt brings that attempt now. */
     @Test
     void aRestartWhileWaitingBringsTheNextAttemptNow() {
