@@ -307,6 +307,7 @@ describe('value mapping and lookups, preview functions', () => {
     await picker.getByRole('button', { name: 'SXIDEMO_AIRL_FLIGHT_CHECKAVAIL' }).click();
     await picker.getByRole('button', { name: 'Apply' }).click();
     await expect.element(page.getByRole('dialog', { name: 'RFC Lookup' })).toMatchTextContent(/SXIDEMO_AIRL_FLIGHT_CHECKAVAIL/);
+    await opened(page.getByRole('dialog', { name: 'RFC Lookup' }).getByRole('button', { name: 'Apply' }));
     await page.getByRole('dialog', { name: 'RFC Lookup' }).getByRole('button', { name: 'Apply' }).click();
 
     await catalogue().getByRole('button', { name: /^JDBC Lookup/ }).click();

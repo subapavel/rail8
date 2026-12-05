@@ -9,6 +9,7 @@ import type { BrowserStateStore } from '../browser-state/browser-state';
 import type { MappingModel } from '../../generated/mapping-model';
 import { signatureMockKey } from '../mock/signature-mock';
 import { Studio } from '../Studio';
+import { opened } from '../../../motion-test';
 
 const ORDER = 'Q{urn:rail8:corpus:skeleton}Order';
 const ORDER_XSD = '../structures/skeleton/order.xsd';
@@ -53,8 +54,9 @@ const tool = (side: 'Source' | 'Target', name: string) =>
 const choice = (side: 'source' | 'target') => page.getByRole('dialog', { name: `Choose ${side} message` });
 const blank = (): Record<string, MappingModel> => ({ 'mappings/blank': { formatVersion: 1 } });
 
-/** Fills the message choice with an element root and applies it. */
+/** Fills the message choice with an element root, once it has finished opening, and applies it. */
 async function chooseElement(side: 'source' | 'target', bundle: string, element: string) {
+  await opened(choice(side));
   await choice(side).getByRole('textbox', { name: 'Bundle' }).fill(bundle);
   await choice(side).getByRole('textbox', { name: 'Root element' }).fill(element);
   await choice(side).getByRole('button', { name: 'Apply' }).click();
@@ -207,6 +209,7 @@ describe('the Signature tab', () => {
 
     await choice('source').getByRole('textbox', { name: 'Bundle' }).fill(ORDER_XSD);
     await expect.element(apply).toBeDisabled();
+    await opened(choice('source').getByRole('textbox', { name: 'Root element' }));
     await choice('source').getByRole('textbox', { name: 'Root element' }).click();
     await userEvent.keyboard('{Enter}');
 
@@ -241,6 +244,7 @@ describe('the Signature tab', () => {
     await expect.element(choice('target').getByRole('textbox', { name: 'Root element' })).toHaveValue(ORDER);
 
     await choice('target').getByRole('textbox', { name: 'Root element' }).fill('Q{urn:rail8:corpus:skeleton}Invoice');
+    await opened(choice('target').getByRole('button', { name: 'Apply' }));
     await choice('target').getByRole('button', { name: 'Apply' }).click();
 
     await expect.element(row('Target', 1).getByRole('button', { name: 'Choose message 1' })).toHaveTextContent('Invoice');
@@ -253,6 +257,7 @@ describe('the Signature tab', () => {
     await chooseOption(row('Source', 1).getByRole('combobox', { name: 'Message type' }), 'WSDL message');
 
     const dialog = choice('source');
+    await opened(dialog);
     await expect.element(dialog.getByText('WSDL message', { exact: true })).toBeVisible();
     await expect.element(dialog.getByRole('textbox', { name: 'Bundle' })).toHaveValue(ORDER_XSD);
     await dialog.getByRole('textbox', { name: 'Interface' }).fill('Q{urn:example:orders}OrderPort');
@@ -388,6 +393,7 @@ describe('several source or target messages, a preview feature', () => {
     await expect.element(table('Source').getByRole('row')).toHaveLength(3);
 
     await button('Cancel').click();
+    await opened(page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard changes' }));
     await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard changes' }).click();
 
     // Discard reverts the preview draft too
@@ -408,6 +414,7 @@ describe('several source or target messages, a preview feature', () => {
     await button('Save').click();
     await expect.element(page.getByRole('heading', { name: /Service Unavailable/ })).toBeVisible();
     await button('Save').click();
+    await opened(page.getByRole('dialog', { name: 'Save conflict' }).getByRole('button', { name: 'Keep editing' }));
     await page.getByRole('dialog', { name: 'Save conflict' }).getByRole('button', { name: 'Keep editing' }).click();
 
     await expect.element(table('Source').getByRole('row')).toHaveLength(3);
@@ -481,6 +488,7 @@ describe('mapping parameters, a preview feature', () => {
     await paramTool('Where Used').click();
     const dialog = page.getByRole('dialog', { name: 'Processing Log' });
     await expect.element(dialog).toMatchTextContent(/Parameter date is not in use/);
+    await opened(dialog.getByRole('button', { name: 'Close', exact: true }).last());
     await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
     await expect.element(dialog).not.toBeInTheDocument();
     await expect.element(page.getByRole('heading', { name: 'Processing Log' })).toBeVisible();

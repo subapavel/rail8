@@ -184,7 +184,9 @@ describe('the mapping expression canvas', () => {
     const concat = boxOf(store, 'concat');
 
     await node(/^Source field OrderId/).click({ button: 'right' });
+    await opened(flyoutItem('Connect to'));
     await flyoutItem('Connect to').click();
+    await opened(menuItem('concat · a'));
     await menuItem('concat · a').click();
 
     expect(mappingOf(store).boxes[concat]).toEqual({ kind: 'function', fn: 'concat', inputs: ['a1'] });
@@ -198,7 +200,9 @@ describe('the mapping expression canvas', () => {
     const concat = boxOf(store, 'concat');
 
     await node(/^Node function concat/).click({ button: 'right' });
+    await opened(flyoutItem('Connect to'));
     await flyoutItem('Connect to').click();
+    await opened(menuItem('OrderId · OrderId'));
     await menuItem('OrderId · OrderId').click();
 
     expect(mappingOf(store).result).toBe(concat);
@@ -215,12 +219,14 @@ describe('the mapping expression canvas', () => {
     store.getState().wire(ORDER_ID, concat, upper, 0);
 
     await node(/^Node function toUpperCase/).click({ button: 'right' });
+    await opened(flyoutItem('Connect to'));
     await flyoutItem('Connect to').click();
 
     await expect.element(menuItem('OrderId · OrderId')).toBeVisible();
     await expect.element(page.getByRole('menuitem', { name: /^concat · / })).not.toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
     await node(/^Node function concat/).click({ button: 'right' });
+    await opened(flyoutItem('Connect to'));
     await flyoutItem('Connect to').click();
     await expect.element(page.getByRole('menuitem', { name: /^toUpperCase · / })).not.toBeInTheDocument();
   });
@@ -229,6 +235,7 @@ describe('the mapping expression canvas', () => {
     const store = await renderCanvas({ editing: true });
 
     await node(/^Source field OrderId/).click({ button: 'right' });
+    await opened(menuItem('Disconnect'));
     await menuItem('Disconnect').click();
 
     expect(mappingOf(store).result).toBeNull();
@@ -236,6 +243,7 @@ describe('the mapping expression canvas', () => {
     store.getState().undo();
     await expect.element(footer()).toHaveTextContent('2 nodes · 1 connection');
     await canvas().getByRole('group', { name: /^Edge from a1/ }).click({ button: 'right' });
+    await opened(menuItem('Disconnect'));
     await menuItem('Disconnect').click();
     expect(mappingOf(store).result).toBeNull();
   });
@@ -247,6 +255,7 @@ describe('the mapping expression canvas', () => {
     await expect.element(menuItem('Delete')).toBeDisabled();
     await userEvent.keyboard('{Escape}');
     await node(/^Source field OrderId/).click({ button: 'right' });
+    await opened(menuItem('Delete'));
     await menuItem('Delete').click();
 
     // the delete box command drops a mapping left without boxes
@@ -263,6 +272,7 @@ describe('the mapping expression canvas', () => {
     await node(/^Node function substring/).getByRole('button', { name: 'Parameters for substring' }).click();
     const dialog = page.getByRole('dialog', { name: 'Function parameters · substring' });
     await dialog.getByLabelText('Start Position').fill('1.5');
+    await opened(dialog.getByRole('button', { name: 'Apply' }));
     await dialog.getByRole('button', { name: 'Apply' }).click();
     await expect.element(dialog.getByRole('alert')).toHaveTextContent('Start Position must be an integer.');
     await dialog.getByLabelText('Start Position').fill('2');
@@ -286,6 +296,7 @@ describe('the mapping expression canvas', () => {
     const dialog = page.getByRole('dialog', { name: 'Function parameters · substring' });
     await expect.element(dialog.getByLabelText('Start Position')).toBeDisabled();
     await expect.element(dialog.getByRole('button', { name: 'Apply' })).not.toBeInTheDocument();
+    await opened(dialog.getByText('Close', { exact: true }));
     await dialog.getByText('Close', { exact: true }).click();
     await expect.element(dialog).not.toBeInTheDocument();
   });
@@ -390,6 +401,7 @@ describe('the mapping expression canvas', () => {
 
     await rail('Add node').click();
     const dialog = page.getByRole('dialog', { name: 'Add node' });
+    await opened(dialog.getByRole('button', { name: /^Text/ }));
     await dialog.getByRole('button', { name: /^Text/ }).click();
     await dialog.getByRole('button', { name: /^concat\b/ }).click();
 
@@ -401,9 +413,11 @@ describe('the mapping expression canvas', () => {
     const store = await renderCanvas({ editing: true });
 
     await node(/^Source field OrderId/).click({ button: 'right' });
+    await opened(flyoutItem('Context'));
     await flyoutItem('Context').click();
     const parent = page.getByRole('menuitemradio', { name: 'Order' });
     await expect.element(parent).toHaveAttribute('aria-checked', 'true');
+    await opened(parent);
     await parent.click();
 
     // a context equal to the parent is left out: the model stays as it is
@@ -457,6 +471,7 @@ describe("a function's deviation as a neutral note, its fidelity level otherwise
 
     await rail('Add node').click();
     const dialog = page.getByRole('dialog', { name: 'Add node' });
+    await opened(dialog.getByRole('button', { name: /^Arithmetic/ }));
     await dialog.getByRole('button', { name: /^Arithmetic/ }).click();
     await dialog.getByRole('button', { name: /^Text/ }).click();
     const entry = (fn: string) => dialog.getByRole('button', { name: fn, exact: true });
