@@ -11,6 +11,7 @@ import dev.rail8.api.settings.Settings;
 import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.secret.SecretRefused;
 import dev.rail8.runtime.secret.SecretStore;
+import dev.rail8.runtime.text.PhraseWire;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -46,6 +47,8 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.random.RandomGenerator;
 import java.util.regex.Pattern;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * The configuration store: every rule of {@link ConfigStore} over its rows, in Postgres ({@link #postgres}) or in memory.
@@ -615,7 +618,7 @@ public final class ConfigObjects implements ConfigStore {
             lines.values().forEach(l -> l.forEach(all::add));
             for (String p : problems) if (all.isEmpty()) all.add(new JsonObject().put("field", "").put("code", "secret").put("direction", "").put("text", p));
             throw new ConfigRefusal(422, RefusalCode.INCOMPLETE, "the values of " + ref + " are not complete for any direction its adapter"
-                    + " connects", values(ref), new JsonObject().put("lines", all), null);
+                    + " connects", values(ref), named(new JsonObject().put("lines", all)), null);
         }
         sendsOf(adapter, body, "draft");   // for its refusal alone: the draft's servers that cannot be read are 422 invalid
         Optional<Needed> needed = e.needed();
@@ -1483,7 +1486,7 @@ public final class ConfigObjects implements ConfigStore {
             if (!adapter.forms().connects(d)) continue;
             connects = true;
             for (Settings.Problem p : form.check(checked, d)) {
-                if (SHAPE_CODES.contains(p.code())) throw invalid("values." + field(p.path()), p.message());
+                if (SHAPE_CODES.contains(p.code())) throw invalid("values." + field(p.path()), p.message(), PhraseWire.problem(p, adapterName, "connection", this::forms));
             }
         }
         if (!connects) throw invalid("adapter", "the adapter " + adapterName + " reaches no connection");
@@ -1608,7 +1611,9 @@ public final class ConfigObjects implements ConfigStore {
             List<JsonObject> of = new ArrayList<>();
             for (Settings.Problem p : form.check(checked, d)) {
                 if (p.code().equals(Settings.Problem.DIRECTION)) continue;
-                of.add(new JsonObject().put("field", field(p.path())).put("code", p.code()).put("direction", direction));
+                JsonObject line = PhraseWire.problem(p, body.adapter(), "connection", scheme -> scheme.equals(body.adapter()) ? adapter.forms() : null);
+                line.remove("path");
+                of.add(line.put("field", field(p.path())).put("direction", direction));
             }
             for (String field : form.secrets()) {
                 if (!(checked.get(field) instanceof String s) || !s.startsWith(REFERENCE) || !serves.getOrDefault(field, Set.of()).contains(d)) continue;
@@ -2160,6 +2165,23 @@ public final class ConfigObjects implements ConfigStore {
 
     private static ConfigRefusal invalid(String field, String text) {
         return new ConfigRefusal(422, RefusalCode.INVALID, field + ": " + text, new JsonObject().put("field", field));
+    }
+
+    /** A 422 {@code invalid} of {@code field} that one check {@code problem} refused, the problem as the wire carries it. */
+    private ConfigRefusal invalid(String field, String text, JsonObject problem) {
+        return new ConfigRefusal(422, RefusalCode.INVALID, field + ": " + text, new JsonObject().put("field", field),
+                named(new JsonObject().put("problem", problem)), null);
+    }
+
+    /** {@code detail} with the {@code names} of the references in it, when it has any. */
+    private JsonObject named(JsonObject detail) {
+        JsonObject names = PhraseWire.names(detail, this::forms);
+        return names.isEmpty() ? detail : detail.put("names", names);
+    }
+
+    /** The forms of the adapter {@code scheme}; null for one the node does not know. */
+    private @Nullable Forms forms(String scheme) {
+        return adapters.apply(scheme).map(Adapter::forms).orElse(null);
     }
 
     private static ConfigRefusal noDraft(Ref ref) {
