@@ -210,10 +210,10 @@ describe('Flows', () => {
     await expect.element(button('Edit')).toBeEnabled();
   });
 
-  test("heads the flow with the breadcrumb of the screens it was opened from and its name, never its file's folders", async () => {
+  test("heads the flow with the breadcrumb of the screens it was opened from and its title, never its file's folders", async () => {
     await open();
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem');
-    await expect.poll(() => crumbs.elements().map((crumb) => crumb.textContent).at(-1)).toBe('invoice');
+    await expect.poll(() => crumbs.elements().map((crumb) => crumb.textContent).at(-1)).toBe('Invoice');
     expect(text('demo / flows').elements()).toHaveLength(0);
   });
 

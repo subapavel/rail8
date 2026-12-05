@@ -12,8 +12,13 @@ export function Page({ title, ...rest }: PageContainerProps) {
   return <PageContainer title={title === false ? false : <h1 className="rail8-page-title">{title}</h1>} {...rest} />;
 }
 
-/** The breadcrumb the shell gives the tab it is in, for a page that draws its own frame instead of {@link Page}. */
-export function TabBreadcrumb() {
+/**
+ * The breadcrumb the shell gives the tab it is in, for a page that draws its own frame instead of {@link Page}; with
+ * `last`, ending with `last` in place of the tab's title, for a page whose heading names what it read.
+ */
+export function TabBreadcrumb({ last }: { last?: string }) {
   const { breadcrumb } = useContext(RouteContext);
-  return breadcrumb?.items?.length ? <Breadcrumb {...breadcrumb} /> : null;
+  const items = breadcrumb?.items;
+  if (!items?.length) return null;
+  return <Breadcrumb {...breadcrumb} items={last === undefined ? items : [...items.slice(0, -1), { ...items.at(-1), title: last }]} />;
 }

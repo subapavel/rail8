@@ -413,7 +413,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
     <div className="rail8-flow-header">
       <div className="rail8-flow-document">
         <div className="rail8-flow-name">
-          <TabBreadcrumb />
+          <TabBreadcrumb last={title} />
           <Typography.Title level={1}>{title}</Typography.Title>
         </div>
         {!canEdit && <Tag>{t('endpoints.readOnly')}</Tag>}
