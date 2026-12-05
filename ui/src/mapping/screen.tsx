@@ -6,6 +6,7 @@ import { MappingChange } from './changes/MappingChange';
 import { NewMapping } from './NewMapping';
 import { Studio } from './studio/Studio';
 import type { BrowserStateStore } from './studio/browser-state/browser-state';
+import { KindIcon } from '../rows';
 
 export interface MappingTabOptions {
   /** Opens the mapping in edit mode on the Signature tab, as Create does. */
@@ -23,6 +24,7 @@ export function mappingTab(api: ApiClient, browserState: BrowserStateStore, id: 
   };
   return {
     id: `mapping:${id}`,
+    icon: <KindIcon kind="mapping" />,
     group: msg('frame.group.design'),
     title: id.slice(id.lastIndexOf('/') + 1),
     action: 'module.call',

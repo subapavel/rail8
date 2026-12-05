@@ -1,6 +1,7 @@
 import { ProCard } from '@ant-design/pro-components';
-import { Badge, Button, Descriptions, Empty, Table, Tag, Typography } from 'antd';
+import { Button, Descriptions, Empty, Table, Tag, Typography } from 'antd';
 import { useText } from '../language';
+import { ActionIcon, RowActions, StateTag } from '../rows';
 import { Page } from '../Page';
 import type { SystemConnection, SystemEntry, SystemsApi } from './api';
 import { connectionName, NotRead, partnerOf, RefreshButton, State, systemTitle, useSystems } from './parts';
@@ -78,7 +79,7 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
       tags={<Tag>{t('systems.environment', { name: read.list.environment })}</Tag>}
       extra={[
         refreshButton,
-        <Button key="used" onClick={() => onWhereUsed(system)}>
+        <Button key="used" icon={<ActionIcon name="whereUsed" />} onClick={() => onWhereUsed(system)}>
           {t('systems.whereUsed')}
         </Button>,
       ]}
@@ -95,7 +96,7 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
             {
               key: 'instanceName',
               label: t('systems.instanceName'),
-              children: system.instanceName ?? <Badge status="warning" text={t('systems.instanceName.none')} />,
+              children: system.instanceName ?? <StateTag status="warning" text={t('systems.instanceName.none')} />,
             },
             {
               key: 'description',
@@ -147,10 +148,9 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
             {
               title: t('systems.actions'),
               key: 'actions',
+              className: 'rail8-nowrap',
               render: (_, connection) => (
-                <Button type="link" size="small" onClick={() => onWhereUsed(system, connection)}>
-                  {t('systems.whereUsed')}
-                </Button>
+                <RowActions actions={[{ key: 'used', icon: 'whereUsed', label: t('systems.whereUsed'), run: () => onWhereUsed(system, connection) }]} />
               ),
             },
           ]}

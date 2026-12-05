@@ -1,7 +1,8 @@
 import { ReloadOutlined } from '@ant-design/icons';
-import { Alert, Badge, Button, Tooltip } from 'antd';
+import { Alert, Button, Tooltip } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useText, type Texts } from '../language';
+import { StateTag } from '../rows';
 import { ReadSpinner } from '../ReadSpinner';
 import type { ConnectionUse, SystemConnection, SystemEntry, SystemList, SystemsApi } from './api';
 
@@ -40,10 +41,10 @@ const STATES: Readonly<Record<string, { status: 'success' | 'warning' | 'default
 /** The word of a connection's state in the language shown; a state the UI does not know yet as the node names it. */
 export const stateWord = ({ t }: Texts, state: string): string => (STATES[state] === undefined ? state : t(STATES[state].word));
 
-/** A connection's state in the environment as a dot with its word. */
+/** A connection's state in the environment as a tag with its word. */
 export function State({ state }: { state: string }) {
   const texts = useText();
-  return <Badge status={STATES[state]?.status ?? 'default'} text={stateWord(texts, state)} />;
+  return <StateTag status={STATES[state]?.status ?? 'default'} text={stateWord(texts, state)} />;
 }
 
 export type Read = { kind: 'reading' } | { kind: 'failed'; message: string } | { kind: 'read'; list: SystemList };

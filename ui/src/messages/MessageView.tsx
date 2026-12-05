@@ -1,10 +1,10 @@
-import { ReloadOutlined } from '@ant-design/icons';
 import { ProCard } from '@ant-design/pro-components';
 import { Alert, Badge, Button, Descriptions, Empty, Flex, Statistic, Table, theme, Typography, type TableColumnsType } from 'antd';
 import { useEffect, useState } from 'react';
 import { auditAction, auditActor, AuditHow } from '../audit';
 import { connectionParts } from '../keys';
 import { msg, say, useText, type Message } from '../language';
+import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import { Allowed, useMay } from '../SessionGate';
@@ -40,7 +40,7 @@ const outcomeLabels: Record<Outcome, { text: Message; status: 'success' | 'error
 function OutcomeLabel({ outcome }: { outcome: Outcome }) {
   const texts = useText();
   const { text, status } = outcomeLabels[outcome];
-  return <Badge status={status} text={say(texts, text)} />;
+  return <StateTag status={status} text={say(texts, text)} />;
 }
 
 /** The key of a step's row in the Payloads card. */
@@ -151,12 +151,12 @@ export function MessageView({ api, id }: MessageViewProps) {
       title={t('messages.title', { id })}
       extra={
         <Flex gap="small" wrap justify="flex-end">
-          <Button icon={<ReloadOutlined aria-hidden />} onClick={refresh} disabled={load.kind === 'loading'}>
+          <Button icon={<ActionIcon name="refresh" />} onClick={refresh} disabled={load.kind === 'loading'}>
             {t('messages.refresh')}
           </Button>
           {state?.failed && (
             <Allowed action="message.retry">
-              <Button type="primary" onClick={runAgain} disabled={restart.kind === 'running' || restart.kind === 'done'}>
+              <Button type="primary" icon={<ActionIcon name="restart" />} onClick={runAgain} disabled={restart.kind === 'running' || restart.kind === 'done'}>
                 {t('messages.restart')}
               </Button>
             </Allowed>
@@ -216,7 +216,7 @@ function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; o
   const columns: TableColumnsType<Row> = [
     { title: t('messages.step'), key: 'step', width: 64, align: 'right', render: (_, row) => step(row)?.step ?? '' },
     { title: t('messages.step.title'), key: 'name', onCell: across(3), render: (_, row) => (row.kind === 'wait' ? say(texts, waitLabels[row.reason]) : <StepName step={row.step} />) },
-    { title: t('messages.outcome'), key: 'outcome', width: 120, onCell: across(0), render: (_, row) => row.kind === 'step' && <OutcomeLabel outcome={row.step.outcome} /> },
+    { title: t('messages.outcome'), key: 'outcome', className: 'rail8-nowrap', onCell: across(0), render: (_, row) => row.kind === 'step' && <OutcomeLabel outcome={row.step.outcome} /> },
     { title: t('messages.startedAt'), key: 'started', width: 240, onCell: across(0), render: (_, row) => step(row)?.startedAt },
     {
       title: t('messages.wallTime'),
@@ -247,7 +247,7 @@ function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; o
         row.kind === 'step' &&
         (row.step.body.kept ? (
           <Allowed action="message.body">
-            <Button type="link" className="rail8-link" onClick={() => onShow(row.step)} aria-label={t('messages.payload.show', { step: row.step.step, attempt })}>
+            <Button type="link" className="rail8-link" icon={<ActionIcon name="show" />} onClick={() => onShow(row.step)} aria-label={t('messages.payload.show', { step: row.step.step, attempt })}>
               {t('messages.size', { size: row.step.body.size })}
             </Button>
           </Allowed>
@@ -420,7 +420,7 @@ function MessageAudit({ api, id }: { api: AdminApi; id: string }) {
       extra={
         load.kind === 'loaded' &&
         load.next !== null && (
-          <Button onClick={() => loadOlder(load)} loading={load.older === 'loading'}>
+          <Button icon={<ActionIcon name="older" />} onClick={() => loadOlder(load)} loading={load.older === 'loading'}>
             {t('messages.audit.older')}
           </Button>
         )

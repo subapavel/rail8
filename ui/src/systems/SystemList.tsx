@@ -1,7 +1,8 @@
 import { ProTable } from '@ant-design/pro-components';
-import { Badge, Button, Empty, Tag, Typography } from 'antd';
+import { Button, Empty, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useText } from '../language';
+import { StateTag } from '../rows';
 import { Page } from '../Page';
 import type { SystemEntry, SystemsApi } from './api';
 import { holds, NotRead, partnerOf, RefreshButton, systemName, useSystems } from './parts';
@@ -88,7 +89,7 @@ export function SystemList({ api, onOpen }: { api: SystemsApi; onOpen: (system: 
           {
             title: t('systems.instanceName'),
             key: 'instanceName',
-            render: (_, system) => system.instanceName ?? <Badge status="warning" text={t('systems.instanceName.none')} />,
+            render: (_, system) => system.instanceName ?? <StateTag status="warning" text={t('systems.instanceName.none')} />,
           },
           {
             title: t('systems.connections'),
