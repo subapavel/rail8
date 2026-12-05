@@ -188,6 +188,33 @@ class PhraseTest {
     }
 
     @Test
+    void theScrubbedEnglishIsNeverCut() {
+        String long3 = "x".repeat(3 * 1024) + "TOPSECRET";
+        Phrase p = Phrase.of("c", "said {t}", "t", long3).because(Phrase.of("inner", "{q}", "q", Phrase.quote(long3)))
+                .scrubbed(s -> s.replace("TOPSECRET", "secret://k"));
+        assertEquals("said " + "x".repeat(3 * 1024) + "secret://k", p.english(), "what the original said, scrubbed");
+        assertEquals("x".repeat(3 * 1024) + "secret://k", p.cause().orElseThrow().english());
+        assertEquals(2048, ((String) p.values().get("t")).length(), "while the value is cut");
+        assertEquals("not accepted (final): said " + "x".repeat(3 * 1024) + "secret://k", new NackException(p, false).getMessage());
+    }
+
+    @Test
+    void refsTooLongForEightKibMakeAMalformedPhraseWithItsScrubbedText() {
+        Object[] pairs = new Object[8];
+        StringBuilder t = new StringBuilder("SECRET");
+        for (int i = 0; i < 4; i++) {
+            List<String> keys = new ArrayList<>();
+            for (int k = 0; k < 256; k++) keys.add("k".repeat(40) + k);
+            pairs[2 * i] = "v" + i;
+            pairs[2 * i + 1] = Ref.settings(keys);
+            t.append(" {v").append(i).append('}');
+        }
+        Phrase p = Phrase.of("c", t.toString(), pairs).scrubbed(s -> s.replace("SECRET", "***"));
+        assertTrue(p.malformed());
+        assertTrue(p.english().startsWith("*** kkkk"), () -> p.english().substring(0, 20));
+    }
+
+    @Test
     void aLongTemplateIsCut() {
         Phrase p = Phrase.of("c", "x".repeat(600)).scrubbed(UnaryOperator.identity());
         assertEquals(512, p.template().length());

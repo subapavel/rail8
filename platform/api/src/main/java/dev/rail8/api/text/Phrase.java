@@ -302,9 +302,10 @@ public final class Phrase {
      * The copy to store or send: {@code scrub} replaces secrets in the template, every text and quote, and the cause's;
      * then texts and quotes are cut to 2048 characters, keys to 256, lists to 256 entries and the template to 512; then,
      * while the whole is over 8 KiB of JSON, the longest text or quote is halved, down to 16 characters, and at last the
-     * cause is dropped. A phrase that still does not fit, as its refs alone are too long, or whose {@code scrub} throws,
-     * is malformed and its English text is its code. A malformed phrase stays malformed, its English text scrubbed. Never
-     * throws.
+     * cause is dropped. The copy's {@link #english()}, and its cause's, is this phrase's English text scrubbed and never
+     * cut, so a throwable made with the copy says what the original said. A phrase that still does not fit, as its refs
+     * alone are too long, is malformed with that English text; one whose {@code scrub} throws is malformed and its English
+     * text is its code. A malformed phrase stays malformed, its English text scrubbed. Never throws.
      */
     public Phrase scrubbed(UnaryOperator<String> scrub) {
         try {
@@ -313,7 +314,7 @@ public final class Phrase {
             while (size(cut.toJson()) > MAX_BYTES) {
                 Phrase shorter = cut.halveLongestText();
                 if (shorter == null) {
-                    if (cut.cause == null) return new Phrase(namespace, code, "", Map.of(), Map.of(), null, true, code);
+                    if (cut.cause == null) return new Phrase(namespace, code, "", Map.of(), Map.of(), null, true, cut.english);
                     shorter = cut.withoutCause();
                 }
                 cut = shorter;
@@ -343,7 +344,7 @@ public final class Phrase {
         });
         String t = cut(scrub.apply(template), MAX_TEMPLATE);
         Phrase c = cause == null ? null : cause.cutCopy(scrub);
-        return new Phrase(namespace, code, t, Collections.unmodifiableMap(v), Collections.unmodifiableMap(r), c, false, fill(t, v));
+        return new Phrase(namespace, code, t, Collections.unmodifiableMap(v), Collections.unmodifiableMap(r), c, false, scrub.apply(english));
     }
 
     private static Ref cutRef(Ref ref) {
@@ -371,7 +372,7 @@ public final class Phrase {
             e.setValue(e.getValue() instanceof Quote q ? new Quote(cut(q.text(), half)) : cut((String) e.getValue(), half));
             break;
         }
-        return new Phrase(namespace, code, template, Collections.unmodifiableMap(v), refs, cause, false, fill(template, v));
+        return new Phrase(namespace, code, template, Collections.unmodifiableMap(v), refs, cause, false, english);
     }
 
     private int longestText() {
