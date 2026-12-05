@@ -555,6 +555,20 @@ class DeploymentsConnectionsTest {
         void run(List<String> logged) throws Exception;
     }
 
+    /**
+     * The fake clock moved a second at each look until {@code lines} holds a line, for at most {@link Spin#BOUND}. A barred
+     * generation asks its barrier again only once it has read the last answer, on a thread of its own, and arms that ask from the
+     * clock as it then stands: the clock keeps moving for as long as that thread takes, so a step taken before an ask was armed
+     * is never the last one.
+     */
+    void advancedUntilLogged(List<String> lines, String what) {
+        Spin.until(() -> {
+            if (!lines.isEmpty()) return true;
+            rt.clock().advance(Duration.ofSeconds(1));
+            return false;
+        }, what);
+    }
+
     /** A sender whose start barrier stays closed logs one INFO line once it has waited the node's stop deadline. */
     @Test
     void aSenderWhoseStartBarrierStaysClosedLogsOneLineOnceItWaitedTheStopDeadline() throws Exception {
@@ -566,7 +580,7 @@ class DeploymentsConnectionsTest {
             deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
             rt.clock().advance(Duration.ofSeconds(9));
             assertEquals(List.of(), lines, "nothing before the stop deadline");
-            advancedUntil(() -> !lines.isEmpty(), () -> "the line of the barred sender");
+            advancedUntilLogged(lines, "the line of the barred sender");
             rt.clock().advance(Duration.ofSeconds(30));
         });
         assertEquals(1, logged.size(), "one line for the generation: " + logged);
@@ -591,7 +605,7 @@ class DeploymentsConnectionsTest {
                 restarted.restore();
                 return null;
             });
-            advancedUntil(() -> !lines.isEmpty(), () -> "the line of the barred flow");
+            advancedUntilLogged(lines, "the line of the barred flow");
             rt.clock().advance(Duration.ofSeconds(30));
         });
         assertEquals(1, logged.size(), "one line for the generation: " + logged);
