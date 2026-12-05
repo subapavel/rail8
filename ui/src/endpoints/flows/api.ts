@@ -1,5 +1,5 @@
 import { currentLanguage, textsIn } from '../../language';
-import type { FlowFile, FlowItem } from '../files/flowFiles';
+import type { FlowFile, FlowItem, FlowsUnder } from '../files/flowFiles';
 import type { NodeComponents } from '../api';
 import type { FlowIngress, ServedSteps, ServedSystem, ServedSystems } from './types';
 import { refusalText } from '../../refusal';
@@ -22,10 +22,15 @@ export interface StoredFlow {
   etag: string;
 }
 
+/** A flow file's text and what it refers to, as a read of the file gives them. */
+export type FlowText = Pick<FlowFile, 'path' | 'text' | 'context'>;
+
 /** What the flow screens ask of the server. Every call rejects with an {@link FlowsError} when it is refused. */
 export interface FlowsApi {
   list(signal?: AbortSignal): Promise<FlowList>;
   read(path: string, signal?: AbortSignal): Promise<StoredFlow>;
+  /** The flow files under `folder`, '' for the whole working folder, each with its context, in one request. */
+  readUnder(folder: string): Promise<FlowText[]>;
   /**
    * Writes `text` over the file, on condition that it is still at `etag`; a 412 refusal means it changed since. With
    * `etag` null it creates the file, and a 412 refusal means a file of that name exists.
@@ -91,6 +96,13 @@ export function httpFlowsApi(send: typeof fetch = uiFetch): FlowsApi {
     },
     async read(path, signal) {
       return stored(await call(fileUrl(path), { signal }));
+    },
+    async readUnder(folder) {
+      const { flows, packages } = (await (await call(`/files/flows?folder=${encodeURIComponent(folder)}`)).json()) as FlowsUnder;
+      return packages.flatMap(({ endpoints, partial, files }) => {
+        const context = { endpoints, flows, partial };
+        return files.map((file) => ({ ...file, context }));
+      });
     },
     async save(path, text, etag) {
       const precondition: Record<string, string> = etag === null ? { 'if-none-match': '*' } : { 'if-match': etag };

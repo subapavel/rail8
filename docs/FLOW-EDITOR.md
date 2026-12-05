@@ -76,6 +76,7 @@ pages only), the same walk of the folder, the same limits (1,000 files, 16 folde
 | Route | Answer |
 | --- | --- |
 | `GET /files/flows` | `{configured, editable, truncated, items}`: each file of `kind: flow` as `{path, id}`, or `{path, problem}` when it cannot be read |
+| `GET /files/flows?folder=<folder>` | `{flows, packages}`: the flow files under the folder from one walk, each package with its `endpoints`, whether it is `partial`, and its `files` as `{path, text}`; `flows` as each context holds them, once. A list of flows draws their routes from it |
 | `GET /files/flows/<path>` | `{path, text, editable, context}` with the file's `ETag`; the context holds `endpoints` and `flows` |
 | `PUT /files/flows/<path>` `{text}` with `If-Match` | writes the text and answers as `GET` |
 | `PUT /files/flows/<path>` `{text}` with `If-None-Match: *` | creates the file and answers as `GET`, with 201 |
