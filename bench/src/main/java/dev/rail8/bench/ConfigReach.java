@@ -105,11 +105,13 @@ final class ConfigReach {
             for (int s = 0; s < sizes.systems(); s++) {
                 Ref ref = Ref.system(system(s));
                 String name = "INST" + s;
-                String etag = timed(fillSave, () -> writer.write(WRITER, ref, new Change.SaveSystem(etag(writer, ref), name))).etag();
+                Optional<String> title = Optional.of("System " + s);
+                String etag = timed(fillSave, () -> writer.write(WRITER, ref, new Change.SaveSystem(etag(writer, ref), name, title))).etag();
                 timed(fillActivate, () -> writer.write(WRITER, ref, new Change.Activate(etag, Optional.empty(), Optional.empty())));
             }
             for (int c = 0; c < sizes.connections(); c++) {
-                change(writer, Ref.connection(connection(c, sizes)), "https://h" + c + ".bench.example/api", fillSave, fillActivate);
+                change(writer, Ref.connection(connection(c, sizes)), "https://h" + c + ".bench.example/api", Optional.of("Connection " + c), fillSave,
+                        fillActivate);
             }
 
             JsonObject starts = new JsonObject();
@@ -153,7 +155,7 @@ final class ConfigReach {
             int c = (int) ((long) j * 7919 % sizes.connections());   // spread over the store, each connection at most once a round
             String key = connection(c, sizes);
             String url = "https://h" + c + ".r" + round + ".bench.example/api";
-            change(writer, Ref.connection(key), url, save, activate);
+            change(writer, Ref.connection(key), url, Optional.empty(), save, activate);
             tracker.add(new Pending(key, url, System.nanoTime(), environments.size()));
             if (notices) environments.forEach(StoredEnvironment::notice);
         }
@@ -167,10 +169,10 @@ final class ConfigReach {
                 .put("unreached", unreached);
     }
 
-    /** A save of {@code url} and its activation. */
-    private static void change(ConfigStore writer, Ref ref, String url, LatencyStats save, LatencyStats activate) {
+    /** A save of {@code url}, with the {@code name} a save that creates the object states, and its activation. */
+    private static void change(ConfigStore writer, Ref ref, String url, Optional<String> name, LatencyStats save, LatencyStats activate) {
         String etag = timed(save, () -> writer.write(WRITER, ref, new Change.Save(etag(writer, ref), ADAPTER,
-                Map.of("url", url, "timeoutMs", 5_000), Optional.empty()))).etag();
+                Map.of("url", url, "timeoutMs", 5_000), Optional.empty(), name))).etag();
         timed(activate, () -> writer.write(WRITER, ref, new Change.Activate(etag, Optional.empty(), Optional.empty())));
     }
 
