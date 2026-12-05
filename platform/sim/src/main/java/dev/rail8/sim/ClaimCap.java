@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
@@ -16,7 +17,8 @@ import java.util.function.Supplier;
  * The simulation's claim cap over the world's queue: a claim asks for at most one item and only the driver's claim
  * reaches the queue — a claim from any other thread (the chain-end poll of a FlowWorker run) answers {@code []} — so a POLL
  * starts at most one run, and only a POLL starts one. Each item handed out — by the driver's claim or by a fast path on the
- * finishing thread — is told to {@code claimed} / {@code taken} before the worker starts its run. Everything else passes through.
+ * finishing thread — is told to {@code claimed} / {@code taken} before the worker starts its run, once: a fast path sent again that
+ * answers the same hand-out (same seq and attempts) is not told again. Everything else passes through.
  */
 final class ClaimCap implements WorkQueue {
 
@@ -24,6 +26,7 @@ final class ClaimCap implements WorkQueue {
     private final Runs runs;
     private final BiConsumer<Item, String> claimed;
     private final BiConsumer<Item, String> taken;
+    private final Set<Item> told = ConcurrentHashMap.newKeySet();   // the fast paths' hand-outs told so far, compared by seq and attempts
 
     ClaimCap(WorkQueue queue, Runs runs, BiConsumer<Item, String> claimed, BiConsumer<Item, String> taken) {
         this.queue = queue;
@@ -45,8 +48,8 @@ final class ClaimCap implements WorkQueue {
         return queue.complete(seq, attempts);
     }
 
-    @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
-        return queue.completeAndTakeNext(seq, attempts, workerId, lease).onSuccess(c -> c.next().ifPresent(i -> taken.accept(i, workerId)));
+    @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
+        return queue.completeAndTakeNext(seq, flow, partitionKey, attempts, workerId, lease).onSuccess(c -> c.next().filter(told::add).ifPresent(i -> taken.accept(i, workerId)));
     }
 
     @Override public Future<Boolean> renew(long seq, int attempts, Duration lease) { return queue.renew(seq, attempts, lease); }

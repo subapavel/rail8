@@ -149,7 +149,7 @@ class PgWorkQueueIT {
         enqueue("a1", "A"); enqueue("n0", null); enqueue("a2", "A"); enqueue("a3", "A"); enqueue("b1", "B");
         WorkQueue.Item a1 = claim("w1", 1, LEASE).get(0);
         assertEquals("a1", a1.messageId());
-        WorkQueue.Completion done = queue.completeAndTakeNext(a1.seq(), a1.attempts(), "w1", LEASE).await();
+        WorkQueue.Completion done = queue.completeAndTakeNext(a1.seq(), a1.flow(), a1.partitionKey(), a1.attempts(), "w1", LEASE).await();
         assertTrue(done.completed(), "a1 completed by its holder");
         Optional<WorkQueue.Item> a2 = done.next();
         assertEquals("a2", a2.orElseThrow().messageId(), "the fast path stays on key A and skips the older free row n0");
@@ -157,19 +157,19 @@ class PgWorkQueueIT {
         assertEquals("w1", holder, "the fast path leases the next row to the finishing worker");
         assertEquals(null, pool.query("select locked_by from work where id = 'n0'").execute().await().iterator().next().getString("locked_by"), "n0 was not touched");
         assertEquals(Set.of("n0", "b1"), ids(claim("w2", 10, LEASE)), "key A stays with w1; everything else is w2's");
-        WorkQueue.Item a3 = queue.completeAndTakeNext(a2.get().seq(), a2.get().attempts(), "w1", LEASE).await().next().orElseThrow();
+        WorkQueue.Item a3 = queue.completeAndTakeNext(a2.get().seq(), a2.get().flow(), a2.get().partitionKey(), a2.get().attempts(), "w1", LEASE).await().next().orElseThrow();
         assertEquals("a3", a3.messageId());
-        assertEquals(WorkQueue.Completion.done(Optional.empty()), queue.completeAndTakeNext(a3.seq(), a3.attempts(), "w1", LEASE).await(), "a3 completed; key A drained");
-        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(-1, 1, "w1", LEASE).await(), "completing an unknown seq is a no-op");
+        assertEquals(WorkQueue.Completion.done(Optional.empty()), queue.completeAndTakeNext(a3.seq(), a3.flow(), a3.partitionKey(), a3.attempts(), "w1", LEASE).await(), "a3 completed; key A drained");
+        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(-1, "t", null, 1, "w1", LEASE).await(), "completing an unknown seq is a no-op");
         assertTrue(queue.claim("w1", "t", 1, Duration.ofSeconds(-1)).failed(), "a negative lease fails the future, it does not throw");
-        assertTrue(queue.completeAndTakeNext(a1.seq(), a1.attempts(), "w1", Duration.ofSeconds(-1)).failed());
+        assertTrue(queue.completeAndTakeNext(a1.seq(), a1.flow(), a1.partitionKey(), a1.attempts(), "w1", Duration.ofSeconds(-1)).failed());
     }
 
     @Test
     void fastPathOnANullKeyRowJustCompletes() {
         enqueue("n1", null); enqueue("n2", null);
         WorkQueue.Item n1 = claim("w1", 1, LEASE).get(0);
-        assertEquals(WorkQueue.Completion.done(Optional.empty()), queue.completeAndTakeNext(n1.seq(), n1.attempts(), "w1", LEASE).await(),
+        assertEquals(WorkQueue.Completion.done(Optional.empty()), queue.completeAndTakeNext(n1.seq(), n1.flow(), n1.partitionKey(), n1.attempts(), "w1", LEASE).await(),
                 "completed; no key, no ordering, no fast path");
         assertEquals(1, pool.query("select count(*) from work").execute().await().iterator().next().getLong(0));
     }
@@ -195,7 +195,7 @@ class PgWorkQueueIT {
         WorkQueue.Item again = claim("w2", 10, LEASE).get(0);
         assertEquals(first.seq(), again.seq());
         assertEquals(2, again.attempts(), "a re-claim after the lease ran out is the second attempt");
-        WorkQueue.Item next = queue.completeAndTakeNext(again.seq(), again.attempts(), "w2", LEASE).await().next().orElseThrow();
+        WorkQueue.Item next = queue.completeAndTakeNext(again.seq(), again.flow(), again.partitionKey(), again.attempts(), "w2", LEASE).await().next().orElseThrow();
         assertEquals("x2", next.messageId());
         assertEquals(1, next.attempts(), "the fast path's claim counts as well");
         assertEquals(1, row(next.seq()).getInteger("attempts"));
@@ -285,7 +285,7 @@ class PgWorkQueueIT {
                         processed.computeIfAbsent(c.partitionKey(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
                                 .add(Integer.parseInt(c.messageId().substring(c.messageId().indexOf('-') + 1)));
                         active.remove(c.partitionKey());
-                        WorkQueue.Completion done = queue.completeAndTakeNext(c.seq(), c.attempts(), me, LEASE).await();
+                        WorkQueue.Completion done = queue.completeAndTakeNext(c.seq(), c.flow(), c.partitionKey(), c.attempts(), me, LEASE).await();
                         if (!done.completed()) overlaps.add(c + " not completed by its holder " + me);
                         cur = done.next();
                     }
@@ -341,7 +341,7 @@ class PgWorkQueueIT {
         queue.enqueue("q2", flow, 1, null).await();
         queue.enqueue("q3", flow, 1, "K").await();
         WorkQueue.Item q2 = queue.claim("w1", flow, 1, LEASE).await().get(0);
-        assertTrue(queue.completeAndTakeNext(q2.seq(), q2.attempts(), "w1", LEASE).await().completed(), "fixture");
+        assertTrue(queue.completeAndTakeNext(q2.seq(), q2.flow(), q2.partitionKey(), q2.attempts(), "w1", LEASE).await().completed(), "fixture");
         assertTrue(queue.hasItems(flow).await(), "one row completed, one still queued");
         for (WorkQueue.Item left : queue.claim("w1", flow, 10, LEASE).await()) assertTrue(queue.complete(left.seq(), left.attempts()).await(), "fixture");
         assertFalse(queue.hasItems(flow).await(), "every row completed");
@@ -510,7 +510,7 @@ class PgWorkQueueIT {
         assertTrue(queue.release(a1.seq()).await());
         assertEquals(List.of(new WorkQueue.Item(a1.seq(), "a1", "t", 1, "A", 2)), claim("w2", 10, LEASE), "the released row comes first; a2 stays behind it");
         assertTrue(claim("w3", 10, LEASE).isEmpty(), "a1 leased again: key A blocked by its live lease");
-        WorkQueue.Item a2 = queue.completeAndTakeNext(a1.seq(), 2, "w2", LEASE).await().next().orElseThrow();
+        WorkQueue.Item a2 = queue.completeAndTakeNext(a1.seq(), a1.flow(), a1.partitionKey(), 2, "w2", LEASE).await().next().orElseThrow();
         assertEquals("a2", a2.messageId(), "a2 once a1 completed");
         assertEquals(1, a2.attempts());
     }
@@ -566,19 +566,21 @@ class PgWorkQueueIT {
         assertEquals(mine.seq(), theirs.seq(), "fixture: claimed again");
         List<String> before = state();
 
-        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(mine.seq(), mine.attempts(), "w1", LEASE).await(),
+        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(mine.seq(), mine.flow(), mine.partitionKey(), mine.attempts(), "w1", LEASE).await(),
                 "the old holder's fast path is stale");
         assertEquals(before, state(), "x1 not completed, x2 not taken: still at attempt 0, leased to nobody");
 
-        WorkQueue.Completion done = queue.completeAndTakeNext(theirs.seq(), theirs.attempts(), "w2", LEASE).await();
+        WorkQueue.Completion done = queue.completeAndTakeNext(theirs.seq(), theirs.flow(), theirs.partitionKey(), theirs.attempts(), "w2", LEASE).await();
         long x2 = pool.query("select seq from work where id = 'x2'").execute().await().iterator().next().getLong("seq");
         assertEquals(WorkQueue.Completion.done(Optional.of(new WorkQueue.Item(x2, "x2", "t", 1, "K", 1))), done,
                 "the current holder's fast path completes x1 and takes x2");
         assertEquals("w2", row(x2).getString("locked_by"));
         List<String> after = state();
-        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(theirs.seq(), theirs.attempts(), "w2", LEASE).await(),
-                "completed already: stale");
+        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(theirs.seq(), theirs.flow(), theirs.partitionKey(), theirs.attempts(), "w1", LEASE).await(),
+                "completed already, and x2 is not w1's: stale");
         assertEquals(after, state());
+        assertEquals(done, queue.completeAndTakeNext(theirs.seq(), theirs.flow(), theirs.partitionKey(), theirs.attempts(), "w2", LEASE).await(),
+                "completed already: the same call answers its hand-out of x2 again, nothing counted");
     }
 
     @Test
@@ -607,7 +609,7 @@ class PgWorkQueueIT {
         List<String> before = state();
 
         assertFalse(queue.complete(x1.seq(), x1.attempts()).await(), "a held row is not completed, not even by its holder");
-        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(x1.seq(), x1.attempts(), "w1", LEASE).await(),
+        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(x1.seq(), x1.flow(), x1.partitionKey(), x1.attempts(), "w1", LEASE).await(),
                 "nor through the fast path, which takes nothing");
         assertEquals(before, state(), "x1 and x2 as they were");
         assertEquals(List.of(x1), queue.held(Optional.empty(), Page.MAX_LIMIT).await().items().stream().map(WorkQueue.Held::item).toList(),
@@ -632,7 +634,7 @@ class PgWorkQueueIT {
         assertFalse(queue.renew(q1, 0, LEASE).await(), "renew with token 0");
         assertFalse(queue.hold(q1, 0).await(), "hold with token 0");
         assertFalse(queue.complete(q1, 0).await(), "complete with token 0");
-        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(q1, 0, "w1", LEASE).await(), "fast path with token 0");
+        assertEquals(WorkQueue.Completion.STALE, queue.completeAndTakeNext(q1, "t", "K", 0, "w1", LEASE).await(), "fast path with token 0");
         assertEquals(before, state(), "nothing renewed, held, completed or taken");
 
         WorkQueue.Item first = claim("w1", 10, LEASE).get(0);

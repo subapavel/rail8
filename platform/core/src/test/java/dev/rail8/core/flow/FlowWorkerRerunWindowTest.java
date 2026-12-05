@@ -137,13 +137,13 @@ class FlowWorkerRerunWindowTest {
             }
             return done;
         }
-        @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
+        @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
             if (dead) return unanswered();
             if (death == Death.AT_THE_FAST_PATH) {
                 dies.accept("completeAndTakeNext@" + attempts + ", not sent");
                 return unanswered();
             }
-            return rows.completeAndTakeNext(seq, attempts, workerId, lease);
+            return rows.completeAndTakeNext(seq, flow, partitionKey, attempts, workerId, lease);
         }
         @Override public Future<Boolean> renew(long seq, int attempts, Duration lease) {
             return dead ? unanswered() : rows.renew(seq, attempts, lease);

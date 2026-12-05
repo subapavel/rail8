@@ -77,7 +77,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * counts moved from 39 to 40, the table set unchanged. V41 adds {@code deploy_pool.write_token}, the token of the last write of the
  * record per package; the counts moved from 40 to 41, the table set unchanged. V42 adds {@code inputs}, the exclusive right to
  * receive on an input, and the sequence of its tokens; the counts moved from 41 to 42, and the table set gained {@code inputs}. V43
- * drops {@code inputs.round_regular} and adds {@code inputs.round_run_now}; the counts moved from 42 to 43, the table set unchanged.
+ * drops {@code inputs.round_regular} and adds {@code inputs.round_run_now}; the counts moved from 42 to 43, the table set unchanged. V44
+ * adds {@code work.taken_after_seq} and {@code work.taken_after_attempts}, the completion that handed a row out by the same-key fast
+ * path; the counts moved from 43 to 44, the table set unchanged.
  */
 // the order that failed in P1-04 (FIX-5): the fresh case leaves V3 applied, the empty location then sees it as current and throws nothing
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -136,8 +138,8 @@ class MigrationsIT {
                 "journal_nodes", "journal_segments", "journal_losses", "nodes", "audit");
         assertTrue(java.util.Collections.disjoint(tables(), app), "fresh database has none of the application tables: " + tables());
         Migrations.Result first = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
-        assertEquals(43, first.migrationsExecuted(), "V1 to V43, each once");
-        assertEquals("43", first.schemaVersion());
+        assertEquals(44, first.migrationsExecuted(), "V1 to V44, each once");
+        assertEquals("44", first.schemaVersion());
         assertEquals(Set.of("admin_bridge", "audit", "body_refs", "bodies", "config_history", "config_objects", "config_store", "deploy_pool", "deployed_flows", "deployment_connection_uses", "deployment_systems", "deployments", "devices", "dlq", "draining_flows", "flow_connection_uses", "flyway_schema_history", "inputs", "journal_keys", "journal_losses", "journal_nodes", "journal_segments", "node_flows", "node_reports", "ran",
                 "login_limits", "message_keys", "messages", "node_packages", "nodes", "retiring", "role_assignments", "secret_store", "secret_uses", "secrets", "sessions", "token_ceiling", "tokens", "users", "work"), tables(), "V11 dropped payloads (D-097); V12 added the journal's four tables (CORE-3 item 5); V13 journal_losses (CORE-4c3); V14 nodes (P2-15a); V16 audit (FIX-141)");
         Set<String> indexes = new TreeSet<>();
@@ -161,8 +163,8 @@ class MigrationsIT {
                 "V25: the operators' cancels by subject, for the status in the list: " + defs.get("audit_message_cancel"));
         assertBodiesTable();
         Migrations.Result second = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
-        assertEquals(0, second.migrationsExecuted(), "already at V43");
-        assertEquals("43", second.schemaVersion());
+        assertEquals(0, second.migrationsExecuted(), "already at V44");
+        assertEquals("44", second.schemaVersion());
         long applied = pool.query("select count(*) from flyway_schema_history where success").execute().await().iterator().next().getLong(0);
         assertEquals(43, applied);
     }

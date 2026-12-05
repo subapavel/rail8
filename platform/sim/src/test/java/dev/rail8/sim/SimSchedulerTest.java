@@ -228,8 +228,8 @@ class SimSchedulerTest {
                 @Override public Future<Boolean> complete(long seq, int attempts) {
                     return call("complete", id(seq), () -> sim.complete(seq, attempts));
                 }
-                @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
-                    return call("completeAndTakeNext", id(seq), () -> sim.completeAndTakeNext(seq, attempts, workerId, lease)
+                @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
+                    return call("completeAndTakeNext", id(seq), () -> sim.completeAndTakeNext(seq, flow, partitionKey, attempts, workerId, lease)
                             .onSuccess(c -> c.next().ifPresent(i -> idsBySeq.put(i.seq(), i.messageId()))));
                 }
                 @Override public Future<Boolean> renew(long seq, int attempts, Duration lease) {
@@ -286,9 +286,9 @@ class SimSchedulerTest {
                     chainEnds.add(Thread.currentThread());
                     return sim.complete(seq, attempts);
                 }
-                @Override public Future<Completion> completeAndTakeNext(long seq, int attempts, String workerId, Duration lease) {
+                @Override public Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease) {
                     Thread caller = Thread.currentThread();
-                    return sim.completeAndTakeNext(seq, attempts, workerId, lease).onSuccess(c -> {
+                    return sim.completeAndTakeNext(seq, flow, partitionKey, attempts, workerId, lease).onSuccess(c -> {
                         if (c.next().isEmpty()) chainEnds.add(caller);
                     });
                 }

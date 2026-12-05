@@ -126,7 +126,10 @@ import java.util.function.Supplier;
  * answered or its window ends. A try that fails, or that a closed fence withholds, is sent again under the same token, read
  * once: one try at a time, on the timer, the k-th try again {@code min(lease / 30 × 2^k, lease / 3)} after the try before
  * failed, and none later than two leases after the first failed or withheld try. The first answer ends it. A fast path is sent
- * again as a plain complete of its row ({@link WorkQueue#completeRow}) and takes nothing: the key goes back to the claim. A
+ * again as the same call ({@link WorkQueue#completeAndTakeNext}): when an earlier try landed unseen, the queue answers the row of
+ * the key it leased then as the same hand-out, with nothing counted, and that row runs as if the first answer had come; a stale
+ * answer sets the backlog and arms the lease-end wake below, and a fast path given up sets the backlog, so its chain's end claims at
+ * once. The claim skips the row a fast path of an item still held may have leased, even once that row's lease ran out. A
  * defer sets the retry wake for each failed try too (its instant plus the wait) and ends its chain with the backlog known.
  * One WARNING names the first failed or withheld try, one the end of the window: the settle is then given up and the item
  * left to its lease, the round failing with the last cause — a stop past the bound holds the item instead, sending that hold
@@ -140,7 +143,8 @@ import java.util.function.Supplier;
  * {@link WorkerPolicy#maxChain()}. The next item of its key handed out with it runs at once in the same slot: it takes
  * the finished item's place among the running items, so the room a claim asks for is unchanged, and it runs under a
  * lease of its own, on a virtual thread of its own, one further along the chain (the claimed item is 0). A stale answer
- * is counted and logged like a stale complete and takes nothing; a failed one is sent again as a plain complete (above). Any other item (no key,
+ * is counted and logged like a stale complete and takes nothing; a failed one is sent again as the same call (above), and the
+ * next item it answers takes the slot all the same, under a lease dated from the send of the try that answered. Any other item (no key,
  * left to its lease or held, the worker stopped, the chain at its bound) is settled as above and ends its chain, and the
  * key goes back to the claim ordered by seq; a deferred item also ends its chain and still heads its key, and a stopped
  * one ends its chain and stops its key. A next item past its bound is parked and stopped like a claimed one.
@@ -177,7 +181,8 @@ import java.util.function.Supplier;
  *
  * <p><b>Stop and close.</b> {@link #stop()} ends all of that, the retry wake and its dues included; the deferred rows
  * wait in the queue for whoever claims them. Items already claimed or reserved run to their end and keep their lease
- * renewed. A worker built later over the same store and queue finishes what an earlier one accepted. {@link #close()}
+ * renewed. A fast path sent before the stop and sent again after it that answers the item its first try leased runs that item,
+ * whose chain then ends. A worker built later over the same store and queue finishes what an earlier one accepted. {@link #close()}
  * closes the producers the builder created for the pipeline, once the worker is stopped and nothing it claimed or
  * reserved still runs.
  *
@@ -336,7 +341,8 @@ public final class FlowWorker {
     /**
      * Leaves the node's {@link Workers}, cancels the tick and the lease-end wake; from now on no round starts and no slot is
      * reserved. Items already claimed — those of a claim in flight and of a fast path in flight included — and slots already
-     * reserved run to their end and keep their lease renewed; a finished item takes no next one and polls no more. The worker
+     * reserved run to their end and keep their lease renewed; a finished item takes no next one and polls no more, except that a fast
+     * path sent before the stop and sent again after it runs the next item its first try leased, and that item's chain then ends. The worker
      * stays one of its flow's holders until it holds nothing: no claim in flight, no item running, no slot reserved.
      */
     public void stop() {
@@ -682,9 +688,9 @@ public final class FlowWorker {
      * worker is not stopped and its chain is shorter than {@link WorkerPolicy#maxChain()}, by the same-key fast path: the
      * item the queue hands out with it, if any, is returned under a lease of its own, in the finished item's slot. One at the
      * chain's bound is completed plainly and its key goes back to the claim: the backlog is known. A fast path whose first
-     * try failed or was withheld is sent again as a plain complete ({@link WorkQueue#completeRow}), which takes nothing: its
-     * key goes back to the claim, and the lease-end wake is armed, for a first try that landed unseen may have leased the key's
-     * next row to this worker.
+     * try failed or was withheld is sent again as the same call: when an earlier try landed unseen, the queue answers the row it
+     * leased then, which runs here as if that answer had come. A fast path given up sets the backlog, so the chain's end claims at
+     * once: a try that landed unseen may have leased the key's next row to this worker.
      */
     private Future<Optional<Lease>> settleOrTake(Lease lease, Verdict verdict, int chain) {
         WorkQueue.Item item = lease.item;
@@ -700,31 +706,36 @@ public final class FlowWorker {
             }
             return settle(lease, token, verdict).map(Optional.empty());
         }
-        Instant sent = clock.instant();
-        return sendSettle(lease, token, "completed", () -> queue.completeAndTakeNext(item.seq(), token, workerId, policy.lease()),
-                () -> queue.completeRow(item.seq(), token)).transform(answer -> {
-            if (answer.failed()) return gaveUp(lease, token, "completed", answer.cause()).map(Optional.empty());
-            Sent<WorkQueue.Completion> taken = answer.result();
-            if (!taken.resent()) return Future.succeededFuture(taken(lease, token, taken.answer(), sent));
-            completed(lease, token, taken);
+        Supplier<Future<WorkQueue.Completion>> take = () -> queue.completeAndTakeNext(item.seq(), item.flow(), item.partitionKey(), token, workerId,
+                policy.lease());
+        return sendSettle(lease, token, "completed", take, take).transform(answer -> {
+            if (answer.succeeded()) return Future.succeededFuture(taken(lease, token, answer.result()));
             synchronized (lock) {
-                backlog = true;   // the plain complete took nothing: the key goes back to the claim
+                backlog = true;   // a try that landed unseen may have leased the key's next row here: the chain's end claims it once it is free
             }
-            leftToLease();   // a first try that landed unseen may have leased the key's next row to this worker: claimed at its lease end
-            return Future.succeededFuture(Optional.empty());
+            return gaveUp(lease, token, "completed", answer.cause()).map(Optional.empty());
         });
     }
 
     /**
-     * What the fast path sent at {@code sent} answered for {@code done}'s item: stale (counted and logged, nothing taken), nothing taken — the key's next row,
-     * if it lies on another node, announced to that node ({@link WorkSignals}), the fast path's commit
-     * acknowledged —, or the next item, which takes the finished one's slot — unless a claim of this worker answered after the take started it
-     * already, under a newer token: then that run goes on and this chain ends.
+     * What the fast path answered for {@code done}'s item: stale (nothing taken), nothing taken — the key's next row, if it lies on
+     * another node, announced to that node ({@link WorkSignals}), the fast path's commit acknowledged —, or the next item, which
+     * takes the finished one's slot under a lease dated from the send of the try that answered — unless a claim of this worker
+     * answered after the take started it already, under a newer token: then that run goes on and this chain ends. A first try's
+     * stale answer is counted and logged as a stale complete; one to a try sent again after a failed or withheld one is logged at
+     * INFO and not counted, sets the backlog and arms the lease-end wake, for an earlier try may have landed.
      */
-    private Optional<Lease> taken(Lease done, int token, WorkQueue.Completion taken, Instant sent) {
+    private Optional<Lease> taken(Lease done, int token, Sent<WorkQueue.Completion> answer) {
         WorkQueue.Item item = done.item;
+        WorkQueue.Completion taken = answer.answer();
         if (!taken.completed()) {
-            stale(item, token, "completed", false);
+            stale(item, token, "completed", answer.resent());
+            if (answer.resent()) {
+                synchronized (lock) {
+                    backlog = true;   // the key goes back to the claim
+                }
+                leftToLease();   // a row of the key may stay leased to this worker unseen: claimed at its lease end
+            }
             return Optional.empty();
         }
         late(done, token, "completed");
@@ -736,7 +747,7 @@ public final class FlowWorker {
         synchronized (lock) {
             if (running.containsKey(next.seq())) return Optional.empty();
             running.remove(item.seq());
-            Lease lease = new Lease(next, sent);
+            Lease lease = new Lease(next, answer.at());
             running.put(next.seq(), lease);
             return Optional.of(lease);
         }
@@ -1101,9 +1112,9 @@ public final class FlowWorker {
 
     /**
      * A settle's first {@code answer}: {@code resent} when a try failed or was withheld before it; {@code failed}, the instants the
-     * tries that were sent and failed failed at, in order.
+     * tries that were sent and failed failed at, in order; {@code at}, the instant the try that answered was sent.
      */
-    private record Sent<T>(T answer, boolean resent, List<Instant> failed) {
+    private record Sent<T>(T answer, boolean resent, List<Instant> failed, Instant at) {
     }
 
     /**
@@ -1143,6 +1154,7 @@ public final class FlowWorker {
                 return;
             }
             if (windowEnd != null) resentSettles.incrementAndGet();
+            Instant at = clock.instant();
             Future<T> answer;
             try {
                 answer = call.get();
@@ -1152,7 +1164,7 @@ public final class FlowWorker {
             }
             answer.onComplete(a -> {
                 if (a.failed()) failed(a.cause(), true);
-                else done.tryComplete(new Sent<>(a.result(), windowEnd != null, List.copyOf(failed)));
+                else done.tryComplete(new Sent<>(a.result(), windowEnd != null, List.copyOf(failed), at));
             });
         }
 

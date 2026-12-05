@@ -118,7 +118,7 @@ class WorkQueueOrderingPropertyTest {
                         boolean expected = current(it, remaining, heldRows, attemptsOf);
                         List<WorkQueue.Item> snapshot = q.snapshot();
                         Map<Long, Optional<String>> holders = holders(q, seqs);
-                        WorkQueue.Completion done = q.completeAndTakeNext(it.seq(), it.attempts(), WORKERS.get(f.worker()), LEASE).await();
+                        WorkQueue.Completion done = q.completeAndTakeNext(it.seq(), it.flow(), it.partitionKey(), it.attempts(), WORKERS.get(f.worker()), LEASE).await();
                         String what = "fast path of " + it + " (row's attempts " + attemptsOf.get(it.seq()) + ", held " + heldRows.contains(it.seq())
                                 + ", remaining " + remaining.contains(it.seq()) + "): " + done;
                         if (!expected) {

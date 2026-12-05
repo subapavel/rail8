@@ -4,6 +4,7 @@ import dev.rail8.core.dlq.Dlq;
 import dev.rail8.core.dlq.Parked;
 import dev.rail8.core.queue.WorkQueue;
 import dev.rail8.core.record.Page;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Timeout;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -66,6 +68,18 @@ public abstract class WorkQueueContract {
     /** The DLQ the queue's stop parks in. */
     protected abstract Dlq dlq();
 
+    /**
+     * Marks {@code seq} lost, as an accepted loss of its body does (Postgres: {@code lost_at}); false when the queue holds no bodies
+     * and so never loses a row (the in-memory one).
+     */
+    protected abstract boolean lose(long seq);
+
+    /**
+     * Hands {@code seq} out to {@code workerId} as a node of the version before the fast path's tag does: attempts and doubts counted,
+     * leased, the tag left as it is; false when the queue has no earlier version (the in-memory one).
+     */
+    protected abstract boolean handOutAsAnEarlierVersion(long seq, String workerId);
+
     protected WorkQueue queue;
 
     @BeforeEach
@@ -96,7 +110,7 @@ public abstract class WorkQueueContract {
         assertEquals(List.of(), await(queue.claim(NODE, "t", 10, LEASE)), "nor its holder's own claim while the lease runs");
 
         assertEquals(Optional.empty(), leased("a2", "t", "K"), "K is busy: a plain row, nothing leased");
-        WorkQueue.Completion done = await(queue.completeAndTakeNext(a1.seq(), 1, NODE, LEASE));
+        WorkQueue.Completion done = await(queue.completeAndTakeNext(a1.seq(), a1.flow(), a1.partitionKey(), 1, NODE, LEASE));
         assertTrue(done.completed(), "the hand-out's attempts are its holder's token: " + done);
         WorkQueue.Item a2 = done.next().orElseThrow(() -> new AssertionError("a2 queued behind a1"));
         assertEquals("a2", a2.messageId());
@@ -257,6 +271,155 @@ public abstract class WorkQueueContract {
         assertEquals(1, l1Again.doubts(), "its doubt kept, none added");
     }
 
+    // --- a fast path sent again after its answer was lost
+
+    /** The same fast path again: the call a worker sends after the answer to {@code done}'s first one was lost. */
+    WorkQueue.Completion again(WorkQueue.Item done, String workerId) {
+        return await(queue.completeAndTakeNext(done.seq(), done.flow(), done.partitionKey(), done.attempts(), workerId, LEASE));
+    }
+
+    /** {@code k1} and {@code k2} of key K in {@code flow}; k1 claimed by {@link #NODE} and completed by a fast path that took k2. */
+    record Landed(WorkQueue.Item k1, WorkQueue.Item k2) {}
+
+    Landed landed(String flow) {
+        await(queue.enqueue(flow + "-k1", flow, 1, "K"));
+        await(queue.enqueue(flow + "-k2", flow, 1, "K"));
+        WorkQueue.Item k1 = claimedOne(NODE, flow);
+        WorkQueue.Completion first = again(k1, NODE);
+        WorkQueue.Item k2 = first.next().orElseThrow(() -> new AssertionError("fixture: the fast path took k2: " + first));
+        assertEquals(List.of(1, 0), List.of(k2.attempts(), k2.doubts()), "fixture: k2's first hand-out");
+        return new Landed(k1, k2);
+    }
+
+    /** A fast path whose first try landed, sent again, answers the same hand-out of the key's next row: nothing counted, at most one. */
+    @Test
+    void aLandedFastPathSentAgainAnswersTheSameHandOut() {
+        Landed l = landed("t");
+
+        WorkQueue.Completion resent = again(l.k1(), NODE);
+        assertEquals(WorkQueue.Completion.done(Optional.of(l.k2())), resent, "the same hand-out: k2 at the same attempts");
+        assertEquals(0, resent.next().orElseThrow().doubts(), "its doubts unchanged");
+        assertEquals(WorkQueue.Completion.done(Optional.of(l.k2())), again(l.k1(), NODE), "any number of calls answer that one hand-out");
+        assertTrue(await(queue.renew(l.k2().seq(), l.k2().attempts(), LEASE)), "its token renews");
+        assertTrue(await(queue.complete(l.k2().seq(), l.k2().attempts())), "and completes");
+        assertEquals(WorkQueue.Completion.STALE, again(l.k1(), NODE), "k2 gone: nothing to answer again");
+    }
+
+    /**
+     * Once the taken row's lease ran out, a claim of the node that still holds the completed row's settle skips it; the fast path sent
+     * again revives its lease, and no claim takes it while that lease runs.
+     */
+    @Test
+    void aFastPathSentAgainRevivesTheRowItTookOnceItsLeaseRanOut() {
+        Landed l = landed("t");
+        expireLeases();
+
+        assertEquals(List.of(), await(queue.claim(NODE, "t", 10, LEASE, () -> Set.of(l.k1().seq()))),
+                "a claim of the node holding k1's settle skips the row that settle's fast path took");
+        assertEquals(WorkQueue.Completion.done(Optional.of(l.k2())), again(l.k1(), NODE), "the fast path sent again: the same hand-out");
+        assertEquals(List.of(), await(queue.claim(NODE, "t", 10, LEASE)), "its lease revived: no claim takes it");
+        assertEquals(List.of(), await(queue.claim("n2", "t", 10, LEASE)), "nor another node's");
+    }
+
+    /** A claim that does not hold the completed row takes the row the fast path took, in doubt; the fast path sent again is then stale. */
+    @Test
+    void aFastPathSentAgainAfterAClaimTookItsRowIsStale() {
+        Landed l = landed("t");
+        expireLeases();
+
+        List<WorkQueue.Item> claimed = await(queue.claim(NODE, "t", 10, LEASE));
+        assertEquals(List.of(new WorkQueue.Item(l.k2().seq(), "t-k2", "t", 1, "K", 2)), claimed, "k2 claimed again: attempt 2");
+        assertEquals(1, claimed.get(0).doubts(), "in doubt: its fast path's holder left it unsettled");
+        assertEquals(WorkQueue.Completion.STALE, again(l.k1(), NODE), "the claim's hand-out is not the fast path's");
+        assertTrue(await(queue.complete(l.k2().seq(), 2)), "the claim's holder completes it");
+    }
+
+    /**
+     * The fast path sent again is stale under another worker or another token, and once the row it took was deferred, held, stopped
+     * or lost; the row is left as it was.
+     */
+    @Test
+    void aFastPathSentAgainIsStaleUnlessItsWorkerAndTokenMatchAndTheRowStayedLeased() {
+        Landed worker = landed("worker");
+        assertEquals(WorkQueue.Completion.STALE, again(worker.k1(), "n2"), "another worker");
+        assertTrue(await(queue.renew(worker.k2().seq(), 1, LEASE)), "k2 still leased at attempt 1");
+
+        Landed token = landed("token");
+        WorkQueue.Item k1 = token.k1();
+        WorkQueue.Item other = new WorkQueue.Item(k1.seq(), k1.messageId(), k1.flow(), k1.step(), k1.partitionKey(), k1.attempts() + 1);
+        assertEquals(WorkQueue.Completion.STALE, again(other, NODE), "another token");
+        assertTrue(await(queue.renew(token.k2().seq(), 1, LEASE)), "k2 still leased at attempt 1");
+
+        Landed deferred = landed("defer");
+        assertTrue(await(queue.defer(deferred.k2().seq(), 1, DELAY)), "fixture: k2 deferred");
+        assertEquals(WorkQueue.Completion.STALE, again(deferred.k1(), NODE), "a deferred row");
+
+        Landed held = landed("hold");
+        assertTrue(await(queue.hold(held.k2().seq(), 1)), "fixture: k2 held");
+        assertEquals(WorkQueue.Completion.STALE, again(held.k1(), NODE), "a held row");
+
+        Landed stopped = landed("stop");
+        kept("stop-k2");
+        assertTrue(await(queue.stop(stopped.k2().seq(), 1, failure("stop-k2", "stop", 1, "K"))), "fixture: k2 stopped");
+        assertEquals(WorkQueue.Completion.STALE, again(stopped.k1(), NODE), "a stopped row");
+
+        Landed lost = landed("lost");
+        if (lose(lost.k2().seq())) assertEquals(WorkQueue.Completion.STALE, again(lost.k1(), NODE), "a lost row");
+    }
+
+    /** A fast path that landed and took nothing answers stale when sent again, and leaves a row the key gained since as it is. */
+    @Test
+    void aLandedFastPathThatTookNothingIsStaleWhenSentAgain() {
+        await(queue.enqueue("k1", "t", 1, "K"));
+        WorkQueue.Item k1 = claimedOne(NODE, "t");
+        assertEquals(WorkQueue.Completion.done(Optional.empty()), again(k1, NODE), "fixture: K had nothing more");
+        await(queue.enqueue("k2", "t", 1, "K"));
+
+        assertEquals(WorkQueue.Completion.STALE, again(k1, NODE), "nothing was taken: nothing to answer again");
+        assertEquals(List.of(new WorkQueue.Item(k1.seq() + 1, "k2", "t", 1, "K", 1)), await(queue.claim("n2", "t", 10, LEASE)),
+                "k2 untouched: its first hand-out");
+    }
+
+    /** Two calls sent again while the taken row runs between them answer the same attempts and count nothing. */
+    @Test
+    void twoFastPathsSentAgainWhileTheRowRunsCountNothing() {
+        Landed l = landed("t");
+        assertTrue(await(queue.renew(l.k2().seq(), 1, LEASE)), "k2 runs: renewed");
+        assertEquals(WorkQueue.Completion.done(Optional.of(l.k2())), again(l.k1(), NODE), "the first call sent again");
+        assertTrue(await(queue.renew(l.k2().seq(), 1, LEASE)), "k2 runs on: renewed");
+        WorkQueue.Completion second = again(l.k1(), NODE);
+        assertEquals(WorkQueue.Completion.done(Optional.of(l.k2())), second, "the second: still attempt 1");
+        assertEquals(0, second.next().orElseThrow().doubts(), "no doubt counted");
+        expireLeases();
+        assertEquals(List.of(2), await(queue.claim("n2", "t", 10, LEASE)).stream().map(WorkQueue.Item::attempts).toList(),
+                "its next hand-out is its second: the calls counted nothing");
+    }
+
+    /** The row a fast path took and its worker then deferred is claimable once due while another of the node's settles is pending. */
+    @Test
+    void aDeferredRowAFastPathTookIsClaimableWhileAnotherSettleIsPending() {
+        Landed l = landed("t");
+        assertEquals(WorkQueue.Completion.done(Optional.of(l.k2())), again(l.k1(), NODE), "fixture: sent again, the same hand-out");
+        assertTrue(await(queue.defer(l.k2().seq(), 1, DELAY)), "fixture: k2 deferred");
+        await(queue.enqueue("u1", "t", 1, null));
+        WorkQueue.Item pending = claimedOne(NODE, "t");
+        passTime(DELAY);
+
+        assertEquals(List.of(new WorkQueue.Item(l.k2().seq(), "t-k2", "t", 1, "K", 2)),
+                await(queue.claim(NODE, "t", 10, LEASE, () -> Set.of(pending.seq()))), "k2 due: claimed, its next attempt");
+    }
+
+    /** A row the fast path took, handed out again by a node of the earlier version (which leaves the tag), is stale to the resend. */
+    @Test
+    void aFastPathSentAgainAfterAnEarlierVersionTookItsRowIsStale() {
+        Landed l = landed("t");
+        expireLeases();
+        Assumptions.assumeTrue(handOutAsAnEarlierVersion(l.k2().seq(), "n2"), "the queue has no earlier version");
+
+        assertEquals(WorkQueue.Completion.STALE, again(l.k1(), NODE), "leased to another node: not this fast path's hand-out");
+        assertTrue(await(queue.complete(l.k2().seq(), 2)), "the earlier version's holder completes it");
+    }
+
     // --- a row handed back to the claim takes no settle of its last holder
 
     /**
@@ -302,7 +465,7 @@ public abstract class WorkQueueContract {
         assertFalse(await(queue.complete(seq, token)), what + ": complete");
         assertEquals(WorkQueue.Completion.STALE, await(queue.completeRow(seq, token)), what + ": completeRow");
         assertEquals(WorkQueue.Completion.STALE, await(queue.completeUnkeyed(seq, token)), what + ": completeUnkeyed");
-        assertEquals(WorkQueue.Completion.STALE, await(queue.completeAndTakeNext(seq, token, NODE, LEASE)), what + ": completeAndTakeNext");
+        assertEquals(WorkQueue.Completion.STALE, await(queue.completeAndTakeNext(seq, it.flow(), it.partitionKey(), token, NODE, LEASE)), what + ": completeAndTakeNext");
         assertFalse(await(queue.defer(seq, token, LEASE.multipliedBy(10))), what + ": defer");
         assertFalse(await(queue.hold(seq, token)), what + ": hold");
         assertFalse(await(queue.stop(seq, token, failure(it.messageId(), it.flow(), token, it.partitionKey()))), what + ": stop");
