@@ -1,6 +1,7 @@
 # Each order line's quantity, formatted by the mapping, goes to the partner; the sender's answer is the partner's reply.
 schemaVersion: 1
 kind: flow
+title: Orders
 id: orders
 version: 0.1.0
 description: Map orders into the partner's list and send it.

@@ -123,13 +123,14 @@ describe('the flow’s own settings', () => {
     expect(at, name).toBeDefined();
     expect(f.required, `${name} required`).toBe(required);
     const pattern = patternOf(at);
-    if (pattern !== undefined && f.type === 'text') expect(`^${f.pattern}$`, `${name} pattern`).toBe(pattern);
+    // the title's pattern is the title rule, which titles.test holds to the schema
+    if (pattern !== undefined && f.type === 'text' && name !== 'title') expect(`^${f.pattern}$`, `${name} pattern`).toBe(pattern);
     if (Array.isArray(at.enum)) expect(f).toMatchObject({ type: 'choice', choices: at.enum });
     if (at.type === 'integer') expect(f).toMatchObject({ type: 'integer', min: at.minimum });
   });
 
   it('are judged key inside key, a required one left out at its own path', () => {
-    expect(checkFields(en, FLOW_FIELDS, { id: 'a', version: '1.0.0', from: { endpoint: 'in' }, delivery: { mode: 'sync', timeout: '30 s' }, limits: {} }, [])).toEqual([
+    expect(checkFields(en, FLOW_FIELDS, { title: 'A', id: 'a', version: '1.0.0', from: { endpoint: 'in' }, delivery: { mode: 'sync', timeout: '30 s' }, limits: {} }, [])).toEqual([
       { path: ['delivery', 'timeout'], message: expect.stringContaining('must match') },
       { path: ['limits', 'maxBodyBytes'], message: 'is required' },
     ]);

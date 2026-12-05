@@ -4,6 +4,7 @@
 # 1 s of async-order's delivery.retries (count 1), then parks (D-135). `twice` has no test document here: the tests write theirs.
 schemaVersion: 1
 kind: package
+title: Flowtest
 name: flowtest
 version: 0.1.0
 description: A sync and an at-least-once order flow, and a flow that sends to the partner twice.

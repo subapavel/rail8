@@ -27,6 +27,7 @@ class PackageProcessesTest {
         return """
                 schemaVersion: 1
                 kind: flow
+                title: Orders
                 id: orders
                 version: 1.0.0
                 from: { endpoint: in }

@@ -14,6 +14,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.text.Normalizer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,6 +27,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -66,6 +68,7 @@ public final class Package {
     private static final int MAX_DEPTH = 4;
     /** A folder name: a slug of at most 64 characters; matched whole. */
     private static final Pattern SLUG = Pattern.compile("[a-z][a-z0-9-]{0,63}");
+    private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}]+");
     private static final String MANIFEST = "package.yaml";
     private static final String FOLDER = "folder.yaml";
     private static final String LOCK = "package.lock";
@@ -303,6 +306,7 @@ public final class Package {
                     else kindless.put(file, kind);
                 }
             }
+            sameTitles();
             Named named = named();
             kindless.forEach((file, kind) -> {
                 if (!named.names(file)) {
@@ -312,6 +316,22 @@ public final class Package {
             });
             unread.forEach((file, why) -> {
                 if (!named.names(file)) throw unreadable(dir, file, why);
+            });
+        }
+
+        /**
+         * Two flows of the package whose titles are the same by {@link #fold}: one problem naming both files. A flow without a
+         * title, or with one that is not text, is its schema's problem and is passed over here.
+         */
+        private void sameTitles() {
+            Map<String, String> byFold = new HashMap<>();
+            flows.forEach((id, flow) -> {
+                if (!(flow.getValue("title") instanceof String title)) return;
+                String earlier = byFold.putIfAbsent(fold(title), id);
+                if (earlier != null) {
+                    duplicates.add("flow title '" + title + "' is used twice, in " + path(dir, flowFiles.get(earlier)) + " and in "
+                            + path(dir, flowFiles.get(id)) + ": a title is unique in its package, without regard to case, width or repeated spaces");
+                }
             });
         }
 
@@ -408,6 +428,12 @@ public final class Package {
     }
 
     /** {@code file} as a document; one that does not parse or cannot be read is refused naming its path relative to {@code dir}. */
+    /** A title as it is compared: NFKC, lower case, each run of white space one space, trimmed. */
+    static String fold(String title) {
+        String folded = Normalizer.normalize(title, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        return SPACES.matcher(folded).replaceAll(" ").strip();
+    }
+
     private static JsonObject read(Path dir, Path file) {
         return parsed(dir, file, () -> Documents.read(file));
     }
@@ -520,6 +546,9 @@ public final class Package {
 
     public String name() { return manifest.getString("name"); }
 
+    /** The package's title as {@code package.yaml} gives it; null when it gives none, which {@link #problems()} names. */
+    public String title() { return manifest.getValue("title") instanceof String title ? title : null; }
+
     public Set<String> endpointIds() { return endpoints.keySet(); }
 
     public List<String> flowIds() { return List.copyOf(flows.keySet()); }
@@ -552,6 +581,17 @@ public final class Package {
         Path file = flowFiles.get(id);
         if (file == null) throw new IllegalArgumentException("no flow '" + id + "' in this package " + flowFiles.keySet());
         return file;
+    }
+
+    /**
+     * The title of the flow {@code id} as its file gives it; null when it gives none, which {@link #problems()} names.
+     *
+     * @throws IllegalArgumentException no flow of this package has the id
+     */
+    public String flowTitle(String id) {
+        JsonObject flow = flows.get(id);
+        if (flow == null) throw new IllegalArgumentException("no flow '" + id + "' in this package " + flows.keySet());
+        return flow.getValue("title") instanceof String title ? title : null;
     }
 
     private static Map<String, JsonObject> copies(Map<String, JsonObject> documents) {

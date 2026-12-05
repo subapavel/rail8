@@ -53,7 +53,7 @@ class PackageDependenciesTest {
 
     /** {@code package.yaml} of {@code name} 1.0.0; each of {@code deps} is {@code "<name> <version>"}; none: no {@code dependencies} key. */
     static String manifest(String name, String... deps) {
-        StringBuilder s = new StringBuilder("schemaVersion: 1\nkind: package\nname: " + name + "\nversion: 1.0.0\n");
+        StringBuilder s = new StringBuilder("schemaVersion: 1\nkind: package\ntitle: Package " + name + "\nname: " + name + "\nversion: 1.0.0\n");
         if (deps.length > 0) s.append("dependencies:\n");
         for (String d : deps) {
             String[] nv = d.split(" ", 2);
@@ -95,6 +95,7 @@ class PackageDependenciesTest {
     static final String INVOICE_FLOW = """
             schemaVersion: 1
             kind: flow
+            title: Invoice
             id: invoice
             version: 1.0.0
             from: { endpoint: in }
@@ -117,6 +118,7 @@ class PackageDependenciesTest {
         return """
                 schemaVersion: 1
                 kind: flow
+                title: Invoice
                 id: invoice
                 version: 1.0.0
                 from: { endpoint: in }

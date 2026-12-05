@@ -1,6 +1,7 @@
 # Sync, called on /check: the partner's answer is its reply.
 schemaVersion: 1
 kind: flow
+title: Check
 id: check
 version: 0.1.0
 from: { endpoint: check-in }

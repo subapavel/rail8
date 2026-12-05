@@ -17,6 +17,7 @@ class FlowScheduleSchemaTest {
         return Schemas.FLOW.validate(Documents.yaml("""
                 schemaVersion: 2
                 kind: flow
+                title: Orders
                 id: orders
                 version: 1.0.0
                 from: { adapter: sftp, connection: billing/sftp, schedule: %s }
@@ -66,6 +67,7 @@ class FlowScheduleSchemaTest {
         Schemas.Report r = Schemas.FLOW.validate(Documents.yaml("""
                 schemaVersion: 2
                 kind: flow
+                title: Orders
                 id: orders
                 version: 1.0.0
                 from: { adapter: http, settings: { address: /orders } }

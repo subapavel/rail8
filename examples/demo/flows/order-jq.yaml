@@ -2,6 +2,7 @@
 # sends it to the partner: the partner's reply is the answer.
 schemaVersion: 1
 kind: flow
+title: Order picked with jq
 id: order-jq
 version: 0.1.0
 description: Pick and rename the fields of an order with jq and send them on.

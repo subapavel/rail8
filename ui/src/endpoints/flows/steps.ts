@@ -122,6 +122,7 @@ const duration = { pattern: '\\d+(ms|s|m|h)' };
  * key inside a key dotted (`delivery.mode`). The choices of `from.endpoint` are the in endpoints of the package.
  */
 export const FLOW_FIELDS: StepField[] = [
+  field('title', 'text', msg('flows.help.flow.title'), { required: true }),
   field('id', 'text', msg('flows.help.flow.id'), { required: true, pattern: '[a-z][a-z0-9-]*' }),
   field('version', 'text', msg('flows.help.flow.version'), { required: true, pattern: '\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?' }),
   field('description', 'text', msg('flows.help.flow.description')),

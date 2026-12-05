@@ -3,6 +3,7 @@
 # message, so it is found by the person's name.
 schemaVersion: 1
 kind: flow
+title: Greeting from a mapping
 id: greet
 version: 0.1.0
 description: Greet a person with a mapping of the studio.

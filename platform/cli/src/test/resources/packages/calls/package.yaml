@@ -4,6 +4,7 @@
 # message parks.
 schemaVersion: 1
 kind: package
+title: Calls
 name: calls
 version: 0.1.0
 description: An order flow that calls a check flow, then hands its answer to an archive flow.

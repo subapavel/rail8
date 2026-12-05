@@ -4,7 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { chooseLanguage } from '../language';
 import { Shell } from '../Shell';
 import { fakeStateOf, type Seed } from './contract/seed';
-import type { PackagesApi } from './api';
+import { PackagesError, type PackagesApi } from './api';
 import { fakePackagesApi, type FakeState } from './fake';
 import { GIT_REFUSALS, NEW_PACKAGE_REFUSALS, REASONS } from './rules';
 import { packagesScreen } from './screen';
@@ -277,46 +277,54 @@ describe('Get a package', () => {
 
 describe('New package', () => {
   const dialog = () => page.getByRole('dialog', { name: 'New package' });
-  const repositoryField = () => dialog().getByLabelText('Repository', { exact: true });
-  const nameField = () => dialog().getByLabelText('Package name', { exact: true });
+  const titleField = () => dialog().getByLabelText('Title', { exact: true });
   const create = () => dialog().getByRole('button', { name: 'Create', exact: true });
   // the page's, which comes before the one an empty table offers
   const newButton = () => page.getByRole('button', { name: 'New package' }).first();
 
-  test('makes the package in the folder of its name, says a deployed environment needs the git host, lists it, and opens its tab', async () => {
+  test('asks only for the title, makes the folder and the name from it, says a deployed environment needs the git host, lists it, and opens its tab', async () => {
     open({ clones: [{ folder: 'billing' }] });
 
     await newButton().click();
     await expect.element(dialog().getByText('A deployed environment needs the repository on the git host first', { exact: false })).toBeVisible();
+    expect(dialog().getByRole('textbox').elements()).toHaveLength(1);
     await expect.element(create()).toBeDisabled();
-    await repositoryField().fill('.hidden');
-    await expect.element(dialog().getByText(NEW_PACKAGE_REFUSALS.repository.error)).toBeVisible();
-    await repositoryField().fill('orders');
-    await nameField().fill('Orders');
-    await expect.element(dialog().getByText(NEW_PACKAGE_REFUSALS.name.error)).toBeVisible();
+    await titleField().fill('x'.repeat(101));
+    await expect.element(dialog().getByText(NEW_PACKAGE_REFUSALS.title.error)).toBeVisible();
     await expect.element(create()).toBeDisabled();
-    await nameField().fill('orders-app');
+    await titleField().fill('Orders from the Shop');
     await opened(create());
     await create().click();
 
-    await expect.element(page.getByRole('tab', { name: /orders$/, selected: true })).toBeVisible();
+    await expect.element(page.getByRole('tab', { name: /orders-from-the-shop$/, selected: true })).toBeVisible();
     await expect.element(dialog()).not.toBeInTheDocument();
     await page.getByRole('tab', { name: /Packages$/ }).click();
-    await expect.element(rowOf('orders')).toMatchTextContent('orders-app0.1.0in the folder orders');
-    await subjectOf('orders', 'Create package orders-app');
+    await expect.element(rowOf('orders-from-the-shop')).toMatchTextContent('orders-from-the-shop0.1.0');
+    await subjectOf('orders-from-the-shop', 'Create package orders-from-the-shop');
   });
 
-  test('says why it was refused, and keeps the names to try again', async () => {
+  test('keeps the folder and the name free of those of the packages listed', async () => {
     open({ clones: [{ folder: 'orders' }] });
 
     await newButton().click();
-    await repositoryField().fill('orders');
-    await nameField().fill('orders');
+    await titleField().fill('Orders');
+    await opened(create());
+    await create().click();
+
+    await expect.element(page.getByRole('tab', { name: /orders-2$/, selected: true })).toBeVisible();
+  });
+
+  test('says why it was refused, and keeps the title to try again', async () => {
+    const { state } = fakeStateOf({});
+    render(state, { ...fakePackagesApi(state), create: () => Promise.reject(new PackagesError(409, NEW_PACKAGE_REFUSALS.exists.error)) });
+
+    await newButton().click();
+    await titleField().fill('Orders');
     await opened(create());
     await create().click();
 
     await expect.element(dialog().getByRole('alert').filter({ hasText: 'The package was not made' })).toMatchTextContent(NEW_PACKAGE_REFUSALS.exists.error);
-    await expect.element(repositoryField()).toHaveValue('orders');
+    await expect.element(titleField()).toHaveValue('Orders');
   });
 
   test('says when the new package is in place but its state could not be read, and lists it again', async () => {
@@ -333,8 +341,7 @@ describe('New package', () => {
     });
 
     await newButton().click();
-    await repositoryField().fill('orders');
-    await nameField().fill('orders');
+    await titleField().fill('Orders');
     const before = listed;
     await opened(create());
     await create().click();

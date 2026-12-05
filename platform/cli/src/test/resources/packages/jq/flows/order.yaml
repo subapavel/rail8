@@ -1,6 +1,7 @@
 # The order's id and total, computed by jq, go to the partner; the sender's answer is the partner's reply.
 schemaVersion: 1
 kind: flow
+title: Order
 id: order
 version: 0.1.0
 description: Map an order for the partner with jq and send it.

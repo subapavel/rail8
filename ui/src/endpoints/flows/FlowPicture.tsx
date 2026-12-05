@@ -241,7 +241,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
   }
   const calls = node === null ? undefined : picture.nodes.find((n) => n.id === `${node.id}#calls`);
   const canEdit = file.editable && picture.readable && picture.readOnly === undefined;
-  const title = typeof value.id === 'string' ? value.id : path.split('/').at(-1) ?? path;
+  const title = typeof value.title === 'string' && value.title.trim() !== '' ? value.title : t('flows.untitled');
   const inspect = (at: Path | null) => {
     setSelected(at);
     setInspector((mode) => mode === 'minimized' ? 'split' : mode);

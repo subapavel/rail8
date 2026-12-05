@@ -287,7 +287,7 @@ class DeploymentsRollbackEdgeTest {
         assertEquals("version 2.0.0 did not start; 1.0.0 runs again; flows [shop/a] FAILED", refused.error());
         assertTrue(refused.problems().stream().anyMatch(l -> l.startsWith("flow 'a' does not build again: ") && l.contains("flows/a.yaml") && !l.contains(data.toString())),
                 "a line says a does not build again, naming the file from the package root: " + refused.problems());
-        assertEquals(List.of(new DeployedFlow(v1.id(), v1.pkg(), v1.packageVersion(), v1.commit(), v1.flowVersion(), v1.delivery(), v1.hash(),
+        assertEquals(List.of(new DeployedFlow(v1.id(), v1.title(), v1.pkg(), v1.packageVersion(), v1.commit(), v1.flowVersion(), v1.delivery(), v1.hash(),
                 DeployedFlow.State.FAILED)), deployments.flows(), "a is listed under its v1 record, FAILED");
         DeploymentsTest.until(() -> doors.openProducers().isEmpty(), "no producer of a is open: " + doors.producers());
     }

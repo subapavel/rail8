@@ -22,7 +22,7 @@ class DeployedPackageTest {
         List<Package.Folder> folders = new ArrayList<>(List.of(urnA));
         List<Package.Artifact> artifacts = new ArrayList<>(List.of(orders));
 
-        DeployedPackage p = new DeployedPackage("shop", "1.0.0", Optional.of("shop"), Optional.of("ab".repeat(20)), List.of("shop/orders"), Instant.EPOCH,
+        DeployedPackage p = new DeployedPackage("shop", Optional.of("Shop"), "1.0.0", Optional.of("shop"), Optional.of("ab".repeat(20)), List.of("shop/orders"), Instant.EPOCH,
                 List.of(), folders, artifacts, DeployedPackage.State.RUNNING, List.of(), "sha256:" + "cd".repeat(32), List.of());
         folders.add(new Package.Folder("urn-b", Optional.empty(), Optional.empty()));
         artifacts.clear();
@@ -39,7 +39,7 @@ class DeployedPackageTest {
         DeployedPackage.Dependency common = new DeployedPackage.Dependency("common", "1.2.0", "sha256:" + "ef".repeat(32), "common", "01".repeat(20), true);
         List<DeployedPackage.Dependency> deps = new ArrayList<>(List.of(common));
 
-        DeployedPackage p = new DeployedPackage("invoice", "1.0.0", Optional.empty(), Optional.empty(), List.of(), Instant.EPOCH, List.of(), List.of(),
+        DeployedPackage p = new DeployedPackage("invoice", Optional.of("Invoice"), "1.0.0", Optional.empty(), Optional.empty(), List.of(), Instant.EPOCH, List.of(), List.of(),
                 List.of(), DeployedPackage.State.RUNNING, List.of(), "sha256:" + "cd".repeat(32), deps);
         deps.clear();
 

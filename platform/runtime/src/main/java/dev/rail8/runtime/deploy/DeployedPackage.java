@@ -11,6 +11,7 @@ import java.util.Optional;
  * A package deployed on this node: what the deploy answers and {@code GET /admin/packages} lists.
  *
  * @param name the package's name
+ * @param title its title as its {@code package.yaml} at the deployed commit gives it; empty when it is {@link State#FAILED}
  * @param version its manifest's version; a {@link State#FAILED} package's is its record's
  * @param repository the repository it was deployed from; a {@link State#FAILED} package's is its record's; empty for a deploy with
  *                   no origin ({@code rail8 test})
@@ -30,7 +31,7 @@ import java.util.Optional;
  *                     {@link State#FAILED}
  * @since 0.1
  */
-public record DeployedPackage(String name, String version, Optional<String> repository, Optional<String> commit, List<String> flows,
+public record DeployedPackage(String name, Optional<String> title, String version, Optional<String> repository, Optional<String> commit, List<String> flows,
                               Instant deployedAt, List<PackageFile> files, List<Package.Folder> folders, List<Package.Artifact> artifacts, State state,
                               List<String> problems, String content, List<Dependency> dependencies) {
 
@@ -42,6 +43,7 @@ public record DeployedPackage(String name, String version, Optional<String> repo
     public enum State { RUNNING, FAILED }
 
     public DeployedPackage {
+        Objects.requireNonNull(title, "title");
         Objects.requireNonNull(repository, "repository");
         Objects.requireNonNull(commit, "commit");
         Objects.requireNonNull(state, "state");

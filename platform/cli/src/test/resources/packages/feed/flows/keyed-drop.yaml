@@ -2,6 +2,7 @@
 # file aside and never delivers it again; any other order is accepted, keyed and sent to the partner by the worker.
 schemaVersion: 2
 kind: flow
+title: Keyed drop
 id: keyed-drop
 version: 0.1.0
 description: Accept each order dropped on the keyed drop, then key it and send it to the partner.

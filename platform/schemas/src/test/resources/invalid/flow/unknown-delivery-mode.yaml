@@ -1,6 +1,7 @@
 # expect: /delivery/mode
 schemaVersion: 1
 kind: flow
+title: A flow
 id: f
 version: 1.0.0
 from: { endpoint: e }

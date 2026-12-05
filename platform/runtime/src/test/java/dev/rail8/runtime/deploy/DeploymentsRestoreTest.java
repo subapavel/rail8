@@ -491,7 +491,7 @@ class DeploymentsRestoreTest {
 
         Map<String, DeployedFlow> flows = byId(second.deployments.flows());
         DeployedFlow b = before.get("shop/b");
-        assertEquals(new DeployedFlow(b.id(), b.pkg(), b.packageVersion(), b.commit(), b.flowVersion(), b.delivery(), b.hash(), DeployedFlow.State.RESTARTING),
+        assertEquals(new DeployedFlow(b.id(), b.title(), b.pkg(), b.packageVersion(), b.commit(), b.flowVersion(), b.delivery(), b.hash(), DeployedFlow.State.RESTARTING),
                 flows.get("shop/b"), "b is listed as recorded, RESTARTING: " + flows);
         assertEquals(before.get("shop/a"), flows.get("shop/a"), "a runs");
         assertEquals(before.get("store/c"), flows.get("store/c"), "c runs");

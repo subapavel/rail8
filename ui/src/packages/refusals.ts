@@ -1,5 +1,6 @@
 import { SERVER_CODES } from '../../server/refusal';
 import { msg, type Message, type Texts } from '../language';
+import { MAX_TITLE } from '../titles';
 import { NOT_TRANSLATED, refusalText } from '../refusal';
 import { ADDRESS_REFUSALS, MAX_ADDRESS, NEW_PACKAGE_REFUSALS, PACKAGE_REFUSAL_CODES, type Refused } from './rules';
 
@@ -31,6 +32,7 @@ export const ADDRESS_TEXTS: Readonly<Partial<Record<keyof typeof ADDRESS_REFUSAL
 export const NEW_PACKAGE_TEXTS: Readonly<Partial<Record<keyof typeof NEW_PACKAGE_REFUSALS, Message>>> = {
   repository: msg('packages.new.repository.refused'),
   name: msg('packages.new.name.refused'),
+  title: msg('packages.new.title.refused', { max: MAX_TITLE }),
 };
 
 /** The message id of the packages' own text for the refusal `code`, in `ui/locales/<language>/packages.json`. */

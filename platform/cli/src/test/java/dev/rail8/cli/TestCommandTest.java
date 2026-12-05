@@ -545,6 +545,7 @@ class TestCommandTest {
         docs.put("sync-order.yaml", """
                 schemaVersion: 1
                 kind: flow
+                title: Sync order
                 id: sync-order
                 version: 0.1.0
                 from: { endpoint: in-sync }
@@ -712,6 +713,7 @@ class TestCommandTest {
         Files.writeString(pkg.resolve("flows/from-sftp.yaml"), """
                 schemaVersion: 2
                 kind: flow
+                title: From sftp
                 id: from-sftp
                 version: 0.1.0
                 from:
@@ -890,6 +892,7 @@ class TestCommandTest {
         Files.writeString(invoice.resolve("flows/to-partner.yaml"), """
                 schemaVersion: 2
                 kind: flow
+                title: To partner
                 id: to-partner
                 version: 1.0.0
                 from: { adapter: http, settings: { address: /invoice } }

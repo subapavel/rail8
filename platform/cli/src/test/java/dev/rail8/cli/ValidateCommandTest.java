@@ -366,6 +366,7 @@ class ValidateCommandTest {
         Files.writeString(named, """
                 schemaVersion: 2
                 kind: flow
+                title: Named
                 id: named
                 version: 1.0.0
                 from: { adapter: http, settings: { address: /named } }
@@ -520,7 +521,7 @@ class ValidateCommandTest {
     /** Writes the sync flow {@code id} from {@code from} whose one step sends to {@code to} into the package {@code dir}. */
     static void calling(Path dir, String id, String from, String to) throws java.io.IOException {
         Files.createDirectories(dir.resolve("flows"));
-        Files.writeString(dir.resolve("flows/" + id + ".yaml"), "schemaVersion: 1\nkind: flow\nid: " + id + "\nversion: 1.0.0\nfrom:\n  endpoint: " + from
+        Files.writeString(dir.resolve("flows/" + id + ".yaml"), "schemaVersion: 1\nkind: flow\ntitle: Flow " + id + "\nid: " + id + "\nversion: 1.0.0\nfrom:\n  endpoint: " + from
                 + "\ndelivery:\n  mode: sync\nlimits:\n  maxBodyBytes: 4096\nsteps:\n  - type: to\n    name: call\n    endpoint: " + to + "\n");
     }
 

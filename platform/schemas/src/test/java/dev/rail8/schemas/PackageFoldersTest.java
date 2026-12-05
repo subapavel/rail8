@@ -60,13 +60,14 @@ class PackageFoldersTest {
         return """
                 schemaVersion: 1
                 kind: flow
+                title: Flow %s
                 id: %s
                 version: 1.0.0
                 from: { endpoint: in }
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: 1024 }
                 steps: [ %s ]
-                """.formatted(id, String.join(", ", all));
+                """.formatted(id, id, String.join(", ", all));
     }
 
     /** A schema-valid test of {@code flow}: the mock {@code partner} replies {@code reply}, one case sends {@code send}. */
