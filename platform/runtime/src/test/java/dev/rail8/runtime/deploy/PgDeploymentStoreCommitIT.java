@@ -783,7 +783,7 @@ class PgDeploymentStoreCommitIT {
             CountDownLatch handed = new CountDownLatch(1);
             go.future().onComplete(released -> handed.countDown());
             vertx.runOnContext(released -> go.complete());
-            assertTrue(handed.await(DEADLINE_SECONDS, TimeUnit.SECONDS), "fixture: the reply reading written reached the store");
+            assertTrue(handed.await(DEADLINE_SECONDS, TimeUnit.SECONDS), "fixture: the held reply reading written was released");
             int mark = wire.mark();
             assertKnown(write.on(lock), "a write on the lock after it");
             assertFalse(wire.since(mark).stream().anyMatch(PgWire.query("BEGIN")), "the next write sent nothing: " + wire.since(mark));
