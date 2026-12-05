@@ -150,9 +150,6 @@ export function httpOverviewApi(send: typeof fetch = uiFetch): OverviewApi {
     async nodes() {
       return (await json<{ items: PoolNode[] }>('/admin/nodes')).items;
     },
-    async work() {
-      const { held, stopped, lost } = await json<WorkCounts>('/admin/work/counts');
-      return { held, stopped, lost };
-    },
+    work: () => json<WorkCounts>('/admin/work/counts'),
   };
 }
