@@ -28,7 +28,7 @@ public final class Main {
 
     private static final System.Logger LOG = System.getLogger(Main.class.getName());
     /** The longest a stopping node waits for its adapters' end before it closes Vert.x. */
-    static final Duration ADAPTERS_END = Duration.ofSeconds(10);
+    public static final Duration ADAPTERS_END = Duration.ofSeconds(10);
 
     private Main() {}
 

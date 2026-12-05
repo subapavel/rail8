@@ -219,7 +219,7 @@ final class FlowTests {
                 }
             }
         } finally {
-            vertx.close().await();
+            Cli.close(vertx, plugins);
         }
         out.println(cases + " cases: " + passed + " passed, " + (cases - passed) + " failed");
         return passed == cases ? 0 : 1;

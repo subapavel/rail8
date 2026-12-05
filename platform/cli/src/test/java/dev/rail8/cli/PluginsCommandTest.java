@@ -100,6 +100,19 @@ class PluginsCommandTest {
         assertTrue(ran.outLines().stream().anyMatch(l -> l.startsWith("PASS forward: sent to the partner")), ran.toString());
     }
 
+    /** An adapter's end runs while the Vert.x it was begun over still runs, under {@code rail8 test} and {@code rail8 validate}. */
+    @Test
+    void anAdapterEndsBeforeItsVertxCloses() throws IOException {
+        PluginJars.write(plugins.resolve("running.jar"), "1.0", List.of(CliPlugins.Acme.class.getName()), List.of(CliPlugins.RunningEnd.class.getName()),
+                CliPlugins.classes());
+        for (String command : List.of("test", "validate")) {
+            System.clearProperty(CliPlugins.RUNNING_END);
+            Ran ran = run(command, PACKAGE.toString(), "--plugins", plugins.toString());
+            assertEquals(0, ran.exit(), ran.toString());
+            assertEquals("ran", System.getProperty(CliPlugins.RUNNING_END), command);
+        }
+    }
+
     @Test
     void pluginsANodeWouldRefuseAndAMissingPluginsDirectoryAreOneLine() throws IOException {
         plugin("xslt.jar", CliPlugins.ShippedStepType.class);

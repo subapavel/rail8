@@ -1,6 +1,8 @@
 package dev.rail8.cli;
 
 import dev.rail8.cli.CliRuns.Ran;
+import dev.rail8.cli.fixture.CliPlugins;
+import dev.rail8.testkit.PluginJars;
 import io.vertx.core.json.JsonObject;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -57,6 +59,17 @@ class NewAdapterTest {
     static final String PATH = "src/main/java/org/acme/rail8/adapter/";
 
     @TempDir Path temp;
+
+    /** The schemes the node has are read over a Vert.x that closes only once the adapters begun over it have ended. */
+    @Test
+    void anAdapterOfTheClassPathEndsBeforeTheVertxItWasBegunOverCloses(@TempDir Path dir) throws IOException {
+        Path jar = PluginJars.write(dir.resolve("running.jar"), "1.0", List.of(), List.of(CliPlugins.RunningEnd.class.getName()), CliPlugins.classes());
+        System.clearProperty(CliPlugins.RUNNING_END);
+        try (URLClassLoader modules = new URLClassLoader(new URL[] {jar.toUri().toURL()}, getClass().getClassLoader())) {
+            assertTrue(NewAdapter.shippedSchemes(modules).contains("running"));
+        }
+        assertEquals("ran", System.getProperty(CliPlugins.RUNNING_END));
+    }
 
     @Test
     void theSkeletonIsTheSampleUnderTheNewNames() throws IOException {
