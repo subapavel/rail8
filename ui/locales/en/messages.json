@@ -71,6 +71,8 @@
   "messages.restart.refused": "The restart was refused",
   "messages.restarted": "Restarted as attempt {attempt}",
   "messages.restarted.description": "The message runs again from its arrival. Refresh to see the steps of the new attempt.",
+  "messages.route": "Route",
+  "messages.route.of": "Route of attempt {attempt}",
   "messages.runs.attempts": "{count, plural, =0 {No attempt of this message ran this version of the flow.} one {Only attempt {list} ran this version of the flow.} other {Only attempts {list} ran this version of the flow.}}",
   "messages.runs.now": "As this node runs the flow now: {count, plural, one {# step} other {# steps}} after the arrival; it records {level, select, all {every step} ends {its arrival, its last step and the steps that fail or filter} errors {only the steps that fail} other {nothing}}, {payload, select, keep {with their bodies} other {without their bodies, only their hash and size}}.",
   "messages.runs.own": "{count, plural, one {Step {list} records} other {Steps {list} record}} by settings of {count, plural, one {its} other {their}} own.",

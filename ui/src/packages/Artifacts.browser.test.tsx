@@ -258,6 +258,25 @@ describe('the artifacts of a package', () => {
     expect(page.getByRole('button', { name: /^New |^Edit folder/ }).elements()).toHaveLength(0);
     expect(page.getByRole('columnheader', { name: 'Action' }).elements()).toHaveLength(0);
   });
+
+  test("show the route of each flow in its row, given by the flow's kind, and none in the other rows", async () => {
+    const preview = kinds();
+    preview.set('flow', kindOf('flow', { Preview: ({ path, name }) => <span>{`The route of ${name} at ${path}`}</span> }));
+    render(NESTED, preview);
+    await openArtifacts('orders');
+    await expect.element(page.getByRole('columnheader', { name: 'Route' })).toBeVisible();
+    await expect.element(row('invoice')).toMatchTextContent(/The route of invoice at orders\/billing\/inbound\/invoice\.yaml/);
+    await expect.element(row('orders')).toMatchTextContent(/The route of orders at orders\/flows\/orders\.yaml/);
+    expect(row('in').element().textContent).not.toContain('The route of');
+    expect(row('billing').element().textContent).not.toContain('The route of');
+  });
+
+  test('show no Route column when no kind draws a route', async () => {
+    render(NESTED);
+    await openArtifacts('orders');
+    await expect.element(row('billing')).toBeVisible();
+    expect(page.getByRole('columnheader', { name: 'Route' }).elements()).toHaveLength(0);
+  });
 });
 
 describe('the artifacts of the demo package', () => {

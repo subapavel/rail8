@@ -421,6 +421,7 @@
   "packages.remote.noUpstream": "Větev nemá upstream: jednou ji pushněte v terminálu pomocí {command}.",
   "packages.renamedFrom": "z {path}",
   "packages.repository": "Repozitář",
+  "packages.route": "Trasa",
   "packages.run.ahead": "Napřed o {count}",
   "packages.run.ahead.hint": "Uzel spouští commity, které HEAD nemá: stáhněte je pomocí Pull.",
   "packages.run.behind": "Pozadu o {count}",

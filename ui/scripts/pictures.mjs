@@ -278,6 +278,7 @@ const SCENES = {
   'flow-add-call-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), (page) => tree(page).getByRole('button', { name: 'invoices', exact: true }).last().click(), speak('Čeština'), press('Upravit'), press('Přidat krok: Za krokem to')],
   'package-demo-artifacts': [menu('Packages'), pkg('demo'), tab('Artifacts'), fold('endpoints'), fold('fixtures'), fold('flows'), scrollTo('globex-erp.yaml')],
   'package-demo-files': [menu('Packages'), pkg('demo'), tab('Artifacts'), only('Other'), scrollTo('globex-erp.yaml')],
+  'package-artifacts-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), speak('Čeština')],
   'package-artifacts-filtered': [menu('Packages'), pkg('orders'), tab('Artifacts'), only('Flows'), fill('Filter by name', 'billing')],
   'package-folder-namespace': [menu('Packages'), pkg('orders'), tab('Artifacts'), press('Edit folder billing/credit-notes…'), fill('Namespace', 'urn:acme:orders:billing:credit-notes')],
   'canvas-de': [...studio, tab('Definition'), target('OrderId'), speak('Deutsch')],

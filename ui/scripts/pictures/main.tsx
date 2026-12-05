@@ -34,7 +34,7 @@ const query = new URLSearchParams(location.search);
 // with ?workspace=empty, Packages shows a working folder that holds nothing
 const world = pictureWorld(query.get('workspace') === 'empty');
 const kinds = new Map(
-  [...flowKinds(pictureFlows(), pictureEndpoints()), mappingKind(fakeApiClient(), storageBrowserState(window.sessionStorage))].map((kind) => [kind.kind, kind]),
+  [...flowKinds(pictureFlows(world), pictureEndpoints()), mappingKind(fakeApiClient(), storageBrowserState(window.sessionStorage))].map((kind) => [kind.kind, kind]),
 );
 // with ?lists=empty, Systems, Partners, Secrets and My tokens show a node that holds none of their rows
 const lists = query.get('lists') === 'empty';

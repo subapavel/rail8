@@ -300,6 +300,8 @@
   "flows.reading": "Die Flow-Datei wird gelesen",
   "flows.refused": "Die Änderung wurde nicht vorgenommen",
   "flows.refused.dismiss": "Ablehnung schließen",
+  "flows.route": "Route von {name}",
+  "flows.route.unread": "Nicht lesbar",
   "flows.saved": "Gespeichert: {title}",
   "flows.simulation.addFiles": "Anhänge hinzufügen",
   "flows.simulation.attachments": "Anhänge",
