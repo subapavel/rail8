@@ -429,10 +429,10 @@ class NativeInputTest {
             @Override public Description describe() { return listening(); }
             @Override public Receive receive(InputScope input) { throw unbuilt; }
         };
-        Future<Void> refused = ((NativeConsumer) new AdapterComponent(refusing, listening(), new dev.rail8.api.plugin.ComponentContext(vertx, rt.blobs(),
+        Future<Void> notBuilt = ((NativeConsumer) new AdapterComponent(refusing, listening(), new dev.rail8.api.plugin.ComponentContext(vertx, rt.blobs(),
                 rt.ids(), rt.timer(), rt.clock(), dev.rail8.api.plugin.HttpIngress.NONE)).consumer(new Inbound("pkg/in", Optional.empty(), Map.of("topic", "t"), 1024), flow)).start();
-        refused.otherwiseEmpty().await();
-        assertSame(unbuilt, refused.cause());
+        notBuilt.otherwiseEmpty().await();
+        assertSame(unbuilt, notBuilt.cause());
         assertEquals("hear", Stamps.scheme(unbuilt));
 
         NackException refused = new NackException(Phrase.of("refused", "the flow refused it"), false);
