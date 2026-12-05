@@ -1575,6 +1575,18 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
   the last part of its `type`, except the 401 and 403 of a module's routes, whose `type` is
   `unauthenticated` or `forbidden` and whose `code` names the refusal (`not-allowed`,
   `session-required`). The OpenAPI contracts name the codes.
+- A text a screen shows with human names is a phrase: `{namespace, scheme?, code, template, values,
+  refs, cause?}`. `namespace` is `component`, `platform` or `check`; `scheme` is the adapter a
+  component's phrase came out of, stamped where the node calls the adapter's build, start or send.
+  A reference is `{kind, key | keys, field?, scheme?, form?}`, a key and never a name or a setting's
+  value; a setting or choice names its adapter and form once the node knows them. A check problem
+  is `{path, code, message, text, values, refs}`, `text` its phrase's code. A refusal a phrased
+  failure caused adds `cause`, scrubbed, its quotes dropped, and an answer that carries references
+  adds `names`: by `setting:<scheme>:<form>:<field>` the label and its key, by
+  `choice:<scheme>:<form>:<field>:<value>` the choice's label and its key too, and by
+  `connection:`, `system:`, `partner:`, `flow:` or `package:` and the key `{name}`, which is null
+  until the configuration keeps names. A copy of a failure scrubbed of a flow's secrets keeps its
+  phrase, scrubbed, and its stamp.
 - A login, `POST /admin/sessions {name, password}`, gives a session of 12 hours that ends after 2
   hours without a request, at its logout, at a block of its user, at a reset of the password, at the
   user's own password change (the other sessions) and at an administrator's end of the user's

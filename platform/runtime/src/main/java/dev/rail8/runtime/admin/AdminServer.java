@@ -2458,6 +2458,7 @@ public final class AdminServer {
         JsonObject body = error(refused.code(), refused.error(), refused.values());
         if (!refused.problems().isEmpty()) body.put("problems", new JsonArray(refused.problems()));
         refused.replaces().ifPresent(replaces -> body.put("replaces", replaces));
+        refused.detail().forEach(e -> body.put(e.getKey(), e.getValue()));
         return Json.of(status, body);
     }
 

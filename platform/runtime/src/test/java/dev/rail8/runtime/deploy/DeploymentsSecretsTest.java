@@ -1,5 +1,6 @@
 package dev.rail8.runtime.deploy;
 
+import dev.rail8.api.Fault;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.Outbound;
 import dev.rail8.api.Inbound;
@@ -14,12 +15,16 @@ import dev.rail8.api.Health;
 import dev.rail8.api.Producer;
 import dev.rail8.api.Runtime;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.PhrasedException;
 import dev.rail8.components.sftp.SftpAdapter;
 import dev.rail8.core.dlq.InMemoryDlq;
+import dev.rail8.core.flow.Stamps;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.deploy.DeployRefusedException.Kind;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
+import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
@@ -532,6 +537,27 @@ class DeploymentsSecretsTest {
                 .endpoint("partner", "out", url("secret://partner-url"))
                 .flow("from-drop", version, "sync", "drop", 4096, PackageDraft.toPartner())
                 .flow("orders", version, "sync", "orders-in", 4096, PackageDraft.toPartner());
+    }
+
+    /**
+     * A first deploy whose consumer did not start with a phrased failure answers the phrase as its cause: stamped with the
+     * adapter's scheme, every value scrubbed, its quote dropped; the error line stays the English text, scrubbed.
+     */
+    @Test
+    void aFirstDeployThatDidNotStartAnswersItsCauseScrubbedAndWithoutItsQuote() throws Exception {
+        Node n = node(Map.of("RAIL8_SECRET_DROP_PASSWORD", "pw-from-the-env-4711", "RAIL8_SECRET_PARTNER_URL", "rec://partner-from-the-env"));
+        PhrasedException bind = new PhrasedException(Phrase.of("bindRefused", "{target} refused the bind: {said}",
+                "target", "rec://partner-from-the-env", "said", Phrase.quote("no for pw-from-the-env-4711")), Fault.Kind.DOWNSTREAM);
+        Stamps.stamp(bind, Doors.SCHEME);
+        n.doors.failStartOf("roll/orders", bind);
+
+        DeployRefusedException refused = n.refused(rolled("1.0.0"));
+
+        assertEquals(RefusalCode.FLOW_DID_NOT_START, refused.code(), refused.error());
+        assertEquals("flow 'roll/orders' did not start: secret://partner-url refused the bind: no for secret://drop-password", refused.error());
+        assertEquals(new JsonObject().put("cause", new JsonObject().put("namespace", "component").put("scheme", Doors.SCHEME).put("code", "bindRefused")
+                .put("template", "{target} refused the bind: {said}").put("values", new JsonObject().put("target", "secret://partner-url"))
+                .put("refs", new JsonObject())), refused.detail());
     }
 
     /**
