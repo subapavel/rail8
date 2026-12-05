@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 /**
  * The sftp adapter passes the adapter contract suite as an adapter that receives in rounds, against an embedded MINA SSHD
@@ -43,10 +44,15 @@ class SftpAdapterContractTest extends AdapterContract {
 
     @Override
     protected Map<String, Object> values() {
-        return input(Map.of(SftpAdapter.HOST.name(), "127.0.0.1", SftpAdapter.PORT.name(), (long) server.port(),
+        return values(server.port(), server::hostKey);
+    }
+
+    /** The values of every case's input: the server on {@code port} of the loopback interface, its key {@code hostKey}. */
+    static Map<String, Object> values(int port, Supplier<String> hostKey) {
+        return input(Map.of(SftpAdapter.HOST.name(), "127.0.0.1", SftpAdapter.PORT.name(), (long) port,
                 SftpAdapter.USER.name(), EmbeddedSftp.USER,
                 SftpAdapter.PASSWORD.name(), Secret.of("secret://sftp-password", () -> EmbeddedSftp.PASSWORD),
-                SftpAdapter.HOST_KEY.name(), Secret.of("secret://sftp-host-key", server::hostKey),
+                SftpAdapter.HOST_KEY.name(), Secret.of("secret://sftp-host-key", hostKey),
                 SftpAdapter.DIR.name(), "/inbox"));
     }
 
