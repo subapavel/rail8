@@ -427,13 +427,13 @@ public final class Package {
         }
     }
 
-    /** {@code file} as a document; one that does not parse or cannot be read is refused naming its path relative to {@code dir}. */
     /** A title as it is compared: NFKC, lower case, each run of white space one space, trimmed. */
     static String fold(String title) {
         String folded = Normalizer.normalize(title, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
         return SPACES.matcher(folded).replaceAll(" ").strip();
     }
 
+    /** {@code file} as a document; one that does not parse or cannot be read is refused naming its path relative to {@code dir}. */
     private static JsonObject read(Path dir, Path file) {
         return parsed(dir, file, () -> Documents.read(file));
     }
