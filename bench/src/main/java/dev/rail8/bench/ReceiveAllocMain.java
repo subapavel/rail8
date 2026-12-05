@@ -2,6 +2,7 @@ package dev.rail8.bench;
 
 import dev.rail8.api.Ack;
 import dev.rail8.api.BlobKey;
+import dev.rail8.api.CredentialKind;
 import dev.rail8.api.Entry;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
@@ -47,6 +48,7 @@ import java.util.function.Supplier;
  * did per message (the entry admitting every caller, a fresh id, the body written, the envelope, a virtual thread for the flow,
  * the answer on the caller's context); the native path is {@code arrive} then {@code deliver} of an input. Both write into
  * the same in-memory blob store and answer from a flow that acknowledges at once, so the two differ only in the path itself.
+ * Each arrival presents an API key, a kind the input's description declares, so the native path checks it as a node does.
  * Prints bytes per message of each round, measured over every thread of the process, and the median of the rounds.
  *
  * @since 0.5
@@ -66,7 +68,7 @@ public final class ReceiveAllocMain {
         int rounds = Integer.parseInt(a.getOrDefault("rounds", "9"));
         Buffer body = Buffer.buffer(new byte[bodyBytes]);
         Function<Envelope, Future<Ack>> flow = e -> Future.succeededFuture(new Ack.Accepted(e.id()));
-        Presented presented = new Presented.Nothing(Presented.Via.of("127.0.0.1", false));
+        Presented presented = new Presented.ApiKey("bench-key", Presented.Via.of("127.0.0.1", false));   // the native path checks its kind
 
         Vertx vertx = Vertx.vertx();
         try {
@@ -137,7 +139,7 @@ public final class ReceiveAllocMain {
         Receives adapter = new Receives() {
             private final Description description = Description.of("bench", Adapter.API)
                     .forms(new Forms(Settings.NONE, Settings.NONE, Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
-                    .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH)).build();
+                    .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).presents(CredentialKind.API_KEY)).build();
 
             @Override public Description describe() { return description; }
 
