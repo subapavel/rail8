@@ -92,6 +92,51 @@ class AdminServerConfigTest extends AdminAccessFixture {
         return refused(404, "not-found", connections, "GET", path, null).getJsonObject("object").getString("etag");
     }
 
+    /** {@code path} as {@code bearer}: 201, its JSON. */
+    JsonObject created(String bearer, String path, JsonObject body) {
+        Answer answer = call(bearer, "POST", path, body);
+        assertEquals(201, answer.status(), "POST " + path + ": " + answer.body());
+        return answer.json();
+    }
+
+    @Test
+    void partnersSystemsAndConnectionsAreCreatedNamedMovedAndRemovedThroughTheirRoutesByTheirRoles() {
+        String partners = changed("partners", person(root, "partners", "partner-administrator"));
+        JsonObject name = new JsonObject().put("name", "ACME");
+        refused(403, "not-allowed", connections, "POST", "/admin/config/partners/-/create", name);
+        JsonObject acme = created(partners, "/admin/config/partners/-/create", name.copy().put("description", "Our biggest customer."));
+        assertEquals(List.of("acme", "ACME", "Our biggest customer.", 1), List.of(acme.getString("key"), acme.getString("name"),
+                acme.getString("description"), acme.getInteger("version")));
+        refused(409, "name-taken", partners, "POST", "/admin/config/partners/-/create", new JsonObject().put("name", "acme"));
+        refused(400, "bad-request", partners, "POST", "/admin/config/partners/-/create", new JsonObject().put("name", "ACME").put("key", "acme"));
+        refused(403, "not-allowed", partners, "POST", "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("instanceName", "ERP"));
+        JsonObject erp = created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("partner", "acme")
+                .put("instanceName", "ACME ERP"));
+        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), erp.getJsonObject("partner"));
+        JsonObject rest = created(connections, "/admin/config/connections/-/create", new JsonObject().put("system", erp.getString("key"))
+                .put("name", "REST API").put("adapter", "web").put("values", PLAIN));
+        assertEquals("erp/rest-api", rest.getString("key"));
+        assertEquals(rest, ok(developer, "GET", "/admin/config/connections/erp/rest-api", null), "a create answers the object as a read gives it");
+        JsonObject listed = ok(developer, "GET", "/admin/config/systems", null).getJsonArray("items").getJsonObject(0);
+        assertEquals(List.of("ERP", "ACME"), List.of(listed.getString("name"), listed.getJsonObject("partner").getString("name")));
+
+        refused(400, "bad-request", connections, "POST", "/admin/config/connections/erp/rest-api/-/name", new JsonObject().put("expect", rest.getString("etag"))
+                .put("partner", "acme"));
+        JsonObject renamed = ok(connections, "POST", "/admin/config/connections/erp/rest-api/-/name", new JsonObject().put("expect", rest.getString("etag"))
+                .put("name", "Orders API").putNull("description"));
+        assertEquals("Orders API", renamed.getString("name"));
+        refused(403, "not-allowed", partners, "POST", "/admin/config/systems/erp/-/name", new JsonObject().put("expect", erp.getString("etag")).put("name", "X"));
+        JsonObject moved = ok(connections, "POST", "/admin/config/systems/erp/-/name", new JsonObject().put("expect", ok(developer, "GET",
+                "/admin/config/systems/erp", null).getString("etag")).putNull("partner"));
+        assertNull(moved.getValue("partner"), moved.encode());
+        JsonObject partner = ok(developer, "GET", "/admin/config/partners/acme", null);
+        refused(403, "not-allowed", connections, "POST", "/admin/config/partners/acme/-/remove", new JsonObject().put("expect", partner.getString("etag")));
+        refused(404, "no-route", partners, "POST", "/admin/config/partners/acme/-/activate", new JsonObject().put("expect", partner.getString("etag")));
+        JsonObject removed = ok(partners, "POST", "/admin/config/partners/acme/-/remove", new JsonObject().put("expect", partner.getString("etag")));
+        assertEquals(true, removed.getJsonObject("inForce").getBoolean("removed"));
+        assertEquals(2, configs.audit().stream().filter(a -> a.getString("action").equals("config.name")).count(), "a rename and a move");
+    }
+
     @Test
     @Tag("1.1") @Tag("R1.4") @Tag("R1.14") @Tag("R3.9") @Tag("R4.12") @Tag("R4.15")
     void theRoutesAnswerAnObjectWhoseTokenIsTheDigestOfTheAnswerBesideIt() {
@@ -99,7 +144,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
         assertFalse(notFound.getJsonObject("values").containsKey("etag"), "a refusal's values hold no etag: " + notFound);
         JsonObject none = notFound.getJsonObject("object");
         assertEquals(Answers.etag(none), none.getString("etag"));
-        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", none.getString("etag")).put("adapter", "web")
+        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", none.getString("etag")).put("name", "Partner API").put("adapter", "web")
                 .put("values", PARTNER.copy().put("run", "slow")));
         assertTrue(saved.containsKey("nodes") && saved.getJsonArray("secrets").getJsonObject(0).containsKey("set"), saved.encode());
         assertEquals(Answers.etag(saved), saved.getString("etag"), "the answer of a write, with the nodes and the secrets' state in it");
@@ -113,7 +158,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
     @Test
     @Tag("1.5") @Tag("R1.6")
     void aNewValueOfASecretTheDraftNamesLeavesTheTokenValid() {
-        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("adapter", "web").put("values", PARTNER));
+        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("name", "Partner API").put("adapter", "web").put("values", PARTNER));
         rt.clock().advance(Duration.ofMinutes(1));
         Answer overwritten = call(secretAdmin, "POST", "/admin/secrets/partner.token", new JsonObject().put("kind", "value").put("value", "the-token-value-2"));
         assertEquals(200, overwritten.status(), overwritten.body());
@@ -146,7 +191,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
     @Tag("2.4") @Tag("R3.3") @Tag("R4.4") @Tag("R4.11")
     void theRouteOfAWriteAnswersTheWritesOwnView() {
         duringRefresh.set(() -> configStore.write(SECOND, API_REF, new Change.Save(configStore.read(API_REF).etag(), "web", PLAIN.getMap(), Optional.empty())));
-        JsonObject own = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("adapter", "web").put("values", PARTNER));
+        JsonObject own = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("name", "Partner API").put("adapter", "web").put("values", PARTNER));
         assertEquals(PARTNER, own.getJsonObject("draft").getJsonObject("values"), "the answer holds its own draft: " + own);
         assertEquals(Answers.etag(own), own.getString("etag"));
         JsonObject second = ok(developer, "GET", API, null);
@@ -198,7 +243,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
     @Test
     @Tag("5.6")
     void goingBackToAKeptVersionWhoseBindingDoesNotVerifyIsBindingFails() {
-        JsonObject first = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("adapter", "web").put("values", PLAIN));
+        JsonObject first = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("name", "Partner API").put("adapter", "web").put("values", PLAIN));
         JsonObject one = ok(connections, "POST", API + "/-/activate", new JsonObject().put("expect", first.getString("etag")));
         JsonObject second = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", one.getString("etag")).put("adapter", "web")
                 .put("values", PLAIN.copy().put("path", "/v2")));
@@ -215,13 +260,13 @@ class AdminServerConfigTest extends AdminAccessFixture {
         String etag = emptyEtag(files);
         for (String port : List.of("443.00000000000000001", "442.99999999999999999", "443.5")) {
             Answer answer = raw(connections, "POST", files + "/-/save", "{\"expect\": \"" + etag
-                    + "\", \"adapter\": \"sftp\", \"values\": {\"host\": \"files.example\", \"port\": " + port + "}}");
+                    + "\", \"name\": \"Files\", \"adapter\": \"sftp\", \"values\": {\"host\": \"files.example\", \"port\": " + port + "}}");
             assertEquals(422, answer.status(), port + ": " + answer.body());
             assertEquals("invalid", answer.code(), answer.body());
             assertEquals("values.port", answer.json().getJsonObject("values").getString("field"), answer.body());
         }
         Answer whole = raw(connections, "POST", files + "/-/save", "{\"expect\": \"" + etag
-                + "\", \"adapter\": \"sftp\", \"values\": {\"host\": \"files.example\", \"port\": 443.0}}");
+                + "\", \"name\": \"Files\", \"adapter\": \"sftp\", \"values\": {\"host\": \"files.example\", \"port\": 443.0}}");
         assertEquals(200, whole.status(), "443.0 is the whole number 443: " + whole.body());
         assertEquals(443L, whole.json().getJsonObject("draft").getJsonObject("values").getLong("port"), whole.body());
     }
@@ -229,7 +274,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
     @Test
     void aConnectionIsSavedConsentedActivatedStoppedAndStartedThroughItsRoutes() {
         String etag = emptyEtag(API);
-        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", etag).put("adapter", "web").put("values", PARTNER));
+        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", etag).put("name", "Partner API").put("adapter", "web").put("values", PARTNER));
         JsonObject consent = saved.getJsonObject("draft").getJsonObject("consent");
         assertNull(consent.getValue("given"), "no consent yet: " + saved);
         JsonObject token = saved.getJsonArray("secrets").stream().map(JsonObject.class::cast).filter(s -> s.getString("name").equals("partner.token"))
@@ -286,7 +331,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
     @Test
     void anAccountThatHoldsBothRolesConsentsByItsActivation() {
         String etag = emptyEtag(API);
-        JsonObject saved = ok(both, "POST", API + "/-/save", new JsonObject().put("expect", etag).put("adapter", "web").put("values", PARTNER));
+        JsonObject saved = ok(both, "POST", API + "/-/save", new JsonObject().put("expect", etag).put("name", "Partner API").put("adapter", "web").put("values", PARTNER));
         JsonObject active = ok(both, "POST", API + "/-/activate", new JsonObject().put("expect", saved.getString("etag")));
         assertEquals(1, active.getJsonObject("inForce").getInteger("version"));
     }
@@ -334,9 +379,9 @@ class AdminServerConfigTest extends AdminAccessFixture {
     @Test
     void aListNarrowsToTheDraftsThatWaitForTheirActivationAndRefusesAnotherNeed() {
         ok(connections, "POST", "/admin/config/systems/acme/-/save", new JsonObject().put("expect", emptyEtag("/admin/config/systems/acme"))
-                .put("instanceName", "ACME production"));
+                .put("name", "ACME").put("instanceName", "ACME production"));
         JsonArray items = ok(developer, "GET", "/admin/config/systems?needs=activation", null).getJsonArray("items");
-        assertEquals(new JsonObject().put("key", "acme").putNull("instanceName").put("state", "missing").put("version", 0).put("draft", true)
+        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME").putNull("description").putNull("partner").putNull("instanceName").put("state", "missing").put("version", 0).put("draft", true)
                 .put("nodesBehind", new JsonArray()), items.getJsonObject(0));
         assertEquals(0, ok(developer, "GET", "/admin/config/connections?needs=activation", null).getJsonArray("items").size());
         refused(400, "bad-request", developer, "GET", "/admin/config/connections?needs=everything", null);
@@ -346,7 +391,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
     @Test
     void theSwitchOfMocksIsWrittenAndAMockedDraftIsRefusedWhileMocksAreNot() {
         String etag = emptyEtag(API);
-        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", etag).put("adapter", "web")
+        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", etag).put("name", "Partner API").put("adapter", "web")
                 .put("values", new JsonObject().put("url", "https://plain.example/api").put("inbox", "/in"))
                 .put("mock", new JsonObject().put("reply", "echo")));
         refused(409, "mocks-refused", connections, "POST", API + "/-/activate", new JsonObject().put("expect", saved.getString("etag")));
@@ -361,7 +406,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
     @Test
     void anExportIsImportedBackThroughTheRoutesAroundAConsentAndAgainUnchanged() {
         String etag = emptyEtag(API);
-        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", etag).put("adapter", "web").put("values", PARTNER));
+        JsonObject saved = ok(connections, "POST", API + "/-/save", new JsonObject().put("expect", etag).put("name", "Partner API").put("adapter", "web").put("values", PARTNER));
         JsonObject consented = ok(secretAdmin, "POST", API + "/-/consent", new JsonObject().put("expect", saved.getString("etag"))
                 .put("digest", saved.getJsonObject("draft").getJsonObject("consent").getString("digest")));
         ok(connections, "POST", API + "/-/activate", new JsonObject().put("expect", consented.getString("etag")));
@@ -402,7 +447,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
                 new JsonObject().put("scope", new JsonObject()).put("files", files));
         assertEquals("not-allowed", notAllowed.getJsonArray("problems").getJsonObject(0).getString("code"), notAllowed.encode());
         refused(403, "not-allowed", developer, "POST", "/admin/config/import?check=true", new JsonObject().put("scope", new JsonObject()).put("files", files));
-        refused(400, "bad-request", developer, "GET", "/admin/config/export?kind=partner", null);
+        refused(400, "bad-request", developer, "GET", "/admin/config/export?kind=pipe", null);
         refused(400, "bad-request", connections, "POST", "/admin/config/import?check=maybe", new JsonObject().put("scope", new JsonObject()).put("files", files));
         refused(400, "bad-request", connections, "POST", "/admin/config/import?check=true", new JsonObject().put("scope", new JsonObject().put("kind", 1))
                 .put("files", files));

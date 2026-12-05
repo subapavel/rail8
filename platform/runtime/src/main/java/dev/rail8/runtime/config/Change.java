@@ -15,11 +15,17 @@ public sealed interface Change {
     /**
      * A draft of a connection's values. {@code values} are the fields of the adapter's connection form, a secret field as
      * {@code secret://<name>}, and the platform's {@code allowedHosts}, a list of hosts; while {@code mock} is present the
-     * connection is mocked and its values are kept.
+     * connection is mocked and its values are kept. A save that creates the connection's row states its {@code name}, and
+     * only such a save does.
      */
-    record Save(String expect, String adapter, Map<String, Object> values, Optional<Mock> mock) implements Change {
+    record Save(String expect, String adapter, Map<String, Object> values, Optional<Mock> mock, Optional<String> name) implements Change {
         public Save {
             values = values == null ? null : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(values));
+        }
+
+        /** A save that states no name. */
+        public Save(String expect, String adapter, Map<String, Object> values, Optional<Mock> mock) {
+            this(expect, adapter, values, mock, Optional.empty());
         }
     }
 
@@ -35,8 +41,24 @@ public sealed interface Change {
     /** A draft that copies version {@code fromVersion}, kept in the object's history, checked as any save. */
     record GoBack(String expect, int fromVersion) implements Change { }
 
-    /** A draft of a system's instance name, 1 to 128 printable characters. */
-    record SaveSystem(String expect, String instanceName) implements Change { }
+    /**
+     * A draft of a system's instance name, 1 to 128 printable characters. A save that creates the system's row states its
+     * {@code name}, and only such a save does.
+     */
+    record SaveSystem(String expect, String instanceName, Optional<String> name) implements Change {
+
+        /** A save that states no name. */
+        public SaveSystem(String expect, String instanceName) {
+            this(expect, instanceName, Optional.empty());
+        }
+    }
+
+    /**
+     * A change of the object's name, description, or a system's partner, each when present: a description of none, or a partner
+     * of none, takes it away. It is no draft and no activation: it is written at once and raises no generation.
+     */
+    record Name(String expect, Optional<String> name, Optional<Optional<String>> description, Optional<Optional<String>> partner)
+            implements Change { }
 
     /** Drops the draft and the consent to it. */
     record Discard(String expect) implements Change { }

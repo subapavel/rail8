@@ -1,15 +1,23 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:rail8:schema:environment.system:1",
-  "title": "Rail8 system of an environment, schemaVersion 1 (draft — review at hand-over)",
-  "description": "One system of an environment's configuration, as its export writes it and its import reads it, in a folder that is not a package, at system/<key>.yaml: the system's instance name in that environment, 1 to 128 printable characters. It holds no state: no revision, version, token, date, author or draft.",
+  "title": "Rail8 system of an environment, schemaVersion 1 or 2 (draft — review at hand-over)",
+  "description": "One system of an environment's configuration, as its export writes it and its import reads it, in a folder that is not a package, at system/<key>.yaml: the system's instance name in that environment, 1 to 128 printable characters. A file of schemaVersion 2, the one the export writes, also holds the system's name for people, 1 to 100 characters, its description, and the key of its partner when it has one; a file of schemaVersion 1 holds none of them. It holds no state: no revision, version, token, date, author or draft.",
   "type": "object",
   "required": ["schemaVersion", "kind", "key", "instanceName"],
   "additionalProperties": false,
   "properties": {
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "enum": [1, 2] },
     "kind": { "const": "environment.system" },
     "key": { "type": "string", "minLength": 1, "maxLength": 129 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "maxLength": 1000 },
+    "partner": { "type": "string", "minLength": 1, "maxLength": 64 },
     "instanceName": { "type": "string", "minLength": 1, "maxLength": 128 }
-  }
+  },
+  "allOf": [{
+    "if": { "required": ["schemaVersion"], "properties": { "schemaVersion": { "const": 2 } } },
+    "then": { "required": ["name"] },
+    "else": { "properties": { "name": false, "description": false, "partner": false } }
+  }]
 }

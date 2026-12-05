@@ -1,0 +1,5 @@
+# expect: /
+schemaVersion: 2
+kind: environment.system
+key: acme-erp
+instanceName: ACME-ERP-TEST

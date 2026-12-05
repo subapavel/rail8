@@ -1,6 +1,7 @@
 package dev.rail8.runtime.config;
 
 import dev.rail8.api.Secret;
+import dev.rail8.core.key.Names;
 import dev.rail8.runtime.secret.SecretStore;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
@@ -185,9 +186,26 @@ final class MemoryConfigRows implements ConfigRows {
             return r == null ? Optional.empty() : Optional.of(r.copy());
         }
 
+        @Override public Optional<ObjectRow> share(Ref partner) {
+            return row(partner, false);
+        }
+
         @Override public ObjectRow put(ObjectRow row) {
+            if (!row.removed() && named(row.ref.kind(), row.scope(), Names.fold(row.name), row.ref).isPresent()) {
+                throw ConfigObjects.nameTaken(row.ref.kind(), row.name);
+            }
             d.objects.put(row.ref, row.copy());
             return row.copy();
+        }
+
+        @Override public Optional<ObjectRow> named(Ref.Kind kind, String scope, String fold, Ref except) {
+            return d.objects.values().stream().filter(r -> r.ref.kind() == kind && !r.ref.equals(except) && !r.removed()
+                    && r.scope().equals(scope) && Names.fold(r.name).equals(fold)).findFirst().map(ObjectRow::copy);
+        }
+
+        @Override public List<ObjectRow> systemsOf(String partner) {
+            return d.objects.values().stream().filter(r -> r.ref.kind() == Ref.Kind.SYSTEM && partner.equals(r.partner) && !r.removed())
+                    .map(ObjectRow::copy).toList();
         }
 
         @Override public List<ObjectRow> rows(Ref.Kind kind, String prefix, String after, int limit) {
@@ -262,6 +280,7 @@ final class MemoryConfigRows implements ConfigRows {
         }
 
         @Override public Inputs inputs(Ref ref) {
+            if (ref.kind() == Ref.Kind.PARTNER) return new Inputs(d.head, Optional.empty(), List.of(), activations(ref));
             boolean connection = ref.kind() == Ref.Kind.CONNECTION;
             String system = connection ? ref.key().substring(0, ref.key().lastIndexOf('/')) : ref.key();
             List<Use> uses = d.uses.stream().filter(u -> connection ? u.connection().equals(ref.key())

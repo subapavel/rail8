@@ -109,6 +109,7 @@ class StoredEnvironmentTest {
         @Override public ObjectView read(Ref ref) { throw new UnsupportedOperationException(); }
         @Override public Page<ObjectView> list(Query query) { throw new UnsupportedOperationException(); }
         @Override public ObjectView write(Actor actor, Ref ref, Change change) { throw new UnsupportedOperationException(); }
+        @Override public ObjectView create(Actor actor, Create create) { throw new UnsupportedOperationException(); }
         @Override public void writeMocks(Actor actor, Change.Mocks change) { throw new UnsupportedOperationException(); }
         @Override public Overview overview() { throw new UnsupportedOperationException(); }
         @Override public Page<HistoryRow> history(Ref ref, OptionalLong after, int limit) { throw new UnsupportedOperationException(); }
@@ -181,7 +182,7 @@ class StoredEnvironmentTest {
         env.start();
 
         assertEquals(Map.of(Ref.connection("acme/forged"), "its binding does not verify: save and activate it again",
-                API, "its format 2 is not one this node reads"), env.current().leftOut());
+                API, "its format " + (ConfigFiles.STANDARD.newest(Ref.Kind.CONNECTION) + 1) + " is not one this node reads"), env.current().leftOut());
         assertEquals(2, env.current().leftOutCount());
         assertEquals(Health.Status.DEGRADED, env.health().status());
         assertTrue(env.health().detail().contains("do not verify"), env.health().detail());

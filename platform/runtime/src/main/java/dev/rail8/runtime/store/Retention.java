@@ -46,7 +46,8 @@ import java.util.Set;
  *   <li>{@code login_limits}: a row without a failure for {@link #LIMITS_KEPT}; its longest wait is far shorter.</li>
  *   <li>{@code config_history}: a row older than the audit's max age, except each object's 100 newest activations, which are
  *       the versions kept; a removed object whose removal is older than the age loses those too.</li>
- *   <li>{@code config_objects}: a row with nothing in force, no draft and no history row left; a removal older than the age.</li>
+ *   <li>{@code config_objects}: a row with nothing in force, no draft and no history row left; a removal older than the age;
+ *   never a row of a connection, a system or a partner, whose key and name stay held for good.</li>
  * </ol>
  * A phase ends with the batch that scanned fewer rows than the batch size. The lock found taken ends the run {@link Outcome#SKIPPED}
  * with what the committed batches deleted; so does {@link #close} between two batches. A failed batch is rolled back (unless its
@@ -332,7 +333,8 @@ public final class Retention {
                 with gone as (
                     delete from config_objects o using (
                         select kind, key from config_objects c
-                         where c.body is null and c.draft is null and (c.activated_at is null or c.activated_at < $1)
+                         where c.kind not in ('connection', 'system', 'partner')
+                           and c.body is null and c.draft is null and (c.activated_at is null or c.activated_at < $1)
                            and not exists (select 1 from config_history h where h.kind = c.kind and h.key = c.key)
                          limit $2 for update skip locked) x
                      where (o.kind, o.key) = (x.kind, x.key)
