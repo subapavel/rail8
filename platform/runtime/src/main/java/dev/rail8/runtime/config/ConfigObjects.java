@@ -1071,8 +1071,9 @@ public final class ConfigObjects implements ConfigStore {
             List<File> files = new ArrayList<>();
             List<Ref> refused = new ArrayList<>();
             for (ConfigRows.ObjectRow r : inScope(tx, scope)) {
-                if (r.version == 0 || r.body == null) continue;
-                JsonObject body = verifies(r) ? bodyOf(r) : null;
+                boolean partner = r.ref.kind() == Ref.Kind.PARTNER;
+                if (partner ? r.removed() : r.version == 0 || r.body == null) continue;
+                JsonObject body = partner && r.version == 0 ? new JsonObject() : verifies(r) ? bodyOf(r) : null;
                 if (body == null) {
                     refused.add(r.ref);
                     continue;
@@ -1380,7 +1381,8 @@ public final class ConfigObjects implements ConfigStore {
      * The name, description and partner the file of {@code n} leaves its object with, and their changes. A file of a format with
      * names states all three: a member it does not hold is none. A file of a format without names keeps those of the row, and
      * an object it would create is {@code name-missing}. A partner is one whose row is there and not removed, or one a file of
-     * the same import names, else {@code partner-missing}; a system whose partner changes while a deployed flow uses one of its
+     * the same import names whose row is not removed (an import does not bring a removed partner back), else
+     * {@code partner-missing}; a system whose partner changes while a deployed flow uses one of its
      * connections is {@code system-in-use}; a name another object holds where it is unique, or another file of the import
      * gives there, is {@code name-taken}. Each is a problem of the import.
      */
@@ -1399,7 +1401,9 @@ public final class ConfigObjects implements ConfigStore {
         String wasPartner = row == null ? null : row.partner;
         if (n.partner != null && !Objects.equals(n.partner, wasPartner)) {
             Ref partner = partnerRef(n.partner);
-            if (!named.containsKey(partner) && tx.share(partner).filter(p -> !p.removed()).isEmpty()) {
+            boolean there = named.containsKey(partner) ? named.get(partner).row.filter(ConfigRows.ObjectRow::removed).isEmpty()
+                    : tx.share(partner).filter(p -> !p.removed()).isPresent();
+            if (!there) {
                 problems.add(problem(n.path, n.ref, "partner-missing", "the partner " + n.partner + " is neither in the environment nor in"
                         + " the import").put("partner", n.partner));
             }
