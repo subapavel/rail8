@@ -19,6 +19,7 @@ import dev.rail8.api.Timer;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.api.text.Phrase;
 import dev.rail8.api.text.Phrased;
 import dev.rail8.core.admission.TargetLimit;
 import dev.rail8.core.admission.Targets;
@@ -4177,10 +4178,18 @@ public final class Deployments {
      * dropped, and the {@code names} of its references; empty otherwise.
      */
     private JsonObject cause(Throwable failure) {
-        if (!(failure instanceof Phrased phrased) || phrased.phrase() == null) return new JsonObject();
+        Phrase phrase;
+        try {
+            phrase = failure instanceof Phrased phrased ? phrased.phrase() : null;
+        } catch (RuntimeException unread) {   // a component's own phrase() that throws leaves the refusal as it is
+            return new JsonObject();
+        }
+        if (phrase == null) return new JsonObject();
         Scrubber scrubber = scrubber();
         Function<String, Forms> forms = forms()::get;
-        JsonObject detail = new JsonObject().put("cause", PhraseWire.phrase(phrased.phrase().scrubbed(scrubber::text), Stamps.scheme(failure), null, null, forms, false));
+        JsonObject cause = PhraseWire.phrase(phrase.scrubbed(scrubber::text), Stamps.scheme(failure), null, null, forms, false);
+        if (cause.isEmpty()) return new JsonObject();   // malformed once scrubbed
+        JsonObject detail = new JsonObject().put("cause", cause);
         JsonObject names = PhraseWire.names(detail, forms);
         return names.isEmpty() ? detail : detail.put("names", names);
     }
