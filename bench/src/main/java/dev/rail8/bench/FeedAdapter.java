@@ -20,23 +20,29 @@ import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.testkit.ChunkedReadStream;
 import io.vertx.core.Future;
+import io.vertx.core.Handler;
+import io.vertx.core.Promise;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.streams.ReadStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The node bench's adapter {@code feed}: an input that receives on one node at a time ({@link Mode#CONNECTION}), built into the
  * bench. Its part opens nothing: while a generation is live, {@link #push} hands messages to it from virtual threads of the
  * bench, each one arrive and one delivery after the other, as fast as the flow takes them. A message is pushed until the flow
  * accepts it, as an adapter of an at-least-once partner does: an {@code arrive} refused {@code BUSY} (the gate closed) is tried
- * again after {@link #GATE_PAUSE}, a delivery refused {@code BUSY} (nothing saved) at once with a fresh arrival.
+ * again after {@link #GATE_PAUSE}, a delivery refused {@code BUSY} (nothing saved) at once with a fresh arrival. One message of
+ * a push can be delivered across the gate's closing ({@link #across}).
  */
 final class FeedAdapter implements Receives {
 
@@ -52,6 +58,8 @@ final class FeedAdapter implements Receives {
     private static final Presented NOTHING = new Presented.Nothing(Presented.Via.of(TYPE, false));
 
     private final AtomicReference<InputScope> live = new AtomicReference<>();
+    /** The message armed to be delivered across the gate's closing; null before {@link #across}. */
+    private volatile @Nullable Across across;
 
     @Override
     public Description describe() {
@@ -75,6 +83,15 @@ final class FeedAdapter implements Receives {
                 return Future.succeededFuture();
             }
         };
+    }
+
+    /**
+     * Arms the next message a pusher of a push takes to be delivered across the gate's closing ({@link Across}), and answers it.
+     */
+    Across across() {
+        Across armed = new Across();
+        across = armed;
+        return armed;
     }
 
     /**
@@ -124,19 +141,29 @@ final class FeedAdapter implements Receives {
         while (true) {
             InputScope input = live.get();
             if (input == null) {   // between two generations: the gate of neither takes it
-                arriveBusy.incrementAndGet();
-                LockSupport.parkNanos(GATE_PAUSE.toNanos());
+                gateClosed(arriveBusy);
                 continue;
             }
             Future<Arrival> arrival = input.arrive(NOTHING);
             arrival.otherwiseEmpty().await();
             if (arrival.failed()) {
                 if (!busy(arrival.cause())) return "arrive failed: " + arrival.cause();
-                arriveBusy.incrementAndGet();
-                LockSupport.parkNanos(GATE_PAUSE.toNanos());
+                gateClosed(arriveBusy);
                 continue;
             }
-            Future<Ack> ack = arrival.result().deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of(body)));
+            Across armed = across;
+            Held held = armed != null && armed.taken.compareAndSet(false, true) ? new Held(new ChunkedReadStream(List.of(body))) : null;
+            Future<Ack> ack = arrival.result().deliver(Headers.empty(), Props.empty(), held != null ? held : new ChunkedReadStream(List.of(body)));
+            if (held != null) {
+                if (ack.isComplete()) {
+                    armed.taken.set(false);   // refused at once: the next message is held instead
+                } else {
+                    ack.onComplete(answered -> armed.answered.tryComplete());
+                    armed.begun.set(true);
+                    armed.released.future().await();
+                    held.go();
+                }
+            }
             ack.otherwiseEmpty().await();
             if (ack.failed()) {
                 if (!busy(ack.cause())) return "delivery failed: " + ack.cause();
@@ -145,6 +172,14 @@ final class FeedAdapter implements Receives {
             }
             return ack.result() instanceof Ack.Accepted ? null : "the flow answered " + ack.result();
         }
+    }
+
+    /** An arrive refused at the closed gate: counted, it releases a held body watched for it, and the next try waits {@link #GATE_PAUSE}. */
+    private void gateClosed(AtomicLong arriveBusy) {
+        arriveBusy.incrementAndGet();
+        Across armed = across;
+        if (armed != null && armed.watching) armed.release();
+        LockSupport.parkNanos(GATE_PAUSE.toNanos());
     }
 
     private static boolean busy(Throwable cause) {
@@ -157,4 +192,101 @@ final class FeedAdapter implements Receives {
      * closed.
      */
     record Pushed(NodeBenchMain.Window window, long refusedBusy, long arriveBusy) {}
+
+    /**
+     * One message of a push delivered across the gate's closing: its delivery begins while the gate is open ({@link #begun}), and
+     * its body is held open until an arrive is refused at the closed gate after {@link #watch}, or until {@link #release}. Only
+     * then does its body end, so the input's last check of the gate, made once the body ended, comes after the gate closed: the
+     * delivery is refused {@code BUSY} and the message pushed again as any other.
+     */
+    static final class Across {
+        private final AtomicBoolean taken = new AtomicBoolean();
+        private final AtomicBoolean begun = new AtomicBoolean();
+        private final Promise<Void> released = Promise.promise();
+        private final Promise<Void> answered = Promise.promise();
+        private volatile boolean watching;
+
+        /** Whether its delivery began: the gate let it in and its body is held. */
+        boolean begun() {
+            return begun.get();
+        }
+
+        /** From now on, an arrive refused at the closed gate releases its body. */
+        void watch() {
+            watching = true;
+        }
+
+        /** Releases its body: it ends now. */
+        void release() {
+            released.tryComplete();
+        }
+
+        /** Completes once its delivery was answered, whatever the answer. */
+        Future<Void> answered() {
+            return answered.future();
+        }
+    }
+
+    /** {@code inner}, a stream that moves only once a data handler is set, with its data handler set only from {@link #go} on. */
+    private static final class Held implements ReadStream<Buffer> {
+        private final ReadStream<Buffer> inner;
+        private @Nullable Handler<Buffer> handler;   // guarded by this: set before go
+        private boolean going;                       // guarded by this
+
+        Held(ReadStream<Buffer> inner) {
+            this.inner = inner;
+        }
+
+        /** Lets the body move: its data handler, set or to come, is handed to {@code inner}. */
+        void go() {
+            Handler<Buffer> h;
+            synchronized (this) {
+                going = true;
+                h = handler;
+            }
+            if (h != null) inner.handler(h);
+        }
+
+        @Override
+        public ReadStream<Buffer> handler(@Nullable Handler<Buffer> h) {
+            synchronized (this) {
+                if (!going) {
+                    handler = h;
+                    return this;
+                }
+            }
+            inner.handler(h);
+            return this;
+        }
+
+        @Override
+        public ReadStream<Buffer> exceptionHandler(@Nullable Handler<Throwable> h) {
+            inner.exceptionHandler(h);
+            return this;
+        }
+
+        @Override
+        public ReadStream<Buffer> endHandler(@Nullable Handler<Void> h) {
+            inner.endHandler(h);
+            return this;
+        }
+
+        @Override
+        public ReadStream<Buffer> pause() {
+            inner.pause();
+            return this;
+        }
+
+        @Override
+        public ReadStream<Buffer> resume() {
+            inner.resume();
+            return this;
+        }
+
+        @Override
+        public ReadStream<Buffer> fetch(long amount) {
+            inner.fetch(amount);
+            return this;
+        }
+    }
 }
