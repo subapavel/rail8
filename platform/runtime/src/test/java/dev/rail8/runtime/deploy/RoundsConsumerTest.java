@@ -1,6 +1,7 @@
 package dev.rail8.runtime.deploy;
 
 import dev.rail8.api.Consumer;
+import dev.rail8.api.Timer;
 import dev.rail8.core.node.Inputs;
 import dev.rail8.core.node.Schedule;
 import dev.rail8.runtime.adapter.InputGate;
@@ -112,6 +113,7 @@ class RoundsConsumerTest {
         volatile BooleanSupplier window;
         volatile boolean blocks;
         volatile Exception throwing;
+        volatile RuntimeException opening;
         final CountDownLatch returns = new CountDownLatch(1);
         final Promise<Void> acks = Promise.promise();
         volatile boolean holdAcks;
@@ -132,6 +134,7 @@ class RoundsConsumerTest {
         @Override public Future<Void> broken() { return broken.future(); }
 
         @Override public Round open(BooleanSupplier open) {
+            if (opening != null) throw opening;
             window = open;
             return new Round() {
                 @Override public void run() throws Exception {
@@ -154,14 +157,19 @@ class RoundsConsumerTest {
         }
     }
 
-    RoundsConsumer generation() {
+    RoundsConsumer generation(Timer timer) {
         return new RoundsConsumer(FLOW, NODE, PLACE, "r1", EVERY, places, () -> Future.succeededFuture(Optional.of(Duration.ZERO)), open -> part,
                 fence::get, Duration.ofSeconds(30), PERIOD, timer, t -> new IllegalStateException("scrubbed: " + t.getMessage()));
     }
 
     /** A generation whose barrier cleared and whose part was built: it claims its place. */
     RoundsConsumer claiming() {
-        RoundsConsumer g = generation();
+        return claiming(timer);
+    }
+
+    /** The same on {@code timer}. */
+    RoundsConsumer claiming(Timer timer) {
+        RoundsConsumer g = generation(timer);
         assertTrue(g.start().succeeded(), "a start takes the place and completes at once");
         until(() -> {
             clock.advance(Duration.ZERO);
@@ -264,6 +272,43 @@ class RoundsConsumerTest {
         part.returns.countDown();
         stopped.await();
         assertTrue(log.contains("release 7 DONE"));
+    }
+
+    @Test
+    void aStallFiringAsTheRoundReturnsIsNoErrorAndLeavesNoStall() {
+        Timer late = (delay, task) -> {   // a cancel that comes too late: the task already started, as a real timer's can
+            timer.schedule(delay, task);
+            return () -> false;
+        };
+        RoundsConsumer g = claiming(late);
+        part.blocks = true;
+        part.holdAcks = true;
+        g.granted(new Inputs.Holding(PLACE, 7), ROUND);
+        until(() -> log.contains("round window true"), "the round runs");
+        fence.set(false);
+        clock.advance(PERIOD);   // the watch reads the closed fence: the window closes and the stall is armed
+        part.returns.countDown();
+        until(() -> log.contains("close"), "the round returned");
+        clock.advance(RoundsConsumer.STALL);   // the stall fires after the round returned
+        part.acks.complete();
+        until(() -> log.contains("release 7 DONE"), "released; log " + log);
+        assertTrue(at(Level.SEVERE).isEmpty(), "a round that returned is no stall: " + at(Level.SEVERE));
+        assertEquals(null, g.stalled(), "no stall is left for the next generation's refusal");
+    }
+
+    @Test
+    void aThrowOfThePlatformsOwnCodeAroundTheRoundStillReleasesTheHoldingFailedAndItClaimsAgain() {
+        RoundsConsumer g = claiming();
+        part.opening = new IllegalStateException("no window");
+        g.granted(new Inputs.Holding(PLACE, 7), ROUND);
+        until(() -> log.contains("release 7 FAILED"), "released failed; log " + log);
+        assertEquals("java.lang.IllegalStateException: scrubbed: no window", results.getFirst().error());
+        until(g::claiming, "it claims again");
+        part.opening = null;
+        g.granted(new Inputs.Holding(PLACE, 8), ROUND);
+        until(() -> log.contains("release 8 DONE"), "the next round runs; log " + log);
+        assertEquals(List.of("start", "release 7 FAILED", "round window true", "returned window true", "close", "release 8 DONE"), log,
+                "the next round runs as any");
     }
 
     @Test
