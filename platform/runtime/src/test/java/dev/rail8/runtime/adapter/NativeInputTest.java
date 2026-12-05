@@ -424,6 +424,16 @@ class NativeInputTest {
         }, Map.of("topic", "t")).start();
         built.otherwiseEmpty().await();
         assertEquals("hear", Stamps.scheme(thrown));
+        PhrasedException unbuilt = new PhrasedException(Phrase.of("unbuilt", "no receive part"), Fault.Kind.INVALID);
+        Receives refusing = new Receives() {
+            @Override public Description describe() { return listening(); }
+            @Override public Receive receive(InputScope input) { throw unbuilt; }
+        };
+        Future<Void> refused = ((NativeConsumer) new AdapterComponent(refusing, listening(), new dev.rail8.api.plugin.ComponentContext(vertx, rt.blobs(),
+                rt.ids(), rt.timer(), rt.clock(), dev.rail8.api.plugin.HttpIngress.NONE)).consumer(new Inbound("pkg/in", Optional.empty(), Map.of("topic", "t"), 1024), flow)).start();
+        refused.otherwiseEmpty().await();
+        assertSame(unbuilt, refused.cause());
+        assertEquals("hear", Stamps.scheme(unbuilt));
 
         NackException refused = new NackException(Phrase.of("refused", "the flow refused it"), false);
         NativeConsumer consumer = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t"), e -> Future.failedFuture(refused));

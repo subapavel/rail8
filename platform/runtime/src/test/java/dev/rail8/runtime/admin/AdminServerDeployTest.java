@@ -856,11 +856,7 @@ class AdminServerDeployTest {
         return p;
     }
 
-    /**
-     * A redeploy whose start fails rolls back and answers 500
-     * {@code {error, problems}} — the error names the version that did not start and the one that runs again, each problem is a
-     * line, one names the flow and the cause — and GET /admin/flows and /admin/packages list what ran before, every flow RUNNING.
-     */
+    /** A first deploy whose start failed with a phrased failure answers 500 with the phrase as its {@code cause}. */
     @Test
     void aFirstDeployWhoseStartFailedWithAPhraseAnswersItAsTheCause() throws Exception {
         doors.failStartOf("shop/orders", new PhrasedException(Phrase.of("portTaken", "the port {port} is taken", "port", 8080), Fault.Kind.DOWNSTREAM));
@@ -874,6 +870,11 @@ class AdminServerDeployTest {
                 .put("values", new JsonObject().put("port", 8080)).put("refs", new JsonObject()), failed.json().getJsonObject("cause"));
     }
 
+    /**
+     * A redeploy whose start fails rolls back and answers 500
+     * {@code {error, problems}} — the error names the version that did not start and the one that runs again, each problem is a
+     * line, one names the flow and the cause — and GET /admin/flows and /admin/packages list what ran before, every flow RUNNING.
+     */
     @Test
     void failedStart500HasProblems() throws Exception {
         assertJson(200, deploy(ordersAndPing("1.0.0", "v1")), "fixture: v1");
