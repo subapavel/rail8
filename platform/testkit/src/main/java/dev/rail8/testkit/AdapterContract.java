@@ -598,8 +598,8 @@ public abstract class AdapterContract {
 
     /**
      * Two flows send through one connection; one send is cut at its deadline; the connection's version changes, so a fresh
-     * part is built and the old generation closed; then the cut send's late completion arrives. The late outcome changes
-     * nothing, the old part closes once, and both flows keep sending through the fresh part.
+     * part is built; then the cut send's late completion arrives. The late outcome changes nothing: neither part reports a
+     * break and none closes; both flows keep sending through the fresh part; the old part closes once, when it is closed.
      */
     @Test
     public void aCutSendsLateCompletionAcrossAVersionChangeChangesNothing() {
@@ -615,19 +615,19 @@ public abstract class AdapterContract {
         Future<Envelope> cut = old.send(message(SEND_FLOW, "cut"), STEP, sendSettings(), MAX_BYTES, within(Duration.ofSeconds(5)));
         waitFor(() -> partner.received().size() == 3, "the send reached the partner");
         rt.clock().advance(Duration.ofSeconds(6));
-        Throwable cause = settled(cut).cause();
-        assertTrue(assertInstanceOf(NackException.class, cause).retryable(), "the cut send fails retryably");
+        assertTrue(assertInstanceOf(NackException.class, settled(cut).cause()).retryable(), "the cut send fails retryably");
 
         SendRun fresh = build(adapter);   // the connection's version changed
-        Future<Void> closing = old.close();
-        partner.release();
-        assertTrue(settled(closing).succeeded(), "the old part closes once its last send settled");
-        assertEquals(1, adapter.closes.get(), "the old part is closed once");
-        assertSame(cause, cut.cause(), "the late outcome changes nothing");
-
+        partner.release();                // the cut send's late completion arrives
         assertTrue(settled(dispatched(fresh, message(SEND_FLOW, "third"))).succeeded(), "the first flow sends through the fresh part");
         assertTrue(settled(dispatched(fresh, message(OTHER_SEND_FLOW, "fourth"))).succeeded(), "the second flow sends through the fresh part");
         assertEquals(5, partner.received().size(), "every send reached the partner once");
+        assertFalse(old.broken(), "the late completion reports no break of the old part");
+        assertFalse(fresh.broken(), "nor of the fresh one");
+        assertEquals(0, adapter.closes.get(), "no part is closed before it is asked to");
+
+        assertTrue(settled(old.close()).succeeded(), "the old part closes after its last send");
+        assertEquals(1, adapter.closes.get(), "the old part is closed once");
         closed(fresh);
         assertEquals(2, adapter.closes.get(), "each part is closed once");
     }
@@ -1059,7 +1059,6 @@ public abstract class AdapterContract {
         @Override
         public Send send(ConnectionScope connection) {
             Send part = adapter.send(connection);
-            if (part == null) return null;
             return new Send() {
                 @Override public Future<Envelope> send(Envelope out, Use use, Dispatch message) { return part.send(out, use, message); }
 
