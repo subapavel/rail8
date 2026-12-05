@@ -10,6 +10,7 @@ import dev.rail8.api.Props;
 import dev.rail8.api.Views;
 import dev.rail8.api.adapter.Dispatch;
 import dev.rail8.api.adapter.Exchange;
+import dev.rail8.core.flow.Stamps;
 import io.vertx.core.Completable;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -135,7 +136,7 @@ final class NativeDispatch implements Dispatch, Completable<Envelope> {
     public void complete(@Nullable Envelope result, @Nullable Throwable failure) {
         settled();
         if (failure != null) {   // try: a future of the adapter's that calls its handler twice changes nothing
-            outcome.tryFail(failure);
+            outcome.tryFail(Stamps.stamp(failure, from.type()));
         } else if (result != null && result == produced) {
             outcome.tryComplete(result);
         } else {

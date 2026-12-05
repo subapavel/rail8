@@ -8,6 +8,8 @@ import dev.rail8.api.Secret;
 import dev.rail8.api.Services;
 import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
 import dev.rail8.core.node.FencedException;
 
 import java.net.URLEncoder;
@@ -294,7 +296,8 @@ public final class FlowSecrets {
      * value leaves as thrown, and so does an {@link Error}, an {@link InterruptedException}, a {@link FencedException} and a
      * {@link RunStoppedException}. Otherwise the failure is a copy: a {@link NackException} stays one with the same retry
      * answer, a {@link Fault} keeps its kind, any other failure stays unclassified, and every link of its causes and
-     * suppressed failures is copied the same way, each with its class name shown and its stack frames kept.
+     * suppressed failures is copied the same way, each with its class name shown and its stack frames kept. A failure's
+     * phrase is kept on its copy, scrubbed the same way, and so is the scheme it was stamped with ({@link Stamps}).
      */
     Stage scrubbing(Stage stage) {
         Objects.requireNonNull(stage, "stage");
@@ -428,6 +431,11 @@ public final class FlowSecrets {
         if (t == null || !seen.add(t)) return false;
         String text = t.toString();
         for (String value : values.keySet()) if (text.contains(value)) return true;
+        Phrase phrase = t instanceof Phrased p ? p.phrase() : null;
+        if (phrase != null) {   // its template, its values and its cause, which its message may not show
+            String parts = String.valueOf(phrase.toJson());
+            for (String value : values.keySet()) if (parts.contains(value)) return true;
+        }
         if (holds(t.getCause(), values, seen)) return true;
         for (Throwable s : t.getSuppressed()) if (holds(s, values, seen)) return true;
         return false;
@@ -438,13 +446,16 @@ public final class FlowSecrets {
         Throwable done = copies.get(t);
         if (done != null) return done;
         Throwable copy;
+        Phrase phrase = t instanceof Phrased p ? p.phrase() : null;
+        Phrase scrubbed = phrase == null ? null : phrase.scrubbed(text -> replaced(text, values));
         if (t instanceof NackException nack) {
-            copy = new NackException(replaced(nack.reason(), values), nack.retryable());
+            copy = scrubbed == null ? new NackException(replaced(nack.reason(), values), nack.retryable()) : new NackException(scrubbed, nack.retryable());
         } else if (t instanceof Fault fault) {
-            copy = new ScrubbedFault(t.getClass().getName(), replaced(t.getLocalizedMessage(), values), fault.kind());
+            copy = new ScrubbedFault(t.getClass().getName(), replaced(t.getLocalizedMessage(), values), scrubbed, fault.kind());
         } else {
-            copy = new ScrubbedException(t.getClass().getName(), replaced(t.getLocalizedMessage(), values));
+            copy = new ScrubbedException(t.getClass().getName(), replaced(t.getLocalizedMessage(), values), scrubbed);
         }
+        Stamps.carry(t, copy);
         copies.put(t, copy);
         copy.setStackTrace(t.getStackTrace());
         Throwable cause = copy(t.getCause(), values, copies);
@@ -480,13 +491,20 @@ public final class FlowSecrets {
         throw (T) failure;
     }
 
-    /** A copy of an unclassified failure: its class name and its message, values replaced. */
-    static class ScrubbedException extends RuntimeException {
+    /** A copy of an unclassified failure: its class name, its message and its phrase, values replaced. */
+    static class ScrubbedException extends RuntimeException implements Phrased {
         private final String type;
+        private final Phrase phrase;
 
-        ScrubbedException(String type, String message) {
+        ScrubbedException(String type, String message, Phrase phrase) {
             super(message);
             this.type = type;
+            this.phrase = phrase == null || phrase.malformed() ? null : phrase;
+        }
+
+        @Override
+        public Phrase phrase() {
+            return phrase;
         }
 
         /** As the failure's own: its class name, then its message. */
@@ -501,8 +519,8 @@ public final class FlowSecrets {
     static final class ScrubbedFault extends ScrubbedException implements Fault {
         private final Kind kind;
 
-        ScrubbedFault(String type, String message, Kind kind) {
-            super(type, message);
+        ScrubbedFault(String type, String message, Phrase phrase, Kind kind) {
+            super(type, message, phrase);
             this.kind = kind;
         }
 

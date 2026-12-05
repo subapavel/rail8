@@ -13,6 +13,9 @@ import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
+import dev.rail8.api.text.PhrasedException;
 import dev.rail8.core.cache.InMemoryCache;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.dlq.ParkedException;
@@ -247,6 +250,50 @@ class FlowBuilderSecretsTest {
                 () -> build(builder(leaking(value -> new Invalid("bad " + value))), "sync", List.of(step("leak", "leak", REFERENCE))).apply(in())));
         assertEquals(Fault.Kind.INVALID, invalid.kind());
         assertEquals(Invalid.class.getName() + ": bad " + REFERENCE, invalid.toString());
+    }
+
+    @Test
+    void aNackKeepsItsPhraseScrubbedAndItsReasonAsBefore() {
+        NackException nack = assertInstanceOf(NackException.class, assertThrows(RuntimeException.class,
+                () -> build(builder(leaking(value -> new NackException(Phrase.of("refused", "401 for {token}", "token", value), true))), "sync",
+                        List.of(step("leak", "leak", REFERENCE))).apply(in())));
+        assertEquals("401 for " + REFERENCE, nack.reason());
+        assertEquals(REFERENCE, nack.phrase().values().get("token"));
+        assertEquals(Phrase.COMPONENT, nack.phrase().namespace());
+    }
+
+    @Test
+    void aPhrasedFaultAndAnUnclassifiedPhrasedFailureKeepTheirPhraseScrubbed() {
+        Throwable fault = assertThrows(RuntimeException.class, () -> build(builder(leaking(value -> new PhrasedException(
+                Phrase.of("bad", "bad {token}", "token", value), Fault.Kind.INVALID))), "sync", List.of(step("leak", "leak", REFERENCE))).apply(in()));
+        assertEquals(Fault.Kind.INVALID, assertInstanceOf(Fault.class, fault).kind());
+        assertEquals("bad " + REFERENCE, assertInstanceOf(Phrased.class, fault).phrase().english());
+        Throwable plain = assertThrows(RuntimeException.class, () -> build(builder(leaking(value -> new Unclassified(
+                Phrase.of("odd", "odd {token}", "token", value)))), "sync", List.of(step("leak", "leak", REFERENCE))).apply(in()));
+        assertEquals(Unclassified.class.getName() + ": odd " + REFERENCE, plain.toString());
+        assertEquals(REFERENCE, assertInstanceOf(Phrased.class, plain).phrase().values().get("token"));
+    }
+
+    @Test
+    void aValueOnlyThePhrasesCauseHoldsIsScrubbedToo() {
+        Throwable thrown = assertThrows(RuntimeException.class, () -> build(builder(leaking(value -> new PhrasedException(
+                Phrase.of("outer", "the call failed").because(Phrase.of("inner", "with {token}", "token", value)), Fault.Kind.DOWNSTREAM))),
+                "sync", List.of(step("leak", "leak", REFERENCE))).apply(in()));
+        assertEquals(REFERENCE, assertInstanceOf(Phrased.class, thrown).phrase().cause().orElseThrow().values().get("token"));
+    }
+
+    @Test
+    void theCopyKeepsTheStampOfItsOriginal() {
+        Throwable thrown = assertThrows(RuntimeException.class, () -> build(builder(leaking(value -> Stamps.stamp(new NackException(
+                Phrase.of("refused", "401 for {token}", "token", value), true), "http"))), "sync", List.of(step("leak", "leak", REFERENCE))).apply(in()));
+        assertEquals("http", Stamps.scheme(thrown));
+    }
+
+    /** An unclassified failure with a phrase. */
+    static final class Unclassified extends RuntimeException implements Phrased {
+        private final Phrase phrase;
+        Unclassified(Phrase phrase) { super(phrase.english()); this.phrase = phrase; }
+        @Override public Phrase phrase() { return phrase; }
     }
 
     @Test

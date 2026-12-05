@@ -8,6 +8,7 @@ import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Send;
 import dev.rail8.api.adapter.Use;
 import dev.rail8.core.flow.FlowDefinition;
+import dev.rail8.core.flow.Stamps;
 import dev.rail8.core.flow.StepUse;
 import dev.rail8.core.flow.UseProducer;
 import io.vertx.core.Future;
@@ -127,7 +128,7 @@ final class NativeProducer implements dev.rail8.api.Producer, UseProducer, SendG
             sent = part.send(dispatch.out(), use, dispatch);
         } catch (RuntimeException | Error thrown) {   // an Error of the adapter's code too: the send must still count as settled
             dispatch.settled();
-            return Future.failedFuture(thrown);
+            return Future.failedFuture(Stamps.stamp(thrown, type));
         }
         if (sent == null) {
             dispatch.settled();
