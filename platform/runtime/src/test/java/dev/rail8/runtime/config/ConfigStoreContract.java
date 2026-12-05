@@ -4054,6 +4054,11 @@ abstract class ConfigStoreContract {
         assertEquals("Our biggest customer.", read(a, acme).json().getString("description"));
         assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), read(a, erp).json().getJsonObject("partner"));
         assertEquals("REST API", read(a, rest).json().getString("name"));
+        activate(a, BOTH, erp);
+        activate(a, BOTH, rest);
+        Map<String, String> again = new java.util.TreeMap<>();
+        exported(a, EVERYTHING).files().forEach(f -> again.put(f.path(), f.text()));
+        assertEquals(texts, again, "the imported partner, which no activation puts in force, goes out with the rest");
         assertEquals("unchanged", object(dryRun(a, EVERYTHING, files), erp).getString("change"));
         refused(409, "partner-in-use", () -> a.store.write(BOTH, acme, new Change.Remove(etag(a, acme))));
         system(a, "CRM", Optional.of(acme));
@@ -4067,11 +4072,14 @@ abstract class ConfigStoreContract {
     }
 
     @Test
-    void theImportListsANameMissingTakenOrAPartnerMissing() {
+    void theImportListsANameMissingTakenOrAPartnerMissingOrRemoved() {
         Node a = node("a");
         Ref acme = partner(a, "ACME");
         system(a, "ERP", Optional.of(acme));
+        removeInForce(a, partner(a, "Gone"));
         List<ConfigStore.File> files = List.of(
+                new ConfigStore.File("partner/gone.yaml", "schemaVersion: 1\nkind: environment.partner\nkey: gone\nname: Gone\n"),
+                new ConfigStore.File("system/left.yaml", "schemaVersion: 2\nkind: environment.system\nkey: left\nname: Left\npartner: gone\ninstanceName: L\n"),
                 new ConfigStore.File("system/old.yaml", "schemaVersion: 1\nkind: environment.system\nkey: old\ninstanceName: Old\n"),
                 new ConfigStore.File("system/copy.yaml", "schemaVersion: 2\nkind: environment.system\nkey: copy\nname: erp\npartner: acme\ninstanceName: Copy\n"),
                 new ConfigStore.File("system/lost.yaml", "schemaVersion: 2\nkind: environment.system\nkey: lost\nname: Lost\npartner: nobody\ninstanceName: Lost\n"),
@@ -4086,6 +4094,6 @@ abstract class ConfigStoreContract {
             codes.put(p.getString("path"), p.getString("code"));
         }
         assertEquals(Map.of("system/old.yaml", "name-missing", "system/copy.yaml", "name-taken", "system/lost.yaml", "partner-missing",
-                "system/twin-b.yaml", "name-taken"), codes, plan.encode());
+                "system/twin-b.yaml", "name-taken", "system/left.yaml", "partner-missing"), codes, plan.encode());
     }
 }

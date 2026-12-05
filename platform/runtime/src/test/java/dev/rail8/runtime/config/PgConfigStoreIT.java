@@ -406,6 +406,29 @@ class PgConfigStoreIT extends ConfigStoreContract {
         assertNull(read(a, crm).json().getValue("partner"));
     }
 
+    @Test
+    void aDeploysRecordCannotCommitWhileAMoveHoldsTheStoreSoTheMoveNeverMissesAFlowThatUsesTheSystem() {
+        AtomicBoolean armed = new AtomicBoolean();
+        java.util.concurrent.atomic.AtomicReference<Object> record = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.Callable<Object> deploy = () -> pool.withTransaction(c -> c.query("select generation from config_store for share nowait")
+                .execute().compose(locked -> c.preparedQuery("insert into deployment_connection_uses (deployment, flow, step, connection, adapter,"
+                        + " direction, address) values ('pkg', 'orders/send', 'out', 'erp/rest', 'web', 'out', true)").execute())).await();
+        rowsOf = rows -> after(rows, Set.of("row"), () -> armed.compareAndSet(true, false), () -> record.set(attempt(deploy)));
+        Node a = node("a");
+        Ref acme = partner(a, "ACME");
+        Ref erp = system(a, "ERP", Optional.empty());
+        assertEquals("erp", erp.key());
+        String etag = etag(a, erp);
+        armed.set(true);
+        write(a, CONNECTIONS, erp, move(etag, Optional.of(acme)));
+        assertFalse(armed.get(), "the deploy's record was tried while the move held the system's row");
+        assertTrue(record.get() instanceof PgException pg && "55P03".equals(pg.getSqlState()),
+                "the move holds config_store, so the deploy's record, which takes it for share, does not commit before it: " + record.get());
+
+        assertFalse(attempt(deploy) instanceof Exception, "once the move committed the record commits");
+        refused(409, "system-in-use", () -> a.store.write(CONNECTIONS, erp, move(etag(a, erp), Optional.empty())));
+    }
+
     /**
      * {@code rows}, whose transactions run {@code then} once {@code armed}, after their first read of the deployment's tables,
      * and disarm.
