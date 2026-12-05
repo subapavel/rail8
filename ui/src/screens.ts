@@ -24,6 +24,12 @@ export interface Screen {
   action?: string;
   render: (open: (screen: Screen) => void) => ReactNode;
   unsaved?: () => UnsavedChanges | null;
+  /**
+   * The tab that shows part of what the screen shows, for a link from another screen, such as Home: the screen narrowed
+   * to `focus`'s fields, or the tab of one of its objects. Each screen names the fields it takes; null for a focus it
+   * does not take.
+   */
+  focus?: (focus: Readonly<Record<string, string>>) => Screen | null;
 }
 
 /** What a screen with unsaved changes gives the shell, so that closing its tab can save them first. */

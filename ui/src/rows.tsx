@@ -103,6 +103,7 @@ const KIND_ICONS = {
   value: FieldStringOutlined,
   credentials: IdcardOutlined,
   keyPair: FileProtectOutlined,
+  token: KeyOutlined,
   flow: ApartmentOutlined,
   endpoint: ApiOutlined,
   mapping: SwapOutlined,

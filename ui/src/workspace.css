@@ -86,11 +86,20 @@ body {
 .rail8-panel h2 {
   font-size: var(--ant-font-size-heading-4);
 }
-.rail8-launch.ant-card-grid {
-  width: 25%;
+/* a count of Home that opens what it counts: in the size of its statistic */
+.rail8-count.ant-btn {
+  font-size: inherit;
 }
-.rail8-launch .rail8-link {
-  font-weight: var(--ant-font-weight-strong);
+/* a card of Home as tall as the other cards of its row */
+.rail8-fill-height.ant-card {
+  height: 100%;
+}
+/* a bar of Home's chart of the hours: an equal share of the width, and its outline when it has the focus */
+.rail8-bar {
+  flex: 1;
+}
+.rail8-bar:focus-visible {
+  outline: var(--ant-line-width-focus) solid var(--ant-color-primary-border);
 }
 .rail8-link.ant-btn {
   height: auto;
