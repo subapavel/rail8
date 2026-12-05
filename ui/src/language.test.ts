@@ -25,9 +25,9 @@ const TRANSLATED_TERMS = [
 
 /**
  * Texts that name a connection, with the word for Connection translated as the Systems screen translates it: a step of a
- * message that sent through a connection, and the warning about connections whose certificates have ended.
+ * message that sent through a connection.
  */
-const NAMING_A_CONNECTION = ['frame.certificates.description', 'messages.step.connectionOf', 'messages.step.connectionOfPartner'];
+const NAMING_A_CONNECTION = ['messages.step.connectionOf', 'messages.step.connectionOfPartner'];
 
 /** Texts about a package's changes and their dialogs, which say what a file is without git's index. */
 const CHANGES = /^packages\.(note|commit\.note|commit\.reloaded|discard)\./;
