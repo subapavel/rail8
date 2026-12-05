@@ -1,9 +1,10 @@
 import { CloudDownloadOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { ProCard, ProTable } from '@ant-design/pro-components';
-import { Alert, Badge, Button, Empty, Flex, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Empty, Flex, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { GitCredentialsAlert } from '../GitCredentialsAlert';
 import { useText } from '../language';
+import { StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import type { PackageList as Listed, PackageRow, PackagesApi } from './api';
@@ -198,7 +199,7 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
             {
               title: t('packages.changes'),
               key: 'changed',
-              render: (_, row) => (row.changed === 0 ? '-' : <Badge status="warning" text={t('packages.list.changed', { count: row.changed })} />),
+              render: (_, row) => (row.changed === 0 ? '-' : <StateTag status="warning" text={t('packages.list.changed', { count: row.changed })} />),
             },
           ]}
         />
