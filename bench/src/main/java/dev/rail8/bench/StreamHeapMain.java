@@ -269,13 +269,13 @@ public final class StreamHeapMain {
      */
     static Map<String, byte[]> streamPackage(long maxBodyBytes, int echo) {
         Map<String, byte[]> files = new TreeMap<>();
-        files.put("package.yaml", NodeBenchMain.yaml(NodeBenchMain.doc("package").put("name", "bench").put("version", "0.1.0")));
+        files.put("package.yaml", NodeBenchMain.yaml(NodeBenchMain.doc("package").put("title", "Bench").put("name", "bench").put("version", "0.1.0")));
         files.put("endpoints/in.yaml", NodeBenchMain.yaml(NodeBenchMain.doc("endpoint").put("id", "in").put("scheme", "http").put("direction", "in")
                 .put("config", new JsonObject().put("address", "/in"))));
         files.put("endpoints/partner.yaml", NodeBenchMain.yaml(NodeBenchMain.doc("endpoint").put("id", "partner").put("scheme", "http")
                 .put("direction", "out").put("config", new JsonObject().put("url", "http://127.0.0.1:" + echo + "/echo")
                         .put("maxBodyBytes", maxBodyBytes).put("poolSize", 1))));
-        files.put("flows/stream-heap.yaml", NodeBenchMain.yaml(NodeBenchMain.doc("flow").put("id", "stream-heap").put("version", "0.1.0")
+        files.put("flows/stream-heap.yaml", NodeBenchMain.yaml(NodeBenchMain.doc("flow").put("title", "Stream heap").put("id", "stream-heap").put("version", "0.1.0")
                 .put("from", new JsonObject().put("endpoint", "in")).put("delivery", new JsonObject().put("mode", "sync"))
                 .put("recording", new JsonObject().put("level", "all").put("payload", "keep"))
                 .put("limits", new JsonObject().put("maxBodyBytes", maxBodyBytes).put("maxInFlight", 4))
