@@ -28,7 +28,7 @@ describe('the route of a flow', () => {
     expect(routeOf(text, context, en)).toEqual({ from: ['http-in'], steps: ['validate', 'enrich', 'xslt', 'partner'], to: ['partner-domestic', 'partner-foreign', 'audit'] });
   });
 
-  it('names the connections of a flow of schemaVersion 2, the flow a direct address calls, and else the adapter', () => {
+  it('names the connections of a flow of schemaVersion 2 by their names and systems, the flow a direct address calls, and else the adapter', () => {
     const text = [
       'schemaVersion: 2',
       'kind: flow',
@@ -41,7 +41,13 @@ describe('the route of a flow', () => {
       '',
     ].join('\n');
     const served = { ...context, flows: [{ path: 'demo/flows/order-partner.yaml', id: 'order-partner', mode: 'sync' as const, address: '/orders' }] };
-    expect(routeOf(text, served, en)).toEqual({ from: ['billing/sftp'], steps: ['erp', 'order', 'audit'], to: ['acme/erp/rest', 'order-partner', 'direct'] });
+    expect(routeOf(text, served, en)).toEqual({ from: ['sftp of billing'], steps: ['erp', 'order', 'audit'], to: ['rest of erp (acme)', 'order-partner', 'direct'] });
+  });
+
+  it('names a sender of schemaVersion 2 without a connection by its adapter, never as the flow its own address serves', () => {
+    const text = ['schemaVersion: 2', 'kind: flow', 'id: check', 'from: { adapter: direct, settings: { address: /check } }', 'steps:', '  - { type: jq, name: pick, filter: . }', ''].join('\n');
+    const served = { ...context, flows: [{ path: 'demo/flows/check.yaml', id: 'check', mode: 'sync' as const, address: '/check' }] };
+    expect(routeOf(text, served, en)).toEqual({ from: ['direct'], steps: ['pick'], to: [] });
   });
 
   it('leaves out an end the flow does not name', () => {
