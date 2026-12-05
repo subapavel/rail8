@@ -4,10 +4,12 @@ import dev.rail8.api.plugin.AdminService;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.plugin.Plugins;
+import dev.rail8.runtime.time.VertxTimer;
 import io.vertx.core.Vertx;
 import io.vertx.core.VertxOptions;
 
 import java.io.PrintStream;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -25,6 +27,8 @@ import java.util.concurrent.Executors;
 public final class Main {
 
     private static final System.Logger LOG = System.getLogger(Main.class.getName());
+    /** The longest a stopping node waits for its adapters' end before it closes Vert.x. */
+    static final Duration ADAPTERS_END = Duration.ofSeconds(10);
 
     private Main() {}
 
@@ -110,8 +114,7 @@ public final class Main {
             return new Started(0, Optional.of(node), Optional.of(vertx), Optional.of(plugins));
         } catch (ExecutionException | InterruptedException failed) {
             err.println("rail8: the node did not start: " + oneLine(failed));
-            vertx.close().await();
-            plugins.close();
+            close(vertx, plugins);
             return new Started(1, Optional.empty(), Optional.empty(), Optional.empty());
         }
     }
@@ -122,21 +125,31 @@ public final class Main {
     }
 
     /**
-     * Closes {@code node}, then {@code vertx} even when the node's close failed, then {@code plugins}' class loaders, once nothing
-     * of theirs runs; the node's failure reaches the caller. Call it on a virtual thread.
+     * Closes {@code node}, then ends {@code plugins}' adapters while {@code vertx} still runs, waiting at most
+     * {@link #ADAPTERS_END} for them, then closes {@code vertx}, then the plugins' class loaders, once nothing of theirs runs;
+     * each step also when the one before failed, and the node's failure reaches the caller. Call it on a virtual thread.
      */
     static Runnable stopper(Node node, Vertx vertx, Plugins plugins) {
         return () -> {
             try {
                 node.close();
             } finally {
-                try {
-                    vertx.close().await();
-                } finally {
-                    plugins.close();
-                }
+                close(vertx, plugins);
             }
         };
+    }
+
+    /** Ends {@code plugins}' adapters, waiting at most {@link #ADAPTERS_END}, then closes {@code vertx}, then {@code plugins}. */
+    private static void close(Vertx vertx, Plugins plugins) {
+        try {
+            plugins.end(new VertxTimer(vertx), ADAPTERS_END).await();
+        } finally {
+            try {
+                vertx.close().await();
+            } finally {
+                plugins.close();
+            }
+        }
     }
 
     /** {@code failure}'s message on one line: a message with line breaks (Flyway's, say) still makes one stderr line. */

@@ -600,6 +600,56 @@ public final class PluginFixtures {
         @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
     }
 
+    /** The system property under which {@link HeldEnd}'s {@code end()} puts the promise its answer waits on. */
+    public static final String HELD_END = "rail8.fixture.held.end";
+    /** The system property {@link HeldEnd}'s {@code end()} appends {@code held} to. */
+    public static final String HELD_ENDED = "rail8.fixture.held.ended";
+
+    /**
+     * An adapter of type {@code held} whose {@code end} appends {@code held} to {@link #HELD_ENDED} and answers once the promise
+     * it puts under {@link #HELD_END} completes.
+     */
+    public static final class HeldEnd implements Receives {
+        @Override public Description describe() { return hook("held"); }
+
+        @Override public Future<Void> end() {
+            System.setProperty(HELD_ENDED, System.getProperty(HELD_ENDED, "") + "held;");
+            Promise<Void> ends = Promise.promise();
+            System.getProperties().put(HELD_END, ends);
+            return ends.future();
+        }
+
+        @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
+    }
+
+    /** The system property {@link RunningEnd}'s {@code end()} sets to what it found its Vert.x doing. */
+    public static final String RUNNING_END = "rail8.fixture.running.end";
+
+    /**
+     * An adapter of type {@code running} whose {@code end} runs a task on the Vert.x it was begun over and sets
+     * {@link #RUNNING_END} to {@code ran} once that task ran, or to why it did not.
+     */
+    public static final class RunningEnd implements Receives {
+        private volatile Vertx vertx;
+
+        @Override public Description describe() { return hook("running"); }
+
+        @Override public void begin(AdapterScope scope) { vertx = scope.vertx(); }
+
+        @Override public Future<Void> end() {
+            try {
+                return vertx.executeBlocking(() -> "ran")
+                        .onComplete(ran -> System.setProperty(RUNNING_END, ran.succeeded() ? ran.result() : "failed: " + ran.cause()))
+                        .mapEmpty();
+            } catch (RuntimeException refused) {
+                System.setProperty(RUNNING_END, "refused: " + refused);
+                return Future.failedFuture(refused);
+            }
+        }
+
+        @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
+    }
+
     /** A second adapter of type {@code hook}. */
     public static final class HookAgain implements Receives {
         @Override public Description describe() { return hook("hook"); }
