@@ -358,7 +358,9 @@ system a connection names must be there and not removed, else 422 `invalid`, fie
 **Name.** A rename takes only the row lock. A move of a system to another partner (`partner: null` takes it out of any
 partner; `partner` on another kind is 400) takes `config_store` `for update` first, and is 409 `system-in-use`, with
 detail `flows`, while a deployed flow uses a connection of the system, and 422 `invalid`, field `partner`, when the new
-partner is unknown or removed. A change is written at once: no draft, no activation, no new generation, no notice. It
+partner is unknown or removed. A flow uses a connection from the commit of its deployment's record (its rows in
+`deployment_connection_uses`) until the record that undeploys it commits: the move reads those rows, and a deploy's
+record takes `config_store` `for share`, so a deploy and a move never interleave. A change is written at once: no draft, no activation, no new generation, no notice. It
 raises the revision, so the `etag` changes, and a save or an activation that read the object before is 412 `changed`. It
 writes one history row, `name`, or `move` when the partner changes, with a diff of the fields (a partner's diff shows
 partner names), and one audit row `config.name` with detail `changed` (the fields) and `name`. A change that changes
