@@ -1,12 +1,14 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { opened } from '../../motion-test';
 import { SimulationDialog } from './SimulationDialog';
 
 let host: HTMLElement;
 let root: Root;
 
-function mount(initiallyOpen = true, startLabel = 'Validate', endLabel = 'Send invoice', stepCount = 2) {
+/** Shows the dialog under a button that opens it again; returns once it has finished opening, when it starts open. */
+async function mount(initiallyOpen = true, startLabel = 'Validate', endLabel = 'Send invoice', stepCount = 2) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -15,6 +17,7 @@ function mount(initiallyOpen = true, startLabel = 'Validate', endLabel = 'Send i
     <SimulationDialog open={open} onClose={() => render(false)} startLabel={startLabel} endLabel={endLabel} stepCount={stepCount} />
   </>);
   render(initiallyOpen);
+  if (initiallyOpen) await opened(dialog());
 }
 
 afterEach(() => { root?.unmount(); host?.remove(); });
@@ -25,7 +28,7 @@ const button = (name: string) => dialog().getByRole('button', { name, exact: tru
 const field = (name: string) => dialog().getByRole('textbox', { name, exact: true });
 
 test('previews the chosen range and all four parts of the input, and keeps the draft when reopened', async () => {
-  mount();
+  await mount();
   await expect.element(dialog()).toMatchTextContent('Validate');
   await expect.element(dialog()).toMatchTextContent('Send invoice');
   await field('Message body').fill('<order id="41"/>');
@@ -50,6 +53,7 @@ test('previews the chosen range and all four parts of the input, and keeps the d
   await button('Close preview').click();
   await expect.element(dialog()).not.toBeInTheDocument();
   await page.getByRole('button', { name: 'Open input' }).click();
+  await opened(dialog());
   await tab('Body').click();
   await expect.element(field('Message body')).toHaveValue('<order id="41"/>');
   await tab('Attachments').click();
@@ -57,9 +61,10 @@ test('previews the chosen range and all four parts of the input, and keeps the d
 });
 
 test('names a single step once and returns keyboard focus to the opener on Escape', async () => {
-  mount(false, 'Validate', 'Validate', 1);
+  await mount(false, 'Validate', 'Validate', 1);
   const opener = page.getByRole('button', { name: 'Open input' });
   await opener.click();
+  await opened(dialog());
   await expect.element(dialog()).toMatchTextContent('Validate');
   await expect.element(dialog()).not.toMatchTextContent('Validate → Validate');
   await field('Message body').click();
@@ -69,12 +74,12 @@ test('names a single step once and returns keyboard focus to the opener on Escap
 });
 
 test('shows both bounds when a multi-step range starts and ends with the same label', async () => {
-  mount(true, 'Validate', 'Validate', 2);
+  await mount(true, 'Validate', 'Validate', 2);
   await expect.element(dialog()).toMatchTextContent('Validate → Validate');
 });
 
 test('refuses duplicate header names across tabs and lets the user correct them', async () => {
-  mount();
+  await mount();
   await tab('Headers').click();
   for (const [index, name] of ['X-Order', 'x-order'].entries()) {
     await button('Add header').click();
@@ -90,7 +95,7 @@ test('refuses duplicate header names across tabs and lets the user correct them'
 });
 
 test('rejects an oversized attachment without losing previously selected files or uploading them', async () => {
-  mount();
+  await mount();
   await tab('Attachments').click();
   const input = dialog().getByLabelText('Add attachments');
   const send = vi.spyOn(XMLHttpRequest.prototype, 'send');

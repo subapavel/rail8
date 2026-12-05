@@ -8,6 +8,7 @@ import type { Screen } from './screens';
 import { Allowed, SessionGate } from './SessionGate';
 import { sessionClient, type Me } from './session';
 import { Shell } from './Shell';
+import { opened } from './motion-test';
 
 const ME: Me = {
   name: 'anna',
@@ -234,6 +235,7 @@ describe('the session gate', () => {
 
     w.state.answer = (url) => (url === '/session' ? json(200, { ...ME, session: 'fedcba9876543210' }) : json(200, ['read']));
     await dialog.getByLabelText('Password').fill('twelve chars!');
+    await opened(dialog.getByRole('button', { name: 'Log in' }));
     await dialog.getByRole('button', { name: 'Log in' }).click();
     await expect.element(dialog).not.toBeInTheDocument();
     expect(await (await call).json()).toEqual(['read']);

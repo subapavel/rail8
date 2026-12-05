@@ -558,6 +558,7 @@ describe('Shell', () => {
     await expect.poll(titles).toEqual(['A', 'Draft']);
 
     await fromMenu('Draft', 'Close');
+    await opened(question.getByRole('button', { name: 'Close without saving' }));
     await question.getByRole('button', { name: 'Close without saving' }).click();
     await expect.poll(titles).toEqual(['A']);
     expect(draft.save).not.toHaveBeenCalled();
@@ -587,6 +588,7 @@ describe('Shell', () => {
     await expect.poll(titles).toEqual(['A', 'One', 'Two']);
 
     await fromMenu('A', 'Close other tabs');
+    await opened(question.getByRole('button', { name: 'Close without saving' }));
     await question.getByRole('button', { name: 'Close without saving' }).click();
     await expect.poll(titles).toEqual(['A']);
     expect(one.save).not.toHaveBeenCalled();

@@ -7,6 +7,7 @@ import { PackagesError, type PackagesApi } from './api';
 import { fakeStateOf, type CloneSeed, type Seed } from './contract/seed';
 import { fakePackagesApi } from './fake';
 import { packagesScreen } from './screen';
+import { opened } from '../motion-test';
 
 const NOW = new Date('2026-11-23T10:00:00Z');
 
@@ -62,6 +63,7 @@ describe('the deploy dialog', () => {
     await expect.element(dialog().getByRole('row', { name: /^Removes/ })).toMatchTextContent('orders/b');
     expect(state.sent).toEqual([{ check: true, body: { repository: 'orders', commit: id('second') }, actor: 'Ji?? Nov?k <jiri@example.com>' }]);
 
+    await opened(dialog().getByRole('button', { name: 'Deploy', exact: true }));
     await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
 
     await expect.element(dialog().getByText('This node runs the commit now, in place of the one it ran before.')).toBeVisible();
@@ -98,6 +100,7 @@ describe('the deploy dialog', () => {
     await expect.element(dialog().getByText('The check passed. This node runs nothing of this repository yet.')).toBeVisible();
     if (state.node.answers) state.node.running.push({ name: 'orders', version: '1.0.0', repository: 'orders', commit: id('first'), state: 'RUNNING', problems: [], deployedAt: '2026-11-23T09:00:00Z' });
 
+    await opened(dialog().getByRole('button', { name: 'Deploy', exact: true }));
     await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
 
     await expect.element(dialog().getByText('The node’s commit changed since the check: nothing was deployed')).toBeVisible();
@@ -110,6 +113,7 @@ describe('the deploy dialog', () => {
     await openOrders({ clones: [FLOWS], deploys: 'silent' });
     await button('Deploy…').click();
 
+    await opened(dialog().getByRole('button', { name: 'Deploy', exact: true }));
     await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
 
     await expect.element(dialog().getByText('The outcome of the deploy is unknown')).toBeVisible();
@@ -125,6 +129,7 @@ describe('the deploy dialog', () => {
     await openOrders({ clones: [FLOWS] }, { wrap: lostOnTheWay });
     await button('Deploy…').click();
 
+    await opened(dialog().getByRole('button', { name: 'Deploy', exact: true }));
     await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
 
     await expect.element(dialog().getByText('The outcome of the deploy is unknown')).toBeVisible();
@@ -138,6 +143,7 @@ describe('the deploy dialog', () => {
 
     await page.getByRole('table', { name: 'History' }).getByRole('row').filter({ hasText: /^first/ }).getByRole('button', { name: 'Deploy this commit…' }).click();
     await expect.element(dialog().getByText('The check passed. It replaces the commit this node runs now.')).toBeVisible();
+    await opened(dialog().getByRole('button', { name: 'Deploy', exact: true }));
     await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
     await expect.element(dialog().getByRole('row', { name: /^Removed/ })).toMatchTextContent('orders/c');
     await dialog().getByText('Close', { exact: true }).click();
@@ -151,6 +157,7 @@ describe('the deploy dialog', () => {
     const commit = page.getByRole('dialog', { name: 'Commit to main' });
     await commit.getByLabelText('Message', { exact: true }).fill('Edit c');
 
+    await opened(commit.getByRole('button', { name: 'Commit and deploy' }));
     await commit.getByRole('button', { name: 'Commit and deploy' }).click();
 
     await expect.element(commit).not.toBeInTheDocument();

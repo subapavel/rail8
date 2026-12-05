@@ -10,6 +10,7 @@ import { selectUnsaved, type StudioTab } from './store/working-copy';
 import type { MappingModel } from '../generated/mapping-model';
 import { Studio, studioStore } from './Studio';
 import { lastTabKey, StudioFrame } from './StudioFrame';
+import { opened } from '../../motion-test';
 
 const ORDER = 'Q{urn:rail8:corpus:skeleton}Order';
 const ORDER_ID = `/${ORDER}/OrderId`;
@@ -249,6 +250,7 @@ describe('Check', () => {
     await expect.element(checkBanner()).toBeVisible();
 
     await button('Cancel').click();
+    await opened(discardDialog().getByRole('button', { name: 'Discard changes' }));
     await discardDialog().getByRole('button', { name: 'Discard changes' }).click();
 
     await expect.element(checkBanner()).not.toBeInTheDocument();
@@ -437,6 +439,7 @@ describe('Ctrl+S and Cmd+S', () => {
 
     await userEvent.keyboard('{Control>}s{/Control}');
 
+    await opened(discardDialog().getByRole('button', { name: 'Keep editing' }));
     await discardDialog().getByRole('button', { name: 'Keep editing' }).click();
     await expect.element(button('Save')).toBeEnabled();
     expect(saveMapping).not.toHaveBeenCalled();
@@ -598,6 +601,7 @@ describe('the help', () => {
     await expect.element(about).toMatchTextContent(/Lay Out Mapping arranges the expression from left to right at its fixed scale\./);
     await expect.element(about).toMatchTextContent(/Save writes the mapping file to the workspace\. Test runs the mapping on the service\.$/);
     await expect.element(about).not.toMatchTextContent(/browser|SAP PO|prototype/);
+    await opened(about.getByRole('button', { name: 'Close' }));
     await about.getByRole('button', { name: 'Close' }).click();
     await expect.element(about).not.toBeInTheDocument();
   });
@@ -678,11 +682,13 @@ describe('Edit, Save and Discard', () => {
 
     await button('Cancel').click();
     await expect.element(discardDialog()).toMatchTextContent(/Discard your unsaved changes to order-unmapped and return to view mode\?/);
+    await opened(discardDialog().getByRole('button', { name: 'Keep editing' }));
     await discardDialog().getByRole('button', { name: 'Keep editing' }).click();
     await expect.element(discardDialog()).not.toBeInTheDocument();
     expect(store.getState().workingCopy.targetFieldMappings).toHaveProperty([ORDER_ID]);
 
     await button('Cancel').click();
+    await opened(discardDialog().getByRole('button', { name: 'Discard changes' }));
     await discardDialog().getByRole('button', { name: 'Discard changes' }).click();
 
     await expect.element(discardDialog()).not.toBeInTheDocument();
@@ -776,6 +782,7 @@ describe('Edit, Save and Discard', () => {
 
     await expect.element(page.getByRole('dialog', { name: 'Save conflict' })).toBeVisible();
     await expect.element(page.getByRole('heading', { name: /saved/ })).not.toBeInTheDocument();
+    await opened(page.getByRole('button', { name: 'Keep editing' }));
     await page.getByRole('button', { name: 'Keep editing' }).click();
     await expect.element(button('Save')).toBeEnabled();
   });
@@ -810,6 +817,7 @@ describe('Edit, Save and Discard', () => {
     expect(asksBeforeUnload()).toBe(true);
 
     await button('Cancel').click();
+    await opened(discardDialog().getByRole('button', { name: 'Discard changes' }));
     await discardDialog().getByRole('button', { name: 'Discard changes' }).click();
     await expect.element(button('Edit')).toBeVisible();
     expect(asksBeforeUnload()).toBe(false);

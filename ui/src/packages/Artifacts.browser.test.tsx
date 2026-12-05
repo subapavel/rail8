@@ -8,6 +8,7 @@ import { Shell } from '../Shell';
 import { fakeStateOf, type Seed } from './contract/seed';
 import { fakePackagesApi } from './fake';
 import { findArtifacts, packagesScreen } from './screen';
+import { opened } from '../motion-test';
 
 const NOW = new Date('2026-11-23T10:00:00Z');
 
@@ -211,6 +212,7 @@ describe('the artifacts of a package', () => {
     await expect.element(namespace).toHaveAccessibleDescription(/is the namespace of the folder billing already/);
     await namespace.fill('urn:acme:billing:out');
     await dialog.getByRole('textbox', { name: 'Description' }).fill('What billing sends');
+    await opened(dialog.getByRole('button', { name: 'Create' }));
     await dialog.getByRole('button', { name: 'Create' }).click();
 
     await expect.element(dialog).not.toBeInTheDocument();
@@ -230,16 +232,19 @@ describe('the artifacts of a package', () => {
     await button('Edit folder flows…').click();
     const dialog = page.getByRole('dialog', { name: 'Folder flows' });
     await dialog.getByRole('textbox', { name: 'Namespace' }).fill('urn:acme:orders');
+    await opened(dialog.getByRole('button', { name: 'Save' }));
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect.element(dialog).not.toBeInTheDocument();
     await button('Edit folder flows…').click();
     await expect.element(page.getByRole('dialog', { name: 'Folder flows' }).getByRole('textbox', { name: 'Namespace' })).toHaveValue('urn:acme:orders');
+    await opened(page.getByRole('dialog', { name: 'Folder flows' }).getByRole('button', { name: 'Cancel' }));
     await page.getByRole('dialog', { name: 'Folder flows' }).getByRole('button', { name: 'Cancel' }).click();
 
     await button('Edit folder billing…').click();
     const billing = page.getByRole('dialog', { name: 'Folder billing' });
     await expect.element(billing.getByRole('textbox', { name: 'Namespace' })).toHaveValue('urn:acme:billing');
     await billing.getByRole('textbox', { name: 'Namespace' }).fill('urn:acme:invoices');
+    await opened(billing.getByRole('button', { name: 'Save' }));
     await billing.getByRole('button', { name: 'Save' }).click();
     await expect.element(billing).not.toBeInTheDocument();
     const written = await api.file('orders', 'work', 'orders/billing/folder.yaml');
@@ -356,6 +361,7 @@ describe('the artifacts Quick open finds', () => {
     const search = page.getByRole('textbox', { name: 'Find a screen, a tab or an artifact' });
     await userEvent.keyboard('{Control>}k{/Control}');
     await search.fill('orders-test');
+    await opened(page.getByRole('dialog', { name: 'Quick open' }).getByRole('button', { name: /^orders-test/ }));
     await page.getByRole('dialog', { name: 'Quick open' }).getByRole('button', { name: /^orders-test/ }).click();
     await expect.element(page.getByRole('heading', { level: 1, name: 'orders' })).toBeVisible();
     await expect.element(page.getByRole('tab', { name: /^Artifacts \(\d+\)$/ })).toHaveAttribute('aria-selected', 'true');

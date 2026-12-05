@@ -7,6 +7,7 @@ import { Shell } from '../Shell';
 import type { LiveToken, TokensApi, User } from './api';
 import { fakeTokensApi, type FakeUsers } from './fake';
 import { myTokensScreen, tokensScreen } from './screen';
+import { opened } from '../motion-test';
 
 const NOW = new Date('2026-11-24T10:00:00Z');
 const PASSWORD = 'alice password';
@@ -91,6 +92,7 @@ const rowIn = (table: string, text: string) => page.getByRole('table', { name: t
 /** Presses Revoke in the row that holds `text` of the table `table`, and confirms in the popover that asks `question`. */
 const revoke = async (table: string, text: string, question: string) => {
   await rowIn(table, text).getByRole('button', { name: 'Revoke' }).click();
+  await opened(page.getByRole('tooltip').filter({ hasText: question }).getByRole('button', { name: 'Revoke' }));
   await page.getByRole('tooltip').filter({ hasText: question }).getByRole('button', { name: 'Revoke' }).click();
 };
 
@@ -119,6 +121,7 @@ describe('the My tokens screen', () => {
     await expect.element(issue()).toBeDisabled();
 
     await dialog().getByLabelText('The password you log in with').fill('not it');
+    await opened(issue());
     await issue().click();
     await expect.element(dialog().getByText('The token was not issued')).toBeVisible();
     await expect.element(dialog().getByText('This is not the password you log in with.')).toBeVisible();
@@ -193,6 +196,7 @@ describe('the Tokens screen', () => {
     await expect.element(dialog().getByLabelText('Longest life of a token')).toHaveValue('365');
     await expect.element(button('Save')).toBeDisabled();
     await dialog().getByLabelText('Longest life of a token').fill('30');
+    await opened(button('Save'));
     await button('Save').click();
     await expect.element(page.getByText('A token lives at most 30 days')).toBeVisible();
     expect(state.maxDays).toBe(30);
@@ -207,6 +211,7 @@ describe('the Tokens screen', () => {
     render('tokens', state, ALICE, { ...fake, setCeiling: () => Promise.reject(new Error('token.ceiling needs a session')) });
     await button('Change…').click();
     await dialog().getByLabelText('Longest life of a token').fill('30');
+    await opened(button('Save'));
     await button('Save').click();
     await expect.element(dialog().getByText('The ceiling was not changed')).toBeVisible();
     await expect.element(dialog().getByText('Token.ceiling needs a session.')).toBeVisible();

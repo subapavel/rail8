@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { RowActions, StateTag, UserName, type RowAction } from './rows';
 import { Rail8Theme } from './theme';
+import { opened } from './motion-test';
 
 let root: Root | null = null;
 
@@ -71,6 +72,7 @@ describe('the actions of a row', () => {
 
     await page.getByRole('button', { name: 'More actions', exact: true }).click();
     await expect.element(page.getByRole('menuitem', { name: 'Reset password' })).toBeVisible();
+    await opened(page.getByRole('menuitem', { name: 'End sessions' }));
     await page.getByRole('menuitem', { name: 'End sessions' }).click();
     expect(pressed).toEqual(['Roles…', 'End sessions']);
   });
@@ -89,16 +91,19 @@ describe('the actions of a row', () => {
     const asked = page.getByRole('tooltip').filter({ hasText: 'Block anna?' });
     await expect.element(asked.getByText('Her sessions end.')).toBeVisible();
     expect(pressed).toEqual([]);
+    await opened(asked.getByRole('button', { name: 'Block', exact: true }));
     await asked.getByRole('button', { name: 'Block', exact: true }).click();
     expect(pressed).toEqual(['Block']);
 
     await page.getByRole('button', { name: 'More actions', exact: true }).click();
     const item = page.getByRole('menuitem', { name: 'End sessions' });
     expect(item.element().classList).toContain('ant-dropdown-menu-item-danger');
+    await opened(item);
     await item.click();
     const dialog = page.getByRole('dialog').filter({ hasText: 'End the sessions of anna?' });
     await expect.element(dialog).toBeVisible();
     expect(pressed).toEqual(['Block']);
+    await opened(dialog.getByRole('button', { name: 'End sessions', exact: true }));
     await dialog.getByRole('button', { name: 'End sessions', exact: true }).click();
     await expect.poll(() => pressed).toEqual(['Block', 'End sessions']);
   });
