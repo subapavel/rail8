@@ -73,7 +73,10 @@ final class StubAdmin implements AutoCloseable {
         return this;
     }
 
-    /** From now on every request to {@code path} is answered {@code status} with {@code body}, whatever {@link #answer(int, String)} set. */
+    /**
+     * From now on every request to {@code path} is answered {@code status} with {@code body}, whatever {@link #answer(int, String)}
+     * set; a {@code path} with {@code ?} and a raw query matches only that query, and wins over the path alone.
+     */
     StubAdmin answer(String path, int status, String body) {
         answers.put(path, Map.entry(status, body));
         return this;
@@ -108,7 +111,9 @@ final class StubAdmin implements AutoCloseable {
             Map<String, List<String>> headers = new TreeMap<>();
             exchange.getRequestHeaders().forEach((name, values) -> headers.put(name.toLowerCase(Locale.ROOT), List.copyOf(values)));
             requests.add(new Request(exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(), exchange.getRequestURI().getRawQuery(), headers, body));
-            Map.Entry<Integer, String> set = answers.getOrDefault(exchange.getRequestURI().getRawPath(), Map.entry(status, answer));
+            String path = exchange.getRequestURI().getRawPath();
+            String query = exchange.getRequestURI().getRawQuery();
+            Map.Entry<Integer, String> set = answers.getOrDefault(path + "?" + query, answers.getOrDefault(path, Map.entry(status, answer)));
             int s = set.getKey();
             byte[] bytes = set.getValue().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");

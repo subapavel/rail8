@@ -31,7 +31,9 @@ import java.util.stream.Stream;
  * reached, 2 on a usage error, nothing sent then. It never fills in an expected state, a confirmation or a digest: the caller
  * gives each as the node answered it.
  * <ul>
- *   <li>{@code get connection|system <key>}: the object as the node reads it, with its {@code etag} and {@code run};</li>
+ *   <li>{@code get connection|partner|system <key>}: the object as the node reads it, with its {@code etag} and {@code run};</li>
+ *   <li>{@code list connection|partner|system [--prefix p]}: every object of the kind by key, page by page, one line each,
+ *       {@code name (key)}, and a system's partner after a dash; the pages before a refusal are printed;</li>
  *   <li>{@code export <dir> [--kind k] [--prefix p]}: the files of what is in force, one per object at its path under
  *       {@code <dir>}, each written over a file at that path; prints the paths, and exits 1 when the node refused a body;</li>
  *   <li>{@code import <dir> [--kind k] [--prefix p] (--check | --expect <sha256> [--note text])}: the {@code .yaml} files under
@@ -50,7 +52,14 @@ final class Config {
     /** The most bytes of the body of one import, as the node takes it. */
     static final long MAX_BODY_BYTES = 4L * 1024 * 1024;
     private static final Duration ANSWER = Duration.ofMinutes(2);
-    private static final Set<String> KINDS = Set.of("connection", "system");
+    /**
+     * The most pages one list reads: at the node's page of 50, more objects than the most any kind holds, so a node that
+     * answers a next page forever is left there.
+     */
+    static final int MAX_LIST_PAGES = 1_000;
+    private static final Set<String> KINDS = Set.of("connection", "partner", "system");
+    /** The kinds an activation takes: a partner has none. */
+    private static final Set<String> ACTIVATED = Set.of("connection", "system");
 
     private Config() {}
 
@@ -74,6 +83,7 @@ final class Config {
                 Ref ref = ref(command, a, KINDS);
                 yield call(command, a, env, out, err, api -> api.get(objectPath(ref), AdminApi.token(command, env), ANSWER));
             }
+            case "list" -> list(command, arguments(command, args, Set.of("--prefix"), Set.of()), env, out, err);
             case "export" -> export(command, arguments(command, args, Set.of("--kind", "--prefix"), Set.of()), env, out, err);
             case "import" -> importFolder(command, arguments(command, args, Set.of("--kind", "--prefix", "--expect", "--note"), Set.of("--check")),
                     env, out, err);
@@ -86,7 +96,7 @@ final class Config {
             }
             case "activate" -> {
                 Arguments a = arguments(command, args, Set.of("--expect", "--confirm", "--note"), Set.of());
-                Ref ref = ref(command, a, KINDS);
+                Ref ref = ref(command, a, ACTIVATED);
                 JsonObject body = new JsonObject().put("expect", a.required(command, "--expect", "the etag the read or the import answers"));
                 a.option("--confirm").ifPresent(c -> body.put("confirm", c));
                 a.option("--note").ifPresent(n -> body.put("note", n));
@@ -110,12 +120,12 @@ final class Config {
                 a.option("--confirm").ifPresent(c -> body.put("confirm", c));
                 yield post(command, a, env, out, err, "/admin/config/-/mocks", body);
             }
-            case "" -> throw new Cli.Usage("config: get, export, import, consent, activate, stop, start or mocks");
+            case "" -> throw new Cli.Usage("config: get, list, export, import, consent, activate, stop, start or mocks");
             default -> throw new Cli.Usage("config: unknown command '" + sub + "'");
         };
     }
 
-    /** An object of the configuration as the command names it: its kind, {@code connection} or {@code system}, and its key. */
+    /** An object of the configuration as the command names it: its kind, {@code connection}, {@code partner} or {@code system}, and its key. */
     private record Ref(String kind, String key) { }
 
     private static Ref ref(String command, Arguments a, Set<String> kinds) {
@@ -157,7 +167,7 @@ final class Config {
             }
         }
         if (values.containsKey("--kind") && !KINDS.contains(values.get("--kind"))) {
-            throw new Cli.Usage(command + ": --kind is connection or system, was '" + values.get("--kind") + "'");
+            throw new Cli.Usage(command + ": --kind is connection, partner or system, was '" + values.get("--kind") + "'");
         }
         return new Arguments(List.copyOf(words), Map.copyOf(values), Set.copyOf(given));
     }
@@ -209,6 +219,45 @@ final class Config {
             }
         }
         return false;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- list
+
+    private static int list(String command, Arguments a, Map<String, String> env, PrintStream out, PrintStream err) {
+        if (a.words().size() != 1 || !KINDS.contains(a.words().getFirst())) throw new Cli.Usage(command + ": connection, partner or system");
+        Optional<String> token = AdminApi.token(command, env);
+        String path = "/admin/config/" + a.words().getFirst() + "s";
+        Optional<String> after = Optional.empty();
+        for (int pages = 0; pages < MAX_LIST_PAGES; pages++) {
+            List<String> query = new ArrayList<>();
+            a.option("--prefix").ifPresent(p -> query.add("prefix=" + URLEncoder.encode(p, StandardCharsets.UTF_8).replace("+", "%20")));
+            after.ifPresent(k -> query.add("after=" + URLEncoder.encode(k, StandardCharsets.UTF_8).replace("+", "%20")));
+            String asked = path + (query.isEmpty() ? "" : "?" + String.join("&", query));
+            HttpResponse<String> answer = answer(command, a, env, err, api -> api.get(asked, token, ANSWER));
+            if (answer == null) return 1;
+            if (!answered(command, answer, err)) return 1;
+            JsonObject page;
+            try {
+                page = new JsonObject(answer.body());
+                for (Object o : page.getJsonArray("items")) out.println(line((JsonObject) o));
+            } catch (DecodeException | ClassCastException | NullPointerException notAPage) {
+                err.println("rail8 " + command + ": the node's answer is not a page of objects");
+                return 1;
+            }
+            if (!(page.getValue("next") instanceof String next)) return 0;
+            after = Optional.of(next);
+        }
+        err.println("rail8 " + command + ": the node answered more than " + MAX_LIST_PAGES + " pages, the most a list reads");
+        return 1;
+    }
+
+    /** One object of a list: {@code name (key)}, and a system's partner by its name after a dash. */
+    private static String line(JsonObject item) {
+        String key = item.getString("key");
+        String name = item.getString("name");
+        StringBuilder line = new StringBuilder(name == null ? "(" + key + ")" : name + " (" + key + ")");
+        if (item.getValue("partner") instanceof JsonObject partner) line.append(" — ").append(partner.getString("name"));
+        return line.toString();
     }
 
     // ---------------------------------------------------------------------------------------------------------------- export
