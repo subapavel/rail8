@@ -913,6 +913,14 @@ public final class Deployments {
         return Optional.ofNullable(prefixes.get(scheme));
     }
 
+    /**
+     * The exchange the receive side of the adapter of {@code scheme} takes, which decides the delivery modes a flow on it may use;
+     * empty for a legacy component, whose exchange is unknown, for an adapter that does not receive, and for no component.
+     */
+    public Optional<Exchange> receiveExchange(String scheme) {
+        return components.get(scheme) instanceof AdapterComponent adapter ? adapter.description().receive().map(ReceiveSide::exchange) : Optional.empty();
+    }
+
     /** The forms of every component the node serves, by scheme in name order. */
     public SortedMap<String, Forms> forms() {
         SortedMap<String, Forms> all = new TreeMap<>();
