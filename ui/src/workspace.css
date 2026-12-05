@@ -184,6 +184,10 @@ body {
   flex: none;
 }
 /* a column whose cells keep to one line, as wide as their content */
+/* tags whose long text breaks across lines, so that their column can be narrower than the text */
+.rail8-wrap .ant-tag {
+  white-space: normal;
+}
 .ant-table-cell.rail8-nowrap {
   white-space: nowrap;
 }
