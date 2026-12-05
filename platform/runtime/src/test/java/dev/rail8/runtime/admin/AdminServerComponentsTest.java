@@ -73,7 +73,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * {@code GET /admin/components} lists every component the node serves, sorted by scheme, each with its HTTP prefix, the exchange
  * an adapter's receive side takes, and its forms as {@code settings} (format 2: the reach of each direction, both forms, their text keys), after the node's environment and the origin senders call its HTTP port at: 200
- * {@code {environment, httpOrigin, items:[{scheme, httpPrefix, receiveExchange, settings}]}}. It needs the token like every {@code /admin/*} route.
+ * {@code {environment, httpOrigin, items:[{scheme, httpPrefix, receiveExchange, receiveMode, settings}]}}. It needs the token like every {@code /admin/*} route.
  */
 class AdminServerComponentsTest {
 
@@ -212,7 +212,7 @@ class AdminServerComponentsTest {
         assertJson(200, listed, "GET /admin/components");
         JsonObject expected = new JsonObject("""
                 {"environment": "dev", "httpOrigin": null, "items": [
-                  {"scheme": "drop", "httpPrefix": null, "receiveExchange": null, "settings": {"format": 2, "reach": {"in": "connection"},
+                  {"scheme": "drop", "httpPrefix": null, "receiveExchange": null, "receiveMode": null, "settings": {"format": 2, "reach": {"in": "connection"},
                     "described": {"connection": true, "flow": true},
                     "tabs": [{"id": "general", "label": "General", "labelKey": "rail8.tab.general", "common": true},
                              {"id": "polling", "label": "Polling", "labelKey": "drop.tab.polling", "common": false},
@@ -237,7 +237,7 @@ class AdminServerComponentsTest {
                        "helpKey": "drop.field.moveTo.help", "tab": "polling", "required": true, "directions": ["in"],
                        "visibleWhen": {"field": "afterSuccess", "values": ["move"]}}],
                     "rules": [{"kind": "exactlyOne", "fields": ["password", "privateKey"]}]}},
-                  {"scheme": "rec", "httpPrefix": null, "receiveExchange": null, "settings": {"format": 2, "reach": {"in": "connection", "out": "connection"},
+                  {"scheme": "rec", "httpPrefix": null, "receiveExchange": null, "receiveMode": null, "settings": {"format": 2, "reach": {"in": "connection", "out": "connection"},
                     "described": {"connection": false, "flow": true},
                     "tabs": [{"id": "general", "label": "General", "labelKey": "rail8.tab.general", "common": true},
                              {"id": "retry", "label": "Retry", "labelKey": "rail8.tab.retry", "common": true},
@@ -248,7 +248,7 @@ class AdminServerComponentsTest {
         JsonObject rec = expected.getJsonArray("items").getJsonObject(1).getJsonObject("settings");
         JsonObject recForms = new JsonObject(Doors.FORMS.toJson(Doors.SCHEME));
         rec.put("flow", recForms.getJsonArray("flow")).put("rules", recForms.getJsonArray("rules"));
-        expected.getJsonArray("items").add(new JsonObject().put("scheme", "web").put("httpPrefix", "/web").putNull("receiveExchange")
+        expected.getJsonArray("items").add(new JsonObject().put("scheme", "web").put("httpPrefix", "/web").putNull("receiveExchange").putNull("receiveMode")
                 .put("settings", new JsonObject(Web.FORMS.toJson("web"))));
         assertEquals(expected, listed.json(), "sorted by scheme, each with its prefix and its forms");
         assertEquals("web.field.address.label", listed.json().getJsonArray("items").getJsonObject(2).getJsonObject("settings")
@@ -257,8 +257,18 @@ class AdminServerComponentsTest {
 
     /** An adapter of type {@code type} whose receive side listens and exchanges {@code exchange}, as a component; never begun. */
     AdapterComponent receiving(String type, Exchange exchange) {
-        Description description = Description.of(type, Adapter.API).forms(new Forms(Settings.NONE, Settings.of(Field.text("topic", "Topic", "What it hears.").in()),
-                Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))).receive(ReceiveSide.of(Mode.LISTENS, exchange)).build();
+        return receiving(type, Mode.LISTENS, exchange);
+    }
+
+    /**
+     * An adapter of type {@code type} whose receive side takes messages by {@code mode} and exchanges {@code exchange}, as a component;
+     * never begun. A side that does not listen holds its topic as its place.
+     */
+    AdapterComponent receiving(String type, Mode mode, Exchange exchange) {
+        Field<String> topic = Field.text("topic", "Topic", "What it hears.").in();
+        ReceiveSide side = ReceiveSide.of(mode, exchange);
+        Description description = Description.of(type, Adapter.API).forms(new Forms(Settings.NONE, Settings.of(topic),
+                Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))).receive(mode == Mode.LISTENS ? side : side.place(topic)).build();
         Receives adapter = new Receives() {
             @Override public Description describe() { return description; }
             @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
@@ -286,6 +296,28 @@ class AdminServerComponentsTest {
         expected.put("tell", "oneWay");
         expected.put("web", null);
         assertEquals(expected, exchanges);
+    }
+
+    /**
+     * Each adapter is listed with how its receive side takes messages, which decides whether a flow on it gives a schedule; a
+     * legacy component, whose way is unknown, with null.
+     */
+    @Test
+    void eachAdapterIsListedWithHowItReceives() throws Exception {
+        wire(Map.of(), Map.of("hear", receiving("hear", Mode.LISTENS, Exchange.ONE_WAY), "hold", receiving("hold", Mode.CONNECTION, Exchange.ONE_WAY),
+                "poll", receiving("poll", Mode.ROUNDS, Exchange.ONE_WAY)));
+        int port = server.start(vertx).await(10, TimeUnit.SECONDS);
+        Map<String, Object> modes = new TreeMap<>();
+        get(port, "Bearer " + TOKEN).json().getJsonArray("items").forEach(item ->
+                modes.put(((JsonObject) item).getString("scheme"), ((JsonObject) item).getValue("receiveMode", "absent")));
+        Map<String, Object> expected = new TreeMap<>();
+        expected.put("drop", null);
+        expected.put("hear", "listens");
+        expected.put("hold", "connection");
+        expected.put("poll", "rounds");
+        expected.put("rec", null);
+        expected.put("web", null);
+        assertEquals(expected, modes);
     }
 
     /** An advertised origin, {@code RAIL8_HTTP_ORIGIN}, is told as set; a component's prefix does not depend on it. */

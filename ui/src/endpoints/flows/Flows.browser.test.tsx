@@ -928,7 +928,7 @@ steps:
   });
 
   test("shows where messages arrive: a preview of the URL senders call, from the node's origin and prefix", async () => {
-    await open(fakeFlows(undefined, { ingress: vi.fn(async () => ({ environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' } })) }));
+    await open(fakeFlows(undefined, { ingress: vi.fn(async () => ({ environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: {} })) }));
     await expect.element(canvas().getByText('http · preview · http://localhost:8080/http/in', { exact: true })).toBeVisible();
   });
 
