@@ -5,7 +5,7 @@ import { chooseLanguage, currentLanguage } from '../language';
 import { SessionGate } from '../SessionGate';
 import { sessionClient, type Me } from '../session';
 import { Shell } from '../Shell';
-import { AdminError, httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type StepRecord, type Timeline } from './admin';
+import { AdminError, httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type Runs, type StepRecord, type Timeline } from './admin';
 import { messagesScreen } from './screen';
 
 function step(attempt: number, n: number, name: string, extra: Partial<StepRecord> = {}): StepRecord {
@@ -77,6 +77,30 @@ const errorsOnly: Timeline = {
   steps: [step(1, 2, 'send', { outcome: 'FAILED', error: 'partner refused: 503' })],
 };
 
+/** The flow of m-7 as the node runs it now: three steps after its arrival, recorded at the level ends, run by `attempts`. */
+const runsNow = (attempts: number[]): Runs => ({
+  packageVersion: '2.4.0',
+  recording: { level: 'ends', payload: 'keep' },
+  steps: ['ingress', 'validate', 'map', 'send'].map((name, n) => ({ step: n, name, recording: { level: n === 0 ? 'all' : 'ends', payload: 'keep' } })),
+  attempts,
+});
+
+/** Recorded at the level ends, as the node runs it now: the arrival, then send failed; the retry ran from step 1 and delivered it. */
+const known: Timeline = {
+  id: 'm-7',
+  flow: 'demo/orders',
+  attemptsStartAt: 'arrival',
+  runs: runsNow([1, 2]),
+  steps: [
+    step(1, 0, 'ingress', { wallNanos: 0 }),
+    step(1, 3, 'send', { startedAt: '2026-11-17T10:01:00.010Z', wallNanos: 4_000_000, outcome: 'FAILED', error: 'partner refused: 503' }),
+    step(2, 3, 'send', { startedAt: '2026-11-17T10:02:00Z', wallNanos: 3_000_000 }),
+  ],
+};
+
+/** m-7 as read from a node that now runs another commit of its flow, which none of its attempts ran. */
+const otherVersion: Timeline = { ...known, id: 'm-8', runs: runsNow([]) };
+
 /** m-1's audit, newest first: a view of a payload by a session, a retry by a token, and on the next page a row from before users. */
 const audited: Audited[] = [
   { id: 9, at: '2026-11-17T10:05:00Z', action: 'message.body.view', actor: 'anna', via: 'session', credential: '0123456789abcdef', detail: { step: 1, remote: '10.0.0.7' } },
@@ -95,7 +119,7 @@ const NOW = new Date('2026-11-19T08:00:00Z');
 
 /** An admin API over the two messages above, listed newest first a page at a time; every call can be replaced in a test. */
 function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
-  const byId = new Map([failedTwice, delivered, waited, throughConnection, ends, errorsOnly].map((t) => [t.id, t]));
+  const byId = new Map([failedTwice, delivered, waited, throughConnection, ends, errorsOnly, known, otherVersion].map((t) => [t.id, t]));
   return {
     list: vi.fn(async (_query: ListQuery, after?: string) =>
       after === undefined
@@ -538,6 +562,39 @@ describe('Messages', () => {
     const table = page.getByRole('table', { name: 'Steps of attempt 1' });
     await expect.element(table.getByText(between)).toBeVisible();
     expect(table.getByRole('row').nth(2).getByRole('cell').nth(2).element().textContent).toBe('');
+  });
+
+  test('names the steps not recorded and the recording that left them out, from the flow as the node runs it now', async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-7');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+    const records = 'its arrival, its last step and the steps that fail or filter';
+    await expect
+      .element(timeline.getByText(`As this node runs the flow now: 3 steps after the arrival; it records ${records}, with their bodies.`))
+      .toBeVisible();
+    const between = 'Steps 1–2 not recorded (validate and map), between step 0 and step 3: 10.0 ms';
+    expect(timeline.getByRole('list', { name: 'Timeline of attempt 1', exact: true }).getByRole('listitem').nth(1).element().getAttribute('aria-label')).toBe(between);
+    await expect.element(page.getByRole('table', { name: 'Steps of attempt 1' }).getByText(between)).toBeVisible();
+    // the retry ran from step 1, so the time between the attempts holds its steps 1 and 2 as well as the wait
+    const retry = 'Waiting to retry, then steps 1–2 not recorded (validate and map): 59.99 s';
+    await expect.element(timeline.getByText(retry)).toBeVisible();
+    await expect.element(page.getByRole('table', { name: 'Steps of attempt 2' }).getByText('Waiting to retry, then steps 1–2 not recorded (validate and map)')).toBeVisible();
+    await expect.element(timeline.getByText(`The flow's recording, which records ${records}, leaves out the steps marked not recorded.`)).toBeVisible();
+    expect(timeline.element().textContent).not.toContain('ran this version');
+  });
+
+  test('names no step and no setting of a flow whose version the attempts did not run', async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-8');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+    await expect.element(timeline.getByText('No attempt of this message ran this version of the flow.')).toBeVisible();
+    const items = timeline.getByRole('list', { name: 'Timeline of attempt 1', exact: true }).getByRole('listitem');
+    await expect.element(items.nth(1)).toBeVisible();
+    expect(items.nth(1).element().getAttribute('aria-label')).toBe('Steps 1–2 not recorded, between step 0 and step 3: 10.0 ms');
+    await expect.element(timeline.getByText('Waiting to retry, then steps 1–2 not recorded: 59.99 s')).toBeVisible();
+    await expect.element(timeline.getByText("The flow's recording settings leave out the steps marked not recorded.")).toBeVisible();
   });
 
   test('measures from the first recorded step when it is not the arrival, and claims nothing before it', async () => {

@@ -1,4 +1,4 @@
-import { httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type StepRecord, type Timeline } from '../../src/messages/admin';
+import { httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type Recording, type Runs, type StepRecord, type Timeline } from '../../src/messages/admin';
 
 const step = (
   n: number,
@@ -22,12 +22,22 @@ const step = (
   ...extra,
 });
 
+/** The orders flow as the node runs it now, recording at `level`, a version that `attempts` ran. */
+const ordersNow = (level: Recording['level'], attempts: number[]): Runs => ({
+  packageVersion: '2.4.0',
+  recording: { level, payload: 'keep' },
+  steps: ['ingress', 'orders/validate', 'orders/map', 'orders/send'].map((name, n) => ({ step: n, name, recording: { level: n === 0 ? 'all' : level, payload: 'keep' } })),
+  attempts,
+});
+
 const STOPPED = "connection 'acme/erp/rest' cannot serve the send: stopped by dirk at 2026-11-23T09:48:31Z";
 
 /** An order whose send failed while its connection was stopped, and failed again when a technical account retried it. */
 const orders: Timeline = {
   id: 'm-7f3a',
   flow: 'demo/orders',
+  runs: ordersNow('all', [1, 2]),
+  attemptsStartAt: 'arrival',
   steps: [
     step(0, 'ingress', '2026-11-23T09:50:00Z', 'OK', null, undefined, { wallNanos: 0 }),
     step(1, 'orders/validate', '2026-11-23T09:50:00.004Z', 'OK', null, undefined, { wallNanos: 3_100_000 }),
@@ -43,6 +53,8 @@ const orders: Timeline = {
 const delivered: Timeline = {
   id: 'm-7f39',
   flow: 'demo/orders',
+  runs: ordersNow('all', [1]),
+  attemptsStartAt: 'arrival',
   steps: [
     step(0, 'ingress', '2026-11-23T09:42:10Z', 'OK', null, undefined, { wallNanos: 0 }),
     step(1, 'orders/validate', '2026-11-23T09:42:10.0042Z', 'OK', null, undefined, { wallNanos: 3_000_000 }),
@@ -55,6 +67,8 @@ const delivered: Timeline = {
 const sparse: Timeline = {
   id: 'm-7f36',
   flow: 'demo/orders',
+  runs: ordersNow('ends', [1]),
+  attemptsStartAt: 'arrival',
   steps: [
     step(0, 'ingress', '2026-11-23T09:12:31Z', 'OK', null, undefined, { wallNanos: 0 }),
     step(3, 'orders/send', '2026-11-23T09:12:31.0139Z', 'OK', null, 'acme/erp/rest', { wallNanos: 36_700_000 }),

@@ -195,6 +195,22 @@ describe('account', () => {
     expect(account(steps).attempts[1]!.rows.map((r) => r.kind)).toEqual(['wait', 'step']);
   });
 
+  it('names the steps a later attempt ran before its first recorded step when it starts from the arrival', () => {
+    const steps = [
+      at(1, 0, 'ingress', '2026-11-20T09:50:08Z', 0),
+      at(1, 1, 'send', '2026-11-20T09:50:08.000010Z', 1_000_000),
+      at(2, 3, 'send', '2026-11-20T09:50:09Z', 1_000_000),
+    ];
+    const { attempts, otherNanos, totalNanos } = account(steps, 'arrival');
+    // the time between the attempts holds the wait and the run of steps 1 and 2 of attempt 2
+    expect(attempts[1]!.rows[0]).toEqual({ kind: 'wait', reason: 'retry', at: 1_010_000, nanos: 998_990_000, then: { from: 1, to: 2 } });
+    expect(shown(attempts.flatMap((a) => a.rows)) + otherNanos).toBe(totalNanos);
+    // a later attempt whose first recorded step is step 1 ran nothing before it
+    expect(account(steps.map((s) => (s.attempt === 2 ? { ...s, step: 1 } : s)), 'arrival').attempts[1]!.rows[0]).not.toHaveProperty('then');
+    // a message a split made starts its later attempts at the split, whose number the timeline does not know
+    expect(account(steps, 'split').attempts[1]!.rows[0]).not.toHaveProperty('then');
+  });
+
   it('is empty when nothing is recorded', () => {
     expect(account([])).toEqual({ attempts: [], otherNanos: 0, totalNanos: 0 });
   });

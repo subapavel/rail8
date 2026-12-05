@@ -1328,8 +1328,10 @@ The Rail8 web application in `ui/` uses React, Ant Design 6 and ProComponents v3
 provider applies compact sizing and the light or dark algorithm to both the workspace and its dialogs.
 The screen registry supplies the menu's groups. Home is an overview of the node, read through the admin API: the
 messages of the last 24 hours counted by status, hour by hour, the latest failures, what the node runs, the connections
-not set, and the certificates and tokens that end soon; each number opens the screen that shows it, narrowed to it
-where that screen takes a focus. The frame is ProLayout: a header with
+not set, the nodes of the pool (how many are up and how many have a lease that ended, and each node that runs other
+packages than the pool records, with why), the held, stopped and lost work, and the certificates and tokens that end
+soon; each number that a screen lists opens that screen, narrowed to it where that screen takes a focus. No screen lists
+the nodes or the work yet, so their numbers open nothing. The frame is ProLayout: a header with
 Quick open and the theme switch, a side menu that stays in place and collapses to its icons (Ctrl+B or Cmd+B, and by
 itself below 1280 px wide), and the workspace tabs in a row of their own under the header. Each screen draws its page in
 PageContainer, with a breadcrumb back to the screen that opened it; the flow editor and the mapping studio fill the
@@ -1391,8 +1393,12 @@ waited when it is at least 100 µs and 1% of its duration (saved and waiting for
 between steps), and before a later attempt always (waiting to retry). Steps run in the order of their numbers,
 so a number missing between two recorded steps of an attempt is a step that ran and was not recorded: its row
 says so, with the time between the recorded steps around it, and the timeline says that the flow's recording
-settings left it out. Nothing is said of the steps before an attempt's first recorded step: a message a split
-made starts after its parent's step, and a retry may not start from the arrival. The Payloads card lists the payload after every step; a kept one opens
+settings left it out. A later attempt of a message that starts again from its arrival runs from step 1, so its steps
+before its first recorded step ran and were not recorded: the line before it says so, as part of the time between the
+attempts. Nothing else is said of the steps before an attempt's first recorded step: a message a split made starts
+after its parent's step. With the flow as the node runs it now, a line names its steps after the arrival and its
+recording, and which attempts ran that version when not all did; the steps not recorded by an attempt that ran it are
+named, and the recording that left them out too when they run under the flow's own. The Payloads card lists the payload after every step; a kept one opens
 in its row (its first MiB), read only then, and its size in the step's row opens it there too. When the
 latest attempt failed, its error is shown above the cards and the header offers Restart
 (`POST /admin/dlq/{id}/retry`).
