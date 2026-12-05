@@ -8,6 +8,7 @@ import type { PackagesApi } from './api';
 import { fakePackagesApi, type FakeState } from './fake';
 import { GIT_REFUSALS, NEW_PACKAGE_REFUSALS, REASONS } from './rules';
 import { packagesScreen } from './screen';
+import { opened } from '../motion-test';
 
 /** The fake world's seeded commits are made from 09:01 on 1 November 2026; deploys at 10:00 on 20 November. */
 const NOW = new Date('2026-11-23T10:00:00Z');
@@ -227,6 +228,7 @@ describe('Get a package', () => {
     await expect.element(dialog().getByText('paste only the address', { exact: false })).toBeVisible();
     await field().fill(`git clone ${address}`);
     await expect.element(dialog().getByText('Goes into the folder orders')).toBeVisible();
+    await opened(dialog().getByRole('button', { name: 'Get', exact: true }));
     await dialog().getByRole('button', { name: 'Get', exact: true }).click();
 
     await expect.element(page.getByRole('tab', { name: /orders$/, selected: true })).toBeVisible();
@@ -255,11 +257,13 @@ describe('Get a package', () => {
 
     await getButton().click();
     await field().fill(address);
+    await opened(dialog().getByRole('button', { name: 'Get', exact: true }));
     await dialog().getByRole('button', { name: 'Get', exact: true }).click();
 
     const got = page.getByRole('dialog', { name: 'Got orders' });
     await expect.element(got.getByText('The folder orders holds the clone, but it is no package')).toBeVisible();
     await expect.element(got).toMatchTextContent(REASONS.noManifest.error);
+    await opened(got.getByRole('button', { name: 'Close' }).last());
     await got.getByRole('button', { name: 'Close' }).last().click();
     await expect.poll(listed).toEqual(['billing']);
   });
@@ -292,6 +296,7 @@ describe('New package', () => {
     await expect.element(dialog().getByText(NEW_PACKAGE_REFUSALS.name.error)).toBeVisible();
     await expect.element(create()).toBeDisabled();
     await nameField().fill('orders-app');
+    await opened(create());
     await create().click();
 
     await expect.element(page.getByRole('tab', { name: /orders$/, selected: true })).toBeVisible();
@@ -307,6 +312,7 @@ describe('New package', () => {
     await newButton().click();
     await repositoryField().fill('orders');
     await nameField().fill('orders');
+    await opened(create());
     await create().click();
 
     await expect.element(dialog().getByRole('alert').filter({ hasText: 'The package was not made' })).toMatchTextContent(NEW_PACKAGE_REFUSALS.exists.error);
@@ -330,12 +336,14 @@ describe('New package', () => {
     await repositoryField().fill('orders');
     await nameField().fill('orders');
     const before = listed;
+    await opened(create());
     await create().click();
 
     const made = page.getByRole('dialog', { name: 'Made orders' });
     await expect.element(made.getByText('The folder orders holds the new package, but its state could not be read')).toBeVisible();
     await expect.element(made).toMatchTextContent('the server is closing');
     expect(listed).toBeGreaterThan(before);
+    await opened(made.getByRole('button', { name: 'Close' }).last());
     await made.getByRole('button', { name: 'Close' }).last().click();
     await expect.element(made).not.toBeInTheDocument();
   });
@@ -377,6 +385,7 @@ describe('the Packages screen in another language', () => {
     await dialog.getByLabelText('Adresa', { exact: true }).fill('https://git.example.com/acme/my orders.git');
     await expect.element(dialog.getByText('vložte jen adresu: obsahuje bílé znaky')).toBeVisible();
     await expect.element(dialog.getByRole('button', { name: 'Získat', exact: true })).toBeDisabled();
+    await opened(dialog.getByRole('button', { name: 'Zavřít', exact: true }));
     await dialog.getByRole('button', { name: 'Zavřít', exact: true }).click();
     await expect.element(dialog).not.toBeInTheDocument();
   });

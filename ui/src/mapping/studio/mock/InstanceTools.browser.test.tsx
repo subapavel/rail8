@@ -12,6 +12,7 @@ import { selectUnsaved, type StudioTab, type WorkingCopyStore } from '../store/w
 import { testInput, testInstances, testInstancesKey, type TestInstance } from './test-instances';
 import { studioStore } from '../Studio';
 import { StudioFrame } from '../StudioFrame';
+import { opened } from '../../../motion-test';
 
 const MAPPING = 'mappings/order-id-copy';
 const KEY = testInstancesKey(MAPPING);
@@ -65,6 +66,7 @@ async function addInstance(name: string, toolbar = bar) {
   await toolbar().getByRole('button', { name: 'Add Test Instance', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add Test Instance' });
   await dialog.getByRole('textbox', { name: 'Test instance name' }).fill(name);
+  await opened(dialog.getByRole('button', { name: 'OK' }));
   await dialog.getByRole('button', { name: 'OK' }).click();
 }
 
@@ -76,13 +78,15 @@ const input = () => page.getByRole('region', { name: 'Source', exact: true }).ge
 /** The studio on the Test tab, unless told. */
 const renderTestTab = (options: Parameters<typeof renderStudio>[0] = {}) => renderStudio({ tab: 'test', ...options });
 
-/** Opens the Display Queue of OrderId's source-field box: with no trace yet it runs the test session's source. */
+/** Opens the Display Queue of OrderId's source-field box, and returns once it has finished opening: with no trace yet it runs the test session's source. */
 async function runFromQueue() {
   await page
     .getByRole('group', { name: 'Mapping canvas' })
     .getByRole('group', { name: /^Source field OrderId/ })
     .click({ button: 'right' });
+  await opened(page.getByRole('menuitem', { name: 'Display Queue', exact: true }));
   await page.getByRole('menuitem', { name: 'Display Queue', exact: true }).click();
+  await opened(page.getByRole('dialog', { name: 'Display Queue' }));
 }
 
 beforeEach(async () => {
@@ -141,6 +145,7 @@ describe('the test instance library, a preview feature', () => {
     const dialog = page.getByRole('dialog', { name: 'Add Test Instance' });
     await expect.element(dialog.getByRole('button', { name: 'OK' })).toBeDisabled();
     await dialog.getByRole('textbox', { name: 'Test instance name' }).fill('First');
+    await opened(dialog.getByRole('button', { name: 'OK' }));
     await dialog.getByRole('button', { name: 'OK' }).click();
 
     await expect.element(dialog.getByRole('alert')).toHaveTextContent('This name already exists.');
@@ -173,6 +178,7 @@ describe('the test instance library, a preview feature', () => {
     await tool('Delete Test Instance').click();
     const dialog = page.getByRole('dialog', { name: 'Delete Test Instance' });
     await expect.element(dialog).toMatchTextContent('Delete First from this browser?');
+    await opened(dialog.getByRole('button', { name: 'Delete' }));
     await dialog.getByRole('button', { name: 'Delete' }).click();
     await expect.element(bar().getByTitle('Second', { exact: true })).toBeVisible();
     await expectOptions(select(), 1);
@@ -185,6 +191,7 @@ describe('the test instance library, a preview feature', () => {
     await expectOptions(select(), 2);
 
     await studioButton('Cancel').click();
+    await opened(page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard changes' }));
     await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard changes' }).click();
 
     await expectOptions(select(), 1);
@@ -322,6 +329,7 @@ describe('the test instance library on the Test tab', () => {
     const dialog = page.getByRole('dialog', { name: 'Add Test Instance' });
     await expect.element(dialog.getByRole('button', { name: 'OK' })).toBeDisabled();
     await dialog.getByRole('textbox', { name: 'Test instance name' }).fill('First');
+    await opened(dialog.getByRole('button', { name: 'OK' }));
     await dialog.getByRole('button', { name: 'OK' }).click();
 
     await expect.element(dialog.getByRole('alert')).toHaveTextContent('This name already exists.');
@@ -348,6 +356,7 @@ describe('the test instance library on the Test tab', () => {
     await testTool('Delete Test Instance').click();
     const dialog = page.getByRole('dialog', { name: 'Delete Test Instance' });
     await expect.element(dialog).toMatchTextContent('Delete First from this browser?');
+    await opened(dialog.getByRole('button', { name: 'Delete' }));
     await dialog.getByRole('button', { name: 'Delete' }).click();
     await expect.element(testBar().getByTitle('Second', { exact: true })).toBeVisible();
     await expectOptions(testSelect(), 1);
@@ -360,6 +369,7 @@ describe('the test instance library on the Test tab', () => {
     await expectOptions(testSelect(), 2);
 
     await studioButton('Cancel').click();
+    await opened(page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard changes' }));
     await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard changes' }).click();
 
     await expectOptions(testSelect(), 1);
@@ -421,6 +431,7 @@ describe('the test instance library on the Test tab', () => {
     await tools.getByRole('button', { name: 'Add Test Instance' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add Test Instance' });
     await dialog.getByRole('textbox', { name: 'Test instance name' }).fill('Typed');
+    await opened(dialog.getByRole('button', { name: 'OK' }));
     await dialog.getByRole('button', { name: 'OK' }).click();
 
     await expect.element(tools.getByTitle('Typed', { exact: true })).toBeVisible();

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
+import { opened } from '../../../../motion-test';
 import type { ApiClient, TestResult } from '../../../api/client';
 import { fakeApiClient } from '../../../api/fake/fake-api';
 import { testSourceKey, type BrowserStateStore } from '../../browser-state/browser-state';
@@ -98,9 +99,13 @@ const sourceInput = () => page.getByRole('region', { name: 'Source', exact: true
 const processingLog = () => page.getByRole('region', { name: 'Processing log' });
 const scenario = (result: TestResult) => fakeApiClient(undefined, { test: { [MAPPING]: result } });
 
+/** Opens the Display Queue of the box named `name` from its menu, and returns once the dialog has finished opening. */
 async function openQueue(name: RegExp) {
   await node(name).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Display Queue', exact: true }).click();
+  const item = page.getByRole('menuitem', { name: 'Display Queue', exact: true });
+  await opened(item);
+  await item.click();
+  await opened(dialog());
 }
 
 beforeEach(async () => {

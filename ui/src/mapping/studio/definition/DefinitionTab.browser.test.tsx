@@ -13,6 +13,7 @@ import { definitionPreviewKey } from '../mock/definition-preview';
 import { studioStore } from '../Studio';
 import { StudioFrame } from '../StudioFrame';
 import { selectUnsaved, type WorkingCopyStore } from '../store/working-copy';
+import { opened } from '../../../motion-test';
 
 const ORDER = 'Q{urn:rail8:corpus:skeleton}Order';
 const ORDER_ID = `/${ORDER}/OrderId`;
@@ -332,19 +333,23 @@ describe('the Definition tab panes', () => {
     await expect.element(field('target', 'Note')).not.toBeInTheDocument();
 
     await tool('target', 'Filter Tree options').click();
+    await opened(filterChoice('Show Unmapped Fields Only'));
     await filterChoice('Show Unmapped Fields Only').click();
     await expect.element(field('target', 'Note')).toBeVisible();
     await expect.element(field('target', 'OrderId')).not.toBeInTheDocument();
 
     await tool('target', 'Filter Tree options').click();
+    await opened(filterChoice('Show Fields Mapped Directly Only'));
     await filterChoice('Show Fields Mapped Directly Only').click();
     await expect.element(field('target', 'OrderId')).toBeVisible();
 
     await tool('target', 'Filter Tree options').click();
+    await opened(filterChoice('Show Fields Mapped Indirectly Only'));
     await filterChoice('Show Fields Mapped Indirectly Only').click();
     await expect.element(pane('target').getByText('No matching fields.')).toBeVisible();
 
     await tool('target', 'Filter Tree options').click();
+    await opened(menuItem('Switch Off'));
     await menuItem('Switch Off').click();
     await expect.element(field('target', 'Note')).toBeVisible();
     await expect.element(field('target', 'OrderId')).toBeVisible();
@@ -357,6 +362,7 @@ describe('the Definition tab panes', () => {
 
     await expect.element(filterChoice('Show Unmapped Fields Only')).toBeVisible();
     await expect.element(filterChoice('Show Fields Mapped Directly Only')).not.toBeInTheDocument();
+    await opened(menuItem('Switch On'));
     await menuItem('Switch On').click();
     await expect.element(field('source', 'OrderId')).toBeVisible();
     await expect.element(field('source', 'Note')).not.toBeInTheDocument();
@@ -395,6 +401,7 @@ describe('the Definition tab panes', () => {
     // each step is seen to take before the next, so a step that does not take fails at its own line
     await expect.element(note).toHaveAttribute('aria-checked', 'true');
     await tool('target', 'Filter Tree options').click();
+    await opened(filterChoice('Show Selected Fields'));
     await filterChoice('Show Selected Fields').click();
     await expect.element(tool('target', 'Filter Tree')).toHaveAttribute('aria-pressed', 'true');
 
@@ -407,17 +414,21 @@ describe('the Definition tab panes', () => {
     const selected = () => fields('target').getByRole('switch', { checked: true });
 
     await tool('target', 'Selection column options').click();
+    await opened(menuItem('Select All'));
     await menuItem('Select All').click();
     await expect.element(selected()).toHaveLength(10);
     // the switch's toggle covers its input, which takes the click
     await row('target', 'Note').getByRole('switch').click({ force: true });
     await tool('target', 'Selection column options').click();
+    await opened(menuItem('Inverse Selection'));
     await menuItem('Inverse Selection').click();
     await expect.element(selected()).toHaveLength(1);
     await tool('target', 'Selection column options').click();
+    await opened(menuItem('Select None'));
     await menuItem('Select None').click();
     await expect.element(selected()).toHaveLength(0);
     await tool('target', 'Selection column options').click();
+    await opened(menuItem('Hide Selection Column'));
     await menuItem('Hide Selection Column').click();
     await expect.element(fields('target').getByRole('switch')).toHaveLength(0);
   });
@@ -686,9 +697,11 @@ describe('the definition bar, the expression header and the field menus', () => 
     const store = await renderDefinition({ editing: true });
 
     await bar('Clear Mapping').click();
+    await opened(page.getByRole('dialog', { name: 'Clear Mapping' }).getByRole('button', { name: 'Cancel' }));
     await page.getByRole('dialog', { name: 'Clear Mapping' }).getByRole('button', { name: 'Cancel' }).click();
     expect(selectUnsaved(store.getState())).toBe(false);
     await bar('Clear Mapping').click();
+    await opened(page.getByRole('button', { name: 'Clear mapping' }));
     await page.getByRole('button', { name: 'Clear mapping' }).click();
 
     expect(store.getState().workingCopy.targetFieldMappings).toBeUndefined();
@@ -701,6 +714,7 @@ describe('the definition bar, the expression header and the field menus', () => 
     store.getState().startEditing();
 
     await bar('Select Message').click();
+    await opened(menuItem('Target Message'));
     await menuItem('Target Message').click();
 
     await expect.poll(() => store.getState().tab).toBe('signature');
@@ -729,6 +743,7 @@ describe('the definition bar, the expression header and the field menus', () => 
     expect(store.getState().selectedTarget).toBe(ORDER_ID);
 
     await bar('Dependencies options').click();
+    await opened(menuItem('Hide All'));
     await menuItem('Hide All').click();
     await expect.element(page.getByRole('group', { name: 'Field connections' })).not.toBeInTheDocument();
     await expect.element(page.getByRole('separator', { name: 'Resize source and target panels' })).toBeVisible();
@@ -739,6 +754,7 @@ describe('the definition bar, the expression header and the field menus', () => 
 
     await field('source', 'OrderId').click({ button: 'right' });
     await expect.element(page.getByRole('group', { name: 'Where Used' })).toBeVisible();
+    await opened(menuItem('/Order/OrderId'));
     await menuItem('/Order/OrderId').click();
     expect(store.getState().selectedTarget).toBe(ORDER_ID);
     await expect.element(page.getByRole('group', { name: 'Where Used' })).not.toBeInTheDocument();
@@ -747,6 +763,7 @@ describe('the definition bar, the expression header and the field menus', () => 
     // a connection is drawn between rows in view: this comes before Note scrolls the source rows
     await field('target', 'OrderId').click({ button: 'right' });
     await expect.element(menuItem('Add Variable')).toBeDisabled();
+    await opened(menuItem('Show All'));
     await menuItem('Show All').click();
     await expect.element(page.getByRole('group', { name: 'Field connections' }).getByRole('button', { name: 'OrderId → OrderId' })).toBeInTheDocument();
 
@@ -812,9 +829,11 @@ describe('mapping variables, a preview feature', () => {
 
   async function addVariable(parent: string, name: string) {
     await field('target', parent).click({ button: 'right' });
+    await opened(menuItem('Add Variable'));
     await menuItem('Add Variable').click();
     const dialog = page.getByRole('dialog', { name: 'Add Variable' });
     await dialog.getByRole('textbox', { name: 'Variable name' }).fill(name);
+    await opened(dialog.getByRole('button', { name: 'Create' }));
     await dialog.getByRole('button', { name: 'Create' }).click();
   }
 
@@ -833,12 +852,14 @@ describe('mapping variables, a preview feature', () => {
     expect(store.getState().workingCopy).toEqual(original);
     // a parent takes a name once, and a name must be one
     await field('target', 'Order').click({ button: 'right' });
+    await opened(menuItem('Add Variable'));
     await menuItem('Add Variable').click();
     const again = page.getByRole('dialog', { name: 'Add Variable' });
     await again.getByRole('textbox', { name: 'Variable name' }).fill('total');
     await expect.element(again.getByRole('button', { name: 'Create' })).toBeDisabled();
     await again.getByRole('textbox', { name: 'Variable name' }).fill('9lives');
     await expect.element(again.getByRole('button', { name: 'Create' })).toBeDisabled();
+    await opened(again.getByRole('button', { name: 'Cancel' }));
     await again.getByRole('button', { name: 'Cancel' }).click();
     await button('Save').click();
     await expect.element(page.getByRole('heading', { name: /Mapping order-id-copy saved/ })).toBeVisible();
@@ -854,6 +875,7 @@ describe('mapping variables, a preview feature', () => {
     await expect.element(footer()).toHaveTextContent('1 node · 0 connections');
 
     await button('Cancel').click();
+    await opened(page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard changes' }));
     await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard changes' }).click();
 
     await expect.element(field('target', 'Variable total')).not.toBeInTheDocument();
@@ -867,10 +889,12 @@ describe('mapping variables, a preview feature', () => {
     const { store } = await renderRecorded({ loadStructure: () => Promise.resolve(structure) });
 
     await field('target', 'Order').click({ button: 'right' });
+    await opened(menuItem('Add Variable'));
     await menuItem('Add Variable').click();
     const dialog = page.getByRole('dialog', { name: 'Add Variable' });
     await dialog.getByRole('textbox', { name: 'Variable name' }).fill('total');
     await expect.element(dialog.getByRole('button', { name: 'Create' })).toBeDisabled();
+    await opened(dialog.getByRole('button', { name: 'Cancel' }));
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 
     await field('target', '$total').click();

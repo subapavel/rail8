@@ -4,6 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import type { ApiClient } from './api/client';
 import { fakeApiClient } from './api/fake/fake-api';
 import { NewMapping } from './NewMapping';
+import { opened } from '../motion-test';
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -26,7 +27,11 @@ function spied(api: ApiClient = fakeApiClient()) {
 const modal = () => page.getByRole('dialog', { name: 'New mapping' });
 const field = (name: string) => modal().getByRole('textbox', { name });
 const helper = (text: string) => modal().getByText(text, { exact: true });
-const open = () => page.getByRole('button', { name: 'New mapping' }).click();
+/** Opens the modal and returns once it has finished opening. */
+const open = async () => {
+  await page.getByRole('button', { name: 'New mapping' }).click();
+  await opened(modal());
+};
 
 beforeEach(() => {
   consoleError = vi.spyOn(console, 'error');

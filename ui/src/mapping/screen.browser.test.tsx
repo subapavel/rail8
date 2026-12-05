@@ -11,6 +11,7 @@ import type { ApiClient } from './api/client';
 import { fakeApiClient } from './api/fake/fake-api';
 import { mappingKind } from './screen';
 import type { BrowserStateStore } from './studio/browser-state/browser-state';
+import { opened } from '../motion-test';
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -118,6 +119,7 @@ describe('mappings in the shell', () => {
     render(fakeApiClient());
     await page.getByRole('button', { name: 'New mapping' }).click();
     await page.getByRole('dialog', { name: 'New mapping' }).getByRole('textbox', { name: 'Name' }).fill('fresh');
+    await opened(page.getByRole('button', { name: 'Create' }));
     await page.getByRole('button', { name: 'Create' }).click();
 
     await expect.element(shellTab('fresh')).toHaveAttribute('aria-selected', 'true');
@@ -143,6 +145,7 @@ describe('mappings in the shell', () => {
     await expect.element(dialog.getByRole('textbox', { name: 'Folder' })).toHaveValue('mappings/in');
     await expect.element(dialog.getByText('orders/', { exact: true })).toBeVisible();
     await dialog.getByRole('textbox', { name: 'Name' }).fill('fresh');
+    await opened(page.getByRole('button', { name: 'Create' }));
     await page.getByRole('button', { name: 'Create' }).click();
     await expect.element(shellTab('fresh')).toHaveAttribute('aria-selected', 'true');
     expect(createMapping).toHaveBeenLastCalledWith({ id: 'orders/mappings/in/fresh' });
@@ -151,6 +154,7 @@ describe('mappings in the shell', () => {
     await page.getByRole('button', { name: 'New mapping' }).click();
     await dialog.getByRole('textbox', { name: 'Folder' }).fill('');
     await dialog.getByRole('textbox', { name: 'Name' }).fill('top');
+    await opened(page.getByRole('button', { name: 'Create' }));
     await page.getByRole('button', { name: 'Create' }).click();
     await expect.element(shellTab('top')).toHaveAttribute('aria-selected', 'true');
     expect(createMapping).toHaveBeenLastCalledWith({ id: 'orders/top' });
@@ -166,11 +170,13 @@ describe('mappings in the shell', () => {
 
     await page.getByRole('button', { name: 'Close order-id-copy' }).click();
     await expect.element(saveQuestion('order-id-copy')).toMatchTextContent(/order-id-copy has unsaved changes\./);
+    await opened(saveQuestion('order-id-copy').getByRole('button', { name: 'Cancel' }));
     await saveQuestion('order-id-copy').getByRole('button', { name: 'Cancel' }).click();
     await expect.element(saveQuestion('order-id-copy')).not.toBeInTheDocument();
     await expect.element(description()).toHaveValue('Copies the order id.');
 
     await page.getByRole('button', { name: 'Close order-id-copy' }).click();
+    await opened(saveQuestion('order-id-copy').getByRole('button', { name: 'Close without saving' }));
     await saveQuestion('order-id-copy').getByRole('button', { name: 'Close without saving' }).click();
 
     await expect.element(shellTab('order-id-copy')).not.toBeInTheDocument();
@@ -188,6 +194,7 @@ describe('mappings in the shell', () => {
     await description().fill('Copies the order id.');
 
     await page.getByRole('button', { name: 'Close order-id-copy' }).click();
+    await opened(saveQuestion('order-id-copy').getByRole('button', { name: 'Save and close' }));
     await saveQuestion('order-id-copy').getByRole('button', { name: 'Save and close' }).click();
 
     await expect.element(shellTab('order-id-copy')).not.toBeInTheDocument();
@@ -204,6 +211,7 @@ describe('mappings in the shell', () => {
     await shellTab('Files').click();
 
     await page.getByRole('button', { name: 'Close order-id-copy' }).click();
+    await opened(saveQuestion('order-id-copy').getByRole('button', { name: 'Save and close' }));
     await saveQuestion('order-id-copy').getByRole('button', { name: 'Save and close' }).click();
 
     await expect.element(shellTab('order-id-copy')).toHaveAttribute('aria-selected', 'true');
@@ -229,6 +237,7 @@ describe('mappings in the shell', () => {
     await expect.element(description()).toHaveValue('Copies the order id.');
 
     await button('Cancel').click();
+    await opened(button('Discard changes'));
     await button('Discard changes').click();
     working!.reload([file]);
     await expect.element(page.getByText('Rewritten by a hook.')).toBeVisible();
@@ -275,6 +284,7 @@ describe('New mapping and the studio in another language', () => {
     await expect.element(dialog).toMatchTextContent(/Nejvýše 4\s000 znaků\./);
     await dialog.getByRole('textbox', { name: 'Název' }).fill('.bad');
     await expect.element(dialog).toMatchTextContent(/Použijte písmena, číslice/);
+    await opened(dialog.getByRole('button', { name: 'Zavřít', exact: true }));
     await dialog.getByRole('button', { name: 'Zavřít', exact: true }).click();
     await expect.element(dialog).not.toBeInTheDocument();
 
@@ -356,10 +366,14 @@ describe('the mapping studio in the shell', () => {
     await catalogue.getByRole('button', { name: /^Text/ }).click();
     await catalogue.getByRole('button', { name: /^substring\b/ }).click();
     await canvasNode(/^Source field OrderId/).click({ button: 'right' });
+    await opened(page.getByRole('menuitem', { name: 'Connect to', exact: true }));
     await page.getByRole('menuitem', { name: 'Connect to', exact: true }).click();
+    await opened(page.getByRole('menuitem', { name: 'substring · value', exact: true }));
     await page.getByRole('menuitem', { name: 'substring · value', exact: true }).click();
     await canvasNode(/^Node function substring/).click({ button: 'right' });
+    await opened(page.getByRole('menuitem', { name: 'Connect to', exact: true }));
     await page.getByRole('menuitem', { name: 'Connect to', exact: true }).click();
+    await opened(page.getByRole('menuitem', { name: 'OrderId · OrderId', exact: true }));
     await page.getByRole('menuitem', { name: 'OrderId · OrderId', exact: true }).click();
     await expect.element(canvasNode(/^Node function substring\. Complete/)).toBeVisible();
 
@@ -368,6 +382,7 @@ describe('the mapping studio in the shell', () => {
       .click();
     const parameters = page.getByRole('dialog', { name: 'Function parameters · substring' });
     await parameters.getByLabelText('Character Count').fill('3');
+    await opened(parameters.getByRole('button', { name: 'Apply' }));
     await parameters.getByRole('button', { name: 'Apply' }).click();
     await expect.element(parameters).not.toBeInTheDocument();
 

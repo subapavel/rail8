@@ -645,6 +645,7 @@ describe('Editing a flow', () => {
     await button('Delete').click();
     await button('Close invoice').click();
     await expect.element(page.getByRole('dialog', { name: 'Save changes to invoice?' })).toBeVisible();
+    await opened(button('Close without saving'));
     await button('Close without saving').click();
     await expect.element(page.getByRole('heading', { name: 'invoice', level: 1 })).not.toBeInTheDocument();
   });
@@ -867,6 +868,7 @@ describe('Editing the rest of a flow', () => {
     await page.getByRole('textbox', { name: 'Sends to' }).fill('partner-domestic');
     await expect.element(page.getByRole('textbox', { name: 'File' })).toHaveValue('flows/order.yaml');
     await expect.element(page.getByRole('dialog', { name: 'New flow' }).getByText('demo/', { exact: true })).toBeVisible();
+    await opened(button('Create'));
     await button('Create').click();
     await expect.element(text('demo/flows/order.yaml exists already; nothing was written.')).toBeVisible();
     await page.getByRole('textbox', { name: 'Id' }).fill('payment');
@@ -923,6 +925,7 @@ steps:
     await expect.element(file).toHaveValue('refunds/refund.yaml');
     await page.getByRole('textbox', { name: 'Arrives at' }).fill('http-in');
     await page.getByRole('textbox', { name: 'Sends to' }).fill('partner-domestic');
+    await opened(button('Create'));
     await button('Create').click();
     expect(vi.mocked(flows.save).mock.lastCall?.[0]).toBe('demo/refunds/refund.yaml');
   });

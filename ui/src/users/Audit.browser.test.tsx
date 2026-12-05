@@ -8,6 +8,7 @@ import { UsersError, type AuditApi, type AuditEntry, type AuditQuery } from './a
 import { AuditList } from './AuditList';
 import { fakeAuditApi } from './fake';
 import { auditScreen } from './screen';
+import { opened } from '../motion-test';
 
 const NOW = new Date('2026-11-24T10:00:00Z');
 
@@ -106,6 +107,7 @@ describe('Audit', () => {
     expect(read).toHaveBeenLastCalledWith({ user: 'anna' });
 
     await page.getByLabelText('Action').click();
+    await opened(page.getByRole('option', { name: 'Logged in' }));
     await page.getByRole('option', { name: 'Logged in' }).click();
     await page.getByRole('button', { name: 'Query', exact: false }).click();
     await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T09:30:00ZLogged inUser annaAannaSession-');

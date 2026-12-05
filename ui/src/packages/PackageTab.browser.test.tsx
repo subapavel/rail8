@@ -400,6 +400,7 @@ describe('the tab of a package', () => {
     await expect.element(commitButton()).toBeDisabled();
 
     await dialog().getByLabelText('Message', { exact: true }).fill('Edit the notes');
+    await opened(box('big.txt'));
     await box('big.txt').click();
     await box('new.txt').click();
     await commitButton().click();
@@ -418,6 +419,7 @@ describe('the tab of a package', () => {
     await openFlow(false);
     await button('Commit…').click();
     await expect.element(box('Flow orders in flows')).toBeChecked();
+    await opened(dialog().getByRole('button', { name: 'Cancel' }));
     await dialog().getByRole('button', { name: 'Cancel' }).click();
 
     await page.getByRole('tab', { name: /^Flow / }).click();
@@ -425,6 +427,7 @@ describe('the tab of a package', () => {
     await page.getByRole('tab', { name: /orders$/ }).click();
     await button('Commit…').click();
     await expect.element(box('Flow orders in flows')).not.toBeChecked();
+    await opened(dialogRow('in flows').getByRole('button', { name: 'Show tab' }));
     await dialogRow('in flows').getByRole('button', { name: 'Show tab' }).click();
 
     await expect.element(dialog()).not.toBeInTheDocument();

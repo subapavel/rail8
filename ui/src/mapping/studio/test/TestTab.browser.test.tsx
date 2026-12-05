@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { chooseLanguage } from '../../../language';
+import { opened } from '../../../motion-test';
 import type { ApiClient, Diagnostic, TestResult } from '../../api/client';
 import { fakeApiClient, type FakeScenario } from '../../api/fake/fake-api';
 import { testSourceKey, type BrowserStateStore } from '../browser-state/browser-state';
@@ -346,6 +347,7 @@ describe('the Test tab', () => {
     await expect.element(dialog).toMatchTextContent('Simulation · Warning');
     await expect.element(dialog).toMatchTextContent('Executed successfully');
     await expect.element(dialog.getByRole('button', { name: 'Copy processing log to clipboard' })).toBeVisible();
+    await opened(dialog);
     await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
     await expect.element(dialog).not.toBeInTheDocument();
   });

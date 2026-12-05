@@ -7,6 +7,7 @@ import { sessionClient, type Me } from '../session';
 import { Shell } from '../Shell';
 import { AdminError, httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type Runs, type StepRecord, type Timeline } from './admin';
 import { messagesScreen } from './screen';
+import { opened } from '../motion-test';
 
 function step(attempt: number, n: number, name: string, extra: Partial<StepRecord> = {}): StepRecord {
   return {
@@ -258,6 +259,7 @@ describe('Messages', () => {
     root.render(<Shell screens={[messagesScreen(api, () => now)]} start="messages" />);
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
     await page.getByRole('combobox', { name: 'Status' }).click();
+    await opened(page.getByRole('option', { name: 'Failed', exact: true }));
     await page.getByRole('option', { name: 'Failed', exact: true }).click();
     await page.getByRole('textbox', { name: 'Step name' }).fill('send');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -295,6 +297,7 @@ describe('Messages', () => {
     const form = page.getByRole('form', { name: 'Filters' });
     await expect.element(form.getByText('Last 24 hours', { exact: true })).toBeVisible();
     await page.getByRole('combobox', { name: 'Status' }).click();
+    await opened(page.getByRole('option', { name: 'Completed', exact: true }));
     await page.getByRole('option', { name: 'Completed', exact: true }).click();
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...lastDay, status: 'completed' }));
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
@@ -308,15 +311,18 @@ describe('Messages', () => {
     expect(api.flows).toHaveBeenCalledOnce();
 
     await page.getByRole('combobox', { name: 'Time range' }).click();
+    await opened(page.getByRole('option', { name: 'Last 24 hours', exact: true }));
     await page.getByRole('option', { name: 'Last 24 hours', exact: true }).click();
     const day = { from: '2026-11-18T08:00:00.000Z', to: lastHour.to };
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(day));
 
     await page.getByRole('combobox', { name: 'Flow' }).click();
+    await opened(page.getByRole('option', { name: 'orders in demo', exact: true }));
     await page.getByRole('option', { name: 'orders in demo', exact: true }).click();
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...day, flow: 'demo/orders' }));
 
     await page.getByRole('combobox', { name: 'Status' }).click();
+    await opened(page.getByRole('option', { name: 'Failed', exact: true }));
     await page.getByRole('option', { name: 'Failed', exact: true }).click();
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...day, flow: 'demo/orders', status: 'failed' }));
 
@@ -349,6 +355,7 @@ describe('Messages', () => {
     await expect.element(page.getByRole('table', { name: 'Messages' }).getByRole('button', { name: 'm-1' })).toBeVisible();
 
     await page.getByRole('combobox', { name: 'Flow' }).click();
+    await opened(page.getByRole('option', { name: 'orders in demo', exact: true }));
     await page.getByRole('option', { name: 'orders in demo', exact: true }).click();
     await vi.waitFor(() => expect(api.counts).toHaveBeenLastCalledWith({ ...lastHour, flow: 'demo/orders', status: 'failed' }));
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...lastHour, flow: 'demo/orders', status: 'failed' }));
@@ -812,6 +819,7 @@ describe('the Messages screen in another language', () => {
     render(fakeApi());
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
     await page.getByRole('button', { name: 'Language: English' }).click();
+    await opened(page.getByRole('menuitem', { name: 'Русский' }));
     await page.getByRole('menuitem', { name: 'Русский' }).click();
     expect(currentLanguage()).toBe('ru');
 

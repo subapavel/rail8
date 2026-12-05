@@ -127,6 +127,7 @@ const issue = () => dialog().getByRole('button', { name: /Issue$/ });
 /** Runs `action` on the user `row`, confirming in that user's popover: another may still be fading out. */
 const confirm = async (row: string, action: string) => {
   await rowOf(row).getByRole('button', { name: action, exact: true }).click();
+  await opened(page.getByRole('tooltip').filter({ hasText: `${row}?` }).getByRole('button', { name: action, exact: true }));
   await page.getByRole('tooltip').filter({ hasText: `${row}?` }).getByRole('button', { name: action, exact: true }).click();
 };
 /** Opens the menu of more actions of the user `row`. */
@@ -134,7 +135,9 @@ const more = (row: string) => rowOf(row).getByRole('button', { name: 'More actio
 /** Runs `action` from the menu of the user `row`, confirming in the dialog that asks about that user. */
 const confirmFromMenu = async (row: string, action: string) => {
   await more(row);
+  await opened(page.getByRole('menuitem', { name: action, exact: true }));
   await page.getByRole('menuitem', { name: action, exact: true }).click();
+  await opened(page.getByRole('dialog').filter({ hasText: `${row}?` }).getByRole('button', { name: action, exact: true }));
   await page.getByRole('dialog').filter({ hasText: `${row}?` }).getByRole('button', { name: action, exact: true }).click();
 };
 
@@ -181,6 +184,7 @@ describe('the Users screen', () => {
     await page.getByLabelText('Name').fill('Bob');
     await expect.element(button('Create')).toBeDisabled();
     await page.getByLabelText('Name').fill('bob');
+    await opened(dialog().getByLabelText('Operator'));
     await dialog().getByLabelText('Operator').click();
     await button('Create').click();
 
@@ -197,6 +201,7 @@ describe('the Users screen', () => {
     const state = render();
     await button('New user').click();
     await page.getByLabelText('Name').fill('ci-test');
+    await opened(page.getByText('Technical account, which has tokens only'));
     await page.getByText('Technical account, which has tokens only').click();
     await expect.element(dialog().getByLabelText('Administrator')).toBeDisabled();
     await dialog().getByLabelText('Developer').click();
@@ -211,6 +216,7 @@ describe('the Users screen', () => {
     render();
     await button('New user').click();
     await page.getByLabelText('Name').fill('anna');
+    await opened(button('Create'));
     await button('Create').click();
     await expect.element(dialog().getByText('The user was not created')).toBeVisible();
     await expect.element(dialog().getByText('The name anna is taken.')).toBeVisible();
@@ -326,6 +332,7 @@ describe('the Users screen', () => {
     const password = state.firstPasswords[0]!;
     await expect.element(dialog().getByText('New first password of anna')).toBeVisible();
     await expect.element(dialog().getByText(password, { exact: true })).toBeVisible();
+    await opened(button('Done'));
     await button('Done').click();
     await expect.element(rowOf('anna').getByText('First password')).toBeVisible();
     await more('ci-deploy');
@@ -348,6 +355,7 @@ describe('the Users screen', () => {
     await expect.element(dialog().getByLabelText('Valid for')).toHaveValue('30');
     expect(dialog().getByLabelText('The password you log in with').query()).toBeNull();
     await dialog().getByLabelText('Name').fill('ci');
+    await opened(issue());
     await issue().click();
     await expect.element(dialog().getByText('The token was not issued')).toBeVisible();
     await expect.element(dialog().getByText(/holds a live token named ci\./)).toBeVisible();
@@ -372,6 +380,7 @@ describe('the Users screen', () => {
     await rowOf('ci-deploy').getByRole('button', { name: /expand row/i }).click();
     const tokens = page.getByRole('table', { name: 'Tokens of ci-deploy' });
     await tokens.getByRole('button', { name: 'Revoke' }).click();
+    await opened(page.getByRole('tooltip').filter({ hasText: 'Revoke the token ci?' }).getByRole('button', { name: 'Revoke' }));
     await page.getByRole('tooltip').filter({ hasText: 'Revoke the token ci?' }).getByRole('button', { name: 'Revoke' }).click();
     await expect.element(page.getByText('The token ci of ci-deploy is revoked')).toBeVisible();
     expect(state.users.find((u) => u.name === 'ci-deploy')!.tokens).toEqual([]);
@@ -430,6 +439,7 @@ describe('the Users screen in another language', () => {
     await expect.element(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Language: English' }).click();
+    await opened(page.getByRole('menuitem', { name: 'Čeština' }));
     await page.getByRole('menuitem', { name: 'Čeština' }).click();
 
     await expect.element(page.getByRole('heading', { level: 1, name: 'Uživatelé' })).toBeVisible();
