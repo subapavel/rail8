@@ -1213,13 +1213,14 @@ public final class AdminServer {
         List<Snapshot> timeline = messages.timeline(id).await();
         if (timeline.isEmpty()) return Json.of(404, error(RefusalCode.NO_MESSAGE, "no message " + id + " recorded", Map.of("id", id)));
         Function<String, @Nullable Forms> forms = forms();
+        JsonObject names = new JsonObject();
         JsonArray steps = new JsonArray();
-        for (Snapshot s : timeline) steps.add(step(s, forms));
+        for (Snapshot s : timeline) steps.add(step(s, forms, names));
         String flow = timeline.getFirst().flow();
         boolean child = timeline.stream().anyMatch(s -> s.props().get(Split.PARENT_ID).isPresent());
         return Json.of(200, new JsonObject().put("id", id).put("flow", flow).put("steps", steps)
                 .put("runs", deployments.flatMap(d -> d.running(flow)).map(r -> runs(r, timeline)).orElse(null))
-                .put("attemptsStartAt", child ? "split" : "arrival").put("names", names(steps, forms)));
+                .put("attemptsStartAt", child ? "split" : "arrival").put("names", names));
     }
 
     /**
@@ -1403,8 +1404,9 @@ public final class AdminServer {
 
     private Reply dlq(RoutingContext ctx) {
         Function<String, @Nullable Forms> forms = forms();
-        JsonObject page = page(refusable(() -> dlq.list(after(ctx), limit(ctx)).await()), p -> parked(p, forms));
-        return Json.of(200, page.put("names", names(page.getJsonArray("items"), forms)));
+        JsonObject names = new JsonObject();
+        JsonObject page = page(refusable(() -> dlq.list(after(ctx), limit(ctx)).await()), p -> parked(p, forms, names));
+        return Json.of(200, page.put("names", names));
     }
 
     /** The forms of each adapter the node knows, by its scheme, as they are now. */
@@ -1413,22 +1415,20 @@ public final class AdminServer {
         return all::get;
     }
 
-    /** {@code recorded} on the wire ({@link PhraseWire#recorded}); null when there is none or it cannot be read. */
-    private static @Nullable JsonObject phrase(Map<String, Object> recorded, Function<String, @Nullable Forms> forms) {
+    /**
+     * {@code recorded} on the wire ({@link PhraseWire#recorded}), with the names of its references added to {@code names};
+     * null, adding none, when there is none or it or a reference in it cannot be read.
+     */
+    private static @Nullable JsonObject phrase(Map<String, Object> recorded, Function<String, @Nullable Forms> forms, JsonObject names) {
         if (recorded.isEmpty()) return null;
         try {
             JsonObject wire = PhraseWire.recorded(recorded, forms);
-            return wire.isEmpty() ? null : wire;
+            if (wire.isEmpty()) return null;
+            names.mergeIn(PhraseWire.names(wire, forms));
+            return wire;
         } catch (RuntimeException unreadable) {   // a stored phrase that is not one is left out; the row's error stays
             return null;
         }
-    }
-
-    /** The {@code names} of the phrases of {@code rows}, each a JSON object that may carry a {@code phrase}. */
-    private static JsonObject names(JsonArray rows, Function<String, @Nullable Forms> forms) {
-        JsonArray phrases = new JsonArray();
-        for (Object row : rows) if (row instanceof JsonObject o && o.getJsonObject("phrase") != null) phrases.add(o.getJsonObject("phrase"));
-        return PhraseWire.names(new JsonObject().put("phrases", phrases), forms);
     }
 
     private static Reply held(RoutingContext ctx, WorkQueue work) {
@@ -2586,14 +2586,14 @@ public final class AdminServer {
         return new JsonObject().put("items", items).put("next", page.next().orElse(null));
     }
 
-    private static JsonObject step(Snapshot s, Function<String, @Nullable Forms> forms) {
+    private static JsonObject step(Snapshot s, Function<String, @Nullable Forms> forms, JsonObject names) {
         return new JsonObject()
                 .put("step", s.step())
                 .put("attempt", s.attempt())
                 .put("name", s.stepName())
                 .put("outcome", s.outcome().name())
                 .put("error", s.error().orElse(null))
-                .put("phrase", phrase(s.phrase(), forms))
+                .put("phrase", phrase(s.phrase(), forms, names))
                 .put("startedAt", s.startedAt().toString())
                 .put("wallNanos", s.wallNanos())
                 .put("cpuNanos", s.cpuNanos() == Snapshot.CPU_UNKNOWN ? null : s.cpuNanos())
@@ -2615,14 +2615,14 @@ public final class AdminServer {
                 .put("keys", new JsonObject(new HashMap<>(m.keys())));
     }
 
-    private static JsonObject parked(Parked p, Function<String, @Nullable Forms> forms) {
+    private static JsonObject parked(Parked p, Function<String, @Nullable Forms> forms, JsonObject names) {
         return new JsonObject()
                 .put("id", p.messageId())
                 .put("flow", p.flow())
                 .put("step", p.step())
                 .put("name", p.stepName())
                 .put("error", p.error())
-                .put("phrase", phrase(p.phrase(), forms))
+                .put("phrase", phrase(p.phrase(), forms, names))
                 .put("parkedAt", p.parkedAt().toString())
                 .put("headers", new JsonObject(new HashMap<>(p.headers().asMap())))
                 .put("props", props(p.props().asMap()))

@@ -71,6 +71,21 @@ class PhraseWireTest {
     }
 
     @Test
+    void aRecordedPlatformPhraseWhoseCauseCarriesItsOwnSchemeNamesTheCausesSettingsInThatAdapter() {
+        Map<String, Object> recorded = Map.of("namespace", "platform", "code", "step-timed-out", "template", "its time limit of {after} passed",
+                "values", Map.of("after", "PT5S"), "refs", Map.of(),
+                "cause", Map.of("namespace", "component", "scheme", "http", "code", "refused", "template", "{path} refused",
+                        "values", Map.of("path", "path"), "refs", Map.of("path", Map.of("kind", "setting", "key", "path"))));
+        JsonObject wire = PhraseWire.recorded(recorded, FORMS);
+        assertFalse(wire.containsKey("scheme"));
+        JsonObject cause = wire.getJsonObject("cause");
+        assertEquals("http", cause.getString("scheme"));
+        assertEquals(new JsonObject().put("kind", "setting").put("key", "path").put("scheme", "http").put("form", "flow"),
+                cause.getJsonObject("refs").getJsonObject("path"));
+        assertTrue(PhraseWire.names(wire, FORMS).containsKey("setting:http:flow:path"));
+    }
+
+    @Test
     void aPlatformPhraseIsNeverStampedAndAnUnknownAdapterGivesNoForm() {
         JsonObject wire = PhraseWire.phrase(Phrase.platform("x", "{f} is wrong", "f", Ref.settings(List.of("a", "b"))), "http", "ftp", null, FORMS, true);
         assertFalse(wire.containsKey("scheme"));

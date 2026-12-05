@@ -109,7 +109,7 @@ public final class PhraseWire {
         out.put("refs", refs);
         @SuppressWarnings("unchecked")
         Map<String, Object> cause = (Map<String, Object>) json.get("cause");
-        if (cause != null) out.put("cause", wire(cause, stamp, scheme, form, forms, quotes));
+        if (cause != null) out.put("cause", wire(cause, cause.get("scheme") instanceof String own ? own : stamp, scheme, form, forms, quotes));
         return out;
     }
 

@@ -251,17 +251,17 @@ class RetentionIT {
     }
 
     /** An open work item of {@code id}; a held one has {@code held_at} set (D-055). */
+    void work(String id, boolean held) {
+        db.preparedQuery("insert into work(id, flow, step, held_at) values ($1, 'shop/orders', 0, $2)")
+                .execute(Tuple.tuple().addValue(id).addValue(held ? at(clock.instant()) : null)).await();
+        seeded.add("work " + id);
+    }
+
     /** The phrase of attempt 1 of message {@code id}'s row at {@code step}. */
     void phrase(String id, int step) {
         db.preparedQuery("insert into message_phrases(id, step, attempt, phrase) values ($1, $2, 1, $3)")
                 .execute(Tuple.of(id, step, new JsonObject().put("namespace", "platform").put("code", "x"))).await();
         seeded.add("phrase " + id + "@" + step + "#1");
-    }
-
-    void work(String id, boolean held) {
-        db.preparedQuery("insert into work(id, flow, step, held_at) values ($1, 'shop/orders', 0, $2)")
-                .execute(Tuple.tuple().addValue(id).addValue(held ? at(clock.instant()) : null)).await();
-        seeded.add("work " + id);
     }
 
     /** An open DLQ row {@code id} naming {@code bodyKey} (null: none), parked {@code at}. */
