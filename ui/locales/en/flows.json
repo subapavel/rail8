@@ -300,6 +300,8 @@
   "flows.reading": "Reading the flow file",
   "flows.refused": "The change was not made",
   "flows.refused.dismiss": "Dismiss the refusal",
+  "flows.route": "Route of {name}",
+  "flows.route.unread": "Cannot be read",
   "flows.saved": "Saved: {title}",
   "flows.simulation.addFiles": "Add attachments",
   "flows.simulation.attachments": "Attachments",

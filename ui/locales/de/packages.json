@@ -421,6 +421,7 @@
   "packages.remote.noUpstream": "Der Branch hat keinen Upstream: Pushen Sie ihn einmal in einem Terminal mit {command}.",
   "packages.renamedFrom": "von {path}",
   "packages.repository": "Repository",
+  "packages.route": "Route",
   "packages.run.ahead": "{count} voraus",
   "packages.run.ahead.hint": "Der Knoten führt Commits aus, die HEAD fehlen: Holen Sie sie mit Pull.",
   "packages.run.behind": "{count} zurück",

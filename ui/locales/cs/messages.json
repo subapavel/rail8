@@ -71,6 +71,8 @@
   "messages.restart.refused": "Opětovné spuštění bylo odmítnuto",
   "messages.restarted": "Znovu spuštěno jako pokus {attempt}",
   "messages.restarted.description": "Zpráva běží znovu od svého příchodu. Kroky nového pokusu uvidíte po obnovení.",
+  "messages.route": "Trasa",
+  "messages.route.of": "Trasa pokusu {attempt}",
   "messages.runs.attempts": "{count, plural, =0 {Žádný pokus této zprávy neběžel v této verzi toku.} one {V této verzi toku běžel jen pokus {list}.} other {V této verzi toku běžely jen pokusy {list}.}}",
   "messages.runs.now": "Jak tento uzel tok provozuje teď: {count, plural, one {# krok} few {# kroky} many {# kroku} other {# kroků}} po příchodu; zaznamenává {level, select, all {každý krok} ends {jeho příchod, poslední krok a kroky, které selžou nebo zprávu odfiltrují} errors {jen kroky, které selžou} other {nic}}, {payload, select, keep {včetně obsahu} other {bez obsahu, jen jeho otisk a velikost}}.",
   "messages.runs.own": "{count, plural, one {Krok {list} zaznamenává} other {Kroky {list} zaznamenávají}} podle vlastního nastavení.",
