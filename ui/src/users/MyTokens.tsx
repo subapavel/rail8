@@ -2,10 +2,11 @@ import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { ProTable } from '@ant-design/pro-components';
 import { Alert, App, Button, Flex } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { EmptyList } from '../EmptyList';
 import { useText } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
-import { Allowed, useMe } from '../SessionGate';
+import { Allowed, useMay, useMe } from '../SessionGate';
 import type { Token, Tokens, TokensApi } from './api';
 import { IssueTokenDialog } from './IssueTokenDialog';
 import { tokenColumns, TOKENS_PAGE_SIZE } from './tokenColumns';
@@ -16,7 +17,8 @@ type Shown = { kind: 'reading' } | { kind: 'failed'; message: string } | { kind:
 /**
  * The caller's own tokens, for the command line: each live one with its name, id, issue, expiry and last use, and
  * Revoke. New token issues one, asking the password again, and shows it once. Issuing needs a session, revoking does
- * not; what the caller may not do is disabled, saying why. A refusal by the node shows in its own words.
+ * not; what the caller may not do is disabled, saying why. A refusal by the node shows in its own words. With no live
+ * token it says what a token is for and offers New token to a caller who may issue one.
  */
 export function MyTokens({ api }: { api: TokensApi }) {
   const [shown, setShown] = useState<Shown>({ kind: 'reading' });
@@ -25,6 +27,7 @@ export function MyTokens({ api }: { api: TokensApi }) {
   const [issuing, setIssuing] = useState(false);
   const refresh = useCallback(() => setAsked((n) => n + 1), []);
   const me = useMe();
+  const mayIssue = useMay('self.token-issue');
   const { notification } = App.useApp();
   const texts = useText();
   const { t } = texts;
@@ -66,7 +69,17 @@ export function MyTokens({ api }: { api: TokensApi }) {
         search={false}
         options={false}
         pagination={{ pageSize: TOKENS_PAGE_SIZE, hideOnSinglePage: true, showSizeChanger: false }}
-        locale={{ emptyText: t('users.mine.none') }}
+        locale={{
+          emptyText: (
+            <EmptyList title={t('users.mine.none')} text={t('users.mine.none.text')}>
+              {mayIssue === true ? (
+                <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setIssuing(true)}>
+                  {t('users.token.new')}
+                </Button>
+              ) : undefined}
+            </EmptyList>
+          ),
+        }}
         headerTitle={<h2>{t('users.mine')}</h2>}
         toolBarRender={() => [
           <Button key="refresh" icon={<ReloadOutlined aria-hidden />} onClick={refresh}>

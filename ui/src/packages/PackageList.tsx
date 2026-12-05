@@ -2,6 +2,7 @@ import { CloudDownloadOutlined, PlusOutlined } from '@ant-design/icons';
 import { ProCard, ProTable } from '@ant-design/pro-components';
 import { Alert, Button, Empty, Flex, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
+import { EmptyList } from '../EmptyList';
 import { GitCredentialsAlert } from '../GitCredentialsAlert';
 import { useText } from '../language';
 import { ActionIcon, StateTag } from '../rows';
@@ -74,8 +75,9 @@ function LastCommit({ row, at }: { row: PackageRow; at: Date }) {
  * its version and its folder when that is named otherwise; its description; its branch; its last commit; and how many
  * of its files changed. What the node runs is the package page's, not the list's. Package and Last commit sort, and
  * the description takes the width the other columns leave, each of them as wide as its content. An empty list says
- * so in a few words. A folder of the working folder that is no package is not listed. Without a working folder it says how to set one; a
- * refusal, such as git missing, shows why.
+ * what a package holds and, on a server that takes writes, offers Get a package… and New package as well. A folder of
+ * the working folder that is no package is not listed. Without a working folder it says how to set one; a refusal,
+ * such as git missing, shows why.
  */
 export function PackageList({ api, now, onOpen }: PackageListProps) {
   const [result, setResult] = useState<Result>({ kind: 'reading' });
@@ -174,7 +176,9 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
               list.packages.length > 0 ? (
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('packages.search.none', { query: query.trim() })} />
               ) : (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('packages.list.none')} />
+                <EmptyList title={t('packages.list.none')} text={t('packages.list.none.text')}>
+                  {list.writable ? [getButton(true), newButton(true)] : undefined}
+                </EmptyList>
               ),
           }}
           columns={[

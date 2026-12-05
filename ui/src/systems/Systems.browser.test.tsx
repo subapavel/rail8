@@ -303,9 +303,10 @@ describe('the Systems screen', () => {
     expect(reads.count).toBe(4);
   });
 
-  test('says when the environment holds no system', async () => {
+  test('says when the environment holds no system, and what is listed here', async () => {
     render('systems', { environment: 'dev', partners: [], systems: [] });
-    await expect.element(page.getByText('No system in this environment')).toBeVisible();
+    await expect.element(page.getByText('No systems', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('The systems of this environment and their connections are listed here.')).toBeVisible();
   });
 
   test('shows why the systems could not be read, and reads them again on Try again', async () => {
@@ -363,8 +364,9 @@ describe('the Partners screen', () => {
     await expect.element(page.getByText('Nothing matches “globex-erp”')).toBeVisible();
   });
 
-  test('says when the environment holds no partner', async () => {
+  test('says when the environment holds no partner, and what is listed here', async () => {
     render('partners', { ...DEMO, partners: [], systems: DEMO.systems.filter((s) => s.partner === null) });
-    await expect.element(page.getByText('No partner in this environment')).toBeVisible();
+    await expect.element(page.getByText('No partners', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('The partners of this environment and the systems of each are listed here.')).toBeVisible();
   });
 });
