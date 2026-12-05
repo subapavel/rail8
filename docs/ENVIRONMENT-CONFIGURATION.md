@@ -73,7 +73,7 @@ segment.
 - A **partner** has no draft: it is created, named and removed only. Its creation puts version 1, `{}`, in force at once,
   and its removal puts a removal in force at once, as an activation, with its history row and audit row
   `config.activate`. A partner is a partner while its removal is not in force, even with no version in force: an import
-  leaves a new partner as the draft `{}`. Its removal is 409 `partner-in-use` while a system that is not removed names
+  leaves a new partner as the draft `{}`, and the export writes its file all the same. Its removal is 409 `partner-in-use` while a system that is not removed names
   it.
 - A removal is in force when `version > 0` and the body is null, for every kind. A removed row frees its name and keeps
   its key and its last name. A row never activated can be removed: the removal and its activation give version 1 with a
@@ -790,7 +790,8 @@ name: ACME
 - **Names in an import.** A format 1 file for a key no row holds is the problem `name-missing`. A format 2 file states
   every label (name, description, partner), and the import writes them at once, in the same transaction; a format 1 file
   for an existing row keeps its labels. The problems are also `name-taken` (against the target and against the same
-  call), `partner-missing` (a system's partner neither in the target nor in the call) and `system-in-use` (an existing
+  call), `partner-missing` (a system's partner neither in the target nor in the call, or one whose removal is in force: an
+  import does not bring a removed partner back) and `system-in-use` (an existing
   system's partner changes while a deployed flow uses it). The dry run's `change` is `changed` when only labels change,
   and its `fields` list them. A relabel writes a history row `name` or `move`; a draft change writes `import` with the
   body diff and the label diff. Writing partner files needs `config.partners`; the note of keys no deployed system

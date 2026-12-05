@@ -99,7 +99,8 @@ public interface ConfigStore {
 
     /**
      * Every version in force in {@code scope} whose binding verifies, one file per object, sorted by kind and key: no draft, no
-     * state, no history, no consent and no secret's value. An object whose binding fails is left out and named.
+     * state, no history, no consent and no secret's value; a partner whose removal is not in force goes out with or without a
+     * version in force, since a partner is never activated. An object whose binding fails is left out and named.
      */
     Export export(Scope scope);
 
