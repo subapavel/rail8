@@ -25,7 +25,7 @@
   "frame.group.overview": "Обзор",
   "frame.group.workspace": "Рабочая область",
   "frame.home": "Главная",
-  "frame.home.arrived": "Поступило",
+  "frame.home.startedAt": "Начало",
   "frame.home.atLeast": "не менее {value}",
   "frame.home.cancelled": "Отменено",
   "frame.home.completed": "Завершено",
