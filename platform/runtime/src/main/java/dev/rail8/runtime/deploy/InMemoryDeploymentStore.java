@@ -16,7 +16,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -109,12 +111,13 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
                 nodes.put(node, l == null || l.epoch() != epoch ? List.of() : sorted(l.packages()));
             });
         }
-        long read = rows.size() + nodes.values().stream().mapToLong(p -> Math.max(1, p.size())).sum();
+        SortedSet<String> ended = membership == null ? new TreeSet<>() : membership.ended();
+        long read = rows.size() + nodes.values().stream().mapToLong(p -> Math.max(1, p.size())).sum() + ended.size();
         if (read > LISTINGS_MAX) {
             return Future.failedFuture(new IllegalStateException("the pool holds more than " + LISTINGS_MAX
                     + " records and rows of what each node runs together, the most one read takes"));
         }
-        return Future.succeededFuture(new Listings(new ArrayList<>(rows.values()), nodes));
+        return Future.succeededFuture(new Listings(new ArrayList<>(rows.values()), nodes, ended));
     }
 
     /** {@code packages} sorted by name as {@link String#compareTo} sorts. */

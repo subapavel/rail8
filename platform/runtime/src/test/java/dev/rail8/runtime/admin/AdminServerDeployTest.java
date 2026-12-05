@@ -8,8 +8,11 @@ import dev.rail8.api.Runtime;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.queue.InMemoryWorkQueue;
 import dev.rail8.core.record.InMemoryMessageStore;
+import dev.rail8.runtime.deploy.DeployedPackage;
 import dev.rail8.runtime.deploy.DeploymentRecord;
 import dev.rail8.runtime.deploy.DeploymentStore;
+import dev.rail8.runtime.deploy.DeploymentStore.Listings;
+import dev.rail8.runtime.deploy.DeploymentStore.NodePackage;
 import dev.rail8.runtime.deploy.DeploymentStore.PoolLock;
 import dev.rail8.runtime.deploy.DeploymentStore.Snapshot;
 import dev.rail8.runtime.deploy.Deployments;
@@ -59,10 +62,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -588,6 +595,56 @@ class AdminServerDeployTest {
         };
         int at = serve(Optional.of(deployments(tmp.resolve("node-2"), unreadable, true)));
         Answer failed = request(at, HttpMethod.GET, "/admin/pool/packages", AUTH, null);
+        assertError(500, failed, "a store that cannot read them");
+        assertEquals("what each node runs could not be read: connection reset by peer", failed.json().getString("error"));
+    }
+
+    /**
+     * {@code GET /admin/nodes} answers each node whose lease holds as {@code up}, with the packages it runs behind the pool's
+     * records: one it does not run, one it runs at another commit with why its last install was refused, and one the pool no
+     * longer records; and each node whose lease ended unreleased as {@code lease-ended}, whose packages are not known. A node that
+     * runs the records is behind on nothing; a store that cannot read them is 500 naming why.
+     */
+    @Test
+    void nodesAnswerEachNodesStateAndThePackagesItRunsBehind() throws Exception {
+        String shopNow = "b".repeat(40);
+        String shopBefore = "a".repeat(40);
+        String mail = "c".repeat(40);
+        Instant at = rt.clock().instant();
+        List<DeploymentRecord> records = List.of(new DeploymentRecord("mail", "2.0.0", "mail", mail, "sha256:" + "0".repeat(64), at, List.of(), List.of()),
+                new DeploymentRecord("shop", "1.1.0", "shop", shopNow, "sha256:" + "1".repeat(64), at, List.of(), List.of()));
+        SortedMap<String, List<NodePackage>> up = new TreeMap<>();
+        up.put("node-1", List.of(new NodePackage("old", "0.9.0", "old", "d".repeat(40), at, DeployedPackage.State.RUNNING, List.of()),
+                new NodePackage("shop", "1.0.0", "shop", shopBefore, at, DeployedPackage.State.RUNNING, List.of("the commit cannot be read"))));
+        up.put("node-3", List.of(new NodePackage("mail", "2.0.0", "mail", mail, at, DeployedPackage.State.RUNNING, List.of()),
+                new NodePackage("shop", "1.1.0", "shop", shopNow, at, DeployedPackage.State.RUNNING, List.of())));
+        Listings listings = new Listings(records, up, new TreeSet<>(List.of("node-2")));
+        InMemoryDeploymentStore rows = new InMemoryDeploymentStore();
+        Function<Future<Listings>, DeploymentStore> answering = read -> new DeploymentStore() {
+            @Override public Future<Snapshot> read() { return rows.read(); }
+            @Override public Future<Optional<PoolLock>> lock() { return rows.lock(); }
+            @Override public Future<Void> audit(dev.rail8.core.audit.Actor by, String repository, JsonObject detail) { return rows.audit(by, repository, detail); }
+            @Override public Future<Void> auditUndeploy(dev.rail8.core.audit.Actor by, String name, JsonObject detail) { return rows.auditUndeploy(by, name, detail); }
+            @Override public Future<Void> endMarks() { return rows.endMarks(); }
+            @Override public Future<Boolean> writeListing(String node, long epoch, List<NodePackage> packages) { return rows.writeListing(node, epoch, packages); }
+            @Override public Future<Listings> listings() { return read; }
+        };
+        int there = serve(Optional.of(deployments(tmp.resolve("node-1"), answering.apply(Future.succeededFuture(listings)), true)));
+
+        Answer a = request(there, HttpMethod.GET, "/admin/nodes", AUTH, null);
+
+        assertJson(200, a, "GET /admin/nodes");
+        JsonArray behind = new JsonArray()
+                .add(new JsonObject().put("package", "mail").put("version", "2.0.0").put("runs", null).put("why", new JsonArray()))
+                .add(new JsonObject().put("package", "old").put("version", null).put("runs", "0.9.0").put("why", new JsonArray()))
+                .add(new JsonObject().put("package", "shop").put("version", "1.1.0").put("runs", "1.0.0").put("why", new JsonArray().add("the commit cannot be read")));
+        assertEquals(new JsonObject().put("items", new JsonArray()
+                .add(new JsonObject().put("node", "node-1").put("state", "up").put("behind", behind))
+                .add(new JsonObject().put("node", "node-2").put("state", "lease-ended").put("behind", null))
+                .add(new JsonObject().put("node", "node-3").put("state", "up").put("behind", new JsonArray()))), a.json());
+
+        int unreadable = serve(Optional.of(deployments(tmp.resolve("node-4"), answering.apply(Future.failedFuture(new IllegalStateException("connection reset by peer"))), true)));
+        Answer failed = request(unreadable, HttpMethod.GET, "/admin/nodes", AUTH, null);
         assertError(500, failed, "a store that cannot read them");
         assertEquals("what each node runs could not be read: connection reset by peer", failed.json().getString("error"));
     }

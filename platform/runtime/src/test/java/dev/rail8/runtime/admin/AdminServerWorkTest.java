@@ -238,6 +238,25 @@ class AdminServerWorkTest {
         assertOnVirtualThreads("held");
     }
 
+    // --- GET /admin/work/counts
+
+    /**
+     * {@code GET /admin/work/counts} answers how many rows the held, stopped and lost lists hold over all their pages, each as
+     * {@code {rows, more}}: three rows held of four claimed, the fourth only leased; the in-memory queue loses no body.
+     */
+    @Test
+    void countsAnswerTheRowsOfEachList() throws Exception {
+        start();
+        for (String id : List.of("c-1", "c-2", "c-3", "c-4")) rows.enqueue(id, FLOW, 1, null).await();
+        claimAndHold(FLOW, id -> !id.equals("c-4"));
+
+        Answer a = get("/admin/work/counts");
+
+        assertEquals(200, a.status(), a.body().toString());
+        JsonObject none = new JsonObject().put("rows", 0).put("more", false);
+        assertEquals(new JsonObject().put("held", new JsonObject().put("rows", 3).put("more", false)).put("stopped", none).put("lost", none), a.json());
+    }
+
     // --- POST /admin/work/{seq}/release
 
     /**

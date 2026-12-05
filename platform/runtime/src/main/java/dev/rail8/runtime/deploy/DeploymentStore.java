@@ -16,7 +16,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Where the pool's {@link DeploymentRecord}s, its generation and the audit rows of the deploys live: Postgres on a node
@@ -89,13 +91,16 @@ public interface DeploymentStore {
      * @param records every record of the pool, sorted by name as {@link String#compareTo} sorts
      * @param nodes each node whose lease holds, by id, sorted as {@link String#compareTo} sorts: its rows of its current epoch,
      *              sorted by name the same way; empty for a node that wrote none
+     * @param ended each node whose lease ended and that nobody released yet, sorted the same way: it has stopped its own sends
+     *              and completions, and its rows are not answered
      */
-    record Listings(List<DeploymentRecord> records, SortedMap<String, List<NodePackage>> nodes) {
+    record Listings(List<DeploymentRecord> records, SortedMap<String, List<NodePackage>> nodes, SortedSet<String> ended) {
         public Listings {
             records = List.copyOf(records);
             TreeMap<String, List<NodePackage>> copy = new TreeMap<>();
             nodes.forEach((node, packages) -> copy.put(node, List.copyOf(packages)));
             nodes = Collections.unmodifiableSortedMap(copy);
+            ended = Collections.unmodifiableSortedSet(new TreeSet<>(ended));
         }
     }
 
@@ -106,7 +111,7 @@ public interface DeploymentStore {
     int BEHIND_LINE_MAX = 500;
 
     /**
-     * The most rows {@link #listings} reads, records and nodes' packages together; a node that wrote none counts as one. A pool
+     * The most rows {@link #listings} reads, records, nodes' packages and ended nodes together; a node that wrote none counts as one. A pool
      * that holds more is answered with a failure that names the limit, never with a part of it.
      */
     int LISTINGS_MAX = 10_000;
@@ -236,7 +241,8 @@ public interface DeploymentStore {
     Future<Boolean> writeListing(String node, long epoch, List<NodePackage> packages);
 
     /**
-     * Every record, and the rows of every node whose lease holds, of its current epoch, read in one read-only transaction; it fails,
+     * Every record, the rows of every node whose lease holds, of its current epoch, and the nodes whose lease ended unreleased, read
+     * in one read-only transaction; it fails,
      * naming {@link #LISTINGS_MAX}, when they are more than that.
      */
     Future<Listings> listings();
