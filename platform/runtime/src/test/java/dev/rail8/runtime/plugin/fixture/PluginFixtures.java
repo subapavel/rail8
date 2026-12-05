@@ -566,6 +566,10 @@ public final class PluginFixtures {
 
     /** The system property each fixture adapter's {@code end()} appends its type to, so a test reads it across class loaders. */
     public static final String ENDED = "rail8.fixture.ended";
+    /** The system property {@link Hook}'s {@code begin()} appends its instance's identity to. */
+    public static final String HOOK_BEGUN = "rail8.fixture.hook.begun";
+    /** The system property {@link Hook}'s {@code end()} appends its instance's identity to. */
+    public static final String HOOK_ENDED = "rail8.fixture.hook.ended";
 
     /** A receiving adapter of type {@code type} that listens one way: its part starts and stops at once. */
     static Description hook(String type) {
@@ -573,8 +577,9 @@ public final class PluginFixtures {
     }
 
     /**
-     * An adapter of type {@code hook}. Its {@code begin} fails unless the thread's context class loader is its own, and its
-     * {@code end} appends {@code hook} to {@link #ENDED}.
+     * An adapter of type {@code hook}. Its {@code begin} fails unless the thread's context class loader is its own, and appends
+     * the instance's identity to {@link #HOOK_BEGUN}; its {@code end} appends {@code hook} to {@link #ENDED} and the instance's
+     * identity to {@link #HOOK_ENDED}.
      */
     public static final class Hook implements Receives {
         @Override public Description describe() { return hook("hook"); }
@@ -583,10 +588,12 @@ public final class PluginFixtures {
             if (Thread.currentThread().getContextClassLoader() != Hook.class.getClassLoader()) {
                 throw new IllegalStateException("begin() ran with another context class loader");
             }
+            System.setProperty(HOOK_BEGUN, System.getProperty(HOOK_BEGUN, "") + System.identityHashCode(this) + ";");
         }
 
         @Override public Future<Void> end() {
             System.setProperty(ENDED, System.getProperty(ENDED, "") + "hook;");
+            System.setProperty(HOOK_ENDED, System.getProperty(HOOK_ENDED, "") + System.identityHashCode(this) + ";");
             return Future.succeededFuture();
         }
 
