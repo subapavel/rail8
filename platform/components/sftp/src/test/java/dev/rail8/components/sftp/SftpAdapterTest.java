@@ -7,8 +7,10 @@ import dev.rail8.testkit.FakeRuntime;
 import dev.rail8.testkit.ReceiveRun;
 import dev.rail8.testkit.TestScopes;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -18,7 +20,10 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.security.KeyPair;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +57,7 @@ class SftpAdapterTest {
     private SftpAdapter adapter;
     private final List<Envelope> got = new CopyOnWriteArrayList<>();
     private volatile Function<Envelope, Ack> answer = e -> new Ack.Accepted(e.id());
+    private volatile @Nullable Future<Ack> pending;   // when set, the flow's answer to every message
     private final AtomicReference<String> password = new AtomicReference<>(EmbeddedSftp.PASSWORD);
     private final AtomicInteger secretReads = new AtomicInteger();
 
@@ -194,7 +200,7 @@ class SftpAdapterTest {
         round(run);
         assertTrue(secretReads.get() > 0, "a round logs in");
         stopped(run);
-        assertEquals(server.sessionsCreated(), server.sessionsClosed(), "the stop closed the session");
+        assertTrue(SftpComponentTest.soon(() -> server.sessionsClosed() == server.sessionsCreated()), "the stop closed the session");
     }
 
     @Test
@@ -204,6 +210,156 @@ class SftpAdapterTest {
                 () -> new Secret.Credentials(EmbeddedSftp.USER, EmbeddedSftp.PASSWORD)));
         ReceiveRun run = scopes.receive(adapter, adapter.describe(), "sftp/in", values, 1_000_000, e -> Future.succeededFuture(new Ack.Accepted(e.id())));
         assertTrue(settled(run.start()).failed(), "the user is the credentials' own");
+    }
+
+    @Test
+    void aWrongHostKeyFailsTheRoundBeforeTheLoginAndTakesNoFile() {
+        server.drop("/inbox", "secret.xml", Buffer.buffer("<secret/>"));
+        Map<String, Object> values = new HashMap<>(base());
+        values.put(SftpAdapter.HOST_KEY.name(), Secret.of("secret://sftp-host-key", () -> EmbeddedSftp.fingerprint(EmbeddedSftp.OTHER_KEY)));
+        ReceiveRun run = startedWith(values, 1_000_000);
+        assertTrue(settled(run.round(() -> true)).failed(), "the server's key is not the one named");
+        assertTrue(server.sessionsCreated() >= 1, "it did connect: the refusal is the host key's");
+        assertEquals(0, server.passwordChecks(), "the password never left the node");
+        assertEquals(List.of(), got);
+        assertEquals(Set.of("secret.xml"), server.files("/inbox"));
+        stopped(run);
+    }
+
+    @Test
+    void aHostKeyThatIsNoFingerprintFailsTheRoundNamingTheSettingNeverItsValue() {
+        for (String wrong : List.of("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA", "sha256:zuCbj2cX0buHOs3UvKwKc/FsR3hTNWRKrSBVsfc5gzU", "SHA256:", "SHA256:abc def")) {
+            Map<String, Object> values = new HashMap<>(base());
+            values.put(SftpAdapter.HOST_KEY.name(), Secret.of("secret://sftp-host-key", () -> wrong));
+            ReceiveRun run = startedWith(values, 1_000_000);
+            Future<Void> round = settled(run.round(() -> true));
+            assertTrue(round.failed(), wrong);
+            String chain = chain(round.cause());
+            assertTrue(chain.contains("the setting 'hostKey' must be a SHA256: fingerprint"), wrong + ": " + chain);
+            if (!wrong.equals("SHA256:")) assertFalse(chain.contains(wrong), wrong + ": the value is never quoted: " + chain);
+            stopped(run);
+        }
+        assertEquals(0, server.sessionsCreated(), "refused before connecting");
+        assertEquals(0, server.passwordChecks(), "the password never left the node");
+    }
+
+    @Test
+    void credentialsLogInAsTheirOwnUser() {
+        server.drop("/inbox", "a.xml", Buffer.buffer("a"));
+        Map<String, Object> values = new HashMap<>(base());
+        values.remove(SftpAdapter.USER.name());
+        values.put(SftpAdapter.PASSWORD.name(), Secret.credentials("secret://sftp-login",
+                () -> new Secret.Credentials(EmbeddedSftp.USER, EmbeddedSftp.PASSWORD)));
+        ReceiveRun run = startedWith(values, 1_000_000);
+        round(run);
+        assertEquals(List.of("a.xml"), names());
+        stopped(run);
+    }
+
+    @Test
+    void aKeyPairLogsIn() throws Exception {
+        KeyPair key = SftpConsumerEdgeTest.ecKey();
+        server.authorize(key.getPublic());
+        server.drop("/inbox", "a.xml", Buffer.buffer("a"));
+        Map<String, Object> values = new HashMap<>(base());
+        values.remove(SftpAdapter.PASSWORD.name());
+        values.put(SftpAdapter.PRIVATE_KEY.name(), Secret.keyPair("secret://sftp-key", () -> new Secret.KeyPair(key.getPrivate(), key.getPublic(), List.of())));
+        ReceiveRun run = startedWith(values, 1_000_000);
+        round(run);
+        assertEquals(List.of("a.xml"), names());
+        assertEquals(0, server.passwordChecks(), "by the key alone");
+        stopped(run);
+    }
+
+    @Test
+    void anOpenSshPrivateKeyLogsIn() throws Exception {
+        KeyPair key = SftpConsumerEdgeTest.ecKey();
+        String pem = SftpConsumerEdgeTest.openSsh(key);
+        server.authorize(key.getPublic());
+        server.drop("/inbox", "a.xml", Buffer.buffer("a"));
+        Map<String, Object> values = new HashMap<>(base());
+        values.remove(SftpAdapter.PASSWORD.name());
+        values.put(SftpAdapter.PRIVATE_KEY.name(), Secret.of("secret://sftp-key", () -> pem));
+        ReceiveRun run = startedWith(values, 1_000_000);
+        round(run);
+        assertEquals(List.of("a.xml"), names());
+        assertEquals(0, server.passwordChecks(), "by the key alone");
+        stopped(run);
+    }
+
+    @Test
+    void aFileThatGrowsPastTheLargestBodyWhileReadIsRefusedFinally() {
+        server.mkdir("/error");
+        server.drop("/inbox", "a.xml", Buffer.buffer("1234"));
+        server.onNextOpening((session, path) -> Files.writeString(server.local("/inbox/a.xml"), "5678901234567890", StandardOpenOption.APPEND));
+        ReceiveRun run = started(Map.of(SftpAdapter.ERROR_DIR.name(), "/error"), 8);
+        round(run);
+        assertTrue(server.opened("/inbox/a.xml"), "listed small enough, then read");
+        assertEquals(Set.of(), server.files("/inbox"));
+        assertEquals(Set.of("a.xml"), server.files("/error"), "moved to the error directory");
+        stopped(run);
+    }
+
+    @Test
+    void aFailedReadFailsTheRoundAndKeepsTheFileForTheNextOnANewSession() {
+        server.drop("/inbox", "a.xml", Buffer.buffer("a"));
+        server.drop("/inbox", "b.xml", Buffer.buffer("b"));
+        server.onNextReading((session, path) -> { throw new IOException("disk error (the test)"); });
+        ReceiveRun run = started(Map.of());
+        assertTrue(settled(run.round(() -> true)).failed(), "the failed read fails the round");
+        assertEquals(Set.of("a.xml", "b.xml"), server.files("/inbox"), "both stay");
+        round(run);
+        assertEquals(Set.of(), server.files("/inbox"), "the next round takes both");
+        assertTrue(names().containsAll(List.of("a.xml", "b.xml")));
+        assertEquals(2, server.sessionsCreated(), "the failed round dropped its session");
+        stopped(run);
+    }
+
+    @Test
+    void aFlowWhoseAnswerFailsKeepsTheFileAndEndsTheRound() {
+        server.drop("/inbox", "a.xml", Buffer.buffer("a"));
+        server.drop("/inbox", "b.xml", Buffer.buffer("b"));
+        pending = Future.failedFuture(new IllegalStateException("the flow broke (the test)"));
+        ReceiveRun run = started(Map.of());
+        round(run);
+        assertEquals(List.of("a.xml"), names(), "the round ended at the failed answer");
+        assertFalse(server.opened("/inbox/b.xml"), "the next file was not read");
+        assertEquals(Set.of("a.xml", "b.xml"), server.files("/inbox"));
+        stopped(run);
+    }
+
+    @Test
+    void aDeleteTheServerRefusesKeepsTheFileAndFailsTheRound() {
+        server.drop("/inbox", "a.xml", Buffer.buffer("a"));
+        server.drop("/inbox", "b.xml", Buffer.buffer("b"));
+        server.onNextRemoving((session, path) -> { throw new IOException("permission denied (the test)"); });
+        ReceiveRun run = started(Map.of());
+        assertTrue(settled(run.round(() -> true)).failed(), "the refused delete fails the round");
+        assertEquals(List.of("a.xml"), names(), "b was not taken");
+        assertEquals(Set.of("a.xml", "b.xml"), server.files("/inbox"), "a stays for the next round");
+        round(run);
+        assertEquals(List.of("a.xml", "a.xml", "b.xml"), names(), "a delivered again, then b");
+        assertEquals(Set.of(), server.files("/inbox"));
+        stopped(run);
+    }
+
+    @Test
+    void aSessionIdlePastIoTimeoutWhileTheFlowWorksIsReopenedToDeleteTheAcceptedFile() throws IOException {
+        server.drop("/inbox", "slow.xml", Buffer.buffer("<slow/>"));
+        Promise<Ack> later = Promise.promise();
+        pending = later.future();
+        try (TcpRelay relay = new TcpRelay(server.port())) {   // tells when the client closed its session
+            ReceiveRun run = started(Map.of(SftpAdapter.PORT.name(), (long) relay.port(), SftpAdapter.IO_TIMEOUT.name(), 300L));
+            Future<Void> round = run.round(() -> true);
+            assertTrue(SftpComponentTest.soon(() -> got.size() == 1), "delivered");
+            assertTrue(SftpComponentTest.soon(() -> relay.clientsClosed() == 1), "the client closed its session idle for ioTimeoutMs while the answer was pending");
+            later.complete(new Ack.Accepted(got.getFirst().id()));
+            if (settled(round).failed()) throw new AssertionError("the round failed", round.cause());
+            assertEquals(Set.of(), server.files("/inbox"), "the accepted file was removed in the same round");
+            assertEquals(2, server.sessionsCreated(), "on a new session");
+            assertEquals(1, got.size(), "delivered once");
+            stopped(run);
+        }
     }
 
     /** The input's values without the form's defaults: the server, the login and the directory. */
@@ -226,12 +382,25 @@ class SftpAdapterTest {
     private ReceiveRun started(Map<String, Object> settings, long maxBodyBytes) {
         Map<String, Object> values = new HashMap<>(base());
         values.putAll(settings);
+        return startedWith(values, maxBodyBytes);
+    }
+
+    /** A started part of an input with exactly {@code values} and the form's defaults, its largest body {@code maxBodyBytes}. */
+    private ReceiveRun startedWith(Map<String, Object> values, long maxBodyBytes) {
         ReceiveRun run = scopes.receive(adapter, adapter.describe(), "sftp/in", SftpAdapterContractTest.input(values), maxBodyBytes, e -> {
             got.add(e);
-            return Future.succeededFuture(answer.apply(e));
+            Future<Ack> given = pending;
+            return given != null ? given : Future.succeededFuture(answer.apply(e));
         });
         assertTrue(settled(run.start()).succeeded(), "started");
         return run;
+    }
+
+    /** The messages of the causes of {@code failed}, outermost first. */
+    private static String chain(Throwable failed) {
+        StringBuilder chain = new StringBuilder();
+        for (Throwable t = failed; t != null; t = t.getCause()) chain.append(t.getMessage()).append(" | ");
+        return chain.toString();
     }
 
     private void round(ReceiveRun run) {
