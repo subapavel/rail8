@@ -3584,11 +3584,15 @@ public final class Deployments {
                     String revision = f.flow().hash();
                     Function<BooleanSupplier, Consumer> build = open -> consumerOf(component, def.id(), gated(component, f.delivery(), open)).apply(inbound.get());
                     Inputs.Placed row = placed(f, held);
-                    fresh = row.mode() == Mode.ROUNDS
-                            ? () -> new RoundsConsumer(f.id(), config.nodeId(), held, revision, row.schedule(), places, () -> barrier(row, "sha256:" + f.dir()), build,
-                                    fence, config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t))
-                            : () -> new HeldConsumer(f.id(), config.nodeId(), held, revision, places, () -> barrier(row, "sha256:" + f.dir()), build,
-                                    fence, config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t));
+                    fresh = () -> {
+                        BarrierWait wait = new BarrierWait(f.id(), held, revision, clock, config.stopDeadline());
+                        Supplier<Future<Optional<Duration>>> asked = () -> wait.answered(barrier(row, "sha256:" + f.dir()));
+                        return row.mode() == Mode.ROUNDS
+                                ? new RoundsConsumer(f.id(), config.nodeId(), held, revision, row.schedule(), places, asked, build,
+                                        fence, config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t))
+                                : new HeldConsumer(f.id(), config.nodeId(), held, revision, places, asked, build,
+                                        fence, config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t));
+                    };
                     first = fresh.get();
                 } else {
                     fresh = () -> consumerOf(component, def.id(), f.delivery()).apply(inbound.get());
@@ -3818,7 +3822,8 @@ public final class Deployments {
      */
     private boolean unbarred(Flow f) {
         PoolLock held = poolLock;   // a deploy reads it on the lock's own connection, never waiting for the work pool
-        Future<Optional<Duration>> answer = Future.future(p -> (held != null ? held.barrier(f.id(), f.flow().hash(), null)
+        BarrierWait barred = new BarrierWait(f.id(), null, f.flow().hash(), clock, config.stopDeadline());
+        Future<Optional<Duration>> answer = Future.future(p -> barred.answered(held != null ? held.barrier(f.id(), f.flow().hash(), null)
                 : inputs.barrier(f.id(), f.flow().hash(), null)).onComplete(p));
         answer.otherwiseEmpty().await();
         if (answer.succeeded() && answer.result().filter(Duration::isZero).isPresent()) return true;
@@ -3829,7 +3834,7 @@ public final class Deployments {
                 Promise<Void> later = Promise.promise();
                 timer.schedule(HOLDING_TICK, () -> later.tryComplete());
                 later.future().await();
-                Future<Optional<Duration>> again = Future.future(p -> inputs.barrier(f.id(), f.flow().hash(), null).onComplete(p));
+                Future<Optional<Duration>> again = Future.future(p -> barred.answered(inputs.barrier(f.id(), f.flow().hash(), null)).onComplete(p));
                 again.otherwiseEmpty().await();
                 wait = again.succeeded() ? again.result() : Optional.empty();
             }

@@ -23,6 +23,7 @@ import dev.rail8.core.record.Page;
 import dev.rail8.core.flow.SequentialIntake;
 import dev.rail8.core.flow.WorkSignals;
 import dev.rail8.core.flow.Workers;
+import dev.rail8.core.node.Inputs;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.config.ConnectionState;
 import dev.rail8.runtime.config.InMemoryEnvironment;
@@ -52,6 +53,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static dev.rail8.runtime.deploy.DeploymentsTest.within;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -79,6 +85,8 @@ class DeploymentsConnectionsTest {
     final Doors doors = new Doors().describe(CONNECTION);
     /** The adapter the node runs: {@link #doors} unless a case set another. */
     Component adapter = doors;
+    /** The node's inputs: {@link OneNodeInputs}, whose start barrier a case can hold closed. */
+    final BarredInputs inputs = new BarredInputs(new OneNodeInputs(rt.clock()));
     Deployments deployments;
     SecretStore store;
     InMemoryDlq dlq;
@@ -117,7 +125,7 @@ class DeploymentsConnectionsTest {
         dlq = new InMemoryDlq();
         workers = new Workers();
         deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq, queue,
-                () -> 0L, pool, new SequentialIntake(messages, queue, workers, "node-1"), new OneNodeInputs(rt.clock()),
+                () -> 0L, pool, new SequentialIntake(messages, queue, workers, "node-1"), inputs,
                 new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), () -> true, workers, WorkSignals.NONE,
                 new InMemoryCache(rt.clock(), InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), 0, env, () -> 0L);
         return deployments;
@@ -499,6 +507,60 @@ class DeploymentsConnectionsTest {
             rt.clock().advance(Duration.ofSeconds(1));
         }
         DeploymentsRetriesTest.until(condition, what);
+    }
+
+    /** {@code store}, with its start barrier closed while {@link #barred}. */
+    static final class BarredInputs implements Inputs {
+        final Inputs store;
+        volatile boolean barred;
+
+        BarredInputs(Inputs store) { this.store = store; }
+
+        @Override public Future<Tick> tick(String node, long epoch, long attempt, Duration fence, List<Claim> claims, Set<Long> adopted) {
+            return store.tick(node, epoch, attempt, fence, claims, adopted);
+        }
+
+        @Override public Future<Boolean> release(String node, long epoch, Holding holding) {
+            return store.release(node, epoch, holding);
+        }
+
+        @Override public Future<Optional<Due>> release(String node, long epoch, Holding holding, Round round, Result result) {
+            return store.release(node, epoch, holding, round, result);
+        }
+
+        @Override public Future<Optional<Duration>> barrier(String flow, String revision, String place) {
+            return barred ? Future.succeededFuture(Optional.empty()) : store.barrier(flow, revision, place);
+        }
+    }
+
+    /** A sender whose start barrier stays closed logs one INFO line once it has waited the node's stop deadline. */
+    @Test
+    void aSenderWhoseStartBarrierStaysClosedLogsOneLineOnceItWaitedTheStopDeadline() throws Exception {
+        List<LogRecord> logged = new CopyOnWriteArrayList<>();
+        Logger logger = Logger.getLogger(BarrierWait.class.getName());
+        Handler capture = new Handler() {
+            @Override public void publish(LogRecord r) { logged.add(r); }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        logger.addHandler(capture);
+        try {
+            inputs.barred = true;
+            adapter = new Polling(doors);
+            node();
+            serving();
+            deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
+            rt.clock().advance(Duration.ofSeconds(9));
+            assertEquals(List.of(), logged, "nothing before the stop deadline");
+            advancedUntil(() -> !logged.isEmpty(), () -> "the line of the barred sender");
+            String line = logged.getFirst().getMessage();
+            assertTrue(line.startsWith("flow 'erp/orders': its input 'acme/erp/inbox"), line);
+            assertTrue(line.contains("has waited 10s or longer at the start barrier of revision "), line);
+            rt.clock().advance(Duration.ofSeconds(30));
+            assertEquals(1, logged.size(), "one line for the generation");
+        } finally {
+            logger.removeHandler(capture);
+        }
     }
 
     List<Parked> parked() {
