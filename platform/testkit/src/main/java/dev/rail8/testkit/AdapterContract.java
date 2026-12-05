@@ -18,6 +18,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -79,8 +81,8 @@ import static org.junit.jupiter.api.Assertions.fail;
  * <p>The cases: the connection form only adds to the one recorded in the test resources; the forms' texts are ICU messages
  * and each translation the jar carries keeps their keys and arguments; a build opens nothing and takes no
  * message before its start; each message of the partner reaches the flow once, with its body intact, and the partner gets the
- * flow's {@link Ack}; each kind of credential the receive side presents is received (a certificate on the node's HTTP port
- * aside, which the port reads from the TLS session), and an input fails a kind it does not present; an arrival delivers once, also under two calls at once; a
+ * flow's {@link Ack}, nothing while it is pending, and a failed answer or a {@link Ack.Nack} never as a message taken; each kind of credential the receive side presents is received (a certificate on the node's HTTP port
+ * aside, which the port reads from the TLS session), and an input fails a kind it does not present; an arrival delivers once, also under two threads calling at once; a
  * body over the limit is not taken ({@link BodyNotTaken}) while the flow's own failure reaches the adapter as the flow's; a
  * body above the store's tree limit streams in; once stop began a caller is refused {@link Refused} {@code BUSY} and nothing
  * is stored; an arrival never delivered does not hold the stop; a body still streaming in when stop began is not handed to the
@@ -114,6 +116,9 @@ public abstract class AdapterContract {
 
     /** The key of every send case's connection. */
     protected static final String CONNECTION = "contract-connection";
+
+    /** How many arrivals the case of two calls at once races, each with two threads. */
+    static final int RACES = 100;
 
     private static Vertx vertx;
 
@@ -187,15 +192,25 @@ public abstract class AdapterContract {
         scopes = scopesOf.apply(rt, vertx);
     }
 
+    /**
+     * The early message goes once the adapter's {@code receive} has built the part and before that part's {@code start} runs,
+     * whichever of the two the scopes call when: an adapter that opens its listener while it builds the part takes it.
+     */
     @Test
     public void aBuildOpensNothingAndTakesNoMessageBeforeItsStart() {
-        Receives adapter = begun();
+        Adapter given = adapter();
+        receiving(given.describe());
+        HeldStart adapter = new HeldStart((Receives) given);
+        begun(adapter);
         Flow flow = new Flow();
         ReceiveRun run = receive(adapter, flow);
-        assertTrue(settled(send(adapter, run, nothing(), body("early"))).failed(), "nothing takes a message before the start");
+        Future<Void> start = run.start();
+        waitFor(() -> adapter.built.get() == 1, "the receive part was built");
+        assertTrue(settled(send(adapter.adapter, run, nothing(), body("early"))).failed(), "nothing takes a message before the start");
         assertEquals(0, rt.blobs().objects(), "nothing is stored");
-        started(run);
-        assertEquals(Ack.Accepted.class, settled(send(adapter, run, nothing(), body("on time"))).result().getClass());
+        adapter.go.complete();
+        if (settled(start).failed()) fail("the receive part did not start", start.cause());
+        assertEquals(Ack.Accepted.class, settled(send(adapter.adapter, run, nothing(), body("on time"))).result().getClass());
         assertEquals(1, flow.got.size());
         stopped(run);
     }
@@ -215,6 +230,35 @@ public abstract class AdapterContract {
         }
         assertEquals(3, flow.got.size(), "one delivery per message");
         assertEquals(3, flow.got.stream().map(Envelope::id).distinct().count(), "each with an id of its own");
+        stopped(run);
+    }
+
+    /**
+     * The partner hears nothing while the flow's answer is pending, and an answer that fails, or a {@link Ack.Nack}, never
+     * reaches it as a message taken.
+     */
+    @Test
+    public void thePartnerHearsTheFlowsAnswerOnlyOnceGivenAndAFailureOrANackNeverAsTaken() {
+        Receives adapter = begun();
+        Flow flow = new Flow();
+        ReceiveRun run = started(receive(adapter, flow));
+        Promise<Ack> failing = Promise.promise();
+        flow.answer = failing.future();
+        Future<Ack> failed = send(adapter, run, nothing(), body("fails"));
+        waitFor(() -> flow.got.size() == 1, "the flow got the message");
+        assertFalse(failed.isComplete(), "the partner hears nothing while the answer is pending");
+        failing.fail(new IllegalStateException("the flow failed the message"));
+        assertTrue(settled(failed).failed(), "a failed answer is no message taken");
+
+        Promise<Ack> refusing = Promise.promise();
+        flow.answer = refusing.future();
+        Future<Ack> refused = send(adapter, run, nothing(), body("refused"));
+        waitFor(() -> flow.got.size() == 2, "the flow got the second message");
+        assertFalse(refused.isComplete(), "the partner hears nothing while the answer is pending");
+        Ack.Nack nack = new Ack.Nack("the flow is full", true);
+        refusing.complete(nack);
+        settled(refused);
+        assertTrue(refused.failed() || !(refused.result() instanceof Ack.Accepted), "a Nack is no message taken: " + refused.result());
         stopped(run);
     }
 
@@ -239,21 +283,25 @@ public abstract class AdapterContract {
         stopped(run);
     }
 
+    /** Two threads call {@code deliver} on one arrival at the same moment, {@link #RACES} arrivals in a row. */
     @Test
-    public void anArrivalDeliversOnceAlsoUnderTwoCallsAtOnce() {
+    public void anArrivalDeliversOnceAlsoUnderTwoCallsAtOnce() throws InterruptedException {
         Receives adapter = begun();
         Flow flow = new Flow();
         ReceiveRun run = started(receive(adapter, flow));
-        Arrival arrival = settled(run.input().arrive(nothing())).result();
-        Future<Ack> first = arrival.deliver(Headers.empty(), Props.empty(), body("first"));
-        Future<Ack> second = arrival.deliver(Headers.empty(), Props.empty(), body("second"));
-        settled(first);
-        settled(second);
-        assertTrue(first.succeeded() != second.succeeded(), "one of the two hands the message on");
-        assertInstanceOf(IllegalStateException.class, (first.failed() ? first : second).cause());
+        Arrival arrival = null;
+        for (int race = 1; race <= RACES; race++) {
+            arrival = settled(run.input().arrive(nothing())).result();
+            List<Future<Ack>> calls = raced(arrival);
+            Future<Ack> first = settled(calls.get(0));
+            Future<Ack> second = settled(calls.get(1));
+            assertTrue(first.succeeded() != second.succeeded(), "race " + race + ": one of the two hands the message on");
+            assertInstanceOf(IllegalStateException.class, (first.failed() ? first : second).cause());
+            assertEquals(race, flow.got.size(), "race " + race + ": one message reached the flow");
+        }
         Future<Ack> third = arrival.deliver(Headers.empty(), Props.empty(), body("third"));
         assertInstanceOf(IllegalStateException.class, settled(third).cause());
-        assertEquals(1, flow.got.size(), "one message reached the flow");
+        assertEquals(RACES, flow.got.size(), "one message per arrival reached the flow");
         stopped(run);
     }
 
@@ -639,10 +687,37 @@ public abstract class AdapterContract {
 
     /** A fresh adapter, begun over the case's scope; the case is skipped when it does not receive. */
     private Receives begun() {
-        Adapter adapter = adapter();
+        return begun(adapter());
+    }
+
+    private Receives begun(Adapter adapter) {
         receiving(adapter.describe());
         adapter.begin(scopes.adapter(adapter, adapter.describe()));
         return (Receives) adapter;
+    }
+
+    /** Two threads, released together, each calling {@code deliver} on {@code arrival} once; their answers, in thread order. */
+    private static List<Future<Ack>> raced(Arrival arrival) throws InterruptedException {
+        CountDownLatch together = new CountDownLatch(1);
+        List<AtomicReference<Future<Ack>>> answers = List.of(new AtomicReference<>(), new AtomicReference<>());
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            AtomicReference<Future<Ack>> answer = answers.get(i);
+            String text = "call " + (i + 1);
+            threads.add(Thread.ofPlatform().name("contract-" + text.replace(' ', '-')).start(() -> {
+                try {
+                    together.await();
+                    answer.set(arrival.deliver(Headers.empty(), Props.empty(), body(text)));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (RuntimeException thrown) {
+                    answer.set(Future.failedFuture(thrown));
+                }
+            }));
+        }
+        together.countDown();
+        for (Thread t : threads) t.join();
+        return answers.stream().map(a -> Objects.requireNonNull(a.get(), "a racing call answered nothing")).toList();
     }
 
     /** The description of the adapter under test; the case is skipped when it does not receive. */
@@ -892,6 +967,39 @@ public abstract class AdapterContract {
     }
 
     /** The flow of a case: records each envelope and answers it, as it is set to. */
+    /**
+     * The adapter under test, its receive parts held: a listener's {@code start} waits for {@link #go} before the adapter's
+     * own runs, and {@link #built} counts the parts its {@code receive} returned.
+     */
+    private static final class HeldStart implements Receives {
+        final Receives adapter;
+        final Promise<Void> go = Promise.promise();
+        final AtomicInteger built = new AtomicInteger();
+
+        HeldStart(Receives adapter) { this.adapter = adapter; }
+
+        @Override public Description describe() { return adapter.describe(); }
+
+        @Override public void begin(AdapterScope scope) { adapter.begin(scope); }
+
+        @Override public Future<Void> end() { return adapter.end(); }
+
+        @Override
+        public Receive receive(InputScope input) {
+            Receive part = adapter.receive(input);
+            built.incrementAndGet();
+            if (!(part instanceof Receive.Listener listener)) return part;
+            return new Receive.Listener() {
+                @Override public Future<Void> start() {   // on the scopes' thread of the start, which may block
+                    go.future().await();
+                    return listener.start();
+                }
+
+                @Override public Future<Void> stop() { return listener.stop(); }
+            };
+        }
+    }
+
     private static final class Flow {
         final List<Envelope> got = new CopyOnWriteArrayList<>();
         volatile @Nullable Throwable failing;
