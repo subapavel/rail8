@@ -233,7 +233,7 @@ describe('view of a file it cannot draw', () => {
   it("requires a sender's schedule exactly when the node says its adapter receives in rounds", () => {
     const flow = (from: string) =>
       `schemaVersion: 2\nkind: flow\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: http, connection: acme/erp/rest }\n`;
-    const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', feed: 'connection', http: 'listens' } as const };
+    const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', feed: 'connection', http: 'listens', legacy: null } as const };
     const problems = (from: string, context: FlowContext = { ...demo, ingress }) => view(flow(from), context, en).problems;
     expect(problems('{ adapter: tick, connection: acme/erp/inbox }')).toEqual([{ path: ['from'], message: "the adapter 'tick' receives in rounds: give the sender a schedule" }]);
     expect(problems('{ adapter: tick, connection: acme/erp/inbox, schedule: { every: 30s } }')).toEqual([]);
@@ -242,6 +242,9 @@ describe('view of a file it cannot draw', () => {
     ]);
     expect(problems('{ adapter: http, schedule: { every: 30s } }').map((p) => pointer(p.path))).toEqual(['/from/schedule']);
     expect(problems('{ adapter: feed, connection: acme/erp/inbox }')).toEqual([]);
+    expect(problems('{ adapter: legacy, connection: acme/erp/inbox, schedule: { every: 30s } }').map((p) => pointer(p.path)), 'a component that does not tell how it receives')
+      .toEqual(['/from/schedule']);
+    expect(problems('{ adapter: legacy, connection: acme/erp/inbox }')).toEqual([]);
     expect(problems('{ adapter: other, connection: acme/erp/inbox, schedule: { every: 30s } }'), 'an adapter the node does not name').toEqual([]);
     expect(problems('{ adapter: tick, connection: acme/erp/inbox }', demo), 'without the node').toEqual([]);
   });
