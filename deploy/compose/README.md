@@ -55,8 +55,8 @@ after that: `docker volume ls` shows it under the former name, `docker volume rm
   volumes:
     - sftp-fingerprint:/sftp-fingerprint:ro
   ```
-- SFTP: user `demo`, password `RAIL8_SFTP_PASSWORD` (default `demo`), directory `inbox` (the demo's `sftp-inbox` polls `/inbox` every
-  10 s and deletes a file once the flow `sftp-invoice` has saved it). The one-shot `sftp-keys` generates an RSA host key (3072 bits; the node's SFTP client does not offer ed25519) into the
+- SFTP: user `demo`, password `RAIL8_SFTP_PASSWORD` (default `demo`), directory `inbox` (the flow `sftp-invoice` reads `/inbox` every
+  10 s, its `from.schedule`, and deletes a file once it has saved it). The one-shot `sftp-keys` generates an RSA host key (3072 bits; the node's SFTP client does not offer ed25519) into the
   `sftp-hostkeys` volume on the first start (never replaced) and writes its public fingerprint to `host-key.fingerprint` in the separate volume
   `sftp-fingerprint`, the only one the node mounts (read-only, no host key reaches it); the
   node's first start imports that file as `sftp-host-key` and `RAIL8_SECRET_SFTP_PASSWORD` as `sftp-password`.

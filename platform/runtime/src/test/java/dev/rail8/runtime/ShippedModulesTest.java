@@ -95,12 +95,12 @@ class ShippedModulesTest {
     @Test
     void aPluginsContributionsFollowTheModules(@TempDir Path dir) throws IOException {
         try (Plugins plugins = Plugins.fromEnv(Map.of(Plugins.ENV, plugin(dir, PluginFixtures.Acme.class).toString()))) {
-            assertEquals(List.of("sftp", "acme", "http", "direct"), schemes(plugins.components(context())), "the modules, the plugin's, then the adapters");
+            assertEquals(List.of("acme", "http", "sftp", "direct"), schemes(plugins.components(context())), "the modules, the plugin's, then the adapters");
             assertEquals(List.of("jq", "mapping", "xsd", "xslt", "sign"), types(plugins.steps()));
             assertEquals(List.of("xpath", "upper"), plugins.languages().stream().map(Expressions::language).toList());
             List<String> described = plugins.describe();
-            assertTrue(described.get(described.size() - 3).startsWith("plugin acme 1.0 ") && described.get(described.size() - 2).startsWith("adapter http ")
-                    && described.getLast().startsWith("adapter direct "), described.toString());
+            assertTrue(described.get(described.size() - 4).startsWith("plugin acme 1.0 ") && described.get(described.size() - 3).startsWith("adapter http ")
+                    && described.get(described.size() - 2).startsWith("adapter sftp ") && described.getLast().startsWith("adapter direct "), described.toString());
         }
     }
 

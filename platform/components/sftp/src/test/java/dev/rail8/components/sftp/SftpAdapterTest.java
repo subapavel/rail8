@@ -88,9 +88,9 @@ class SftpAdapterTest {
         assertEquals(1, got.size());
         Envelope in = got.getFirst();
         assertEquals("<a/>", in.body().whole().toString());
-        assertEquals("a.xml", in.get(SftpComponent.FILE).orElseThrow());
-        assertEquals("/inbox/a.xml", in.get(SftpComponent.PATH).orElseThrow());
-        assertEquals(EmbeddedSftp.FIRST_MTIME.toString(), in.get(SftpComponent.MTIME).orElseThrow());
+        assertEquals("a.xml", in.get(SftpAdapter.FILE).orElseThrow());
+        assertEquals("/inbox/a.xml", in.get(SftpAdapter.PATH).orElseThrow());
+        assertEquals(EmbeddedSftp.FIRST_MTIME.toString(), in.get(SftpAdapter.MTIME).orElseThrow());
         assertEquals(Set.of(), server.files("/inbox"), "deleted once accepted");
         stopped(run);
     }
@@ -200,7 +200,7 @@ class SftpAdapterTest {
         round(run);
         assertTrue(secretReads.get() > 0, "a round logs in");
         stopped(run);
-        assertTrue(SftpComponentTest.soon(() -> server.sessionsClosed() == server.sessionsCreated()), "the stop closed the session");
+        assertTrue(EmbeddedSftp.soon(() -> server.sessionsClosed() == server.sessionsCreated()), "the stop closed the session");
     }
 
     @Test
@@ -258,7 +258,7 @@ class SftpAdapterTest {
 
     @Test
     void aKeyPairLogsIn() throws Exception {
-        KeyPair key = SftpConsumerEdgeTest.ecKey();
+        KeyPair key = EmbeddedSftp.ecKey();
         server.authorize(key.getPublic());
         server.drop("/inbox", "a.xml", Buffer.buffer("a"));
         Map<String, Object> values = new HashMap<>(base());
@@ -273,8 +273,8 @@ class SftpAdapterTest {
 
     @Test
     void anOpenSshPrivateKeyLogsIn() throws Exception {
-        KeyPair key = SftpConsumerEdgeTest.ecKey();
-        String pem = SftpConsumerEdgeTest.openSsh(key);
+        KeyPair key = EmbeddedSftp.ecKey();
+        String pem = EmbeddedSftp.openSsh(key);
         server.authorize(key.getPublic());
         server.drop("/inbox", "a.xml", Buffer.buffer("a"));
         Map<String, Object> values = new HashMap<>(base());
@@ -351,8 +351,8 @@ class SftpAdapterTest {
         try (TcpRelay relay = new TcpRelay(server.port())) {   // tells when the client closed its session
             ReceiveRun run = started(Map.of(SftpAdapter.PORT.name(), (long) relay.port(), SftpAdapter.IO_TIMEOUT.name(), 300L));
             Future<Void> round = run.round(() -> true);
-            assertTrue(SftpComponentTest.soon(() -> got.size() == 1), "delivered");
-            assertTrue(SftpComponentTest.soon(() -> relay.clientsClosed() == 1), "the client closed its session idle for ioTimeoutMs while the answer was pending");
+            assertTrue(EmbeddedSftp.soon(() -> got.size() == 1), "delivered");
+            assertTrue(EmbeddedSftp.soon(() -> relay.clientsClosed() == 1), "the client closed its session idle for ioTimeoutMs while the answer was pending");
             later.complete(new Ack.Accepted(got.getFirst().id()));
             if (settled(round).failed()) throw new AssertionError("the round failed", round.cause());
             assertEquals(Set.of(), server.files("/inbox"), "the accepted file was removed in the same round");
@@ -413,7 +413,7 @@ class SftpAdapterTest {
     }
 
     private List<String> names() {
-        return got.stream().map(e -> e.get(SftpComponent.FILE).orElseThrow()).toList();
+        return got.stream().map(e -> e.get(SftpAdapter.FILE).orElseThrow()).toList();
     }
 
     private static <T> Future<T> settled(Future<T> f) {

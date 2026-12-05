@@ -223,6 +223,7 @@ from:
   adapter: sftp
   connection: billing/sftp                       # a polling sender: the system Rail8 fetches from
   settings: { dir: /inbox, afterSuccess: delete }
+  schedule: { every: 10s }                       # the sftp adapter reads in rounds, one each 10 s
 steps:
   # validate, extractKey, toPartner unchanged
   - { type: to, name: partner, retryable: true, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } }
@@ -421,7 +422,7 @@ How the shipped adapters split:
 | --- | --- | --- |
 | `http` in | none | `address` (the path it serves) |
 | `http` out | `url` (the base: scheme, host, port, a path prefix; no user info), `timeoutMs`, `poolSize` | `path` (expression, `PATH`; when set, its literal start is `/`), later `absoluteUrl` |
-| `sftp` in | `host`, `port`, `user`, `password`, `privateKey`, `hostKey` (a secret field of kind value, as the demo already names it), `connectTimeoutMs`, `ioTimeoutMs` | `dir`, `glob`, `intervalMs`, `maxFilesPerPoll`, `minAgeMs`, `afterSuccess`, `moveTo`, `errorDir` |
+| `sftp` in | `host`, `port`, `user`, `password`, `privateKey`, `hostKey` (a secret field of kind value, as the demo already names it), `connectTimeoutMs`, `ioTimeoutMs` | `dir`, `glob`, `maxFilesPerPoll`, `minAgeMs`, `afterSuccess`, `moveTo`, `errorDir` |
 | `direct` in and out | none (internal) | `address` |
 
 `http` parses `url` once into a `URI`, joins `path` to that `URI`'s path, and builds the request from the parts of the

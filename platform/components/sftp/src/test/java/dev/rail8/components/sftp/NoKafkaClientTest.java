@@ -27,7 +27,7 @@ class NoKafkaClientTest {
     void noKafkaClientClassIsLoadableOnThisModulesTestClasspath() {
         ClassLoader loader = NoKafkaClientTest.class.getClassLoader();
         // witness (not vacuous): the same loader, asked the same way, resolves this module's own code and a Vert.x class
-        assertDoesNotThrow(() -> Class.forName("dev.rail8.components.sftp.SftpComponent", false, loader), "the loader sees the module's production classes");
+        assertDoesNotThrow(() -> Class.forName("dev.rail8.components.sftp.SftpAdapter", false, loader), "the loader sees the module's production classes");
         assertDoesNotThrow(() -> Class.forName("io.vertx.core.Future", false, loader), "the loader sees the module's Vert.x dependency");
         assertAll(KAFKA_CLIENT_CLASSES.stream().map(name -> (Executable) () -> assertThrows(ClassNotFoundException.class,
                 () -> Class.forName(name, false, loader), name + " is loadable on the test classpath of rail8-component-sftp: a Kafka client jar reached it")));

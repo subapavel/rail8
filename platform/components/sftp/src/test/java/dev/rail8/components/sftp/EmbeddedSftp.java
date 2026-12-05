@@ -1,11 +1,10 @@
 package dev.rail8.components.sftp;
 
-import dev.rail8.api.Connection;
-import dev.rail8.api.Inbound;
-import dev.rail8.api.Secret;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.buffer.Buffer;
 import org.apache.sshd.common.config.keys.KeyUtils;
+import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyEncryptionContext;
+import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyPairResourceWriter;
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
 import org.apache.sshd.common.keyprovider.KeyPairProvider;
 import org.apache.sshd.common.session.Session;
@@ -17,10 +16,12 @@ import org.apache.sshd.sftp.server.Handle;
 import org.apache.sshd.sftp.server.SftpEventListener;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.invoke.MethodHandles;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.CopyOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,18 +32,19 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PublicKey;
 import java.security.spec.ECGenParameterSpec;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 /**
@@ -52,22 +54,22 @@ import java.util.stream.Stream;
  * It counts sessions, password checks and the public keys offered, records what the client opened, read, closed, removed and moved, and lets a test act
  * once inside a removal, an open or a read (drop the session, fail the read, grow the file).
  *
- * <p>Public, with what a test of another module needs (the sftp test-jar): runtime's two-node lease test (P2-02L).
+ * <p>Public, with what a test of another module needs (the sftp test-jar): the runtime's tests of a flow over the sftp adapter.
  */
 public final class EmbeddedSftp implements AutoCloseable {
 
     static {
-        // the component's class first, before this server touches SSHD: it keeps SSHD on the JDK's providers when Bouncy
+        // the adapter's class first, before this server touches SSHD: it keeps SSHD on the JDK's providers when Bouncy
         // Castle is on the test's classpath
         try {
-            MethodHandles.lookup().ensureInitialized(SftpComponent.class);
+            MethodHandles.lookup().ensureInitialized(SftpAdapter.class);
         } catch (IllegalAccessException e) {
             throw new ExceptionInInitializerError(e);
         }
     }
 
-    static final String USER = "rail8";
-    static final String PASSWORD = "s3cret-for-tests";
+    public static final String USER = "rail8";
+    public static final String PASSWORD = "s3cret-for-tests";
     static final KeyPair HOST_KEY = ecKey();
     static final KeyPair OTHER_KEY = ecKey();
     /** Where dropped files' mtimes start: an hour before the fake clock's start, so every drop is old enough by default. */
@@ -269,7 +271,26 @@ public final class EmbeddedSftp implements AutoCloseable {
         }
     }
 
-    private static KeyPair ecKey() {
+    /** A key's private half in OpenSSH form, unencrypted. */
+    static String openSsh(KeyPair key) throws IOException, GeneralSecurityException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        OpenSSHKeyPairResourceWriter.INSTANCE.writePrivateKey(key, "rail8-test", (OpenSSHKeyEncryptionContext) null, out);
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /** Whether {@code condition} holds within 10 s of real time, spinning: for what the server's or the client's threads do. */
+    static boolean soon(BooleanSupplier condition) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() > deadline) return false;
+            Thread.onSpinWait();
+            Thread.yield();
+        }
+        return true;
+    }
+
+    /** A fresh EC key pair on the curve secp256r1. */
+    static KeyPair ecKey() {
         try {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
             generator.initialize(new ECGenParameterSpec("secp256r1"));
@@ -277,36 +298,5 @@ public final class EmbeddedSftp implements AutoCloseable {
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("no EC key generator on this JDK", e);
         }
-    }
-
-    /**
-     * A sender of the flow {@code contract} polling the remote directory {@code dir} of this server through the connection
-     * {@code key}: its host and port, this server's user, password and host key, a body limit of 1 000 000 bytes, plus
-     * {@code extra}, which may override them — {@code flow} and {@code maxBodyBytes} the sender's own, a field of the
-     * connection form on the connection (a secret field as a secret), any other in the sender's settings; a {@code null}
-     * value leaves the field out.
-     */
-    public Inbound endpoint(String key, String dir, Map<String, Object> extra) {
-        Map<String, Object> all = new HashMap<>(Map.of("host", "127.0.0.1", "port", port(), "user", USER, "password", PASSWORD,
-                "hostKey", fingerprint(HOST_KEY), "maxBodyBytes", 1_000_000L, "flow", "contract", "dir", dir));
-        all.putAll(extra);
-        return inbound(key, all);
-    }
-
-    /** {@code all} split as {@link #endpoint} splits it, for the connection {@code key}. */
-    static Inbound inbound(String key, Map<String, Object> all) {
-        Map<String, Object> values = new HashMap<>();
-        Map<String, Secret> secrets = new HashMap<>();
-        Map<String, Object> settings = new HashMap<>();
-        List<String> secretFields = SftpComponent.FORMS.connection().secrets();
-        all.forEach((name, value) -> {
-            if (value == null || name.equals("flow") || name.equals("maxBodyBytes")) return;
-            if (value instanceof Secret handle) secrets.put(name, handle);
-            else if (secretFields.contains(name)) secrets.put(name, Secret.of("secret://" + key + "." + name.toLowerCase(java.util.Locale.ROOT), () -> String.valueOf(value)));
-            else if (SftpComponent.FORMS.connection().has(name)) values.put(name, value);
-            else settings.put(name, value);
-        });
-        return new Inbound(String.valueOf(all.get("flow")), Optional.of(new Connection(key, values, secrets)), settings,
-                ((Number) all.get("maxBodyBytes")).longValue());
     }
 }
