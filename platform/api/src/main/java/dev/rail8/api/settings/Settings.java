@@ -1,5 +1,8 @@
 package dev.rail8.api.settings;
 
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Ref;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -55,9 +58,18 @@ public final class Settings {
      * {@code ""} for a rule over several settings; {@code code} is stable, one of the constants below; {@code message} says
      * what is wrong in the form's English words, never quoting the value, so a secret set by mistake is not repeated.
      *
+     * <p>{@code phrase} is the message in parts a screen translates, or null for a problem made with words alone; its
+     * namespace is {@code check} and its code is the <em>text code</em>, one per wording, as one code covers several
+     * wordings: {@code required}, {@code requiredWhen} {field: setting, value: choice}, {@code text}, {@code empty},
+     * {@code secretOnly} {kinds}, {@code pattern} {pattern}, {@code whole}, {@code wholeAtLeast} {min},
+     * {@code wholeAtMost} {max}, {@code wholeFromTo} {min, max}, {@code boolean}, {@code choice} {choices: choices},
+     * {@code outOnly}, {@code inOnly}, {@code unknown} and {@code exactlyOne} {fields: settings}. The message is the
+     * phrase's English text. Two problems are equal when their path, code and message are, as the phrase is the message in
+     * parts: a problem made with three arguments equals the check's.
+     *
      * @since 0.1
      */
-    public record Problem(String path, String code, String message) {
+    public record Problem(String path, String code, String message, Phrase phrase) {
         /** A required field is left out while it is shown. */
         public static final String REQUIRED = "required";
         /** A key that no field of the form has. */
@@ -77,10 +89,37 @@ public final class Settings {
         /** Not exactly one field of an {@link #exactlyOne} group is set. */
         public static final String EXACTLY_ONE = "exactlyOne";
 
+        /**
+         * A problem.
+         *
+         * @throws IllegalArgumentException when the phrase's English text is not the message
+         * @since 0.5
+         */
         public Problem {
             Objects.requireNonNull(path, "path");
             Objects.requireNonNull(code, "code");
             Objects.requireNonNull(message, "message");
+            if (phrase != null && !phrase.english().equals(message)) throw new IllegalArgumentException("the message is not the phrase's English text");
+        }
+
+        /** A problem in words alone, with no phrase. */
+        public Problem(String path, String code, String message) {
+            this(path, code, message, null);
+        }
+
+        /** A problem whose message is {@code phrase}'s English text. */
+        Problem(String path, String code, Phrase phrase) {
+            this(path, code, phrase.english(), phrase);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Problem p && path.equals(p.path) && code.equals(p.code) && message.equals(p.message);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(path, code, message);
         }
     }
 
@@ -253,13 +292,16 @@ public final class Settings {
             Object value = options.get(f.name());
             String path = pointer(f.name());
             if (!f.serves(direction)) {
-                if (value != null) problems.add(new Problem(path, Problem.DIRECTION, "a setting of " + other(direction) + " endpoints only"));
+                if (value != null) problems.add(new Problem(path, Problem.DIRECTION, direction == Direction.IN
+                        ? Phrase.platform("outOnly", "a setting of out endpoints only")
+                        : Phrase.platform("inOnly", "a setting of in endpoints only")));
             } else if (value != null) {
                 Field.Wrong problem = f.problem(value, true);
-                if (problem != null) problems.add(new Problem(path, problem.code(), problem.message()));
+                if (problem != null) problems.add(new Problem(path, problem.code(), problem.phrase()));
             } else if (f.isRequired() && shown.contains(f.name())) {
                 String by = f.shownBy();
-                problems.add(new Problem(path, Problem.REQUIRED, by == null ? "is required" : "is required when " + by + " is " + values.get(by)));
+                problems.add(new Problem(path, Problem.REQUIRED, by == null ? Phrase.platform("required", "is required")
+                        : Phrase.platform("requiredWhen", "is required when {field} is {value}", "field", Ref.setting(by), "value", Ref.choice(by, values.get(by)))));
             }
         }
         Set<String> unknown = new TreeSet<>();
@@ -268,17 +310,13 @@ public final class Settings {
             if (e.getValue() == null || byName.containsKey(key) || (direction == Direction.IN && NODE_KEYS.contains(key))) continue;
             unknown.add(key);
         }
-        for (String key : unknown) problems.add(new Problem(pointer(key), Problem.UNKNOWN, "no such setting"));
+        for (String key : unknown) problems.add(new Problem(pointer(key), Problem.UNKNOWN, Phrase.platform("unknown", "no such setting")));
         for (List<String> group : groups) {
             if (!byName.get(group.get(0)).serves(direction)) continue;
             long set = group.stream().filter(name -> options.get(name) != null).count();
-            if (set != 1) problems.add(new Problem("", Problem.EXACTLY_ONE, "set exactly one of " + String.join(", ", group)));
+            if (set != 1) problems.add(new Problem("", Problem.EXACTLY_ONE, Phrase.platform("exactlyOne", "set exactly one of {fields}", "fields", Ref.settings(group))));
         }
         return List.copyOf(problems);
-    }
-
-    private static String other(Direction d) {
-        return d == Direction.IN ? "out" : "in";
     }
 
     private static String pointer(String key) {

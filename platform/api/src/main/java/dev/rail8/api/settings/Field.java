@@ -1,6 +1,8 @@
 package dev.rail8.api.settings;
 
 import dev.rail8.api.Secret;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Ref;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -348,8 +350,13 @@ public final class Field<T> {
         return type == Type.INTEGER ? wholeNumber(value) : value;
     }
 
-    /** What is wrong with a value: its stable code and the form's words. */
-    record Wrong(String code, String message) {}
+    /** What is wrong with a value: its stable code and the form's words, as a phrase whose code is the text code. */
+    record Wrong(String code, Phrase phrase) {
+
+        String message() {
+            return phrase.english();
+        }
+    }
 
     /**
      * What is wrong with {@code value} for this field, or null when it fits. A well-formed secret reference fits a text or a
@@ -358,23 +365,25 @@ public final class Field<T> {
     Wrong problem(Object value, boolean references) {
         return switch (type) {
             case TEXT, SECRET -> {
-                if (!(value instanceof String s)) yield new Wrong(Settings.Problem.TYPE, "must be text");
-                if (s.isEmpty()) yield new Wrong(Settings.Problem.TYPE, "must not be empty");
+                if (!(value instanceof String s)) yield new Wrong(Settings.Problem.TYPE, Phrase.platform("text", "must be text"));
+                if (s.isEmpty()) yield new Wrong(Settings.Problem.TYPE, Phrase.platform("empty", "must not be empty"));
                 if (type == Type.SECRET && !kinds.contains(Secret.Kind.VALUE) && !REFERENCE.matcher(s).matches()) {
-                    yield new Wrong(Settings.Problem.TYPE, "must name a secret, secret://<name>, of kind " + ids(kinds) + ": it takes no plain value");
+                    yield new Wrong(Settings.Problem.TYPE, Phrase.platform("secretOnly",
+                            "must name a secret, secret://<name>, of kind {kinds}: it takes no plain value", "kinds", ids(kinds)));
                 }
                 if (compiled == null || (references && REFERENCE.matcher(s).matches())) yield null;
-                yield compiled.matcher(s).matches() ? null : new Wrong(Settings.Problem.PATTERN, "must match " + pattern);
+                yield compiled.matcher(s).matches() ? null
+                        : new Wrong(Settings.Problem.PATTERN, Phrase.platform("pattern", "must match {pattern}", "pattern", pattern));
             }
             case INTEGER -> {
                 Long n = wholeNumber(value);
                 if (n != null && (min == null || n >= min) && (max == null || n <= max)) yield null;
                 String code = n == null ? Settings.Problem.TYPE : min != null && n < min ? Settings.Problem.MIN : Settings.Problem.MAX;
-                yield new Wrong(code, "must be a whole number" + bounds());
+                yield new Wrong(code, notWhole());
             }
-            case BOOLEAN -> value instanceof Boolean ? null : new Wrong(Settings.Problem.TYPE, "must be true or false");
+            case BOOLEAN -> value instanceof Boolean ? null : new Wrong(Settings.Problem.TYPE, Phrase.platform("boolean", "must be true or false"));
             case CHOICE -> value instanceof String s && choices.contains(s) ? null
-                    : new Wrong(Settings.Problem.CHOICE, "must be one of " + String.join(", ", choices));
+                    : new Wrong(Settings.Problem.CHOICE, Phrase.platform("choice", "must be one of {choices}", "choices", Ref.choices(name, choices)));
         };
     }
 
@@ -382,11 +391,12 @@ public final class Field<T> {
         return String.join(" or ", kinds.stream().map(Secret.Kind::id).toList());
     }
 
-    private String bounds() {
-        if (min != null && max != null) return " from " + min + " to " + max;
-        if (min != null) return " of at least " + min;
-        if (max != null) return " of at most " + max;
-        return "";
+    /** The words of a value that is no whole number in the field's bounds. */
+    private Phrase notWhole() {
+        if (min != null && max != null) return Phrase.platform("wholeFromTo", "must be a whole number from {min} to {max}", "min", min, "max", max);
+        if (min != null) return Phrase.platform("wholeAtLeast", "must be a whole number of at least {min}", "min", min);
+        if (max != null) return Phrase.platform("wholeAtMost", "must be a whole number of at most {max}", "max", max);
+        return Phrase.platform("whole", "must be a whole number");
     }
 
     /** {@code value} as a long when it is a whole number a long holds, else null. */

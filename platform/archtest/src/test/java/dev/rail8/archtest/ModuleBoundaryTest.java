@@ -36,6 +36,7 @@ class ModuleBoundaryTest {
             assertTrue(tree.contain(c), "the production tree holds " + c);
         }
     }
+    @Test void onlyThePlatformMakesItsOwnPhrases() { Rules.ONLY_THE_PLATFORM_MAKES_ITS_OWN_PHRASES.check(tree); }
     @Test void coreDependsOnApiOnly() { Rules.CORE_DEPENDS_ON_API_ONLY.check(tree); }
     @Test void coreUsesOnlyTheJdkApiAndTheVertxAllowlist() { Rules.CORE_SURFACE.check(tree); }
     @Test void componentsDependOnApiOnly() { Rules.COMPONENTS_DEPEND_ON_API_ONLY.check(tree); }
