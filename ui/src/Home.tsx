@@ -258,8 +258,8 @@ function FailuresSection({ failures, show }: { failures: Part<Failure[]>; show: 
         }}
         columns={[
           {
-            title: t('frame.home.arrived'),
-            key: 'arrived',
+            title: t('frame.home.startedAt'),
+            key: 'startedAt',
             className: 'rail8-nowrap',
             render: (_, row) => (
               <Button type="link" className="rail8-link" onClick={() => show('messages', { message: row.id })}>
