@@ -661,13 +661,15 @@ class SftpAdapterTest {
     void aPrivateKeyTheServerDoesNotKnowOrThatCannotBeReadFailsEachRoundAndTakesNoFile() throws Exception {
         server.authorize(EmbeddedSftp.ecKey().getPublic());
         server.drop("/inbox", "k.xml", Buffer.buffer("k"));
-        for (String pem : List.of(EmbeddedSftp.openSsh(EmbeddedSftp.ecKey()), "not a key at all",
-                "-----BEGIN OPENSSH PRIVATE KEY-----\nnot a key\n-----END OPENSSH PRIVATE KEY-----\n")) {
+        String unknown = EmbeddedSftp.openSsh(EmbeddedSftp.ecKey());
+        for (String pem : List.of(unknown, "not a key at all", "-----BEGIN OPENSSH PRIVATE KEY-----\nnot a key\n-----END OPENSSH PRIVATE KEY-----\n")) {
             Map<String, Object> values = new HashMap<>(base());
             values.remove(SftpAdapter.PASSWORD.name());
             values.put(SftpAdapter.PRIVATE_KEY.name(), Secret.of("secret://sftp-key", () -> pem));
             ReceiveRun run = startedWith(values, 1_000_000);
-            assertTrue(settled(run.round(() -> true)).failed(), "no login by " + pem);
+            Future<Void> round = settled(run.round(() -> true));
+            assertTrue(round.failed(), "no login by " + pem);
+            if (!pem.equals(unknown)) assertEquals("input sftp/in/from: privateKey cannot be read", round.cause().getMessage(), "a text that is no key names the setting");
             stopped(run);
         }
         assertEquals(List.of(), got, "nothing reached the flow");

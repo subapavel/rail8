@@ -412,13 +412,17 @@ public final class SftpAdapter implements Receives {
             return made;
         }
 
+        /** The key pairs of {@code pem}; a text that holds none, or that cannot be parsed, fails naming the setting, never its value. */
         private Iterable<KeyPair> keys(ClientSession on, String pem) throws IOException {
+            Iterable<KeyPair> keys;
             try {
-                return SecurityUtils.loadKeyPairIdentities(on, NamedResource.ofName("privateKey of input " + input.key()),
+                keys = SecurityUtils.loadKeyPairIdentities(on, NamedResource.ofName("privateKey of input " + input.key()),
                         new ByteArrayInputStream(pem.getBytes(StandardCharsets.UTF_8)), FilePasswordProvider.EMPTY);
-            } catch (GeneralSecurityException e) {
+            } catch (GeneralSecurityException | IOException e) {   // the text is in memory: every failure is of its parse
                 throw new IOException("input " + input.key() + ": privateKey cannot be read", e);
             }
+            if (keys == null || !keys.iterator().hasNext()) throw new IOException("input " + input.key() + ": privateKey cannot be read");
+            return keys;
         }
 
         /** Closes the session at once, if any: after a failed round, and at the stop. */
