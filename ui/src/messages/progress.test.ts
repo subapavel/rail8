@@ -179,13 +179,10 @@ describe('account', () => {
     expect(shown(rows) + otherNanos).toBe(totalNanos);
   });
 
-  it('shows an arrival that was not recorded, and the steps before the first recorded one', () => {
+  it('claims nothing about the steps before the first recorded step of the first attempt, as of a message a split made', () => {
     const steps = [at(1, 3, 'send', '2026-11-20T09:50:08Z', 1_000_000)];
     const { attempts, totalNanos } = account(steps);
-    expect(attempts[0]!.rows).toEqual([
-      { kind: 'unrecorded', from: 0, to: 2, at: 0, nanos: 0 },
-      { kind: 'step', step: steps[0], at: 0 },
-    ]);
+    expect(attempts[0]!.rows).toEqual([{ kind: 'step', step: steps[0], at: 0 }]);
     expect(totalNanos).toBe(1_000_000);
   });
 

@@ -99,7 +99,7 @@
   "messages.timeline.step": "Шаг {step} {name}, {outcome}: начало в {at}, длится {took}",
   "messages.title": "Сообщение {id}",
   "messages.unread": "Не удалось прочитать сообщение",
-  "messages.unrecorded.arrival": "{to, plural, =0 {Поступление не записано} =1 {Поступление и шаг 1 не записаны} other {Поступление и шаги 1–# не записаны}}",
+  "messages.unrecorded.between": "{count, plural, =1 {Шаг {from} не записан} other {Шаги {from}–{to} не записаны}}, между шагом {before} и шагом {after}: {took}",
   "messages.unrecorded.steps": "{count, plural, =1 {Шаг {from} не записан} other {Шаги {from}–{to} не записаны}}",
   "messages.unrecorded.why": "Шаги, отмеченные как не записанные, опущены настройками записи потока.",
   "messages.wait.between": "Между шагами",
