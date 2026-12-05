@@ -53,6 +53,16 @@ const overview = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?ov
 const fill = (label, text) => (page) => page.getByLabel(label, { exact: true }).fill(text);
 /** Rests the pointer on what `locate` finds, where the picture is taken, so its hover shows. */
 const hover = (locate) => Object.assign((page) => locate(page).hover(), { resting: true });
+/** Leaves the pointer near the right end of what `locate` finds, past the end of its text, and waits for its tooltip. */
+const hoverEnd = (locate) =>
+  Object.assign(
+    async (page) => {
+      const { width, height } = await locate(page).boundingBox();
+      await locate(page).hover({ position: { x: width - 16, y: height / 2 } });
+      await page.getByRole('tooltip').waitFor();
+    },
+    { resting: true },
+  );
 /** Presses `action` in the row of the user `name` on the Users screen. */
 const row = (name, action) => (page) =>
   shown(page).getByRole('table', { name: 'Users' }).getByRole('row').filter({ hasText: name }).first().getByRole('button', { name: action, exact: true }).click();
@@ -166,6 +176,7 @@ const SCENES = {
   'session-home': [visit('in')],
   'session-asking': [visit('in'), menu('Packages'), end],
   'session-failed': [visit('failed')],
+  'session-menu-why': [visit('in'), hoverEnd((page) => page.getByRole('navigation', { name: 'Screens' }).getByRole('menuitem', { name: 'Users', exact: true }))],
   'session-refused-tab': [visit('in'), menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('order-to-idoc')],
   messages: [menu('Messages')],
   'messages-failed': [menu('Messages'), press('Failed 1')],

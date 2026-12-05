@@ -21,6 +21,12 @@ body {
 .rail8-frame nav[aria-label='Screens'] .ant-menu > .ant-menu-item-divider:last-child {
   display: none;
 }
+/* a menu item's tooltip opens anywhere on the item: its entry fills the item's row */
+.rail8-menu-entry {
+  display: block;
+  flex: auto;
+  min-width: 0;
+}
 .rail8-frame .ant-pro-layout-content {
   height: calc(100dvh - var(--ant-size-xxl));
   min-height: 0;
