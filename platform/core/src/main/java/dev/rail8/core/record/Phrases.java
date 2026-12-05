@@ -14,7 +14,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The phrase a failure is recorded with, beside its English text: {@code {namespace, scheme?, code, template, values, refs,
- * cause?}}, where {@code scheme} is the adapter a component's phrase was stamped with ({@link Stamps}). The phrase is cut
+ * cause?}}, where {@code scheme} is the adapter a component's phrase was stamped with ({@link Stamps}); a component's phrase
+ * that is the cause of a platform phrase carries the scheme of the failure it came from. The phrase is cut
  * to its limits first, at most 8 KiB of JSON; the failure's English text stays whole. A step's failure was scrubbed of the
  * flow's secrets before it reached the recorder, so the phrase is not scrubbed again here.
  *
@@ -36,17 +37,28 @@ public final class Phrases {
             if (phrase == null) return Map.of();
             Map<String, Object> json = phrase.scrubbed(UnaryOperator.identity()).toJson();
             if (json.isEmpty()) return Map.of();
-            String scheme = Phrase.COMPONENT.equals(json.get("namespace")) ? Stamps.scheme(failure) : null;
-            if (scheme == null) return json;
-            Map<String, Object> stamped = new LinkedHashMap<>();
-            json.forEach((name, value) -> {
-                stamped.put(name, value);
-                if (name.equals("namespace")) stamped.put("scheme", scheme);
-            });
-            return Collections.unmodifiableMap(stamped);
+            return stamped(json, Stamps.scheme(failure), failure.getCause());
         } catch (RuntimeException unreadable) {   // a component's phrase() that throws leaves the failure without a phrase
             return Map.of();
         }
+    }
+
+    /**
+     * {@code json} with {@code scheme} after its namespace when it is a component's phrase. A cause that is a component's
+     * phrase under a phrase that is not one gets the scheme its own failure, {@code cause}, was stamped with.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> stamped(Map<String, Object> json, @Nullable String scheme, @Nullable Throwable cause) {
+        boolean component = Phrase.COMPONENT.equals(json.get("namespace"));
+        Map<String, Object> out = new LinkedHashMap<>();
+        json.forEach((name, value) -> {
+            if (name.equals("cause") && !component && value instanceof Map<?, ?> inner) {
+                value = stamped((Map<String, Object>) inner, Stamps.scheme(cause), null);
+            }
+            out.put(name, value);
+            if (name.equals("namespace") && component && scheme != null) out.put("scheme", scheme);
+        });
+        return Collections.unmodifiableMap(out);
     }
 
     /** {@code json} with every map and list in it unmodifiable, in its order. */

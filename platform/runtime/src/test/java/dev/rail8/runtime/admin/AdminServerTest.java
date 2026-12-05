@@ -1058,6 +1058,32 @@ class AdminServerTest {
     }
 
     @Test
+    void aStoredPhraseThatCannotBeReadLeavesOnlyItsOwnRowWithoutAPhrase() throws Exception {
+        start();
+        Map<String, Object> valuesNotAnObject = Map.of("namespace", "platform", "code", "x", "template", "x", "values", "x", "refs", Map.of());
+        Map<String, Object> refWithoutKey = Map.of("namespace", "platform", "code", "x", "template", "{c}", "values", Map.of("c", "c"),
+                "refs", Map.of("c", Map.of("kind", "connection")));
+        Map<String, Object> refWithoutKind = Map.of("namespace", "platform", "code", "x", "template", "{c}", "values", Map.of("c", "c"),
+                "refs", Map.of("c", Map.of("key", "c")));
+        int i = 0;
+        for (Map<String, Object> phrase : List.of(recordedPhrase(), valuesNotAnObject, refWithoutKey, refWithoutKind)) {
+            Parked p = parked("d-" + i, T0.plusSeconds(i++));
+            dlq.park(new Parked(p.messageId(), p.flow(), p.step(), p.stepName(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(), p.bodyHash(),
+                    p.bodySize(), p.bodyKey(), p.versions(), p.partitionKey(), phrase)).await();
+        }
+        Answer a = admin("/admin/dlq");
+        assertEquals(200, a.status(), a.body().toString());
+        Map<String, JsonObject> items = new java.util.HashMap<>();
+        a.json().getJsonArray("items").forEach(item -> items.put(((JsonObject) item).getString("id"), (JsonObject) item));
+        assertEquals("refused", items.get("d-0").getJsonObject("phrase").getString("code"));
+        for (String bad : List.of("d-1", "d-2", "d-3")) {
+            assertNull(items.get(bad).getValue("phrase"), bad + ": " + a.json().encode());
+            assertEquals("java.lang.IllegalStateException: 503", items.get(bad).getString("error"), bad + " keeps its text");
+        }
+        assertEquals(new JsonObject().put("connection:acme/erp/rest", new JsonObject().putNull("name")), a.json().getJsonObject("names"));
+    }
+
+    @Test
     void healthIsDownWithPostgresDown() throws Exception {
         start();
         writeFailures.set(3);
