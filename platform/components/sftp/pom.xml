@@ -13,7 +13,7 @@
   <artifactId>rail8-component-sftp</artifactId>
   <packaging>jar</packaging>
   <name>Rail8 :: component :: sftp</name>
-  <description>SFTP polling consumer on Apache MINA SSHD (D-076): durable save before the delete or move; no producer before Phase 4.</description>
+  <description>SFTP adapter on Apache MINA SSHD: reads a directory in rounds, deletes or moves a file after the flow's answer; sends nothing.</description>
 
   <dependencies>
     <dependency>

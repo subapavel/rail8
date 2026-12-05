@@ -19,7 +19,7 @@ class CliModulesTest {
     void theCliFindsTheModulesANodeFinds() {
         try (Plugins cli = Cli.plugins(Cli.class.getClassLoader(), Optional.empty()); Plugins node = Plugins.fromEnv(Map.of())) {
             assertEquals(node.describe(), cli.describe());
-            assertEquals(List.of("jq", "mapping", "sftp", "xsd", "xslt", "direct", "http"),
+            assertEquals(List.of("jq", "mapping", "xsd", "xslt", "direct", "sftp", "http"),
                     cli.describe().stream().map(line -> line.split(" ")[1]).toList(), String.join("\n", cli.describe()));
         }
     }

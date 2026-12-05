@@ -67,8 +67,8 @@ class TestCommandTest {
             "PASS invoice-sync: partner down (flow time 700ms)",
             "PASS order-jq: order picked and renamed (flow time 0ms)",
             "PASS order-partner: order sent on (flow time 0ms)",
-            "PASS sftp-invoice: invoice file (flow time 20ms)",
-            "PASS sftp-invoice: partner down (flow time 2400ms)",
+            "PASS sftp-invoice: invoice file (flow time 5020ms)",
+            "PASS sftp-invoice: partner down (flow time 7400ms)",
             "PASS greet: a person greeted (flow time 0ms)",
             "PASS greet: a body that is no JSON (flow time 0ms)",
             "10 cases: 10 passed, 0 failed");
@@ -182,8 +182,8 @@ class TestCommandTest {
                 "PASS invoice-sync: partner down (flow time 700ms)",
                 "PASS order-jq: order picked and renamed (flow time 0ms)",
                 "PASS order-partner: order sent on (flow time 0ms)",
-                "PASS sftp-invoice: invoice file (flow time 20ms)",
-                "FAIL sftp-invoice: partner down (flow time 2400ms)",
+                "PASS sftp-invoice: invoice file (flow time 5020ms)",
+                "FAIL sftp-invoice: partner down (flow time 7400ms)",
                 "  expect.dlq: expected 0, was 1",
                 "PASS greet: a person greeted (flow time 0ms)",
                 "PASS greet: a body that is no JSON (flow time 0ms)",
@@ -205,7 +205,7 @@ class TestCommandTest {
         Ran ran = run("test", pkg.toString());
 
         List<String> lines = ran.outLines();
-        int at = lines.indexOf("FAIL sftp-invoice: invoice file (flow time 20ms)");
+        int at = lines.indexOf("FAIL sftp-invoice: invoice file (flow time 5020ms)");
         assertTrue(at >= 0, ran.toString());
         assertEquals("  expect.sent.acme/erp/rest.settings.path: expected /orders, was /invoices", lines.get(at + 1), ran.toString());
         assertEquals("10 cases: 9 passed, 1 failed", lines.getLast(), ran.toString());
@@ -668,14 +668,14 @@ class TestCommandTest {
     }
 
     /**
-     * One mock per shipped scheme: a flow whose from endpoint is an sftp consumer runs on the sftp mock — the send ingested on it,
-     * the partner (http) mocked beside it — and passes.
+     * A flow from a connection of the sftp adapter, which receives in rounds, runs on that adapter's in-memory mock — the send
+     * waiting for the first round, the partner (http) mocked beside it — and passes.
      */
     @Test
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void aFlowFromSftpRunsOnTheSftpMock() throws IOException {
         Path pkg = withSftpFlow(flowtestWith(tmp, Map.of("from-sftp.test.yaml", """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: test
                 flow: from-sftp
                 cases:
@@ -684,40 +684,43 @@ class TestCommandTest {
                     expect:
                       steps: 2
                       sent:
-                        partner: { count: 1, contains: "<Id>42</Id>" }
+                        shop/rest: { count: 1, contains: "<Id>42</Id>" }
                 """)));
 
         Ran ran = run("test", pkg.toString());
 
         assertEquals(List.of(
-                "PASS from-sftp: dropped order (flow time 0ms)",
+                "PASS from-sftp: dropped order (flow time 5s)",
                 "1 cases: 1 passed, 0 failed"), ran.outLines(), ran.toString());
         assertEquals(0, ran.exit(), ran.toString());
     }
 
-    /** {@code pkg} with an sftp in-endpoint {@code drop} and a sync flow {@code from-sftp} from it to the partner. */
+    /**
+     * {@code pkg} with the system {@code shop} — its sftp connection {@code inbox}, its http connection {@code rest} — and the
+     * at-most-once flow {@code from-sftp} of {@code schemaVersion: 2} from {@code shop/inbox}, read every 10 s, to {@code shop/rest}.
+     */
     static Path withSftpFlow(Path pkg) throws IOException {
-        Files.writeString(pkg.resolve("endpoints/drop.yaml"), """
+        Files.createDirectories(pkg.resolve("systems"));
+        Files.writeString(pkg.resolve("systems/shop.yaml"), """
                 schemaVersion: 1
-                kind: endpoint
-                id: drop
-                scheme: sftp
-                direction: in
-                config:
-                  host: sftp
-                  user: rail8
-                  password: secret
-                  hostKey: "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                kind: system
+                name: shop
+                connections:
+                  inbox: { adapter: sftp }
+                  rest: { adapter: http }
                 """);
         Files.writeString(pkg.resolve("flows/from-sftp.yaml"), """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: flow
                 id: from-sftp
                 version: 0.1.0
                 from:
-                  endpoint: drop
+                  adapter: sftp
+                  connection: shop/inbox
+                  settings: { dir: /inbox }
+                  schedule: { every: 10s }
                 delivery:
-                  mode: sync
+                  mode: at-most-once
                 limits:
                   maxBodyBytes: 1048576
                   maxInFlight: 4
@@ -725,13 +728,15 @@ class TestCommandTest {
                 steps:
                   - type: to
                     name: partner
-                    endpoint: partner
+                    adapter: http
+                    connection: shop/rest
+                    settings: { path: /orders }
                 """);
         return pkg;
     }
 
     /**
-     * {@code expect.status} is the http door's answer: on a flow whose from endpoint is not http (an sftp consumer here) it is a
+     * {@code expect.status} is the http door's answer: on a flow whose from is not http (an sftp connection here) it is a
      * problem — the package is valid (validate exits 0) — and no case runs, the sync-order case beside it neither.
      */
     @Test
@@ -739,7 +744,7 @@ class TestCommandTest {
     void statusOnANonHttpFromIsAProblem() throws IOException {
         Path pkg = withSftpFlow(flowtestWith(tmp, Map.of(
                 "from-sftp.test.yaml", """
-                        schemaVersion: 1
+                        schemaVersion: 2
                         kind: test
                         flow: from-sftp
                         cases:

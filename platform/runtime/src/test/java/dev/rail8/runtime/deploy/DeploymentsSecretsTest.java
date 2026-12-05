@@ -14,7 +14,7 @@ import dev.rail8.api.Health;
 import dev.rail8.api.Producer;
 import dev.rail8.api.Runtime;
 import dev.rail8.api.settings.Settings;
-import dev.rail8.components.sftp.SftpComponent;
+import dev.rail8.components.sftp.SftpAdapter;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.deploy.DeployRefusedException.Kind;
@@ -120,15 +120,16 @@ class DeploymentsSecretsTest {
     // --- fixture
 
     /**
-     * A component of the scheme {@code sftp} with the real sftp settings ({@code password} and {@code privateKey} secrets)
-     * that records the config of every consumer it builds; it never connects. No package here sends to it.
+     * A component of the scheme {@code sftp} with the sftp adapter's settings ({@code password} and {@code privateKey} secrets)
+     * that listens rather than polls, so an endpoint may name it, and records the config of every consumer it builds; it never
+     * connects. No package here sends to it.
      */
     static final class SftpShaped implements Component {
         final List<Inbound> consumers = new CopyOnWriteArrayList<>();
         private final Forms forms;
 
-        SftpShaped(FakeRuntime rt) {
-            this.forms = new SftpComponent(rt.blobs(), rt.ids(), rt.timer(), rt.clock()).forms();
+        SftpShaped() {
+            this.forms = SftpAdapter.DESCRIPTION.forms();
         }
 
         @Override public String scheme() { return "sftp"; }
@@ -158,7 +159,7 @@ class DeploymentsSecretsTest {
         final Path data;
         final Map<String, String> env = new HashMap<>();
         final Doors doors = new Doors();
-        final SftpShaped sftp = new SftpShaped(rt);
+        final SftpShaped sftp = new SftpShaped();
         final Deployments deployments;
 
         Node(String id, String rail8Env, Map<String, String> secrets, DeploymentStore records) {

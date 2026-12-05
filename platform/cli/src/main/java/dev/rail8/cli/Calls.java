@@ -22,7 +22,6 @@ import dev.rail8.components.mock.MockComponent;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -224,20 +223,20 @@ final class Calls implements Component, FlowTests.Door {
     }
 
     @Override
-    public List<Envelope> delivered(String endpoint) {
-        if (mocksIn(endpoint)) return mock.delivered(endpoint);
-        return List.copyOf(delivered.getOrDefault(endpoint, List.of()));
+    public List<String> delivered(String endpoint) {
+        List<Envelope> given = mocksIn(endpoint) ? mock.delivered(endpoint) : List.copyOf(delivered.getOrDefault(endpoint, List.of()));
+        return given.stream().map(Envelope::id).toList();
     }
 
     /** The mock's for an endpoint the case mocks; none on a real one, which takes no file. */
     @Override
-    public Collection<String> undelivered(String endpoint) {
-        return mocksIn(endpoint) ? mock.undelivered(endpoint) : List.of();
+    public int undelivered(String endpoint) {
+        return mocksIn(endpoint) ? mock.undelivered(endpoint).size() : 0;
     }
 
     /** The mock's for an endpoint the case mocks; none on a real one, which takes no file. */
     @Override
-    public Collection<String> remaining(String endpoint) {
-        return mocksIn(endpoint) ? mock.remaining(endpoint) : List.of();
+    public int remaining(String endpoint) {
+        return mocksIn(endpoint) ? mock.remaining(endpoint).size() : 0;
     }
 }

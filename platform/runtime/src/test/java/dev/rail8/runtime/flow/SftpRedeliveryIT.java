@@ -1,21 +1,29 @@
 package dev.rail8.runtime.flow;
 
-import dev.rail8.api.Inbound;
 import dev.rail8.api.Ack;
+import dev.rail8.api.Connection;
 import dev.rail8.api.EndpointConfig;
 import dev.rail8.api.Envelope;
+import dev.rail8.api.Inbound;
 import dev.rail8.api.Runtime;
+import dev.rail8.api.Secret;
+import dev.rail8.api.plugin.ComponentContext;
+import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.components.sftp.EmbeddedSftp;
-import dev.rail8.components.sftp.SftpComponent;
+import dev.rail8.components.sftp.SftpAdapter;
 import dev.rail8.core.batch.BatchingWriter;
 import dev.rail8.core.flow.Delivery;
 import dev.rail8.core.flow.FlowBuilder;
 import dev.rail8.core.flow.FlowDefinition;
 import dev.rail8.core.flow.FlowWorker;
 import dev.rail8.core.record.Meter;
+import dev.rail8.runtime.adapter.AdapterComponent;
+import dev.rail8.runtime.adapter.InputGate;
+import dev.rail8.runtime.adapter.RoundsInput;
 import dev.rail8.runtime.blob.TieredBlobStore;
 import dev.rail8.runtime.db.Migrations;
 import dev.rail8.runtime.journal.TestJournals;
+import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.runtime.queue.PgWorkQueue;
 import dev.rail8.runtime.store.PgDlq;
 import dev.rail8.runtime.store.PgIntake;
@@ -51,6 +59,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
@@ -61,7 +70,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The node deduplicates nothing: a file the real sftp consumer delivers again is a new message, saved, queued and sent again.
+ * The node deduplicates nothing: a file the real sftp adapter delivers again is a new message, saved, queued and sent again.
  * The node's own pieces: the runtime's tiered body store over the node's journal, {@code PgIntake} over Postgres, an
  * at-least-once flow and its worker over the Postgres queue, a mock partner. A file is delivered again when its removal failed
  * after its save, and when someone uploads it again after it was removed.
@@ -129,12 +138,16 @@ class SftpRedeliveryIT {
         builder = new FlowBuilder(runtime, List.of(), List.of(), Map.of("partner", new EndpointConfig("partner", URI.create("mock://partner"), Map.of())))
                 .recording(messages, Meter.system()).queue(queue).dlq(new PgDlq(pool)).intake(new PgIntake(pool, PgIntake.connecting(vertx, new PgConnectOptions().setHost(pg.getHost()).setPort(pg.getMappedPort(5432))
                 .setDatabase(pg.getDatabaseName()).setUser(pg.getUsername()).setPassword(pg.getPassword()), new VertxTimer(vertx), Duration.ofSeconds(5)), blobs, messages, queue));
-        SftpComponent component = new SftpComponent(blobs, new FakeIds("sd"), rt.timer(), rt.clock());
-        Inbound in = sftp.endpoint("sftp-in", "/inbox", Map.of("intervalMs", 1000, "flow", def.id(), "maxBodyBytes", def.maxBodyBytes()));
+        AdapterComponent component = AdapterComponent.begun(new SftpAdapter(),
+                new ComponentContext(vertx, blobs, new FakeIds("sd"), rt.timer(), rt.clock(), HttpIngress.NONE));
+        Connection connection = new Connection("billing/sftp", Map.of("host", "127.0.0.1", "port", (long) sftp.port(), "user", EmbeddedSftp.USER),
+                Map.of("password", Secret.of("secret://sftp-password", () -> EmbeddedSftp.PASSWORD), "hostKey", Secret.of("secret://sftp-host-key", sftp::hostKey)));
+        Inbound in = new Inbound(def.id(), Optional.of(connection), Map.of("dir", "/inbox"), def.maxBodyBytes());
         delivery = builder.delivery(def, DEMO);
         worker = builder.worker(def, DEMO, "w1");
         Function<Envelope, Future<Ack>> recorded = e -> delivery.apply(e).onSuccess(answers::add);
         consumer = component.consumer(in, recorded);
+        ((InputGate) consumer).gate(() -> true);   // the node's fence, always open: this node holds the input
         consumer.start().await();
     }
 
@@ -161,14 +174,19 @@ class SftpRedeliveryIT {
     }
 
     /**
-     * Fires the consumer's next round and waits until it is over: its file answered — the save's timeout, on the same timer, is
-     * cancelled by then — and the round after it scheduled.
+     * Runs one round of the adapter's part as the node does, on a virtual thread, and waits until it closed: its file answered.
+     * A round that failed after the answer (a refused removal) leaves its file for the next; the cases check what it left.
      */
-    void round() {
+    void round() throws Exception {
         int answered = answers.size();
-        assertTrue(soon(() -> rt.timer().pending() > 0), "a round is scheduled");
-        rt.clock().advance(rt.timer().nextDelay());
-        assertTrue(soon(() -> answers.size() > answered && rt.timer().pending() > 0), "the round ended: its file answered, the next one scheduled");
+        RoundsInput.Round round = ((RoundsInput) consumer).open(() -> true);
+        try {
+            OnVirtualThread.join(OnVirtualThread.start(round::run));
+        } catch (IOException | IllegalStateException failed) {
+            // the round failed; what it left is checked by the case
+        }
+        round.close().await();
+        assertTrue(answers.size() > answered, "the round's file was answered");
     }
 
     static long count(String sql) {
@@ -212,7 +230,7 @@ class SftpRedeliveryIT {
     }
 
     @Test
-    void aFileDeliveredAgainAfterItsRemovalFailedIsANewMessage() {
+    void aFileDeliveredAgainAfterItsRemovalFailedIsANewMessage() throws Exception {
         sftp.drop("/inbox", "order.xml", Buffer.buffer("<order id=\"1\"/>"));
         sftp.onNextRemoving((session, path) -> {
             throw new IOException("the test refuses the first removal");
@@ -232,7 +250,7 @@ class SftpRedeliveryIT {
     }
 
     @Test
-    void aFileUploadedAgainIsANewMessage() {
+    void aFileUploadedAgainIsANewMessage() throws Exception {
         sftp.drop("/inbox", "order.xml", Buffer.buffer("<order id=\"1\"/>"));
         round();
         assertEquals(List.of(new Ack.Accepted("sd-1")), answers, "round 1: saved as sd-1 and accepted");

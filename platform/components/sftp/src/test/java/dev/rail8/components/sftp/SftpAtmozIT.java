@@ -1,13 +1,13 @@
 package dev.rail8.components.sftp;
 
 import dev.rail8.api.Ack;
-import dev.rail8.api.Consumer;
 import dev.rail8.api.Envelope;
-import dev.rail8.api.Health;
-import dev.rail8.api.Inbound;
 import dev.rail8.api.Secret;
 import dev.rail8.testkit.FakeRuntime;
+import dev.rail8.testkit.ReceiveRun;
+import dev.rail8.testkit.TestScopes;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
 import org.apache.sshd.common.config.keys.PublicKeyEntry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -25,20 +25,20 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The login of the {@code sftp} consumer by each kind of secret against the SFTP server the compose stack runs (the same
+ * The login of the {@code sftp} adapter's rounds by each kind of secret against the SFTP server the compose stack runs (the same
  * image, pinned by digest, user {@code demo} with the directory {@code inbox}): a plain password, credentials, an OpenSSH key
  * as text, and a key pair with no certificate, overwritten between two sessions while the server switches the key it takes.
- * The server's RSA host key is the one the client negotiates; its fingerprint is the endpoint's {@code hostKey}.
+ * The server's RSA host key is the one the client negotiates; its fingerprint is the input's {@code hostKey}.
  */
 @Timeout(120)
 class SftpAtmozIT {
@@ -52,12 +52,17 @@ class SftpAtmozIT {
             .withExposedPorts(22);
     static String hostKey;
 
+    static Vertx vertx;
+
     final FakeRuntime rt = FakeRuntime.create();
-    private final List<Consumer> consumers = new CopyOnWriteArrayList<>();
+    final TestScopes scopes = new TestScopes(rt, vertx);
+    final SftpAdapter adapter = new SftpAdapter();
+    private final List<ReceiveRun> runs = new CopyOnWriteArrayList<>();
     private final List<TcpRelay> relays = new CopyOnWriteArrayList<>();
 
     @BeforeAll
     static void start() throws Exception {
+        vertx = Vertx.vertx();
         server.start();
         String printed = run("ssh-keygen -l -f /etc/ssh/ssh_host_rsa_key.pub");
         hostKey = printed.split(" ")[1];
@@ -67,11 +72,12 @@ class SftpAtmozIT {
     @AfterAll
     static void stop() {
         server.stop();
+        vertx.close().await();
     }
 
     @AfterEach
     void down() throws Exception {
-        for (Consumer c : consumers) c.stop().otherwiseEmpty().await(10, TimeUnit.SECONDS);
+        for (ReceiveRun r : runs) r.stop().otherwiseEmpty().await(10, TimeUnit.SECONDS);
         for (TcpRelay r : relays) r.close();
         run("rm -f /home/demo/inbox/* /home/demo/.ssh/authorized_keys");
     }
@@ -101,15 +107,16 @@ class SftpAtmozIT {
     }
 
     /**
-     * The sender of {@code inbox} through a new relay (which tells when the client closed its session), logging in by
-     * {@code login}, which may also set {@code ioTimeoutMs}; the fake clock moved past the files' real mtimes.
+     * The values of an input reading {@code /inbox} through {@code relay} (which tells when the client closed its session),
+     * logging in by {@code login}, which may also set {@code ioTimeoutMs}; the fake clock moved past the files' real mtimes.
      */
-    Inbound endpoint(TcpRelay relay, Map<String, Object> login) {
+    Map<String, Object> input(TcpRelay relay, Map<String, Object> login) {
         rt.clock().advance(Duration.between(rt.clock().instant(), Instant.now()).plusHours(1));
-        Map<String, Object> all = new HashMap<>(Map.of("host", "127.0.0.1", "port", relay.port(), "hostKey", hostKey,
-                "maxBodyBytes", 1_000_000L, "flow", "contract", "dir", "/inbox"));
-        all.putAll(login);
-        return EmbeddedSftp.inbound("sftp-in", all);
+        Map<String, Object> values = new HashMap<>(Map.of("host", "127.0.0.1", "port", (long) relay.port(),
+                "hostKey", Secret.of("secret://sftp-host-key", () -> hostKey), "dir", "/inbox"));
+        login.forEach((name, value) -> values.put(name, value instanceof String text && !name.equals("user") ? Secret.of("secret://" + name.toLowerCase(Locale.ROOT), () -> text)
+                : value instanceof Integer n ? (Object) n.longValue() : value));
+        return SftpAdapterContractTest.input(values);
     }
 
     TcpRelay relay() throws IOException {
@@ -118,25 +125,31 @@ class SftpAtmozIT {
         return relay;
     }
 
-    SftpComponent started(Inbound cfg, List<Envelope> seen) {
-        SftpComponent component = new SftpComponent(rt.blobs(), rt.ids(), rt.timer(), rt.clock());
-        Function<Envelope, Future<Ack>> accepting = e -> {
+    /** A started part of an input with {@code values}, whose flow accepts every message and adds it to {@code seen}. */
+    ReceiveRun started(Map<String, Object> values, List<Envelope> seen) {
+        adapter.begin(scopes.adapter(adapter, adapter.describe()));
+        ReceiveRun run = scopes.receive(adapter, adapter.describe(), "sftp/in", values, 1_000_000, e -> {
             seen.add(e);
             return Future.succeededFuture(new Ack.Accepted(e.id()));
-        };
-        Consumer c = component.consumer(cfg, accepting);
-        consumers.add(c);
-        c.start().await();
-        return component;
+        });
+        runs.add(run);
+        run.start().await();
+        return run;
+    }
+
+    static void round(ReceiveRun run) throws Exception {
+        run.round(() -> true).await(30, TimeUnit.SECONDS);
+    }
+
+    static List<String> files(List<Envelope> seen) {
+        return seen.stream().map(e -> e.get(SftpAdapter.FILE).orElseThrow()).toList();
     }
 
     void delivers(Map<String, Object> login, String file) throws Exception {
         drop(file);
         List<Envelope> seen = new CopyOnWriteArrayList<>();
-        SftpComponent component = started(endpoint(relay(), login), seen);
-        SftpComponentTest.round(rt);
-        assertEquals(Health.Status.UP, component.health().await().status(), "the round connected and listed: " + login.keySet());
-        assertEquals(List.of(file), SftpComponentTest.files(seen), "logged in and delivered: " + login.keySet());
+        round(started(input(relay(), login), seen));
+        assertEquals(List.of(file), files(seen), "logged in and delivered: " + login.keySet());
         assertEquals("", run("ls /home/demo/inbox"), "and deleted it");
     }
 
@@ -154,7 +167,7 @@ class SftpAtmozIT {
     void anOpenSshKeyAsTextLogsIn() throws Exception {
         KeyPair key = rsaKey();
         authorize(key);
-        delivers(Map.of("user", "demo", "privateKey", SftpConsumerEdgeTest.openSsh(key)), "by-openssh-key.xml");
+        delivers(Map.of("user", "demo", "privateKey", EmbeddedSftp.openSsh(key)), "by-openssh-key.xml");
     }
 
     @Test
@@ -168,16 +181,15 @@ class SftpAtmozIT {
         TcpRelay relay = relay();
         List<Envelope> seen = new CopyOnWriteArrayList<>();
         // a session idle for 2 s is closed, so the next round opens a second one
-        SftpComponent component = started(endpoint(relay, Map.of("user", "demo", "privateKey", pair, "ioTimeoutMs", 2_000)), seen);
-        SftpComponentTest.round(rt);
-        assertEquals(List.of("a.xml"), SftpComponentTest.files(seen), "the first session logged in by the first key");
-        assertTrue(SftpComponentTest.soon(() -> relay.clientsClosed() == 1), "the client closed its session idle for ioTimeoutMs");
+        ReceiveRun run = started(input(relay, Map.of("user", "demo", "privateKey", pair, "ioTimeoutMs", 2_000)), seen);
+        round(run);
+        assertEquals(List.of("a.xml"), files(seen), "the first session logged in by the first key");
+        assertTrue(EmbeddedSftp.soon(() -> relay.clientsClosed() == 1), "the client closed its session idle for ioTimeoutMs");
 
         authorize(second);
         held.set(second);
         drop("b.xml");
-        SftpComponentTest.round(rt);
-        assertEquals(List.of("a.xml", "b.xml"), SftpComponentTest.files(seen), "the second session logged in by the new key, which alone the server takes now");
-        assertEquals(Health.Status.UP, component.health().await().status());
+        round(run);
+        assertEquals(List.of("a.xml", "b.xml"), files(seen), "the second session logged in by the new key, which alone the server takes now");
     }
 }

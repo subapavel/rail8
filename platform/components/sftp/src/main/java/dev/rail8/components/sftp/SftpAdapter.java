@@ -3,6 +3,7 @@ package dev.rail8.components.sftp;
 import dev.rail8.api.Ack;
 import dev.rail8.api.BodyTooLargeException;
 import dev.rail8.api.Headers;
+import dev.rail8.api.Key;
 import dev.rail8.api.Presented;
 import dev.rail8.api.Props;
 import dev.rail8.api.Refused;
@@ -57,6 +58,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * The {@code sftp} adapter: an input that reads a directory of an SFTP server in rounds ({@link Mode#ROUNDS}), on the Apache
@@ -94,7 +96,16 @@ import java.util.Set;
  */
 public final class SftpAdapter implements Receives {
 
+    /** The file's name. */
+    public static final Key<String> FILE = new Key<>("sftp.file");
+    /** The file's full remote path. */
+    public static final Key<String> PATH = new Key<>("sftp.path");
+    /** The file's server modification time, ISO-8601. */
+    public static final Key<String> MTIME = new Key<>("sftp.mtime");
+
     static final int DEFAULT_PORT = 22;
+    /** What a {@code hostKey} is: a server key's SHA256 fingerprint as OpenSSH prints it. */
+    static final Pattern FINGERPRINT = Pattern.compile("SHA256:[A-Za-z0-9+/]+=*");
     /** The tab of the settings that say which files a round takes and what becomes of them. */
     static final Tab POLLING = Tab.of("polling", "Polling");
 
@@ -275,8 +286,8 @@ public final class SftpAdapter implements Receives {
             if (file.size() > input.maxBodyBytes()) return refuse(file, arrival.messageId());   // never read; the arrival lapses
             SftpClient remote = sftp();
             Download download = new Download(() -> remote.read(file.path()));
-            Props props = Props.empty().with(SftpComponent.FILE, file.name()).with(SftpComponent.PATH, file.path())
-                    .with(SftpComponent.MTIME, file.mtime().toString());
+            Props props = Props.empty().with(FILE, file.name()).with(PATH, file.path())
+                    .with(MTIME, file.mtime().toString());
             Future<Ack> answer = arrival.deliver(Headers.empty(), props, download);
             answer.otherwiseEmpty().await();
             download.settle(answer.failed());
@@ -343,7 +354,7 @@ public final class SftpAdapter implements Receives {
             if (sftp != null && session != null && session.isOpen()) return sftp;
             drop();
             String expected = hostKey.value();
-            if (!SftpComponent.FINGERPRINT.matcher(expected).matches()) {
+            if (!FINGERPRINT.matcher(expected).matches()) {
                 throw new IOException("input " + input.key() + ": the setting 'hostKey' must be a SHA256: fingerprint as OpenSSH prints it");
             }
             SshClient ssh = client();

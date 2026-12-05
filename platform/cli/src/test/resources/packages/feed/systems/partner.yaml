@@ -1,0 +1,7 @@
+# The partner, who takes each order over HTTP.
+schemaVersion: 1
+kind: system
+name: partner
+description: The partner, who takes each order over HTTP.
+connections:
+  rest: { adapter: http, description: "Its order API." }

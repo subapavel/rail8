@@ -11,6 +11,7 @@ from:
   adapter: sftp
   connection: billing/sftp
   settings: { dir: /inbox, afterSuccess: delete }
+  schedule: { every: 10s }
 delivery:
   mode: at-least-once
   saveTimeout: 5s
