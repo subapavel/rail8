@@ -10,7 +10,7 @@ import java.lang.reflect.Method;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** A class of the platform makes a platform phrase; the same class loaded by another loader, as a plugin is, makes a component's. */
-class PlatformPhraseTest {
+public class PlatformPhraseTest {
 
     /** A phrase made here. */
     public static Phrase make() {
