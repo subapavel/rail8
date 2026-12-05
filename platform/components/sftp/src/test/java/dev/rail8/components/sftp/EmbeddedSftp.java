@@ -52,7 +52,7 @@ import java.util.stream.Stream;
  * at a test's directory (remote {@code /inbox} is {@code root/inbox}), password login for {@link #USER} (another login with
  * {@link #login}), public-key login with the key {@link #authorize} names, an EC host key.
  * It counts sessions, password checks and the public keys offered, records what the client opened, read, closed, removed and moved, and lets a test act
- * once inside a removal, an open or a read (drop the session, fail the read, grow the file).
+ * once inside a removal, a move, an open or a read (drop the session, refuse the operation, fail the read, grow the file).
  *
  * <p>Public, with what a test of another module needs (the sftp test-jar): the runtime's tests of a flow over the sftp adapter.
  */
@@ -94,6 +94,7 @@ public final class EmbeddedSftp implements AutoCloseable {
      */
     final List<String> events = new CopyOnWriteArrayList<>();
     private final AtomicReference<Hook> onRemoving = new AtomicReference<>();
+    private final AtomicReference<Hook> onMoving = new AtomicReference<>();
     private final AtomicReference<Hook> onOpening = new AtomicReference<>();
     private final AtomicReference<Hook> onReading = new AtomicReference<>();
 
@@ -162,6 +163,9 @@ public final class EmbeddedSftp implements AutoCloseable {
 
     /** Runs {@code hook} at the next removal the client asks for, once (public: the runtime's tests use it). */
     public void onNextRemoving(Hook hook) { onRemoving.set(hook); }
+
+    /** Runs {@code hook} at the next rename the client asks for, once, with the source path; a throw refuses the rename. */
+    void onNextMoving(Hook hook) { onMoving.set(hook); }
 
     /** {@link #events}, as they are now. */
     public List<String> events() { return List.copyOf(events); }
@@ -261,8 +265,9 @@ public final class EmbeddedSftp implements AutoCloseable {
             fire(onRemoving, session, path.toString());
         }
 
-        @Override public void moving(ServerSession session, Path srcPath, Path dstPath, Collection<CopyOption> opts) {
+        @Override public void moving(ServerSession session, Path srcPath, Path dstPath, Collection<CopyOption> opts) throws IOException {
             events.add("move " + srcPath + " -> " + dstPath);
+            fire(onMoving, session, srcPath.toString());
         }
 
         private void fire(AtomicReference<Hook> slot, ServerSession session, String path) throws IOException {
