@@ -1,6 +1,7 @@
 # At most once: each order a round reads is accepted at once, its file removed, and sent to the partner.
 schemaVersion: 2
 kind: flow
+title: From drop
 id: from-drop
 version: 0.1.0
 description: Send each order dropped on the sftp drop to the partner.

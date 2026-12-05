@@ -2,6 +2,7 @@
 # partner's list.
 schemaVersion: 1
 kind: package
+title: Mapping
 name: mapping
 version: 0.1.0
 description: A sync flow with a mapping step, sending its output to the partner.

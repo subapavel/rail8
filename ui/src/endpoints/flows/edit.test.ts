@@ -188,25 +188,25 @@ describe('edit, what it writes', () => {
 
   it('changes a mapping key by key, so a new destination is one new line', () => {
     const out = edit(processes, { op: 'replace', path: ['steps', 2, 'endpoints'], value: { domestic: 'partner-domestic', foreign: 'partner-foreign', spare: 'partner-foreign', euro: 'partner-foreign' } });
-    expect(hunk(processes, out)).toBe('@@ line 26\n+      euro: partner-foreign\n');
+    expect(hunk(processes, out)).toBe('@@ line 27\n+      euro: partner-foreign\n');
   });
 
   it('renames a key in place by a move between two keys of one mapping, keeping its comment', () => {
     const out = edit(comments, { op: 'move', from: ['from', 'endpoint'], path: ['from', 'door'] });
-    expect(hunk(comments, out)).toBe('@@ line 8\n-  endpoint: http-in # a comment after the value\n+  door: http-in # a comment after the value\n');
+    expect(hunk(comments, out)).toBe('@@ line 9\n-  endpoint: http-in # a comment after the value\n+  door: http-in # a comment after the value\n');
     expect(Object.keys((parse(edit(processes, { op: 'move', from: ['processes', 'spare'], path: ['processes', 'extra'] })) as { processes: object }).processes)).toEqual(['enrich', 'lines', 'extra']);
   });
 
   it('keeps the comment after a scalar it changes', () => {
-    expect(hunk(comments, edit(comments, { op: 'replace', path: ['steps', 0, 'type'], value: 'xslt' }))).toBe('@@ line 13\n-  - type: xsd # the type\n+  - type: xslt # the type\n');
+    expect(hunk(comments, edit(comments, { op: 'replace', path: ['steps', 0, 'type'], value: 'xslt' }))).toBe('@@ line 14\n-  - type: xsd # the type\n+  - type: xslt # the type\n');
   });
 
   it('writes a new step in the style of its neighbour', () => {
     const oneLine = readFileSync(join(fixtures, 'one-line.yaml'), 'utf8');
     const out = edit(oneLine, { op: 'add', path: ['processes', 'enrich', 'steps', 1], value: { type: 'validate', required: 'Amount > 0' } });
-    expect(hunk(oneLine, out)).toBe('@@ line 13\n+      - { type: validate, required: Amount > 0 }\n');
+    expect(hunk(oneLine, out)).toBe('@@ line 14\n+      - { type: validate, required: Amount > 0 }\n');
     const wide = edit(oneLine, { op: 'add', path: ['processes', 'enrich', 'steps', 1], value: { type: 'validate', required: 'x'.repeat(80) } });
-    expect(hunk(oneLine, wide)).toBe(`@@ line 13\n+      - type: validate\n+        required: ${'x'.repeat(80)}\n`);
+    expect(hunk(oneLine, wide)).toBe(`@@ line 14\n+      - type: validate\n+        required: ${'x'.repeat(80)}\n`);
     const wider = 'kind: flow\nsteps:\n-   type: to\n    endpoint: a\n';
     expect(edit(wider, { op: 'add', path: ['steps', 1], value: { type: 'to', endpoint: 'b' } })).toBe(`${wider}-   type: to\n    endpoint: b\n`);
   });
@@ -251,7 +251,7 @@ describe('edit, what it refuses', () => {
     const anchors = fixture('anchors.yaml');
     expect(refusal(anchors, { op: 'remove', path: ['steps', 0] })).toBe('steps[0] holds an anchor (&check), which the editor does not change');
     expect(refusal(anchors, { op: 'replace', path: ['steps', 1, '<<'], value: 'x' })).toBe('steps[1] holds a merge key (<<), which the editor does not change');
-    expect(hunk(anchors, edit(anchors, { op: 'replace', path: ['steps', 1, 'name'], value: 'twice' }))).toBe('@@ line 14\n-    name: again\n+    name: twice\n');
+    expect(hunk(anchors, edit(anchors, { op: 'replace', path: ['steps', 1, 'name'], value: 'twice' }))).toBe('@@ line 15\n-    name: again\n+    name: twice\n');
     expect(refusal(anchors, { op: 'replace', path: ['steps', 2, 'stylesheet'], value: 'x' })).toBe('steps[2].stylesheet holds a tag (!!str), which the editor does not change');
     expect(refusal(anchors, { op: 'add', path: ['limits', 'maxInFlight'], value: 4 })).toBe('limits holds an anchor (&limits), which the editor does not change');
     expect(edit(anchors, { op: 'remove', path: ['steps', 3] })).toBe(anchors.replace('  - type: to\n    endpoint: partner-domestic\n', ''));
@@ -365,6 +365,7 @@ describe('a made-up branching type, edited', () => {
   const change = editor(types);
   const text = `schemaVersion: 1
 kind: flow
+title: Branching
 id: branching
 from: { endpoint: http-in }
 steps:
@@ -386,7 +387,7 @@ steps:
 
   it('adds, moves and deletes the steps of a branch', () => {
     const added = change(text, { op: 'add', path: ['steps', 0, 'when', 1, 'steps', 0], value: { type: 'validate', required: 'x' } });
-    expect(hunk(text, added)).toBe('@@ line 16\n+          - type: validate\n+            required: x\n');
+    expect(hunk(text, added)).toBe('@@ line 17\n+          - type: validate\n+            required: x\n');
     const moved = change(text, { op: 'move', from: ['steps', 0, 'when', 0, 'steps', 1], path: ['steps', 0, 'when', 1, 'steps', 1] });
     expect((parse(moved) as { steps: { when: { steps: unknown[] }[] }[] }).steps[0]!.when.map((w) => w.steps.length)).toEqual([1, 2]);
     const out = change(text, { op: 'move', from: ['steps', 1], path: ['steps', 0, 'when', 0, 'steps', 0] });

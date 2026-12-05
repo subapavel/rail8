@@ -2,6 +2,7 @@
 # 11 (beyond the constant 10 min horizon: the case fails "did not settle", the answer is never seen).
 schemaVersion: 1
 kind: package
+title: Never settles
 name: never-settles
 version: 0.1.0
 description: A sync flow whose partner answers late.

@@ -1,6 +1,7 @@
 # An order over http, from a sender without a connection, checked by the flow check through a call of direct /check.
 schemaVersion: 2
 kind: flow
+title: Order
 id: order
 version: 0.1.0
 from:

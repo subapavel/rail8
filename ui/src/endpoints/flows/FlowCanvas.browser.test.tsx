@@ -17,6 +17,7 @@ it('marks and previews a single-step process from the connection inside its lane
   const root = createRoot(host);
   const flow = view(`schemaVersion: 1
 kind: flow
+title: Orders
 id: orders
 from: { endpoint: orders-in }
 steps:
@@ -60,6 +61,7 @@ it('folds, inspects and resizes the real flow, and marks an insertion edge for s
   const rangeChanged = vi.fn();
   const source = `schemaVersion: 1
 kind: flow
+title: Requests
 id: requests
 from: { endpoint: inbox }
 steps:

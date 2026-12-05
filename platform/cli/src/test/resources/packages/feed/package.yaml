@@ -4,6 +4,7 @@
 # after the deploy, and delivers the files one at a time, oldest (name order) first.
 schemaVersion: 1
 kind: package
+title: Feed
 name: feed
 version: 0.1.0
 description: Orders read from an sftp drop in rounds, one at-most-once flow and one at-least-once flow partitioned by the order id.

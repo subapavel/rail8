@@ -1,0 +1,6 @@
+# expect: /title
+schemaVersion: 1
+kind: package
+title: ""
+name: p
+version: 1.0.0

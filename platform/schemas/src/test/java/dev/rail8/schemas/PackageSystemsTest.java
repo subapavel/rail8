@@ -35,6 +35,7 @@ class PackageSystemsTest {
         return """
                 schemaVersion: 2
                 kind: flow
+                title: Invoices
                 id: invoices
                 version: 1.0.0
                 from: %s

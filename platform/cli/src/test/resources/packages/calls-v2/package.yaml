@@ -2,6 +2,7 @@
 # direct /check), which sends it through the connection acme/erp/rest and answers with the partner's reply.
 schemaVersion: 1
 kind: package
+title: Calls v2
 name: calls-v2
 version: 0.1.0
 description: An order flow that calls a check flow, which sends through a connection.

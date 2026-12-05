@@ -1,6 +1,7 @@
 # expect: /version
 schemaVersion: 1
 kind: flow
+title: A flow
 id: f
 version: v1
 from: { endpoint: e }

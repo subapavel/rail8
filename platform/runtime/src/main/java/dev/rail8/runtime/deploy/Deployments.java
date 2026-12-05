@@ -802,13 +802,13 @@ public final class Deployments {
         DeployedFlow listed() {
             if (consumer == null || consumer.waiting().isEmpty()) return flow;
             DeployedFlow f = flow;
-            return new DeployedFlow(f.id(), f.pkg(), f.packageVersion(), f.commit(), f.flowVersion(), f.delivery(), f.hash(), DeployedFlow.State.RESTARTING);
+            return new DeployedFlow(f.id(), f.title(), f.pkg(), f.packageVersion(), f.commit(), f.flowVersion(), f.delivery(), f.hash(), DeployedFlow.State.RESTARTING);
         }
 
         /** This flow as a failed redeploy lists it when it cannot run it again: its record, FAILED; nothing of it built. */
         Flow failed() {
             DeployedFlow f = flow;
-            return new Flow(new DeployedFlow(f.id(), f.pkg(), f.packageVersion(), f.commit(), f.flowVersion(), f.delivery(), f.hash(), DeployedFlow.State.FAILED),
+            return new Flow(new DeployedFlow(f.id(), f.title(), f.pkg(), f.packageVersion(), f.commit(), f.flowVersion(), f.delivery(), f.hash(), DeployedFlow.State.FAILED),
                     dir, recipe, null, null, from, null, uses, null, null);
         }
 
@@ -824,7 +824,7 @@ public final class Deployments {
     }
 
     /**
-     * What a flow's build took besides the builder's stamps: its definition, its yaml, the package's endpoints as built — their
+     * What a flow's build took besides the builder's stamps: its definition, its title, its yaml, the package's endpoints as built — their
      * {@code secret://} references resolved, a secret field's kept for its handle — and as {@code written}, references kept (what its effective hash covers),
      * and where its consumer listens as its check asked the component ({@link #listeners}; empty when it accepts no connections):
      * the address it holds against another package's deploy while it runs; the path of the node's HTTP port it takes requests at
@@ -833,7 +833,7 @@ public final class Deployments {
      * holder of the values its build read from the secret store: a redeploy keeps a running flow only when its hash and these
      * values are what the new build has.
      */
-    private record Recipe(FlowDefinition def, Path flowFile, Map<String, EndpointConfig> endpoints, Map<String, EndpointConfig> written,
+    private record Recipe(FlowDefinition def, String title, Path flowFile, Map<String, EndpointConfig> endpoints, Map<String, EndpointConfig> written,
                           Optional<InetSocketAddress> listensOn, Optional<String> httpPath, Calls.Links calls, Visible dependencies) {}
 
     /**
@@ -1764,7 +1764,7 @@ public final class Deployments {
             if (values != null) endpoints.put(id, endpoint(id, written.uri().getScheme(), values));
         });
         if (problems.size() > before) return null;
-        return new Recipe(recipe.def(), recipe.flowFile(), Map.copyOf(endpoints), recipe.written(), recipe.listensOn(), recipe.httpPath(),
+        return new Recipe(recipe.def(), recipe.title(), recipe.flowFile(), Map.copyOf(endpoints), recipe.written(), recipe.listensOn(), recipe.httpPath(),
                 recipe.calls(), recipe.dependencies());
     }
 
@@ -2185,7 +2185,7 @@ public final class Deployments {
                         + problems);
             }
             if (runs) return false;
-            deployed.put(row.name(), new Deployed(new DeployedPackage(row.name(), row.version(), Optional.of(row.repository()), Optional.of(row.commit()), List.of(),
+            deployed.put(row.name(), new Deployed(new DeployedPackage(row.name(), Optional.empty(), row.version(), Optional.of(row.repository()), Optional.of(row.commit()), List.of(),
                     row.deployedAt(), List.of(), List.of(), List.of(), DeployedPackage.State.FAILED, problems, null, List.of()), List.of(), Map.of(), null,
                     row.dependencies(), row));
             return false;
@@ -2301,7 +2301,7 @@ public final class Deployments {
             now.addAll(starting);
             now.sort(Comparator.comparing(Flow::id));
             Instant deployedAt = restoring == null ? clock.instant() : restoring.deployedAt();
-            DeployedPackage deployedPackage = new DeployedPackage(name, version, origin.map(Origin::repository), commit, now.stream().map(Flow::id).toList(),
+            DeployedPackage deployedPackage = new DeployedPackage(name, Optional.of(pkg.title()), version, origin.map(Origin::repository), commit, now.stream().map(Flow::id).toList(),
                     deployedAt, files(dir), pkg.folders(), pkg.artifacts(), DeployedPackage.State.RUNNING, List.of(), Package.content(dir),
                     checked.dependencies().listed());
             List<DeploymentRecord.Pin> pins = checked.dependencies().pins();
@@ -3410,7 +3410,7 @@ public final class Deployments {
             String id = each.getKey();
             try {
                 flows.add(flow(builder, name, version, commit, hex,
-                        new Recipe(each.getValue(), pkg.flowFile(id), Map.copyOf(endpoints), Map.copyOf(written),
+                        new Recipe(each.getValue(), pkg.flowTitle(id), pkg.flowFile(id), Map.copyOf(endpoints), Map.copyOf(written),
                                 Optional.ofNullable(checked.listening().get(id)), Optional.ofNullable(checked.paths().get(id)), checked.calls().get(id),
                                 checked.dependencies().visible()), dir));
             } catch (RuntimeException refused) {
@@ -3480,7 +3480,7 @@ public final class Deployments {
             built = true;
             Map<String, Set<Secret.Kind>> taken = new TreeMap<>();
             uses.forEach((secret, kinds) -> taken.put(secret, Set.copyOf(kinds)));
-            return new Flow(new DeployedFlow(def.id(), name, version, commit, def.version(), def.deliveryMode(), hash, DeployedFlow.State.RUNNING),
+            return new Flow(new DeployedFlow(def.id(), recipe.title(), name, version, commit, def.version(), def.deliveryMode(), hash, DeployedFlow.State.RUNNING),
                     hex, recipe, delivery, worker, consumed, null, Collections.unmodifiableMap(taken), inbound, null);
         } finally {
             if (!built) {

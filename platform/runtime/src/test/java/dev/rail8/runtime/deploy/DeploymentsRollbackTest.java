@@ -212,7 +212,7 @@ class DeploymentsRollbackTest {
     }
 
     static DeployedFlow failed(DeployedFlow f) {
-        return new DeployedFlow(f.id(), f.pkg(), f.packageVersion(), f.commit(), f.flowVersion(), f.delivery(), f.hash(), DeployedFlow.State.FAILED);
+        return new DeployedFlow(f.id(), f.title(), f.pkg(), f.packageVersion(), f.commit(), f.flowVersion(), f.delivery(), f.hash(), DeployedFlow.State.FAILED);
     }
 
     /** The flows the error names as FAILED ({@code "flows [<id>, <id>] FAILED"}), sorted; fails when it names none. */
@@ -613,7 +613,7 @@ class DeploymentsRollbackTest {
         assertEquals("version 2.0.0 did not start; 1.0.0 runs again", refused.error(), "no flow is FAILED");
         assertProblem(refused, "orders", "did not start:", "address in use");
         assertProblem(refused, "orders", "did not start again", "still in use", "its consumer is tried again");
-        assertEquals(new DeployedFlow(o.id(), o.pkg(), o.packageVersion(), o.commit(), o.flowVersion(), o.delivery(), o.hash(), DeployedFlow.State.RESTARTING),
+        assertEquals(new DeployedFlow(o.id(), o.title(), o.pkg(), o.packageVersion(), o.commit(), o.flowVersion(), o.delivery(), o.hash(), DeployedFlow.State.RESTARTING),
                 byId(deployments.flows()).get("shop/orders"), "orders is listed under its v1 record, RESTARTING");
         Health waiting = deployments.health();
         assertEquals(new Health(Health.Status.DEGRADED, "RESTARTING: flow shop/orders (failure 1, next attempt at " + rt.clock().instant().plusSeconds(1) + ")"),

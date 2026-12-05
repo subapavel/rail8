@@ -58,10 +58,11 @@ class DemoPackageTest {
     @Test
     void crossCheckNamesADanglingEndpointAndAMissingFixture(@TempDir Path dir) throws IOException {
         Files.createDirectories(dir.resolve("flows"));
-        Files.writeString(dir.resolve("package.yaml"), "schemaVersion: 1\nkind: package\nname: p\nversion: 1.0.0\n");
+        Files.writeString(dir.resolve("package.yaml"), "schemaVersion: 1\nkind: package\ntitle: P\nname: p\nversion: 1.0.0\n");
         Files.writeString(dir.resolve("flows/f.yaml"), """
                 schemaVersion: 1
                 kind: flow
+                title: F
                 id: f
                 version: 1.0.0
                 from: { endpoint: nowhere }

@@ -2,6 +2,7 @@
 # only, a nested folder without one.
 schemaVersion: 1
 kind: package
+title: Tree
 name: tree
 version: 2.3.4
 description: Folders, namespaces and a root endpoint.

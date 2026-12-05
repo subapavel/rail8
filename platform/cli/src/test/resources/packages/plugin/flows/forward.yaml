@@ -1,5 +1,6 @@
 schemaVersion: 1
 kind: flow
+title: Forward
 id: forward
 version: 0.1.0
 description: Send the order to the partner.

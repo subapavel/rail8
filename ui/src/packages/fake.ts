@@ -675,17 +675,17 @@ export function fakePackagesApi(state: FakeState, lock: FakeLock = fakeLock()): 
         cloning = false;
       }
     },
-    async create(repository, name): Promise<NewPackageAnswer> {
+    async create(repository, name, title): Promise<NewPackageAnswer> {
       if (state.foreignPage) throw refused(403, FOREIGN);
       if (state.git !== null) throw refused(503, state.git);
       if (!state.writable) throw refused(403, NEW_PACKAGE_REFUSALS.readOnly);
-      const asked = newPackageBodyOf(JSON.parse(JSON.stringify({ repository, name })) as unknown);
+      const asked = newPackageBodyOf(JSON.parse(JSON.stringify({ repository, name, title })) as unknown);
       if ('error' in asked) throw refused(asked.status, asked);
       if (!state.workspace) throw refused(404, PACKAGE_REFUSALS.noWorkspace);
       return lock(async () => {
         if (state.folders.some((f) => f.name === repository)) throw refused(409, NEW_PACKAGE_REFUSALS.exists);
         if (state.identity === null) throw refused(422, NEW_PACKAGE_REFUSALS.noIdentity);
-        const files = newPackageFiles(name);
+        const files = newPackageFiles(name, title);
         const folder: FakeFolder = {
           name: repository,
           git: 'clone',

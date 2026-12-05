@@ -1,5 +1,6 @@
 schemaVersion: 1
 kind: flow
+title: Anchors
 id: anchors
 version: 0.1.0
 from: { endpoint: http-in }

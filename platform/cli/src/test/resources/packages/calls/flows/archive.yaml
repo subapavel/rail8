@@ -1,6 +1,7 @@
 # At-least-once, called on /archive: the caller goes on once the arrival is saved; a worker sends it to the archive.
 schemaVersion: 1
 kind: flow
+title: Archive
 id: archive
 version: 0.1.0
 from: { endpoint: archive-in }

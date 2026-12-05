@@ -1,5 +1,6 @@
 schemaVersion: 1
 kind: flow
+title: Dropped
 id: dropped
 version: 0.1.0
 description: End the order at the plugin's drop step, before the partner.

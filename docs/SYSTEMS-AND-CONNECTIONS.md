@@ -199,6 +199,7 @@ Each branch refuses the keys of the others, so a stray `by` beside `connection` 
 # examples/demo/flows/invoice-async.yaml, schemaVersion 2: only from and the last step differ from today's file
 schemaVersion: 2
 kind: flow
+title: Invoice to the partner, accepted first
 id: invoice-async
 version: 0.2.0
 from:

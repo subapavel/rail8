@@ -1,6 +1,7 @@
 # Sync: the answer is the slow partner's reply.
 schemaVersion: 1
 kind: flow
+title: Hang
 id: hang
 version: 0.1.0
 description: Send the request to a slow partner and answer with its reply.

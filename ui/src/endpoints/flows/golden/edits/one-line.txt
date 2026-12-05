@@ -43,7 +43,7 @@ refused: steps holds a list written on one line ([ … ]), which the editor does
 
 === add a step to the first process
 {"op":"add","path":["processes","enrich","steps",1],"value":{"type":"validate","required":"true()"}}
-@@ line 13
+@@ line 14
 +      - { type: validate, required: true() }
 
 === rename the first process

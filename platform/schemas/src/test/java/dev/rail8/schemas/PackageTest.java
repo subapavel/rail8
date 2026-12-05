@@ -25,21 +25,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class PackageTest {
 
-    static final String PACKAGE = "schemaVersion: 1\nkind: package\nname: shop\nversion: 1.0.0\n";
+    static final String PACKAGE = "schemaVersion: 1\nkind: package\ntitle: Shop\nname: shop\nversion: 1.0.0\n";
     static final String IN = "schemaVersion: 1\nkind: endpoint\nid: in\nscheme: http\ndirection: in\nconfig: { port: 8080 }\n";
     static final String PARTNER = "schemaVersion: 1\nkind: endpoint\nid: partner\nscheme: http\ndirection: out\nconfig: { url: http://localhost:8090/echo }\n";
 
     static String flow(String id, long maxBodyBytes, String toEndpoint) {
+        return titled(id, "Flow " + id, maxBodyBytes, toEndpoint);
+    }
+
+    static String titled(String id, String title, long maxBodyBytes, String toEndpoint) {
         return """
                 schemaVersion: 1
                 kind: flow
+                title: "%s"
                 id: %s
                 version: 1.0.0
                 from: { endpoint: in }
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: %d }
                 steps: [ { type: to, name: send, endpoint: %s } ]
-                """.formatted(id, maxBodyBytes, toEndpoint);
+                """.formatted(title, id, maxBodyBytes, toEndpoint);
     }
 
     static Path write(Path dir, String relative, String text) throws IOException {
@@ -66,7 +71,7 @@ class PackageTest {
     @Test
     void problemsNameFileAndPointerOfASchemaViolation(@TempDir Path dir) throws IOException {
         List<Path> broken = List.of(
-                write(dir, "package.yaml", "schemaVersion: 1\nkind: package\nname: shop\nversion: one\n"),
+                write(dir, "package.yaml", "schemaVersion: 1\nkind: package\ntitle: Shop\nname: shop\nversion: one\n"),
                 write(dir, "endpoints/partner.yaml", PARTNER.replace("direction: out", "direction: sideways")),
                 write(dir, "flows/orders.yaml", flow("orders", 0, "partner")),
                 write(dir, "flows/orders.test.yaml", """
@@ -177,6 +182,7 @@ class PackageTest {
         return """
                 schemaVersion: 1
                 kind: flow
+                title: Orders
                 id: orders
                 version: 1.0.0
                 from: { endpoint: in }
@@ -367,6 +373,41 @@ class PackageTest {
         IllegalArgumentException refused = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> Package.load(dir).flowFile("refunds"));
 
         assertTrue(refused.getMessage().contains("'refunds'"), refused.getMessage());
+    }
+
+    /**
+     * Two flows whose titles fold to the same text, differing only in case, width and spaces, are one problem naming the title
+     * key and both files; a third flow with its own title adds none.
+     */
+    @Test
+    void twoFlowsWithOneTitleByTheFoldAreOneProblem(@TempDir Path dir) throws IOException {
+        write(dir, "package.yaml", PACKAGE);
+        write(dir, "endpoints/in.yaml", IN);
+        write(dir, "endpoints/partner.yaml", PARTNER);
+        write(dir, "flows/orders.yaml", titled("orders", "Orders  in", 1024, "partner"));
+        write(dir, "flows/refunds.yaml", titled("refunds", "ＯＲＤＥＲＳ in", 1024, "partner"));
+        write(dir, "flows/returns.yaml", titled("returns", "Returns", 1024, "partner"));
+
+        List<String> problems = Package.load(dir).problems();
+
+        assertEquals(1, problems.size(), "the one shared title and nothing else: " + problems);
+        assertTrue(problems.get(0).contains("title"), problems.get(0));
+        assertDuplicate(problems.get(0), "flow", "flows/orders.yaml", "flows/refunds.yaml");
+    }
+
+    /** A flow and a package.yaml without a title each fail their schema, naming {@code title}. */
+    @Test
+    void aFlowOrAManifestWithoutATitleIsAProblemNamingTitle(@TempDir Path dir) throws IOException {
+        write(dir, "package.yaml", PACKAGE.replace("title: Shop\n", ""));
+        write(dir, "endpoints/in.yaml", IN);
+        write(dir, "endpoints/partner.yaml", PARTNER);
+        write(dir, "flows/orders.yaml", flow("orders", 1024, "partner").replace("title: \"Flow orders\"\n", ""));
+
+        List<String> problems = Package.load(dir).problems();
+
+        assertEquals(2, problems.size(), problems.toString());
+        assertTrue(problems.stream().anyMatch(p -> p.startsWith("package.yaml") && p.contains("title")), problems.toString());
+        assertTrue(problems.stream().anyMatch(p -> p.startsWith("flows/orders.yaml") && p.contains("title")), problems.toString());
     }
 
     /** A duplicate names the id and both files that declare it. */

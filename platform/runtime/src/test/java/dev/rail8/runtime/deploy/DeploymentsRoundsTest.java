@@ -194,7 +194,7 @@ class DeploymentsRoundsTest {
         JsonObject system = new JsonObject().put("schemaVersion", 1).put("kind", "system").put("partner", "acme").put("name", "erp")
                 .put("connections", new JsonObject().put("inbox", new JsonObject().put("adapter", "tick"))
                         .put("rest", new JsonObject().put("adapter", Doors.SCHEME)));
-        JsonObject flow = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("id", "orders").put("version", "1.0.0")
+        JsonObject flow = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("title", "Orders").put("id", "orders").put("version", "1.0.0")
                 .put("from", new JsonObject().put("adapter", "tick").put("connection", "acme/erp/inbox").put("schedule", new JsonObject().put("every", "30s")))
                 .put("delivery", new JsonObject().put("mode", "at-most-once")).put("limits", new JsonObject().put("maxBodyBytes", 4096))
                 .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)

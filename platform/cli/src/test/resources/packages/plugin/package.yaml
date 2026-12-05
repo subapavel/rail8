@@ -2,6 +2,7 @@
 # partner's scheme and no factory builds the drop step.
 schemaVersion: 1
 kind: package
+title: Plugin
 name: plugin
 version: 0.1.0
 description: Two flows to a partner served by a plugin's component; one ends at a plugin's step first.

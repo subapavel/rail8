@@ -407,15 +407,20 @@ any work row points at that place, so the callee can read the body after the cal
 
 ### Files
 
-A package is a folder with `package.yaml` (name, version, exact-version dependencies on other
+A package is a folder with `package.yaml` (name, title, version, exact-version dependencies on other
 packages, pinned in `package.lock` by version, content digest, repository and commit). Inside it,
 files are found by their `kind`, not their place: `flow`, `endpoint`, `test`, and `folder.yaml` for a
 namespace. Each kind has a published JSON Schema. `.git` at a package's root is no part of it.
+A package and each of its flows carry a `title` for people to read: 1 to 100 characters, no space
+at either end and no control or format character. Two flows of one package never share a title,
+without regard to case, width or repeated spaces. The node reads the titles when it installs a
+package and keeps them with the flows it runs; a message never reads them.
 
 A flow, shortened from `examples/demo/flows/invoice-async.yaml`:
 
 ```yaml
 kind: flow
+title: Invoice to the partner, accepted first
 id: invoice-async
 from: { endpoint: http-in-async }
 delivery: { mode: at-least-once, retries: { count: 1, interval: 1s } }

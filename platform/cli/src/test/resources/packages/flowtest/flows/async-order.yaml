@@ -3,6 +3,7 @@
 # the message in the DLQ.
 schemaVersion: 1
 kind: flow
+title: Async order
 id: async-order
 version: 0.1.0
 description: Accept the order, then key it and send it to the partner.

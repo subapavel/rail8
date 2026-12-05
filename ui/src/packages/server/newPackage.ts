@@ -36,7 +36,7 @@ export interface Made {
  * A failure up to the move removes the hidden folder whole, and nothing else, before it rejects. The move is the
  * commit point: a failure after it is no refusal, and `problem` says what it was.
  */
-export function createPackage(git: Runner, lock: WorkingFolderLock, root: string, repository: string, name: string): Promise<Made> {
+export function createPackage(git: Runner, lock: WorkingFolderLock, root: string, repository: string, name: string, title: string): Promise<Made> {
   return lock(async () => {
     const target = join(root, repository);
     const free = await lstat(target).then(
@@ -51,7 +51,7 @@ export function createPackage(git: Runner, lock: WorkingFolderLock, root: string
         temp = await mkdtemp(join(root, NEW_PREFIX));
         const made = join(temp, repository);
         await mkdir(made);
-        for (const [path, text] of Object.entries(newPackageFiles(name))) await writeFile(join(made, path), text, { flag: 'wx' });
+        for (const [path, text] of Object.entries(newPackageFiles(name, title))) await writeFile(join(made, path), text, { flag: 'wx' });
         const write = async (args: string[], stdin?: string) => {
           const ran = await git.run({ args, clone: made, mode: 'write', limits: COMMIT_LIMITS, ...(stdin === undefined ? {} : { stdin }) });
           if (ran.code !== 0) throw new CommitRefused(422, NEW_PACKAGE_REFUSALS.gitFailed, saidBy(ran));

@@ -164,7 +164,7 @@ class DeploymentsConnectionsTest {
 
     /** A flow {@code id} of {@code schemaVersion: 2} as {@link #withFlow(PackageDraft, String, String, String, String)}, of {@code delivery}. */
     static PackageDraft withFlow(PackageDraft p, String id, JsonObject delivery, String from, String to) {
-        JsonObject doc = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("id", id).put("version", "1.0.0")
+        JsonObject doc = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("title", "Flow " + id).put("id", id).put("version", "1.0.0")
                 .put("from", new JsonObject().put("adapter", Doors.SCHEME).put("connection", from))
                 .put("delivery", delivery).put("limits", new JsonObject().put("maxBodyBytes", 4096))
                 .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)

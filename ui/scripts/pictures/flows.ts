@@ -30,6 +30,7 @@ const INVOICE_FILES = {
 
 const ORDERS = `schemaVersion: 1
 kind: flow
+title: Orders
 id: orders
 version: 1.0.0
 description: Validate an order, turn it into an IDoc and send it to the ERP.
@@ -58,6 +59,7 @@ steps:
 `;
 const INVOICES = `schemaVersion: 1
 kind: flow
+title: Invoices
 id: invoices
 version: 1.0.0
 from: { endpoint: orders-in }
@@ -69,6 +71,7 @@ steps:
 /** A flow of schemaVersion 2: it polls the billing system's SFTP server and sends to the partner's ERP by connection. */
 export const INVOICE_OUT = `schemaVersion: 2
 kind: flow
+title: Invoice out
 id: invoice-out
 version: 1.1.0
 description: Take each invoice file from the billing system and send it to the partner's ERP.

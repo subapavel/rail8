@@ -16,11 +16,12 @@ const inbound = 'http://127.0.0.1:8080';
 
 /** The package's files: a sync flow behind its own HTTP endpoint, which answers with what its one jq step makes. */
 const FILES: Record<string, string> = {
-  'package.yaml': `schemaVersion: 1\nkind: package\nname: ${NAME}\nversion: 0.1.0\ndescription: The deploy scenario's package.\ndependencies: []\n`,
+  'package.yaml': `schemaVersion: 1\nkind: package\ntitle: Deploy scenario\nname: ${NAME}\nversion: 0.1.0\ndescription: The deploy scenario's package.\ndependencies: []\n`,
   'endpoints/e2e-deploy-in.yaml': 'schemaVersion: 1\nkind: endpoint\nid: e2e-deploy-in\nscheme: http\ndirection: in\nconfig:\n  address: /e2e-deploy\n',
   'flows/greet.yaml': [
     'schemaVersion: 1',
     'kind: flow',
+    'title: Greet',
     'id: greet',
     'version: 0.1.0',
     'description: Greets the name it is sent.',

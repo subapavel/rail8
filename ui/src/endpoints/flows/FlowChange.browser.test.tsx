@@ -11,6 +11,7 @@ const PATH = 'orders/flows/orders.yaml';
 
 const flow = (steps: string) => `schemaVersion: 1
 kind: flow
+title: Orders
 id: orders
 version: 1.0.0
 from:

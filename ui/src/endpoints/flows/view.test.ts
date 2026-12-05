@@ -193,12 +193,12 @@ describe('view of a file it cannot draw', () => {
 
   it(`draws no flow of more than ${MAX_NODES} nodes`, () => {
     const steps = Array.from({ length: MAX_NODES }, (_, i) => ({ type: 'xsd', name: `s${i}`, schema: 'flows/invoice.xsd' }));
-    const drawn = view(stringify({ schemaVersion: 1, kind: 'flow', id: 'big', version: '0.1.0', from: { endpoint: 'http-in' }, delivery: { mode: 'sync' }, limits: { maxBodyBytes: 1024 }, steps }), demo, en);
+    const drawn = view(stringify({ schemaVersion: 1, kind: 'flow', title: 'Big', id: 'big', version: '0.1.0', from: { endpoint: 'http-in' }, delivery: { mode: 'sync' }, limits: { maxBodyBytes: 1024 }, steps }), demo, en);
     expect(drawn).toMatchObject({ readable: false, nodes: [], problems: [{ path: [], message: `the flow would be drawn with ${MAX_NODES + 2} nodes, more than the ${MAX_NODES} the editor draws` }] });
   });
 
   it('draws a file of another schemaVersion, with the problem', () => {
-    const drawn = view('schemaVersion: 3\nkind: flow\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - type: to\n    endpoint: partner-domestic\n', demo, en);
+    const drawn = view('schemaVersion: 3\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - type: to\n    endpoint: partner-domestic\n', demo, en);
     expect(drawn.readable).toBe(true);
     expect(drawn.problems).toEqual([{ path: ['schemaVersion'], message: 'schemaVersion is 3, not 1 or 2: the editor shows this flow read-only' }]);
     expect(drawn.readOnly).toBe('schemaVersion is 3, not 1 or 2');
@@ -222,7 +222,7 @@ describe('view of a file it cannot draw', () => {
 
   it('draws a sender of schemaVersion 2 without a connection by its adapter and address, and finds what is wrong in it', () => {
     const flow = (from: string, to: string) =>
-      `schemaVersion: 2\nkind: flow\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;
+      `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;
     const direct = view(flow('{ adapter: direct, settings: { address: /orders } }', '{ type: to, adapter: http, connection: acme/erp/rest }'), demo, en);
     expect(direct.problems).toEqual([]);
     expect(direct.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'direct', detail: 'direct · /orders' });
@@ -232,7 +232,7 @@ describe('view of a file it cannot draw', () => {
 
   it("requires a sender's schedule exactly when the node says its adapter receives in rounds", () => {
     const flow = (from: string) =>
-      `schemaVersion: 2\nkind: flow\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: http, connection: acme/erp/rest }\n`;
+      `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: http, connection: acme/erp/rest }\n`;
     const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', feed: 'connection', http: 'listens', legacy: null } as const };
     const problems = (from: string, context: FlowContext = { ...demo, ingress }) => view(flow(from), context, en).problems;
     expect(problems('{ adapter: tick, connection: acme/erp/inbox }')).toEqual([{ path: ['from'], message: "the adapter 'tick' receives in rounds: give the sender a schedule" }]);
@@ -250,12 +250,12 @@ describe('view of a file it cannot draw', () => {
   });
 
   it('draws a call of schemaVersion 2 to an address no flow serves, with the problem', () => {
-    const text = 'schemaVersion: 2\nkind: flow\nid: x\nversion: 0.1.0\nfrom: { adapter: http }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: direct, settings: { address: /nowhere } }\n';
+    const text = 'schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: http }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: direct, settings: { address: /nowhere } }\n';
     expect(view(text, demo, en).problems).toEqual([{ path: ['steps', 0], message: 'no flow serves the direct address /nowhere' }]);
   });
 
   it('draws a step that is no mapping in its place, locked', () => {
-    const drawn = view('schemaVersion: 1\nkind: flow\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - just text\n', demo, en);
+    const drawn = view('schemaVersion: 1\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - just text\n', demo, en);
     expect(drawn.problems).toEqual([{ path: ['steps', 0], message: 'a step is a mapping with a text type' }]);
     expect(drawn.nodes.find((n) => n.id === '/steps/0')).toMatchObject({ label: 'step 1', locked: expect.stringContaining('no mapping') });
   });
@@ -273,7 +273,7 @@ describe('the rules of names and processes, shared with the node', () => {
   };
 
   it.each(cases)('$name', ({ steps, processes, problems }) => {
-    const text = stringify({ schemaVersion: 1, kind: 'flow', id: 'cases', version: '0.1.0', from: { endpoint: 'in' }, delivery: { mode: 'sync' }, limits: { maxBodyBytes: 1024 }, steps, ...(processes === undefined ? {} : { processes }) });
+    const text = stringify({ schemaVersion: 1, kind: 'flow', title: 'Cases', id: 'cases', version: '0.1.0', from: { endpoint: 'in' }, delivery: { mode: 'sync' }, limits: { maxBodyBytes: 1024 }, steps, ...(processes === undefined ? {} : { processes }) });
     const order = (p: { path: readonly (string | number)[] }) => pointer(p.path);
     const found = view(text, context, en).problems;
     expect([...found].sort((a, b) => order(a).localeCompare(order(b)))).toEqual([...problems].sort((a, b) => order(a).localeCompare(order(b))));
@@ -292,6 +292,7 @@ describe('steps inside a step', () => {
   };
   const text = `schemaVersion: 1
 kind: flow
+title: Branching
 id: branching
 version: 0.1.0
 from: { endpoint: http-in }
@@ -332,7 +333,7 @@ steps:
 });
 
 describe('where messages arrive', () => {
-  const flow = 'schemaVersion: 1\nkind: flow\nid: invoice\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nsteps:\n  - type: log\n';
+  const flow = 'schemaVersion: 1\nkind: flow\ntitle: X\nid: invoice\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nsteps:\n  - type: log\n';
   const httpIn = { id: 'http-in', path: 'demo/endpoints/http-in.yaml', scheme: 'http', direction: 'in' as const, address: '/in' };
   const ingress = { environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: {} };
   const from = (context: Partial<FlowContext>) => view(flow, { ...demo, ...context }, en).nodes.find((n) => n.kind === 'from')?.detail;

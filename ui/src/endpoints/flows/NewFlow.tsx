@@ -5,37 +5,51 @@ import type { NewArtifactProps } from '../../artifacts';
 import { useText, type Texts } from '../../language';
 import { FlowsError, type FlowsApi } from './api';
 import { edit } from './edit';
+import { freeSlug, MAX_TITLE, titleRule } from '../../titles';
 
-/** What the New flow dialog holds: the file's path within its folder, whether it was typed rather than made from the id, and the flow's first keys. */
+/**
+ * What the New flow dialog holds: the file's path within its folder, whether it was typed rather than made from the id,
+ * the flow's title and the endpoints of its first keys, and the ids its package's flows have, which the id made from the
+ * title is kept free of; null while they are read.
+ */
 interface Draft {
   path: string;
   pathTyped: boolean;
-  id: string;
+  title: string;
   from: string;
   to: string;
+  taken: ReadonlySet<string> | null;
 }
+
+type Typed = 'path' | 'title' | 'from' | 'to';
 
 const ID = /^[a-z][a-z0-9-]*$/;
 
 /** Why each value of `draft` cannot make a flow, by its name, in `texts`' language. */
-function wrongOf({ t }: Texts, draft: Draft): Partial<Record<keyof Draft, string>> {
-  const wrong: Partial<Record<keyof Draft, string>> = {};
+function wrongOf({ t }: Texts, draft: Draft): Partial<Record<Typed, string>> {
+  const wrong: Partial<Record<Typed, string>> = {};
   if (!/^[^/].*\.ya?ml$/.test(draft.path) || draft.path.split('/').includes('..')) wrong.path = t('flows.new.badPath');
-  for (const k of ['id', 'from', 'to'] as const) if (!ID.test(draft[k])) wrong[k] = t('flows.new.badId');
+  const title = titleRule(draft.title.trim());
+  if (title !== null) wrong.title = t(`flows.new.title.${title}`, { max: MAX_TITLE });
+  for (const k of ['from', 'to'] as const) if (!ID.test(draft[k])) wrong[k] = t('flows.new.badId');
   return wrong;
 }
 
+/** The id of the flow `draft` makes: its title's slug, free of its package's flows' ids. */
+const idOf = (draft: Draft) => freeSlug(draft.title.trim(), draft.taken ?? new Set());
+
 /**
- * The text of a new flow: the least the schema takes, a synchronous flow arriving at the endpoint `from` with one step
- * that sends to the endpoint `to`.
+ * The text of a new flow: the least the schema takes, a synchronous flow titled `title` arriving at the endpoint `from`
+ * with one step that sends to the endpoint `to`.
  */
-export const newFlowText = (id: string, from: string, to: string) =>
+export const newFlowText = (title: string, id: string, from: string, to: string) =>
   edit('', {
     op: 'add',
     path: [],
     value: {
       schemaVersion: 1,
       kind: 'flow',
+      title,
       id,
       version: '0.1.0',
       from: { endpoint: from },
@@ -46,9 +60,11 @@ export const newFlowText = (id: string, from: string, to: string) =>
   });
 
 /**
- * New flow, and the dialog it opens: the flow's id, its file's path within `folder`, made from the id in the folder
- * `within`, else in `flows/`, until the path is typed, the endpoint it arrives at and the one its step sends to. Create
- * writes a flow file that does not exist yet in `folder`, then tells `onCreated` and opens it with `openFlow`.
+ * New flow, and the dialog it opens: the flow's title, its file's path within `folder`, made in the folder `within`,
+ * else in `flows/`, from the id the title gives until the path is typed, the endpoint it arrives at and the one its step
+ * sends to. The id is the title's slug, made free of the ids of the flows already in `folder`, which the dialog reads
+ * as it opens. Create writes a flow file that does not exist yet in `folder`, then tells `onCreated` and opens it with
+ * `openFlow`.
  */
 export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pick<NewArtifactProps, 'folder' | 'within' | 'onCreated'> & {
   api: FlowsApi;
@@ -65,22 +81,42 @@ export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pi
   const within = chosen === undefined ? 'flows/' : chosen === '' ? '' : `${chosen}/`;
   const wrong = draft === null ? {} : wrongOf(texts, draft);
   const create = async () => {
-    if (draft === null || Object.keys(wrong).length > 0) return;
+    if (draft === null || draft.taken === null || Object.keys(wrong).length > 0) return;
     const path = `${folder}/${draft.path}`;
+    const title = draft.title.trim();
+    const id = idOf(draft);
     setCreating(true);
     setFailure(null);
     try {
-      await api.save(path, newFlowText(draft.id, draft.from, draft.to), null);
+      await api.save(path, newFlowText(title, id, draft.from, draft.to), null);
       setDraft(null);
       onCreated();
-      openFlow(path, draft.id);
+      openFlow(path, id);
     } catch (error) {
       setFailure(error instanceof FlowsError && error.status === 412 ? t('flows.new.exists', { path }) : error instanceof Error ? error.message : String(error));
     } finally {
       setCreating(false);
     }
   };
-  const field = (name: 'path' | 'id' | 'from' | 'to', label: string, help: string) => {
+  const open = () => {
+    setFailure(null);
+    setDraft({ path: within, pathTyped: false, title: '', from: '', to: '', taken: null });
+    api.list().then(
+      ({ items }) => {
+        const ids = items.flatMap((item) => ('id' in item && item.path.startsWith(`${folder}/`) ? [item.id] : []));
+        setDraft((d) => {
+          if (d === null) return d;
+          const read = { ...d, taken: new Set(ids) };
+          return d.pathTyped || d.title.trim() === '' ? read : { ...read, path: `${within}${idOf(read)}.yaml` };
+        });
+      },
+      (error: unknown) => {
+        setFailure(error instanceof Error ? error.message : String(error));
+        setDraft((d) => (d === null ? d : { ...d, taken: new Set() }));
+      },
+    );
+  };
+  const field = (name: Typed, label: string, help: string) => {
     const issue = draft?.[name] ? wrong[name] : undefined;
     const input = (
       <Input
@@ -94,8 +130,8 @@ export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pi
           setDraft((d) =>
             d === null
               ? d
-              : name === 'id' && !d.pathTyped
-                ? { ...d, id: text, path: `${within}${text}.yaml` }
+              : name === 'title' && !d.pathTyped
+                ? { ...d, title: text, path: text.trim() === '' ? within : `${within}${idOf({ ...d, title: text })}.yaml` }
                 : { ...d, [name]: text, ...(name === 'path' ? { pathTyped: true } : {}) },
           )
         }
@@ -119,10 +155,7 @@ export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pi
     <>
       <Button
         icon={<PlusOutlined aria-hidden />}
-        onClick={() => {
-          setFailure(null);
-          setDraft({ path: within, pathTyped: false, id: '', from: '', to: '' });
-        }}
+        onClick={open}
       >
         {t('flows.new')}
       </Button>
@@ -131,13 +164,13 @@ export function NewFlow({ api, folder, within: chosen, onCreated, openFlow }: Pi
         title={t('flows.new')}
         okText={t('flows.new.create')}
         confirmLoading={creating}
-        okButtonProps={{ 'aria-label': t('flows.new.create'), 'aria-busy': creating, htmlType: 'submit', form: `${ids}-form`, disabled: creating || draft === null || Object.keys(wrong).length > 0 }}
+        okButtonProps={{ 'aria-label': t('flows.new.create'), 'aria-busy': creating, htmlType: 'submit', form: `${ids}-form`, disabled: creating || draft === null || draft.taken === null || Object.keys(wrong).length > 0 }}
         cancelButtonProps={{ disabled: creating }}
         onCancel={() => !creating && setDraft(null)}
       >
         <p>{t('flows.new.hint')}</p>
         <Form layout="vertical" id={`${ids}-form`} onFinish={() => void create()}>
-          {field('id', t('flows.new.id'), t('flows.new.id.help'))}
+          {field('title', t('flows.new.title'), t('flows.new.title.help'))}
           {field('path', t('flows.new.file'), t('flows.new.path.help'))}
           {field('from', t('flows.new.from'), t('flows.new.from.help'))}
           {field('to', t('flows.new.to'), t('flows.new.to.help'))}

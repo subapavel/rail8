@@ -300,7 +300,7 @@ success with `package: null` and the reason.
 | `GET /git/packages/{repository}/changes?from=&to=` | `{changes: Change[], truncated}`: the files that differ between two revisions |
 | `GET /git/packages/{repository}/artifacts?rev=` | `{artifacts: Artifact[], truncated}`: the package's artifacts at a revision |
 | `GET /git/packages/{repository}/log?before=&limit=` | `{items: Commit[], next}`: the first-parent history of `HEAD`, or of `before`, 50 to a page by default and at most 100 |
-| `POST /git/packages` `{repository, name}` | 201 `{repository, package}`, with `problem` when `package` is null ("New package") |
+| `POST /git/packages` `{repository, name, title}` | 201 `{repository, package}`, with `problem` when `package` is null ("New package") |
 | `POST /git/clone` `{address}` | 201 `{repository, package}`, with `reason` or `problem` when `package` is null ("Get a package") |
 | `POST /git/packages/{repository}/commit` `{message, branch, head, paths}` | `{commit, output, package}` ("Commit") |
 | `POST /git/packages/{repository}/discard` `{head, paths}` | `{discarded, left, package}`, with `problem` ("Discard") |
@@ -1015,12 +1015,14 @@ It leaves these to a terminal:
 
 ## New package
 
-`POST /git/packages {repository, name}` makes a new package in the working folder, under the working folder's lock:
+`POST /git/packages {repository, name, title}` makes a new package in the working folder, under the working folder's lock:
 
 1. **The names.** The repository name follows the rule above (400), and the package name follows `package.yaml`'s
-   schema (`^[a-z][a-z0-9-]*$`, at most 64 characters; 422).
+   schema (`^[a-z][a-z0-9-]*$`, at most 64 characters; 422). The title follows the schema too: 1 to 100 characters,
+   no space at either end and no control or format character (422). The dialog asks for the title alone and makes
+   both names from it: lower case, a `-` between words, and `-2`, `-3` and on when a listed package has that folder or name.
 2. **The files.** In a hidden temporary folder `.rail8-new-*` of the working folder, it writes:
-   - `package.yaml`: the name, version `0.1.0`, no dependencies;
+   - `package.yaml`: the name, the title, version `0.1.0`, no dependencies;
    - `package.lock`, as `rail8 lock` writes it with no dependency;
    - `.gitattributes`, holding `* -text`.
 3. **The repository.** In that folder it runs `git init -b main`, `git add -A` and a first commit, "Create package

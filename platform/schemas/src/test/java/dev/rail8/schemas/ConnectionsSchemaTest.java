@@ -16,6 +16,7 @@ class ConnectionsSchemaTest {
     static final String V2 = """
             schemaVersion: 2
             kind: flow
+            title: Invoices
             id: invoices
             version: 1.0.0
             from: %s

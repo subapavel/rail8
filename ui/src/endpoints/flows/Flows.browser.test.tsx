@@ -15,6 +15,7 @@ import { opened } from '../../motion-test';
 
 const invoice = `schemaVersion: 1
 kind: flow
+title: Invoice
 id: invoice
 version: 0.1.0
 description: Validate an invoice and send it on.
@@ -59,6 +60,7 @@ const context: FlowFile['context'] = {
 
 const order = `schemaVersion: 1
 kind: flow
+title: Order
 id: order
 version: 0.1.0
 from: { endpoint: order-in }
@@ -193,7 +195,7 @@ function insideCanvas(element: Element) {
 async function open(flows: FlowsApi = fakeFlows(), endpoints?: EndpointsApi) {
   render(flows, endpoints);
   await button('invoice').click();
-  await expect.element(page.getByRole('heading', { name: 'invoice', level: 1 })).toBeVisible();
+  await expect.element(page.getByRole('heading', { name: 'Invoice', level: 1 })).toBeVisible();
 }
 
 describe('Flows', () => {
@@ -226,20 +228,20 @@ describe('Flows', () => {
     await button('Properties').click();
     const properties = page.getByRole('region', { name: 'Flow properties' });
     expect(properties.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(canvas().element().getBoundingClientRect().bottom - 1);
-    await expect.element(page.getByRole('heading', { name: 'Flow invoice' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Flow Invoice' })).toBeVisible();
     await expect.element(page.getByRole('textbox', { name: 'description' })).toHaveValue('Validate an invoice and send it on.');
     await expect.element(page.getByRole('textbox', { name: 'delivery.mode' })).toHaveValue('sync');
   });
 
   test('opens the flow properties from the surrounding canvas, frame interior and description', async () => {
     await open();
-    const flowHeading = page.getByRole('heading', { name: 'Flow invoice' });
+    const flowHeading = page.getByRole('heading', { name: 'Flow Invoice' });
     await expect.element(button('Properties')).toHaveAttribute('aria-expanded', 'false');
     await expect.element(button('Collapse flow')).toBeVisible();
     await canvas().click({ position: { x: 6, y: 6 } });
     await expect.element(flowHeading).toBeVisible();
 
-    const frame = canvas().getByRole('region', { name: 'Flow invoice' });
+    const frame = canvas().getByRole('region', { name: 'Flow Invoice' });
     for (const area of ['interior', 'description']) {
       await nodeOf('validate').click();
       await expect.element(page.getByRole('heading', { name: 'validate', level: 2 })).toBeVisible();
@@ -262,7 +264,7 @@ describe('Flows', () => {
     await page.getByRole('tab', { name: 'Step', exact: true }).click();
     await expect.element(page.getByLabelText('name', { exact: false })).toHaveValue('validate');
     await button("Show the flow's settings").click();
-    await expect.element(page.getByRole('heading', { name: 'Flow invoice' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Flow Invoice' })).toBeVisible();
   });
 
   test("shows a route's rules and a to's endpoints as tables", async () => {
@@ -288,7 +290,7 @@ describe('Flows', () => {
     await open();
     await nodeOf('hand-over').click();
     await button('Open flow order').click();
-    await expect.element(page.getByRole('heading', { name: 'order', level: 1 })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Order', level: 1 })).toBeVisible();
   });
 
   test('finds the receiver of an unconditional delivery by its endpoint name', async () => {
@@ -460,7 +462,7 @@ describe('Editing a flow', () => {
     await page.getByRole('menuitem', { name: /^filter/ }).click();
     await expect.element(page.getByRole('heading', { name: 'filter', level: 2 })).toBeVisible();
     await button('Undo').click();
-    await expect.element(page.getByRole('heading', { name: 'Flow invoice' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Flow Invoice' })).toBeVisible();
   });
 
   test('the canvas takes the arrows, Ctrl+Z and Delete while it has the focus, and never the keys typed into a field', async () => {
@@ -608,7 +610,7 @@ describe('Editing a flow', () => {
     await button('Close invoice').click();
     await opened(button('Save and close'));
     await button('Save and close').click();
-    await expect.element(page.getByRole('heading', { name: 'invoice', level: 1 })).not.toBeInTheDocument();
+    await expect.element(page.getByRole('heading', { name: 'Invoice', level: 1 })).not.toBeInTheDocument();
     expect(flows.save).toHaveBeenCalledOnce();
     expect(vi.mocked(flows.save).mock.calls[0]?.[1]).not.toContain('name: validate');
   });
@@ -647,7 +649,7 @@ describe('Editing a flow', () => {
     await expect.element(page.getByRole('dialog', { name: 'Save changes to invoice?' })).toBeVisible();
     await opened(button('Close without saving'));
     await button('Close without saving').click();
-    await expect.element(page.getByRole('heading', { name: 'invoice', level: 1 })).not.toBeInTheDocument();
+    await expect.element(page.getByRole('heading', { name: 'Invoice', level: 1 })).not.toBeInTheDocument();
   });
 
   test('a change the editor cannot make says why and changes nothing', async () => {
@@ -671,6 +673,7 @@ describe('Editing a flow', () => {
   test('a flow of schemaVersion 2 is drawn by its connections, read-only, saying why', async () => {
     const named = `schemaVersion: 2
 kind: flow
+title: Invoice
 id: invoice
 version: 0.2.0
 from: { adapter: sftp, connection: billing/sftp, settings: { dir: /inbox } }
@@ -692,6 +695,7 @@ steps:
 
 const processes = `schemaVersion: 1
 kind: flow
+title: Invoice
 id: invoice
 version: 0.1.0
 from: { endpoint: http-in }
@@ -859,24 +863,29 @@ describe('Editing the rest of a flow', () => {
     await expect.element(button('Save')).toBeDisabled();
   });
 
-  test('New flow writes a file that does not exist yet and opens it; one over an existing file says it exists', async () => {
+  test('New flow asks for a title and no id, makes the id free of its package\'s and the file from it, writes a file that does not exist yet and opens it; one over an existing file says it exists', async () => {
     const flows = fakeFlows();
     render(flows);
     await button('New flow').click();
-    await page.getByRole('textbox', { name: 'Id' }).fill('order');
+    const file = page.getByRole('textbox', { name: 'File' });
+    expect(page.getByRole('textbox', { name: 'Id' }).elements()).toHaveLength(0);
+    await page.getByRole('textbox', { name: 'Title' }).fill('Order');
     await page.getByRole('textbox', { name: 'Arrives at' }).fill('http-in');
     await page.getByRole('textbox', { name: 'Sends to' }).fill('partner-domestic');
-    await expect.element(page.getByRole('textbox', { name: 'File' })).toHaveValue('flows/order.yaml');
+    await expect.element(file).toHaveValue('flows/order-2.yaml');
     await expect.element(page.getByRole('dialog', { name: 'New flow' }).getByText('demo/', { exact: true })).toBeVisible();
+    await file.fill('flows/order.yaml');
     await opened(button('Create'));
     await button('Create').click();
     await expect.element(text('demo/flows/order.yaml exists already; nothing was written.')).toBeVisible();
-    await page.getByRole('textbox', { name: 'Id' }).fill('payment');
+    await file.fill('flows/payment.yaml');
+    await page.getByRole('textbox', { name: 'Title' }).fill('Payment');
     await button('Create').click();
     expect(flows.save).toHaveBeenLastCalledWith(
       'demo/flows/payment.yaml',
       `schemaVersion: 1
 kind: flow
+title: Payment
 id: payment
 version: 0.1.0
 from:
@@ -891,20 +900,23 @@ steps:
 `,
       null,
     );
-    await expect.element(page.getByRole('heading', { name: 'payment', level: 1 })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Payment', level: 1 })).toBeVisible();
   });
 
   test('New flow starts in flows/ when it is given no folder', async () => {
     render(fakeFlows());
     await button('New flow').click();
-    await page.getByRole('textbox', { name: 'Id' }).fill('refund');
-    await expect.element(page.getByRole('textbox', { name: 'File' })).toHaveValue('flows/refund.yaml');
+    await page.getByRole('textbox', { name: 'Title' }).fill('Refund für Österreich');
+    await expect.element(page.getByRole('textbox', { name: 'File' })).toHaveValue('flows/refund-fur-osterreich.yaml');
+    await page.getByRole('textbox', { name: 'Title' }).fill('x'.repeat(101));
+    await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveAttribute('aria-invalid', 'true');
+    await expect.element(button('Create')).toBeDisabled();
   });
 
   test('New flow starts at the root of its folder when it is given the root', async () => {
     render(fakeFlows(), undefined, '');
     await button('New flow').click();
-    await page.getByRole('textbox', { name: 'Id' }).fill('refund');
+    await page.getByRole('textbox', { name: 'Title' }).fill('Refund');
     await expect.element(page.getByRole('textbox', { name: 'File' })).toHaveValue('refund.yaml');
   });
 
@@ -913,7 +925,7 @@ steps:
     render(flows, undefined, 'orders/inbound');
     await button('New flow').click();
     const file = page.getByRole('textbox', { name: 'File' });
-    await page.getByRole('textbox', { name: 'Id' }).fill('refund');
+    await page.getByRole('textbox', { name: 'Title' }).fill('Refund');
     await expect.element(file).toHaveValue('orders/inbound/refund.yaml');
     await file.fill('../billing/refund.yaml');
     await expect.element(file).toHaveAttribute('aria-invalid', 'true');
@@ -921,7 +933,7 @@ steps:
     await expect.element(file).toHaveAttribute('aria-invalid', 'true');
     await expect.element(button('Create')).toBeDisabled();
     await file.fill('refunds/refund.yaml');
-    await page.getByRole('textbox', { name: 'Id' }).fill('refund-two');
+    await page.getByRole('textbox', { name: 'Title' }).fill('Refund two');
     await expect.element(file).toHaveValue('refunds/refund.yaml');
     await page.getByRole('textbox', { name: 'Arrives at' }).fill('http-in');
     await page.getByRole('textbox', { name: 'Sends to' }).fill('partner-domestic');
@@ -991,8 +1003,8 @@ describe('the flow editor in another language', () => {
     expect(currentLanguage()).toBe('cs');
 
     await button('invoice').click();
-    await expect.element(page.getByRole('heading', { name: 'invoice', level: 1 })).toBeVisible();
-    await expect.element(page.getByRole('region', { name: 'Tok invoice' }).getByText('4 kroky', { exact: true })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Invoice', level: 1 })).toBeVisible();
+    await expect.element(page.getByRole('region', { name: 'Tok Invoice' }).getByText('4 kroky', { exact: true })).toBeVisible();
     await expect.element(page.getByRole('toolbar', { name: 'Úpravy toku' }).getByRole('combobox', { name: 'Najít krok' })).toBeVisible();
     await button('Upravit').click();
     await button('Zkontrolovat').click();

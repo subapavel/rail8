@@ -1,6 +1,7 @@
 import { parse, parseDocument, stringify } from 'yaml';
 import type { RefusalValues } from '../refusal';
 import type { Artifact, Busy, Change, ChangeStatus, CommitBody, DeployBody, DiscardBody, Dependency, FolderBody, Kind, LockBody, LockedPin, PackageRow, Pin, RemoteBody } from './api';
+import { MAX_TITLE, titleRule } from '../titles.ts';
 
 /** At most this many packages are listed, and at most this many folders that are no package. */
 export const MAX_PACKAGES = 100;
@@ -811,9 +812,10 @@ export const CLONE_REFUSALS = {
 
 /** What New package answers when it is refused, in both halves. */
 export const NEW_PACKAGE_REFUSALS = {
-  body: fixed('bad-request', 'the request is no {repository, name} of two texts'), // untranslated: the English text beside the refusal's code, by which the UI shows it in the user's language
+  body: fixed('bad-request', 'the request is no {repository, name, title} of three texts'), // untranslated: the English text beside the refusal's code, by which the UI shows it in the user's language
   repository: fixed('new-package-repository', "the repository name must be one segment of at most 100 letters, digits, '.', '_' and '-', starting with neither '.' nor '-'"), // untranslated: the English text beside the refusal's code, by which the UI shows it in the user's language
   name: fixed('new-package-name', "the package name must be at most 64 lowercase letters, digits and '-', starting with a letter"), // untranslated: the English text beside the refusal's code, by which the UI shows it in the user's language
+  title: fixed('new-package-title', `the title must hold 1 to ${MAX_TITLE} characters, with no space at either end and no control or format character`), // untranslated: the English text beside the refusal's code, by which the UI shows it in the user's language
   exists: fixed(
     'new-package-exists',
     "the working folder holds an entry of the repository's name already: nothing was written; choose another name, or rename or remove that entry", // untranslated: the English text beside the refusal's code, by which the UI shows it in the user's language
@@ -833,23 +835,25 @@ export function isPackageName(name: string): boolean {
 }
 
 /**
- * `body` as New package takes it, or its refusal: 400 when it is no `{repository, name}` of two texts, or the
- * repository name is no name of a package's folder; 422 when `package.yaml`'s schema refuses the package name.
+ * `body` as New package takes it, or its refusal: 400 when it is no `{repository, name, title}` of three texts, or the
+ * repository name is no name of a package's folder; 422 when `package.yaml`'s schema refuses the package name or the title.
  */
-export function newPackageBodyOf(body: unknown): { repository: string; name: string } | (Refused & { status: 400 | 422 }) {
-  if (!isRecord(body) || typeof body.repository !== 'string' || typeof body.name !== 'string') return { status: 400, ...NEW_PACKAGE_REFUSALS.body };
+export function newPackageBodyOf(body: unknown): { repository: string; name: string; title: string } | (Refused & { status: 400 | 422 }) {
+  if (!isRecord(body) || typeof body.repository !== 'string' || typeof body.name !== 'string' || typeof body.title !== 'string') return { status: 400, ...NEW_PACKAGE_REFUSALS.body };
   if (!isRepositoryName(body.repository)) return { status: 400, ...NEW_PACKAGE_REFUSALS.repository };
   if (!isPackageName(body.name)) return { status: 422, ...NEW_PACKAGE_REFUSALS.name };
-  return { repository: body.repository, name: body.name };
+  if (titleRule(body.title) !== null) return { status: 422, ...NEW_PACKAGE_REFUSALS.title };
+  return { repository: body.repository, name: body.name, title: body.title };
 }
 
 /**
- * The files of a new package named `name`, by path: `package.yaml` at version 0.1.0 with no dependency, `package.lock`
- * as `rail8 lock` writes it with no dependency, and `.gitattributes`, which keeps every file's bytes as they are.
+ * The files of a new package named `name` and titled `title`, by path: `package.yaml` at version 0.1.0 with no
+ * dependency, `package.lock` as `rail8 lock` writes it with no dependency, and `.gitattributes`, which keeps every file's
+ * bytes as they are. The title is written as a quoted YAML text, so that no title reads as another type.
  */
-export function newPackageFiles(name: string): Record<string, string> {
+export function newPackageFiles(name: string, title: string): Record<string, string> {
   return {
-    'package.yaml': `schemaVersion: 1\nkind: package\nname: ${name}\nversion: 0.1.0\ndependencies: []\n`,
+    'package.yaml': `schemaVersion: 1\nkind: package\ntitle: ${JSON.stringify(title)}\nname: ${name}\nversion: 0.1.0\ndependencies: []\n`,
     'package.lock':
       '# written by rail8 lock: the direct dependencies, sorted by name, each with its content digest, repository and commit\nschemaVersion: 1\nkind: lock\ndependencies: []\n',
     '.gitattributes': '* -text\n',
