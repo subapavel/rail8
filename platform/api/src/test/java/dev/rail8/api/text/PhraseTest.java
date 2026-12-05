@@ -47,6 +47,13 @@ class PhraseTest {
     }
 
     @Test
+    void aFiniteNumberOfEveryKindIsAValue() {
+        Phrase p = Phrase.of("c", "{a} {b} {c} {d} {e} {f}", "a", (byte) 1, "b", (short) 2, "c", 3, "d", 4L, "e", 5.5, "f", 6.5f);
+        assertFalse(p.malformed());
+        assertEquals("1 2 3 4 5.5 6.5", p.english());
+    }
+
+    @Test
     void aBraceThatNamesNoPlaceholderIsText() {
         Phrase p = Phrase.of("odd", "a {} and { x } and {1a} stay, {v} goes", "v", "here");
         assertFalse(p.malformed());
@@ -77,6 +84,10 @@ class PhraseTest {
                 Phrase.of("c", "no placeholder", "extra", 1),
                 Phrase.of("c", t.toString(), seventeen),
                 Phrase.of("c", "an {odd}", "odd", new Object()),
+                Phrase.of("c", "an {odd}", "odd", Double.NaN),
+                Phrase.of("c", "an {odd}", "odd", Float.POSITIVE_INFINITY),
+                Phrase.of("c", "an {odd}", "odd", new java.util.concurrent.atomic.AtomicLong(1)),
+                Phrase.of("c", "an {odd}", "odd", new java.math.BigDecimal("1.5")),
                 Phrase.of("c", "an {odd}", "odd", null),
                 Phrase.of("c", "an {odd}", "odd"),
                 Phrase.of("c", "an {odd}", 1, 2),
@@ -97,9 +108,9 @@ class PhraseTest {
         assertFalse(Phrase.of("c", "no arguments", (Object[]) null).malformed(), "no array is no arguments");
         assertEquals("a {missing} placeholder", bad.get(0).english());
         assertEquals("no placeholder", bad.get(1).english());
-        assertEquals("twice 1", bad.get(7).english(), "what fits is filled in");
-        assertEquals("no code", bad.get(12).english());
-        assertEquals("c", bad.get(14).english(), "with no template, the code");
+        assertEquals("twice 1", bad.get(11).english(), "what fits is filled in");
+        assertEquals("no code", bad.get(16).english());
+        assertEquals("c", bad.get(18).english(), "with no template, the code");
     }
 
     @Test

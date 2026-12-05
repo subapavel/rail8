@@ -65,6 +65,13 @@ class SettingsCheckTest {
     }
 
     @Test
+    void aProblemOfAMalformedPhraseHasItsTextAndNoPhrase() {
+        Problem p = new Problem("/x", Problem.TYPE, dev.rail8.api.text.Phrase.of("odd", "must be {x}"));
+        assertEquals("must be {x}", p.message());
+        assertEquals(null, p.phrase());
+    }
+
+    @Test
     void aRequiredFieldLeftOutIsNamed() {
         assertEquals(problems(new Problem("/user", Problem.REQUIRED, "is required")), DROP.check(without(VALID, "user"), IN));
     }
