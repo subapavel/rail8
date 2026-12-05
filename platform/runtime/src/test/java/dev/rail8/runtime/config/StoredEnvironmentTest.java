@@ -108,6 +108,7 @@ class StoredEnvironmentTest {
 
         @Override public ObjectView read(Ref ref) { throw new UnsupportedOperationException(); }
         @Override public Page<ObjectView> list(Query query) { throw new UnsupportedOperationException(); }
+        @Override public Map<Ref, Label> labels(Set<Ref> refs) { throw new UnsupportedOperationException(); }
         @Override public ObjectView write(Actor actor, Ref ref, Change change) { throw new UnsupportedOperationException(); }
         @Override public ObjectView create(Actor actor, Create create) { throw new UnsupportedOperationException(); }
         @Override public void writeMocks(Actor actor, Change.Mocks change) { throw new UnsupportedOperationException(); }

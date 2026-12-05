@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useText } from '../language';
 import { Page } from '../Page';
 import type { SystemsApi } from './api';
-import { connectionName, flowOf, holds, NotRead, RefreshButton, useSystems, usedAs } from './parts';
+import { connectionName, flowTitle, holds, NotRead, RefreshButton, useSystems, usedAs } from './parts';
 
 /** A flow's use of a connection of the system. */
 interface UseRow {
@@ -27,8 +27,8 @@ export interface WhereUsedProps {
 
 /**
  * Where a system or one of its connections is used, as a list page: the flows the node runs that reach it, one row per
- * flow and connection, with the flow's package and its own id, the connection's name for a whole system, and how the
- * flow uses it: as its sender, or at a step. Refresh in the page's corner; the heading counts the rows shown. A search
+ * flow and connection, with the titles of the flow's package and of the flow, "Removed flow" for one the node runs no
+ * more, the connection's name for a whole system, and how the flow uses it: as its sender, or at a step. Refresh in the page's corner; the heading counts the rows shown. A search
  * by package, flow, connection and use narrows the rows as it is typed. A system or connection the environment no longer
  * holds says so.
  */
@@ -60,9 +60,10 @@ export function WhereUsed({ api, systemKey, connectionKey, name }: WhereUsedProp
   const uses: UseRow[] = connections
     .flatMap((connection) =>
       connection.flows.map((use) => ({
-        id: `${connection.key} ${use.flow} ${use.step}`,
-        ...flowOf(use),
-        connection: connectionName(connection),
+        id: `${connection.key} ${use.flow.id} ${use.step}`,
+        pkg: use.package.title ?? '',
+        flow: flowTitle(texts, use),
+        connection: connectionName(texts, connection),
         use: usedAs(texts, use),
       })),
     )

@@ -783,9 +783,9 @@ This design relies on it for:
   step: its migration creates the column, `deployment_systems` and `deployment_connection_uses`, empty, and this
   design's second step fills them at a deploy.
 
-This design gives it the system and connection keys, `GET /admin/systems` (every deployed system with the package that
-defines it, its connections, their adapters, descriptions, the flows that can reach each, and each one's state in this
-environment: set, mocked, stopped or missing, never a value), and `deployment_connection_uses`.
+This design gives it the system and connection keys, `GET /admin/systems` (every system and connection a recorded use
+names, by name, with their adapters, the flows that can reach each, and each one's state in this environment: set,
+mocked, stopped or missing, never a value), and `deployment_connection_uses`.
 
 ## The line with who may send to a flow
 
