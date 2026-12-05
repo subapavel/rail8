@@ -1,5 +1,59 @@
 # Bench results — Phase 2 (P2-08), Phase 1 (gate P1-10, P1-01, P1-02) and Phase 0 (gate, spikes, baselines)
 
+## An input that receives on one node at a time: the node bench's exclusive scenarios — PostgreSQL 17.12 native, cloud VM, 4 vCPU @ 2.10 GHz
+
+Date 2026-12-05, commit e2388ac with a clean tree, two rounds one after the other. The bench's own adapter `feed` is an
+input of mode CONNECTION, built into the bench with no plugin: its one input pushes 132 B messages at least once as fast as
+the flow takes them, each from its own virtual thread, and a message refused BUSY is pushed again until it is accepted. Its
+latency runs from the first arrival to the accept after the commit, as the http input's 202 does. The http rows `ack-c64`
+are the reference of an input that listens on every node, measured in the same rounds.
+
+- `exclusive`: the feed input alone, 20 000 messages, 64 at a time.
+- `exclusive-mixed`: the feed input beside the http input, 10 000 messages and 32 at a time each, at once.
+- `exclusive-fenced`: as `exclusive-mixed`, with a node lease of 1 s renewed every 250 ms. A third into the feed's messages
+  the bench holds the node's own `nodes` row for 3 s, so the renewal waits and the node's fence closes: the feed input's
+  members are refused BUSY while the http input's messages save. A run that refused no delivery exits 3.
+
+Machine: the session's cloud VM, KVM, 4 vCPU Intel Xeon @ 2.10 GHz, kernel 6.18.44-fc-v1252, Java 25.0.5.1. PostgreSQL
+17.12: the binaries of the image `postgres:17` run on the host, not in a container, data on vda; `shared_buffers` 1 GB,
+`max_connections` 300, fsync, full_page_writes and synchronous_commit on, `wal_sync_method` fdatasync, `commit_delay` 0. One
+node in the bench process, pool 21 (5 intake), recording level all, 1 000 warm-up messages an input. Nothing else ran.
+
+```sh
+BENCH_MACHINE="cloud VM, 4 vCPU @ 2.10 GHz" BENCH_SCENARIOS="ack exclusive" bench/run.sh     # round 1
+BENCH_MACHINE="cloud VM, 4 vCPU @ 2.10 GHz" BENCH_SCENARIOS="exclusive ack" bench/run.sh     # round 2
+```
+
+Every run settled and exited 0, with no failed message. CPU and allocation are the whole bench process; commits and WAL
+syncs are the run's database's, per message of both inputs.
+
+| run, round | msg/s | p50 / p95 / p99 ms | CPU ms/msg | heap KiB/msg | commits/msg | WAL syncs/msg | refused BUSY (deliveries / arrivals) |
+|---|---|---|---|---|---|---|---|
+| http `ack-c64`, 1 | 2 179 | 27.7 / 49.8 / 64.1 | 1.09 | 88 | 2.48 | 0.70 | |
+| http `ack-c64`, 2 | 2 213 | 27.1 / 49.7 / 61.3 | 1.11 | 89 | 2.47 | 0.70 | |
+| feed alone, 1 | 2 077 | 31.1 / 46.4 / 56.9 | 1.08 | 79 | 2.44 | 0.68 | 0 / 0 |
+| feed alone, 2 | 2 476 | 25.3 / 42.0 / 51.0 | 0.96 | 82 | 2.43 | 0.67 | 0 / 0 |
+| feed beside http, 1 | 1 282 | 24.3 / 40.6 / 45.9 | 1.08 | 91 | 2.35 | 0.61 | 0 / 0 |
+| feed beside http, 2 | 1 252 | 24.5 / 41.5 / 51.3 | 1.10 | 99 | 2.34 | 0.60 | 0 / 0 |
+| feed beside http, fenced, 1 | 912 | 25.4 / 45.2 / 57.0 (max 2 822) | 1.28 | 83 | 2.54 | 0.64 | 12 / 62 112 |
+| feed beside http, fenced, 2 | 974 | 23.1 / 43.2 / 51.5 (max 2 765) | 1.16 | 90 | 2.55 | 0.64 | 32 / 61 022 |
+
+The http input beside the feed input in the same runs:
+
+| run, round | http msg/s | p50 / p95 / p99 ms | both inputs msg/s |
+|---|---|---|---|
+| beside, 1 | 1 068 | 27.8 / 53.4 / 69.5 | 2 136 |
+| beside, 2 | 1 070 | 27.9 / 52.4 / 68.5 | 2 139 |
+| beside, fenced, 1 | 1 261 | 19.1 / 59.0 / 73.6 | 1 824 |
+| beside, fenced, 2 | 1 382 | 18.3 / 51.4 / 64.2 | 1 948 |
+
+The feed input alone costs what the http input does: the same commits per message and, within the spread of the two
+rounds, the same rate and latency. Beside each other the two inputs share the node's rate. In the fenced runs the feed's
+messages that arrived while the fence was closed waited the fence out (the max of about 2.8 s), a delivery already past the
+gate was refused BUSY at the last check before its save and pushed again, and saved nothing (the bench's integration test
+counts exactly one saved message for each one pushed); the http
+input went on saving through the stall.
+
 ## Inputs in rounds: the Postgres cost of 100 inputs at `every: 1s` on 3 nodes — Postgres 18.6, cloud VM, 4 vCPU @ 2.10 GHz
 
 Date 2026-12-04, commit 4b8bfab plus the bench itself. `RoundsCostMain` against the image `postgres:18.6` in Docker on the
