@@ -50,7 +50,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * its {@code (name, value, seq)} index; the cursor is the page's last {@code seq}). {@link #findByStep} reads the
  * {@code (flow, step_name, started_at, id)} index backwards and passes over a row a later attempt of its message has at the same
  * step name; its cursor is the page's last start, in microseconds, and id. A failed row's phrase goes to {@code message_phrases}, in the
- * same transaction, from a batch that holds one only; the timeline reads it back beside its row. Reads are plain queries. A failed commit fails
+ * same transaction, from a batch that holds one only; a timeline that holds a failed row reads its phrases in a second query,
+ * and one without reads only its rows. Reads are plain queries. A failed commit fails
  * the snapshot's future and counts in {@link #failed()}; the message path does not wait for it. On the node, the at-least-once
  * ingress row bypasses the writer: {@link #insert} writes it with the same statements in the intake's transaction.
  *
@@ -68,10 +69,10 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
     /** Only a batch that holds a failure with a phrase sends it. */
     private static final String INSERT_PHRASES = "insert into message_phrases(id, step, attempt, phrase) select * from unnest($1::text[], $2::int[], $3::int[], $4::jsonb[]) "
             + "on conflict (id, step, attempt) do nothing";
-    private static final String TIMELINE = "select m.id, m.step, m.attempt, m.flow, m.step_name, m.outcome, m.error, m.started_at, m.wall_ns, m.cpu_ns, m.headers, m.props, m.keys,"
-            + " m.body_hash, m.hash_algorithm, m.body_key, m.body_size, m.versions, m.log, p.phrase"
-            + " from messages m left join message_phrases p on p.id = m.id and p.step = m.step and p.attempt = m.attempt"
-            + " where m.id = $1 order by m.attempt, m.step";
+    private static final String TIMELINE = "select id, step, attempt, flow, step_name, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash, hash_algorithm, body_key, body_size, versions, log "
+            + "from messages where id = $1 order by attempt, step";
+    /** The phrases of a message's failures: read only for a timeline that holds a failed row. */
+    private static final String PHRASES = "select step, attempt, phrase from message_phrases where id = $1";
     /** The statements of a batch, in order: {@code messages}, {@code message_keys}, and {@code message_phrases} when a row of it has a phrase. */
     static final List<PgBatchSink.Statement<Snapshot>> STATEMENTS = List.of(
             new PgBatchSink.Statement<>(INSERT_MESSAGES, PgMessageStore::messages),
@@ -145,11 +146,30 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
 
     @Override
     public Future<List<Snapshot>> timeline(String messageId) {
-        return pool.preparedQuery(TIMELINE).execute(Tuple.of(messageId)).map(rows -> {
+        return pool.preparedQuery(TIMELINE).execute(Tuple.of(messageId)).compose(rows -> {
             List<Snapshot> out = new ArrayList<>();
             for (Row r : rows) out.add(snapshot(r));
-            return List.copyOf(out);
+            if (out.stream().noneMatch(s -> s.outcome() == Snapshot.Outcome.FAILED)) return Future.succeededFuture(List.copyOf(out));
+            return pool.preparedQuery(PHRASES).execute(Tuple.of(messageId)).map(phrases -> phrased(out, phrases));
         });
+    }
+
+    /**
+     * {@code timeline} with each failed row's phrase from {@code phrases}. A phrase beside a row that did not fail, or one that is
+     * not a JSON object, is left out.
+     */
+    private static List<Snapshot> phrased(List<Snapshot> timeline, RowSet<Row> phrases) {
+        Map<String, JsonObject> byRow = new HashMap<>();
+        for (Row r : phrases) {
+            if (r.getValue("phrase") instanceof JsonObject phrase) byRow.put(r.getInteger("step") + "#" + r.getInteger("attempt"), phrase);
+        }
+        List<Snapshot> out = new ArrayList<>(timeline.size());
+        for (Snapshot s : timeline) {
+            JsonObject phrase = s.outcome() == Snapshot.Outcome.FAILED ? byRow.get(s.step() + "#" + s.attempt()) : null;
+            out.add(phrase == null ? s : new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepName(), s.outcome(), s.error(), s.startedAt(),
+                    s.wallNanos(), s.cpuNanos(), s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions(), s.log(), plain(phrase)));
+        }
+        return List.copyOf(out);
     }
 
     @Override
@@ -328,8 +348,7 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
                 r.getOffsetDateTime("started_at").toInstant(), r.getLong("wall_ns"), cpu == null ? Snapshot.CPU_UNKNOWN : cpu,
                 new Headers(strings(r.getJsonObject("headers"))), new Props(r.getJsonObject("props").getMap()), new Keys(strings(r.getJsonObject("keys"))),
                 new Hash(r.getString("hash_algorithm"), r.getBuffer("body_hash").getLong(0)), r.getLong("body_size"),
-                Optional.ofNullable(r.getString("body_key")).map(PgMessageStore::blobKey), strings(r.getJsonObject("versions")), StepLogJson.log(r.getJsonObject("log")),
-                plain(r.getJsonObject("phrase")));
+                Optional.ofNullable(r.getString("body_key")).map(PgMessageStore::blobKey), strings(r.getJsonObject("versions")), StepLogJson.log(r.getJsonObject("log")));
     }
 
     /** {@code json} as plain maps and lists, in its order; empty for null. */

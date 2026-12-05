@@ -147,6 +147,27 @@ class PgMessageStoreIT {
     }
 
     @Test
+    void aTimelineWithoutAFailedRowNeverReadsThePhrasesAndAPhraseBesideARowThatDidNotFailOrNotAnObjectIsLeftOut() {
+        store.record(snap("m-ok", 0, "ingress", Snapshot.Outcome.OK, Optional.empty(), Keys.empty(), Optional.empty()));
+        store.record(snap("m-f", 0, "ingress", Snapshot.Outcome.OK, Optional.empty(), Keys.empty(), Optional.empty()));
+        store.record(phrased(snap("m-f", 1, "send", Snapshot.Outcome.FAILED, Optional.of("refused"), Keys.empty(), Optional.empty()), PHRASE));
+        store.record(snap("m-g", 1, "send", Snapshot.Outcome.FAILED, Optional.of("boom"), Keys.empty(), Optional.empty())).await();
+        pool.query("insert into message_phrases(id, step, attempt, phrase) values ('m-ok', 0, 1, '{\"namespace\":\"platform\"}'),"
+                + " ('m-f', 0, 1, '{\"namespace\":\"platform\"}'), ('m-g', 1, 1, '[1]')")
+                .execute().await();
+        assertEquals(List.of(Map.of()), store.timeline("m-ok").await().stream().map(Snapshot::phrase).toList(), "a row that did not fail has none");
+        assertEquals(List.of(Map.of(), PHRASE), store.timeline("m-f").await().stream().map(Snapshot::phrase).toList());
+        assertEquals(List.of(Map.of()), store.timeline("m-g").await().stream().map(Snapshot::phrase).toList(), "a phrase that is not an object");
+        pool.query("alter table message_phrases rename to message_phrases_away").execute().await();
+        try {
+            assertEquals(1, store.timeline("m-ok").await().size(), "no failed row: the phrases are not read");
+            assertThrows(Exception.class, () -> store.timeline("m-f").await(), "a failed row: they are");
+        } finally {
+            pool.query("alter table message_phrases_away rename to message_phrases").execute().await();
+        }
+    }
+
+    @Test
     void aBatchWithoutAPhraseSendsTodaysStatementsOnlyAndOneWithAPhraseOneMore() {
         Snapshot ok = snap("m-s", 0, "ingress", Snapshot.Outcome.OK, Optional.empty(), Keys.empty(), Optional.empty());
         Snapshot plain = snap("m-s", 1, "send", Snapshot.Outcome.FAILED, Optional.of("boom"), Keys.empty(), Optional.empty());
