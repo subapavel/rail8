@@ -68,6 +68,9 @@ final class HeldConsumer implements Consumer, Claimer {
 
         /** Releases {@code holding} after its {@code round} ran, with its {@code result}, through the node's queue; completes once that settled, never failed. */
         Future<Void> release(Inputs.Holding holding, Inputs.Round round, Inputs.Result result);
+
+        /** The consumer of {@code place} claims it again after its round's release: the node's queue arms the attempt for its next round. */
+        void claimsAgain(String place);
     }
 
 
@@ -273,17 +276,9 @@ final class HeldConsumer implements Consumer, Claimer {
             inner = c;
             started = call;
         }
-        Promise<Void> bounded = Promise.promise();
-        Timer.Cancellable limit = timer.schedule(bound, () -> bounded.tryFail(new TimeoutException("its start did not complete within " + bound)));
         // on a thread of its own, outside the lock: a start that blocks its caller is bounded too, and a stop meanwhile is not held up
         Thread.ofVirtual().name("rail8-input-" + flow).start(() -> call(c::start).onComplete(starting));
-        call.onComplete(r -> {
-            if (r.succeeded()) bounded.tryComplete();
-            else bounded.tryFail(r.cause());
-        });
-        bounded.future().otherwiseEmpty().await();
-        limit.cancel();
-        if (bounded.future().failed() && !call.succeeded()) {   // a start that succeeded by now, even past the bound, is used
+        if (within(call, bound, timer).failed() && !call.succeeded()) {   // a start that succeeded by now, even past the bound, is used
             if (!call.isComplete()) {
                 stall();
                 return;
@@ -416,8 +411,24 @@ final class HeldConsumer implements Consumer, Claimer {
         });
     }
 
+    /**
+     * Waits until the start {@code call} settled or {@code bound} passed on {@code timer}, whichever comes first, blocking the
+     * virtual thread that calls it; answers as {@code call} did, or a {@link TimeoutException} at the bound.
+     */
+    static Future<Void> within(Future<Void> call, Duration bound, Timer timer) {
+        Promise<Void> bounded = Promise.promise();
+        Timer.Cancellable limit = timer.schedule(bound, () -> bounded.tryFail(new TimeoutException("its start did not complete within " + bound)));
+        call.onComplete(r -> {
+            if (r.succeeded()) bounded.tryComplete();
+            else bounded.tryFail(r.cause());
+        });
+        bounded.future().otherwiseEmpty().await();
+        limit.cancel();
+        return bounded.future();
+    }
+
     /** The future {@code call} returned; a throw or no future fails it. */
-    private static Future<Void> call(Supplier<Future<Void>> call) {
+    static Future<Void> call(Supplier<Future<Void>> call) {
         try {
             return Objects.requireNonNull(call.get(), "the consumer answered no future");
         } catch (Throwable failed) {   // an Error of a plugin's consumer too

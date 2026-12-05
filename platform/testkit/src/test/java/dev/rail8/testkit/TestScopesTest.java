@@ -171,6 +171,45 @@ class TestScopesTest {
         }
     }
 
+    /** A round asked for as the stop begins is either refused or the last round the stop waits for, never one it misses. */
+    @Test
+    void aRoundAskedForAsTheStopBeginsIsRefusedOrHoldsTheStop() throws Exception {
+        Vertx vertx = Vertx.vertx();
+        try {
+            Description polled = InMemoryAdapterContractTest.MockingAnAdapterInRounds.POLLED;
+            TestScopes scopes = new TestScopes(FakeRuntime.create(), vertx);
+            for (int i = 0; i < 2_000; i++) {
+                java.util.concurrent.CountDownLatch returns = new java.util.concurrent.CountDownLatch(1);
+                Receives adapter = new Receives() {
+                    @Override public Description describe() { return polled; }
+
+                    @Override public Receive receive(InputScope input) { return (Receive.Rounds) returns::await; }
+                };
+                ReceiveRun run = scopes.receive(adapter, polled, "a/b", Map.of("folder", "/in"), 64, e -> Future.succeededFuture(new Ack.Accepted(e.id())));
+                run.start().await();
+                java.util.concurrent.CyclicBarrier both = new java.util.concurrent.CyclicBarrier(2);
+                AtomicReference<Future<Void>> round = new AtomicReference<>();
+                Thread asking = Thread.ofPlatform().start(() -> {
+                    try {
+                        both.await();
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                    round.set(run.round(() -> true));
+                });
+                both.await();
+                Future<Void> stopped = run.stop();
+                asking.join();
+                boolean refused = round.get().failed();
+                assertTrue(refused || !stopped.isComplete(), "a round that was not refused holds the stop until it returns (run " + i + ")");
+                returns.countDown();
+                stopped.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally {
+            vertx.close().await();
+        }
+    }
+
     @Test
     void afterStopABodyByReferenceIsRefusedBusyWhateverItsSize() {
         Vertx vertx = Vertx.vertx();
