@@ -300,6 +300,8 @@
   "flows.reading": "Načítá se soubor toku",
   "flows.refused": "Změna se neprovedla",
   "flows.refused.dismiss": "Zavřít odmítnutí",
+  "flows.route": "Trasa toku {name}",
+  "flows.route.unread": "Nelze přečíst",
   "flows.saved": "Uloženo: {title}",
   "flows.simulation.addFiles": "Přidat přílohy",
   "flows.simulation.attachments": "Přílohy",

@@ -300,6 +300,8 @@
   "flows.reading": "Читается файл потока",
   "flows.refused": "Изменение не внесено",
   "flows.refused.dismiss": "Закрыть отказ",
+  "flows.route": "Маршрут {name}",
+  "flows.route.unread": "Не удаётся прочитать",
   "flows.saved": "Сохранено: {title}",
   "flows.simulation.addFiles": "Добавить вложения",
   "flows.simulation.attachments": "Вложения",

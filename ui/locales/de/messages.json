@@ -71,6 +71,8 @@
   "messages.restart.refused": "Der Neustart wurde abgewiesen",
   "messages.restarted": "Als Versuch {attempt} neu gestartet",
   "messages.restarted.description": "Die Nachricht läuft erneut ab ihrem Eingang. Aktualisieren Sie, um die Schritte des neuen Versuchs zu sehen.",
+  "messages.route": "Route",
+  "messages.route.of": "Route von Versuch {attempt}",
   "messages.runs.attempts": "{count, plural, =0 {Kein Versuch dieser Nachricht lief mit dieser Version des Flows.} one {Nur Versuch {list} lief mit dieser Version des Flows.} other {Nur die Versuche {list} liefen mit dieser Version des Flows.}}",
   "messages.runs.now": "Wie dieser Knoten den Flow jetzt ausführt: {count, plural, one {# Schritt} other {# Schritte}} nach der Ankunft; er zeichnet {level, select, all {jeden Schritt} ends {seine Ankunft, seinen letzten Schritt und die Schritte, die fehlschlagen oder filtern,} errors {nur die Schritte, die fehlschlagen,} other {nichts}} auf, {payload, select, keep {mit ihren Inhalten} other {ohne ihre Inhalte, nur deren Hash und Größe}}.",
   "messages.runs.own": "{count, plural, one {Schritt {list} zeichnet} other {Die Schritte {list} zeichnen}} nach eigenen Einstellungen auf.",
