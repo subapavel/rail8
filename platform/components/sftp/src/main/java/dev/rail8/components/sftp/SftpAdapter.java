@@ -137,6 +137,12 @@ public final class SftpAdapter implements Receives {
             .receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY).place(DIR, GLOB))
             .build();
 
+    static {
+        // SSHD registers Bouncy Castle with the JVM when that jar is on the classpath, and then makes its ciphers, keys and
+        // signatures there; it stays on the JDK's providers instead. This runs before any SSHD client of this class exists.
+        SecurityUtils.setAPrioriDisabledProvider(SecurityUtils.BOUNCY_CASTLE, true);
+    }
+
     /** The MINA client's NIO2 I/O threads: the minimum; a round blocks on its own virtual thread. */
     static final int NIO_WORKERS = 1;
 
@@ -265,8 +271,8 @@ public final class SftpAdapter implements Receives {
                 if (arrived.cause() instanceof Refused) return false;   // the round's window closed: the file waits for the next
                 throw new IllegalStateException("the arrival of " + file.path() + " failed", arrived.cause());
             }
-            if (file.size() > input.maxBodyBytes()) return refuse(file, scope.ids().next());   // never read; the arrival lapses
             Arrival arrival = arrived.result();
+            if (file.size() > input.maxBodyBytes()) return refuse(file, arrival.messageId());   // never read; the arrival lapses
             SftpClient remote = sftp();
             Download download = new Download(() -> remote.read(file.path()));
             Props props = Props.empty().with(SftpComponent.FILE, file.name()).with(SftpComponent.PATH, file.path())
