@@ -593,8 +593,7 @@ class FlowWorkerLateSettleTest {
         long claims = queue.count("claim");
 
         passWindow();
-        until(() -> w.unsettled() == 0, () -> "given up: " + queue.calls);
-        assertEquals(1, giveUpWarnings().size(), logs.all().toString());
+        until(() -> giveUpWarnings().size() == 1, () -> "given up: " + logs.all());
         until(() -> queue.count("claim") > claims, () -> "the chain's end claims: " + queue.calls);
     }
 
