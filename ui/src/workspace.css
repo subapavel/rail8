@@ -200,3 +200,59 @@ body {
 .ant-table-cell.rail8-nowrap {
   white-space: nowrap;
 }
+/* a message's timeline: per row its name, its track on the common time axis with its bar, and its duration */
+.rail8-timeline {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rail8-timeline-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 280px) 1fr 88px;
+  gap: var(--ant-margin-sm);
+  align-items: center;
+  min-height: var(--ant-control-height-sm);
+}
+.rail8-timeline-row:focus-visible {
+  outline: var(--ant-line-width-focus) solid var(--ant-color-primary-border);
+}
+.rail8-timeline-name {
+  min-width: 0;
+  white-space: nowrap;
+}
+.rail8-timeline-name > .rail8-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rail8-timeline-track {
+  position: relative;
+  align-self: stretch;
+  min-height: var(--ant-control-height-sm);
+  border-inline: var(--ant-line-width) solid var(--ant-color-split);
+}
+.rail8-timeline-bar {
+  position: absolute;
+  top: 50%;
+  height: var(--ant-font-size-sm);
+  transform: translateY(-50%);
+  box-sizing: border-box;
+}
+.rail8-timeline-tick {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+.rail8-timeline-tick:first-child {
+  transform: translate(0, -50%);
+}
+.rail8-timeline-tick:last-child {
+  transform: translate(-100%, -50%);
+}
+.rail8-timeline-took {
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

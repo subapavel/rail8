@@ -11,6 +11,7 @@ import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
 import { flowWords } from '../keys';
 import { account, byAttempt, duration, INGRESS, latestState, mediaWords, type Row, type WaitReason } from './progress';
+import { spanWords, StepTimeline } from './StepTimeline';
 
 export interface MessageViewProps {
   api: AdminApi;
@@ -36,6 +37,9 @@ const outcomeLabels: Record<Outcome, { text: Message; status: 'success' | 'error
   FILTERED: { text: msg('messages.outcome.filtered'), status: 'default' },
   FAILED: { text: msg('messages.outcome.failed'), status: 'error' },
 };
+
+/** The word of each outcome. */
+const outcomeWords: Record<Outcome, Message> = { OK: outcomeLabels.OK.text, FILTERED: outcomeLabels.FILTERED.text, FAILED: outcomeLabels.FAILED.text };
 
 function OutcomeLabel({ outcome }: { outcome: Outcome }) {
   const texts = useText();
@@ -132,6 +136,13 @@ export function MessageView({ api, id }: MessageViewProps) {
           <Alert showIcon type="success" title={t('messages.restarted', { attempt: restart.attempt })} description={t('messages.restarted.description')} />
         )}
         {restart.kind === 'failed' && <Alert showIcon type="error" title={t('messages.restart.refused')} description={restart.message} />}
+        {accounted.attempts.length > 0 && (
+          <section aria-label={t('messages.timeline')}>
+            <ProCard title={<h2>{t('messages.timeline')}</h2>} headerBordered>
+              <StepTimeline accounted={accounted} waits={waitLabels} outcomes={outcomeWords} />
+            </ProCard>
+          </section>
+        )}
         {accounted.attempts.map(({ attempt, rows }) => (
           <ProCard key={attempt} title={<h2>{t('messages.attempt', { attempt })}</h2>} headerBordered>
             <StepsTable attempt={attempt} rows={rows} onShow={showPayload} />
@@ -202,20 +213,31 @@ export function MessageView({ api, id }: MessageViewProps) {
 const byStart = (steps: readonly StepRecord[]) => byAttempt(steps).flatMap((a) => a.steps);
 
 /**
- * The rows of one attempt: each recorded step, and each wait between two steps across the columns from the step's name to
- * its start, with its time under the wall time. `ingress` times nothing, so its wall and CPU time show `-`.
+ * The rows of one attempt: each recorded step, and each wait between two steps and each run of steps not recorded across
+ * the columns from the step's name to its start, with its time under the wall time. `ingress` times nothing, so its wall
+ * and CPU time show `-`.
  */
 function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; onShow: (step: StepRecord) => void }) {
   const texts = useText();
   const { t } = texts;
   const step = (row: Row) => (row.kind === 'step' ? row.step : null);
   // a step by its number, a wait by its place among the rows
-  const keys = new Map(rows.map((row, i) => [row, row.kind === 'step' ? `step-${row.step.step}` : `wait-${i}`]));
-  // a wait's label spans the name, the outcome and the start; its time is under the wall time, and nothing follows it
-  const across = (span: number) => (row: Row) => (row.kind === 'wait' ? { colSpan: span } : {});
+  const keys = new Map(rows.map((row, i) => [row, row.kind === 'step' ? `step-${row.step.step}` : `${row.kind}-${i}`]));
+  // the label of a wait or of steps not recorded spans the name, the outcome and the start; its time is under the wall
+  // time, and nothing follows it
+  const across = (span: number) => (row: Row) => (row.kind === 'step' ? {} : { colSpan: span });
   const columns: TableColumnsType<Row> = [
     { title: t('messages.step'), key: 'step', width: 64, align: 'right', render: (_, row) => step(row)?.step ?? '' },
-    { title: t('messages.step.title'), key: 'name', onCell: across(3), render: (_, row) => (row.kind === 'wait' ? say(texts, waitLabels[row.reason]) : <StepName step={row.step} />) },
+    {
+      title: t('messages.step.title'),
+      key: 'name',
+      onCell: across(3),
+      render: (_, row) => {
+        if (row.kind === 'step') return <StepName step={row.step} />;
+        const words = spanWords(texts, row, waitLabels);
+        return row.kind === 'wait' ? words : <Typography.Text type="secondary">{words}</Typography.Text>;
+      },
+    },
     { title: t('messages.outcome'), key: 'outcome', className: 'rail8-nowrap', onCell: across(0), render: (_, row) => row.kind === 'step' && <OutcomeLabel outcome={row.step.outcome} /> },
     { title: t('messages.startedAt'), key: 'started', width: 240, onCell: across(0), render: (_, row) => step(row)?.startedAt },
     {
@@ -223,7 +245,10 @@ function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; o
       key: 'wall',
       width: 110,
       align: 'right',
-      render: (_, row) => (row.kind === 'wait' ? duration(texts, row.nanos) : row.step.name === INGRESS ? '-' : duration(texts, row.step.wallNanos)),
+      render: (_, row) => {
+        if (row.kind !== 'step') return row.nanos > 0 ? duration(texts, row.nanos) : '-';
+        return row.step.name === INGRESS ? '-' : duration(texts, row.step.wallNanos);
+      },
     },
     {
       title: t('messages.cpuTime'),
@@ -232,7 +257,7 @@ function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; o
       align: 'right',
       onCell: across(3),
       render: (_, row) => {
-        if (row.kind === 'wait') return '';
+        if (row.kind !== 'step') return '';
         if (row.step.name === INGRESS) return '-';
         return row.step.cpuNanos === null ? t('messages.cpuTime.unknown') : duration(texts, row.step.cpuNanos);
       },
