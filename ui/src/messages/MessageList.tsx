@@ -1,8 +1,8 @@
-import { ReloadOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
 import { Alert, Badge, Button, Empty, Flex, Form, Input, Space, Typography } from 'antd';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { msg, say, useText, type Message, type Texts } from '../language';
+import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import { AdminError, type AdminApi, type Counts, type Listed, type ListQuery, type Status } from './admin';
@@ -84,11 +84,11 @@ function queryOf(filters: Filters, now: Date): ListQuery {
   return query;
 }
 
-/** A message's status as a dot with its word; a status this screen does not know shows as the node named it. */
+/** A message's status as a tag with its word; a status this screen does not know shows as the node named it. */
 export function StatusBadge({ status }: { status: string }) {
   const texts = useText();
   const known = STATUSES.find(({ value }) => value === status);
-  return <Badge status={known?.badge ?? 'default'} text={known === undefined ? status : say(texts, known.label)} />;
+  return <StateTag status={known?.badge ?? 'default'} text={known === undefined ? status : say(texts, known.label)} />;
 }
 
 /**
@@ -134,7 +134,7 @@ function columnsIn(texts: Texts, flows: Flows): ProColumns<Listed, 'text'>[] {
       dataIndex: 'status',
       valueType: 'select',
       initialValue: DEFAULTS.status,
-      width: 140,
+      className: 'rail8-nowrap',
       fieldProps: { ...select, 'aria-label': t('messages.status'), options: [{ label: t('messages.status.all'), value: '' }, ...STATUSES.map(({ value, label }) => ({ value, label: say(texts, label) }))] },
       render: (_, row) => <StatusBadge status={row.status} />,
     },
@@ -360,19 +360,19 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK }: MessageListPro
               >
                 <Space.Compact>
                   <Input aria-label={t('messages.id')} placeholder={t('messages.id')} value={id} onChange={(e) => setId(e.target.value)} />
-                  <Button htmlType="submit" disabled={!id.trim()}>
+                  <Button htmlType="submit" icon={<ActionIcon name="open" />} disabled={!id.trim()}>
                     {t('messages.open')}
                   </Button>
                 </Space.Compact>
               </Form>,
-              <Button key="refresh" icon={<ReloadOutlined aria-hidden />} onClick={() => readAgain(filters)}>
+              <Button key="refresh" icon={<ActionIcon name="refresh" />} onClick={() => readAgain(filters)}>
                 {t('messages.refresh')}
               </Button>,
             ]}
           />
           {shown !== null && shown.next !== null && (
             <Flex justify="center">
-              <Button loading={shown.more} disabled={shown.more} onClick={() => loadMore(shown)}>
+              <Button icon={<ActionIcon name="older" />} loading={shown.more} disabled={shown.more} onClick={() => loadMore(shown)}>
                 {t('messages.more')}
               </Button>
             </Flex>

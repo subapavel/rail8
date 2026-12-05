@@ -3,6 +3,7 @@ import { WarningOutlined, DeleteOutlined } from '@ant-design/icons';
 import { useText } from '../../../language';
 import type { FieldPath } from '../../generated/mapping-model';
 import { localPath } from '../../model/field-path';
+import { ActionIcon } from '../../../rows';
 
 export interface OrphanedMappingsProps {
   /** The orphaned target field mappings' field paths, in the model's order. */
@@ -36,7 +37,7 @@ export function OrphanedMappings({ paths, selected, editing, onOpen, onDelete }:
             <li key={path} aria-label={shown}>
               <Flex align="center" gap="small">
                 <code title={path}>{shown}</code>
-                <Button type="link" size="small" aria-label={t('studio.orphaned.open', { path: shown })} aria-pressed={selected === path} onClick={() => onOpen(path)}>
+                <Button type="link" size="small" icon={<ActionIcon name="open" />} aria-label={t('studio.orphaned.open', { path: shown })} aria-pressed={selected === path} onClick={() => onOpen(path)}>
                   {t('studio.open')}
                 </Button>
                 <Button
