@@ -71,6 +71,14 @@ class PhraseWireTest {
     }
 
     @Test
+    void aSettingBothFormsHaveIsTakenFromTheConnectionForm() {
+        Forms both = new Forms(Settings.of(Field.text("path", "Base path", "Below the url.").out()),
+                Settings.of(Field.text("path", "Path", "Where it sends.").out()), Map.of(Direction.OUT, Forms.Reach.CONNECTION));
+        JsonObject wire = PhraseWire.phrase(Phrase.of("bad", "{p} is wrong", "p", Ref.setting("path")), "web", null, null, scheme -> both, true);
+        assertEquals("connection", wire.getJsonObject("refs").getJsonObject("p").getString("form"));
+    }
+
+    @Test
     void aPlatformPhraseIsNeverStampedAndAnUnknownAdapterGivesNoForm() {
         JsonObject wire = PhraseWire.phrase(Phrase.platform("x", "{f} is wrong", "f", Ref.settings(List.of("a", "b"))), "http", "ftp", null, FORMS, true);
         assertFalse(wire.containsKey("scheme"));
