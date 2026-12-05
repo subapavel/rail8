@@ -179,7 +179,7 @@ public final class InMemoryWorkQueue implements WorkQueue {
 
     @Override public synchronized Future<Renewal> renewRow(long seq, int attempts, Duration lease) {
         Row r = rows.get(seq);
-        if (!current(r, attempts)) return Future.succeededFuture(Renewal.LOST);
+        if (!settles(r, attempts)) return Future.succeededFuture(Renewal.LOST);   // a row handed back to the claim has no holder to renew
         r.lockedUntil = clock.instant().plus(lease);
         return Future.succeededFuture(new Renewal(true, mark(r)));
     }

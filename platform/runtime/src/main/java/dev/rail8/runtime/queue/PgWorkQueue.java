@@ -239,8 +239,8 @@ public final class PgWorkQueue implements WorkQueue {
     private static final String CURRENT = " where seq = $1 and attempts = $2 and attempts > 0 and held_at is null";
 
     /**
-     * {@link #CURRENT} for a settle: the row has a holder too. A row handed back to the claim (deferred, released, retried in place)
-     * keeps its attempts but has none, so a settle sent again under its old token changes nothing.
+     * {@link #CURRENT} for a settle or a renewal: the row has a holder too. A row handed back to the claim (deferred, released, retried
+     * in place) keeps its attempts but has none, so a settle or a renewal sent again under its old token changes nothing.
      */
     private static final String SETTLES = CURRENT + " and locked_by is not null";
 
@@ -279,7 +279,8 @@ public final class PgWorkQueue implements WorkQueue {
             + " and w.partition_key is null"
             + " returning w.seq, w.attempts, w.id";
 
-    private static final String RENEW = "update work set locked_until = now() + make_interval(secs => $3)" + CURRENT;
+    /** Only the current holder's row: a renewal that arrives after a defer, a release or an uncount leases nothing. */
+    private static final String RENEW = "update work set locked_until = now() + make_interval(secs => $3)" + SETTLES;
 
     /**
      * A hand-out taken back as if never made: the holder and its lease cleared, the attempts one fewer — the next hand-out counts
