@@ -156,6 +156,7 @@ Every action shows its icon, and one action has the same icon on every screen, i
 | --- | --- |
 | Refresh | `ReloadOutlined` |
 | New, Create | `PlusOutlined` |
+| New folder | `FolderAddOutlined` |
 | Edit, Overwrite, Change | `EditOutlined` |
 | Delete | `DeleteOutlined` |
 | More actions | `EllipsisOutlined` |
