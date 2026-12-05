@@ -20,8 +20,6 @@
   "sftp.field.dir.help": "Das abgefragte Verzeichnis; keines: das Anmeldeverzeichnis.",
   "sftp.field.glob.label": "Dateinamen",
   "sftp.field.glob.help": "Welche Dateinamen eine Runde nimmt, als Glob wie *.xml.",
-  "sftp.field.intervalMs.label": "Intervall (ms)",
-  "sftp.field.intervalMs.help": "Wie lange nach einer Runde die nächste beginnt, in Millisekunden.",
   "sftp.field.maxFilesPerPoll.label": "Dateien pro Runde",
   "sftp.field.maxFilesPerPoll.help": "Die meisten Dateien, die eine Runde nimmt.",
   "sftp.field.minAgeMs.label": "Mindestalter (ms)",
