@@ -203,6 +203,30 @@ public abstract class WorkQueueContract {
                 "due: the same row, same seq and id, its next hand-out attempt 2");
     }
 
+    /** Short of {@link #LEASE}: a lease taken at the defer would outlast the due. */
+    static final Duration SHORT_DELAY = Duration.ofSeconds(10);
+
+    @Test
+    void aRenewalAfterADeferOrAReleaseLeasesNothing() {
+        await(queue.enqueue("u1", "t", 1, null));
+        WorkQueue.Item deferred = claimedOne(NODE, "t");
+        assertTrue(await(queue.defer(deferred.seq(), deferred.attempts(), SHORT_DELAY)));
+        assertFalse(await(queue.renew(deferred.seq(), deferred.attempts(), LEASE)), "the deferred row has no holder to renew");
+        assertEquals(WorkQueue.Renewal.LOST, await(queue.renewRow(deferred.seq(), deferred.attempts(), LEASE)),
+                "nor through the renewal that reads the mark");
+        passTime(SHORT_DELAY);
+        assertEquals(List.of(new WorkQueue.Item(deferred.seq(), "u1", "t", 1, null, 2)), await(queue.claim("n2", "t", 10, LEASE)),
+                "claimable at its due: the renewals leased nothing");
+
+        await(queue.enqueue("u2", "r", 1, null));
+        WorkQueue.Item released = claimedOne(NODE, "r");
+        assertTrue(await(queue.hold(released.seq(), released.attempts())));
+        assertTrue(await(queue.release(released.seq())));
+        assertFalse(await(queue.renew(released.seq(), released.attempts(), LEASE)), "the released row has no holder to renew");
+        assertEquals(List.of(new WorkQueue.Item(released.seq(), "u2", "r", 1, null, 2)), await(queue.claim("n2", "r", 10, LEASE)),
+                "claimable at once: the renewal leased nothing");
+    }
+
     @Test
     void deferredHeadsItsKey() {
         await(queue.enqueue("k1", "t", 1, "K"));

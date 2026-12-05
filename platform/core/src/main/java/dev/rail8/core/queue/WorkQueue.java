@@ -363,9 +363,9 @@ public interface WorkQueue {
     Future<Completion> completeAndTakeNext(long seq, String flow, String partitionKey, int attempts, String workerId, Duration lease);
 
     /**
-     * Extends the lease of {@code seq} to {@code lease} from now, while the row exists, is not held and was last
+     * Extends the lease of {@code seq} to {@code lease} from now, while the row exists, is not held, has a holder and was last
      * handed out with {@code attempts}, at least 1; a lease that ran out and was not claimed again is revived. {@code true} when
-     * extended; {@code false} when the caller no longer holds the row (claimed again, held, completed or unknown).
+     * extended; {@code false} when the caller no longer holds the row (claimed again, held, deferred, released, completed or unknown).
      */
     Future<Boolean> renew(long seq, int attempts, Duration lease);
 
