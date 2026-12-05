@@ -58,9 +58,9 @@ A page uses PageContainer's own slots and nothing beside them:
 | children | the sections, one titled card each |
 
 A page shows no explaining text: what a screen is for and how the platform works is the documentation's. Every button
-of a page carries its action's icon (see Actions and their icons). An action everyone knows by its icon, such as
-Refresh, may be an icon button (`Button` with `icon` and no text) inside a `Tooltip` that names it, with that name as its
-`aria-label`; every other action of a page is a button with its icon and its text.
+of a page carries its action's icon and its text (see Actions and their icons). Only where its row or bar has no room for
+the text is it its icon alone (`Button` with `icon` and no text), inside a `Tooltip` that names it, with that name as its
+`aria-label`.
 
 ## A list page
 
@@ -170,9 +170,9 @@ Every action shows its icon, and one action has the same icon on every screen, i
 
 The actions of a row are one `RowActions` in the last column:
 
-- Up to two actions show as link buttons with their icon and their text.
-- With more, the frequent ones show as their icon alone (`type="text"`), named by a `Tooltip` and an `aria-label`, and
-  the rare ones (`rare`) go to a menu behind More actions, its icon alone.
+- Every shown action is a link button with its icon and its text.
+- With more than two actions, the rare ones (`rare`) go to a menu behind More actions, which is its icon alone, named by
+  a `Tooltip` and an `aria-label`.
 - An action that destroys or takes away (`danger`), such as Delete, Block or Revoke, is in the danger colour.
 - An action that cannot be undone asks first (`confirm`): a shown one in a `Popconfirm`, one of the menu in a dialog,
   each with the action's name as its answer.
