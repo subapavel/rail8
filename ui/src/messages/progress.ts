@@ -72,7 +72,7 @@ export type WaitReason = 'worker' | 'retry' | 'between';
 /**
  * A row of an attempt's timeline, each at `at`, the nanoseconds from the start of the message's arrival: a recorded step;
  * the time from the end of the row before it to the start of the next step; or the steps `from` to `to` that ran but were
- * not recorded, with the time between the recorded steps around them (none for an arrival that was not recorded).
+ * not recorded, with the time from the end of the recorded step before them to the start of the one after them.
  */
 export type Row =
   | { kind: 'step'; step: StepRecord; at: number }
@@ -95,8 +95,9 @@ export const WAIT_SHOWN_NANOS = 100_000;
 /**
  * The rows of `steps` with the waits between them that matter: a wait before the first step of a later attempt always, any
  * other wait when it is at least {@link WAIT_SHOWN_NANOS} and 1% of the duration. Steps run in the order of their numbers,
- * so a number missing between two recorded steps of one attempt, or before the first recorded step of the first attempt,
- * is a step that ran and was not recorded: it always has its row. The wall times, the waits, the time of the steps not
+ * so a number missing between two recorded steps of one attempt is a step that ran and was not recorded: it always has its
+ * row. Nothing is said of the steps before an attempt's first recorded step: a message a split made starts after its
+ * parent's step, and a retry may not start from the arrival. The wall times, the waits, the time around the steps not
  * recorded and the other time add up to the duration.
  */
 export function account(steps: readonly StepRecord[]): Account {
@@ -117,7 +118,6 @@ export function account(steps: readonly StepRecord[]): Account {
   const rows = attempts.map(({ attempt, steps: recorded }) => {
     const out: Row[] = [];
     recorded.forEach((step, i) => {
-      if (i === 0 && attempt === 1 && step.step > 0) out.push({ kind: 'unrecorded', from: 0, to: step.step - 1, at: 0, nanos: 0 });
       if (previous !== undefined) {
         const at = since(previous) + previous.wallNanos;
         const nanos = nanosBetween(previous.startedAt, step.startedAt) - previous.wallNanos;

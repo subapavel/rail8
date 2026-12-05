@@ -99,7 +99,7 @@
   "messages.timeline.step": "Schritt {step} {name}, {outcome}: beginnt bei {at}, dauert {took}",
   "messages.title": "Nachricht {id}",
   "messages.unread": "Die Nachricht konnte nicht gelesen werden",
-  "messages.unrecorded.arrival": "{to, plural, =0 {Eingang nicht aufgezeichnet} =1 {Eingang und Schritt 1 nicht aufgezeichnet} other {Eingang und Schritte 1–# nicht aufgezeichnet}}",
+  "messages.unrecorded.between": "{count, plural, =1 {Schritt {from} nicht aufgezeichnet} other {Schritte {from}–{to} nicht aufgezeichnet}}, zwischen Schritt {before} und Schritt {after}: {took}",
   "messages.unrecorded.steps": "{count, plural, =1 {Schritt {from} nicht aufgezeichnet} other {Schritte {from}–{to} nicht aufgezeichnet}}",
   "messages.unrecorded.why": "Die Aufzeichnungseinstellungen des Flows lassen die als nicht aufgezeichnet markierten Schritte aus.",
   "messages.wait.between": "Zwischen Schritten",

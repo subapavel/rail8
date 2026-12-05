@@ -11,9 +11,19 @@ const TICKS = [0, 0.25, 0.5, 0.75, 1];
 /** The words of a row that is not a step: its wait, or the steps that ran and were not recorded. */
 export function spanWords(texts: Texts, row: Exclude<Row, { kind: 'step' }>, waits: Record<WaitReason, Message>): string {
   if (row.kind === 'wait') return say(texts, waits[row.reason]);
-  return row.from === 0
-    ? texts.t('messages.unrecorded.arrival', { to: row.to })
-    : texts.t('messages.unrecorded.steps', { count: row.to - row.from + 1, from: row.from, to: row.to });
+  return texts.t('messages.unrecorded.steps', { count: row.to - row.from + 1, from: row.from, to: row.to });
+}
+
+/** The words of steps that were not recorded with the time between the recorded steps around them, which is all that is known of them. */
+export function unrecordedWords(texts: Texts, row: Extract<Row, { kind: 'unrecorded' }>): string {
+  return texts.t('messages.unrecorded.between', {
+    count: row.to - row.from + 1,
+    from: row.from,
+    to: row.to,
+    before: row.from - 1,
+    after: row.to + 1,
+    took: duration(texts, row.nanos),
+  });
 }
 
 interface StepTimelineProps {
@@ -29,17 +39,18 @@ interface StepTimelineProps {
  * own, the wait before a retry as a line between them, and in an attempt one bar per step, per wait and per run of steps
  * that were not recorded, from where it starts to where it ends. A step's bar has
  * the colour of a step, of an error when the step failed, or of quiet text when it handed nothing on; a wait's bar is a
- * fill, and steps not recorded have an outline, or no bar when no time is known for them. Each row names itself, says its
- * outcome when it did not go through, and its duration; it is reached with the keyboard, and its tooltip and its label say
- * where it starts and how long it takes. The first attempt's axis starts at the arrival, or at the first recorded step
- * when the arrival was not recorded, a later one's at its first step; a line under the rows says why steps were not
- * recorded when some were not.
+ * fill, and steps not recorded have an outline over the time between the recorded steps around them. Each row names
+ * itself, says its outcome when it did not go through, and its duration; it is reached with the keyboard, and its tooltip
+ * and its label say where it starts and how long it takes, or for steps not recorded the time between the recorded steps
+ * around them. The first attempt's axis starts at the arrival, or at its first recorded step when that is not the
+ * arrival, a later one's at its first step; a line under the rows says why steps were not recorded when some were not.
  */
 export function StepTimeline({ accounted, waits, outcomes }: StepTimelineProps) {
   const texts = useText();
   const { t } = texts;
   const { token } = theme.useToken();
-  const arrival = accounted.attempts[0]?.rows[0]?.kind !== 'unrecorded';
+  const first = accounted.attempts[0]?.rows[0];
+  const arrival = first?.kind === 'step' && first.step.step === 0;
   const unrecorded = accounted.attempts.some((a) => a.rows.some((r) => r.kind === 'unrecorded'));
   const several = accounted.attempts.length > 1;
   const colours: Record<Outcome, string> = { OK: token.colorPrimary, FAILED: token.colorError, FILTERED: token.colorTextQuaternary };
@@ -68,14 +79,22 @@ export function StepTimeline({ accounted, waits, outcomes }: StepTimelineProps) 
     }
     const words = spanWords(texts, row, waits);
     const timed = row.nanos > 0;
-    // steps not recorded have only an outline, which the class of their bar draws
-    const style: CSSProperties = row.kind === 'wait' ? { background: token.colorFill } : {};
+    if (row.kind === 'unrecorded') {
+      // only an outline, which the class of the bar draws, over the time between the recorded steps around them
+      return {
+        label: unrecordedWords(texts, row),
+        name: <Typography.Text type="secondary">{words}</Typography.Text>,
+        tag: null,
+        took: '-',
+        bar: timed ? { nanos: row.nanos, outcome: undefined, style: {} } : null,
+      };
+    }
     return {
-      label: timed ? t('messages.timeline.span', { label: words, at, took: duration(texts, row.nanos) }) : words,
-      name: row.kind === 'wait' ? words : <Typography.Text type="secondary">{words}</Typography.Text>,
+      label: t('messages.timeline.span', { label: words, at, took: duration(texts, row.nanos) }),
+      name: words,
       tag: null,
-      took: timed ? duration(texts, row.nanos) : '-',
-      bar: timed ? { nanos: row.nanos, outcome: undefined, style } : null,
+      took: duration(texts, row.nanos),
+      bar: { nanos: row.nanos, outcome: undefined, style: { background: token.colorFill } as CSSProperties },
     };
   }
 

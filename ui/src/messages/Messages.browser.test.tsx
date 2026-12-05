@@ -70,7 +70,7 @@ const ends: Timeline = {
   steps: [step(1, 0, 'ingress', { wallNanos: 0 }), step(1, 3, 'send', { startedAt: '2026-11-17T10:01:00.010Z', wallNanos: 4_000_000 })],
 };
 
-/** Recorded as a flow of the level errors records it: only the step that failed. */
+/** Only its step 2 recorded, as for a flow of the level errors or a message a split made: nothing is known of the steps before it. */
 const errorsOnly: Timeline = {
   id: 'm-6',
   flow: 'demo/orders',
@@ -531,18 +531,23 @@ describe('Messages', () => {
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
     await expect.element(timeline.getByText('Steps 1–2 not recorded')).toBeVisible();
+    // nothing is known of their own times, only the time between the recorded steps around them
+    const between = 'Steps 1–2 not recorded, between step 0 and step 3: 10.0 ms';
+    expect(timeline.getByRole('listitem').nth(1).element().getAttribute('aria-label')).toBe(between);
     await expect.element(timeline.getByText("The flow's recording settings leave out the steps marked not recorded.")).toBeVisible();
-    await expect.element(page.getByRole('table', { name: 'Steps of attempt 1' }).getByText('Steps 1–2 not recorded')).toBeVisible();
+    const table = page.getByRole('table', { name: 'Steps of attempt 1' });
+    await expect.element(table.getByText(between)).toBeVisible();
+    expect(table.getByRole('row').nth(2).getByRole('cell').nth(2).element().textContent).toBe('');
   });
 
-  test('says when the arrival was not recorded, and measures from the first recorded step', async () => {
+  test('measures from the first recorded step when it is not the arrival, and claims nothing before it', async () => {
     render(fakeApi());
     await page.getByRole('textbox', { name: 'Message id' }).fill('m-6');
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
-    await expect.element(timeline.getByText('Arrival and step 1 not recorded')).toBeVisible();
     await expect.element(timeline.getByText('Time since the first recorded step')).toBeVisible();
-    expect(timeline.getByRole('listitem').nth(0).element().querySelector('.rail8-timeline-bar')).toBeNull();
+    expect(timeline.getByRole('listitem').elements().map((item) => item.getAttribute('aria-label'))).toEqual(['Step 2 send, Failed: starts at 0 ns, takes 2.5 ms']);
+    expect(timeline.element().textContent).not.toContain('not recorded');
   });
 
   test('names the connection a step sent through, and the reason a connection could not serve the send', async () => {

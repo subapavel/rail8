@@ -11,7 +11,7 @@ import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
 import { flowWords } from '../keys';
 import { account, byAttempt, duration, INGRESS, latestState, mediaWords, type Row, type WaitReason } from './progress';
-import { spanWords, StepTimeline } from './StepTimeline';
+import { spanWords, StepTimeline, unrecordedWords } from './StepTimeline';
 
 export interface MessageViewProps {
   api: AdminApi;
@@ -213,8 +213,9 @@ export function MessageView({ api, id }: MessageViewProps) {
 const byStart = (steps: readonly StepRecord[]) => byAttempt(steps).flatMap((a) => a.steps);
 
 /**
- * The rows of one attempt: each recorded step, and each wait between two steps and each run of steps not recorded across
- * the columns from the step's name to its start, with its time under the wall time. `ingress` times nothing, so its wall
+ * The rows of one attempt: each recorded step, and each wait between two steps across the columns from the step's name
+ * to its start, with its time under the wall time, and each run of steps not recorded across the same columns with the
+ * time between the recorded steps around it. `ingress` times nothing, so its wall
  * and CPU time show `-`.
  */
 function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; onShow: (step: StepRecord) => void }) {
@@ -234,8 +235,7 @@ function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; o
       onCell: across(3),
       render: (_, row) => {
         if (row.kind === 'step') return <StepName step={row.step} />;
-        const words = spanWords(texts, row, waitLabels);
-        return row.kind === 'wait' ? words : <Typography.Text type="secondary">{words}</Typography.Text>;
+        return row.kind === 'wait' ? spanWords(texts, row, waitLabels) : <Typography.Text type="secondary">{unrecordedWords(texts, row)}</Typography.Text>;
       },
     },
     { title: t('messages.outcome'), key: 'outcome', className: 'rail8-nowrap', onCell: across(0), render: (_, row) => row.kind === 'step' && <OutcomeLabel outcome={row.step.outcome} /> },
@@ -246,7 +246,9 @@ function StepsTable({ attempt, rows, onShow }: { attempt: number; rows: Row[]; o
       width: 110,
       align: 'right',
       render: (_, row) => {
-        if (row.kind !== 'step') return row.nanos > 0 ? duration(texts, row.nanos) : '-';
+        // steps not recorded have no wall time: their label says the time around them
+        if (row.kind === 'unrecorded') return '';
+        if (row.kind === 'wait') return duration(texts, row.nanos);
         return row.step.name === INGRESS ? '-' : duration(texts, row.step.wallNanos);
       },
     },
