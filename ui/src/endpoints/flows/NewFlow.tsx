@@ -11,7 +11,7 @@ import { freeSlug, MAX_TITLE, titleRule } from '../../titles';
 /**
  * What the New flow dialog holds: the file's path within its folder, whether it was typed rather than made from the id,
  * the flow's title, the endpoints chosen for its first keys ('' until one is), the ids its package's flows have, which
- * the id made from the title is kept free of, and the names of its package's inbound and outbound endpoints, by name;
+ * the id made from the title is kept free of, and the names of its package's inbound and outbound endpoints, sorted;
  * each null while it is read.
  */
 interface Draft {
