@@ -4,6 +4,7 @@ import dev.rail8.api.Component;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import io.vertx.core.json.DecodeException;
 import io.vertx.core.json.JsonObject;
 
@@ -72,12 +73,12 @@ public final class ComponentTexts {
     }
 
     /**
-     * The translations of every component of {@code components}, by scheme, each read from where its class comes from, and the
-     * platform's own, under {@value Forms#PLATFORM}.
+     * The translations of every component of {@code components}, by scheme, each read from where its class comes from, an
+     * adapter's from where the adapter's class comes from, and the platform's own, under {@value Forms#PLATFORM}.
      */
     public static ComponentTexts read(Map<String, Component> components) {
         Map<String, Map<String, JsonObject>> all = new HashMap<>();
-        components.forEach((scheme, component) -> all.put(scheme, location(component.getClass())
+        components.forEach((scheme, component) -> all.put(scheme, location(component instanceof AdapterComponent a ? a.adapterClass() : component.getClass())
                 .map(at -> bundles(scheme, at, declared(scheme, component.forms()))).orElse(Map.of())));
         all.put(Forms.PLATFORM, location(ComponentTexts.class).map(at -> bundles(Forms.PLATFORM, at, PLATFORM_KEYS)).orElse(Map.of()));
         return new ComponentTexts(Map.copyOf(all));

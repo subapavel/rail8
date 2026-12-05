@@ -97,6 +97,11 @@ public final class AdapterComponent implements Component {
         this.clock = context.clock();
     }
 
+    /** The class of the adapter this component runs: its jar, or its directory of classes, holds the adapter's resources. */
+    public Class<?> adapterClass() {
+        return adapter.getClass();
+    }
+
     /**
      * {@code adapter} as a component over {@code context}, described and begun over its scope, as the node does with an
      * adapter it finds on its class path; for a node built from a list of components.
