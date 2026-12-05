@@ -20,8 +20,6 @@
   "sftp.field.dir.help": "Опрашиваемый каталог; не задан: каталог входа.",
   "sftp.field.glob.label": "Имена файлов",
   "sftp.field.glob.help": "Какие имена файлов берёт цикл, в виде шаблона, например *.xml.",
-  "sftp.field.intervalMs.label": "Интервал (мс)",
-  "sftp.field.intervalMs.help": "Через сколько после цикла начинается следующий, в миллисекундах.",
   "sftp.field.maxFilesPerPoll.label": "Файлов за цикл",
   "sftp.field.maxFilesPerPoll.help": "Наибольшее число файлов, которое берёт один цикл.",
   "sftp.field.minAgeMs.label": "Минимальный возраст (мс)",
