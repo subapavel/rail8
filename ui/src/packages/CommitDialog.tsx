@@ -1,14 +1,14 @@
 import { ProTable } from '@ant-design/pro-components';
-import { Alert, App, Button, Flex, Form, Input, Tag, Typography } from 'antd';
+import { Alert, App, Button, Flex, Form, Input, Typography } from 'antd';
 import { useId, useState } from 'react';
 import { say, useText } from '../language';
 import { ActionIcon, KindWord } from '../rows';
 import { MountedModal } from '../MountedModal';
 import { useWorkingFiles, type WorkingFile } from '../workingFiles';
 import { PackagesError, type Change, type Commit, type CommitAnswer, type Kind, type PackagesApi, type PackageState } from './api';
-import { CHANGE, KIND } from './data';
+import { KIND } from './data';
 import { filesOf, phrasesOf, shownOf } from './names';
-import { ChangedName } from './parts';
+import { ChangeBadge, ChangedName } from './parts';
 
 export interface CommitDialogProps {
   api: PackagesApi;
@@ -21,9 +21,6 @@ export interface CommitDialogProps {
   /** Opens the deploy dialog of a commit the dialog made, on Commit and deploy. */
   onDeploy: (commit: Pick<Commit, 'id' | 'subject'>) => void;
 }
-
-/** The colour of the tag of each change. */
-const COLOR: Record<Change['status'], string> = { added: 'success', modified: 'warning', deleted: 'error', renamed: 'processing' };
 
 /** Whether `change` is ticked until the author says otherwise: not while an open tab holds it unsaved, its index `differs`, or it is too large to compare. */
 const tickedAtFirst = (change: Change, open: ReadonlyMap<string, WorkingFile>) =>
@@ -225,7 +222,7 @@ export function CommitDialog({ api, repository, state, onState, onClose, onDeplo
           columns={[
             { title: t('packages.name'), dataIndex: 'path', render: (_, c) => <ChangedName change={c} shown={named} /> },
             { title: t('packages.kind'), dataIndex: 'kind', className: 'rail8-nowrap', render: (_, c) => <KindWord kind={c.kind} text={say(texts, KIND[c.kind])} /> },
-            { title: t('packages.change'), dataIndex: 'status', render: (_, c) => <Tag color={COLOR[c.status]}>{say(texts, CHANGE[c.status].label)}</Tag> },
+            { title: t('packages.change'), dataIndex: 'status', className: 'rail8-nowrap', render: (_, c) => <ChangeBadge status={c.status} /> },
             {
               title: t('packages.commit.note'),
               key: 'note',
