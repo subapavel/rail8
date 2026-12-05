@@ -5,9 +5,11 @@ import dev.rail8.api.BlobKey;
 import dev.rail8.api.Body;
 import dev.rail8.api.BodyTooLargeException;
 import dev.rail8.api.Envelope;
+import dev.rail8.api.Fault;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Inbound;
 import dev.rail8.api.Keys;
+import dev.rail8.api.NackException;
 import dev.rail8.api.Presented;
 import dev.rail8.api.Props;
 import dev.rail8.api.Refused;
@@ -25,6 +27,9 @@ import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.PhrasedException;
+import dev.rail8.core.flow.Stamps;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -104,6 +109,10 @@ class NativeInputTest {
     }
 
     NativeConsumer consumer(Description description, Receive part, Map<String, Object> values) {
+        return consumer(description, part, values, flow);
+    }
+
+    NativeConsumer consumer(Description description, Receive part, Map<String, Object> values, Function<Envelope, Future<Ack>> flow) {
         AdapterComponent component = new AdapterComponent(adapter(description, part), description,
                 new dev.rail8.api.plugin.ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), dev.rail8.api.plugin.HttpIngress.NONE));
         return (NativeConsumer) component.consumer(new Inbound("pkg/in", Optional.empty(), values, 1024), flow);
@@ -400,6 +409,29 @@ class NativeInputTest {
         Future<Void> started = consumer(inRounds(), (Receive.Listener) Future::succeededFuture, Map.of("place", "/in")).start();
         started.otherwiseEmpty().await();
         assertInstanceOf(IllegalStateException.class, started.cause());
+    }
+
+    @Test
+    void aComponentPhraseOutOfTheStartIsStampedWithTheAdaptersSchemeAndOneOutOfTheFlowIsNot() {
+        PhrasedException taken = new PhrasedException(Phrase.of("taken", "the port is taken"), Fault.Kind.DOWNSTREAM);
+        Future<Void> started = consumer(listening(), (Receive.Listener) () -> Future.failedFuture(taken), Map.of("topic", "t")).start();
+        started.otherwiseEmpty().await();
+        assertSame(taken, started.cause());
+        assertEquals("hear", Stamps.scheme(taken));
+        PhrasedException thrown = new PhrasedException(Phrase.of("built", "the part could not be built"), Fault.Kind.INVALID);
+        Future<Void> built = consumer(listening(), new Receive.Listener() {
+            @Override public Future<Void> start() { throw thrown; }
+        }, Map.of("topic", "t")).start();
+        built.otherwiseEmpty().await();
+        assertEquals("hear", Stamps.scheme(thrown));
+
+        NackException refused = new NackException(Phrase.of("refused", "the flow refused it"), false);
+        NativeConsumer consumer = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "t"), e -> Future.failedFuture(refused));
+        consumer.start().await();
+        Arrival arrival = consumer.input().arrive(nothing()).await();
+        Body body = rt.blobs().write(BlobKey.body("elsewhere", 0), Buffer.buffer("x"), 10).await();
+        arrival.deliver(Headers.empty(), Props.empty(), Keys.empty(), body).otherwiseEmpty().await();
+        assertEquals(null, Stamps.scheme(refused), "the flow's failure passes the adapter but did not come out of it");
     }
 
     @Test

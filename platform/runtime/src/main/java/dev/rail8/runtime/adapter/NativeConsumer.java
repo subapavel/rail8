@@ -2,6 +2,7 @@ package dev.rail8.runtime.adapter;
 
 import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.Receives;
+import dev.rail8.core.flow.Stamps;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import org.jspecify.annotations.Nullable;
@@ -46,10 +47,15 @@ final class NativeConsumer implements dev.rail8.api.Consumer, InputGate, RoundsI
                             + (input.rounds() ? "runs in rounds" : "listens or connects"));
                 }
                 part = built;
-                if (built instanceof Receive.Listener listener) Future.<Void>future(begun -> listener.start().onComplete(begun)).onComplete(started);
+                if (built instanceof Receive.Listener listener) {
+                    Future.<Void>future(begun -> listener.start().onComplete(begun)).onComplete(begun -> {
+                        if (begun.failed()) started.tryFail(Stamps.stamp(begun.cause(), type));
+                        else started.tryComplete();
+                    });
+                }
                 else started.tryComplete();   // a part in rounds opens nothing
             } catch (Throwable failed) {   // an Error of the adapter's code fails this start, as a throw of a consumer's start does
-                started.tryFail(failed);
+                started.tryFail(Stamps.stamp(failed, type));
             }
         });
         return started.future();
