@@ -8,6 +8,7 @@ import ruRU from 'antd/locale/ru_RU';
 import 'dayjs/locale/cs';
 import 'dayjs/locale/de';
 import 'dayjs/locale/ru';
+import { BRAND_BLUE, BRAND_BLUE_DARK, BRAND_INK } from './brand';
 import { useText, type Language } from './language';
 import 'antd/dist/reset.css';
 import './workspace.css';
@@ -23,6 +24,15 @@ const preference = 'rail8.theme';
 
 /** The global tokens of both modes, which differ only in colour. */
 const TOKEN = { fontFamily: 'Inter, "Segoe UI", sans-serif', fontSize: 16, borderRadius: 5 }; // untranslated: the names of fonts
+
+/**
+ * The colour seeds of each mode: its primary colour and its links are the mark's blue for that mode, from which the
+ * mode derives the rest. On the dark mode's light blue a primary button writes the mark's ink, as white would be faint.
+ */
+const SEEDS = {
+  light: { token: { colorPrimary: BRAND_BLUE, colorInfo: BRAND_BLUE }, components: {} },
+  dark: { token: { colorPrimary: BRAND_BLUE_DARK, colorInfo: BRAND_BLUE_DARK }, components: { Button: { primaryColor: BRAND_INK } } },
+} as const;
 
 /** A table's rows stand as tall as a control with its label: the compact size's small cells, padded by `paddingSM` above and below. */
 const ROW_PADDING = theme.getDesignToken({ algorithm: theme.compactAlgorithm, token: TOKEN }).paddingSM;
@@ -64,8 +74,8 @@ export function Rail8Theme({ children }: { children: (dark: boolean, toggle: () 
       theme={{
         algorithm: [dark ? theme.darkAlgorithm : theme.defaultAlgorithm, theme.compactAlgorithm],
         cssVar: { key: 'rail8' },
-        token: TOKEN,
-        components: { Typography: { titleMarginTop: 0 }, Layout: { headerHeight: 52 }, Table: { cellPaddingBlockSM: ROW_PADDING } },
+        token: { ...TOKEN, ...SEEDS[mode].token },
+        components: { Typography: { titleMarginTop: 0 }, Layout: { headerHeight: 52 }, Table: { cellPaddingBlockSM: ROW_PADDING }, ...SEEDS[mode].components },
       }}
       // A button's own loading icon is shown while it loads and removed as soon as it stops. The default one shrinks
       // away instead, and when that motion does not end, its "loading" stays in the name of a button that is done.
