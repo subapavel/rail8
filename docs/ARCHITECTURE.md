@@ -1597,7 +1597,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `POST /admin/deploy`, `DELETE /admin/packages/{name}`; `GET /admin/packages`, `GET /admin/flows` | deploy a commit over the state it expects (`?check=true`: check it only), undeploy, what runs (a `RESTARTING` flow with its failures, next attempt and cause) |
 | `GET /admin/pool/packages` | the pool's records and what each node of the pool runs |
 | `GET /admin/targets`, `GET /admin/flows/{flow}/cpu` | limits per target system, CPU by step |
-| `GET /admin/components` | the components the node serves and their forms (format 2) |
+| `GET /admin/components` | the components the node serves, their forms (format 2), and the exchange each adapter receives (`receiveExchange`: `oneWay`, `requestReply`, `both`, or null), which decides the delivery modes a flow on it may use |
 | `GET /admin/components/{scheme}/texts/{language}` | the translations an adapter carries of the texts it declares, or the platform's own under `rail8`, into one language |
 | `GET /admin/steps` | the step types of the node's modules and plugins, each with its `configSchema`, sorted by type |
 | `GET /admin/modules` | the loaded modules and plugins, each with its version, api, SHA-256, where it came from and what it brings (part 5) |

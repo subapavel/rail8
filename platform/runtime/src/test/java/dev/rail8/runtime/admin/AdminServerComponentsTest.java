@@ -9,6 +9,15 @@ import dev.rail8.api.Inbound;
 import dev.rail8.api.Outbound;
 import dev.rail8.api.Producer;
 import dev.rail8.api.Runtime;
+import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.Description;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.InputScope;
+import dev.rail8.api.adapter.Mode;
+import dev.rail8.api.adapter.Receive;
+import dev.rail8.api.adapter.ReceiveSide;
+import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.settings.Choice;
 import dev.rail8.api.settings.Direction;
@@ -21,6 +30,7 @@ import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.flow.SequentialIntake;
 import dev.rail8.core.queue.InMemoryWorkQueue;
 import dev.rail8.core.record.InMemoryMessageStore;
+import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.deploy.Deployments;
 import dev.rail8.runtime.deploy.Doors;
 import dev.rail8.runtime.deploy.InMemoryDeploymentStore;
@@ -49,6 +59,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -60,9 +71,9 @@ import static dev.rail8.runtime.admin.AdminServerDeployTest.assertJson;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * {@code GET /admin/components} lists every component the node serves, sorted by scheme, each with its HTTP prefix and its
- * forms as {@code settings} (format 2: the reach of each direction, both forms, their text keys), after the node's environment and the origin senders call its HTTP port at: 200
- * {@code {environment, httpOrigin, items:[{scheme, httpPrefix, settings}]}}. It needs the token like every {@code /admin/*} route.
+ * {@code GET /admin/components} lists every component the node serves, sorted by scheme, each with its HTTP prefix, the exchange
+ * an adapter's receive side takes, and its forms as {@code settings} (format 2: the reach of each direction, both forms, their text keys), after the node's environment and the origin senders call its HTTP port at: 200
+ * {@code {environment, httpOrigin, items:[{scheme, httpPrefix, receiveExchange, settings}]}}. It needs the token like every {@code /admin/*} route.
  */
 class AdminServerComponentsTest {
 
@@ -133,8 +144,15 @@ class AdminServerComponentsTest {
         wire(Map.of());
     }
 
-    /** The node of environment {@code dev}, its env with {@code extra} too; a node wired before, never started, is closed. */
     void wire(Map<String, String> extra) throws Exception {
+        wire(extra, Map.of());
+    }
+
+    /**
+     * The node of environment {@code dev}, its env with {@code extra} too, serving {@code more} beside its own components; a node
+     * wired before, never started, is closed.
+     */
+    void wire(Map<String, String> extra, Map<String, Component> more) throws Exception {
         if (deployments != null) {
             Deployments before = deployments;
             OnVirtualThread.call(() -> { before.close(); return null; });
@@ -144,7 +162,8 @@ class AdminServerComponentsTest {
         e.put("RAIL8_NODE_ID", "node-1");
         e.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         Doors doors = new Doors();
-        Map<String, Component> components = Map.of(Doors.SCHEME, doors, "drop", new Drop(), "web", new Web());
+        Map<String, Component> components = new HashMap<>(Map.of(Doors.SCHEME, doors, "drop", new Drop(), "web", new Web()));
+        components.putAll(more);
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), components);
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
         deployments = new Deployments(NodeConfig.from(e), runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq,
@@ -193,7 +212,7 @@ class AdminServerComponentsTest {
         assertJson(200, listed, "GET /admin/components");
         JsonObject expected = new JsonObject("""
                 {"environment": "dev", "httpOrigin": null, "items": [
-                  {"scheme": "drop", "httpPrefix": null, "settings": {"format": 2, "reach": {"in": "connection"},
+                  {"scheme": "drop", "httpPrefix": null, "receiveExchange": null, "settings": {"format": 2, "reach": {"in": "connection"},
                     "described": {"connection": true, "flow": true},
                     "tabs": [{"id": "general", "label": "General", "labelKey": "rail8.tab.general", "common": true},
                              {"id": "polling", "label": "Polling", "labelKey": "drop.tab.polling", "common": false},
@@ -218,7 +237,7 @@ class AdminServerComponentsTest {
                        "helpKey": "drop.field.moveTo.help", "tab": "polling", "required": true, "directions": ["in"],
                        "visibleWhen": {"field": "afterSuccess", "values": ["move"]}}],
                     "rules": [{"kind": "exactlyOne", "fields": ["password", "privateKey"]}]}},
-                  {"scheme": "rec", "httpPrefix": null, "settings": {"format": 2, "reach": {"in": "connection", "out": "connection"},
+                  {"scheme": "rec", "httpPrefix": null, "receiveExchange": null, "settings": {"format": 2, "reach": {"in": "connection", "out": "connection"},
                     "described": {"connection": false, "flow": true},
                     "tabs": [{"id": "general", "label": "General", "labelKey": "rail8.tab.general", "common": true},
                              {"id": "retry", "label": "Retry", "labelKey": "rail8.tab.retry", "common": true},
@@ -229,11 +248,44 @@ class AdminServerComponentsTest {
         JsonObject rec = expected.getJsonArray("items").getJsonObject(1).getJsonObject("settings");
         JsonObject recForms = new JsonObject(Doors.FORMS.toJson(Doors.SCHEME));
         rec.put("flow", recForms.getJsonArray("flow")).put("rules", recForms.getJsonArray("rules"));
-        expected.getJsonArray("items").add(new JsonObject().put("scheme", "web").put("httpPrefix", "/web")
+        expected.getJsonArray("items").add(new JsonObject().put("scheme", "web").put("httpPrefix", "/web").putNull("receiveExchange")
                 .put("settings", new JsonObject(Web.FORMS.toJson("web"))));
         assertEquals(expected, listed.json(), "sorted by scheme, each with its prefix and its forms");
         assertEquals("web.field.address.label", listed.json().getJsonArray("items").getJsonObject(2).getJsonObject("settings")
                 .getJsonArray("flow").getJsonObject(0).getString("labelKey"), "a text key names the adapter's scheme");
+    }
+
+    /** An adapter of type {@code type} whose receive side listens and exchanges {@code exchange}, as a component; never begun. */
+    AdapterComponent receiving(String type, Exchange exchange) {
+        Description description = Description.of(type, Adapter.API).forms(new Forms(Settings.NONE, Settings.of(Field.text("topic", "Topic", "What it hears.").in()),
+                Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))).receive(ReceiveSide.of(Mode.LISTENS, exchange)).build();
+        Receives adapter = new Receives() {
+            @Override public Description describe() { return description; }
+            @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
+        };
+        return new AdapterComponent(adapter, description, new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE));
+    }
+
+    /**
+     * Each adapter is listed with the exchange its receive side takes, which decides the delivery modes a flow on it may use; a
+     * legacy component, whose exchange is unknown, with null.
+     */
+    @Test
+    void eachAdapterIsListedWithTheExchangeItReceives() throws Exception {
+        wire(Map.of(), Map.of("ask", receiving("ask", Exchange.REQUEST_REPLY), "tell", receiving("tell", Exchange.ONE_WAY),
+                "talk", receiving("talk", Exchange.BOTH)));
+        int port = server.start(vertx).await(10, TimeUnit.SECONDS);
+        Map<String, Object> exchanges = new TreeMap<>();
+        get(port, "Bearer " + TOKEN).json().getJsonArray("items").forEach(item ->
+                exchanges.put(((JsonObject) item).getString("scheme"), ((JsonObject) item).getValue("receiveExchange", "absent")));
+        Map<String, Object> expected = new TreeMap<>();
+        expected.put("ask", "requestReply");
+        expected.put("drop", null);
+        expected.put("rec", null);
+        expected.put("talk", "both");
+        expected.put("tell", "oneWay");
+        expected.put("web", null);
+        assertEquals(expected, exchanges);
     }
 
     /** An advertised origin, {@code RAIL8_HTTP_ORIGIN}, is told as set; a component's prefix does not depend on it. */

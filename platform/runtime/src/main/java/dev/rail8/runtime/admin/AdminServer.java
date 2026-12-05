@@ -9,6 +9,7 @@ import dev.rail8.api.BlobStore;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Hash;
 import dev.rail8.api.Health;
+import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.plugin.AdminService;
 import dev.rail8.core.admission.TargetLimit;
 import dev.rail8.core.audit.Actor;
@@ -183,9 +184,11 @@ import java.util.stream.Collectors;
  * {@code GET /admin/targets} lists the node's limits per target system, sorted by target: 200
  * {@code {items:[{target, maxCalls, maxWaitMs, inFlight, waiting, refused}]}}, every target a built flow named so far; a limit of a
  * component that names no target is not listed. {@code GET /admin/components} lists every component the node serves, sorted by
- * scheme: 200 {@code {environment, httpOrigin, items:[{scheme, httpPrefix, settings}]}}, {@code environment} the node's
- * {@code RAIL8_ENV}, {@code httpOrigin} the origin senders call its HTTP port at ({@code RAIL8_HTTP_ORIGIN}, null when not set),
- * {@code httpPrefix} the path the component's in endpoints are served under on that port (null when it takes no requests there),
+ * scheme: 200 {@code {environment, httpOrigin, items:[{scheme, httpPrefix, receiveExchange, settings}]}}, {@code environment} the
+ * node's {@code RAIL8_ENV}, {@code httpOrigin} the origin senders call its HTTP port at ({@code RAIL8_HTTP_ORIGIN}, null when not
+ * set), {@code httpPrefix} the path the component's in endpoints are served under on that port (null when it takes no requests
+ * there), {@code receiveExchange} what an adapter's receive side exchanges, {@code oneWay}, {@code requestReply} or {@code both},
+ * which decides the delivery modes a flow on it may use (null for a legacy component and for an adapter that does not receive),
  * and {@code settings} the component's two forms, its reach and its text keys ({@code Forms.toJson}, format 2), as the UI draws
  * its forms from them. {@code GET /admin/components/{scheme}/texts/{language}} answers the translations of the texts the
  * component of {@code scheme} declares, or of the platform's own for {@code rail8}, into {@code language}: 200 one flat object
@@ -2144,14 +2147,25 @@ public final class AdminServer {
 
     /**
      * {@code GET /admin/components}: the node's environment and advertised origin, then every component the node serves, sorted by
-     * scheme, with its HTTP prefix and its forms as {@code settings}.
+     * scheme, with its HTTP prefix, the exchange its receive side takes and its forms as {@code settings}.
      */
     private static Reply components(Deployments deployments) {
         JsonArray items = new JsonArray();
         deployments.forms().forEach((scheme, forms) -> items.add(new JsonObject().put("scheme", scheme)
-                .put("httpPrefix", deployments.httpPrefix(scheme).orElse(null)).put("settings", new JsonObject(forms.toJson(scheme)))));
+                .put("httpPrefix", deployments.httpPrefix(scheme).orElse(null))
+                .put("receiveExchange", deployments.receiveExchange(scheme).map(AdminServer::exchange).orElse(null))
+                .put("settings", new JsonObject(forms.toJson(scheme)))));
         return Json.of(200, new JsonObject().put("environment", deployments.environment()).put("httpOrigin", deployments.httpOrigin().orElse(null))
                 .put("items", items));
+    }
+
+    /** {@code exchange} as the admin API names it: {@code oneWay}, {@code requestReply} or {@code both}. */
+    private static String exchange(Exchange exchange) {
+        return switch (exchange) {
+            case ONE_WAY -> "oneWay";
+            case REQUEST_REPLY -> "requestReply";
+            case BOTH -> "both";
+        };
     }
 
     /**
