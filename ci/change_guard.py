@@ -16,7 +16,8 @@ every line, whether the change touches it or not.
    or a CSS named colour is a finding: in CSS anywhere outside comments, in script files inside string literals
    (a named colour only as the value of a style key such as `color:` or of an SVG `fill=` or `stroke=`).
    Not checked: site/ (the project site has its own styles), test files and e2e/ (tests compare the colours
-   the browser computes) and generated code.
+   the browser computes), generated code, and ui/src/brand.ts, which holds the mark's colours that the theme
+   derives every colour from.
 3. Texts written in place. The UI shows its texts in the user's language, so a script file under ui/src/ holds
    no text of its own: it names the text by its key, such as `t('frame.quickOpen')`, and the text is in the files
    of translations, ui/locales/<language>/<module>.json. A finding is a string literal that reads as words
@@ -64,7 +65,8 @@ UI_ROOT = "ui/"
 SCRIPT_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 STYLE_SUFFIXES = (".css", ".scss")
 HASH_SUFFIXES = (".sh", ".bash", ".yml", ".yaml", ".py")
-COLOUR_SKIPPED = re.compile(r"^site/|(^|/)e2e/|(^|/)generated/|\.(test|spec)\.[a-z]+$")
+# ui/src/brand.ts holds the mark's colours, the seeds the theme derives its colours from, and nothing else
+COLOUR_SKIPPED = re.compile(r"^site/|(^|/)e2e/|(^|/)generated/|\.(test|spec)\.[a-z]+$|^ui/src/brand\.ts$")
 UI_SOURCES = "ui/src/"
 LOCALES = "ui/locales/"
 ENGLISH = LOCALES + "en/"
