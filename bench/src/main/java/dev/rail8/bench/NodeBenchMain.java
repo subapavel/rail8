@@ -502,8 +502,9 @@ public final class NodeBenchMain {
             int admin = node.adminPort();
             h.deploy(admin, commit(repos, benchPackage(o, echo.actualPort())));
             long failuresAtStart = h.snapshotWriteFailures(admin);
-            int warmupFailed = exclusive(o.scenario()) && !beside(o.scenario()) ? 0 : h.load(in, IN_PATH, o.warmup()).failed();
-            int warmedUp = o.warmup() - warmupFailed;
+            boolean http = !exclusive(o.scenario()) || beside(o.scenario());   // the feed input alone warms up nothing else
+            int warmupFailed = http ? h.load(in, IN_PATH, o.warmup()).failed() : 0;
+            int warmedUp = http ? o.warmup() - warmupFailed : 0;
             if (exclusive(o.scenario())) {
                 int feedFailed = feed.push(o.warmup(), o.concurrency(), body, FEED_LIVE, new AtomicLong()).window().failed();
                 warmupFailed += feedFailed;
