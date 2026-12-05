@@ -1,6 +1,7 @@
 import { Alert, Button, Flex, Form, Input, Typography } from 'antd';
 import { useId, useState } from 'react';
 import { useText } from '../language';
+import { ActionIcon } from '../rows';
 import { MountedModal } from '../MountedModal';
 import { PackagesError, type CloneAnswer, type PackagesApi } from './api';
 import { refusedIn } from './refusals';
@@ -83,7 +84,7 @@ export function GetPackageDialog({ api, onPackage, onCloned, onClose }: GetPacka
         <Button key="cancel" disabled={getting} onClick={onClose}>
           {t('frame.cancel')}
         </Button>,
-        <Button key="get" type="primary" loading={getting} disabled={!ready && !getting} onClick={() => void get()}>
+        <Button key="get" type="primary" icon={<ActionIcon name="get" />} loading={getting} disabled={!ready && !getting} onClick={() => void get()}>
           {t('packages.get.get')}
         </Button>,
       ]}

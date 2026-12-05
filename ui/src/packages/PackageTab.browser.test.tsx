@@ -353,7 +353,7 @@ describe('the tab of a package', () => {
     const history = page.getByRole('table', { name: 'History' });
     const rows = () => history.getByRole('row').filter({ hasText: /^c\d\d(?!\.txt)/ });
     await expect.element(rows()).toHaveLength(50);
-    await expect.element(rows().nth(0)).toMatchTextContent(/^c51Seed Author/);
+    await expect.element(rows().nth(0)).toMatchTextContent(/^c51.*Seed Author/);
     await expect.element(rows().nth(1).getByText('Runs on this node')).toBeVisible();
     await expect.element(rows().nth(0).getByText('Runs on this node')).not.toBeInTheDocument();
     expect(history.element().textContent).not.toMatch(/[0-9a-f]{7}/);

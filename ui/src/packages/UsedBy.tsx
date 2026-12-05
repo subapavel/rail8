@@ -1,6 +1,7 @@
 import { ProCard, ProTable } from '@ant-design/pro-components';
-import { Alert, Badge, Empty, Flex, Tooltip, Typography } from 'antd';
+import { Alert, Empty, Flex, Tooltip, Typography } from 'antd';
 import { useText, type Texts } from '../language';
+import { StateTag } from '../rows';
 import type { Consumer, PinRelation, UsedBy } from './api';
 import { Age } from './parts';
 
@@ -32,7 +33,7 @@ function Relation({ found, base }: { found: PinRelation | undefined; base: Base 
   const { status, text, hint } = relationStatus(texts, found, base);
   return (
     <Tooltip title={hint}>
-      <Badge status={status} text={text} />
+      <StateTag status={status} text={text} />
     </Tooltip>
   );
 }

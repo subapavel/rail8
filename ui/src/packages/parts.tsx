@@ -1,8 +1,9 @@
 import { ProTable } from '@ant-design/pro-components';
-import { Alert, Badge, Button, Flex, Tag, Tooltip, Typography, type DescriptionsProps } from 'antd';
+import { Alert, Button, Flex, Tag, Tooltip, Typography, type DescriptionsProps } from 'antd';
 import { useCallback, useContext } from 'react';
 import { ArtifactKinds } from '../artifacts';
 import { msg, say, useText, type Message, type Texts } from '../language';
+import { KindWord, RowActions, StateTag, UserName } from '../rows';
 import { ReadSpinner } from '../ReadSpinner';
 import type { Screen } from '../screens';
 import { useMay } from '../SessionGate';
@@ -32,7 +33,7 @@ export function Age({ at, now }: { at: string; now: Date }) {
 /** How a file differs: a coloured dot and its word. */
 export function ChangeBadge({ status }: { status: Change['status'] }) {
   const texts = useText();
-  return <Badge status={CHANGE[status].status} text={say(texts, CHANGE[status].label)} />;
+  return <StateTag status={CHANGE[status].status} text={say(texts, CHANGE[status].label)} />;
 }
 
 /** How the index holds a changed file, when it is not simply unstaged, and whether it is too large to compare. */
@@ -132,7 +133,7 @@ export function PoolFact({ state }: { state: PackageRow }) {
         return (
           <Flex key={first.node} gap="small" wrap align="center">
             <Tooltip title={hint}>
-              <Badge status={status} text={text} />
+              <StateTag status={status} text={text} />
             </Tooltip>
             <Typography.Text type="secondary">
               {t('packages.pool.nodes', { count: nodes.length, total: of })}
@@ -170,7 +171,7 @@ export function DeployedFact({ state, at, withStatus = true }: { state: PackageR
       <Flex gap="small" wrap align="center">
         {(withStatus || deployed.node === 'unreachable' || deployed.relation === 'none') && (
           <Tooltip title={hint}>
-            <Badge status={status} text={text} />
+            <StateTag status={status} text={text} />
           </Tooltip>
         )}
         {deployed.node === 'answered' && deployed.relation !== 'none' && (
@@ -197,7 +198,7 @@ export function BranchFact({ state }: { state: PackageRow }) {
   return (
     <Flex gap="small" wrap align="center">
       {state.branch ?? <Tag>{texts.t('packages.branch.detached')}</Tag>}
-      {state.busy !== null && <Badge status="warning" text={say(texts, BUSY[state.busy])} />}
+      {state.busy !== null && <StateTag status="warning" text={say(texts, BUSY[state.busy])} />}
     </Flex>
   );
 }
@@ -305,7 +306,7 @@ export function ChangesTable({ api, repository, changes, artifacts, before, afte
       expandable={{ expandedRowRender: (change) => <FileChange api={api} repository={repository} change={change} before={before} after={after} onStale={onStale} /> }}
       columns={[
         { title: t('packages.name'), dataIndex: 'path', render: (_, c) => <ChangedName change={c} shown={shown} /> },
-        { title: t('packages.kind'), dataIndex: 'kind', width: 128, render: (_, c) => say(texts, KIND[c.kind]) },
+        { title: t('packages.kind'), dataIndex: 'kind', className: 'rail8-nowrap', render: (_, c) => <KindWord kind={c.kind} text={say(texts, KIND[c.kind])} /> },
         {
           title: t('packages.change'),
           dataIndex: 'status',
@@ -344,7 +345,7 @@ export function CommitSubject({ commit }: { commit: Commit }) {
   return (
     <Flex gap="small" wrap align="center">
       <Typography.Text>{commit.subject}</Typography.Text>
-      {commit.deployed && <Badge status="success" text={t('packages.commit.runsOn')} />}
+      {commit.deployed && <StateTag status="success" text={t('packages.commit.runsOn')} />}
     </Flex>
   );
 }
@@ -377,17 +378,13 @@ export function HistoryTable({ api, repository, commits, loading, now, onDeploy 
       expandable={{ expandedRowRender: (commit) => <CommitChanges api={api} repository={repository} commit={commit} /> }}
       columns={[
         { title: t('packages.commit'), key: 'subject', render: (_, c) => <CommitSubject commit={c} /> },
-        { title: t('packages.author'), dataIndex: 'author', width: 160, ellipsis: true },
-        { title: t('packages.date'), key: 'at', width: 128, render: (_, c) => <Age at={c.at} now={now} /> },
+        { title: t('packages.author'), dataIndex: 'author', className: 'rail8-nowrap', render: (_, c) => <UserName name={c.author} /> },
+        { title: t('packages.date'), key: 'at', className: 'rail8-nowrap', render: (_, c) => <Age at={c.at} now={now} /> },
         {
           title: t('packages.action'),
           key: 'deploy',
-          width: 176,
-          render: (_, c) => (
-            <Button type="link" size="small" className="rail8-link" onClick={() => onDeploy(c)}>
-              {t('packages.deploy.thisCommit')}
-            </Button>
-          ),
+          className: 'rail8-nowrap',
+          render: (_, c) => <RowActions actions={[{ key: 'deploy', icon: 'deploy', label: t('packages.deploy.thisCommit'), run: () => onDeploy(c) }]} />,
         },
       ]}
     />
