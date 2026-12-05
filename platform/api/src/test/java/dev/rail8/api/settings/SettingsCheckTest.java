@@ -33,7 +33,10 @@ class SettingsCheckTest {
                     Field.text("moveTo", "Move to", "Where a delivered file goes.").required().visibleWhen("afterSuccess", "move").tab(POLLING).in(),
                     Field.bool("archive", "Archive", "Whether a moved file is also archived.").visibleWhen("afterSuccess", "move").tab(POLLING).in(),
                     Field.text("archiveDir", "Archive dir", "Where archived files go.").required().visibleWhen("archive", true).tab(POLLING).in(),
-                    Field.text("url", "Url", "Where a producer sends.").out())
+                    Field.text("url", "Url", "Where a producer sends.").out(),
+                    Field.integer("retries", "Retries", "How often a send is tried again.").min(0),
+                    Field.integer("lines", "Lines", "How many lines a file may have.").max(100),
+                    Field.integer("count", "Count", "How many files a poll takes."))
             .exactlyOne("password", "privateKey");
 
     static final Map<String, Object> VALID = Map.of("user", "rail8", "password", "s3cret", "hostKey", "SHA256:zuCbj2cX0buHOs3U");

@@ -37,6 +37,7 @@ class ModuleBoundaryViolationTest {
                 () -> "violation report should name " + offender + " but was:\n" + e.getMessage());
     }
 
+    @Test void aComponentMakingAPlatformPhraseIsCaught() { assertFails(Rules.ONLY_THE_PLATFORM_MAKES_ITS_OWN_PHRASES, "ComponentMakesAPlatformPhrase"); }
     @Test void apiDependingOnCoreIsCaught() { assertFails(Rules.API_DEPENDS_ON_NO_OTHER_MODULE, "ApiDependsOnCore"); }
     @Test void apiUsingVertxBeyondTheAllowlistIsCaught() { assertFails(Rules.API_SURFACE, "ApiUsesVertxBeyondTheAllowlist"); }
 
