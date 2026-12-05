@@ -280,6 +280,18 @@ class ChangeGuardTest(unittest.TestCase):
         })
         self.assertClean(repo)
 
+    def test_the_brand_seeds_are_written_in_their_own_file_only(self):
+        repo = self.repo()
+        repo.change({
+            "ui/src/brand.ts": "export const BRAND_BLUE = '#0066cc';\n",
+            "ui/src/theme.tsx": "const token = { colorPrimary: '#0066cc' };\n",
+            "ui/src/brand.css": ".mark { color: #0066cc; }\n",
+        })
+        self.assertEqual([
+            "ui/src/brand.css:1: a hard-coded colour (#0066cc): use an Ant Design token, var(--ant-...)",
+            "ui/src/theme.tsx:1: a hard-coded colour (#0066cc): use an Ant Design token, var(--ant-...)",
+        ], self.findings(repo, 2))
+
     # texts of the UI ---------------------------------------------------------------------------
 
     ENGLISH = {"ui/locales/en/a.json": '{\n  "a.ok": "OK",\n  "a.saved": "{name} is saved"\n}\n'}
