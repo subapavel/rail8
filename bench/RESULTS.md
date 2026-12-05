@@ -12,7 +12,7 @@ are the reference of an input that listens on every node, measured in the same r
 - `exclusive-mixed`: the feed input beside the http input, 10 000 messages and 32 at a time each, at once.
 - `exclusive-fenced`: as `exclusive-mixed`, with a node lease of 1 s renewed every 250 ms. A third into the feed's messages
   the bench holds the node's own `nodes` row for 3 s, so the renewal waits and the node's fence closes: the feed input's
-  members are refused BUSY while the http input's messages save. A run that refused no delivery exits 3.
+  members are refused BUSY while the http input's messages save. A run whose fence refused no arrival and no delivery exits 3.
 
 Machine: the session's cloud VM, KVM, 4 vCPU Intel Xeon @ 2.10 GHz, kernel 6.18.44-fc-v1252, Java 25.0.5.1. PostgreSQL
 17.12: the binaries of the image `postgres:17` run on the host, not in a container, data on vda; `shared_buffers` 1 GB,

@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -141,10 +143,22 @@ class NodeBenchMainTest {
 
     @Test
     void aFencedRecordThatRefusedNoDeliveryFails() {
-        JsonObject fenced = new JsonObject().put("scenario", "exclusive-fenced").put("messages", 10).put("failed", 0).put("refusedBusy", 0L);
+        JsonObject fenced = new JsonObject().put("scenario", "exclusive-fenced").put("messages", 10).put("failed", 0).put("refusedBusy", 0L).put("arriveBusy", 0L);
         assertEquals(3, NodeBenchMain.exitCode(fenced), "no member was fenced: the run measured nothing it names");
         assertEquals(0, NodeBenchMain.exitCode(fenced.copy().put("refusedBusy", 4L)));
+        assertEquals(0, NodeBenchMain.exitCode(fenced.copy().put("arriveBusy", 4L)), "arrivals refused at the closed gate count too");
         assertEquals(0, NodeBenchMain.exitCode(fenced.copy().put("scenario", "exclusive-mixed")), "only the fenced scenario expects refusals");
+    }
+
+    @Test
+    void theFenceStallWaitsForAThirdOfTheFeedOnlyWhileTheFeedStillPushes() {
+        AtomicLong accepted = new AtomicLong();
+        AtomicInteger pauses = new AtomicInteger();
+        assertTrue(NodeBenchMain.awaitAccepted(accepted::get, 3, () -> true, () -> accepted.addAndGet(pauses.incrementAndGet())),
+                "a third reached while the feed pushes");
+        assertEquals(2, pauses.get(), "it paused until the third: 1, then 1 + 2");
+        assertFalse(NodeBenchMain.awaitAccepted(() -> 1, 3, () -> false, () -> { throw new AssertionError("no pause"); }),
+                "a push that ended short of the third leaves nothing to wait for");
     }
 
     @Test
