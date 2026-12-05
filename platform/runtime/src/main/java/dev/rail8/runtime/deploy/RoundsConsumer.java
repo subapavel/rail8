@@ -92,6 +92,8 @@ final class RoundsConsumer implements Consumer, Claimer {
     private Future<Void> started = Future.succeededFuture();
     private boolean innerStopped;
     private boolean cut;
+    /** Whether the running round returned: a stall timer firing after it logs nothing. */
+    private boolean returned;
     private Timer.Cancellable next = () -> false;
     private Timer.Cancellable limit = () -> false;
     private Timer.Cancellable watch = () -> false;
@@ -258,6 +260,7 @@ final class RoundsConsumer implements Consumer, Claimer {
             holding = granted;
             shut = false;
             cut = false;
+            returned = false;
         }
         Thread.ofVirtual().name("rail8-round-" + flow).start(() -> run(granted, round));
     }
@@ -272,18 +275,39 @@ final class RoundsConsumer implements Consumer, Claimer {
         return !shut && fence.getAsBoolean();
     }
 
-    /** One round under {@code granted}, then its release with the result. */
+    /**
+     * One round under {@code granted}, then its release with the result. A throw of the platform's own code around the round
+     * releases the holding {@code FAILED} all the same: no input is kept for it until a restart.
+     */
     private void run(Inputs.Holding granted, Inputs.Round round) {
+        Inputs.@Nullable Result result = null;   // none: released with no round
+        try {
+            result = round(round);
+        } catch (Throwable unexpected) {
+            result = new Inputs.Result(0, 0, Inputs.Outcome.FAILED, String.valueOf(scrubbed.apply(unexpected)));
+        } finally {
+            returned();
+            holding = null;
+            try {
+                if (result == null) {
+                    places.release(granted).await();
+                } else {
+                    logged(result);
+                    places.release(granted, round, result).await();
+                }
+            } finally {
+                after();
+            }
+        }
+    }
+
+    /** The round, once its Acks settled: none when the fence is closed or the generation no longer runs. */
+    private Inputs.@Nullable Result round(Inputs.Round round) {
         RoundsInput rounds;
         synchronized (this) {
             rounds = (RoundsInput) inner;
         }
-        if (!fence.getAsBoolean() || !live()) {   // neither run nor failed: a run now its grant consumed is pending again
-            holding = null;
-            places.release(granted).await();
-            after();
-            return;
-        }
+        if (!fence.getAsBoolean() || !live()) return null;   // neither run nor failed: a run now its grant consumed is pending again
         RoundsInput.Round r = rounds.open(this::window);
         synchronized (this) {
             limit = timer.schedule(LIMIT, () -> shut(true));
@@ -296,26 +320,34 @@ final class RoundsConsumer implements Consumer, Claimer {
         } catch (Throwable failed) {   // an Error of the adapter's code fails the round too
             thrown = failed;
         }
+        boolean limited = returned();
+        r.close().await();   // every Ack it was handed settled; its arrivals not delivered lapse
+        String error = thrown == null ? null : String.valueOf(scrubbed.apply(thrown));
+        Inputs.Outcome outcome = thrown != null ? Inputs.Outcome.FAILED : limited ? Inputs.Outcome.CUT : Inputs.Outcome.DONE;
+        return new Inputs.Result(r.found(), r.delivered(), outcome, error);
+    }
+
+    /**
+     * The round returned, or the code around it threw: its timers are cancelled, its window closes, and a stall timer firing
+     * from now on logs nothing. A stall already logged ends with an INFO. Answers whether the limit closed the window.
+     */
+    private boolean returned() {
         boolean limited;
+        String wasStalled;
         synchronized (this) {
             limit.cancel();
             watch.cancel();
             stall.cancel();
             shut = true;
+            returned = true;
             limited = cut;
-        }
-        if (stalled != null) {
-            LOG.log(System.Logger.Level.INFO, "flow '" + flow + "': the round of its input '" + place + "' returned at last; the input is released");
+            wasStalled = stalled;
             stalled = null;
         }
-        r.close().await();   // every Ack it was handed settled; its arrivals not delivered lapse
-        holding = null;
-        String error = thrown == null ? null : String.valueOf(scrubbed.apply(thrown));
-        Inputs.Outcome outcome = thrown != null ? Inputs.Outcome.FAILED : limited ? Inputs.Outcome.CUT : Inputs.Outcome.DONE;
-        Inputs.Result result = new Inputs.Result(r.found(), r.delivered(), outcome, error);
-        logged(result);
-        places.release(granted, round, result).await();
-        after();
+        if (wasStalled != null) {
+            LOG.log(System.Logger.Level.INFO, "flow '" + flow + "': the round of its input '" + place + "' returned at last; the input is released");
+        }
+        return limited;
     }
 
     /** Whether the generation still runs: not stopping, and its part was built. */
@@ -355,11 +387,12 @@ final class RoundsConsumer implements Consumer, Claimer {
         }
     }
 
-    /** The round still runs {@link #STALL} after its window closed: an ERROR naming the node, which keeps the input. */
-    private void stall() {
-        synchronized (this) {
-            if (state != State.ROUND) return;
-        }
+    /**
+     * The round still runs {@link #STALL} after its window closed: an ERROR naming the node, which keeps the input. Decided and
+     * logged under the generation's lock, so a round returning meanwhile is no stall.
+     */
+    private synchronized void stall() {
+        if (state != State.ROUND || returned) return;
         String why = "a round of its input '" + place + "' has not returned " + STALL.toMinutes() + " minute after its window closed; node " + node
                 + " keeps the input and no node runs a round of it until that round returns: restarting node " + node + " frees it";
         stalled = why;
