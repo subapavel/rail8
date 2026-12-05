@@ -147,6 +147,8 @@ describe('Home', () => {
     const opened = await show(busy());
     const failures = region('Latest failures');
     const table = failures.getByRole('table');
+    // the time a message started, named as the Messages list names it
+    await expect.element(table.getByRole('columnheader', { name: 'Started at', exact: true })).toBeVisible();
     await expect.element(table.getByText('orders in demo')).toBeVisible();
     await expect.element(table.getByText('order=A-7')).toBeVisible();
     expect(failures.element().textContent).not.toContain('m-7f3a');

@@ -25,7 +25,7 @@
   "frame.group.overview": "Overview",
   "frame.group.workspace": "Workspace",
   "frame.home": "Home",
-  "frame.home.arrived": "Arrived",
+  "frame.home.startedAt": "Started at",
   "frame.home.atLeast": "at least {value}",
   "frame.home.cancelled": "Cancelled",
   "frame.home.completed": "Completed",
