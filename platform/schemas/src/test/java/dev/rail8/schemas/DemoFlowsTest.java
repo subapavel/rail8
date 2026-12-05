@@ -150,8 +150,10 @@ class DemoFlowsTest {
         JsonObject flow = flow("sftp-invoice");
         assertEquals(2, flow.getInteger("schemaVersion"), "it names systems' connections");
         assertEquals(new JsonObject().put("adapter", "sftp").put("connection", "billing/sftp")
-                .put("settings", new JsonObject().put("dir", "/inbox").put("afterSuccess", "delete")), flow.getJsonObject("from"),
-                "the inbox the compose server creates (atmoz/sftp chroots demo to /home/demo, so the session sees /inbox); the server is the connection's");
+                .put("settings", new JsonObject().put("dir", "/inbox").put("afterSuccess", "delete"))
+                .put("schedule", new JsonObject().put("every", "10s")), flow.getJsonObject("from"),
+                "the inbox the compose server creates (atmoz/sftp chroots demo to /home/demo, so the session sees /inbox), read every 10 s; "
+                        + "the server is the connection's");
         assertEquals("at-least-once", flow.getJsonObject("delivery").getString("mode"));
         assertEquals("postgres", flow.getJsonObject("delivery").getString("queue"));
         assertEquals(List.of("xsd", "extractKey", "xslt", "to"), stepTypes(flow), "validate, key, map, send");
