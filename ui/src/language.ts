@@ -160,3 +160,17 @@ export function instant({ intl }: Texts, iso: string): string {
   if (Number.isNaN(at)) return iso;
   return `${intl.formatDate(at, { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'UTC' })} UTC`;
 }
+
+/**
+ * An instant as {@link instant} shows it, with its seconds and milliseconds, for times less than a minute apart, such as
+ * `Nov 20, 2026, 09:00:08.535 UTC` or `20.11.2026, 09:00:08,535 UTC`; digits past the millisecond are left out, and an
+ * unreadable instant shows as it is.
+ */
+export function preciseInstant({ intl }: Texts, iso: string): string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return iso;
+  const millis = String(((at % 1000) + 1000) % 1000).padStart(3, '0');
+  const decimal = intl.formatNumber(1.5).charAt(1);
+  const parts = intl.formatDateToParts(at, { dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23', timeZone: 'UTC' });
+  return `${parts.map((part) => (part.type === 'second' ? `${part.value}${decimal}${millis}` : part.value)).join('')} UTC`;
+}
