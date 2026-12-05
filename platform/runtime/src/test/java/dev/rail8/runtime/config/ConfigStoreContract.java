@@ -1,6 +1,7 @@
 package dev.rail8.runtime.config;
 
 import dev.rail8.api.Secret;
+import dev.rail8.api.settings.Choice;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
@@ -258,8 +259,16 @@ abstract class ConfigStoreContract {
     static final ConfigObjects.Adapter NUMBER = new ConfigObjects.Adapter(new Forms(NUMBER_FORM, Settings.NONE,
             Map.of(Direction.OUT, Forms.Reach.CONNECTION)), Set.of());
 
+    /** A form, out only, with a choice of mode and a target required when the mode is move. */
+    static final Settings PICK_FORM = Settings.of(
+            Field.text("host", "Host", "The server.").required().server().out(),
+            Field.choice("mode", "Mode", "What happens after.", Choice.of("keep", "Keep"), Choice.of("move", "Move")).byDefault("keep").out(),
+            Field.text("target", "Target", "Where it moves to.").required().visibleWhen("mode", "move").out());
+    static final ConfigObjects.Adapter PICK = new ConfigObjects.Adapter(new Forms(PICK_FORM, Settings.NONE,
+            Map.of(Direction.OUT, Forms.Reach.CONNECTION)), Set.of());
+
     static final Map<String, ConfigObjects.Adapter> ADAPTERS = Map.of("web", WEB, "sftp", SFTP, "tls", TLS, "login", LOGIN, "count", COUNT,
-            "number", NUMBER);
+            "number", NUMBER, "pick", PICK);
 
     static final Ref API = Ref.connection("acme/api");
     static final Ref FILES = Ref.connection("acme/files");
@@ -1176,7 +1185,8 @@ abstract class ConfigStoreContract {
                 .put("kinds", new JsonArray().add("credentials").add("value"))), saved.json().getJsonArray("secrets"));
         assertEquals(new JsonArray()
                         .add(new JsonObject().put("field", "login").put("code", "not-set").put("direction", "out"))
-                        .add(new JsonObject().put("field", "host").put("code", "required").put("direction", "out")),
+                        .add(new JsonObject().put("field", "host").put("code", "required").put("direction", "out").put("message", "is required")
+                                .put("text", "required").put("values", new JsonObject()).put("refs", new JsonObject())),
                 saved.json().getJsonObject("draft").getJsonArray("problems"));
     }
 
@@ -1941,10 +1951,51 @@ abstract class ConfigStoreContract {
         assertEquals(422, r.status());
         assertEquals("incomplete", r.code());
         JsonArray lines = r.detail().getJsonArray("lines");
-        assertTrue(lines.contains(new JsonObject().put("field", "url").put("code", "required").put("direction", "out")), lines.encode());
-        assertTrue(lines.contains(new JsonObject().put("field", "url").put("code", "required").put("direction", "in")), lines.encode());
+        JsonObject required = new JsonObject().put("field", "url").put("code", "required").put("message", "is required").put("text", "required")
+                .put("values", new JsonObject()).put("refs", new JsonObject());
+        assertTrue(lines.contains(required.copy().put("direction", "out")), lines.encode());
+        assertTrue(lines.contains(required.copy().put("direction", "in")), lines.encode());
         assertTrue(lines.contains(new JsonObject().put("field", "token").put("code", "not-set").put("direction", "out")), lines.encode());
-        for (Object line : lines) assertEquals(Set.of("field", "code", "direction"), ((JsonObject) line).fieldNames(), line.toString());
+        for (Object line : lines) {
+            Set<String> parts = ((JsonObject) line).getString("code").equals("not-set") ? Set.of("field", "code", "direction")
+                    : Set.of("field", "code", "direction", "message", "text", "values", "refs");
+            assertEquals(parts, ((JsonObject) line).fieldNames(), line.toString());
+        }
+        assertFalse(r.detail().containsKey("names"), "no line names a setting or a choice");
+    }
+
+    @Test
+    void anIncompleteLineNamesTheSettingsAndChoicesItDependsOnAndTheRefusalTheirNames() {
+        Node a = node("a");
+        Ref pick = Ref.connection("acme/pick");
+        save(a, pick, "pick", values("host", "files.example", "mode", "move"));
+        ConfigRefusal r = refused(() -> a.store.write(CONNECTIONS, pick, new Change.Activate(etag(a, pick), Optional.empty(), Optional.empty())));
+        assertEquals("incomplete", r.code());
+        assertEquals(new JsonArray().add(new JsonObject().put("field", "target").put("code", "required").put("message", "is required when mode is move")
+                .put("text", "requiredWhen").put("values", new JsonObject().put("field", "mode").put("value", "move"))
+                .put("refs", new JsonObject()
+                        .put("field", new JsonObject().put("kind", "setting").put("key", "mode").put("scheme", "pick").put("form", "connection"))
+                        .put("value", new JsonObject().put("kind", "choice").put("key", "move").put("field", "mode").put("scheme", "pick").put("form", "connection")))
+                .put("direction", "out")), r.detail().getJsonArray("lines"));
+        assertEquals(new JsonObject()
+                .put("setting:pick:connection:mode", new JsonObject().put("label", "Mode").put("labelKey", "pick.field.mode.label"))
+                .put("choice:pick:connection:mode:move", new JsonObject().put("label", "Mode").put("labelKey", "pick.field.mode.label")
+                        .put("choiceLabel", "Move").put("choiceLabelKey", "pick.field.mode.choice.move")), r.body().getJsonObject("names"));
+    }
+
+    @Test
+    void aSaveTheFormRefusesCarriesTheCheckProblemAndTheNamesOfItsRefs() {
+        Node a = node("a");
+        Ref pick = Ref.connection("acme/pick");
+        ConfigRefusal r = refused(() -> save(a, pick, "pick", values("host", "files.example", "mode", "copy")));
+        assertEquals("422 invalid values.mode", r.status() + " " + r.code() + " " + r.values().getString("field"));
+        assertEquals("values.mode: must be one of keep, move", r.getMessage(), "the English as before");
+        JsonObject problem = r.body().getJsonObject("problem");
+        assertEquals("choice", problem.getString("text"));
+        assertEquals(new JsonObject().put("choices", new JsonArray().add("keep").add("move")), problem.getJsonObject("values"));
+        assertEquals(new JsonObject().put("kind", "choices").put("keys", new JsonArray().add("keep").add("move")).put("field", "mode")
+                .put("scheme", "pick").put("form", "connection"), problem.getJsonObject("refs").getJsonObject("choices"));
+        assertEquals(Set.of("choice:pick:connection:mode:keep", "choice:pick:connection:mode:move"), r.body().getJsonObject("names").fieldNames());
     }
 
     @Test
