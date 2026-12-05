@@ -106,6 +106,9 @@ Reference: Pro's Advanced Profile; in Rail8, a package's tab (`package-*.png`).
   a search box that finds by the name of an artifact or a folder, and Expand all and Collapse all. Choosing a folder's name (a text `Button` with `aria-pressed`) chooses
   it for the New actions in the card's `extra`, where a closable `Tag` names the chosen folder; the chosen row has the
   primary background token.
+- A route, such as a flow's in its row of the tree or the steps a message ran among its facts, is `RoutePicture`: one
+  line of names that wraps where it must, an arrow between each two, where messages come from and where they go as
+  tags, a failed step in the danger colour with the word failed. It shows names only, and at most six steps.
 
 ## A canvas page
 

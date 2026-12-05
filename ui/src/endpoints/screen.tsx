@@ -8,6 +8,7 @@ import { EndpointForm } from './EndpointForm';
 import type { EndpointsApi } from './api';
 import { FlowChange } from './flows/FlowChange';
 import { FlowPicture } from './flows/FlowPicture';
+import { FlowPreview, sharedReads } from './flows/FlowPreview';
 import type { FlowsApi } from './flows/api';
 import { NewFlow } from './flows/NewFlow';
 
@@ -87,7 +88,8 @@ const listed = (kind: 'flow' | 'endpoint', { items }: { items: ({ path: string }
 /**
  * The kinds of artifact flow and endpoint over `flows` and `endpoints`: each file opens in its tab and draws its
  * readable change, a flow's over the working folder's flows on disk, an endpoint's titled by the settings descriptions
- * of the node's components; each lists its files of the working folder; New flow writes a flow file and opens it.
+ * of the node's components; a flow draws its route in its row, the routes of a list read in one request; each lists its files of the working folder; New flow
+ * writes a flow file and opens it.
  */
 export function flowKinds(flows: FlowsApi, endpoints: EndpointsApi): ArtifactKind[] {
   function FlowFileChange(props: { path: string; before: Side | null; after: Side | null }) {
@@ -95,6 +97,10 @@ export function flowKinds(flows: FlowsApi, endpoints: EndpointsApi): ArtifactKin
   }
   function EndpointFileChange(props: { path: string; before: Side | null; after: Side | null }) {
     return <EndpointChange api={endpoints} {...props} />;
+  }
+  const reads = sharedReads(flows);
+  function FlowFilePreview(props: { folder: string; path: string; name: string }) {
+    return <FlowPreview reads={reads} {...props} />;
   }
   function NewFlowFile({ open, ...props }: NewArtifactProps) {
     return <NewFlow api={flows} {...props} openFlow={(path, id) => open(flowTab(flows, endpoints, path, id))} />;
@@ -104,6 +110,7 @@ export function flowKinds(flows: FlowsApi, endpoints: EndpointsApi): ArtifactKin
       kind: 'flow',
       open: (path) => flowTab(flows, endpoints, path, idOf(path)),
       Change: FlowFileChange,
+      Preview: FlowFilePreview,
       New: NewFlowFile,
       list: async (signal) => listed('flow', await flows.list(signal)),
     },

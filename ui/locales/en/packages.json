@@ -419,6 +419,7 @@
   "packages.remote.noUpstream": "The branch has no upstream: push it once in a terminal with {command}.",
   "packages.renamedFrom": "from {path}",
   "packages.repository": "Repository",
+  "packages.route": "Route",
   "packages.run.ahead": "Ahead {count}",
   "packages.run.ahead.hint": "The node runs commits that HEAD lacks: pull them.",
   "packages.run.behind": "Behind {count}",

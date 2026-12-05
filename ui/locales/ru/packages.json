@@ -419,6 +419,7 @@
   "packages.remote.noUpstream": "У ветки нет upstream: один раз выполните push в терминале командой {command}.",
   "packages.renamedFrom": "из {path}",
   "packages.repository": "Репозиторий",
+  "packages.route": "Маршрут",
   "packages.run.ahead": "Опережает на {count}",
   "packages.run.ahead.hint": "Узел выполняет коммиты, которых нет в HEAD: получите их через Pull.",
   "packages.run.behind": "Отстаёт на {count}",

@@ -789,7 +789,7 @@ describe('Messages', () => {
     await expect.element(header.getByRole('heading', { level: 1, name: 'Message m-1' })).toBeVisible();
     await expect.element(header.getByText('Attempts')).toBeVisible();
     const facts = header.element().querySelector('.ant-page-header .ant-descriptions');
-    expect(facts?.textContent).toBe('Floworders in demoStarted atNov 17, 2026, 10:01 UTCAttempts2');
+    expect(facts?.textContent).toBe('Floworders in demoStarted atNov 17, 2026, 10:01 UTCAttempts2Routesend (failed)');
     const state = header.getByText('State').element().closest('.ant-statistic');
     expect(state?.textContent).toBe('StateFailed');
     expect(state?.querySelector('.ant-badge-status-error')).not.toBeNull();
@@ -798,6 +798,24 @@ describe('Messages', () => {
     expect(failed.element().closest('.ant-badge-status')?.querySelector('.ant-badge-status-error')).not.toBeNull();
     const ok = page.getByRole('table', { name: 'Steps of attempt 1' }).getByText('OK', { exact: true });
     expect(ok.element().closest('.ant-badge-status')?.querySelector('.ant-badge-status-success')).not.toBeNull();
+  });
+
+  test('draws in its header the steps its latest attempt ran after its arrival, the failed one marked, and the steps it did not record', async () => {
+    render(fakeApi());
+    /** The titles of the route of the message `id`'s attempt `attempt`. */
+    const route = async (id: string, attempt: number) => {
+      await page.getByRole('textbox', { name: 'Message id' }).fill(id);
+      await page.getByRole('button', { name: 'Open', exact: true }).click();
+      const picture = page.getByRole('tabpanel', { name: id }).getByRole('list', { name: `Route of attempt ${attempt}` });
+      await expect.element(picture).toBeVisible();
+      const titles = picture.getByRole('listitem').elements().map((e) => e.textContent);
+      await tab('Messages').click();
+      return titles;
+    };
+    expect(await route('m-1', 2)).toEqual(['send (failed)']);
+    // the retry ran steps 1 and 2 without recording them, which the flow as the node runs it now names
+    expect(await route('m-7', 2)).toEqual(['validate', 'map', 'send']);
+    expect(await route('m-5', 1)).toEqual(['Steps 1–2 not recorded', 'send']);
   });
 
   test('marks Messages in the menu while a message is shown', async () => {

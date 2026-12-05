@@ -34,6 +34,9 @@ const api: FlowsApi = {
   read: async () => {
     throw new Error('no flow is read from disk');
   },
+  readUnder: async () => {
+    throw new Error('no flow is read from disk');
+  },
   save: async () => {
     throw new Error('read-only');
   },

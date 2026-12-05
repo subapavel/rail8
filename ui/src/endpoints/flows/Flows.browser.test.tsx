@@ -90,6 +90,7 @@ function fakeFlows(texts: Record<string, string> = { 'demo/flows/invoice.yaml': 
       file: { path, text: files[path] ?? 'kind: flow\nid: [unclosed\n', editable: true, context },
       etag: etag(path),
     })),
+    readUnder: vi.fn(async (folder: string) => Object.entries(files).flatMap(([path, text]) => (path.startsWith(`${folder}/`) ? [{ path, text, context }] : []))),
     save: vi.fn(async (path: string, text: string, version: string | null) => {
       if (version === null && files[path] !== undefined) throw new FlowsError(412, 'the file exists already; nothing was written');
       if (version !== null && version !== etag(path)) throw new FlowsError(412, 'the file changed since it was read; nothing was saved');

@@ -39,8 +39,8 @@ function folderOfKey(nodes: readonly TreeNode[], key: string | null): FolderNode
 /**
  * The artifacts of the folder `folder`, a package's or a folder that is no package, as one tree in a titled card: its
  * folders nested, folders first, each holding its artifacts of every kind and every other file, each with the icon
- * and the word of its kind, its name (an artifact opens in its editor's tab when a module owns its kind) and its change
- * since the last commit; a file another artifact names lists that artifact by its kind, name and package. A folder
+ * and the word of its kind, its name (an artifact opens in its editor's tab when a module owns its kind), the small
+ * picture its kind draws of it, such as a flow's route, when any kind draws one, and its change since the last commit; a file another artifact names lists that artifact by its kind, name and package. A folder
  * shows its name, and for a package what its rules refuse of it. Above the tree, a filter by kind and by text, and Expand all and Collapse all; the folders closed stay closed
  * while the tab lives, and a new folder shows, the folders that hold it opened. Choosing a folder's name chooses it for the New actions in the card's corner:
  * on a server that takes writes, each kind whose module can write a new one, among `creates` when it is given, writes
@@ -124,6 +124,13 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
   );
 
   const used = artifacts.some((a) => a.kind === 'file');
+  const previews = artifacts.some((a) => kinds.get(a.kind)?.Preview !== undefined);
+  /** The picture of the row's artifact, when its kind draws one. */
+  const previewOf = (row: Row) => {
+    if (row.type !== 'artifact') return '-';
+    const Preview = kinds.get(row.artifact.kind)?.Preview;
+    return Preview === undefined ? '-' : <Preview folder={folder} path={row.artifact.path} name={nameIn(texts, row.artifact)} />;
+  };
   const byPath = new Map(artifacts.map((a) => [a.path, a]));
   /** The artifact at `path` that names a file, as "Mapping greeting in demo". */
   const user = (path: string) => {
@@ -199,7 +206,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
               onExpand: (open, row) => !filtering && toggle(row.key, open),
             }}
             columns={[
-              { title: t('packages.name'), key: 'name', width: used ? '40%' : undefined, ellipsis: { showTitle: false }, render: (_, row) => nameOfRow(row) },
+              { title: t('packages.name'), key: 'name', width: used ? (previews ? '25%' : '40%') : undefined, ellipsis: { showTitle: false }, render: (_, row) => nameOfRow(row) },
               {
                 title: t('packages.kind'),
                 key: 'kind',
@@ -218,6 +225,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
                     },
                   ]
                 : []),
+              ...(previews ? [{ title: t('packages.route'), key: 'route', width: '30%', render: (_: unknown, row: Row) => previewOf(row) }] : []),
               {
                 title: t('packages.change'),
                 key: 'change',

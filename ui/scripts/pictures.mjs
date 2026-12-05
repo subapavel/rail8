@@ -244,6 +244,7 @@ const SCENES = {
   'package-new-flow': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-notes'), press('New flow'), fill('Id', 'returns')],
   'package-demo-artifacts': [menu('Packages'), pkg('demo'), tab('Artifacts'), fold('endpoints'), fold('fixtures'), fold('flows'), scrollTo('globex-erp.yaml')],
   'package-demo-files': [menu('Packages'), pkg('demo'), tab('Artifacts'), only('Other'), scrollTo('globex-erp.yaml')],
+  'package-artifacts-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), speak('Čeština')],
   'package-artifacts-filtered': [menu('Packages'), pkg('orders'), tab('Artifacts'), only('Flows'), fill('Filter by name', 'billing')],
   'package-folder-namespace': [menu('Packages'), pkg('orders'), tab('Artifacts'), press('Edit folder billing/credit-notes…'), fill('Namespace', 'urn:acme:orders:billing:credit-notes')],
   'canvas-de': [...studio, tab('Definition'), target('OrderId'), speak('Deutsch')],

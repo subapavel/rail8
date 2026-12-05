@@ -47,6 +47,16 @@ export interface FlowFile {
   context: FlowContext;
 }
 
+/**
+ * What `GET /files/flows?folder=<folder>` answers: every flow of the working folder as each flow file's context holds
+ * them, and each package that holds flow files under the folder with its endpoints, whether it is partial, and the
+ * text of each of those files.
+ */
+export interface FlowsUnder {
+  flows: FlowContext['flows'];
+  packages: { endpoints: FlowContext['endpoints']; partial: boolean; files: { path: string; text: string }[] }[];
+}
+
 const PREFIX = '/files/flows';
 
 /** The working folder as one walk reads it: its flows, its endpoints, the folder of each package, and what could not be read. */
@@ -63,6 +73,8 @@ async function survey(root: string, signal?: AbortSignal) {
  *
  * - `GET /files/flows`: 200 `{configured, editable, truncated, items}`, each flow file as a {@link FlowItem}, by path;
  *   `configured` is false, with no items, when no working folder is set.
+ * - `GET /files/flows?folder=<folder>`: 200 the flow files under the folder, '' for all, as {@link FlowsUnder}, read in
+ *   one walk; each holds the context a read of the file alone gives, by the package it is in.
  * - `GET /files/flows/<path>`: 200 the {@link FlowFile} with its `ETag`, the text as it is, also when it cannot be
  *   drawn; 404 when there is no such flow file, 413 when it is over 1 MiB.
  * - `PUT /files/flows/<path>` with `If-Match` and `{"text": "..."}`: writes the text over the flow file, through a
@@ -91,6 +103,26 @@ export function flowFiles(options: FlowFilesOptions) {
     if (options.workspace === undefined) return { configured: false, editable: false, items: [], truncated: false };
     const { flows, truncated } = await survey(await rootOf(), signal);
     return { configured: true, editable: options.editable, truncated, items: flows.map((f) => f.item) };
+  };
+
+  const under = async (folder: string, signal: AbortSignal): Promise<FlowsUnder> => {
+    const { files, truncated } = await walk(await rootOf(), isYaml, signal);
+    signal.throwIfAborted();
+    const found = surveyOf(files);
+    const texts = new Map(files.map((f) => [f.path, f.text]));
+    const prefix = folder === '' || folder.endsWith('/') ? folder : `${folder}/`;
+    const packages = new Map<string, FlowsUnder['packages'][number]>();
+    for (const { item, pkg } of found.flows) {
+      if (!item.path.startsWith(prefix)) continue;
+      let held = packages.get(pkg);
+      if (held === undefined) {
+        const { endpoints, partial } = contextOf(found, item.path, truncated);
+        held = { endpoints, partial, files: [] };
+        packages.set(pkg, held);
+      }
+      held.files.push({ path: item.path, text: texts.get(item.path) ?? '' });
+    }
+    return { flows: contextOf(found, '', truncated).flows, packages: [...packages.values()] };
   };
 
   const read = async (path: string, signal?: AbortSignal) => {
@@ -161,7 +193,8 @@ export function flowFiles(options: FlowFilesOptions) {
       if (req.method === 'GET') {
         const controller = new AbortController();
         res.once('close', () => controller.abort());
-        if (path === '') send(res, 200, await list(controller.signal));
+        const folder = url.searchParams.get('folder');
+        if (path === '') send(res, 200, folder === null ? await list(controller.signal) : await under(folder, controller.signal));
         else {
           const { file, etag } = await read(path, controller.signal);
           send(res, 200, file, etag);

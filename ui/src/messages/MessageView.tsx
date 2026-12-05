@@ -3,14 +3,15 @@ import { Alert, Badge, Button, Descriptions, Empty, Flex, Statistic, Table, them
 import { useEffect, useState } from 'react';
 import { auditAction, auditActor, AuditHow } from '../audit';
 import { connectionParts } from '../keys';
-import { instant, msg, preciseInstant, say, useText, type Message } from '../language';
+import { instant, msg, preciseInstant, say, useText, type Message, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
+import { RoutePicture, type RouteStep } from '../RoutePicture';
 import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
 import { flowWords } from '../keys';
-import { account, byAttempt, duration, INGRESS, latestState, mediaWords, type Row, type WaitReason } from './progress';
+import { account, byAttempt, duration, INGRESS, latestState, mediaWords, type Account, type Row, type WaitReason } from './progress';
 import { spanWords, stepNames, StepTimeline, unrecordedWords } from './StepTimeline';
 
 export interface MessageViewProps {
@@ -110,6 +111,13 @@ export function MessageView({ api, id }: MessageViewProps) {
   const state = timeline === null ? null : latestState(timeline.steps);
   const accounted = timeline === null ? null : account(timeline.steps, timeline.attemptsStartAt);
   const statistic = { content: { fontSize: token.fontSizeHeading4 } };
+  // the fact that draws the steps the latest attempt ran, when it ran any after its arrival
+  const latestRoute = ({ attempts }: Account) => {
+    const latest = attempts.at(-1);
+    const steps = latest === undefined || timeline === null ? [] : ranSteps(texts, latest, timeline.runs);
+    if (latest === undefined || steps.length === 0) return [];
+    return [{ key: 'route', label: t('messages.route'), span: 2, children: <RoutePicture label={t('messages.route.of', { attempt: latest.attempt })} steps={steps} /> }];
+  };
 
   let body;
   if (load.kind === 'loading') body = <ReadSpinner label={t('messages.loading')} />;
@@ -185,6 +193,7 @@ export function MessageView({ api, id }: MessageViewProps) {
               { key: 'started', label: t('messages.startedAt'), children: timeline.steps.length === 0 ? '-' : instant(texts, byStart(timeline.steps)[0]!.startedAt) },
               { key: 'attempts', label: t('messages.attempts'), children: accounted.attempts.length },
               ...(accounted.otherNanos > 0 ? [{ key: 'other', label: t('messages.otherTime'), children: duration(texts, accounted.otherNanos) }] : []),
+              ...latestRoute(accounted),
             ]}
           />
         )
@@ -207,6 +216,22 @@ export function MessageView({ api, id }: MessageViewProps) {
       {body}
     </Page>
   );
+}
+
+/**
+ * The steps `attempt` ran after its arrival, in order: each recorded step by its name, a failed one marked; and the
+ * steps it ran without recording them, by their names when `runs`, the flow as the node runs it now, names them, else
+ * as one item that says which steps were not recorded.
+ */
+function ranSteps(texts: Texts, { attempt, rows }: Account['attempts'][number], runs: Timeline['runs']): RouteStep[] {
+  return rows.flatMap((row): RouteStep[] => {
+    if (row.kind === 'step') return row.step.step === 0 ? [] : [{ name: row.step.name, failed: row.step.outcome === 'FAILED' }];
+    const span = row.kind === 'unrecorded' ? row : row.then;
+    if (span === undefined) return [];
+    const names = stepNames(runs, attempt, span.from, span.to);
+    if (names !== null) return names.map((name) => ({ name }));
+    return [{ name: texts.t('messages.unrecorded.steps', { count: span.to - span.from + 1, from: span.from, to: span.to }) }];
+  });
 }
 
 /** The steps by attempt, then by step. */
