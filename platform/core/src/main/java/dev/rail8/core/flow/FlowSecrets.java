@@ -297,7 +297,7 @@ public final class FlowSecrets {
      * {@link RunStoppedException}. Otherwise the failure is a copy: a {@link NackException} stays one with the same retry
      * answer, a {@link Fault} keeps its kind, any other failure stays unclassified, and every link of its causes and
      * suppressed failures is copied the same way, each with its class name shown and its stack frames kept. A failure's
-     * phrase is kept on its copy, scrubbed the same way, and so is the scheme it was stamped with ({@link Stamps}).
+     * phrase is kept on its copy, scrubbed the same way, and so is the scheme of the adapter it came out of.
      */
     Stage scrubbing(Stage stage) {
         Objects.requireNonNull(stage, "stage");
@@ -494,7 +494,7 @@ public final class FlowSecrets {
     /** A copy of an unclassified failure: its class name, its message and its phrase, values replaced. */
     static class ScrubbedException extends RuntimeException implements Phrased {
         private final String type;
-        private final Phrase phrase;
+        private final transient Phrase phrase;
 
         ScrubbedException(String type, String message, Phrase phrase) {
             super(message);
