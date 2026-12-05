@@ -45,6 +45,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -83,6 +84,12 @@ import java.util.stream.Stream;
  *       is the runs'; an accepted run that never reached the partner was dropped and counts as an error. The record adds
  *       {@code drainTailMs} (the last 202 → the last message recorded) and {@code commitsPerMessage} and
  *       {@code walSyncsPerMessage} as an ack record does.</li>
+ *   <li>{@code exclusive}, {@code exclusive-mixed} and {@code exclusive-fenced}: the at-least-once flow {@code feed} from the
+ *       bench's own input that receives on one node at a time ({@link FeedAdapter}), whose messages the bench pushes until the
+ *       flow accepts each: alone, beside the http input with half the messages and half the concurrency each, and the same with
+ *       the node's fence closed once a third into the feed's messages. The record is the feed input's window, as an ack record
+ *       is, with the deliveries and arrivals refused {@code BUSY}, and the http input's window beside it
+ *       ({@link Harness#exclusive}).</li>
  * </ul>
  * The flow is {@code [xslt or mapping?, to partner]} ({@code --step}; xslt and mapping send a ~100 KB generated invoice and turn
  * it into the same partner invoice, passthrough sends a one-line one)
@@ -152,7 +159,15 @@ public final class NodeBenchMain {
      * What a run measures; the CLI name is the lower-case name. {@code ECHO} (CORE-15) is the open loop's self-test: the open
      * loop straight at the raw echo, no node and no Postgres — the harness' own ceiling; it needs {@code --rate}.
      */
-    public enum Scenario { SYNC, ACK, WORKER, AT_MOST_ONCE, ECHO }
+    public enum Scenario {
+        SYNC, ACK, WORKER, AT_MOST_ONCE, ECHO,
+        /** The bench's own input that receives on one node at a time ({@link FeedAdapter}), at-least-once, alone. */
+        EXCLUSIVE,
+        /** That input beside the at-least-once http input, half the concurrency each: the intake's groups mix members of both. */
+        EXCLUSIVE_MIXED,
+        /** The same as {@code EXCLUSIVE_MIXED}, the node's fence closed once for {@link #FENCE_STALL} a third into the window. */
+        EXCLUSIVE_FENCED
+    }
 
     /** The flow's {@code recording.payload}; the CLI name is the lower-case name with a dash. */
     public enum Recording { KEEP, METADATA_ONLY }
@@ -190,6 +205,17 @@ public final class NodeBenchMain {
                     commit, "off");
         }
     }
+
+    /**
+     * How long the fenced scenario holds the node's own {@code nodes} row locked against its renewals; with its lease of
+     * {@link #FENCED_LEASE} the fence closes half a lease after the last renewal sent before the lock, and opens again with the
+     * first one after it.
+     */
+    static final Duration FENCE_STALL = Duration.ofSeconds(3);
+    /** The node's lease in the fenced scenario, renewed every quarter of it; every other scenario keeps the node's default. */
+    static final Duration FENCED_LEASE = Duration.ofSeconds(1);
+    /** How long the warm-up waits for the feed input's first generation: its holding is granted at the node's next tick. */
+    static final Duration FEED_LIVE = Duration.ofSeconds(60);
 
     /** The flow's and the partner's max body. */
     static final long MAX_BODY_BYTES = 1024 * 1024;
@@ -316,6 +342,9 @@ public final class NodeBenchMain {
             throw new IllegalArgumentException("--db '" + db + "' does not name a bench database (its name contains 'bench'): the run truncates every table in it");
         }
         int concurrency = Integer.parseInt(a.getOrDefault("concurrency", "64"));
+        if (beside(scenario) && concurrency < 2) {
+            throw new IllegalArgumentException("--scenario " + cli(scenario) + " splits --concurrency between two inputs: it needs at least 2, was " + concurrency);
+        }
         String limit = a.get("max-in-flight");
         int maxInFlight = limit == null ? defaultInFlight(scenario, concurrency) : positive("max-in-flight", limit);
         return new Options(scenario, recording, step, Integer.parseInt(a.getOrDefault("messages", "20000")),
@@ -344,8 +373,9 @@ public final class NodeBenchMain {
             if (scenario == Scenario.ECHO) throw new IllegalArgumentException("--scenario echo is the open loop's self-test: it needs --rate");
             return null;
         }
-        if (scenario == Scenario.WORKER) {
-            throw new IllegalArgumentException("--rate '" + raw + "' is open loop: the worker scenario runs closed loop only (ack, sync, at-most-once or echo take --rate)");
+        if (scenario == Scenario.WORKER || exclusive(scenario)) {
+            throw new IllegalArgumentException("--rate '" + raw + "' is open loop: the " + cli(scenario)
+                    + " scenario runs closed loop only (ack, sync, at-most-once or echo take --rate)");
         }
         int rate;
         try {
@@ -382,6 +412,16 @@ public final class NodeBenchMain {
     static String cpuSampling(String raw) {
         NodeConfig.from(Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-bench", "RAIL8_CPU_SAMPLING", raw));
         return raw;
+    }
+
+    /** Whether {@code scenario} drives the feed input ({@link FeedAdapter}). */
+    static boolean exclusive(Scenario scenario) {
+        return scenario == Scenario.EXCLUSIVE || beside(scenario);
+    }
+
+    /** Whether {@code scenario} drives the feed input and the http input at once. */
+    static boolean beside(Scenario scenario) {
+        return scenario == Scenario.EXCLUSIVE_MIXED || scenario == Scenario.EXCLUSIVE_FENCED;
     }
 
     /** The flow's in-flight limit when {@code --max-in-flight} is not given (see the class comment). */
@@ -455,17 +495,24 @@ public final class NodeBenchMain {
         JsonObject measured;
         List<StepFactory> steps = new ArrayList<>(xml.steps());
         steps.add(new MappingStepFactory());
-        Node node = Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx)), steps,
-                xml.languages());
+        FeedAdapter feed = new FeedAdapter();
+        Node node = Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx), AdapterComponent.begun(feed, ctx)),
+                steps, xml.languages());
         try {
             int admin = node.adminPort();
             h.deploy(admin, commit(repos, benchPackage(o, echo.actualPort())));
             long failuresAtStart = h.snapshotWriteFailures(admin);
-            int warmupFailed = h.load(in, IN_PATH, o.warmup()).failed();
+            int warmupFailed = exclusive(o.scenario()) && !beside(o.scenario()) ? 0 : h.load(in, IN_PATH, o.warmup()).failed();
             int warmedUp = o.warmup() - warmupFailed;
+            if (exclusive(o.scenario())) {
+                int feedFailed = feed.push(o.warmup(), o.concurrency(), body, FEED_LIVE, new AtomicLong()).window().failed();
+                warmupFailed += feedFailed;
+                warmedUp += o.warmup() - feedFailed;
+            }
             h.settle(warmedUp, failuresAtStart, DRAIN, h.probe(admin));
-            measured = (o.open() == null ? h.measure(warmedUp, admin, receipts::get) : h.open(warmedUp, admin, receipts))
-                    .put("warmupFailed", warmupFailed)   // settled too: the node stops with nothing in flight
+            JsonObject window = exclusive(o.scenario()) ? h.exclusive(warmedUp, admin, feed)
+                    : o.open() == null ? h.measure(warmedUp, admin, receipts::get) : h.open(warmedUp, admin, receipts);
+            measured = window.put("warmupFailed", warmupFailed)   // settled too: the node stops with nothing in flight
                     .put("cpu", h.cpu(admin));
         } finally {
             node.close();   // flushes the message store: its rows are in before the record is written
@@ -553,6 +600,10 @@ public final class NodeBenchMain {
             }
             return 0;
         }
+        if (cli(Scenario.EXCLUSIVE_FENCED).equals(record.getString("scenario")) && record.getLong("refusedBusy", 0L) == 0) {
+            System.err.println("the fence refused no delivery of the feed input: the run measured no fenced member");
+            return 3;
+        }
         int failed = record.getInteger("failed");
         if (failed > 0) {
             System.err.println(failed + " of " + record.getInteger("messages") + " failed; first: " + record.getString("firstFailure"));
@@ -590,7 +641,7 @@ public final class NodeBenchMain {
      * items).
      */
     private static NodeConfig nodeConfig(Options o, Path data, Path repos, int echo, int in) {
-        return NodeConfig.from(Map.ofEntries(Map.entry("RAIL8_ENV", "dev"), Map.entry("RAIL8_NODE_ID", "node-bench"),
+        Map<String, String> env = new HashMap<>(Map.ofEntries(Map.entry("RAIL8_ENV", "dev"), Map.entry("RAIL8_NODE_ID", "node-bench"),
                 Map.entry("RAIL8_JOURNAL_KEY", JOURNAL_KEY), Map.entry("RAIL8_SECRETS_KEY", SECRETS_KEY), Map.entry("RAIL8_GIT_BASE", gitBase(repos)),
                 Map.entry("RAIL8_ADMIN_PORT", "0"), Map.entry("RAIL8_PEER_PORT", "0"), Map.entry("RAIL8_HTTP_PORT", String.valueOf(in)),
                 Map.entry("RAIL8_DATA_DIR", data.toString()),
@@ -598,6 +649,11 @@ public final class NodeBenchMain {
                 Map.entry("RAIL8_PG_PORT", String.valueOf(o.port())), Map.entry("RAIL8_PG_DATABASE", o.db()), Map.entry("RAIL8_PG_USER", o.user()),
                 Map.entry("RAIL8_PG_PASSWORD", o.password()), Map.entry("RAIL8_CPU_SAMPLING", o.cpuSampling()),
                 Map.entry("RAIL8_TARGET_LIMITS", "http://127.0.0.1:" + echo + "=" + (o.scenario() == Scenario.SYNC ? o.concurrency() : inFlight(o)))));
+        if (o.scenario() == Scenario.EXCLUSIVE_FENCED) {
+            env.put("RAIL8_NODE_LEASE", FENCED_LEASE.toString());
+            env.put("RAIL8_NODE_LEASE_RENEW", FENCED_LEASE.dividedBy(4).toString());
+        }
+        return NodeConfig.from(env);
     }
 
     /** An invoice of at least one line, grown by lines until it holds {@code atLeast} bytes. */
@@ -614,7 +670,9 @@ public final class NodeBenchMain {
 
     /**
      * The bench package's files by their paths: the in endpoint at {@value #IN_PATH} on the node's HTTP port, the partner at the echo, and the flow {@code bench}
-     * — sync for the sync scenario, at-most-once for at-most-once, else at-least-once — with the run's recording level and payload and its steps.
+     * — sync for the sync scenario, at-most-once for at-most-once, else at-least-once — with the run's recording level and payload and its steps;
+     * the exclusive scenarios add the endpoint {@code feed} of the {@link FeedAdapter}, its place {@code bench}, and the flow {@code feed}
+     * from it, the same as {@code bench} but for its endpoint.
      */
     static Map<String, byte[]> benchPackage(Options o, int echo) throws IOException {
         Map<String, byte[]> files = new TreeMap<>();
@@ -628,7 +686,24 @@ public final class NodeBenchMain {
         if (o.step() == Step.XSLT) steps.add(new JsonObject().put("type", "xslt").put("name", "transform").put("stylesheet", "flows/transform.xsl"));
         if (o.step() == Step.MAPPING) steps.add(new JsonObject().put("type", "mapping").put("name", "transform").put("mapping", "flows/transform.mapping.json"));
         steps.add(new JsonObject().put("type", "to").put("name", "partner").put("endpoint", "partner"));
-        files.put("flows/bench.yaml", yaml(doc("flow").put("id", "bench").put("version", "0.1.0").put("from", new JsonObject().put("endpoint", "in"))
+        files.put("flows/bench.yaml", yaml(flow(o, "bench", "in", steps)));
+        if (exclusive(o.scenario())) {
+            files.put("endpoints/feed.yaml", yaml(doc("endpoint").put("id", "feed").put("scheme", FeedAdapter.TYPE).put("direction", "in")
+                    .put("config", new JsonObject().put(FeedAdapter.PLACE.name(), "bench"))));
+            files.put("flows/feed.yaml", yaml(flow(o, "feed", "feed", steps)));
+        }
+        files.put("flows/transform.xsl", STYLESHEET.getBytes(StandardCharsets.UTF_8));
+        for (String file : MAPPING_FILES) {
+            try (InputStream in = Objects.requireNonNull(NodeBenchMain.class.getResourceAsStream("mapping/" + file), file)) {
+                files.put(file, in.readAllBytes());
+            }
+        }
+        return files;
+    }
+
+    /** The flow {@code id} from the endpoint {@code from} through {@code steps}, as the run's scenario, recording and limits set it. */
+    static JsonObject flow(Options o, String id, String from, JsonArray steps) {
+        return doc("flow").put("id", id).put("version", "0.1.0").put("from", new JsonObject().put("endpoint", from))
                 .put("delivery", new JsonObject().put("mode", switch (o.scenario()) {
                     case SYNC -> "sync";
                     case AT_MOST_ONCE -> "at-most-once";
@@ -637,14 +712,7 @@ public final class NodeBenchMain {
                 .put("recording", new JsonObject().put("level", o.recordingLevel() == RecordingLevel.NONE ? "off" : "all")
                         .put("payload", cli(o.recording())))
                 .put("limits", new JsonObject().put("maxBodyBytes", MAX_BODY_BYTES).put("maxInFlight", inFlight(o)))
-                .put("steps", steps)));
-        files.put("flows/transform.xsl", STYLESHEET.getBytes(StandardCharsets.UTF_8));
-        for (String file : MAPPING_FILES) {
-            try (InputStream in = Objects.requireNonNull(NodeBenchMain.class.getResourceAsStream("mapping/" + file), file)) {
-                files.put(file, in.readAllBytes());
-            }
-        }
-        return files;
+                .put("steps", steps);
     }
 
     /** {@code repos} as a node's {@code RAIL8_GIT_BASE}: the {@code file://} base the bench's repository {@value #REPOSITORY} is a folder of. */
@@ -907,6 +975,63 @@ public final class NodeBenchMain {
         }
 
         /**
+         * The exclusive scenarios' window, {@code recorded} messages of the node recorded before it: {@code --messages} pushed to
+         * the feed input from {@code --concurrency} threads, or, beside the http input, half of each to each input at once. The
+         * record is the feed input's window ({@code refusedBusy} and {@code arriveBusy} as {@link FeedAdapter.Pushed} counts them),
+         * {@code http} the http input's beside it, and the run's costs over both inputs' messages: throughput
+         * ({@code totalThroughputPerSecond}, both inputs' accepted messages over the longer window), the bench process' CPU and
+         * allocation, the database's commits and WAL syncs. The fenced scenario holds the node's {@code nodes} row locked for
+         * {@link #FENCE_STALL} once the feed input has a third of its messages accepted, so the node's renewals wait and its fence
+         * closes: the feed's members of the intake's groups in flight are refused {@code BUSY} while the http input's save.
+         */
+        JsonObject exclusive(int recorded, int admin, FeedAdapter feed) {
+            boolean beside = beside(o.scenario());
+            int feedMessages = beside ? o.messages() / 2 : o.messages();
+            int httpMessages = o.messages() - feedMessages;
+            int feedConcurrency = beside ? o.concurrency() / 2 : o.concurrency();
+            Counters counted = counters();
+            long failuresAtStart = snapshotWriteFailures(admin);
+            Snapshot before = snapshot();
+            Cost cost = Cost.start();
+            AtomicLong accepted = new AtomicLong();
+            long started = System.nanoTime();
+            FeedAdapter.Pushed pushed;
+            Window http = null;
+            try (ExecutorService sides = Executors.newVirtualThreadPerTaskExecutor()) {
+                java.util.concurrent.Future<Window> load = beside
+                        ? sides.submit(() -> load(in, IN_PATH, httpMessages, accepted(), o.concurrency() - feedConcurrency)) : null;
+                if (o.scenario() == Scenario.EXCLUSIVE_FENCED) sides.execute(() -> stallRenewals(accepted, feedMessages / 3));
+                pushed = feed.push(feedMessages, feedConcurrency, body, FEED_LIVE, accepted);
+                if (load != null) http = load.get();
+            } catch (InterruptedException | ExecutionException failure) {
+                throw new IllegalStateException("the exclusive window failed", failure);
+            }
+            long elapsed = System.nanoTime() - started;
+            int messages = o.messages() - pushed.window().failed() - (http == null ? 0 : http.failed());
+            JsonObject spent = cost.perMessage(Math.max(1, messages));
+            settle(recorded + messages, failuresAtStart, DRAIN, probe(admin));
+            Snapshot after = snapshot();
+            JsonObject json = pushed.window().toJson(feedMessages).put("refusedBusy", pushed.refusedBusy()).put("arriveBusy", pushed.arriveBusy())
+                    .put("totalThroughputPerSecond", messages / (elapsed / 1_000_000_000.0))
+                    .mergeIn(rates(before, after, elapsed)).mergeIn(spent).mergeIn(perMessage(counted, counters(), Math.max(1, messages)));
+            if (http != null) {
+                json.put("http", http.toJson(httpMessages)).put("failed", json.getInteger("failed") + http.failed());
+                if (json.getString("firstFailure") == null) json.put("firstFailure", http.firstFailure());
+            }
+            return json;
+        }
+
+        /**
+         * Once {@code accepted} reached {@code after}, locks the node's own {@code nodes} row against its renewals for
+         * {@link #FENCE_STALL} in a transaction of the bench's pool, then commits; the lock lets a grant's key-share lock pass.
+         */
+        private void stallRenewals(AtomicLong accepted, long after) {
+            while (accepted.get() < after) pause(POLL);
+            pool.withTransaction(conn -> conn.query("select 1 from nodes where node = 'node-bench' for no key update").execute()
+                    .compose(locked -> vertx.timer(FENCE_STALL.toMillis()))).await();
+        }
+
+        /**
          * At-most-once: the 202s and the runs behind them. The window runs from the first request until every message it
          * accepted was recorded, so its throughput is the runs' and its CPU and allocation hold theirs; the latency is every
          * answers'. The record adds {@code drainTailMs}, from the last 202 until the last message was recorded, and the
@@ -1139,6 +1264,11 @@ public final class NodeBenchMain {
          * first error's text is kept.
          */
         Window load(int port, String path, int count, int status) {
+            return load(port, path, count, status, o.concurrency());
+        }
+
+        /** {@link #load(int, String, int, int)} from {@code concurrency} virtual threads. */
+        Window load(int port, String path, int count, int status, int concurrency) {
             LatencyStats latency = new LatencyStats(Math.max(1, count));
             AtomicInteger next = new AtomicInteger();
             AtomicInteger refused = new AtomicInteger();
@@ -1146,7 +1276,7 @@ public final class NodeBenchMain {
             AtomicReference<String> first = new AtomicReference<>();
             long started = System.nanoTime();
             try (ExecutorService senders = Executors.newVirtualThreadPerTaskExecutor()) {
-                for (int c = 0; c < o.concurrency(); c++) {
+                for (int c = 0; c < concurrency; c++) {
                     senders.execute(() -> {
                         for (int i = next.getAndIncrement(); i < count; i = next.getAndIncrement()) {
                             long t0 = System.nanoTime();
