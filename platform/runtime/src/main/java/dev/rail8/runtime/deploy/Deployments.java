@@ -1025,6 +1025,23 @@ public final class Deployments {
     }
 
     /**
+     * A flow deployed here now.
+     *
+     * @param flow its record, as {@link #flows} lists it
+     * @param definition the definition it was built from
+     */
+    public record Running(DeployedFlow flow, FlowDefinition definition) {}
+
+    /**
+     * The flow {@code flowId} ({@code <package>/<flow>}) deployed here now, its record and its definition of one version; empty for
+     * a flow not deployed here. During a deploy, the version listed before it.
+     */
+    public Optional<Running> running(String flowId) {
+        return deployed.values().stream().flatMap(d -> d.flows().stream()).filter(f -> f.id().equals(flowId)).findFirst()
+                .map(f -> new Running(f.listed(), f.recipe().def()));
+    }
+
+    /**
      * Deploys the package at {@code commitOrRef} of {@code repository}, or redeploys it when the package runs already; see the class
      * comment for the order. In {@code dev} and {@code ci} the commit may be a ref ({@code HEAD}, a branch or tag name, or a full name
      * under {@code refs/heads/} or {@code refs/tags/}), resolved in the repository at the fetch. Blocking: on a virtual thread.
