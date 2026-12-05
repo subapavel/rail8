@@ -241,13 +241,13 @@ describe('the session gate', () => {
 });
 
 describe('a screen the caller may not open', () => {
-  test('is disabled in the menu with why, says why on Home, and cannot be chosen in Quick open', async () => {
+  test('is disabled in the menu with why, and cannot be chosen in Quick open', async () => {
     render(() => json(200, ME));
     await expect.element(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
     await expect.element(menuItem('Mappings')).toHaveAttribute('aria-disabled', 'true');
     await expect.element(menuItem('Messages')).not.toHaveAttribute('aria-disabled', 'true');
-    await expect.element(page.getByRole('button', { name: 'Mappings' }).first()).toBeDisabled();
-    await expect.element(page.getByText('Needs the role developer or administrator').first()).toBeVisible();
+    await menuItem('Mappings').hover();
+    await expect.element(page.getByRole('tooltip')).toHaveTextContent('Needs the role developer or administrator');
 
     await button('Quick open').click();
     const dialog = page.getByRole('dialog', { name: 'Quick open' });

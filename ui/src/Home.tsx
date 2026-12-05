@@ -1,59 +1,509 @@
-import { HomeOutlined, LockOutlined } from '@ant-design/icons';
-import { Button, Card, Flex, Typography } from 'antd';
-import { useContext } from 'react';
-import { CertificateAlert } from './CertificateAlert';
+import { HomeOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, Empty, Flex, Row, Space, Statistic, Table, theme, Tooltip, Typography } from 'antd';
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { GitCredentialsAlert } from './GitCredentialsAlert';
-import { msg, say, useText } from './language';
+import { flowWords } from './keys';
+import { instant, msg, useText } from './language';
+import {
+  FAILURES,
+  hourStarts,
+  HOURS,
+  httpOverviewApi,
+  total,
+  type Deployed,
+  type EndingCertificate,
+  type ExpiringToken,
+  type Failure,
+  type MessageStatus,
+  type OverviewApi,
+  type StatusCounts,
+} from './overview';
 import { Page } from './Page';
-import { groupedScreens, RegisteredScreens, type Screen } from './screens';
+import { ReadSpinner } from './ReadSpinner';
+import { ActionIcon, KindIcon, StateTag, UserName, type Status } from './rows';
+import { RegisteredScreens, type Screen } from './screens';
 import { useAccess } from './SessionGate';
 
+/** One part of the overview: not asked for, as for a caller who may not read it; read; or refused, with the reason. */
+type Part<T> = { kind: 'none' } | { kind: 'read'; value: T } | { kind: 'failed'; reason: string };
+
+/** What Home shows, each part as it was read. */
+interface Overview {
+  hours: Part<{ from: Date; to: Date; counts: StatusCounts }[]>;
+  failures: Part<Failure[]>;
+  packages: Part<Deployed[]>;
+  flows: Part<Deployed[]>;
+  unset: Part<number>;
+  tokens: Part<ExpiringToken[]>;
+  certificates: Part<EndingCertificate[]>;
+}
+
+/** The text of each part that names it when it could not be read. */
+const UNREAD: Record<keyof Overview, string> = {
+  hours: 'frame.home.unread.counts',
+  failures: 'frame.home.unread.failures',
+  packages: 'frame.home.unread.packages',
+  flows: 'frame.home.unread.flows',
+  unset: 'frame.home.unread.connections',
+  tokens: 'frame.home.unread.tokens',
+  certificates: 'frame.home.unread.certificates',
+};
+
+/** The statuses in the order Home shows them, each with its word and its meaning in the status vocabulary. */
+const STATUSES: { status: MessageStatus; word: string; meaning: Status }[] = [
+  { status: 'completed', word: 'frame.home.completed', meaning: 'success' },
+  { status: 'failed', word: 'frame.home.failed', meaning: 'error' },
+  { status: 'running', word: 'frame.home.running', meaning: 'processing' },
+  { status: 'cancelled', word: 'frame.home.cancelled', meaning: 'default' },
+];
+
+/** The Messages screen's time range that matches the hours counted, in minutes. */
+const RANGE_MINUTES = String(HOURS * 60);
+
+const BROWSER_CLOCK = () => new Date();
+
+const reasonOf = (failed: unknown) => (failed instanceof Error ? failed.message : String(failed));
+
+/** Reads `read` when `may`; a refusal becomes the part's reason. */
+async function part<T>(may: boolean, read: () => Promise<T>): Promise<Part<T>> {
+  if (!may) return { kind: 'none' };
+  try {
+    return { kind: 'read', value: await read() };
+  } catch (failed) {
+    return { kind: 'failed', reason: reasonOf(failed) };
+  }
+}
+
+/** Reads every part of the overview the caller may read, the counts of each hour that ends at `now`. */
+async function readOverview(api: OverviewApi, may: (action: string) => boolean, now: Date): Promise<Overview> {
+  const starts = hourStarts(now);
+  const messages = may('message.read');
+  const deployments = may('deployment.read');
+  const [hours, failures, packages, flows, unset, tokens, certificates] = await Promise.all([
+    part(messages, () =>
+      Promise.all(
+        starts.slice(0, -1).map(async (from, n) => {
+          const to = starts[n + 1]!;
+          return { from, to, counts: await api.counts(from.toISOString(), to.toISOString()) };
+        }),
+      ),
+    ),
+    part(messages, () => api.failures(starts[0]!.toISOString(), now.toISOString())),
+    part(deployments, () => api.packages()),
+    part(deployments, () => api.flows()),
+    part(deployments, () => api.unsetConnections()),
+    part(may('token.read'), () => api.tokens()),
+    part(may('secret.list'), () => api.certificates()),
+  ]);
+  return { hours, failures, packages, flows, unset, tokens, certificates };
+}
+
+/** Opens the registered screen `id`, or the tab its `focus` names, when the screen is there and takes it. */
+function useOpener(open: (screen: Screen) => void) {
+  const screens = useContext(RegisteredScreens);
+  return useCallback(
+    (id: string, focus?: Record<string, string>) => {
+      const screen = screens.find((entry) => entry.id === id);
+      const shown = screen && focus ? (screen.focus?.(focus) ?? null) : screen;
+      if (shown) open(shown);
+    },
+    [screens, open],
+  );
+}
+
+/** A section of Home: a card with its title as a heading of level 2, named by it as a region. */
+function Section({ title, extra, children }: { title: string; extra?: ReactNode; children: ReactNode }) {
+  return (
+    <Card role="region" aria-label={title} title={<h2>{title}</h2>} extra={extra} className="rail8-fill-height">
+      {children}
+    </Card>
+  );
+}
+
+/** A number as a link that opens what it counts, named by its word and the number; marked "at least" when it is a lower bound. */
+function CountLink({ word, value, atLeast, onOpen }: { word: string; value: number; atLeast?: boolean; onOpen: () => void }) {
+  const texts = useText();
+  const { t } = texts;
+  const number = texts.intl.formatNumber(value);
+  return (
+    <Button type="link" className="rail8-link rail8-count" aria-label={t(atLeast ? 'frame.home.count.atLeast' : 'frame.home.count', { name: word, value: number })} onClick={onOpen}>
+      {atLeast ? t('frame.home.atLeast', { value: number }) : number}
+    </Button>
+  );
+}
+
+/** The counts of the hours as stacked bars, one per hour, each naming its hour and its counts in its tooltip. */
+function HourBars({ hours }: { hours: { from: Date; to: Date; counts: StatusCounts }[] }) {
+  const texts = useText();
+  const { t } = texts;
+  const { token } = theme.useToken();
+  const colours: Record<MessageStatus, string> = {
+    completed: token.colorSuccess,
+    failed: token.colorError,
+    running: token.colorPrimary,
+    cancelled: token.colorTextQuaternary,
+  };
+  const sums = hours.map(({ counts }) => counts.completed + counts.failed + counts.running + counts.cancelled);
+  const highest = Math.max(...sums);
+  const time = (at: Date) => texts.intl.formatTime(at, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+  const height = token.controlHeightLG * 3;
+  return (
+    <Flex vertical gap="small">
+      <Flex role="list" aria-label={t('frame.home.perHour')} align="flex-end" gap={token.marginXXS} style={{ height }}>
+        {hours.map(({ from, to, counts }, n) => {
+          const label = t(counts.since === null ? 'frame.home.hour' : 'frame.home.hour.atLeast', {
+            from: time(from),
+            to: time(to),
+            completed: texts.intl.formatNumber(counts.completed),
+            failed: texts.intl.formatNumber(counts.failed),
+            running: texts.intl.formatNumber(counts.running),
+            cancelled: texts.intl.formatNumber(counts.cancelled),
+          });
+          return (
+            <Tooltip key={from.toISOString()} title={label}>
+              <Flex role="listitem" aria-label={label} tabIndex={0} vertical justify="flex-end" gap={2} className="rail8-bar" style={{ height: '100%' }}>
+                {STATUSES.filter(({ status }) => counts[status] > 0)
+                  .reverse()
+                  .map(({ status }, i) => (
+                    <div
+                      key={status}
+                      style={{
+                        height: `${(counts[status] / highest) * 100}%`,
+                        minHeight: 2,
+                        background: colours[status],
+                        borderRadius: i === 0 ? `${token.borderRadiusSM}px ${token.borderRadiusSM}px 0 0` : 0,
+                      }}
+                    />
+                  ))}
+                {sums[n] === 0 && <div style={{ height: 1, background: token.colorBorderSecondary }} />}
+              </Flex>
+            </Tooltip>
+          );
+        })}
+      </Flex>
+      <Flex justify="space-between">
+        {hours
+          .filter((_, n) => n % 6 === 0)
+          .map(({ from }) => (
+            <Typography.Text key={from.toISOString()} type="secondary">
+              {time(from)}
+            </Typography.Text>
+          ))}
+        <Typography.Text type="secondary">{t('frame.home.now')}</Typography.Text>
+      </Flex>
+    </Flex>
+  );
+}
+
+/** The messages of the last hours: a count per status, each opening those messages, above the bars of each hour. */
+function MessagesSection({ hours, show }: { hours: Part<{ from: Date; to: Date; counts: StatusCounts }[]>; show: (id: string, focus?: Record<string, string>) => void }) {
+  const texts = useText();
+  const { t } = texts;
+  const title = t('frame.home.messages', { hours: HOURS });
+  if (hours.kind === 'none') return null;
+  if (hours.kind === 'failed') {
+    return (
+      <Section title={title}>
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('frame.home.unread.short')} />
+      </Section>
+    );
+  }
+  const sum = total(hours.value.map(({ counts }) => counts));
+  const none = STATUSES.every(({ status }) => sum[status] === 0);
+  return (
+    <Section title={title}>
+      <Flex vertical gap="large">
+        <Row gutter={[16, 16]}>
+          {STATUSES.map(({ status, word, meaning }) => (
+            <Col key={status} xs={12} md={6}>
+              <Statistic
+                title={<StateTag status={meaning} text={t(word)} />}
+                value={sum[status]}
+                formatter={() => (
+                  <CountLink word={t(word)} value={sum[status]} atLeast={sum.since !== null} onOpen={() => show('messages', { status, minutes: RANGE_MINUTES })} />
+                )}
+              />
+            </Col>
+          ))}
+        </Row>
+        {none ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('frame.home.messages.none', { hours: HOURS })} /> : <HourBars hours={hours.value} />}
+      </Flex>
+    </Section>
+  );
+}
+
+/** The newest failed messages, each by its arrival, which opens it, its flow and its business keys. */
+function FailuresSection({ failures, show }: { failures: Part<Failure[]>; show: (id: string, focus?: Record<string, string>) => void }) {
+  const texts = useText();
+  const { t } = texts;
+  if (failures.kind === 'none') return null;
+  return (
+    <Section title={t('frame.home.failures')}>
+      <Table<Failure>
+        size="small"
+        rowKey="id"
+        pagination={false}
+        dataSource={failures.kind === 'read' ? failures.value.slice(0, FAILURES) : []}
+        locale={{
+          emptyText: (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={failures.kind === 'read' ? t('frame.home.failures.none', { hours: HOURS }) : t('frame.home.unread.short')} />
+          ),
+        }}
+        columns={[
+          {
+            title: t('frame.home.arrived'),
+            key: 'arrived',
+            className: 'rail8-nowrap',
+            render: (_, row) => (
+              <Button type="link" className="rail8-link" onClick={() => show('messages', { message: row.id })}>
+                {instant(texts, row.startedAt)}
+              </Button>
+            ),
+          },
+          { title: t('frame.home.flow'), key: 'flow', render: (_, row) => flowWords(texts, row.flow) },
+          {
+            title: t('frame.home.keys'),
+            key: 'keys',
+            render: (_, row) =>
+              Object.keys(row.keys).length === 0
+                ? '-'
+                : Object.entries(row.keys)
+                    .map(([name, value]) => `${name}=${value}`)
+                    .join(', '),
+          },
+        ]}
+      />
+    </Section>
+  );
+}
+
+/** How many of `items` are in `state`. */
+const inState = (items: Deployed[], state: Deployed['state']) => items.filter((item) => item.state === state).length;
+
+/** A count of the Deployed section, or `-` when its part could not be read. */
+function DeployedCount({ word, read, onOpen }: { word: string; read: Part<number>; onOpen: () => void }) {
+  return <Statistic title={word} value={read.kind === 'read' ? read.value : '-'} formatter={read.kind === 'read' ? () => <CountLink word={word} value={read.value} onOpen={onOpen} /> : undefined} />;
+}
+
+/** What the node runs, with what failed to start, and the connections of its environment that have no value set. */
+function DeployedSection({ overview, show }: { overview: Overview; show: (id: string) => void }) {
+  const { t } = useText();
+  const { packages, flows, unset } = overview;
+  if (packages.kind === 'none') return null;
+  const count = (items: Part<Deployed[]>): Part<number> => (items.kind === 'read' ? { kind: 'read', value: items.value.length } : items.kind === 'failed' ? items : { kind: 'none' });
+  const states: ReactNode[] = [];
+  if (packages.kind === 'read' && inState(packages.value, 'FAILED') > 0) {
+    states.push(<StateTag key="packages" status="error" text={t('frame.home.packages.failed', { count: inState(packages.value, 'FAILED') })} />);
+  }
+  if (flows.kind === 'read' && inState(flows.value, 'FAILED') > 0) {
+    states.push(<StateTag key="failed" status="error" text={t('frame.home.flows.failed', { count: inState(flows.value, 'FAILED') })} />);
+  }
+  if (flows.kind === 'read' && inState(flows.value, 'RESTARTING') > 0) {
+    states.push(<StateTag key="restarting" status="processing" text={t('frame.home.flows.restarting', { count: inState(flows.value, 'RESTARTING') })} />);
+  }
+  const nothing = packages.kind === 'read' && packages.value.length === 0;
+  return (
+    <Section title={t('frame.home.deployed')}>
+      <Flex vertical gap="large">
+        {nothing ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('frame.home.packages.none')} />
+        ) : (
+          <Row gutter={[16, 16]}>
+            <Col span={12}>
+              <DeployedCount word={t('frame.home.packages')} read={count(packages)} onOpen={() => show('packages')} />
+            </Col>
+            <Col span={12}>
+              <DeployedCount word={t('frame.home.flows')} read={count(flows)} onOpen={() => show('packages')} />
+            </Col>
+          </Row>
+        )}
+        {states.length > 0 && <Flex wrap gap="small">{states}</Flex>}
+        <DeployedCount word={t('frame.home.connections.unset')} read={unset} onOpen={() => show('systems')} />
+      </Flex>
+    </Section>
+  );
+}
+
+/** One row of the Expires soon section: a key pair's certificate or a token. */
+type Expiring = { kind: 'keyPair'; name: string; user?: undefined; at: string; ended: boolean } | { kind: 'token'; name: string; user: string; at: string; ended: false };
+
+/** The certificates that end within 30 days or have ended, and the tokens that expire within 14 days, soonest first. */
+function ExpiresSection({ overview, show }: { overview: Overview; show: (id: string) => void }) {
+  const texts = useText();
+  const { t } = texts;
+  const { tokens, certificates } = overview;
+  if (tokens.kind === 'none' && certificates.kind === 'none') return null;
+  const rows: Expiring[] = [
+    ...(certificates.kind === 'read' ? certificates.value.map((c): Expiring => ({ kind: 'keyPair', name: c.name, at: c.notAfter, ended: c.certificate === 'ended' })) : []),
+    ...(tokens.kind === 'read' ? tokens.value.map((token): Expiring => ({ kind: 'token', name: token.name, user: token.user, at: token.expiresAt, ended: false })) : []),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+  const unread = tokens.kind === 'failed' || certificates.kind === 'failed';
+  return (
+    <Section title={t('frame.home.expires')}>
+      <Table<Expiring>
+        size="small"
+        rowKey={(row) => `${row.kind}:${row.user ?? ''}:${row.name}`}
+        pagination={false}
+        dataSource={rows}
+        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(unread ? 'frame.home.unread.short' : 'frame.home.expires.none')} /> }}
+        columns={[
+          {
+            title: t('frame.home.name'),
+            key: 'name',
+            render: (_, row) => (
+              <Space size="small">
+                <Tooltip title={t(row.kind === 'keyPair' ? 'frame.home.kind.keyPair' : 'frame.home.kind.token')}>
+                  <span role="img" aria-label={t(row.kind === 'keyPair' ? 'frame.home.kind.keyPair' : 'frame.home.kind.token')}>
+                    <KindIcon kind={row.kind} />
+                  </span>
+                </Tooltip>
+                <Button type="link" className="rail8-link" onClick={() => show(row.kind === 'keyPair' ? 'secrets' : 'tokens')}>
+                  {row.name}
+                </Button>
+              </Space>
+            ),
+          },
+          { title: t('frame.home.user'), key: 'user', className: 'rail8-nowrap', render: (_, row) => (row.user === undefined ? '-' : <UserName name={row.user} />) },
+          { title: t('frame.home.ends'), key: 'ends', className: 'rail8-nowrap', render: (_, row) => instant(texts, row.at) },
+          {
+            title: t('frame.home.state'),
+            key: 'state',
+            className: 'rail8-nowrap',
+            render: (_, row) => <StateTag status={row.ended ? 'error' : 'warning'} text={t(row.ended ? 'frame.home.ended' : 'frame.home.ending')} />,
+          },
+        ]}
+      />
+    </Section>
+  );
+}
+
+/** The parts that could not be read, each with its reason, and Try again. */
+function Unread({ overview, again }: { overview: Overview; again: () => void }) {
+  const texts = useText();
+  const { t } = texts;
+  const failed = (Object.keys(UNREAD) as (keyof Overview)[]).flatMap((name) => {
+    const read = overview[name];
+    return read.kind === 'failed' ? [{ name, reason: read.reason }] : [];
+  });
+  if (failed.length === 0) return null;
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      title={t('frame.home.unread')}
+      description={
+        <ul>
+          {failed.map(({ name, reason }) => (
+            <li key={name}>{t(UNREAD[name], { reason })}</li>
+          ))}
+        </ul>
+      }
+      action={
+        <Button size="small" icon={<ActionIcon name="refresh" />} onClick={again}>
+          {t('frame.tryAgain')}
+        </Button>
+      }
+    />
+  );
+}
+
+/** Whether `overview` holds no part the caller may read. */
+const nothingAllowed = (overview: Overview) => Object.values(overview).every((read: Part<unknown>) => read.kind === 'none');
+
 /**
- * The first page: the warning while the node's git credentials are refused, the warning of key pairs whose certificate
- * ends within 30 days or has ended, then a card for each group of screens, each screen
- * with its name, which opens it, and what it is for. A screen the caller may not open is disabled, and says why.
+ * The first page, an overview of the node: the warning while its git credentials are refused; the messages that arrived
+ * in the last 24 hours, counted in each status and drawn hour by hour; the latest failures; the packages and flows it
+ * runs and the connections not set; and the certificates and tokens that end soon. Each part shows only to a caller who
+ * may read it, every number opens the screen that shows what it counts, and Refresh reads it all again up to now.
  */
-function Home({ open }: { open: (screen: Screen) => void }) {
-  const screens = useContext(RegisteredScreens).filter((entry) => entry.id !== home.id);
+function Home({ api, now, open }: { api: OverviewApi; now: () => Date; open: (screen: Screen) => void }) {
   const access = useAccess();
   const texts = useText();
+  const { t } = texts;
+  const show = useOpener(open);
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [asked, setAsked] = useState(0);
+  // the access is asked once per read: a change of role reads again
+  const allowed = useMemo(
+    () => ['message.read', 'deployment.read', 'token.read', 'secret.list'].filter((action) => access(action) === true).join(' '),
+    [access],
+  );
+
+  useEffect(() => {
+    let live = true;
+    void readOverview(api, (action) => allowed.split(' ').includes(action), now()).then((read) => {
+      if (live) setOverview(read);
+    });
+    return () => {
+      live = false;
+    };
+  }, [api, now, allowed, asked]);
+
+  const again = () => {
+    setOverview(null);
+    setAsked((n) => n + 1);
+  };
+
   return (
-    <Page title={texts.t('frame.home')} content={texts.t('frame.home.content')}>
+    <Page
+      title={t('frame.home')}
+      extra={[
+        <Button key="refresh" icon={<ActionIcon name="refresh" />} onClick={again}>
+          {t('frame.refresh')}
+        </Button>,
+      ]}
+    >
       <Flex vertical gap="large">
         <GitCredentialsAlert />
-        <CertificateAlert />
-        {Array.from(groupedScreens(screens), ([key, { group, entries }]) => (
-          <Card key={key} title={<h2>{say(texts, group)}</h2>}>
-            {entries.map((screen) => {
-              const may = access(screen.action);
-              const title = say(texts, screen.title);
-              return (
-                <Card.Grid key={screen.id} className="rail8-launch">
-                  <Flex vertical gap="small" align="flex-start">
-                    <Button type="link" className="rail8-link" aria-label={title} icon={screen.icon} disabled={may !== true} onClick={() => open(screen)}>
-                      {title}
-                    </Button>
-                    {screen.description && <Typography.Text type="secondary">{say(texts, screen.description)}</Typography.Text>}
-                    {may !== true && (
-                      <Typography.Text type="secondary">
-                        <LockOutlined aria-hidden /> {may}
-                      </Typography.Text>
-                    )}
-                  </Flex>
-                </Card.Grid>
-              );
-            })}
-          </Card>
-        ))}
+        {overview === null ? (
+          <Flex justify="center">
+            <ReadSpinner label={t('frame.home.reading')} />
+          </Flex>
+        ) : nothingAllowed(overview) ? (
+          <Empty description={<h2>{t('frame.home.nothing')}</h2>} />
+        ) : (
+          <>
+            <Unread overview={overview} again={again} />
+            <Row gutter={[16, 16]}>
+              {overview.hours.kind !== 'none' && (
+                <Col xs={24} xl={16}>
+                  <MessagesSection hours={overview.hours} show={show} />
+                </Col>
+              )}
+              {overview.packages.kind !== 'none' && (
+                <Col xs={24} xl={8}>
+                  <DeployedSection overview={overview} show={show} />
+                </Col>
+              )}
+              {overview.failures.kind !== 'none' && (
+                <Col xs={24} xl={12}>
+                  <FailuresSection failures={overview.failures} show={show} />
+                </Col>
+              )}
+              {(overview.tokens.kind !== 'none' || overview.certificates.kind !== 'none') && (
+                <Col xs={24} xl={12}>
+                  <ExpiresSection overview={overview} show={show} />
+                </Col>
+              )}
+            </Row>
+          </>
+        )}
       </Flex>
     </Page>
   );
 }
 
-export const home: Screen = {
-  id: 'home',
-  title: msg('frame.home'),
-  group: msg('frame.group.overview'),
-  icon: <HomeOutlined />,
-  render: (open) => <Home open={open} />,
-};
+/** Home over `api`, with `now` the time the hours it counts end at (the browser's clock by default). */
+export function homeScreen(api: OverviewApi, now: () => Date = BROWSER_CLOCK): Screen {
+  return {
+    id: 'home',
+    title: msg('frame.home'),
+    group: msg('frame.group.overview'),
+    icon: <HomeOutlined />,
+    render: (open) => <Home api={api} now={now} open={open} />,
+  };
+}
+
+/** Home over the node's admin API. */
+export const home: Screen = homeScreen(httpOverviewApi());
+

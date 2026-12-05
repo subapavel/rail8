@@ -15,10 +15,12 @@ export interface MessageListProps {
   onOpen: (id: string) => void;
   /** The time the list's range ends at; the browser's clock by default. */
   now?: () => Date;
+  /** The time range and the status the list opens on, and Reset goes back to; the last hour of every status by default. */
+  initial?: { minutes?: number; status?: Status };
 }
 
 /** The time ranges to choose from, each ending now. */
-const RANGES = [
+export const RANGES = [
   { label: msg('messages.range.minutes', { count: 15 }), minutes: 15 },
   { label: msg('messages.range.hour'), minutes: 60 },
   { label: msg('messages.range.hours', { count: 24 }), minutes: 24 * 60 },
@@ -96,7 +98,7 @@ export function StatusBadge({ status }: { status: string }) {
  * and the business key and step name, which only search; the flow picks from `flows`, and the id opens the message.
  * They stay the same while `texts` and `flows` do, so the search form keeps its fields.
  */
-function columnsIn(texts: Texts, flows: Flows): ProColumns<Listed, 'text'>[] {
+function columnsIn(texts: Texts, flows: Flows, start: Filters): ProColumns<Listed, 'text'>[] {
   const { t } = texts;
   // each field carries its name itself: the colon the form draws after a label would be part of it
   const select = { allowClear: false, virtual: false };
@@ -106,7 +108,7 @@ function columnsIn(texts: Texts, flows: Flows): ProColumns<Listed, 'text'>[] {
       dataIndex: 'minutes',
       hideInTable: true,
       valueType: 'select',
-      initialValue: DEFAULTS.minutes,
+      initialValue: start.minutes,
       fieldProps: { ...select, 'aria-label': t('messages.range'), options: RANGES.map(({ minutes, label }) => ({ value: minutes, label: say(texts, label) })) },
     },
     {
@@ -120,7 +122,7 @@ function columnsIn(texts: Texts, flows: Flows): ProColumns<Listed, 'text'>[] {
       title: t('messages.flow'),
       dataIndex: 'flow',
       valueType: 'select',
-      initialValue: DEFAULTS.flow,
+      initialValue: start.flow,
       fieldProps: {
         ...select,
         'aria-label': t('messages.flow'),
@@ -133,7 +135,7 @@ function columnsIn(texts: Texts, flows: Flows): ProColumns<Listed, 'text'>[] {
       title: t('messages.status'),
       dataIndex: 'status',
       valueType: 'select',
-      initialValue: DEFAULTS.status,
+      initialValue: start.status,
       className: 'rail8-nowrap',
       fieldProps: { ...select, 'aria-label': t('messages.status'), options: [{ label: t('messages.status.all'), value: '' }, ...STATUSES.map(({ value, label }) => ({ value, label: say(texts, label) }))] },
       render: (_, row) => <StatusBadge status={row.status} />,
@@ -172,18 +174,23 @@ function MessageLink({ id }: { id: string }) {
 /** The filters the search form holds. */
 const filtersOf = (values: Partial<Filters>): Filters => ({ ...DEFAULTS, ...values });
 
+/** The filters a list opens on: the defaults with `initial`'s range and status. */
+const startOf = (initial: MessageListProps['initial']): Filters => ({ ...DEFAULTS, ...initial });
+
 /**
  * The recent messages on the node, newest first, a page at a time, as a list page: a search form above a card with the
  * table, each message with its id, which opens it in a tab of its own, its start, flow, status, duration and business
- * keys. It opens on the last hour of every flow; the time range, the flow and the status apply when chosen, the business
- * key and the step name with Search, which also reads the list again up to now, as Refresh does; Reset goes back to the
- * last hour of every flow. Under the card's title a strip counts the messages the list shows in each status, under the
+ * keys. It opens on the last hour of every flow, or on `initial`'s range and status; the time range, the flow and the
+ * status apply when chosen, the business key and the step name with Search, which also reads the list again up to now,
+ * as Refresh does; Reset goes back to what it opened on. Under the card's title a strip counts the messages the list shows in each status, under the
  * whole filter but its status, each number marked "at least" when the node counted only the newest of them;
  * choosing a count narrows the list to that status, and choosing it again shows every status. In the card's corner, Open
  * opens the message whose id is typed beside it.
  */
-export function MessageList({ api, onOpen, now = BROWSER_CLOCK }: MessageListProps) {
-  const [filters, setFilters] = useState<Filters>(DEFAULTS);
+export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: MessageListProps) {
+  // the filters it opens on stay those it was first given
+  const [start] = useState(() => startOf(initial));
+  const [filters, setFilters] = useState<Filters>(start);
   const [flows, setFlows] = useState<Flows>({ kind: 'loading' });
   const [result, setResult] = useState<Result>({ kind: 'loading' });
   const [counted, setCounted] = useState<Counted>({ kind: 'loading' });
@@ -194,7 +201,7 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK }: MessageListPro
   // only the answers to the latest read of the list and of the counts are shown
   const latest = useRef(0);
   const latestCounts = useRef(0);
-  const columns = useMemo(() => columnsIn(texts, flows), [texts, flows]);
+  const columns = useMemo(() => columnsIn(texts, flows, start), [texts, flows, start]);
 
   // reads the first page of what `chosen` names and its counts by status, and shows them, unless a later read began
   // meanwhile; an answer without `since` shows no numbers, and a node without the counts' address says so in this
@@ -228,8 +235,8 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK }: MessageListPro
   );
 
   useEffect(() => {
-    read(DEFAULTS);
-  }, [read]);
+    read(start);
+  }, [read, start]);
 
   useEffect(() => {
     api.flows().then(
@@ -329,7 +336,7 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK }: MessageListPro
             }}
             search={{ labelWidth: 'auto', defaultCollapsed: false, searchText: t('messages.search') }}
             onSubmit={(values) => readAgain(filtersOf(values))}
-            onReset={() => readAgain(DEFAULTS)}
+            onReset={() => readAgain(start)}
             tableViewRender={(_, table) => {
               if (result.kind === 'loading') return <ReadSpinner label={t('messages.reading')} />;
               if (result.kind === 'failed')

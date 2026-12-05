@@ -819,5 +819,5 @@ builds on 1a2 and 1b, and the Secrets screen on 1a2.
   - The create form is a component that a connection's form opens as it is, so the Systems screen reuses it.
   - Texts are translated by their codes.
 - **3. The end of a certificate.** `class:B`, labelled `later`, after 1b and the Secrets screen. A key pair whose leaf
-  certificate ends within 30 days is a WARNING once a day and a warning on Home and on the Secrets screen. Partners'
+  certificate ends within 30 days is a WARNING once a day, a row of Expires soon on Home and a warning on the Secrets screen. Partners'
   trusted certificates, when they come, join the same watch.

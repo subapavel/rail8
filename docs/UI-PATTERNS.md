@@ -197,7 +197,7 @@ A kind of object shows its icon before its word (`KindWord`), and the same icon 
 kinds: a flow `ApartmentOutlined`, an endpoint `ApiOutlined`, a mapping `SwapOutlined`, a test `ExperimentOutlined`, a
 package's settings `ProfileOutlined`, its dependency versions `LockOutlined`, a folder's settings `SettingOutlined`, a
 folder `FolderOutlined`, any other file `FileOutlined`, a person `UserOutlined`, a technical account `RobotOutlined`, a
-plain value `FieldStringOutlined`, credentials `IdcardOutlined`, a key pair `FileProtectOutlined`.
+plain value `FieldStringOutlined`, credentials `IdcardOutlined`, a key pair `FileProtectOutlined`, a token `KeyOutlined`.
 
 ## Status vocabulary
 
