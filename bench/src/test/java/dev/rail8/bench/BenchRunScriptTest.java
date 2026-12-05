@@ -40,6 +40,14 @@ class BenchRunScriptTest {
     }
 
     @Test
+    void theExclusiveScenarioRunsTheFeedInputAloneBesideTheHttpInputAndFencedAtSixtyFour() throws Exception {
+        List<List<String>> runs = nodeBenchRuns(run("exclusive"));
+        assertEquals(List.of("exclusive", "exclusive-mixed", "exclusive-fenced"), runs.stream().map(a -> last(a, "--scenario")).toList(), "in order: " + runs);
+        for (List<String> a : runs) assertEquals("64", last(a, "--concurrency"), a.toString());
+        assertEquals(List.of("node-exclusive-c64", "node-exclusive-mixed-c64", "node-exclusive-fenced-c64"), runs.stream().map(a -> last(a, "--name")).toList());
+    }
+
+    @Test
     void theAtMostOnceScenarioRunsTheNodeBenchWithEachRecordingPayload() throws Exception {
         List<List<String>> runs = nodeBenchRuns(run("at-most-once"));
         assertEquals(List.of("keep", "metadata-only"), runs.stream().map(a -> last(a, "--recording")).toList(), "in order: " + runs);

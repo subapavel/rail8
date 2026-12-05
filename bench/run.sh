@@ -12,7 +12,9 @@
 # against in RESULTS.md, D-037; unset → "host:<hostname>", which no baseline matches: set it on purpose,
 # e.g. BENCH_MACHINE="cloud VM, 4 vCPU" on the coordinator's VM), BENCH_SCENARIOS (batched — what runs, space-separated:
 # `batched` the BatchingWriter pair, the CI regression job's; the node bench (NodeBenchMain, P1-10a): `sync` keep and
-# metadata-only against the raw echo, `ack` the at-least-once 202 at c=1, c=8 and c=64, `worker` passthrough, xslt and mapping (the
+# metadata-only against the raw echo, `ack` the at-least-once 202 at c=1, c=8 and c=64, `exclusive` the bench's own input that
+# receives on one node at a time (FeedAdapter, at-least-once) at c=64 alone, beside the http input (half each) and beside it with the
+# node's fence closed once mid-window (node-exclusive-c64, -mixed-c64, -fenced-c64), `worker` passthrough, xslt and mapping (the
 # same ~100 KB invoice to the same partner invoice), each keep and metadata-only, `at-most-once` keep and metadata-only (the 202s and the runs behind them; its 503s stand as the cpu scenario's do), `cpu` (FIX-108) the sync flow passthrough and xslt at c=1 and c=64, each with --cpu-sampling off, PT0.004S and
 # PT0.002S one after the other, BENCH_CPU_ROUNDS (3) rounds, runs named node-cpu-<step>-c<c>-<sampling>-r<round>;
 # BENCH_MESSAGES / BENCH_WARMUP / BENCH_CONCURRENCY apply to every run but ack's and cpu's concurrency), BENCH_COMMIT_DELAY (unset —
@@ -153,7 +155,7 @@ summary() { # name
   local open
   open="$(python3 -c "$OPEN_SUMMARY" "bench/out/$1.json")"
   if [[ -n "$open" ]]; then echo "$1: $open"; return; fi
-  echo "$1: $(python3 -c "import json,sys; j=json.load(open('bench/out/$1.json')); print(f\"{j['throughputPerSecond']:.0f} msg/s, p50 {j['p50Ms']:.2f} ms, p95 {j['p95Ms']:.2f} ms, p99 {j['p99Ms']:.2f} ms, max {j['maxMs']:.1f} ms\" + (f\", overhead p50 {j['overheadP50Ms']:.2f} ms\" if 'overheadP50Ms' in j else '') + (f\", process cpu {j['processCpuMsPerMessage']:.3f} ms/msg\" if 'processCpuMsPerMessage' in j else '') + (f\", allocated {j['allocatedBytesPerMessage'] / 1024:.1f} KiB/msg\" if 'allocatedBytesPerMessage' in j else '') + (f\", commits {j['commitsPerMessage']:.2f}/msg\" if 'commitsPerMessage' in j else '') + (f\", refused {j['refused']} of {j['messages']}\" if 'refused' in j else '') + (f\", warm-up failed {j['warmupFailed']}\" if 'warmupFailed' in j else ''))")"
+  echo "$1: $(python3 -c "import json,sys; j=json.load(open('bench/out/$1.json')); print(f\"{j['throughputPerSecond']:.0f} msg/s, p50 {j['p50Ms']:.2f} ms, p95 {j['p95Ms']:.2f} ms, p99 {j['p99Ms']:.2f} ms, max {j['maxMs']:.1f} ms\" + (f\", overhead p50 {j['overheadP50Ms']:.2f} ms\" if 'overheadP50Ms' in j else '') + (f\", process cpu {j['processCpuMsPerMessage']:.3f} ms/msg\" if 'processCpuMsPerMessage' in j else '') + (f\", allocated {j['allocatedBytesPerMessage'] / 1024:.1f} KiB/msg\" if 'allocatedBytesPerMessage' in j else '') + (f\", commits {j['commitsPerMessage']:.2f}/msg\" if 'commitsPerMessage' in j else '') + (f\", refused {j['refused']} of {j['messages']}\" if 'refused' in j else '') + (f\", refused busy {j['refusedBusy']}, arrive busy {j['arriveBusy']}, both inputs {j['totalThroughputPerSecond']:.0f} msg/s\" if 'refusedBusy' in j else '') + (f\"; http beside it {j['http']['throughputPerSecond']:.0f} msg/s, p50 {j['http']['p50Ms']:.2f} ms, p99 {j['http']['p99Ms']:.2f} ms\" if 'http' in j else '') + (f\", warm-up failed {j['warmupFailed']}\" if 'warmupFailed' in j else ''))")"
 }
 
 run() { # name sync-commit
@@ -198,6 +200,10 @@ for scenario in $BENCH_SCENARIOS; do
     ack)
       if [[ -n "$ack_suffix" ]]; then set_commit_delay "$BENCH_COMMIT_DELAY"; fi
       for c in 1 8 64; do run_node "node-ack-c$c$ack_suffix" --scenario ack --concurrency "$c"; done ;;
+    exclusive)
+      run_node node-exclusive-c64 --scenario exclusive --concurrency 64
+      run_node node-exclusive-mixed-c64 --scenario exclusive-mixed --concurrency 64
+      run_node node-exclusive-fenced-c64 --scenario exclusive-fenced --concurrency 64 ;;
     worker)
       for step in passthrough xslt mapping; do
         for recording in keep metadata-only; do run_node "node-worker-$step-$recording" --scenario worker --step "$step" --recording "$recording"; done
@@ -225,7 +231,7 @@ for scenario in $BENCH_SCENARIOS; do
       if [[ -n "${BENCH_MAX_IN_FLIGHT:-}" ]]; then open_args+=(--max-in-flight "$BENCH_MAX_IN_FLIGHT"); fi
       run_node "node-open-$open_scenario-r${BENCH_RATE:-5000}${BENCH_RECORDING_LEVEL:+-$BENCH_RECORDING_LEVEL}" "${open_args[@]}" ;;
     *)
-      echo "BENCH_SCENARIOS: unknown scenario '$scenario' (batched, sync, ack, worker, at-most-once, cpu, clickhouse, open)" >&2
+      echo "BENCH_SCENARIOS: unknown scenario '$scenario' (batched, sync, ack, exclusive, worker, at-most-once, cpu, clickhouse, open)" >&2
       exit 2 ;;
   esac
 done
