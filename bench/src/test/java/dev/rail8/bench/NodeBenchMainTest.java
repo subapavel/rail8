@@ -115,6 +115,39 @@ class NodeBenchMainTest {
     }
 
     @Test
+    void anExclusiveScenarioDeploysTheFeedInputsFlowBesideTheBenchFlow() throws IOException {
+        Map<String, byte[]> files = NodeBenchMain.benchPackage(NodeBenchMain.options(new String[] {"--scenario", "exclusive-mixed"}), 2);
+        JsonObject feed = new JsonObject(new String(files.get("endpoints/feed.yaml"), StandardCharsets.UTF_8));
+        assertEquals(FeedAdapter.TYPE, feed.getString("scheme"));
+        assertEquals("bench", feed.getJsonObject("config").getString("place"), "the place the input holds");
+        JsonObject flow = new JsonObject(new String(files.get("flows/feed.yaml"), StandardCharsets.UTF_8));
+        assertEquals("feed", flow.getJsonObject("from").getString("endpoint"));
+        assertEquals("at-least-once", flow.getJsonObject("delivery").getString("mode"));
+        assertTrue(files.containsKey("flows/bench.yaml"), files.keySet().toString());
+        assertTrue(!NodeBenchMain.benchPackage(NodeBenchMain.options(new String[] {"--scenario", "ack"}), 2).containsKey("flows/feed.yaml"),
+                "no feed input outside the exclusive scenarios");
+    }
+
+    @Test
+    void aScenarioBesideTheHttpInputNeedsTwoThreadsAndNoExclusiveScenarioRunsOpenLoop() {
+        IllegalArgumentException one = assertThrows(IllegalArgumentException.class,
+                () -> NodeBenchMain.options(new String[] {"--scenario", "exclusive-fenced", "--concurrency", "1"}));
+        assertTrue(one.getMessage().contains("--concurrency"), one.getMessage());
+        assertEquals(1, NodeBenchMain.options(new String[] {"--scenario", "exclusive", "--concurrency", "1"}).concurrency(), "alone, one thread is enough");
+        IllegalArgumentException open = assertThrows(IllegalArgumentException.class,
+                () -> NodeBenchMain.options(new String[] {"--scenario", "exclusive", "--rate", "100"}));
+        assertTrue(open.getMessage().contains("closed loop"), open.getMessage());
+    }
+
+    @Test
+    void aFencedRecordThatRefusedNoDeliveryFails() {
+        JsonObject fenced = new JsonObject().put("scenario", "exclusive-fenced").put("messages", 10).put("failed", 0).put("refusedBusy", 0L);
+        assertEquals(3, NodeBenchMain.exitCode(fenced), "no member was fenced: the run measured nothing it names");
+        assertEquals(0, NodeBenchMain.exitCode(fenced.copy().put("refusedBusy", 4L)));
+        assertEquals(0, NodeBenchMain.exitCode(fenced.copy().put("scenario", "exclusive-mixed")), "only the fenced scenario expects refusals");
+    }
+
+    @Test
     void anExplicitMaxInFlightIsTheBenchFlowsLimit() throws IOException {
         NodeBenchMain.Options o = NodeBenchMain.options(new String[] {"--scenario", "sync", "--concurrency", "64", "--max-in-flight", "128"});
         assertEquals(128, NodeBenchMain.inFlight(o), "2c at c=64 (packet P1-10, Notes for d)");
