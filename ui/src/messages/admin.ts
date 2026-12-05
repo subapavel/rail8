@@ -24,11 +24,35 @@ export interface StepRecord {
   versions?: Record<string, string>;
 }
 
-/** A message's recorded steps: every attempt in order, and the steps of each in order. */
+/** A recording setting as a flow file writes it: which steps are recorded, and whether their bodies are kept. */
+export interface Recording {
+  level: 'all' | 'ends' | 'errors' | 'off';
+  payload: 'keep' | 'metadata-only';
+}
+
+/**
+ * The flow as the node runs it now: its package version, its recording, each step with its number, name and the recording
+ * it runs under (step 0 is the arrival), and the message's attempts whose rows name this version and its commit, the
+ * attempts these settings ran.
+ */
+export interface Runs {
+  packageVersion: string;
+  recording: Recording;
+  steps: { step: number; name: string; recording: Recording }[];
+  attempts: number[];
+}
+
+/**
+ * A message's recorded steps, every attempt in order and the steps of each in order; the flow as the node runs it now, null
+ * when it is not deployed there; and where a later attempt starts: from the arrival, or, for a message a split made, from
+ * the split. A node that does not tell `runs` or `attemptsStartAt` leaves them out.
+ */
 export interface Timeline {
   id: string;
   flow: string;
   steps: StepRecord[];
+  runs?: Runs | null;
+  attemptsStartAt?: 'arrival' | 'split';
 }
 
 /** Where a message stands: done, parked or failed, still going, or ended by an operator. */

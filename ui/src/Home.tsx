@@ -3,19 +3,23 @@ import { Alert, Button, Card, Col, Empty, Flex, Row, Space, Statistic, Table, th
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { GitCredentialsAlert } from './GitCredentialsAlert';
 import { flowWords } from './keys';
-import { instant, msg, useText } from './language';
+import { instant, msg, useText, type Texts } from './language';
 import {
   hourStarts,
   HOURS,
   httpOverviewApi,
   total,
+  type Behind,
   type Deployed,
   type EndingCertificate,
   type ExpiringToken,
   type Failure,
   type MessageStatus,
   type OverviewApi,
+  type PoolNode,
   type StatusCounts,
+  type WorkCount,
+  type WorkCounts,
 } from './overview';
 import { Page } from './Page';
 import { ReadSpinner } from './ReadSpinner';
@@ -35,6 +39,8 @@ interface Overview {
   unset: Part<number>;
   tokens: Part<ExpiringToken[]>;
   certificates: Part<EndingCertificate[]>;
+  nodes: Part<PoolNode[]>;
+  work: Part<WorkCounts>;
 }
 
 /** The text of each part that names it when it could not be read. */
@@ -46,6 +52,8 @@ const UNREAD: Record<keyof Overview, string> = {
   unset: 'frame.home.unread.connections',
   tokens: 'frame.home.unread.tokens',
   certificates: 'frame.home.unread.certificates',
+  nodes: 'frame.home.unread.nodes',
+  work: 'frame.home.unread.work',
 };
 
 /** The statuses in the order Home shows them, each with its word and its meaning in the status vocabulary. */
@@ -81,7 +89,7 @@ async function readOverview(api: OverviewApi, may: (action: string) => boolean, 
   const starts = hourStarts(now);
   const messages = may('message.read');
   const deployments = may('deployment.read');
-  const [hours, failures, packages, flows, unset, tokens, certificates] = await Promise.all([
+  const [hours, failures, packages, flows, unset, tokens, certificates, nodes, work] = await Promise.all([
     part(messages, async () => {
       // at most COUNTS_AT_ONCE counts at a time: the node counts on a pool of that many connections, and a count that
       // waits too long for one is refused
@@ -101,8 +109,10 @@ async function readOverview(api: OverviewApi, may: (action: string) => boolean, 
     part(deployments, () => api.unsetConnections()),
     part(may('token.read'), () => api.tokens()),
     part(may('secret.list'), () => api.certificates()),
+    part(deployments, () => api.nodes()),
+    part(messages, () => api.work()),
   ]);
-  return { hours, failures, packages, flows, unset, tokens, certificates };
+  return { hours, failures, packages, flows, unset, tokens, certificates, nodes, work };
 }
 
 /** Opens the registered screen `id`, or the tab its `focus` names, when the screen is there and takes it. */
@@ -335,6 +345,115 @@ function DeployedSection({ overview, show }: { overview: Overview; show: (id: st
   );
 }
 
+/** The words of a package a node runs other than the pool records it. */
+function behindWords(t: Texts['t'], { package: name, version, runs }: Behind): string {
+  if (version === null) return t(runs === null ? 'frame.home.nodes.behind.neither' : 'frame.home.nodes.behind.dropped', { package: name, runs });
+  if (runs === version) return t('frame.home.nodes.behind.commit', { package: name, version });
+  return t(runs === null ? 'frame.home.nodes.behind.missing' : 'frame.home.nodes.behind.both', { package: name, runs, version });
+}
+
+/**
+ * The nodes of the pool: how many are up and how many have a lease that ended, and each node that is not as the pool
+ * records it, with what it runs otherwise and why its install was refused. A node that is up and runs the pool's records
+ * is only counted. No screen lists the nodes, so the numbers open nothing.
+ */
+function NodesSection({ nodes }: { nodes: Part<PoolNode[]> }) {
+  const texts = useText();
+  const { t } = texts;
+  if (nodes.kind === 'none') return null;
+  const title = t('frame.home.nodes');
+  if (nodes.kind === 'failed') {
+    return (
+      <Section title={title}>
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('frame.home.unread.short')} />
+      </Section>
+    );
+  }
+  const ended = nodes.value.filter((node) => node.state === 'lease-ended');
+  const up = nodes.value.length - ended.length;
+  const notice = nodes.value.filter((node) => node.state === 'lease-ended' || node.behind.length > 0);
+  return (
+    <Section title={title}>
+      <Flex vertical gap="large">
+        <Row gutter={[16, 16]}>
+          <Col span={12}>
+            <Statistic title={t('frame.home.nodes.up')} value={texts.intl.formatNumber(up)} />
+          </Col>
+          <Col span={12}>
+            <Statistic title={t('frame.home.nodes.ended')} value={texts.intl.formatNumber(ended.length)} />
+          </Col>
+        </Row>
+        {notice.length === 0 ? (
+          <Typography.Text type="secondary">{t('frame.home.nodes.fine')}</Typography.Text>
+        ) : (
+          <Flex vertical gap="middle" component="ul" className="rail8-plain-list" aria-label={t('frame.home.nodes.notice')}>
+            {notice.map((node) => (
+              <Flex key={node.node} vertical gap="small" component="li">
+                <Flex wrap gap="small" align="center">
+                  <Typography.Text strong>{node.node}</Typography.Text>
+                  {node.state === 'lease-ended' ? (
+                    <StateTag status="error" text={t('frame.home.nodes.ended.what')} />
+                  ) : (
+                    <StateTag status="warning" text={t('frame.home.nodes.behind')} />
+                  )}
+                </Flex>
+                {node.behind?.map((behind) => (
+                  <Flex key={behind.package} vertical>
+                    <Typography.Text>{behindWords(t, behind)}</Typography.Text>
+                    {behind.why.map((line) => (
+                      <Typography.Text key={line} type="secondary">
+                        {line}
+                      </Typography.Text>
+                    ))}
+                  </Flex>
+                ))}
+              </Flex>
+            ))}
+          </Flex>
+        )}
+      </Flex>
+    </Section>
+  );
+}
+
+/** The kinds of work an operator resolves, in the order Home shows them, each with its word. */
+const WORK: { kind: keyof WorkCounts; word: string }[] = [
+  { kind: 'held', word: 'frame.home.work.held' },
+  { kind: 'stopped', word: 'frame.home.work.stopped' },
+  { kind: 'lost', word: 'frame.home.work.lost' },
+];
+
+/** The work an operator has to resolve, counted: held messages, stopped keys and lost bodies. No screen lists them, so the numbers open nothing. */
+function WorkSection({ work }: { work: Part<WorkCounts> }) {
+  const texts = useText();
+  const { t } = texts;
+  if (work.kind === 'none') return null;
+  const title = t('frame.home.work');
+  if (work.kind === 'failed') {
+    return (
+      <Section title={title}>
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('frame.home.unread.short')} />
+      </Section>
+    );
+  }
+  const shown = ({ rows, more }: WorkCount) => (more ? t('frame.home.work.more', { value: texts.intl.formatNumber(rows) }) : texts.intl.formatNumber(rows));
+  const none = WORK.every(({ kind }) => work.value[kind].rows === 0);
+  return (
+    <Section title={title}>
+      <Flex vertical gap="large">
+        <Row gutter={[16, 16]}>
+          {WORK.map(({ kind, word }) => (
+            <Col key={kind} span={8}>
+              <Statistic title={t(word)} value={shown(work.value[kind])} />
+            </Col>
+          ))}
+        </Row>
+        {none && <Typography.Text type="secondary">{t('frame.home.work.none')}</Typography.Text>}
+      </Flex>
+    </Section>
+  );
+}
+
 /** One row of the Expires soon section: a key pair's certificate or a token. */
 type Expiring = { kind: 'keyPair'; name: string; user?: undefined; at: string; ended: boolean } | { kind: 'token'; name: string; user: string; at: string; ended: false };
 
@@ -424,9 +543,10 @@ const nothingAllowed = (overview: Overview) => Object.values(overview).every((re
 
 /**
  * The first page, an overview of the node: the warning while its git credentials are refused; the messages that arrived
- * in the last 24 hours, counted in each status and drawn hour by hour; the latest failures; the packages and flows it
- * runs and the connections not set; and the certificates and tokens that end soon. Each part shows only to a caller who
- * may read it, every number opens the screen that shows what it counts, and Refresh reads it all again up to now.
+ * in the last 24 hours, counted in each status and drawn hour by hour; the packages and flows it runs and the connections
+ * not set; the nodes of the pool and the work an operator has to resolve; the latest failures; and the certificates and
+ * tokens that end soon. Each part shows only to a caller who may read it, every number that a screen lists opens that
+ * screen, and Refresh reads it all again up to now.
  */
 function Home({ api, now, open }: { api: OverviewApi; now: () => Date; open: (screen: Screen) => void }) {
   const access = useAccess();
@@ -485,6 +605,16 @@ function Home({ api, now, open }: { api: OverviewApi; now: () => Date; open: (sc
               {overview.packages.kind !== 'none' && (
                 <Col xs={24} xl={8}>
                   <DeployedSection overview={overview} show={show} />
+                </Col>
+              )}
+              {overview.nodes.kind !== 'none' && (
+                <Col xs={24} xl={12}>
+                  <NodesSection nodes={overview.nodes} />
+                </Col>
+              )}
+              {overview.work.kind !== 'none' && (
+                <Col xs={24} xl={12}>
+                  <WorkSection work={overview.work} />
                 </Col>
               )}
               {overview.failures.kind !== 'none' && (

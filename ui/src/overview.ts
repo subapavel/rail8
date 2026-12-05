@@ -38,6 +38,29 @@ export interface ExpiringToken {
   expiresAt: string;
 }
 
+/** A package a node runs other than the pool records it: the version the pool records (null: it no longer records the
+ * package), the version the node runs (null: it does not run it) and why the node's last install of the record was
+ * refused, one line each. */
+export interface Behind {
+  package: string;
+  version: string | null;
+  runs: string | null;
+  why: string[];
+}
+
+/** A node of the pool: up while its lease holds, with the packages it runs other than the pool's records; or its lease
+ * ended and nobody released it, so it has stopped its own sends and completions. */
+export type PoolNode = { node: string; state: 'up'; behind: Behind[] } | { node: string; state: 'lease-ended'; behind: null };
+
+/** How many rows a list of work holds, counted up to the node's limit: `more` says there are more than `rows`. */
+export interface WorkCount {
+  rows: number;
+  more: boolean;
+}
+
+/** The work an operator has to resolve: messages held, keys stopped behind a parked message, and messages whose body was lost. */
+export type WorkCounts = Record<'held' | 'stopped' | 'lost', WorkCount>;
+
 /** How many hours the overview counts, and how many failures it lists. */
 export const HOURS = 24;
 export const FAILURES = 5;
@@ -60,6 +83,10 @@ export interface OverviewApi {
   tokens(): Promise<ExpiringToken[]>;
   /** The key pairs whose certificate ends within 30 days or has ended. */
   certificates(): Promise<EndingCertificate[]>;
+  /** The nodes of the pool, sorted by id; a node that left is not listed. */
+  nodes(): Promise<PoolNode[]>;
+  /** How many held, stopped and lost rows of work there are. */
+  work(): Promise<WorkCounts>;
 }
 
 /** The starts of the hours the overview counts, oldest first: {@link HOURS} hours that end at `now`, and `now` itself last. */
@@ -119,6 +146,13 @@ export function httpOverviewApi(send: typeof fetch = uiFetch): OverviewApi {
       return (list.secrets ?? []).flatMap(({ name, keyPair }) =>
         keyPair?.certificate !== undefined && keyPair.notAfter !== undefined ? [{ name, notAfter: keyPair.notAfter, certificate: keyPair.certificate }] : [],
       );
+    },
+    async nodes() {
+      return (await json<{ items: PoolNode[] }>('/admin/nodes')).items;
+    },
+    async work() {
+      const { held, stopped, lost } = await json<WorkCounts>('/admin/work/counts');
+      return { held, stopped, lost };
     },
   };
 }

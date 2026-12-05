@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { homeScreen } from './Home';
-import { HOURS, type Failure, type OverviewApi, type StatusCounts } from './overview';
+import { HOURS, type Failure, type OverviewApi, type PoolNode, type StatusCounts, type WorkCounts } from './overview';
 import { RegisteredScreens, type Screen } from './screens';
 import { SessionGate } from './SessionGate';
 import { sessionClient, type Me } from './session';
@@ -43,6 +43,21 @@ function busy(): OverviewApi & { asked: string[] } {
     unsetConnections: async () => 2,
     tokens: async () => [{ name: 'release', user: 'ci-deploy', expiresAt: '2026-11-30T08:00:00Z' }],
     certificates: async () => [{ name: 'bank.tls', notAfter: '2026-11-18T00:00:00Z', certificate: 'ended' }],
+    nodes: async (): Promise<PoolNode[]> => [
+      { node: 'node-a', state: 'up', behind: [] },
+      {
+        node: 'node-b',
+        state: 'up',
+        behind: [
+          { package: 'orders', version: '1.3.0', runs: '1.2.0', why: ['the commit could not be fetched'] },
+          { package: 'billing', version: '2.0.0', runs: null, why: [] },
+          { package: 'legacy', version: null, runs: '0.9.0', why: [] },
+          { package: 'customers', version: '1.0.0', runs: '1.0.0', why: [] },
+        ],
+      },
+      { node: 'node-c', state: 'lease-ended', behind: null },
+    ],
+    work: async (): Promise<WorkCounts> => ({ held: { rows: 2, more: false }, stopped: { rows: 1, more: false }, lost: { rows: 10_000, more: true } }),
   };
 }
 
@@ -55,6 +70,8 @@ const quiet = (): OverviewApi => ({
   unsetConnections: async () => 0,
   tokens: async () => [],
   certificates: async () => [],
+  nodes: async () => [{ node: 'node-a', state: 'up', behind: [] }],
+  work: async () => ({ held: { rows: 0, more: false }, stopped: { rows: 0, more: false }, lost: { rows: 0, more: false } }),
 });
 
 /** A screen of the navigation whose tab says its id, and opens the focus its links ask for as a tab named after it. */
@@ -207,12 +224,47 @@ describe('Home', () => {
     expect(opened).toEqual(['secrets', 'tokens']);
   });
 
+  test('counts the nodes up and those whose lease ended, and names each node that is not as the pool records', async () => {
+    await show(busy());
+    const nodes = region('Nodes');
+    await expect.element(nodes.getByText('Up', { exact: true })).toBeVisible();
+    const text = () => nodes.element().textContent;
+    expect(text()).toContain('Up2');
+    expect(text()).toContain('Lease ended1');
+    // a node that is up and runs what the pool records is only counted
+    expect(text()).not.toContain('node-a');
+    const ended = nodes.getByRole('listitem').filter({ hasText: 'node-c' });
+    await expect.element(ended.getByText('Its lease ended: it stopped its own sends and completions')).toBeVisible();
+    const behind = nodes.getByRole('listitem').filter({ hasText: 'node-b' });
+    await expect.element(behind.getByText('Runs other packages than the pool records')).toBeVisible();
+    await expect.element(behind.getByText('orders: runs 1.2.0, the pool records 1.3.0')).toBeVisible();
+    await expect.element(behind.getByText('the commit could not be fetched')).toBeVisible();
+    await expect.element(behind.getByText('billing: does not run it, the pool records 2.0.0')).toBeVisible();
+    await expect.element(behind.getByText('legacy: runs 0.9.0, the pool no longer records it')).toBeVisible();
+    // the same version from another commit
+    await expect.element(behind.getByText('customers: runs another commit of 1.0.0 than the pool records')).toBeVisible();
+  });
+
+  test('counts the held, stopped and lost work, each as a lower bound past the limit of the count', async () => {
+    await show(busy());
+    const work = region('Work to resolve');
+    await expect.element(work.getByText('Held', { exact: true })).toBeVisible();
+    const text = work.element().textContent;
+    expect(text).toContain('Held2');
+    expect(text).toContain('Stopped keys1');
+    expect(text).toContain('Lost bodiesmore than 10,000');
+    // no screen lists them yet, so the numbers open nothing
+    expect(work.getByRole('button').elements()).toHaveLength(0);
+  });
+
   test('says what is empty on a node that runs nothing', async () => {
     await show(quiet());
     await expect.element(region('Messages in the last 24 hours').getByText('No message arrived in the last 24 hours')).toBeVisible();
     await expect.element(region('Latest failures').getByText('No message failed in the last 24 hours')).toBeVisible();
     await expect.element(region('Deployed').getByText('No package is deployed')).toBeVisible();
     await expect.element(region('Expires soon').getByText('Nothing expires soon')).toBeVisible();
+    await expect.element(region('Nodes').getByText('Every node that is up runs what the pool records')).toBeVisible();
+    await expect.element(region('Work to resolve').getByText('Nothing is held, stopped or lost')).toBeVisible();
   });
 
   test('shows a part the node refused with its reason, and the rest', async () => {
@@ -223,9 +275,17 @@ describe('Home', () => {
     await expect.element(region('Latest failures').getByText('orders in demo')).toBeVisible();
   });
 
+  test('names the nodes and the work among the parts the node refused', async () => {
+    const refused = async () => Promise.reject(new Error('the node is busy'));
+    await show({ ...busy(), nodes: refused, work: refused });
+    await expect.element(page.getByRole('alert')).toBeVisible();
+    expect(page.getByRole('alert').element().textContent).toContain('The nodes could not be read: the node is busy');
+    expect(page.getByRole('alert').element().textContent).toContain('The work to resolve could not be read: the node is busy');
+  });
+
   test('says the overview could not be read when the node refuses every part', async () => {
     const refused = async () => Promise.reject(new Error('the node is busy'));
-    await show({ counts: refused, failures: refused, packages: refused, flows: refused, unsetConnections: refused, tokens: refused, certificates: refused });
+    await show({ counts: refused, failures: refused, packages: refused, flows: refused, unsetConnections: refused, tokens: refused, certificates: refused, nodes: refused, work: refused });
     await expect.element(page.getByRole('alert')).toBeVisible();
     expect(page.getByRole('alert').element().textContent).toContain('The overview could not be read');
     expect(page.getByRole('alert').element().closest('.ant-alert-error')).not.toBeNull();
@@ -253,7 +313,9 @@ describe('Home', () => {
     await expect.element(region('Expires soon').getByRole('button', { name: 'bank.tls', exact: true })).toBeVisible();
     expect(region('Messages in the last 24 hours').query()).toBeNull();
     expect(region('Latest failures').query()).toBeNull();
-    expect([...new Set(asked)].sort()).toEqual(['certificates', 'flows', 'packages', 'unsetConnections']);
+    expect(region('Work to resolve').query()).toBeNull();
+    await expect.element(region('Nodes')).toBeVisible();
+    expect([...new Set(asked)].sort()).toEqual(['certificates', 'flows', 'nodes', 'packages', 'unsetConnections']);
   });
 
   test('says so when the caller may read none of it', async () => {
