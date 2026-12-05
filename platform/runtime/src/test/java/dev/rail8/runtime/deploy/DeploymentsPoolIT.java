@@ -739,10 +739,9 @@ class DeploymentsPoolIT {
         a.claims.blind = true;
         Envelope queued = a.accept("shop/keep");
         a.undeploy("shop");
-        a.claims.blind = false;
         a.deploy("store", repos.commit(pkg("store", "1.0.0").endpoint("take-in", "in", new JsonObject().put("path", "/take").put("port", 9100))
                 .flow("take", "1.0.0", "sync", "take-in", 1024, PackageDraft.toPartner())));
-        a.close();
+        a.close();   // blind to its end: a claim of the drain the undeploy started that lands late takes nothing
         assertEquals(1L, rows("shop/keep"), "fixture: the message waits in the work queue");
         assertEquals(List.of("shop/keep"), marks(), "fixture: the pool marks the flow");
         deleteTree(tmp.resolve("node-a").resolve("git"));
