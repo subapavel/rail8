@@ -141,6 +141,50 @@ describe('flowFiles', () => {
     });
   });
 
+  it('answers the flow files under a folder from one walk: each text in its package with its endpoints, and every flow of the working folder', async () => {
+    await writeFile(join(root, 'other', 'flows', 'far.yaml'), partner.replace('id: partner', 'id: far'));
+    const base = await serve();
+    const flows = [
+      { path: 'demo/flows/caller.yaml', id: 'caller', mode: 'sync' },
+      { path: 'demo/flows/partner.yml', id: 'partner', mode: 'at-least-once', address: '/partner' },
+      { path: 'other/flows/far.yaml', id: 'far', mode: 'at-least-once' },
+    ];
+    const demo = await call(`${base}/files/flows?folder=demo/flows`);
+    expect(demo.status).toBe(200);
+    expect(demo.body).toEqual({
+      flows,
+      packages: [
+        {
+          endpoints: [
+            { id: 'call-partner', path: 'demo/endpoints/call-partner.yaml', scheme: 'direct', direction: 'out', address: '/partner' },
+            { id: 'http-in', path: 'demo/endpoints/http-in.yaml', scheme: 'http', direction: 'in' },
+            { id: 'partner-in', path: 'demo/endpoints/partner-in.yaml', scheme: 'direct', direction: 'in', address: '/partner' },
+            { id: 'partner-out', path: 'demo/endpoints/partner-out.yaml', scheme: 'direct', direction: 'out', address: '/far', overlaid: true, addressIn: { prod: '/farther' } },
+          ],
+          partial: true,
+          files: [
+            { path: 'demo/flows/broken.yaml', text: 'kind: flow\nid: [unclosed\n' },
+            { path: 'demo/flows/caller.yaml', text: caller },
+            { path: 'demo/flows/nameless.yaml', text: 'kind: flow\nsteps: []\n' },
+            { path: 'demo/flows/partner.yml', text: partner },
+          ],
+        },
+      ],
+    });
+    const other = await call(`${base}/files/flows?folder=other`);
+    expect(other.body).toEqual({
+      flows,
+      packages: [
+        {
+          endpoints: [{ id: 'elsewhere', path: 'other/endpoints/elsewhere.yaml', scheme: 'http', direction: 'out' }],
+          partial: false,
+          files: [{ path: 'other/flows/far.yaml', text: partner.replace('id: partner', 'id: far') }],
+        },
+      ],
+    });
+    expect((await call(`${base}/files/flows?folder=demo/flow`)).body).toEqual({ flows, packages: [] });
+  });
+
   it('answers a flow file that cannot be drawn with its text', async () => {
     const answer = await call(`${await serve()}/files/flows/demo/flows/broken.yaml`);
     expect(answer.status).toBe(200);
@@ -378,6 +422,7 @@ describe('flowFiles', () => {
     const base = await serve({ workspace: undefined });
     expect((await call(`${base}/files/flows`)).body).toEqual({ configured: false, editable: false, items: [], truncated: false });
     expect((await call(`${base}/files/flows/demo/flows/caller.yaml`)).status).toBe(404);
+    expect((await call(`${base}/files/flows?folder=demo`)).status).toBe(404);
   });
 
   it('passes every other path on', async () => {

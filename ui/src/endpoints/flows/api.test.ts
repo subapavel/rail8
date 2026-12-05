@@ -39,6 +39,20 @@ describe('httpFlowsApi', () => {
     expect(stored.etag).toBe('"e1"');
   });
 
+  it('reads the flow files under a folder in one request, each with the endpoints of its package and every flow', async () => {
+    const flows = [{ path: 'a b/flows/x.yaml', id: 'x' }];
+    const endpoints = [{ id: 'in', path: 'a b/endpoints/in.yaml', scheme: 'http', direction: 'in' }];
+    const send = vi.fn(async () => answer(200, { flows, packages: [{ endpoints, partial: true, files: [{ path: 'a b/flows/x.yaml', text: 'x' }, { path: 'a b/flows/y.yaml', text: 'y' }] }] }));
+    const files = await httpFlowsApi(send).readUnder('a b');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith('/files/flows?folder=a%20b', expect.anything());
+    const context = { endpoints, flows, partial: true };
+    expect(files).toEqual([
+      { path: 'a b/flows/x.yaml', text: 'x', context },
+      { path: 'a b/flows/y.yaml', text: 'y', context },
+    ]);
+  });
+
   it('saves a text on condition that the file is still at its ETag', async () => {
     const send = vi.fn(async () => answer(200, { path: 'demo/flows/a.yaml', text: 'y', editable: true, context: {} }, { etag: '"e2"' }));
     const stored = await httpFlowsApi(send).save('demo/flows/a.yaml', 'y', '"e1"');
