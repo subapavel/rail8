@@ -195,13 +195,22 @@ describe('the Packages screen', () => {
     await expect.element(page.getByRole('heading', { level: 2, name: 'No working folder' })).toBeVisible();
   });
 
-  test('says when the working folder holds no package, with no explaining text and no second Get or New', async () => {
+  test('says when the working folder holds no package, what a package holds, and offers New package and Get a package in the empty list', async () => {
     open({ plain: ['docs'] });
 
     await expect.element(packages().getByText('No packages', { exact: true })).toBeVisible();
+    await expect.element(packages().getByText('A package holds the flows, endpoints, mappings and tests a node runs.')).toBeVisible();
     expect(document.body.textContent).not.toMatch(/docs|working folder|package\.yaml/);
-    expect(page.getByRole('button', { name: 'Get a package…' }).elements()).toHaveLength(1);
-    expect(page.getByRole('button', { name: 'New package' }).elements()).toHaveLength(1);
+    await expect.element(packages().getByRole('button', { name: 'Get a package…' })).toBeEnabled();
+    await packages().getByRole('button', { name: 'New package' }).click();
+    await expect.element(page.getByRole('dialog', { name: 'New package' })).toBeVisible();
+  });
+
+  test('offers no action in the empty list on a server that takes no writes', async () => {
+    open({ readOnly: true, plain: ['docs'] });
+
+    await expect.element(packages().getByText('A package holds the flows, endpoints, mappings and tests a node runs.')).toBeVisible();
+    expect(packages().getByRole('button').elements()).toEqual([]);
   });
 
   test('is marked read-only under RAIL8_READ_ONLY, and says when not every folder is listed', async () => {

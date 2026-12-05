@@ -36,7 +36,9 @@ const world = pictureWorld(query.get('workspace') === 'empty');
 const kinds = new Map(
   [...flowKinds(pictureFlows(), pictureEndpoints()), mappingKind(fakeApiClient(), storageBrowserState(window.sessionStorage))].map((kind) => [kind.kind, kind]),
 );
-const systems = pictureSystems();
+// with ?lists=empty, Systems, Partners, Secrets and My tokens show a node that holds none of their rows
+const lists = query.get('lists') === 'empty';
+const systems = pictureSystems(lists);
 const fakes: Record<string, Screen> = {
   packages: packagesScreen(world, () => NOW),
   // with ?counts=bound, ended or no-route, the node counts past its limit, its database ends the count, or it is older than the page
@@ -44,8 +46,8 @@ const fakes: Record<string, Screen> = {
   users: usersScreen(people.users, people.tokens),
   tokens: tokensScreen(people.tokens),
   audit: auditScreen(pictureAudit()),
-  'my-tokens': myTokensScreen(people.tokens),
-  secrets: secretsScreen(pictureSecrets(() => NOW)),
+  'my-tokens': myTokensScreen(lists ? { ...people.tokens, mine: async () => ({ ...(await people.tokens.mine()), tokens: [] }) } : people.tokens),
+  secrets: secretsScreen(pictureSecrets(() => NOW, lists)),
   partners: partnersScreen(systems),
   systems: systemsScreen(systems),
 };

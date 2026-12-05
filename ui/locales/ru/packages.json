@@ -247,6 +247,7 @@
   "packages.list.count": "Пакеты ({count})",
   "packages.list.inFolder": "в папке {folder}",
   "packages.list.none": "Нет пакетов",
+  "packages.list.none.text": "Пакет содержит потоки, конечные точки, маппинги и тесты, которые выполняет узел.",
   "packages.list.truncated": "Показаны не все папки рабочей папки",
   "packages.list.truncated.description": "В рабочей папке больше {max} пакетов или больше {max} папок, которые не являются пакетами; показаны только первые.",
   "packages.lock": "Зафиксировать",

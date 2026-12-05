@@ -1,6 +1,7 @@
 import { ProCard, ProTable } from '@ant-design/pro-components';
 import { Alert, App, Button, Descriptions, Flex, Table, Typography } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { EmptyList } from '../EmptyList';
 import { instant, useText } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
@@ -34,7 +35,8 @@ const kindsOf = (missing: MissingSecret): SecretKind[] => {
  * end, and its fingerprint. Beside it the names that uses name and the store does not hold, the state of the store's key
  * on each live node, and the node that answered. No value is ever shown. A secret administrator creates a secret of each
  * kind, overwrites one with a value of its kind and deletes one, confirming with its name when it has a use; what the
- * caller may not do is disabled, saying which role it needs.
+ * caller may not do is disabled, saying which role it needs. An empty store says what a secret holds and offers New
+ * secret to a caller who may write one.
  */
 export function SecretList({ api }: { api: SecretsApi }) {
   const [shown, setShown] = useState<Shown>({ kind: 'reading' });
@@ -81,7 +83,17 @@ export function SecretList({ api }: { api: SecretsApi }) {
           options={false}
           pagination={{ pageSize: PAGE_SIZE, hideOnSinglePage: true, showSizeChanger: false }}
           headerTitle={<h2>{t('secrets.screen')}</h2>}
-          locale={{ emptyText: t('secrets.empty') }}
+          locale={{
+            emptyText: (
+              <EmptyList title={t('secrets.empty')} text={t('secrets.empty.text')}>
+                {access('secret.write') === true ? (
+                  <Button type="primary" icon={<ActionIcon name="new" />} onClick={() => setDialog({ kind: 'create' })}>
+                    {t('secrets.new')}
+                  </Button>
+                ) : undefined}
+              </EmptyList>
+            ),
+          }}
           toolBarRender={() => [
             <Typography.Text key="node" type="secondary">
               {t('secrets.node', { node: list.node })}

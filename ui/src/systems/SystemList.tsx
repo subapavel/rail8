@@ -1,6 +1,7 @@
 import { ProTable } from '@ant-design/pro-components';
 import { Button, Empty, Tag, Typography } from 'antd';
 import { useState } from 'react';
+import { EmptyList } from '../EmptyList';
 import { useText } from '../language';
 import { StateTag } from '../rows';
 import { Page } from '../Page';
@@ -65,12 +66,12 @@ export function SystemList({ api, onOpen }: { api: SystemsApi; onOpen: (system: 
           },
         }}
         locale={{
-          emptyText: (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={list.systems.length > 0 ? t('systems.search.none', { query: query.trim() }) : t('systems.none')}
-            />
-          ),
+          emptyText:
+            list.systems.length > 0 ? (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('systems.search.none', { query: query.trim() })} />
+            ) : (
+              <EmptyList title={t('systems.none')} text={t('systems.none.text')} />
+            ),
         }}
         columns={[
           {

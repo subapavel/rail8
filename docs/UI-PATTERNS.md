@@ -61,10 +61,10 @@ A page uses PageContainer's own slots and nothing beside them:
 | `tabList` | the page's own tabs, each with its count when it lists things |
 | children | the sections, one titled card each |
 
-A page shows no explaining text: what a screen is for and how the platform works is the documentation's. Every button
-of a page carries its action's icon and its text (see Actions and their icons). Only where its row or bar has no room for
-the text is it its icon alone (`Button` with `icon` and no text), inside a `Tooltip` that names it, with that name as its
-`aria-label`.
+A page shows no explaining text, beyond the one sentence of an empty list: what a screen is for and how the platform
+works is the documentation's. Every button of a page carries its action's icon and its text (see Actions and their
+icons). Only where its row or bar has no room for the text is it its icon alone (`Button` with `icon` and no text),
+inside a `Tooltip` that names it, with that name as its `aria-label`.
 
 ## A list page
 
@@ -87,9 +87,10 @@ Reference: Pro's Search Table; in Rail8, Packages (`packages-*.png`, `packages-s
 - A text column that tells objects apart, such as a description, takes the width the other columns leave and is cut
   to one line (`Typography.Text` with `ellipsis`), whole on hover; every other column is as wide as its content, on
   one line. The table's class `rail8-one-line` and that column's class `rail8-fill` do this.
-- An empty list says so in the table, in a few words (`Empty` with `Empty.PRESENTED_IMAGE_SIMPLE`), with no
-  explanation and none of the page's actions repeated. A search that matches no row says so the same way, with the
-  text searched for.
+- A list with no rows says so in the table with `EmptyList` (`ui/src/EmptyList.tsx`): a small picture, what is
+  missing, one sentence of what belongs there, and the actions that make the first row, such as New package, when the
+  caller may take them, though the page's corner holds them too. A search that matches no row says so in a few words
+  (`Empty` with `Empty.PRESENTED_IMAGE_SIMPLE`), with the text searched for.
 - A second list of the same page is a second card below.
 
 ## A detail page
@@ -147,7 +148,7 @@ The content area always shows one of these.
 | State | What shows |
 | --- | --- |
 | Loading | `ReadSpinner` with what is read, such as "Reading the packages", in place of the content |
-| Empty | `Empty` saying what is missing, with no explanation, and an action the page does not already show, if there is one; in place of a whole page's content it starts with a heading of level 2 |
+| Empty | a list with no rows: `EmptyList`, as a list page has it; else `Empty` saying what is missing, and an action the page does not already show, if there is one; in place of a whole page's content it starts with a heading of level 2 |
 | Failed | `Alert type="error" showIcon`: "The … could not be read", the reason, and Try again as its action |
 | Partly read | `Alert type="warning" showIcon` above the content, saying what is missing |
 
@@ -269,6 +270,7 @@ into `docs/ui/frame/`; `npm run pictures -- --pro` also takes the matching pages
 | Home | ![](ui/frame/home-1440x900-light.png) | ![](ui/frame/pro/workplace-1440x900-light.png) |
 | List page | ![](ui/frame/packages-1440x900-light.png) | ![](ui/frame/pro/table-list-1440x900-light.png) |
 | List page, searched | ![](ui/frame/packages-search-1440x900-light.png) | ![](ui/frame/pro/table-list-1440x900-light.png) |
+| List page, empty | ![](ui/frame/packages-empty-1440x900-light.png) | none |
 | List page, dark | ![](ui/frame/packages-1440x900-dark.png) | ![](ui/frame/pro/table-list-1440x900-dark.png) |
 | List page with a search form | ![](ui/frame/messages-1440x900-light.png) | ![](ui/frame/pro/table-list-1440x900-light.png) |
 | Detail page | ![](ui/frame/package-changes-1440x900-light.png) | ![](ui/frame/pro/profile-advanced-1440x900-light.png) |
