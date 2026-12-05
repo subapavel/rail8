@@ -1,6 +1,7 @@
 import { Alert, Button, Flex, Input, Tabs, Typography } from 'antd';
 import { useId, useRef, useState } from 'react';
 import { useText } from '../../language';
+import { ActionIcon } from '../../rows';
 import { MountedModal } from '../../MountedModal';
 
 interface Props {
@@ -32,10 +33,10 @@ function PairEditor({ section, rows, change }: { section: PairTab; rows: Pair[];
         value={row.name} onChange={event => update(row.id, 'name', event.target.value)} />
       <Input aria-label={t('flows.simulation.pair.value', { kind, number: index + 1 })} placeholder={t('flows.simulation.value')} maxLength={4096}
         value={row.value} onChange={event => update(row.id, 'value', event.target.value)} />
-      <Button aria-label={t('flows.simulation.pair.remove', { kind, number: index + 1 })}
+      <Button icon={<ActionIcon name="delete" />} aria-label={t('flows.simulation.pair.remove', { kind, number: index + 1 })}
         onClick={() => change(rows.filter(item => item.id !== row.id))}>{t('flows.simulation.remove')}</Button>
     </Flex>)}
-    <div><Button disabled={rows.length >= MAX_PAIRS} onClick={() => {
+    <div><Button icon={<ActionIcon name="new" />} disabled={rows.length >= MAX_PAIRS} onClick={() => {
       const id = Math.max(0, ...rows.map(row => row.id + 1));
       change([...rows, { id, name: '', value: '' }]);
     }}>{t('flows.simulation.pair.add', { kind })}</Button></div>
@@ -135,11 +136,11 @@ export function SimulationDialog({ open, onClose, startLabel, endLabel, stepCoun
           <Typography.Text type="secondary">{t('flows.simulation.limits', { max: MAX_FILES })}</Typography.Text>
           {files.map(file => <Flex key={file.name} align="center" gap="small" justify="space-between">
             <Typography.Text style={{ overflowWrap: 'anywhere' }}>{file.name} · {t('flows.simulation.bytes', { size: file.size })}</Typography.Text>
-            <Button aria-label={t('flows.simulation.removeFile', { name: file.name })} onClick={() => { setFiles(files.filter(item => item !== file)); setError(''); }}>{t('flows.simulation.remove')}</Button>
+            <Button icon={<ActionIcon name="delete" />} aria-label={t('flows.simulation.removeFile', { name: file.name })} onClick={() => { setFiles(files.filter(item => item !== file)); setError(''); }}>{t('flows.simulation.remove')}</Button>
           </Flex>)}
           <input type="file" multiple hidden ref={fileInput} aria-label={t('flows.simulation.addFiles')}
             onChange={event => { addFiles(event.target.files); event.target.value = ''; }} />
-          <div><Button disabled={files.length >= MAX_FILES} onClick={() => fileInput.current?.click()}>{t('flows.simulation.addFiles')}</Button></div>
+          <div><Button icon={<ActionIcon name="new" />} disabled={files.length >= MAX_FILES} onClick={() => fileInput.current?.click()}>{t('flows.simulation.addFiles')}</Button></div>
         </Flex> },
         ...sections.map(section => ({ key: section, label: t('flows.simulation.tab', { kind: kindOf[section] }), children: <div style={panelStyle}>
           <PairEditor section={section} rows={pairs[section]} change={rows => { setPairs({ ...pairs, [section]: rows }); setError(''); }} />

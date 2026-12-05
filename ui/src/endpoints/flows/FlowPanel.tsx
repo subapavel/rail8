@@ -2,6 +2,7 @@ import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusCircleOutlined 
 import { Alert, Button, Flex, Form, Input, Select, Table, Tabs, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { say, useText } from '../../language';
+import { ActionIcon } from '../../rows';
 import { FieldControl } from '../FieldControl';
 import { RawOptions } from '../RawOptions';
 import { placeOf, type Op } from './edit';
@@ -476,7 +477,7 @@ function LaneEdit({ name, calls, edit }: { name: string; calls: FlowNode[]; edit
           <div style={{ flex: 1 }}>
             <Input aria-label={t('flows.panel.name')} id={`lane-${name}`} value={text} onChange={({ target: { value: next } }) => setText(next)} />
           </div>
-          <Button size="small" disabled={text === name || text === ''} onClick={() => edit.renameProcess(name, text)}>
+          <Button size="small" icon={<ActionIcon name="edit" />} disabled={text === name || text === ''} onClick={() => edit.renameProcess(name, text)}>
             {t('flows.panel.rename')}
           </Button>
         </Flex>
@@ -583,13 +584,13 @@ export function FlowPanel({ flow, settings, node, calls, laneCalls, problems, en
       {node.form !== undefined && mine.some((p) => p.path.length <= at.length) && <Problems problems={mine.filter((p) => p.path.length <= at.length)} />}
       {flowLink !== undefined && (
         <div>
-          <Button onClick={() => openFlow(flowLink)}>{t('flows.panel.openFlow', { name: calls?.label ?? node.label })}</Button>
+          <Button icon={<ActionIcon name="open" />} onClick={() => openFlow(flowLink)}>{t('flows.panel.openFlow', { name: calls?.label ?? node.label })}</Button>
         </div>
       )}
       {opens !== undefined && 'endpoint' in opens && (
         <Flex vertical gap="middle">
           <div>
-            <Button onClick={() => openEndpoint(opens.endpoint)}>{t('flows.panel.openEndpoint')}</Button>
+            <Button icon={<ActionIcon name="open" />} onClick={() => openEndpoint(opens.endpoint)}>{t('flows.panel.openEndpoint')}</Button>
           </div>
           {endpointForm(opens.endpoint)}
         </Flex>
