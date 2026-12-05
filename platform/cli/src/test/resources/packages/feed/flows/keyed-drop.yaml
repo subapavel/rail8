@@ -1,12 +1,15 @@
-# At-least-once, partitioned by the order id: an id over 256 characters is a final Nack at the door (D-075) — the mock
-# consumer refuses that file finally and keeps it; any other order is accepted, keyed and sent to the partner by the worker.
-schemaVersion: 1
+# At-least-once, partitioned by the order id: an id over 256 characters is a final Nack at the door, so the round sets that
+# file aside and never delivers it again; any other order is accepted, keyed and sent to the partner by the worker.
+schemaVersion: 2
 kind: flow
 id: keyed-drop
 version: 0.1.0
 description: Accept each order dropped on the keyed drop, then key it and send it to the partner.
 from:
-  endpoint: drop-keyed
+  adapter: sftp
+  connection: drop/keyed
+  settings: { dir: /keyed }
+  schedule: { every: 10s }
 delivery:
   mode: at-least-once
 partitionBy: orderId
@@ -29,4 +32,6 @@ steps:
   - type: to
     name: partner
     retryable: true
-    endpoint: partner
+    adapter: http
+    connection: partner/rest
+    settings: { path: /orders }

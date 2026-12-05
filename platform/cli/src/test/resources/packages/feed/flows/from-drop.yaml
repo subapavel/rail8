@@ -1,13 +1,16 @@
-# Sync: each polled order goes to the partner; the partner's reply is the consumer's answer (the file is removed on it).
-schemaVersion: 1
+# At most once: each order a round reads is accepted at once, its file removed, and sent to the partner.
+schemaVersion: 2
 kind: flow
 id: from-drop
 version: 0.1.0
 description: Send each order dropped on the sftp drop to the partner.
 from:
-  endpoint: drop
+  adapter: sftp
+  connection: drop/inbox
+  settings: { dir: /inbox }
+  schedule: { every: 10s }
 delivery:
-  mode: sync
+  mode: at-most-once
 recording:
   level: all
   payload: keep
@@ -18,4 +21,6 @@ limits:
 steps:
   - type: to
     name: partner
-    endpoint: partner
+    adapter: http
+    connection: partner/rest
+    settings: { path: /orders }

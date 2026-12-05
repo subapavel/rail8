@@ -18,15 +18,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * P2-03b2 (D-080): a case of {@code rail8 test} may feed its flow instead of sending to it — no {@code send}, and the from
- * endpoint's mock (the document's entry, or the case's that replaces it) given {@code files} or {@code messages}. The mock's
- * polling consumer delivers the fixtures from its round 0 at the consumer's start, one at a time in name order; the case
- * settles once no fed file is left undelivered (removed, or refused finally — a final Nack is settled, not pending), the work
- * queue is empty and the world is quiet. The report line is unchanged.
+ * A case of {@code rail8 test} may feed its flow instead of sending to it — no {@code send}, and the from connection's mock (the
+ * document's entry, or the case's that replaces it) given {@code files} or {@code messages}. The from connection is the sftp
+ * adapter's, which receives in rounds: the adapter's in-memory mock stands in for it, and the node's first round, at its first
+ * holding tick 5 s after the deploy, delivers the fixtures one at a time in name order; the case settles once no fed file is left waiting (taken, or set aside
+ * when refused finally — a final Nack is settled, not pending), the work queue is empty and the world is quiet. The report
+ * line is unchanged.
  *
- * <p>The {@code feed} fixture: two sftp from endpoints (config valid against the real sftp schema), {@code from-drop} a sync flow
- * to the partner, {@code keyed-drop} at least once, partitioned by the order id (an id over 256 characters is a final Nack at the
- * door, D-075); the partner answers after 250 ms, so three orders delivered one after the other end at 750 ms.
+ * <p>The {@code feed} fixture: two sftp connections read every 10 s, {@code from-drop} at most once to the partner,
+ * {@code keyed-drop} at least once, partitioned by the order id (an id over 256 characters is a final Nack at the door); the
+ * partner answers after 250 ms, so the three orders the round hands over at 5 s, which from-drop sends side by side, end at 5250 ms.
  *
  * <p>Choice (packet "choose and say"): {@code expect.error} on a case without {@code send} is a problem — a feed case has no
  * answer, it may deliver several messages, and a door's refusal leaves no timeline to read a failed step's error from.
@@ -47,73 +48,70 @@ class TestCommandFeedTest {
         return pkg;
     }
 
-    /**
-     * The package is valid — {@code validate} under {@code ci}, the sftp configs against the real sftp schema, its case without
-     * send — exit 0.
-     */
+    /** The package is valid — {@code validate} under {@code ci}, its case without send — exit 0. */
     private static void assertValid(Path pkg) {
         Ran valid = run(Map.of(), "validate", pkg.toString(), "--env", "ci");
         assertEquals(0, valid.exit(), "the package, its case without send included, is valid: " + valid);
     }
 
     /**
-     * Three orders fed as files and no send: each is delivered and answered (the partner's 250 ms) one after the other and the
-     * case settles only once the last is removed — flow time 750 ms, three sends to the partner. The failing twin shows the count
+     * Three orders fed as files and no send: the first round, at 5 s, delivers each and the partner answers each send after
+     * 250 ms; the case settles only once the last is sent — flow time 5250 ms, three sends to the partner. The failing twin shows the count
      * the runner observed, not a check that was skipped.
      */
     @Test
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void filesAreDeliveredAndRemoved() throws IOException {
         Path pkg = feedWith(tmp, Map.of("from-drop.test.yaml", """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: test
                 flow: from-drop
                 mocks:
-                  drop: { files: fixtures/inbox/*.xml }
-                  partner: { reply: fixtures/ack.xml, delay: 250ms }
+                  drop/inbox: { files: fixtures/inbox/*.xml }
+                  partner/rest: { reply: fixtures/ack.xml, delay: 250ms }
                 cases:
                   - name: three orders
                     expect:
                       dlq: 0
                       sent:
-                        partner: { count: 3, contains: "<Customer>Acme Corp</Customer>" }
+                        partner/rest: { count: 3, contains: "<Customer>Acme Corp</Customer>" }
                   - name: count two
-                    expect: { sent: { partner: { count: 2 } } }
+                    expect: { sent: { partner/rest: { count: 2 } } }
                 """));
         assertValid(pkg);
 
         Ran ran = run("test", pkg.toString());
 
         assertEquals(List.of(
-                "PASS from-drop: three orders (flow time 750ms)",
-                "FAIL from-drop: count two (flow time 750ms)",
-                "  expect.sent.partner.count: expected 2, was 3",
+                "PASS from-drop: three orders (flow time 5250ms)",
+                "FAIL from-drop: count two (flow time 5250ms)",
+                "  expect.sent.partner/rest.count: expected 2, was 3",
                 "2 cases: 1 passed, 1 failed"), ran.outLines(), ran.toString());
         assertEquals(1, ran.exit(), ran.toString());
     }
 
     /**
-     * The first fed file's order id is 300 characters: the flow Nacks it finally at the door, the mock keeps it and never delivers
-     * it again — settled, not pending; the second is accepted and sent by the worker (250 ms). The case settles: one send, nothing
+     * The first fed file's order id is 300 characters: the flow Nacks it finally at the door, the round sets it aside and never
+     * delivers it again — settled, not pending; the second is accepted and sent by the worker (250 ms). The case settles: one send, nothing
      * parked. The failing twin shows the dlq observed.
      */
     @Test
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void aFinallyRefusedFileSettles() throws IOException {
         Path pkg = feedWith(tmp, Map.of("keyed-drop.test.yaml", """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: test
                 flow: keyed-drop
                 mocks:
-                  drop-keyed: { files: fixtures/refusing/*.xml }
-                  partner: { reply: fixtures/ack.xml, delay: 250ms }
+                  drop/keyed: { files: fixtures/refusing/*.xml }
+                  partner/rest: { reply: fixtures/ack.xml, delay: 250ms }
                 cases:
                   - name: one refused one accepted
                     expect:
                       dlq: 0
                       retries: 0
                       sent:
-                        partner: { count: 1, xpath: /Order/Id, equals: "7" }
+                        partner/rest: { count: 1, xpath: /Order/Id, equals: "7" }
                   - name: expects a parked message
                     expect: { dlq: 1 }
                 """));
@@ -123,8 +121,8 @@ class TestCommandFeedTest {
         Ran ran = run("test", pkg.toString());
 
         assertEquals(List.of(
-                "PASS keyed-drop: one refused one accepted (flow time 250ms)",
-                "FAIL keyed-drop: expects a parked message (flow time 250ms)",
+                "PASS keyed-drop: one refused one accepted (flow time 5250ms)",
+                "FAIL keyed-drop: expects a parked message (flow time 5250ms)",
                 "  expect.dlq: expected 1, was 0",
                 "2 cases: 1 passed, 1 failed"), ran.outLines(), ran.toString());
         assertEquals(1, ran.exit(), ran.toString());
@@ -138,18 +136,18 @@ class TestCommandFeedTest {
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void sendOptionalWithAFeed() throws IOException {
         Path pkg = feedWith(tmp, Map.of("from-drop.test.yaml", """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: test
                 flow: from-drop
                 mocks:
-                  partner: { reply: fixtures/ack.xml, delay: 250ms }
+                  partner/rest: { reply: fixtures/ack.xml, delay: 250ms }
                 cases:
                   - name: one order
                     mocks:
-                      drop: { files: fixtures/inbox/order-2.xml }
+                      drop/inbox: { files: fixtures/inbox/order-2.xml }
                     expect:
                       sent:
-                        partner: { count: 1, xpath: /Order/Id, equals: "2" }
+                        partner/rest: { count: 1, xpath: /Order/Id, equals: "2" }
                 """));
 
         Ran valid = run("validate", pkg.toString());
@@ -159,64 +157,64 @@ class TestCommandFeedTest {
         Ran ran = run("test", pkg.toString());
 
         assertEquals(List.of(
-                "PASS from-drop: one order (flow time 250ms)",
+                "PASS from-drop: one order (flow time 5250ms)",
                 "1 cases: 1 passed, 0 failed"), ran.outLines(), ran.toString());
         assertEquals(0, ran.exit(), ran.toString());
     }
 
-    /** {@code messages} feeds the from endpoint as {@code files} does: the same three orders, the same report. */
+    /** {@code messages} feeds the from connection as {@code files} does: the same three orders, the same report. */
     @Test
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void messagesFeedLikeFiles() throws IOException {
         Path pkg = feedWith(tmp, Map.of("from-drop.test.yaml", """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: test
                 flow: from-drop
                 mocks:
-                  drop: { messages: fixtures/inbox/*.xml }
-                  partner: { reply: fixtures/ack.xml, delay: 250ms }
+                  drop/inbox: { messages: fixtures/inbox/*.xml }
+                  partner/rest: { reply: fixtures/ack.xml, delay: 250ms }
                 cases:
                   - name: three orders
                     expect:
                       sent:
-                        partner: { count: 3, contains: "<Customer>Acme Corp</Customer>" }
+                        partner/rest: { count: 3, contains: "<Customer>Acme Corp</Customer>" }
                 """));
 
         Ran ran = run("test", pkg.toString());
 
         assertEquals(List.of(
-                "PASS from-drop: three orders (flow time 750ms)",
+                "PASS from-drop: three orders (flow time 5250ms)",
                 "1 cases: 1 passed, 0 failed"), ran.outLines(), ran.toString());
         assertEquals(0, ran.exit(), ran.toString());
     }
 
     /**
      * A case with no send and no feed on its flow's from endpoint sends nothing: a problem naming the document, the case and the
-     * endpoint — a feed on another endpoint (drop-keyed) does not count — no case runs, the fine one beside it neither; exit 1.
+     * connection — a feed on another connection (drop/keyed) does not count, and is a problem of its own — no case runs, the fine one beside it neither; exit 1.
      */
     @Test
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void noSendNoFeedIsAProblem() throws IOException {
         Path pkg = feedWith(tmp, Map.of("from-drop.test.yaml", """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: test
                 flow: from-drop
                 mocks:
-                  drop-keyed: { files: fixtures/inbox/*.xml }
-                  partner: { reply: fixtures/ack.xml }
+                  drop/keyed: { files: fixtures/inbox/*.xml }
+                  partner/rest: { reply: fixtures/ack.xml }
                 cases:
                   - name: fine
                     mocks:
-                      drop: { files: fixtures/inbox/*.xml }
-                    expect: { sent: { partner: { count: 3 } } }
+                      drop/inbox: { files: fixtures/inbox/*.xml }
+                    expect: { sent: { partner/rest: { count: 3 } } }
                   - name: nothing
-                    expect: { sent: { partner: { count: 0 } } }
+                    expect: { sent: { partner/rest: { count: 0 } } }
                 """));
 
         Ran ran = run("test", pkg.toString());
 
-        assertEquals(List.of("problem: flows/from-drop.test.yaml: case 'nothing' sends nothing: no send and no files/messages feed on 'drop'"),
-                ran.problems(), ran.toString());
+        assertEquals(List.of("problem: flows/from-drop.test.yaml: mock for 'drop/keyed', which flow 'from-drop' does not name",
+                "problem: flows/from-drop.test.yaml: case 'nothing' sends nothing: no send and no files/messages feed on 'drop/inbox'"), ran.problems(), ran.toString());
         assertTrue(ran.outLines().stream().noneMatch(TestCommandTest::caseLine), "no case ran, the fine one neither: " + ran);
         assertEquals(1, ran.exit(), ran.toString());
     }
@@ -229,14 +227,14 @@ class TestCommandFeedTest {
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void statusWithoutSendIsAProblem() throws IOException {
         Path pkg = feedWith(tmp, Map.of("from-drop.test.yaml", """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: test
                 flow: from-drop
                 mocks:
-                  drop: { files: fixtures/inbox/*.xml }
+                  drop/inbox: { files: fixtures/inbox/*.xml }
                 cases:
                   - name: fine
-                    expect: { sent: { partner: { count: 3 } } }
+                    expect: { sent: { partner/rest: { count: 3 } } }
                   - name: status
                     expect: { status: 200 }
                 """));
@@ -257,12 +255,12 @@ class TestCommandFeedTest {
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void errorWithoutSendIsAProblem() throws IOException {
         Path pkg = feedWith(tmp, Map.of("from-drop.test.yaml", """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: test
                 flow: from-drop
                 mocks:
-                  drop: { files: fixtures/inbox/*.xml }
-                  partner: { fail: 400 }
+                  drop/inbox: { files: fixtures/inbox/*.xml }
+                  partner/rest: { fail: 400 }
                 cases:
                   - name: error
                     expect: { error: "answered 400" }
@@ -287,11 +285,11 @@ class TestCommandFeedTest {
     void feedDirMissingIsAProblem() throws IOException {
         record Variant(String name, String documentMocks, String caseMocks, String glob) {}
         List<Variant> variants = List.of(
-                new Variant("document files", "drop: { files: missing/*.xml }", "partner: { reply: fixtures/ack.xml }", "missing/*.xml"),
-                new Variant("case messages", "drop: { files: fixtures/inbox/*.xml }", "drop: { messages: absent/orders/*.xml }", "absent/orders/*.xml"));
+                new Variant("document files", "drop/inbox: { files: missing/*.xml }", "partner/rest: { reply: fixtures/ack.xml }", "missing/*.xml"),
+                new Variant("case messages", "drop/inbox: { files: fixtures/inbox/*.xml }", "drop/inbox: { messages: absent/orders/*.xml }", "absent/orders/*.xml"));
         for (Variant v : variants) {
             Path pkg = feedWith(tmp, Map.of("from-drop.test.yaml", """
-                    schemaVersion: 1
+                    schemaVersion: 2
                     kind: test
                     flow: from-drop
                     mocks:
@@ -300,7 +298,7 @@ class TestCommandFeedTest {
                       - name: fed
                         mocks:
                           %s
-                        expect: { sent: { partner: { count: 1 } } }
+                        expect: { sent: { partner/rest: { count: 1 } } }
                     """.formatted(v.documentMocks(), v.caseMocks())));
             assertTrue(Files.notExists(pkg.resolve(v.glob()).getParent()), "fixture: the glob's folder does not exist: " + v);
 
@@ -315,51 +313,21 @@ class TestCommandFeedTest {
     }
 
     /**
-     * A fed file the flow never takes — the partner refuses every send (400, not retried), so the sync flow's answer fails and
-     * the mock keeps the file for its next round, every second — never drains: the case fails at the 10 min horizon, "did not
-     * settle", no expectation evaluated (the one given would hold: three sends at least).
-     */
-    @Test
-    @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    void aFeedThatNeverDrainsFailsAtTheHorizon() throws IOException {
-        Path pkg = feedWith(tmp, Map.of("from-drop.test.yaml", """
-                schemaVersion: 1
-                kind: test
-                flow: from-drop
-                mocks:
-                  drop: { files: fixtures/inbox/order-1.xml }
-                  partner: { fail: 400 }
-                cases:
-                  - name: never drains
-                    expect: { dlq: 0 }
-                """));
-
-        Ran ran = run("test", pkg.toString());
-
-        List<String> lines = ran.outLines();
-        assertEquals(3, lines.size(), ran.toString());
-        assertEquals("FAIL from-drop: never drains (flow time 10m)", lines.get(0), ran.toString());
-        assertTrue(lines.get(1).startsWith("  did not settle: "), ran.toString());
-        assertEquals("1 cases: 0 passed, 1 failed", lines.get(2), ran.toString());
-        assertEquals(1, ran.exit(), ran.toString());
-    }
-
-    /**
-     * (P2-03b2, adopted from the implementer's scratch) A feed glob that matches no file delivers nothing: the case settles at
-     * once (round 0 at the consumer's start) and is evaluated.
+     * A feed glob that matches no file delivers nothing: the case settles at once, nothing waiting at its flow,
+     * and is evaluated.
      */
     @Test
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void aFeedThatMatchesNoFileSettlesAtOnce() throws IOException {
         Path pkg = feedWith(tmp, Map.of("from-drop.test.yaml", """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: test
                 flow: from-drop
                 mocks:
-                  drop: { files: fixtures/inbox/*.json }
+                  drop/inbox: { files: fixtures/inbox/*.json }
                 cases:
                   - name: nothing matched
-                    expect: { dlq: 0, sent: { partner: { count: 0 } } }
+                    expect: { dlq: 0, sent: { partner/rest: { count: 0 } } }
                 """));
 
         Ran ran = run("test", pkg.toString());
@@ -369,7 +337,7 @@ class TestCommandFeedTest {
     }
 
     /**
-     * (P2-03b2 [A]) {@code steps} and {@code keys} read the case's message: a feed case that delivered none fails them with
+     * {@code steps} and {@code keys} read the case's message: a feed case that delivered none fails them with
      * {@code was no message} — never evaluated against a message that is not there ({@code steps: 0} would hold on an empty
      * timeline) — in the order {@code expect} lists them; {@code dlq} beside them still holds.
      */
@@ -377,11 +345,11 @@ class TestCommandFeedTest {
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void stepsAndKeysOnAFeedThatDeliveredNoMessageFail() throws IOException {
         Path pkg = feedWith(tmp, Map.of("from-drop.test.yaml", """
-                schemaVersion: 1
+                schemaVersion: 2
                 kind: test
                 flow: from-drop
                 mocks:
-                  drop: { files: fixtures/inbox/*.json }
+                  drop/inbox: { files: fixtures/inbox/*.json }
                 cases:
                   - name: nothing delivered
                     expect: { steps: 0, dlq: 0, keys: { orderId: "1" } }

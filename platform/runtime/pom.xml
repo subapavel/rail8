@@ -199,7 +199,7 @@
       <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
     </dependency>
     <dependency>
-      <!-- EmbeddedSftp for the two-node lease test (P2-02L) -->
+      <!-- EmbeddedSftp for the tests of flows over the sftp adapter -->
       <groupId>dev.rail8</groupId>
       <artifactId>rail8-component-sftp</artifactId>
       <version>${project.version}</version>

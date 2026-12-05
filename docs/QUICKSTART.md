@@ -340,7 +340,7 @@ The flow `demo/sftp-invoice` takes a file dropped in the inbox of the stack's SF
 docker compose cp examples/demo/fixtures/inbox/invoice-4711.xml sftp:/home/demo/inbox/
 ```
 
-The node polls the inbox every 10 seconds, so within about ten seconds the file is gone from the inbox
+The flow reads the inbox every 10 seconds (its `from.schedule`), so within about ten seconds the file is gone from the inbox
 (`docker compose exec sftp ls /home/demo/inbox` lists nothing) and **Messages**, with the flow `demo/sftp-invoice` chosen, shows
 the invoice as its top row, Completed, with its steps `ingress`, `validate`, `extractKey`, `toPartner` and `partner`. The
 host key of the SFTP server is generated when the stack first starts and the node pins its fingerprint; the password is the

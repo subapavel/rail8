@@ -1,6 +1,7 @@
 package dev.rail8.testkit;
 
 import dev.rail8.api.Ack;
+import dev.rail8.api.BodyTooLargeException;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.NackException;
 import dev.rail8.api.Timer;
@@ -21,6 +22,7 @@ import dev.rail8.api.Presented;
 import dev.rail8.api.Props;
 import dev.rail8.api.Refused;
 import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.BodyNotTaken;
 import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.InputScope;
 import dev.rail8.api.adapter.Exchange;
@@ -41,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * An adapter of type {@code memory} whose partners are in memory. On the receive side a caller hands a message to the input
@@ -52,7 +55,9 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  * failing retryably, once its deadline has no time left, re-read on the adapter's timer. It shows the smallest receive side
  * and send side, and the tests of the platform run the contract suite over it. Built with another adapter's description, it
  * is that adapter's mock; where that description receives in rounds, a caller leaves a message at a queue ({@link #leave})
- * and each round delivers every message waiting there, in order, until its input refuses one.
+ * and each round delivers the messages waiting there, in order: one the flow accepted or answered is taken; one it refused
+ * finally (a final Nack, a body above the input's limit) is set aside and never delivered again; any other stays first and
+ * ends the round. {@link #delivered} and {@link #waiting} tell a test what the rounds of a queue did and what is left.
  *
  * @since 0.5
  */
@@ -68,10 +73,11 @@ public final class InMemoryAdapter implements Receives, Sends {
             Map.of(Direction.IN, Forms.Reach.NO_CONNECTION, Direction.OUT, Forms.Reach.CONNECTION));
 
     private final Description description;
-    private final Field<String> queueField;
-    private final Field<String> partnerField;
+    private final @Nullable Field<String> queueField;     // null: an input reads the queue its flow names
+    private final @Nullable Field<String> partnerField;   // null: the mock sends to no partner
     private final Map<String, InputScope> listening = new ConcurrentHashMap<>();
     private final Map<String, Deque<Buffer>> waiting = new ConcurrentHashMap<>();
+    private final Map<String, List<String>> delivered = new ConcurrentHashMap<>();
     private final Map<String, InMemoryPartner> partners = new ConcurrentHashMap<>();
 
     /** An in-memory adapter whose callers present {@code kinds}. */
@@ -95,6 +101,28 @@ public final class InMemoryAdapter implements Receives, Sends {
         this.partnerField = Objects.requireNonNull(partner, "partner");
     }
 
+    private InMemoryAdapter(Description description) {
+        this.description = description;
+        this.queueField = null;
+        this.partnerField = null;
+    }
+
+    /**
+     * The mock of an adapter that receives in rounds and sends nothing, for a test that knows its flows and not the adapter's
+     * fields: it describes itself with {@code description}, and an input reads the queue its flow names
+     * ({@link InputScope#flow()}, {@code <package>/<flow>}).
+     *
+     * @throws IllegalArgumentException {@code description} does not receive in rounds, or sends
+     * @since 0.5
+     */
+    public static InMemoryAdapter byFlow(Description description) {
+        if (!description.receive().map(side -> side.mode() == Mode.ROUNDS).orElse(false)) {
+            throw new IllegalArgumentException("adapter '" + description.type() + "' does not receive in rounds");
+        }
+        if (description.send().isPresent()) throw new IllegalArgumentException("adapter '" + description.type() + "' sends: its mock needs a partner field");
+        return new InMemoryAdapter(description);
+    }
+
     @Override
     public Description describe() {
         return description;
@@ -102,8 +130,10 @@ public final class InMemoryAdapter implements Receives, Sends {
 
     @Override
     public Receive receive(InputScope input) {
-        String queue = input.get(queueField);
-        if (description.receive().map(side -> side.mode() == Mode.ROUNDS).orElse(false)) return (Receive.Rounds) () -> round(input, waiting(queue));
+        String queue = queueField == null ? input.flow() : input.get(queueField);
+        if (description.receive().map(side -> side.mode() == Mode.ROUNDS).orElse(false)) {
+            return (Receive.Rounds) () -> round(input, queue(queue), delivered.computeIfAbsent(queue, q -> new CopyOnWriteArrayList<>()));
+        }
         return new Receive.Listener() {
             @Override
             public Future<Void> start() {
@@ -138,24 +168,46 @@ public final class InMemoryAdapter implements Receives, Sends {
      * an input on that queue finds it.
      */
     public void leave(String queue, Buffer body) {
-        waiting(queue).addLast(body.copy());
+        queue(queue).addLast(body.copy());
     }
 
-    private Deque<Buffer> waiting(String queue) {
+    private Deque<Buffer> queue(String queue) {
         return waiting.computeIfAbsent(Objects.requireNonNull(queue, "queue"), q -> new ConcurrentLinkedDeque<>());
     }
 
     /**
-     * One round: each message waiting is delivered in turn; one the flow accepted or answered is taken, and any other stays first
-     * in the queue and ends the round: as failed when its delivery failed for another reason than the input refusing it.
+     * For a mock that receives in rounds: the message id of each message the rounds on {@code queue} handed to the flow, in
+     * order, taken or not. Takes no lock.
      */
-    private static void round(InputScope input, Deque<Buffer> queue) throws Exception {
+    public List<String> delivered(String queue) {
+        return List.copyOf(delivered.getOrDefault(Objects.requireNonNull(queue, "queue"), List.of()));
+    }
+
+    /**
+     * For a mock that receives in rounds: how many messages left at {@code queue} a round would still deliver; those taken and
+     * those set aside are not counted. Takes no lock.
+     */
+    public int waiting(String queue) {
+        Deque<Buffer> left = waiting.get(Objects.requireNonNull(queue, "queue"));
+        return left == null ? 0 : left.size();
+    }
+
+    /**
+     * One round: each message waiting is delivered in turn and its id added to {@code ids}. One the flow accepted or answered is
+     * taken; one it refused finally — a final Nack, a body above the input's limit — is set aside for good and the round goes
+     * on; any other stays first in the queue and ends the round: as failed when its delivery failed for another reason than
+     * the input refusing it.
+     */
+    private static void round(InputScope input, Deque<Buffer> queue, List<String> ids) throws Exception {
         for (Buffer body = queue.pollFirst(); body != null; body = queue.pollFirst()) {
             Buffer message = body;
-            Future<Ack> ack = input.arrive(new Presented.Nothing(Presented.Via.of("memory", false)))
-                    .compose(arrival -> arrival.deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of(message))));
+            Future<Ack> ack = input.arrive(new Presented.Nothing(Presented.Via.of("memory", false))).compose(arrival -> {
+                ids.add(arrival.messageId());
+                return arrival.deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of(message)));
+            });
             ack.otherwiseEmpty().await();
-            if (ack.succeeded() && !(ack.result() instanceof Ack.Nack)) continue;
+            if (ack.succeeded() && !(ack.result() instanceof Ack.Nack nack && nack.retryable())) continue;   // taken, or set aside
+            if (ack.failed() && ack.cause() instanceof BodyNotTaken && ack.cause().getCause() instanceof BodyTooLargeException) continue;
             queue.addFirst(message);
             if (ack.failed() && !(ack.cause() instanceof Refused)) throw new IllegalStateException("message not delivered", ack.cause());
             return;
@@ -169,6 +221,8 @@ public final class InMemoryAdapter implements Receives, Sends {
 
     @Override
     public Send send(ConnectionScope connection) {
+        Field<String> partnerField = this.partnerField;
+        if (partnerField == null) throw new IllegalStateException("adapter '" + description.type() + "' sends nothing");
         Timer timer = connection.adapter().timer();
         boolean replies = description.send().map(side -> side.exchange() == Exchange.REQUEST_REPLY).orElse(false);
         if (description.forms().connection().has(partnerField.name())) {

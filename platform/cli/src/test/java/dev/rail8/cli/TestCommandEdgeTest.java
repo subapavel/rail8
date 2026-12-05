@@ -156,38 +156,74 @@ class TestCommandEdgeTest {
     }
 
     /**
-     * A case whose node refuses the deploy — its sftp door's {@code files} glob is no glob ({@code *.{xml}: an unclosed group) over
-     * a folder that exists, so the mock consumer's start throws while no check before the deploy reads the glob (P2-03b2: the
-     * package's cross-check refuses only a missing folder) — fails with the refusal's reason; the case after it, on a world of its
-     * own, still runs and passes.
+     * A case whose node refuses the deploy — its http door's {@code files} glob is no glob ({@code *.{xml}: an unclosed group) over
+     * a folder that exists, so the mock consumer's start throws while no check before the deploy reads the glob (the package's
+     * cross-check refuses only a missing folder) — fails with the refusal's reason; the case after it, on a world of its own,
+     * still runs and passes.
      */
     @Test
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void aDeployRefusedInsideACaseFailsTheCaseWithItsReason() throws IOException {
-        Path pkg = withSftpFlow(flowtestWith(tmp, Map.of("from-sftp.test.yaml", """
+        Path pkg = flowtestWith(tmp, Map.of("sync-order.test.yaml", """
                 schemaVersion: 1
                 kind: test
-                flow: from-sftp
+                flow: sync-order
+                mocks:
+                  partner: { reply: fixtures/ack.xml }
                 cases:
                   - name: malformed glob
                     send: fixtures/order.xml
                     mocks:
-                      drop: { files: "fixtures/*.{xml" }
+                      in-sync: { files: "fixtures/*.{xml" }
                     expect: { sent: { partner: { count: 1 } } }
-                  - name: dropped order
+                  - name: ordered
                     send: fixtures/order.xml
                     expect: { sent: { partner: { count: 1 } } }
-                """)));
+                """));
         assertTrue(Files.isDirectory(pkg.resolve("fixtures")), "fixture: the glob's folder exists");
 
         Ran ran = run("test", pkg.toString());
 
         List<String> lines = ran.outLines();
         assertEquals(4, lines.size(), ran.toString());
-        assertEquals("FAIL from-sftp: malformed glob (flow time 0ms)", lines.get(0), ran.toString());
+        assertEquals("FAIL sync-order: malformed glob (flow time 0ms)", lines.get(0), ran.toString());
         assertTrue(lines.get(1).startsWith("  deploy refused: "), ran.toString());
+        assertTrue(lines.get(1).contains("sync-order") && lines.get(1).contains("*.{xml"), "the reason names the flow and the glob: " + ran);
+        assertTrue(lines.get(2).startsWith("PASS sync-order: ordered (flow time "), ran.toString());
+        assertEquals("2 cases: 1 passed, 1 failed", lines.get(3), ran.toString());
+        assertEquals(1, ran.exit(), ran.toString());
+    }
+
+    /**
+     * The feed of a connection in rounds whose glob is no glob ({@code *.{xml}) over a folder that exists fails its case before
+     * the deploy, naming the flow and the glob; the case after it, on a world of its own, still runs and passes.
+     */
+    @Test
+    @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aMalformedGlobOfAFeedInRoundsFailsTheCaseWithItsReason() throws IOException {
+        Path pkg = withSftpFlow(flowtestWith(tmp, Map.of("from-sftp.test.yaml", """
+                schemaVersion: 2
+                kind: test
+                flow: from-sftp
+                cases:
+                  - name: malformed glob
+                    send: fixtures/order.xml
+                    mocks:
+                      shop/inbox: { files: "fixtures/*.{xml" }
+                    expect: { sent: { shop/rest: { count: 1 } } }
+                  - name: dropped order
+                    send: fixtures/order.xml
+                    expect: { sent: { shop/rest: { count: 1 } } }
+                """)));
+
+        Ran ran = run("test", pkg.toString());
+
+        List<String> lines = ran.outLines();
+        assertEquals(4, lines.size(), ran.toString());
+        assertEquals("FAIL from-sftp: malformed glob (flow time 0ms)", lines.get(0), ran.toString());
+        assertTrue(lines.get(1).startsWith("  feed refused: "), ran.toString());
         assertTrue(lines.get(1).contains("from-sftp") && lines.get(1).contains("*.{xml"), "the reason names the flow and the glob: " + ran);
-        assertEquals("PASS from-sftp: dropped order (flow time 0ms)", lines.get(2), ran.toString());
+        assertEquals("PASS from-sftp: dropped order (flow time 5s)", lines.get(2), ran.toString());
         assertEquals("2 cases: 1 passed, 1 failed", lines.get(3), ran.toString());
         assertEquals(1, ran.exit(), ran.toString());
     }

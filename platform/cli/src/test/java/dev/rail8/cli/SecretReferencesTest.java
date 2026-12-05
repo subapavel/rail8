@@ -15,49 +15,36 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * P2-04 (D-081): off the node no secret is needed — {@code rail8 validate} and {@code rail8 test} resolve every well-formed
+ * Off the node no secret is needed — {@code rail8 validate} and {@code rail8 test} resolve every well-formed
  * {@code secret://<name>} to a placeholder, with an empty environment — but the reference's syntax is checked: a malformed one is
- * a problem. The package is the {@code feed} fixture with its {@code drop} endpoint's sftp password a reference.
+ * a problem. The package is the {@code flowtest} fixture with its {@code partner} endpoint's URL a reference.
  */
 class SecretReferencesTest {
 
     @TempDir Path tmp;
 
-    /** {@code feed} with the {@code drop} endpoint's password replaced by {@code password} (a YAML scalar, quoted as needed). */
-    Path feedWithPassword(String password) throws IOException {
-        Path pkg = TestCommandFeedTest.feedWith(tmp, Map.of("from-drop.test.yaml", """
-                schemaVersion: 1
-                kind: test
-                flow: from-drop
-                mocks:
-                  drop: { files: fixtures/inbox/*.xml }
-                  partner: { reply: fixtures/ack.xml, delay: 250ms }
-                cases:
-                  - name: three orders
-                    expect:
-                      dlq: 0
-                      sent:
-                        partner: { count: 3 }
-                """));
-        CliRuns.rewrite(pkg.resolve("endpoints/drop.yaml"), Map.of("password: secret\n", "password: " + password + "\n"));
+    /** {@code flowtest} with the {@code partner} endpoint's URL replaced by {@code url} (a YAML scalar, quoted as needed). */
+    Path flowtestWithUrl(String url) throws IOException {
+        Path pkg = CliRuns.copy(CliRuns.FIXTURES.resolve("flowtest"), tmp.resolve("flowtest-" + System.nanoTime()));
+        CliRuns.rewrite(pkg.resolve("endpoints/partner.yaml"), Map.of("url: http://localhost:8090/partner", "url: " + url));
         return pkg;
     }
 
     @Test
     void validateNeedsNoSecret() throws IOException {
-        Path pkg = feedWithPassword("secret://drop-password");
+        Path pkg = flowtestWithUrl("secret://partner-url");
 
         Ran ran = run(Map.of(), "validate", pkg.toString());
 
-        assertEquals(0, ran.exit(), "no RAIL8_SECRET_DROP_PASSWORD in the environment, the package is valid: " + ran);
+        assertEquals(0, ran.exit(), "no RAIL8_SECRET_PARTNER_URL in the environment, the package is valid: " + ran);
         assertEquals(List.of(), ran.problems(), ran.toString());
     }
 
-    /** GATE.md: the partner URL comes through secret:// too — the http producer is built over the placeholder URL, no env. */
+    /** Two references, one per endpoint: each http producer is built over the placeholder URL, no env. */
     @Test
-    void validateNeedsNoSecretForAnHttpUrlAndAnSftpPassword() throws IOException {
-        Path pkg = feedWithPassword("secret://p");
-        CliRuns.rewrite(pkg.resolve("endpoints/partner.yaml"), Map.of("url: http://localhost:8090/partner", "url: secret://partner-url"));
+    void validateNeedsNoSecretForTwoReferences() throws IOException {
+        Path pkg = flowtestWithUrl("secret://p");
+        CliRuns.rewrite(pkg.resolve("endpoints/archive.yaml"), Map.of("url: http://localhost:8090/archive", "url: secret://archive-url"));
 
         Ran ran = run(Map.of(), "validate", pkg.toString());
 
@@ -67,23 +54,28 @@ class SecretReferencesTest {
 
     @Test
     void validateRefusesAMalformedReference() throws IOException {
-        Path pkg = feedWithPassword("\"secret://Bad Name\"");
+        Path pkg = flowtestWithUrl("\"secret://Bad Name\"");
 
         Ran ran = run(Map.of("RAIL8_SECRET_BAD_NAME", "x"), "validate", pkg.toString());
 
         assertEquals(1, ran.exit(), ran.toString());
-        assertTrue(ran.problems().stream().anyMatch(l -> l.startsWith("problem: endpoint 'drop'") && l.contains("secret://Bad Name")),
+        assertTrue(ran.problems().stream().anyMatch(l -> l.startsWith("problem: endpoint 'partner'") && l.contains("secret://Bad Name")),
                 "a problem names the endpoint and the reference: " + ran);
     }
 
     @Test
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void testNeedsNoSecret() throws IOException {
-        Path pkg = feedWithPassword("secret://drop-password");
+        Path pkg = flowtestWithUrl("secret://partner-url");
 
         Ran ran = run(Map.of(), "test", pkg.toString());
 
-        assertEquals(List.of("PASS from-drop: three orders (flow time 750ms)", "1 cases: 1 passed, 0 failed"), ran.outLines(), ran.toString());
+        assertEquals(List.of(
+                "PASS async-order: partner down (flow time 2400ms)",
+                "PASS async-order: happy path (flow time 250ms)",
+                "PASS sync-order: happy path (flow time 300ms)",
+                "PASS sync-order: partner down (flow time 750ms)",
+                "4 cases: 4 passed, 0 failed"), ran.outLines(), ran.toString());
         assertEquals(0, ran.exit(), ran.toString());
     }
 }
