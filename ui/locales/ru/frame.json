@@ -143,6 +143,8 @@
   "frame.quickOpen.shortcut": "Быстрое открытие (Ctrl+K или ⌘K)",
   "frame.quickOpen.unread": "Не удалось прочитать артефакты: {reason}",
   "frame.refresh": "Обновить",
+  "frame.route.connection": "{name} системы {system}",
+  "frame.route.connectionOfPartner": "{name} системы {system} ({partner})",
   "frame.route.failed": "{name} (сбой)",
   "frame.route.from": "Из {names}",
   "frame.route.more": "{count, plural, one {ещё # шаг} few {ещё # шага} many {ещё # шагов} other {ещё # шага}}",
