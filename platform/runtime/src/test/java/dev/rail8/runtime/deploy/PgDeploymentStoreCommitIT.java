@@ -17,6 +17,8 @@ import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
 import io.vertx.sqlclient.PreparedQuery;
+import io.vertx.sqlclient.Row;
+import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.SqlConnection;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -36,8 +38,11 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static dev.rail8.runtime.deploy.DeploymentStoreContract.AT;
@@ -64,7 +69,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>A relay in front of Postgres ({@link PgWire}) holds, cuts or replaces what the store's lock connection sends and receives,
  * so the server either never answers or answers something else. Each lock connection is also wrapped: its close can be held,
  * as a socket's close takes effect only later on its event loop, and its {@code COMMIT} calls and the answer of its audit row's
- * insert are seen. The store's bound runs on a fake clock.
+ * insert are seen. The store's read, on the pool, of a refused write's token and transaction status can be held, failed or
+ * made to throw. The store's bound runs on a fake clock.
  */
 class PgDeploymentStoreCommitIT {
 
@@ -185,11 +191,28 @@ class PgDeploymentStoreCommitIT {
             };
         };
         final Watched watched = new Watched();
+        /**
+         * Set: the store's read, on the pool, of a refused write's token and transaction status is given to this as the call that
+         * sends it, and answers what this returns.
+         */
+        volatile Function<Supplier<Future<RowSet<Row>>>, Future<RowSet<Row>>> statusRead;
         final PgDeploymentStore store;
 
         Case(PgWire wire) {
             PgConnectOptions through = options("127.0.0.1", wire.port()).addProperty("application_name", APP);
-            store = new PgDeploymentStore(pool, () -> PgConnection.connect(vertx, through).map(watched::wrap), null, timer, BOUND);
+            store = new PgDeploymentStore(reading(), () -> PgConnection.connect(vertx, through).map(watched::wrap), null, timer, BOUND);
+        }
+
+        /** The pool, its read of a write's transaction status ({@code pg_xact_status}) handed to {@link #statusRead} when set. */
+        private Pool reading() {
+            return proxy(Pool.class, pool, (method, args) -> {
+                Object query = invoke(method, pool, args);
+                Function<Supplier<Future<RowSet<Row>>>, Future<RowSet<Row>>> read = statusRead;
+                if (read == null || !method.getName().equals("preparedQuery") || !((String) args[0]).contains("pg_xact_status")) return query;
+                return proxy(PreparedQuery.class, query, (m, a) -> m.getName().equals("execute") && a.length == 1
+                        ? read.apply(() -> uncheckedInvoke(m, query, a))
+                        : invoke(m, query, a));
+            });
         }
 
         /** shop 1.0.0 saved, the lock freed. */
@@ -320,6 +343,17 @@ class PgDeploymentStoreCommitIT {
             return method.invoke(target, args);
         } catch (InvocationTargetException e) {
             throw e.getCause();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Future<RowSet<Row>> uncheckedInvoke(Method method, Object target, Object[] args) {
+        try {
+            return (Future<RowSet<Row>>) invoke(method, target, args);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -709,6 +743,104 @@ class PgDeploymentStoreCommitIT {
             waitUntil(next::isComplete, "the next write ended");
             assertTrue(next.succeeded(), "the next write on the lock starts from that generation: " + next.cause());
             assertEquals(landed.snapshot().generation() + 1, next.result(), "the next write raised it once more");
+            c.close(lock);
+        }
+    }
+
+    /**
+     * The server commits and the COMMIT is answered with an ERROR of a refusing class; the bound passes while the store's read of
+     * the write's token and status is held, and that read then answers "written". The bound answered first: the write is unknown,
+     * the lock's connection is closed, the late answer changes nothing, and the next write on the lock fails at once, sending
+     * nothing.
+     */
+    @ParameterizedTest
+    @EnumSource(Write.class)
+    void theBoundPassingWhileTheStatusIsReadIsUnknownAndRetiresTheLock(Write write) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            DeploymentStore.PoolLock lock = c.lock();
+            Promise<Void> go = Promise.promise();
+            CountDownLatch reached = new CountDownLatch(1);
+            AtomicReference<Future<RowSet<Row>>> answered = new AtomicReference<>();
+            c.statusRead = send -> {
+                Future<RowSet<Row>> reply = send.get();
+                answered.set(reply);
+                reached.countDown();
+                return go.future().compose(released -> reply);
+            };
+            PgWire.ErrorReply late = wire.errorReplyTo(commit(), "40003", "an error after the commit, by the test");
+            Future<Long> writing = write.on(lock);
+            late.awaitDone();
+            assertTrue(reached.await(DEADLINE_SECONDS, TimeUnit.SECONDS), "fixture: the store reads the write's token and status");
+            waitUntil(() -> answered.get().isComplete(), "fixture: the read has its reply, held from the store");
+            assertEquals(Boolean.TRUE, answered.get().result().iterator().next().getBoolean(0), "fixture: the held reply reads written");
+            assertEquals(1, c.fake.pending(), "the write's bound stays armed while the read is held");
+
+            c.clock.advance(BOUND);
+            assertUnknown(writing, "the bound passed while the status was read");
+            assertTrue(c.watched.closeRequested, "the lock is retired: its connection closed");
+            CountDownLatch handed = new CountDownLatch(1);
+            go.future().onComplete(released -> handed.countDown());
+            vertx.runOnContext(released -> go.complete());
+            assertTrue(handed.await(DEADLINE_SECONDS, TimeUnit.SECONDS), "fixture: the reply reading written reached the store");
+            int mark = wire.mark();
+            assertKnown(write.on(lock), "a write on the lock after it");
+            assertFalse(wire.since(mark).stream().anyMatch(PgWire.query("BEGIN")), "the next write sent nothing: " + wire.since(mark));
+            c.close(lock);
+        }
+    }
+
+    /** How the store's read of a refused write's token and status ends. */
+    enum StatusRead {
+        FAILS {
+            @Override
+            Future<RowSet<Row>> instead(Supplier<Future<RowSet<Row>>> send) {
+                return Future.failedFuture(new IllegalStateException("the status read fails (test)"));
+            }
+        },
+        THROWS {
+            @Override
+            Future<RowSet<Row>> instead(Supplier<Future<RowSet<Row>>> send) {
+                throw new IllegalStateException("the call that sends the status read throws (test)");
+            }
+        };
+
+        abstract Future<RowSet<Row>> instead(Supplier<Future<RowSet<Row>>> send);
+    }
+
+    static Stream<Arguments> statusReads() {
+        return Stream.of(Write.values()).flatMap(w -> Stream.of(StatusRead.values()).map(r -> Arguments.of(w, r)));
+    }
+
+    /**
+     * The server commits and the COMMIT is answered with an ERROR of a refusing class; the store's read of the write's token and
+     * status fails, or the call that sends it throws. The write is unknown, its cause the COMMIT's reply, and the lock is retired:
+     * its connection closed, the next write on it failing at once and sending nothing.
+     */
+    @ParameterizedTest
+    @MethodSource("statusReads")
+    void aStatusReadThatFailsOrThrowsIsUnknownAndRetiresTheLock(Write write, StatusRead read) throws Exception {
+        try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
+            Case c = new Case(wire);
+            c.seed();
+            DeploymentStore.PoolLock lock = c.lock();
+            AtomicInteger reads = new AtomicInteger();
+            c.statusRead = send -> {
+                reads.incrementAndGet();
+                return read.instead(send);
+            };
+            PgWire.ErrorReply late = wire.errorReplyTo(commit(), "40003", "an error after the commit, by the test");
+            Future<Long> writing = write.on(lock);
+            late.awaitDone();
+
+            assertUnknown(writing, "the status read " + read);
+            assertEquals(1, reads.get(), "fixture: the store read the write's token and status once");
+            assertEquals("40003", assertInstanceOf(PgException.class, writing.cause().getCause(), "the cause is the COMMIT's reply").getSqlState());
+            assertTrue(c.watched.closeRequested, "the lock is retired: its connection closed");
+            int mark = wire.mark();
+            assertKnown(write.on(lock), "a write on the lock after it");
+            assertFalse(wire.since(mark).stream().anyMatch(PgWire.query("BEGIN")), "the next write sent nothing: " + wire.since(mark));
             c.close(lock);
         }
     }
