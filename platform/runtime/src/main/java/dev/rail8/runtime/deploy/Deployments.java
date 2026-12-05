@@ -37,7 +37,7 @@ import dev.rail8.core.flow.FlowWorker;
 import dev.rail8.core.flow.Intake;
 import dev.rail8.core.flow.Runs;
 import dev.rail8.core.flow.Scrubber;
-import dev.rail8.core.flow.Stamps;
+import dev.rail8.core.record.Stamps;
 import dev.rail8.core.flow.SecretSource;
 import dev.rail8.core.flow.SequentialIntake;
 import dev.rail8.core.flow.WorkSignals;

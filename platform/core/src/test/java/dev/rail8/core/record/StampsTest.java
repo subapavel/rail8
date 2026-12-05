@@ -1,4 +1,4 @@
-package dev.rail8.core.flow;
+package dev.rail8.core.record;
 
 import dev.rail8.api.Fault;
 import dev.rail8.api.NackException;

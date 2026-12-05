@@ -1,4 +1,4 @@
-package dev.rail8.core.flow;
+package dev.rail8.core.record;
 
 import dev.rail8.api.text.Phrase;
 import dev.rail8.api.text.Phrased;
@@ -44,7 +44,7 @@ public final class Stamps {
     }
 
     /** Gives {@code copy} the stamp of {@code original}, when it has one and the copy has none. */
-    static void carry(Throwable original, Throwable copy) {
+    public static void carry(Throwable original, Throwable copy) {
         String scheme = SCHEMES.get(original);
         if (scheme != null) SCHEMES.putIfAbsent(copy, scheme);
     }

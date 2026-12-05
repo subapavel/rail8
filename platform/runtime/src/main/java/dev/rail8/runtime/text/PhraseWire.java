@@ -56,6 +56,16 @@ public final class PhraseWire {
     }
 
     /**
+     * A recorded phrase ({@code {namespace, scheme?, code, template, values, refs, cause?}}, as a failure was recorded with it)
+     * on the wire, with its quotes: each setting and choice it names also names its adapter and form.
+     *
+     * @return the phrase's JSON; empty for an empty phrase
+     */
+    public static JsonObject recorded(Map<String, Object> phrase, Function<String, @Nullable Forms> forms) {
+        return wire(phrase, phrase.get("scheme") instanceof String scheme ? scheme : null, null, null, forms, true);
+    }
+
+    /**
      * A check problem on the wire: {@code {path, code, message, text, values, refs}}, where {@code text} is the phrase's
      * code; a problem without a phrase is {@code {path, code, message}}.
      *
