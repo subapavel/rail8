@@ -27,7 +27,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The in-memory adapter as the mock of an adapter that receives in rounds: what a round takes, sets aside and keeps, and the
@@ -74,14 +73,13 @@ class InMemoryAdapterRoundsTest {
 
         assertEquals(2, mock.waiting(FLOW), "the final Nack and the body above the limit are set aside, the taken one is gone, the retried one ended the round before the last");
         assertEquals(3, given.size(), "the flow saw the final Nack, the taken one and the retried one; never the body above its limit");
-        assertEquals(4, mock.delivered(FLOW).size(), "each delivery is counted, the one the store refused too");
-        assertTrue(mock.delivered(FLOW).containsAll(given), "by the message ids the flow saw: " + mock.delivered(FLOW) + " " + given);
+        assertEquals(given, mock.delivered(FLOW), "the message ids the flow saw, in order; the body the store refused is not counted");
         assertEquals(1, mock.waiting("other/flow"), "another flow's queue is left alone");
 
         run.round(() -> true).await();
 
         assertEquals(0, mock.waiting(FLOW), "the next round takes the retried message and the one after it; the set-aside ones never come back");
-        assertEquals(6, mock.delivered(FLOW).size());
+        assertEquals(5, mock.delivered(FLOW).size(), "the retried message counted twice, once each round");
         run.stop().await();
     }
 
