@@ -6,8 +6,11 @@ import dev.rail8.api.text.Phrase;
 import dev.rail8.api.text.Phrased;
 import dev.rail8.api.text.PhrasedException;
 import dev.rail8.api.text.Ref;
+import dev.rail8.core.flow.RunStoppedException;
+import dev.rail8.core.flow.Runs;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -40,6 +43,17 @@ class PhrasesTest {
         Map<String, Object> recorded = Phrases.recorded(failure);
         assertFalse(recorded.containsKey("scheme"));
         assertEquals("inner", ((Map<?, ?>) recorded.get("cause")).get("code"));
+    }
+
+    @Test
+    void aStampedComponentCauseOfAPlatformPhraseKeepsTheSchemeItsFailureWasStampedWith() {
+        NackException refused = Stamps.stamp(new NackException(Phrase.of("refused", "refused"), false), "sftp");
+        Map<String, Object> recorded = Phrases.recorded(new RunStoppedException(new Runs.TimeLimit(Duration.ofSeconds(5)), refused));
+        assertEquals("platform", recorded.get("namespace"));
+        assertFalse(recorded.containsKey("scheme"));
+        Map<?, ?> cause = (Map<?, ?>) recorded.get("cause");
+        assertEquals(List.of("namespace", "scheme", "code", "template", "values", "refs"), List.copyOf(cause.keySet()));
+        assertEquals("sftp", cause.get("scheme"));
     }
 
     @Test
