@@ -14,7 +14,8 @@ import org.jspecify.annotations.Nullable;
  * adapter's build, start or send, a failure whose phrase is a component's is stamped with that adapter's scheme, so a
  * screen looks the phrase's texts up under it. The failure itself is left unchanged.
  *
- * <p>A failure is held weakly, by identity: a stamp goes when nothing else holds its failure.
+ * <p>A failure is held weakly: a stamp goes when nothing else holds its failure. A failure is told apart by its
+ * {@code equals}, which a failure does not override.
  */
 public final class Stamps {
 
