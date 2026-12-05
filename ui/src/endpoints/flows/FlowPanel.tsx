@@ -1,5 +1,5 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusCircleOutlined } from '@ant-design/icons';
-import { Alert, Button, Flex, Form, Input, Select, Table, Tabs, Typography } from 'antd';
+import { Alert, Button, Flex, Form, Input, Select, Table, Tabs, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { say, useText } from '../../language';
 import { ActionIcon } from '../../rows';
@@ -160,30 +160,36 @@ function ListTable({
                   key: 'actions',
                   render: (_: unknown, { key: i }: { key: number }) => (
                     <Flex gap="small" wrap>
-                      <Button
-                        type="text"
-                        size="small"
-                        aria-label={t('flows.panel.row.up', { row: i + 1 })}
-                        icon={<ArrowUpOutlined aria-hidden />}
-                        disabled={i === 0}
-                        onClick={() => edit.change(moveRow(at, i, i - 1))}
-                      />
-                      <Button
-                        type="text"
-                        size="small"
-                        aria-label={t('flows.panel.row.down', { row: i + 1 })}
-                        icon={<ArrowDownOutlined aria-hidden />}
-                        disabled={i === items.length - 1}
-                        onClick={() => edit.change(moveRow(at, i, i + 1))}
-                      />
-                      <Button
-                        type="text"
-                        size="small"
-                        aria-label={t('flows.panel.row.remove', { row: i + 1 })}
-                        icon={<DeleteOutlined aria-hidden />}
-                        disabled={items.length === 1}
-                        onClick={() => edit.change(removeRow(at, i))}
-                      />
+                      <Tooltip title={t('flows.panel.row.up', { row: i + 1 })}>
+                        <Button
+                          type="text"
+                          size="small"
+                          aria-label={t('flows.panel.row.up', { row: i + 1 })}
+                          icon={<ArrowUpOutlined aria-hidden />}
+                          disabled={i === 0}
+                          onClick={() => edit.change(moveRow(at, i, i - 1))}
+                        />
+                      </Tooltip>
+                      <Tooltip title={t('flows.panel.row.down', { row: i + 1 })}>
+                        <Button
+                          type="text"
+                          size="small"
+                          aria-label={t('flows.panel.row.down', { row: i + 1 })}
+                          icon={<ArrowDownOutlined aria-hidden />}
+                          disabled={i === items.length - 1}
+                          onClick={() => edit.change(moveRow(at, i, i + 1))}
+                        />
+                      </Tooltip>
+                      <Tooltip title={t('flows.panel.row.remove', { row: i + 1 })}>
+                        <Button
+                          type="text"
+                          size="small"
+                          aria-label={t('flows.panel.row.remove', { row: i + 1 })}
+                          icon={<DeleteOutlined aria-hidden />}
+                          disabled={items.length === 1}
+                          onClick={() => edit.change(removeRow(at, i))}
+                        />
+                      </Tooltip>
                     </Flex>
                   ),
                 },
@@ -300,14 +306,16 @@ function MapTable({
                   title: t('flows.panel.rowActions'),
                   key: 'actions',
                   render: (_: unknown, row: { name: string }) => (
-                    <Button
-                      type="text"
-                      size="small"
-                      aria-label={t('flows.panel.entry.remove', { name: row.name })}
-                      icon={<DeleteOutlined aria-hidden />}
-                      disabled={entries.length === 1}
-                      onClick={() => edit.change(removeRow(at, row.name))}
-                    />
+                    <Tooltip title={t('flows.panel.entry.remove', { name: row.name })}>
+                      <Button
+                        type="text"
+                        size="small"
+                        aria-label={t('flows.panel.entry.remove', { name: row.name })}
+                        icon={<DeleteOutlined aria-hidden />}
+                        disabled={entries.length === 1}
+                        onClick={() => edit.change(removeRow(at, row.name))}
+                      />
+                    </Tooltip>
                   ),
                 },
               ]),
