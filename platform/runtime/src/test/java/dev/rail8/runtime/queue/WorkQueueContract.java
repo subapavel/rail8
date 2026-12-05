@@ -610,4 +610,33 @@ public abstract class WorkQueueContract {
         assertEquals(seqs.subList(2, 3), second.items().stream().map(x -> x.item().seq()).toList(), "then c1");
         assertEquals(Optional.empty(), second.next(), "the last page");
     }
+
+    /**
+     * The held rows but the stopped ones, the stopped rows and the lost rows of every flow, each counted up to the bound: a count
+     * over it answers the bound and says that there are more. A held row that is also lost counts as both.
+     */
+    @Test
+    void countsHeldStoppedAndLostUpToTheBound() {
+        assertEquals(new WorkQueue.Counts(new WorkQueue.Count(0, false), new WorkQueue.Count(0, false), new WorkQueue.Count(0, false)),
+                await(queue.counts(10)), "an empty queue");
+        List<Long> held = new java.util.ArrayList<>();
+        for (String id : List.of("h1", "h2")) {
+            await(queue.enqueue(id, "t", 1, null));
+            WorkQueue.Item item = claimedOne(NODE, "t");
+            assertTrue(await(queue.hold(item.seq(), item.attempts())), "fixture: " + id + " held");
+            held.add(item.seq());
+        }
+        await(queue.enqueue("s1", "g", 1, "S"));
+        WorkQueue.Item s1 = claimedOne(NODE, "g");
+        kept("s1");
+        assertTrue(await(queue.stop(s1.seq(), s1.attempts(), failure("s1", "g", s1.attempts(), "S"))), "fixture: s1 stopped");
+        await(queue.enqueue("q1", "t", 1, null));
+        boolean losesBodies = lose(held.getFirst());
+
+        WorkQueue.Count lost = losesBodies ? new WorkQueue.Count(1, false) : new WorkQueue.Count(0, false);
+        assertEquals(new WorkQueue.Counts(new WorkQueue.Count(2, false), new WorkQueue.Count(1, false), lost), await(queue.counts(10)),
+                "two held, one stopped, the queued row in none");
+        assertEquals(new WorkQueue.Counts(new WorkQueue.Count(1, true), new WorkQueue.Count(1, false), lost), await(queue.counts(1)),
+                "two held over a bound of one");
+    }
 }

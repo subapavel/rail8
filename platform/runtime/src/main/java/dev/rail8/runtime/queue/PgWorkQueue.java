@@ -337,6 +337,14 @@ public final class PgWorkQueue implements WorkQueue {
             + " where lost_at is not null and seq > $1 order by seq limit $2";
 
     /**
+     * The held rows but the stopped ones, the stopped rows and the lost rows, each counted up to $1 on its partial index
+     * ({@code work_held}, which holds the stopped rows too, {@code work_stopped}, {@code work_lost}): $1 is the bound plus one.
+     */
+    private static final String COUNTS = "select (select count(*) from (select 1 from work where held_at is not null and stopped_at is null limit $1) h)::int as held,"
+            + " (select count(*) from (select 1 from work where stopped_at is not null limit $1) s)::int as stopped,"
+            + " (select count(*) from (select 1 from work where lost_at is not null limit $1) l)::int as lost";
+
+    /**
      * Only a lost row, a keyed one under its key's lock taken in the statement, as {@link #COMPLETE} takes it,
      * deleted and audited in one statement — the audit row cannot outlive the delete nor the delete go unaudited: $1 seq, $2 actor,
      * $3 remote, $4 the actor's user, $5 via, $6 credential. The flow and key the next-of-key read needs are answered from the audit
@@ -782,6 +790,20 @@ public final class PgWorkQueue implements WorkQueue {
             }
             return page(page, limit, Stopped::item);
         });
+    }
+
+    /** One statement, {@link #COUNTS}: no row is read past the bound's. */
+    @Override public Future<Counts> counts(int max) {
+        if (max < 1) throw new IllegalArgumentException("max must be positive, was " + max);
+        return pool.preparedQuery(COUNTS).execute(Tuple.of(max + 1)).map(rows -> {
+            Row r = rows.iterator().next();
+            return new Counts(count(r.getInteger("held"), max), count(r.getInteger("stopped"), max), count(r.getInteger("lost"), max));
+        });
+    }
+
+    /** {@code rows} read up to {@code max + 1}, as a count up to {@code max}. */
+    private static Count count(int rows, int max) {
+        return rows > max ? new Count(max, true) : new Count(rows, false);
     }
 
     @Override public Future<Page<Held>> held(Optional<String> after, int limit) {
