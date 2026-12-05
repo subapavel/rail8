@@ -822,6 +822,7 @@ for a usage error. It never fills in an expected state, a confirmation or a dige
 | Command | Calls |
 | --- | --- |
 | `rail8 config get connection\|system\|partner <key>` | the read, printed as JSON with its `etag` and `run` |
+| `rail8 config list connection\|system\|partner [--prefix p]` | the list, page by page: one line per object, `name (key)`, and for a system with a partner ` — ` and the partner's name; the pages before a refusal are printed, and it reads at most 1,000 pages |
 | `rail8 config export <dir> [--kind k] [--prefix p]` | the export, one file per object |
 | `rail8 config import <dir> [--kind k] [--prefix p] --check` | the dry run; prints it and its `expect` |
 | `rail8 config import <dir> [--kind k] [--prefix p] --expect <sha256> [--note text]` | the write of the drafts; prints each object's `etag` and draft |
