@@ -44,14 +44,36 @@ export interface Runs {
   attempts: number[];
 }
 
+/** A deployed flow: its id, a handle no screen shows, its title, and its package's title, null for a package installed with none. */
+export interface FlowTitle {
+  id: string;
+  title: string;
+  packageTitle: string | null;
+}
+
 /**
- * A message's recorded steps, every attempt in order and the steps of each in order; the flow as the node runs it now, null
- * when it is not deployed there; and where a later attempt starts: from the arrival, or, for a message a split made, from
- * the split. A node that does not tell `runs` or `attemptsStartAt` leaves them out.
+ * A connection a message's step sent through, by name: its own, null when the environment holds no such connection, its
+ * system's and the system's partner's, null when there is none; a removed connection or system keeps its last name.
+ */
+export interface ConnectionNames {
+  name: string | null;
+  removed: boolean;
+  system: { name: string; removed: boolean } | null;
+  partner: { name: string } | null;
+}
+
+/**
+ * A message's recorded steps, every attempt in order and the steps of each in order; the titles of its flow and package as
+ * the node runs them, null when it runs no such flow; the flow as the node runs it now, null when it is not deployed
+ * there; where a later attempt starts: from the arrival, or, for a message a split made, from the split; and the
+ * connections its steps sent through, by key, each by name. A node that does not tell one of these leaves it out.
  */
 export interface Timeline {
   id: string;
   flow: string;
+  flowTitle?: string | null;
+  packageTitle?: string | null;
+  connections?: Record<string, ConnectionNames>;
   steps: StepRecord[];
   runs?: Runs | null;
   attemptsStartAt?: 'arrival' | 'split';
@@ -124,8 +146,8 @@ export interface AdminApi {
   list(query: ListQuery, after?: string): Promise<Page<Listed>>;
   /** How many of the messages `query` names are in each status, its status not applied: the list's own rows over all its pages. */
   counts(query: ListQuery): Promise<Counts>;
-  /** The ids of the flows deployed on the node, sorted by id. */
-  flows(): Promise<string[]>;
+  /** The flows deployed on the node, sorted by id, each with its title and its package's. */
+  flows(): Promise<FlowTitle[]>;
   /** The message's recorded steps, or null when the node recorded no message with that id. */
   timeline(id: string): Promise<Timeline | null>;
   /** The payload after step `step` of attempt `attempt`, its first {@link PAYLOAD_SHOWN} bytes at most. */
@@ -225,8 +247,8 @@ export function httpAdminApi(send: typeof fetch = uiFetch): AdminApi {
     },
 
     async flows() {
-      const listed = await json<{ items: { id: string }[] }>('/admin/flows');
-      return listed.items.map((flow) => flow.id);
+      const listed = await json<{ items: FlowTitle[] }>('/admin/flows');
+      return listed.items.map(({ id, title, packageTitle }) => ({ id, title, packageTitle }));
     },
 
     async timeline(id) {

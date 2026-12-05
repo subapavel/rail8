@@ -6,71 +6,116 @@ import { Shell } from '../Shell';
 import type { SystemList, SystemsApi } from './api';
 import { partnersScreen, systemsScreen } from './screen';
 
+const DEMO_PACKAGE = { name: 'demo', title: 'Demo integrations' };
+const SALES_PACKAGE = { name: 'sales', title: 'Orders' };
+const INVOICES = { flow: { id: 'demo/invoice-sync', title: 'Invoices to the partner' }, package: DEMO_PACKAGE };
+const FILES = { flow: { id: 'demo/sftp-invoice', title: 'Invoice files' }, package: DEMO_PACKAGE };
+
 /**
- * The demo's systems and two more, as the node lists them: ACME's ERP with its name and description from its file, used by two flows; billing,
- * of no partner, whose SFTP is a flow's sender and whose archive no flow uses; a CRM with no instance name and its
- * connection missing; and Globex's ERP, mocked. So each state of a connection shows once.
+ * The demo's systems and three more, as the node lists them, sorted by partner name and name: ACME's ERP, used by two
+ * flows; billing, of no partner, whose outbox is a flow's sender and whose archive no flow uses; a CRM with no instance
+ * name and a connection the environment does not hold; Globex's ERP, mocked; and a system a flow uses that the environment
+ * does not hold at all. Initech is a partner with no system. So each state of a connection shows once. Every key differs
+ * from every name, so that a key on the screen shows.
  */
 const DEMO: SystemList = {
   environment: 'dev',
+  partners: [
+    { key: 'acme', name: 'ACME Corporation', description: 'Our domestic partner' },
+    { key: 'globex', name: 'Globex', description: null },
+    { key: 'initech', name: 'Initech', description: 'A partner with no system yet' },
+  ],
   systems: [
     {
-      key: 'acme/erp',
-      name: 'erp',
+      key: 'acme-erp',
+      name: 'ERP',
       description: 'ERP of the domestic partner',
+      partner: { key: 'acme', name: 'ACME Corporation' },
       instanceName: 'ACME-ERP-DEV',
       connections: [
         {
-          key: 'acme/erp/rest',
-          name: 'rest',
+          key: 'acme-erp/rest',
+          name: 'Invoice API',
+          description: 'Its invoices',
           adapter: 'http',
-          description: 'Its invoice API',
           state: 'set',
           flows: [
-            { flow: 'demo/invoice-sync', step: 'send' },
-            { flow: 'demo/sftp-invoice', step: 'partner' },
+            { ...INVOICES, step: 'send' },
+            { ...FILES, step: 'partner' },
           ],
         },
       ],
     },
     {
       key: 'billing',
+      name: 'Billing',
+      description: null,
+      partner: null,
       instanceName: 'BILLING-DEV',
       connections: [
-        {
-          key: 'billing/archive',
-          adapter: 'sftp',
-          state: 'stopped',
-          flows: [],
-        },
-        {
-          key: 'billing/sftp',
-          adapter: 'sftp',
-          state: 'set',
-          flows: [{ flow: 'demo/sftp-invoice', step: 'from' }],
-        },
+        { key: 'billing/archive', name: 'Archive', description: null, adapter: 'sftp', state: 'stopped', flows: [] },
+        { key: 'billing/sftp', name: 'Outbox', description: null, adapter: 'sftp', state: 'set', flows: [{ ...FILES, step: 'from' }] },
       ],
     },
     {
       key: 'crm',
+      name: 'CRM',
+      description: 'Customers and their orders',
+      partner: null,
       instanceName: null,
       connections: [
         {
           key: 'crm/api',
+          name: null,
+          description: null,
           adapter: 'http',
-          description: 'Customers and their orders',
           state: 'missing',
-          flows: [{ flow: 'orders/customer-sync', step: 'send-customer' }],
+          flows: [{ flow: { id: 'sales/customer-sync', title: 'Customers to the CRM' }, package: SALES_PACKAGE, step: 'send-customer' }],
         },
       ],
     },
     {
-      key: 'globex/erp',
+      key: 'globex-erp',
+      name: 'ERP',
+      description: null,
+      partner: { key: 'globex', name: 'Globex' },
       instanceName: 'GLOBEX-ERP-DEV',
-      connections: [{ key: 'globex/erp/rest', adapter: 'http', state: 'mocked', flows: [] }],
+      connections: [{ key: 'globex-erp/rest', name: 'Invoice API', description: null, adapter: 'http', state: 'mocked', flows: [] }],
+    },
+    {
+      key: 'people-dir',
+      name: null,
+      description: null,
+      partner: null,
+      instanceName: null,
+      connections: [
+        {
+          key: 'people-dir/ldap',
+          name: null,
+          description: null,
+          adapter: 'ldap',
+          state: 'missing',
+          flows: [{ flow: { id: 'sales/staff-sync', title: null }, package: { name: 'sales', title: null }, step: 'send' }],
+        },
+      ],
     },
   ],
 };
+
+/** Every key and id `list` holds: of its partners, systems, connections, flows and packages. */
+const keysOf = (list: SystemList): string[] => [
+  ...list.partners.map((p) => p.key),
+  ...list.systems.flatMap((s) => [
+    s.key,
+    ...s.connections.flatMap((c) => [c.key, ...c.flows.flatMap((use) => [use.flow.id, use.package.name])]),
+  ]),
+];
+
+/** Fails when the page's text holds any key or id of {@link DEMO}. */
+function expectNoKey() {
+  const text = document.body.textContent ?? '';
+  expect(keysOf(DEMO).filter((key) => text.includes(key))).toEqual([]);
+}
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -117,123 +162,149 @@ async function openSystem(name: string, partner?: string) {
 }
 
 describe('the Systems screen', () => {
-  test('lists each system by its name, with its partner, instance name, connections and description, and no key', async () => {
+  test('lists each system by its name, with its partner by name, instance name, connections and description, and no key', async () => {
     render('systems', DEMO);
-    await expect.element(heading('Systems (4)')).toBeVisible();
+    await expect.element(heading('Systems (5)')).toBeVisible();
     await expect.element(page.getByText('Environment dev', { exact: true })).toBeVisible();
-    await expect.element(rowIn('Systems', 'ACME-ERP-DEV')).toMatchTextContent(/^acme\s*erp\s*ACME-ERP-DEV\s*1\s*ERP of the domestic partner$/);
-    await expect.element(rowIn('Systems', 'billing')).toMatchTextContent(/^-\s*billing\s*BILLING-DEV\s*2\s*-$/);
-    await expect.element(rowIn('Systems', 'crm')).toMatchTextContent(/^-\s*crm\s*Not set\s*1/);
-    await expect.element(rowIn('Systems', 'GLOBEX-ERP-DEV')).toMatchTextContent(/^globex\s*erp\s*GLOBEX-ERP-DEV/);
+    await expect.element(rowIn('Systems', 'ACME-ERP-DEV')).toMatchTextContent(/^ACME Corporation\s*ERP\s*ACME-ERP-DEV\s*1\s*ERP of the domestic partner$/);
+    await expect.element(rowIn('Systems', 'BILLING-DEV')).toMatchTextContent(/^-\s*Billing\s*BILLING-DEV\s*2\s*-$/);
+    await expect.element(rowIn('Systems', 'CRM')).toMatchTextContent(/^-\s*CRM\s*Not set\s*1\s*Customers and their orders$/);
+    await expect.element(rowIn('Systems', 'GLOBEX-ERP-DEV')).toMatchTextContent(/^Globex\s*ERP\s*GLOBEX-ERP-DEV\s*1\s*-$/);
     await expect.element(page.getByRole('columnheader', { name: 'Key' })).not.toBeInTheDocument();
-    await expect.element(page.getByText('acme/erp', { exact: true })).not.toBeInTheDocument();
-    await expect.element(page.getByText('demo/sftp-invoice')).not.toBeInTheDocument();
+    expectNoKey();
   });
 
-  test('narrows the systems as a search is typed, by name, partner, instance name and description', async () => {
+  test('says of a system the environment does not hold that it is not set, and which flows use it', async () => {
+    render('systems', DEMO);
+    await expect
+      .element(rowIn('Systems', 'Not set in this environment'))
+      .toMatchTextContent(/^-\s*Not set in this environment\s*Not set\s*1\s*Used by Removed flow \(At step send\)$/);
+    await rowIn('Systems', 'Not set in this environment').getByRole('button', { name: 'Not set in this environment' }).click();
+    await expect.element(heading('Not set in this environment')).toBeVisible();
+    await expect.element(rowIn('Connections', 'ldap')).toMatchTextContent(/^Not set in this environment\s*ldap\s*Missing\s*Used by Removed flow \(At step send\)\s*Where used$/);
+    expectNoKey();
+  });
+
+  test('narrows the systems as a search is typed, by name, partner name, instance name and description, never by key', async () => {
     render('systems', DEMO);
     await search().fill('globex');
     await expect.element(heading('Systems (1)')).toBeVisible();
     await expect.element(rowIn('Systems', 'GLOBEX-ERP-DEV')).toBeVisible();
+    await search().fill('corporation');
+    await expect.element(heading('Systems (1)')).toBeVisible();
+    await expect.element(rowIn('Systems', 'ACME-ERP-DEV')).toBeVisible();
     await search().fill('billing-dev');
-    await expect.element(rowIn('Systems', 'billing')).toBeVisible();
+    await expect.element(rowIn('Systems', 'BILLING-DEV')).toBeVisible();
     await search().fill('domestic');
     await expect.element(rowIn('Systems', 'ACME-ERP-DEV')).toBeVisible();
     await expect.element(heading('Systems (1)')).toBeVisible();
-    await search().fill('nowhere');
-    await expect.element(page.getByText('Nothing matches “nowhere”')).toBeVisible();
+    await search().fill('people-dir');
+    await expect.element(page.getByText('Nothing matches “people-dir”')).toBeVisible();
   });
 
   test('opens a system as a tab with its facts and its connections, each with its type and state, and no flow', async () => {
     render('systems', DEMO);
-    await openSystem('billing');
-    await expect.element(heading('billing')).toBeVisible();
+    await openSystem('Billing');
+    await expect.element(heading('Billing')).toBeVisible();
     await expect.element(page.getByText('BILLING-DEV', { exact: true }).last()).toBeVisible();
-    await expect.element(rowIn('Connections', 'archive')).toMatchTextContent(/^archive\s*sftp\s*Stopped\s*-\s*Where used$/);
-    await expect.element(rowIn('Connections', 'Set')).toMatchTextContent(/^sftp\s*sftp\s*Set\s*-\s*Where used$/);
-    await expect.element(page.getByText('billing/sftp', { exact: true })).not.toBeInTheDocument();
+    await expect.element(rowIn('Connections', 'Archive')).toMatchTextContent(/^Archive\s*sftp\s*Stopped\s*-\s*Where used$/);
+    await expect.element(rowIn('Connections', 'Outbox')).toMatchTextContent(/^Outbox\s*sftp\s*Set\s*-\s*Where used$/);
     await page.getByRole('tab', { name: 'Systems' }).click();
-    await openSystem('erp', 'acme');
-    await expect.element(heading('erp (acme)')).toBeVisible();
+    await openSystem('ERP', 'ACME Corporation');
+    await expect.element(heading('ERP (ACME Corporation)')).toBeVisible();
+    await expect.element(page.getByText('ACME Corporation', { exact: true }).last()).toBeVisible();
     await expect.element(page.getByText('ERP of the domestic partner', { exact: true }).last()).toBeVisible();
-    await expect.element(rowIn('Connections', 'rest')).toMatchTextContent(/^rest\s*http\s*Set\s*Its invoice API\s*Where used$/);
+    await expect.element(rowIn('Connections', 'Invoice API')).toMatchTextContent(/^Invoice API\s*http\s*Set\s*Its invoices\s*Where used$/);
+    expectNoKey();
   });
 
-  test('opens a connection to its facts, with its whole description and never its key', async () => {
+  test('says of a connection the environment does not hold that it is not set, and which flows use it, and never its key', async () => {
     render('systems', DEMO);
-    await openSystem('crm');
-    await rowIn('Connections', 'api')
-      .getByRole('button', { name: /expand/i })
-      .click();
-    const facts = page.getByLabelText('Details of api');
-    await expect.element(facts).toMatchTextContent(/^Type\s*http\s*State in this environment\s*Missing\s*Description\s*Customers and their orders$/);
-    await expect.element(page.getByText(/crm\/api/)).not.toBeInTheDocument();
+    await openSystem('CRM');
+    const row = rowIn('Connections', 'Missing');
+    await expect.element(row).toMatchTextContent(/^Not set in this environment\s*http\s*Missing\s*Used by Customers to the CRM \(At step send-customer\)\s*Where used$/);
+    await row.getByRole('button', { name: /expand/i }).click();
+    const facts = page.getByLabelText('Details of Not set in this environment');
+    await expect.element(facts).toMatchTextContent(/^Type\s*http\s*State in this environment\s*Missing\s*Description\s*-$/);
     await expect.element(page.getByText('Not set', { exact: true }).last()).toBeVisible();
+    expectNoKey();
   });
 
-  test('opens where a connection is used as a table of the flows, with how each uses it', async () => {
+  test('opens where a connection is used as a table of the flows by their titles, with how each uses it', async () => {
     render('systems', DEMO);
-    await openSystem('erp', 'acme');
-    await rowIn('Connections', 'rest').getByRole('button', { name: 'Where used' }).click();
-    await expect.element(heading('Where used: erp (acme) › rest (2)')).toBeVisible();
-    await expect.element(rowIn('Where used', 'invoice-sync')).toMatchTextContent(/^demo\s*invoice-sync\s*At step send$/);
-    await expect.element(rowIn('Where used', 'sftp-invoice')).toMatchTextContent(/^demo\s*sftp-invoice\s*At step partner$/);
+    await openSystem('ERP', 'ACME Corporation');
+    await rowIn('Connections', 'Invoice API').getByRole('button', { name: 'Where used' }).click();
+    await expect.element(heading('Where used: ERP (ACME Corporation) › Invoice API (2)')).toBeVisible();
+    await expect.element(rowIn('Where used', 'Invoices to the partner')).toMatchTextContent(/^Demo integrations\s*Invoices to the partner\s*At step send$/);
+    await expect.element(rowIn('Where used', 'Invoice files')).toMatchTextContent(/^Demo integrations\s*Invoice files\s*At step partner$/);
+    expectNoKey();
   });
 
   test('opens where a system is used, with the connection each flow uses, a sender among them', async () => {
     render('systems', DEMO);
-    await openSystem('billing');
+    await openSystem('Billing');
     await page.getByRole('button', { name: 'Where used', exact: true }).first().click();
-    await expect.element(heading('Where used: billing (1)')).toBeVisible();
-    await expect.element(rowIn('Where used', 'sftp-invoice')).toMatchTextContent(/^demo\s*sftp-invoice\s*sftp\s*As the flow's sender$/);
+    await expect.element(heading('Where used: Billing (1)')).toBeVisible();
+    await expect.element(rowIn('Where used', 'Invoice files')).toMatchTextContent(/^Demo integrations\s*Invoice files\s*Outbox\s*As the flow's sender$/);
+  });
+
+  test('names a flow no longer deployed as removed where its use is listed', async () => {
+    render('systems', DEMO);
+    await openSystem('Not set in this environment');
+    await page.getByRole('button', { name: 'Where used', exact: true }).first().click();
+    await expect.element(heading('Where used: Not set in this environment (1)')).toBeVisible();
+    await expect.element(rowIn('Where used', 'Removed flow')).toMatchTextContent(/^-\s*Removed flow\s*Not set in this environment\s*At step send$/);
+    expectNoKey();
   });
 
   test('says when no flow uses a connection', async () => {
     render('systems', DEMO);
-    await openSystem('billing');
-    await rowIn('Connections', 'archive').getByRole('button', { name: 'Where used' }).click();
-    await expect.element(heading('Where used: billing › archive (0)')).toBeVisible();
+    await openSystem('Billing');
+    await rowIn('Connections', 'Archive').getByRole('button', { name: 'Where used' }).click();
+    await expect.element(heading('Where used: Billing › Archive (0)')).toBeVisible();
     await expect.element(page.getByText('No flow of the node uses it')).toBeVisible();
   });
 
   test('says on its tab, under its name, that a system has left the environment once read again', async () => {
-    const gone = { ...DEMO, systems: DEMO.systems.filter((s) => s.key !== 'acme/erp') };
+    const gone = { ...DEMO, systems: DEMO.systems.filter((s) => s.key !== 'acme-erp') };
     const reads = render('systems', DEMO, DEMO, gone);
-    await openSystem('erp', 'acme');
-    await expect.element(rowIn('Connections', 'rest')).toBeVisible();
+    await openSystem('ERP', 'ACME Corporation');
+    await expect.element(rowIn('Connections', 'Invoice API')).toBeVisible();
     const refresh = page.getByRole('button', { name: 'Refresh' });
     await expect.element(refresh).toHaveTextContent('Refresh');
     expect(refresh.element().querySelector('.anticon-reload')).not.toBeNull();
     await refresh.click();
     await expect.element(page.getByText('The environment no longer holds this system')).toBeVisible();
-    await expect.element(heading('erp (acme)')).toBeVisible();
+    await expect.element(heading('ERP (ACME Corporation)')).toBeVisible();
     expect(reads.count).toBe(3);
   });
 
-  test('narrows where a system is used as a search is typed', async () => {
+  test('narrows where a system is used as a search is typed, by package and flow titles', async () => {
     render('systems', DEMO);
-    await openSystem('erp', 'acme');
+    await openSystem('ERP', 'ACME Corporation');
     await page.getByRole('button', { name: 'Where used', exact: true }).first().click();
-    await page.getByRole('searchbox', { name: 'Search the flows' }).fill('partner');
-    await expect.element(heading('Where used: erp (acme) (1)')).toBeVisible();
-    await expect.element(rowIn('Where used', 'sftp-invoice')).toBeVisible();
-    await page.getByRole('searchbox', { name: 'Search the flows' }).fill('nowhere');
-    await expect.element(page.getByText('Nothing matches “nowhere”')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search the flows' }).fill('files');
+    await expect.element(heading('Where used: ERP (ACME Corporation) (1)')).toBeVisible();
+    await expect.element(rowIn('Where used', 'Invoice files')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search the flows' }).fill('integrations');
+    await expect.element(heading('Where used: ERP (ACME Corporation) (2)')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search the flows' }).fill('invoice-sync');
+    await expect.element(page.getByText('Nothing matches “invoice-sync”')).toBeVisible();
   });
 
   test('says where a connection is used that it has left the environment once read again', async () => {
     const gone = { ...DEMO, systems: DEMO.systems.filter((s) => s.key !== 'crm') };
     const reads = render('systems', DEMO, DEMO, DEMO, gone);
-    await openSystem('crm');
-    await rowIn('Connections', 'api').getByRole('button', { name: 'Where used' }).click();
-    await expect.element(rowIn('Where used', 'customer-sync')).toBeVisible();
+    await openSystem('CRM');
+    await rowIn('Connections', 'Missing').getByRole('button', { name: 'Where used' }).click();
+    await expect.element(rowIn('Where used', 'Customers to the CRM')).toBeVisible();
     await page.getByRole('button', { name: 'Refresh' }).last().click();
     await expect.element(page.getByText('The environment no longer holds it')).toBeVisible();
     expect(reads.count).toBe(4);
   });
 
   test('says when the environment holds no system', async () => {
-    render('systems', { environment: 'dev', systems: [] });
+    render('systems', { environment: 'dev', partners: [], systems: [] });
     await expect.element(page.getByText('No system in this environment')).toBeVisible();
   });
 
@@ -250,41 +321,50 @@ describe('the Systems screen', () => {
     chooseLanguage('cs');
     render('systems', DEMO);
     await expect.element(page.getByRole('navigation', { name: 'Obrazovky' }).getByText('Konfigurace', { exact: true })).toBeVisible();
-    await expect.element(heading('Systémy (4)')).toBeVisible();
+    await expect.element(heading('Systémy (5)')).toBeVisible();
     for (const header of ['Partner', 'Název', 'Název instance', 'Spojení', 'Popis'])
       await expect.element(page.getByRole('columnheader', { name: header, exact: true })).toBeVisible();
-    await expect.element(rowIn('Systémy', 'crm')).toMatchTextContent(/Nenastaveno/);
-    await rowIn('Systémy', 'billing').getByRole('button', { name: 'billing', exact: true }).click();
+    await expect.element(rowIn('Systémy', 'CRM')).toMatchTextContent(/Nenastaveno/);
+    await expect.element(rowIn('Systémy', 'Toto prostředí ho nemá')).toMatchTextContent(/Používají ho: Odebraný tok \(V kroku send\)$/);
+    await rowIn('Systémy', 'BILLING-DEV').getByRole('button', { name: 'Billing', exact: true }).click();
     await expect.element(page.getByRole('heading', { level: 2, name: 'Spojení' })).toBeVisible();
     await page.getByRole('button', { name: 'Kde se používá', exact: true }).first().click();
-    await expect.element(rowIn('Kde se používá', 'sftp-invoice')).toMatchTextContent(/Jako odesílatel toku$/);
+    await expect.element(rowIn('Kde se používá', 'Invoice files')).toMatchTextContent(/Jako odesílatel toku$/);
   });
 });
 
 describe('the Partners screen', () => {
-  test('lists the partners the systems name, each with its systems, and opens a system', async () => {
+  test('lists every partner by its name, with its description and its systems, and opens a system', async () => {
     render('partners', DEMO);
-    await expect.element(heading('Partners (2)')).toBeVisible();
-    await expect.element(rowIn('Partners', 'acme')).toMatchTextContent(/^acme\s*erp$/);
-    await expect.element(rowIn('Partners', 'globex')).toMatchTextContent(/^globex\s*erp$/);
-    await expect.element(page.getByText('billing', { exact: true })).not.toBeInTheDocument();
-    await rowIn('Partners', 'globex').getByRole('button', { name: 'erp' }).click();
-    await expect.element(heading('erp (globex)')).toBeVisible();
-    await expect.element(rowIn('Connections', 'rest')).toMatchTextContent(/^rest\s*http\s*Mocked/);
+    await expect.element(heading('Partners (3)')).toBeVisible();
+    await expect.element(rowIn('Partners', 'ACME Corporation')).toMatchTextContent(/^ACME Corporation\s*Our domestic partner\s*ERP$/);
+    await expect.element(rowIn('Partners', 'Globex')).toMatchTextContent(/^Globex\s*-\s*ERP$/);
+    await expect.element(rowIn('Partners', 'Initech')).toMatchTextContent(/^Initech\s*A partner with no system yet\s*-$/);
+    await expect.element(page.getByText('Billing', { exact: true })).not.toBeInTheDocument();
+    expectNoKey();
+    await rowIn('Partners', 'Globex').getByRole('button', { name: 'ERP' }).click();
+    await expect.element(heading('ERP (Globex)')).toBeVisible();
+    await expect.element(rowIn('Connections', 'Invoice API')).toMatchTextContent(/^Invoice API\s*http\s*Mocked/);
   });
 
-  test('narrows the partners as a search is typed', async () => {
+  test('narrows the partners as a search is typed, by name, description and system, never by key', async () => {
     render('partners', DEMO);
-    await page.getByRole('searchbox', { name: 'Search the partners' }).fill('acm');
+    const partners = page.getByRole('searchbox', { name: 'Search the partners' });
+    await partners.fill('corp');
     await expect.element(heading('Partners (1)')).toBeVisible();
-    await expect.element(rowIn('Partners', 'acme')).toBeVisible();
+    await expect.element(rowIn('Partners', 'ACME Corporation')).toBeVisible();
+    await partners.fill('no system');
+    await expect.element(rowIn('Partners', 'Initech')).toBeVisible();
+    await partners.fill('erp');
+    await expect.element(heading('Partners (2)')).toBeVisible();
+    await partners.fill('initech');
+    await expect.element(heading('Partners (1)')).toBeVisible();
+    await partners.fill('globex-erp');
+    await expect.element(page.getByText('Nothing matches “globex-erp”')).toBeVisible();
   });
 
-  test('says when no system names a partner', async () => {
-    render('partners', {
-      environment: 'dev',
-      systems: DEMO.systems.filter((s) => !s.key.includes('/')),
-    });
-    await expect.element(page.getByText('No system in this environment names a partner')).toBeVisible();
+  test('says when the environment holds no partner', async () => {
+    render('partners', { ...DEMO, partners: [], systems: DEMO.systems.filter((s) => s.partner === null) });
+    await expect.element(page.getByText('No partner in this environment')).toBeVisible();
   });
 });

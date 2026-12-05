@@ -3918,6 +3918,25 @@ abstract class ConfigStoreContract {
     }
 
     @Test
+    void theLabelsOfObjectsAreReadAtOnceWithTheirPartnersAndWhetherTheirRemovalIsInForce() {
+        Node a = node("a");
+        Ref acme = partner(a, "ACME Corporation");
+        Ref erp = system(a, "ERP", Optional.of(acme));
+        Ref rest = Ref.connection(create(a, new ConfigStore.Create.Connection(erp.key(), "REST API", Optional.of("Its invoices"), "web", PLAIN,
+                Optional.empty())).json().getString("key"));
+        Ref books = system(a, "Books", Optional.empty());
+        removeInForce(a, books);
+        Map<Ref, ConfigStore.Label> labels = a.store.labels(Set.of(rest, erp, books, Ref.connection("crm/api"), Ref.partner("nobody")));
+        assertEquals(Set.of(rest, erp, books), labels.keySet(), "a key no row holds has no label");
+        ConfigStore.Label partner = new ConfigStore.Label(acme, "ACME Corporation", Optional.empty(), Optional.empty(), false);
+        assertEquals(new ConfigStore.Label(rest, "REST API", Optional.of("Its invoices"), Optional.empty(), false), labels.get(rest));
+        assertEquals(new ConfigStore.Label(erp, "ERP", Optional.empty(), Optional.of(partner), false), labels.get(erp),
+                "a system's label carries its partner's, read with it");
+        assertEquals(new ConfigStore.Label(books, "Books", Optional.empty(), Optional.empty(), true), labels.get(books), "a removed system keeps its name");
+        assertEquals(Map.of(), a.store.labels(Set.of()));
+    }
+
+    @Test
     void aCreateNeverMakesAKeyAnyRowHoldsOrHeld() {
         Node a = node("a");
         Ref first = system(a, "Books", Optional.empty());

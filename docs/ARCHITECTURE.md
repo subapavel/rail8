@@ -1505,12 +1505,17 @@ The Audit screen lists the whole audit, newest first, with each row's actor, how
 their session or token, narrowed by user, action and time. Export CSV saves every row the filters keep, read page by
 page, as a UTF-8 file with every column, up to 100,000 rows; a longer list asks for a narrower time.
 
-The Partners and Systems screens, under Configure, are read-only, over what `GET /admin/systems` answers. Systems lists
-every system of the node's environment with its partner, name, instance name and description; a system opens as a tab
-with its connections, each with its type (the adapter) and its state there (set, mocked, stopped or missing), never a
-value, and opens to its whole description. Where used, on a system or a connection, opens a table of the
-flows that can reach it and how: as the flow's sender or at a step. Partners lists the partners the systems' keys name,
-each with its systems.
+The Partners and Systems screens, under Configure, are read-only, over what `GET /admin/systems` answers. It lists the
+systems and connections the recorded uses name; to a caller who may read the configuration (`config.read`) it also lists
+every other system, connection and partner the configuration holds, and to the shared token and the open loopback API
+only what the uses name. Every object comes by its name, a system with its partner's name, and every use by its flow's
+and package's titles. Systems lists each system with its partner, name, instance name and description, sorted by
+partner and name, and searched by name, partner, instance name and description; a system or connection the configuration
+does not hold shows as not set, with the flows that use it. A system opens as a tab with its connections, each with its
+type (the adapter) and its state there (set, mocked, stopped or missing), never a value, and opens to its whole
+description. Where used, on a system or a connection, opens a table of the flows that can reach it, by title, and how:
+as the flow's sender or at a step. Partners lists each partner by name with its description and its systems. No screen
+shows a key.
 
 The UI's end-to-end scenarios (`ui/e2e/`, Playwright) run nightly: the 20,128-field tree scrolled
 over a fake mapping service on a development-only page, and the `@stack` scenarios against the
@@ -1650,7 +1655,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/message-status-counts?from=…&to=…` | how many rows the list shows for `flow`, `key` and `step` are completed, failed, running and cancelled, with `since`: null when every number is exact, else the arrival of the oldest row counted |
 | `GET /admin/messages?key=…` | find messages by business key, each as `{id, flow}` |
 | `GET /admin/messages?flow=…&step=…` | find a flow's messages that passed a named step, newest first, each as `{id, flow}` |
-| `GET /admin/messages/{id}` | a message's steps with their times and the lines their code logged; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, name and recording) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
+| `GET /admin/messages/{id}` | a message's steps with their times and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its partner's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, name and recording) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
 | `GET /admin/messages/{id}/steps/{n}/body` | the body after step `n` |
 | `GET /admin/messages/{id}/audit` | who retried, cancelled or viewed the body of a message, and how, newest first |
 | `GET /admin/audit?user=…&action=…&from=…&to=…` | the whole audit (administrator), newest first, 50 rows a page by default and 500 at most, narrowed by a user's name, an action and a time (`from` included, `to` left out) |
@@ -1660,7 +1665,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/work/held`, `POST /admin/work/{seq}/release` | held items |
 | `GET /admin/work/lost`, `POST /admin/work/{seq}/discard` | items whose body was lost |
 | `GET /admin/work/counts` | how many items the held, stopped and lost lists hold, each counted up to 10 000 on its partial index of `work`, with whether there are more |
-| `POST /admin/deploy`, `DELETE /admin/packages/{name}`; `GET /admin/packages`, `GET /admin/flows` | deploy a commit over the state it expects (`?check=true`: check it only), undeploy, what runs (a `RESTARTING` flow with its failures, next attempt and cause) |
+| `POST /admin/deploy`, `DELETE /admin/packages/{name}`; `GET /admin/packages`, `GET /admin/flows` | deploy a commit over the state it expects (`?check=true`: check it only), undeploy, what runs (each flow with its title and its package's; a `RESTARTING` flow with its failures, next attempt and cause) |
 | `GET /admin/pool/packages` | the pool's records and what each node of the pool runs |
 | `GET /admin/nodes` | each node of the pool, `up` while its lease holds or `lease-ended` once it ended unreleased (it has fenced itself), and the packages a node that is up runs other than the pool's records, with why its install was refused; a node that left is not listed |
 | `GET /admin/targets`, `GET /admin/flows/{flow}/cpu` | limits per target system, CPU by step |

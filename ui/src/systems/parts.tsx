@@ -3,19 +3,25 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useText, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { ReadSpinner } from '../ReadSpinner';
-import type { ConnectionUse, SystemList, SystemsApi } from './api';
+import type { ConnectionUse, SystemConnection, SystemList, SystemsApi } from './api';
 
-export { connectionName, partnerOf, systemName, systemTitle } from '../systemNames';
+export { connectionName, systemName, systemTitle } from '../systemNames';
 
-/** A flow's id split into its package and its own id, as `<package>/<flow>` names it. */
-export const flowOf = (use: ConnectionUse): { pkg: string; flow: string } => {
-  const at = use.flow.indexOf('/');
-  return at < 0 ? { pkg: '', flow: use.flow } : { pkg: use.flow.slice(0, at), flow: use.flow.slice(at + 1) };
-};
+/** The title of the flow of `use`, or that the node runs it no more. */
+export const flowTitle = ({ t }: Texts, use: ConnectionUse): string => use.flow.title ?? t('systems.flow.removed');
 
 /** How a flow uses a connection, in words: as its sender, or at its step. */
 export const usedAs = ({ t }: Texts, use: ConnectionUse): string =>
   use.step === 'from' ? t('systems.use.sender') : t('systems.use.step', { step: use.step });
+
+/** Which flows use `connections` and how, as a sentence, for what the environment does not hold: `Used by Orders (At step send)`. */
+export const usedBy = (texts: Texts, connections: readonly SystemConnection[]): string =>
+  texts.t('systems.notSet.usedBy', {
+    uses: connections
+      .flatMap((connection) => connection.flows)
+      .map((use) => texts.t('systems.notSet.use', { flow: flowTitle(texts, use), use: usedAs(texts, use) }))
+      .join(', '),
+  });
 
 const STATES: Readonly<Record<string, { status: 'success' | 'warning' | 'default' | 'error'; word: string }>> = {
   set: { status: 'success', word: 'systems.state.set' },

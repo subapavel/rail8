@@ -10,13 +10,15 @@ export type Path = readonly (string | number)[];
 export type ServedSteps = { type: string; configSchema: unknown }[] | { missing: string };
 
 /**
- * A system of the node's environment as `GET /admin/systems` lists it, as far as a flow names it: its key, its name, and
- * its connections, each with its key, its name and the adapter it is of.
+ * A system of the node's environment as `GET /admin/systems` lists it, as far as a flow names it: its key, its name and
+ * its partner's, and its connections, each with its key, its name and the adapter it is of. A name is null for an object
+ * the environment does not hold.
  */
 export interface ServedSystem {
   key: string;
-  name?: string;
-  connections: { key: string; name?: string; adapter: string }[];
+  name: string | null;
+  partner: { key: string; name: string } | null;
+  connections: { key: string; name: string | null; adapter: string }[];
 }
 
 /** The systems of the node's environment with their connections, or why they could not be read. */

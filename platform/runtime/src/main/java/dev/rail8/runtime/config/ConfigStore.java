@@ -40,6 +40,25 @@ public interface ConfigStore {
     /** A page of the objects of a kind, by key. */
     Page<ObjectView> list(Query query);
 
+    /**
+     * The labels of the objects {@code refs} that a row holds, removed ones included, with the label of each system's partner,
+     * all read in one statement: what an answer that names many objects shows of them. A key no row holds has no label.
+     */
+    Map<Ref, Label> labels(Set<Ref> refs);
+
+    /**
+     * What a person reads of an object: its name and its description, a system's partner's label, and whether its removal is in
+     * force, since a removed object keeps its last name.
+     */
+    record Label(Ref ref, String name, Optional<String> description, Optional<Label> partner, boolean removed) {
+        public Label {
+            Objects.requireNonNull(ref, "ref");
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(description, "description");
+            Objects.requireNonNull(partner, "partner");
+        }
+    }
+
     /** One write of the object {@code ref}; answers the object as it is after it. */
     ObjectView write(Actor actor, Ref ref, Change change);
 
