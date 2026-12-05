@@ -44,6 +44,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * An adapter of type {@code memory} whose partners are in memory. On the receive side a caller hands a message to the input
@@ -177,7 +178,7 @@ public final class InMemoryAdapter implements Receives, Sends {
 
     /**
      * For a mock that receives in rounds: the message id of each message the rounds on {@code queue} handed to the flow, in
-     * order, taken or not. Takes no lock.
+     * order, taken or not; one whose body the store or the input refused before the flow saw it is not counted. Takes no lock.
      */
     public List<String> delivered(String queue) {
         return List.copyOf(delivered.getOrDefault(Objects.requireNonNull(queue, "queue"), List.of()));
@@ -193,7 +194,7 @@ public final class InMemoryAdapter implements Receives, Sends {
     }
 
     /**
-     * One round: each message waiting is delivered in turn and its id added to {@code ids}. One the flow accepted or answered is
+     * One round: each message waiting is delivered in turn and, once handed to the flow, its id added to {@code ids}. One the flow accepted or answered is
      * taken; one it refused finally — a final Nack, a body above the input's limit — is set aside for good and the round goes
      * on; any other stays first in the queue and ends the round: as failed when its delivery failed for another reason than
      * the input refusing it.
@@ -201,11 +202,14 @@ public final class InMemoryAdapter implements Receives, Sends {
     private static void round(InputScope input, Deque<Buffer> queue, List<String> ids) throws Exception {
         for (Buffer body = queue.pollFirst(); body != null; body = queue.pollFirst()) {
             Buffer message = body;
+            AtomicReference<String> id = new AtomicReference<>();
             Future<Ack> ack = input.arrive(new Presented.Nothing(Presented.Via.of("memory", false))).compose(arrival -> {
-                ids.add(arrival.messageId());
+                id.set(arrival.messageId());
                 return arrival.deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of(message)));
             });
             ack.otherwiseEmpty().await();
+            boolean handed = ack.succeeded() || !(ack.cause() instanceof BodyNotTaken || ack.cause() instanceof Refused);
+            if (id.get() != null && handed) ids.add(id.get());
             if (ack.succeeded() && !(ack.result() instanceof Ack.Nack nack && nack.retryable())) continue;   // taken, or set aside
             if (ack.failed() && ack.cause() instanceof BodyNotTaken && ack.cause().getCause() instanceof BodyTooLargeException) continue;
             queue.addFirst(message);
