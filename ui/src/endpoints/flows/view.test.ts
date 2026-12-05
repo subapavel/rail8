@@ -230,6 +230,22 @@ describe('view of a file it cannot draw', () => {
     expect(wrong.problems.map((p) => pointer(p.path))).toEqual(['/from/adapter', '/from/connection', '/steps/0/adapter']);
   });
 
+  it("requires a sender's schedule exactly when the node says its adapter receives in rounds", () => {
+    const flow = (from: string) =>
+      `schemaVersion: 2\nkind: flow\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: http, connection: acme/erp/rest }\n`;
+    const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', feed: 'connection', http: 'listens' } as const };
+    const problems = (from: string, context: FlowContext = { ...demo, ingress }) => view(flow(from), context, en).problems;
+    expect(problems('{ adapter: tick, connection: acme/erp/inbox }')).toEqual([{ path: ['from'], message: "the adapter 'tick' receives in rounds: give the sender a schedule" }]);
+    expect(problems('{ adapter: tick, connection: acme/erp/inbox, schedule: { every: 30s } }')).toEqual([]);
+    expect(problems('{ adapter: feed, connection: acme/erp/inbox, schedule: { every: 30s } }')).toEqual([
+      { path: ['from', 'schedule'], message: "the adapter 'feed' does not receive in rounds: only a sender whose adapter does takes a schedule" },
+    ]);
+    expect(problems('{ adapter: http, schedule: { every: 30s } }').map((p) => pointer(p.path))).toEqual(['/from/schedule']);
+    expect(problems('{ adapter: feed, connection: acme/erp/inbox }')).toEqual([]);
+    expect(problems('{ adapter: other, connection: acme/erp/inbox, schedule: { every: 30s } }'), 'an adapter the node does not name').toEqual([]);
+    expect(problems('{ adapter: tick, connection: acme/erp/inbox }', demo), 'without the node').toEqual([]);
+  });
+
   it('draws a call of schemaVersion 2 to an address no flow serves, with the problem', () => {
     const text = 'schemaVersion: 2\nkind: flow\nid: x\nversion: 0.1.0\nfrom: { adapter: http }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: direct, settings: { address: /nowhere } }\n';
     expect(view(text, demo, en).problems).toEqual([{ path: ['steps', 0], message: 'no flow serves the direct address /nowhere' }]);
@@ -315,7 +331,7 @@ steps:
 describe('where messages arrive', () => {
   const flow = 'schemaVersion: 1\nkind: flow\nid: invoice\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nsteps:\n  - type: log\n';
   const httpIn = { id: 'http-in', path: 'demo/endpoints/http-in.yaml', scheme: 'http', direction: 'in' as const, address: '/in' };
-  const ingress = { environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' } };
+  const ingress = { environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: {} };
   const from = (context: Partial<FlowContext>) => view(flow, { ...demo, ...context }, en).nodes.find((n) => n.kind === 'from')?.detail;
 
   it("shows a preview of the URL senders call, the node's origin, prefix and the endpoint's address", () => {

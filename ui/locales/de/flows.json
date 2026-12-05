@@ -298,6 +298,8 @@
   "flows.view.processSteps": "ein Prozess hat seine Liste von Schritten unter steps",
   "flows.view.processes": "processes nennt jeden Prozess mit seinen Schritten",
   "flows.view.runsProcess": "führt Prozess {process} aus",
+  "flows.view.schedule.refused": "Adapter „{adapter}“ empfängt nicht in Runden: einen Zeitplan hat nur ein Sender, dessen Adapter in Runden empfängt",
+  "flows.view.schedule.required": "Adapter „{adapter}“ empfängt in Runden: geben Sie dem Sender einen Zeitplan",
   "flows.view.schemaVersion": "schemaVersion ist {version}, nicht 1 oder 2",
   "flows.view.schemaVersion.readOnly": "schemaVersion ist {version}, nicht 1 oder 2: Der Editor zeigt diesen Flow schreibgeschützt",
   "flows.view.secondDocument": "die Datei enthält ein zweites Dokument, das der Knoten nicht liest",

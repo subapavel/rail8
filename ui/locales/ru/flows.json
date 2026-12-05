@@ -298,6 +298,8 @@
   "flows.view.processSteps": "у процесса есть свой список шагов под steps",
   "flows.view.processes": "processes называет каждый процесс с его шагами",
   "flows.view.runsProcess": "выполняет процесс {process}",
+  "flows.view.schedule.refused": "адаптер «{adapter}» не принимает раундами: расписание задаётся только отправителю, чей адаптер принимает раундами",
+  "flows.view.schedule.required": "адаптер «{adapter}» принимает раундами: задайте отправителю расписание",
   "flows.view.schemaVersion": "schemaVersion равен {version}, а не 1 или 2",
   "flows.view.schemaVersion.readOnly": "schemaVersion равен {version}, а не 1 или 2: редактор показывает этот поток только для чтения",
   "flows.view.secondDocument": "файл содержит второй документ, который узел не читает",

@@ -260,6 +260,14 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const settings: StepForm = { path: [], settings: settingsOf(flowFields), values: flow };
   const found = new Set(problems.map((p) => pointer(p.path)));
   problems.push(...checkFields(texts, flowFields, flow, []).filter((p) => !found.has(pointer(p.path))));
+  // the sender's schedule: given exactly when the node says its adapter receives in rounds
+  if (named && isRecord(flow.from) && typeof flow.from.adapter === 'string') {
+    const adapter = flow.from.adapter;
+    const mode = context.ingress?.modes[adapter];
+    const scheduled = flow.from.schedule !== undefined;
+    if (mode === 'rounds' && !scheduled) problems.push({ path: ['from'], message: t('flows.view.schedule.required', { adapter }) });
+    if (mode !== undefined && mode !== 'rounds' && scheduled) problems.push({ path: ['from', 'schedule'], message: t('flows.view.schedule.refused', { adapter }) });
+  }
   const endpointOf = (id: unknown) => (typeof id === 'string' ? context.endpoints.find((e) => e.id === id) : undefined);
 
   /** The flow a `to` of the endpoint `id` calls, through a direct endpoint, with a problem when the call cannot be followed. */

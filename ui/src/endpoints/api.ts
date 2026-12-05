@@ -36,10 +36,18 @@ export interface StoredEndpoint {
   etag: string;
 }
 
-/** A component the node serves, with the path its in endpoints are served under on the node's HTTP port, if any, and its two forms. */
+/** How an adapter's receive side takes messages: on every node, over one lasting connection, or in rounds on a schedule. */
+export type ReceiveMode = 'listens' | 'connection' | 'rounds';
+
+/**
+ * A component the node serves, with the path its in endpoints are served under on the node's HTTP port, if any, how it
+ * receives (null for a legacy component and an adapter that does not receive; absent from a node that does not tell), and its
+ * two forms.
+ */
 export interface ComponentSettings {
   scheme: string;
   httpPrefix: string | null;
+  receiveMode?: ReceiveMode | null;
   settings: ComponentForms;
 }
 
