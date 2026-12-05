@@ -35,9 +35,11 @@ import java.util.function.LongSupplier;
  * WARNING until a tick succeeds again.
  *
  * <p>A place in {@code ROUNDS} is claimed by every tick while it is not held, and granted only when its round is due. A tick's
- * answer of when a round not granted is due, and the answer of a round's release, arm one attempt per place on the timer: a tick
- * sent once that wait has passed, never sooner than {@link #FLOOR}. A round due already but not granted is held elsewhere, and a
- * paused input with no run now waits: both are left to the ticks of the period.
+ * answer of when a round not granted is due arms one attempt per place on the timer: a tick sent once that wait has passed, never
+ * sooner than {@link #FLOOR}. The answer of a round's release arms it the same way once the claimant claims the place again
+ * ({@link #claimsAgain}), the wait counted from that answer; an answer that came after its release was abandoned arms nothing. A
+ * round due already but not granted is held elsewhere, and a paused input with no run now waits: both are left to the ticks of
+ * the period.
  *
  * @since 0.1
  */
@@ -85,6 +87,9 @@ public final class Holdings implements AutoCloseable {
 
     private record RoundCall(Inputs.Holding holding, Inputs.Round round, Inputs.Result result, Promise<Optional<Inputs.Due>> answer) implements Call {}
 
+    /** A round's release answered {@code due} at {@code at} on the monotonic clock. */
+    private record Answered(Inputs.Due due, long at) {}
+
     private final String node;
     private final long epoch;
     private final Inputs inputs;
@@ -109,6 +114,7 @@ public final class Holdings implements AutoCloseable {
     private boolean closed;               // guarded by lock
     private Timer.Cancellable next;       // guarded by lock: the next tick
     private final Map<String, Timer.Cancellable> armed = new HashMap<>();   // guarded by lock: the attempt armed for each place in rounds
+    private final Map<String, Answered> answered = new HashMap<>();   // guarded by lock: a round's release answered, until its place is claimed again
 
     /**
      * @param node the node's id
@@ -155,8 +161,9 @@ public final class Holdings implements AutoCloseable {
 
     /**
      * Releases {@code holding} after its {@code round} ran, with its {@code result}, through the queue, as {@link #release(Inputs.Holding)}
-     * does; once answered, arms the attempt for the place's next round. Answers when that round is due, empty when exactly that
-     * holding was not held; fails as the release failed, or with a {@link TimeoutException} when it was abandoned.
+     * does; the answer is kept until the claimant claims the place again ({@link #claimsAgain}). Answers when the place's next
+     * round is due, empty when exactly that holding was not held; fails as the release failed, or with a {@link TimeoutException}
+     * when it was abandoned.
      */
     public Future<Optional<Inputs.Due>> release(Inputs.Holding holding, Inputs.Round round, Inputs.Result result) {
         Promise<Optional<Inputs.Due>> answer = Promise.promise();
@@ -169,6 +176,22 @@ public final class Holdings implements AutoCloseable {
     }
 
     /**
+     * The claimant claims {@code place} again after its round's release: arms the attempt for the place's next round, as that
+     * release's answer gave it, its wait counted from the answer, so a claimant that claims late is tried at once rather than at
+     * the next tick of the period. Nothing when no answer of a round's release waits for the place.
+     */
+    public void claimsAgain(String place) {
+        Answered a;
+        synchronized (lock) {
+            a = answered.remove(Objects.requireNonNull(place, "place"));
+        }
+        if (a == null) return;
+        Duration passed = Duration.ofNanos(nanos.getAsLong() - a.at());
+        Duration left = wait(a.due()).minus(passed);
+        arm(place, left.isNegative() ? Duration.ZERO : left);
+    }
+
+    /**
      * Stops the ticks and the attempts armed. Releases asked before or after go on, so a node that stops can still release what it held, and a holding
      * still waiting for its handoff is still handed to the claimant.
      */
@@ -178,6 +201,7 @@ public final class Holdings implements AutoCloseable {
             if (next != null) next.cancel();
             armed.values().forEach(Timer.Cancellable::cancel);
             armed.clear();
+            answered.clear();
         }
     }
 
@@ -206,19 +230,28 @@ public final class Holdings implements AutoCloseable {
     private void arm(Inputs.Due due, boolean tick) {
         if (due.paused() && !due.runNow()) return;
         if (tick && !due.in().isPositive()) return;
-        Duration wait = due.in().compareTo(FLOOR) < 0 ? FLOOR : due.in();
+        arm(due.place(), wait(due));
+    }
+
+    /** How long after {@code due} was answered its attempt is sent: its wait, never less than {@link #FLOOR}. */
+    private static Duration wait(Inputs.Due due) {
+        return due.in().compareTo(FLOOR) < 0 ? FLOOR : due.in();
+    }
+
+    /** Arms the attempt for {@code place}, sent after {@code wait}, in place of the one armed before. */
+    private void arm(String place, Duration wait) {
         synchronized (lock) {
             if (closed) return;
-            Timer.Cancellable before = armed.remove(due.place());
+            Timer.Cancellable before = armed.remove(place);
             if (before != null) before.cancel();
             Timer.Cancellable[] self = new Timer.Cancellable[1];
             self[0] = timer.schedule(wait, () -> {
                 synchronized (lock) {
-                    armed.remove(due.place(), self[0]);
+                    armed.remove(place, self[0]);
                 }
                 attempt();
             });
-            armed.put(due.place(), self[0]);
+            armed.put(place, self[0]);
         }
     }
 
@@ -277,12 +310,11 @@ public final class Holdings implements AutoCloseable {
                     .compose(claims -> inputs.tick(node, epoch, id, bound, claims, adoptedNow))
                     .onComplete(answer -> ticked(id, answer));
             case ReleaseCall r -> Future.<Boolean>future(p -> inputs.release(node, epoch, r.holding()).onComplete(p))
-                    .onComplete(answer -> released(id, r, r.holding(), r.answer(), answer));
+                    .onComplete(answer -> released(id, r, r.holding(), r.answer(), answer, () -> { }));
             case RoundCall r -> Future.<Optional<Inputs.Due>>future(p -> inputs.release(node, epoch, r.holding(), r.round(), r.result()).onComplete(p))
-                    .onComplete(answer -> {
-                        if (answer.succeeded()) answer.result().ifPresent(due -> arm(due, false));
-                        released(id, r, r.holding(), r.answer(), answer);
-                    });
+                    .onComplete(answer -> released(id, r, r.holding(), r.answer(), answer, () -> {
+                        if (answer.succeeded()) answer.result().ifPresent(this::answered);
+                    }));
         }
     }
 
@@ -358,7 +390,16 @@ public final class Holdings implements AutoCloseable {
         pump();
     }
 
-    private <T> void released(long id, Call r, Inputs.Holding holding, Promise<T> promise, AsyncResult<T> answer) {
+    /** Keeps {@code due}, a round's release answered, until the claimant claims its place again: none for a paused input with no run now. */
+    private void answered(Inputs.Due due) {
+        if (due.paused() && !due.runNow()) return;
+        synchronized (lock) {
+            if (!closed) answered.put(due.place(), new Answered(due, nanos.getAsLong()));
+        }
+    }
+
+    /** The answer to release attempt {@code id}: {@code taken} runs before the caller is answered, unless the attempt was abandoned. */
+    private <T> void released(long id, Call r, Inputs.Holding holding, Promise<T> promise, AsyncResult<T> answer, Runnable taken) {
         boolean late;
         synchronized (lock) {
             if (running != id) return;   // abandoned at its bound, its answer failed already
@@ -377,6 +418,7 @@ public final class Holdings implements AutoCloseable {
                 LOG.log(System.Logger.Level.WARNING, "node " + node + " (epoch " + epoch + ") could not release " + holding
                         + ": the next tick releases it", answer.cause());
             }
+            taken.run();
             promise.handle(answer);
         }
         pump();

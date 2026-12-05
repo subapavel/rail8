@@ -723,6 +723,11 @@ public final class Deployments {
         }
 
         @Override
+        public void claimsAgain(String place) {
+            queue().claimsAgain(place);
+        }
+
+        @Override
         public List<Inputs.Claim> claims() {
             return held.entrySet().stream().filter(e -> e.getValue().claiming())
                     .map(e -> new Inputs.Claim(e.getKey(), e.getValue().revision(), e.getValue().mode(), e.getValue().schedule())).toList();

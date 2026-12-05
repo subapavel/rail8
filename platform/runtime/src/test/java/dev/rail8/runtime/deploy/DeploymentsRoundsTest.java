@@ -19,6 +19,7 @@ import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.core.node.Inputs;
 import dev.rail8.core.admission.Targets;
 import dev.rail8.core.cache.InMemoryCache;
 import dev.rail8.core.dlq.InMemoryDlq;
@@ -37,6 +38,7 @@ import dev.rail8.runtime.secret.MemorySecretStores;
 import dev.rail8.runtime.secret.SecretStore;
 import dev.rail8.testkit.ChunkedReadStream;
 import dev.rail8.testkit.FakeRuntime;
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.json.JsonArray;
@@ -53,6 +55,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -75,6 +78,7 @@ class DeploymentsRoundsTest {
     final Doors doors = new Doors().describe(DeploymentsConnectionsTest.CONNECTION);
     final Ticks ticks = new Ticks();
     final InMemoryMembership membership = new InMemoryMembership(rt.clock());
+    final Recorded inputs = new Recorded(new OneNodeInputs(rt.clock()));
     Vertx vertx;
     GitRepos repos;
     Deployments deployments;
@@ -101,6 +105,34 @@ class DeploymentsRoundsTest {
         }
     }
 
+    /**
+     * The node's store of inputs, counting the holdings it grants and the rounds it is told were released. A tick the clock's
+     * timer sends is answered on the clock's thread, so a grant it makes is counted before the clock's advance returns.
+     */
+    static final class Recorded implements Inputs {
+        final Inputs store;
+        final AtomicInteger granted = new AtomicInteger();
+        final AtomicInteger released = new AtomicInteger();
+
+        Recorded(Inputs store) { this.store = store; }
+
+        @Override public Future<Tick> tick(String node, long epoch, long attempt, Duration fence, List<Claim> claims, Set<Long> adopted) {
+            return store.tick(node, epoch, attempt, fence, claims, adopted).onSuccess(t -> granted.addAndGet(t.granted().size()));
+        }
+
+        @Override public Future<Boolean> release(String node, long epoch, Holding holding) {
+            return store.release(node, epoch, holding);
+        }
+
+        @Override public Future<Optional<Due>> release(String node, long epoch, Holding holding, Round round, Result result) {
+            return store.release(node, epoch, holding, round, result).onSuccess(due -> released.incrementAndGet());
+        }
+
+        @Override public Future<Optional<Duration>> barrier(String flow, String revision, String place) {
+            return store.barrier(flow, revision, place);
+        }
+    }
+
     @BeforeEach
     void wire() {
         vertx = Vertx.vertx();
@@ -120,7 +152,7 @@ class DeploymentsRoundsTest {
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
         Workers workers = new Workers();
         deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, new InMemoryDlq(), queue,
-                () -> 0L, new InMemoryDeploymentStore(membership), new SequentialIntake(messages, queue, workers, "node-1"), new OneNodeInputs(rt.clock()),
+                () -> 0L, new InMemoryDeploymentStore(membership), new SequentialIntake(messages, queue, workers, "node-1"), inputs,
                 new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), () -> true, workers, WorkSignals.NONE,
                 new InMemoryCache(rt.clock(), InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), 0, env, () -> 0L);
         env.connection("acme/erp/inbox", new ConnectionState.Values("tick", 1, Map.of("url", "rec://inbox"), Optional.empty()))
@@ -172,9 +204,10 @@ class DeploymentsRoundsTest {
         OnVirtualThread.call(() -> deployments.deploy("shop", commit, Deployments.ANY, TestActors.named("test")));
         advancedUntil(Duration.ofSeconds(1), () -> doors.partner().sent().size() == 2, "the first round ran at the first tick that claimed, and both messages reached the flow");
         assertEquals(List.of("one", "two"), doors.partner().sent().stream().map(e -> e.body().whole().toString()).sorted().toList());
-        Spin.until(() -> rt.timer().pending() > 0 && ticks.rounds.get() == 1, "the round was released");
+        Spin.until(() -> inputs.released.get() == 1, "the round was released");
         ticks.waiting.add("three");
         rt.clock().advance(Duration.ofSeconds(29));
+        assertEquals(1, inputs.granted.get(), "no round is granted before the next slot, also none whose thread has not run yet");
         assertEquals(1, ticks.rounds.get(), "no round before the next slot");
         advancedUntil(Duration.ofSeconds(1), () -> doors.partner().sent().size() == 3, "the round of the next slot");
         assertEquals(2, ticks.rounds.get());

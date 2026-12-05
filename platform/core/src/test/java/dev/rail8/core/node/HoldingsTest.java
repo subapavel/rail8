@@ -404,6 +404,7 @@ class HoldingsTest {
         Holding h = runs.granted.get(0);
 
         Optional<Inputs.Due> next = q.release(h, runs.rounds.get(0), DONE).result();
+        q.claimsAgain(P);
         assertEquals(Duration.ofSeconds(2), next.orElseThrow().in(), "the next round is due on the grid");
         clock.advance(Duration.ofMillis(1_999));
         assertEquals(1, gate.claims.size(), "nothing is sent before it is due");
@@ -421,10 +422,61 @@ class HoldingsTest {
         Holdings q = queue("n-a", a, gate, runs);
         q.start();
         q.release(runs.granted.get(0), runs.rounds.get(0), CUT).result();
+        q.claimsAgain(P);
         clock.advance(Duration.ofMillis(99));
         assertEquals(1, gate.claims.size(), "a round cut by its limit continues, but not within 100 ms");
         clock.advance(Duration.ofMillis(1));
         assertEquals(2, runs.rounds.size(), "the continuation is granted after 100 ms");
+    }
+
+    @Test
+    void aContinuationWaitsForTheClaimantToClaimAgainAndIsTriedAtOnceWhenItClaimsLate() {
+        rounds("1h");
+        long a = join("n-a");
+        Runs runs = new Runs();
+        runs.places.add(new Claim(P, "r1", Mode.ROUNDS));
+        Holdings q = queue("n-a", a, gate, runs);
+        q.start();
+        Holding h = runs.granted.get(0);
+        runs.places.clear();   // the claimant still ends its round: it does not claim the place yet
+        q.release(h, runs.rounds.get(0), CUT).result();
+        clock.advance(Duration.ofMillis(300));
+        assertEquals(1, gate.claims.size(), "no attempt goes out while the claimant does not claim the place again");
+        runs.places.add(new Claim(P, "r1", Mode.ROUNDS));
+        q.claimsAgain(P);
+        clock.advance(Duration.ZERO);
+        assertEquals(2, runs.rounds.size(), "once it claims again, the continuation is granted at once, not at the next tick");
+    }
+
+    @Test
+    void aRoundsReleaseAnsweredAfterItWasAbandonedArmsNoAttempt() {
+        rounds("1h");
+        long a = join("n-a");
+        Promise<Optional<Inputs.Due>> late = Promise.promise();
+        Inputs slow = new Inputs() {   // a round's release answers only when the test completes it
+            @Override public Future<Tick> tick(String node, long epoch, long attempt, Duration fence, List<Claim> claims, Set<Long> adopted) {
+                return gate.tick(node, epoch, attempt, fence, claims, adopted);
+            }
+            @Override public Future<Boolean> release(String node, long epoch, Holding holding) { return gate.release(node, epoch, holding); }
+            @Override public Future<Optional<Due>> release(String node, long epoch, Holding holding, Round round, Result result) {
+                return late.future();
+            }
+            @Override public Future<Optional<Duration>> barrier(String flow, String revision, String place) {
+                return gate.barrier(flow, revision, place);
+            }
+        };
+        Runs runs = new Runs();
+        runs.places.add(new Claim(P, "r1", Mode.ROUNDS));
+        Holdings q = queue("n-a", a, slow, runs);
+        q.start();
+        Future<Optional<Inputs.Due>> released = q.release(runs.granted.get(0), runs.rounds.get(0), CUT);
+        clock.advance(BOUND);
+        assertInstanceOf(TimeoutException.class, released.cause(), "abandoned at its bound");
+        int sent = gate.claims.size();
+        late.complete(Optional.of(new Inputs.Due(P, Duration.ZERO, false, false)));
+        q.claimsAgain(P);
+        clock.advance(Holdings.FLOOR);
+        assertEquals(sent, gate.claims.size(), "an answer that came after its release was abandoned arms no attempt");
     }
 
     /** Advances the clock to 1 ms before the next tick of the period, which ticks at start and every period after. */

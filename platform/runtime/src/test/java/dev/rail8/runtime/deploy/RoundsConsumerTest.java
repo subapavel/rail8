@@ -57,6 +57,8 @@ class RoundsConsumerTest {
     /** Every event in the order made. */
     final List<String> log = new CopyOnWriteArrayList<>();
     final List<Inputs.Result> results = new CopyOnWriteArrayList<>();
+    /** The places the generation told the node's queue it claims again. */
+    final List<String> again = new CopyOnWriteArrayList<>();
     final Places places = new Places();
     final AtomicBoolean fence = new AtomicBoolean(true);
     final Part part = new Part();
@@ -105,6 +107,8 @@ class RoundsConsumerTest {
             results.add(result);
             return Future.succeededFuture();
         }
+
+        @Override public void claimsAgain(String place) { again.add(place); }
     }
 
     /** The part's consumer: each round logged with its window; a round blocks until {@link #returns} when {@link #blocks}, and throws {@link #throwing}. */
@@ -191,6 +195,7 @@ class RoundsConsumerTest {
         assertEquals(List.of("start", "round window true", "returned window true", "close", "release 7 DONE"), log);
         assertEquals(new Inputs.Result(2, 1, Inputs.Outcome.DONE, null), results.getFirst());
         until(g::claiming, "it claims again");
+        until(() -> again.equals(List.of(PLACE)), "and tells the node's queue so");
         assertEquals(0, timer.pending(), "no limit or watch is left armed");
         assertTrue(at(Level.INFO).stream().anyMatch(m -> m.contains("shop/feed") && m.contains(PLACE) && m.contains("found 2")),
                 "a round that found something is logged at INFO, naming the flow and the place: " + at(Level.INFO));
@@ -206,6 +211,21 @@ class RoundsConsumerTest {
         assertFalse(part.window.getAsBoolean(), "the limit closed the window");
         part.returns.countDown();
         until(() -> log.contains("release 7 CUT"), "released cut; log " + log);
+        assertTrue(log.contains("returned window false"));
+    }
+
+    @Test
+    void aFenceThatClosesClosesTheWindowForGoodAlsoWhenItOpensAgainBeforeTheWatch() {
+        RoundsConsumer g = claiming();
+        part.blocks = true;
+        g.granted(new Inputs.Holding(PLACE, 7), ROUND);
+        until(() -> log.contains("round window true"), "the round runs");
+        fence.set(false);
+        assertFalse(part.window.getAsBoolean(), "a closed fence closes the window");
+        fence.set(true);
+        assertFalse(part.window.getAsBoolean(), "and the window stays closed when the fence opens again before the next watch");
+        part.returns.countDown();
+        until(() -> log.contains("release 7 DONE"), "released; log " + log);
         assertTrue(log.contains("returned window false"));
     }
 
