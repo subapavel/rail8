@@ -363,7 +363,7 @@ through the admin API: `curl -H "$auth" 'localhost:8081/admin/messages?flow=demo
 ## Change a mapping and see it
 
 The flow `demo/greet` maps a JSON person to an XML greeting with the studio's mapping
-`demo/greeting/mappings/greeting` and answers with the greeting. The flow, its test, its mapping and the schemas the
+`demo/greeting/mappings/greeting`, keys the message by the person's name and answers with the greeting. The flow, its test, its mapping and the schemas the
 mapping reads lie together in the folder `greeting` of the package, whose namespace is `urn:rail8:demo:greeting`. Send it a person from an HTTP client, such as Bruno or Postman:
 
 | | |
@@ -393,8 +393,9 @@ The node's data port, 8080, checks no caller yet: whoever reaches it can send to
    **Commit and deploy**. The dialog checks the commit on the node and shows that it swaps `demo/greet`; choose
    **Deploy**, then **Close** once it says that the node runs the new commit.
 4. Send the same request again. The reply now ends `<Text>Hi, Ann</Text></Greeting>`. In **Messages** choose the flow
-   `demo/greet`: the newest row is this message. Open it by its id: its steps are `ingress` and `greeting`, and the
-   payload after `greeting`, which its size in the step's row or the Payloads card opens, is the greeting with `Hi, Ann`.
+   `demo/greet`: the newest row is this message. Open it by its id: its steps are `ingress`, `greeting` and
+   `extractKey`, which keys it `name` `Ann`, and the payload after `greeting`, which its size in the step's row or the Payloads card
+   opens, is the greeting with `Hi, Ann`.
 
 A working copy of the demo in `~/rail8-workspace/demo` made before this flow came, or before its files moved into the
 folder `greeting`, gets them with these commands from the repository root. They copy the flow's files in, take the

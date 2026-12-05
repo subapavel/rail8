@@ -1,5 +1,6 @@
 # Maps a JSON person to an XML greeting with the mapping of the studio greeting/mappings/greeting.mapping.json and answers
-# with the greeting, so a change of the mapping shows in the reply once it is deployed.
+# with the greeting, so a change of the mapping shows in the reply once it is deployed. The greeting's name keys the
+# message, so it is found by the person's name.
 schemaVersion: 1
 kind: flow
 id: greet
@@ -18,3 +19,7 @@ steps:
   - type: mapping
     name: greeting
     mapping: greeting/mappings/greeting.mapping.json
+  - type: extractKey
+    name: extractKey
+    key: name
+    xpath: /Greeting/Name
