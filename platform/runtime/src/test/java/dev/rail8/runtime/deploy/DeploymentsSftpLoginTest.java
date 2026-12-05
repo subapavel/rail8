@@ -25,7 +25,8 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -112,19 +113,29 @@ class DeploymentsSftpLoginTest {
     void aFlowFromAnSftpEndpointLogsInByTheStoresCredentialsAndANewSessionByTheirOverwrite() throws Exception {
         sftp.login("partner", "first-password");
         MemorySecretStores.createCredentials(store, "partner-login", "partner", "first-password");
-        AtomicInteger failed = new AtomicInteger();
-        sftp.onNextReading((session, path) -> {   // the first session logs in and reaches the file; its failed read drops it
-            failed.incrementAndGet();
+        CountDownLatch reached = new CountDownLatch(1);
+        CountDownLatch changed = new CountDownLatch(1);
+        // the first session logs in and reaches the file; its read waits until the credentials changed, then fails and drops
+        // it: its round ends only then, so the next round, whenever the clock brings it, logs in by the new credentials
+        sftp.onNextReading((session, path) -> {
+            reached.countDown();
+            try {
+                if (!changed.await(30, TimeUnit.SECONDS)) throw new IOException("the test changed no credentials");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
             throw new IOException("the test failed the read of " + path);
         });
         sftp.drop("/inbox", "a.xml", Buffer.buffer("<a/>"));
         String commit = repos.commit(drop());
         OnVirtualThread.call(() -> deployments.deploy("drop", commit, Deployments.ANY, TestActors.named("test")));
 
-        until(() -> failed.get() == 1 && sftp.sessionsClosed() == 1, "the first session logged in as partner, reached the file and was dropped");
-
+        until(() -> reached.getCount() == 0, "the first session logged in as partner and reached the file");
         sftp.login("partner-2", "second-password");
         MemorySecretStores.overwriteCredentials(store, "partner-login", "partner-2", "second-password");
+        changed.countDown();
+        until(() -> sftp.sessionsClosed() == 1, "its failed read dropped the first session");
+
         OnVirtualThread.call(() -> {
             deployments.follow();
             return null;
