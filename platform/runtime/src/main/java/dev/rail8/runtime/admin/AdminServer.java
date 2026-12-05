@@ -9,6 +9,7 @@ import dev.rail8.api.BlobStore;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Hash;
 import dev.rail8.api.Health;
+import dev.rail8.api.StepConfig;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.plugin.AdminService;
 import dev.rail8.core.admission.TargetLimit;
@@ -20,9 +21,12 @@ import dev.rail8.core.flow.FlowDefinition;
 import dev.rail8.core.flow.Runs;
 import dev.rail8.core.flow.WorkSignals;
 import dev.rail8.core.flow.Workers;
+import dev.rail8.core.pattern.Split;
 import dev.rail8.core.queue.WorkQueue;
 import dev.rail8.core.record.MessageStore;
 import dev.rail8.core.record.Page;
+import dev.rail8.core.record.Recorder;
+import dev.rail8.core.record.RecordingPolicy;
 import dev.rail8.core.record.Snapshot;
 import dev.rail8.core.record.StepCpu;
 import dev.rail8.ingress.ServerCertificate;
@@ -1206,7 +1210,42 @@ public final class AdminServer {
         if (timeline.isEmpty()) return Json.of(404, error(RefusalCode.NO_MESSAGE, "no message " + id + " recorded", Map.of("id", id)));
         JsonArray steps = new JsonArray();
         for (Snapshot s : timeline) steps.add(step(s));
-        return Json.of(200, new JsonObject().put("id", id).put("flow", timeline.getFirst().flow()).put("steps", steps));
+        String flow = timeline.getFirst().flow();
+        boolean child = timeline.stream().anyMatch(s -> s.props().get(Split.PARENT_ID).isPresent());
+        return Json.of(200, new JsonObject().put("id", id).put("flow", flow).put("steps", steps)
+                .put("runs", deployments.flatMap(d -> d.running(flow)).map(r -> runs(r, timeline)).orElse(null))
+                .put("attemptsStartAt", child ? "split" : "arrival"));
+    }
+
+    /**
+     * The flow {@code running} as this node runs it now, for the message whose rows are {@code timeline}: its package version,
+     * commit (null: deployed with no origin), delivery and recording, each step with its number, name and the recording it runs
+     * under — the arrival as step 0, recorded always by an at-least-once flow, and a step's own {@code recording} over the flow's —
+     * and {@code attempts}: the message's recorded attempts whose rows name this package version and this commit, the attempts
+     * these settings ran. A flow deployed with no origin names no commit, and no attempt is known to have run it.
+     */
+    private static JsonObject runs(Deployments.Running running, List<Snapshot> timeline) {
+        DeployedFlow f = running.flow();
+        FlowDefinition def = running.definition();
+        RecordingPolicy flowRecording = def.recording();
+        RecordingPolicy arrival = "at-least-once".equals(f.delivery()) ? new RecordingPolicy(RecordingPolicy.Level.ALL, flowRecording.payload()) : flowRecording;
+        JsonArray steps = new JsonArray().add(new JsonObject().put("step", 0).put("name", Recorder.INGRESS).put("recording", recording(arrival)));
+        for (StepConfig step : def.steps()) {
+            steps.add(new JsonObject().put("step", step.index()).put("name", step.name())
+                    .put("recording", recording(RecordingPolicy.from(step.config().get("recording"), flowRecording))));
+        }
+        String version = f.pkg() + "@" + f.packageVersion();
+        SortedSet<Integer> attempts = new TreeSet<>();
+        f.commit().ifPresent(commit -> timeline.stream().filter(s -> version.equals(s.versions().get("package")) && commit.equals(s.versions().get("commit")))
+                .forEach(s -> attempts.add(s.attempt())));
+        return new JsonObject().put("packageVersion", f.packageVersion()).put("commit", f.commit().orElse(null)).put("delivery", f.delivery())
+                .put("recording", recording(flowRecording)).put("steps", steps).put("attempts", new JsonArray(new ArrayList<>(attempts)));
+    }
+
+    /** {@code policy} as a flow file writes it: {@code {level, payload}}. */
+    private static JsonObject recording(RecordingPolicy policy) {
+        return new JsonObject().put("level", policy.level().name().toLowerCase(Locale.ROOT))
+                .put("payload", policy.payload().name().toLowerCase(Locale.ROOT).replace('_', '-'));
     }
 
     /**
