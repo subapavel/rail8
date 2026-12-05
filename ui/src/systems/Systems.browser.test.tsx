@@ -201,7 +201,10 @@ describe('the Systems screen', () => {
     const reads = render('systems', DEMO, DEMO, gone);
     await openSystem('erp', 'acme');
     await expect.element(rowIn('Connections', 'rest')).toBeVisible();
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    const refresh = page.getByRole('button', { name: 'Refresh' });
+    await expect.element(refresh).toHaveTextContent('Refresh');
+    expect(refresh.element().querySelector('.anticon-reload')).not.toBeNull();
+    await refresh.click();
     await expect.element(page.getByText('The environment no longer holds this system')).toBeVisible();
     await expect.element(heading('erp (acme)')).toBeVisible();
     expect(reads.count).toBe(3);
