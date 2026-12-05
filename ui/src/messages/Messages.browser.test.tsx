@@ -27,6 +27,8 @@ function step(attempt: number, n: number, name: string, extra: Partial<StepRecor
 const failedTwice: Timeline = {
   id: 'm-1',
   flow: 'demo/orders',
+  flowTitle: 'Orders to the partner',
+  packageTitle: 'Demo',
   steps: [
     step(1, 0, 'arrival'),
     step(1, 1, 'send', { outcome: 'FAILED', error: 'partner refused: 503', cpuNanos: 1_500 }),
@@ -62,6 +64,26 @@ const throughConnection: Timeline = {
     step(2, 0, 'ingress'),
     step(2, 1, 'partner', { versions: { connection: 'acme/erp/rest' } }),
   ],
+  connections: {
+    'acme/erp/rest': { name: 'REST API', removed: false, system: { name: 'ACME ERP', removed: false }, partner: { name: 'ACME Corporation' } },
+  },
+};
+
+/** Sent through a connection of a system removed since, through one of a system of no partner, and through one the environment does not hold. */
+const throughOthers: Timeline = {
+  id: 'm-11',
+  flow: 'demo/sftp-invoice',
+  steps: [
+    step(1, 0, 'ingress'),
+    step(1, 1, 'archive', { versions: { connection: 'books/sftp' } }),
+    step(1, 2, 'outbox', { versions: { connection: 'billing/sftp' } }),
+    step(1, 3, 'crm', { versions: { connection: 'crm/api' } }),
+  ],
+  connections: {
+    'books/sftp': { name: 'Archive', removed: false, system: { name: 'Books', removed: true }, partner: null },
+    'billing/sftp': { name: 'SFTP outbox', removed: false, system: { name: 'Billing', removed: false }, partner: null },
+    'crm/api': { name: null, removed: false, system: null, partner: null },
+  },
 };
 
 /** Recorded as a flow of the level ends records it: the arrival and the last step, steps 1 and 2 in between not recorded. */
@@ -134,7 +156,7 @@ const NOW = new Date('2026-11-19T08:00:00Z');
 
 /** An admin API over the two messages above, listed newest first a page at a time; every call can be replaced in a test. */
 function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
-  const byId = new Map([failedTwice, delivered, waited, throughConnection, ends, errorsOnly, known, otherVersion, noCommit, allLevel].map((t) => [t.id, t]));
+  const byId = new Map([failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel].map((t) => [t.id, t]));
   return {
     list: vi.fn(async (_query: ListQuery, after?: string) =>
       after === undefined
@@ -142,7 +164,10 @@ function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
         : { items: [row('m-2')], next: null },
     ),
     counts: vi.fn(async (): Promise<Counts> => ({ completed: 12, failed: 2, running: 1, cancelled: 0, since: null })),
-    flows: vi.fn(async () => ['demo/invoices', 'demo/orders']),
+    flows: vi.fn(async () => [
+      { id: 'demo/invoices', title: 'Invoices to the partner', packageTitle: 'Demo' },
+      { id: 'demo/orders', title: 'Orders to the partner', packageTitle: 'Demo' },
+    ]),
     timeline: vi.fn(async (id: string) => byId.get(id) ?? null),
     payload: vi.fn(async () => ({ contentType: 'application/json', text: '{"order":7}', complete: true })),
     restart: vi.fn(async (id: string) => ({ id, attempt: 3 })),
@@ -304,6 +329,15 @@ describe('Messages', () => {
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(lastDay));
   });
 
+  test('names each listed flow by its title and its package title, and a flow no longer deployed as removed', async () => {
+    render(fakeApi({ list: async () => ({ items: [row('m-1'), row('m-9', { flow: 'gone/flow' })], next: null }) }));
+    const table = page.getByRole('table', { name: 'Messages' });
+    await expect.element(table.getByText('Orders to the partner in Demo')).toBeVisible();
+    await expect.element(table.getByText('Removed flow')).toBeVisible();
+    expect(table.element().textContent).not.toContain('demo/orders');
+    expect(table.element().textContent).not.toContain('gone/flow');
+  });
+
   test('narrows the list with each filter: time range, flow and status when chosen, business key and step with Search', async () => {
     const api = fakeApi();
     render(api);
@@ -317,8 +351,8 @@ describe('Messages', () => {
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(day));
 
     await page.getByRole('combobox', { name: 'Flow' }).click();
-    await opened(page.getByRole('option', { name: 'orders in demo', exact: true }));
-    await page.getByRole('option', { name: 'orders in demo', exact: true }).click();
+    await opened(page.getByRole('option', { name: 'Orders to the partner in Demo', exact: true }));
+    await page.getByRole('option', { name: 'Orders to the partner in Demo', exact: true }).click();
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...day, flow: 'demo/orders' }));
 
     await page.getByRole('combobox', { name: 'Status' }).click();
@@ -355,8 +389,8 @@ describe('Messages', () => {
     await expect.element(page.getByRole('table', { name: 'Messages' }).getByRole('button', { name: 'm-1' })).toBeVisible();
 
     await page.getByRole('combobox', { name: 'Flow' }).click();
-    await opened(page.getByRole('option', { name: 'orders in demo', exact: true }));
-    await page.getByRole('option', { name: 'orders in demo', exact: true }).click();
+    await opened(page.getByRole('option', { name: 'Orders to the partner in Demo', exact: true }));
+    await page.getByRole('option', { name: 'Orders to the partner in Demo', exact: true }).click();
     await vi.waitFor(() => expect(api.counts).toHaveBeenLastCalledWith({ ...lastHour, flow: 'demo/orders', status: 'failed' }));
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...lastHour, flow: 'demo/orders', status: 'failed' }));
 
@@ -519,8 +553,9 @@ describe('Messages', () => {
     const second = page.getByRole('table', { name: 'Steps of attempt 2' });
     await expect.element(second.getByText('4 B, not kept')).toBeVisible();
 
-    await expect.element(page.getByRole('tabpanel', { name: 'm-1' }).getByText('orders in demo')).toBeVisible();
+    await expect.element(page.getByRole('tabpanel', { name: 'm-1' }).getByText('Orders to the partner in Demo')).toBeVisible();
     expect(page.getByRole('tabpanel', { name: 'm-1' }).element().textContent).not.toContain('demo/orders');
+    expect(page.getByRole('tabpanel', { name: 'm-1' }).element().textContent).not.toContain('orders in demo');
     await expect.element(page.getByText('Step 1 (send) of attempt 2 failed', { exact: false })).toBeVisible();
   });
 
@@ -654,10 +689,23 @@ describe('Messages', () => {
     await page.getByRole('textbox', { name: 'Message id' }).fill('m-4');
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     const first = page.getByRole('table', { name: 'Steps of attempt 1' });
-    await expect.element(first.getByText('through Connection rest of erp (acme)')).toBeVisible();
+    await expect.element(first.getByText('through REST API of ACME Corporation / ACME ERP')).toBeVisible();
     await expect.element(first.getByText("connection 'acme/erp/rest' cannot serve the send: stopped by ops at 2026-11-17T09:58:00Z")).toBeVisible();
-    await expect.element(page.getByRole('table', { name: 'Steps of attempt 2' }).getByText('through Connection rest of erp (acme)')).toBeVisible();
+    await expect.element(page.getByRole('table', { name: 'Steps of attempt 2' }).getByText('through REST API of ACME Corporation / ACME ERP')).toBeVisible();
     expect(first.getByText('through', { exact: false }).elements()).toHaveLength(1);
+  });
+
+  test('names a connection by its names alone: a removed system as removed, a system of no partner, and one the environment does not hold', async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-11');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const steps = page.getByRole('table', { name: 'Steps of attempt 1' });
+    await expect.element(steps.getByText('through Archive of Books (removed)')).toBeVisible();
+    await expect.element(steps.getByText('through SFTP outbox of Billing')).toBeVisible();
+    await expect.element(steps.getByText('through a connection not set in this environment')).toBeVisible();
+    const text = page.getByRole('tabpanel', { name: 'm-11' }).element().textContent ?? '';
+    for (const key of ['books/sftp', 'billing/sftp', 'crm/api', 'demo/sftp-invoice']) expect(text).not.toContain(key);
+    await expect.element(page.getByRole('tabpanel', { name: 'm-11' }).getByText('Removed flow')).toBeVisible();
   });
 
   test('shows the wait for a worker between two steps, so the rows add up to the duration in the list', async () => {
@@ -789,7 +837,7 @@ describe('Messages', () => {
     await expect.element(header.getByRole('heading', { level: 1, name: 'Message m-1' })).toBeVisible();
     await expect.element(header.getByText('Attempts')).toBeVisible();
     const facts = header.element().querySelector('.ant-page-header .ant-descriptions');
-    expect(facts?.textContent).toBe('Floworders in demoStarted atNov 17, 2026, 10:01 UTCAttempts2');
+    expect(facts?.textContent).toBe('FlowOrders to the partner in DemoStarted atNov 17, 2026, 10:01 UTCAttempts2');
     const state = header.getByText('State').element().closest('.ant-statistic');
     expect(state?.textContent).toBe('StateFailed');
     expect(state?.querySelector('.ant-badge-status-error')).not.toBeNull();
