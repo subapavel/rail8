@@ -16,6 +16,7 @@ import dev.rail8.api.Producer;
 import dev.rail8.api.Runtime;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
 import dev.rail8.api.text.PhrasedException;
 import dev.rail8.components.sftp.SftpAdapter;
 import dev.rail8.core.dlq.InMemoryDlq;
@@ -558,6 +559,23 @@ class DeploymentsSecretsTest {
         assertEquals(new JsonObject().put("cause", new JsonObject().put("namespace", "component").put("scheme", Doors.SCHEME).put("code", "bindRefused")
                 .put("template", "{target} refused the bind: {said}").put("values", new JsonObject().put("target", "secret://partner-url"))
                 .put("refs", new JsonObject())), refused.detail());
+    }
+
+    /** A failure whose phrase cannot be read leaves the refusal as it is, without a cause. */
+    @Test
+    void aPhraseThatCannotBeReadLeavesTheRefusalWithoutACause() throws Exception {
+        Node n = node(Map.of("RAIL8_SECRET_DROP_PASSWORD", "pw-from-the-env-4711", "RAIL8_SECRET_PARTNER_URL", "rec://partner-from-the-env"));
+        final class Unreadable extends RuntimeException implements Phrased {
+            Unreadable() { super("the port is taken"); }
+            @Override public Phrase phrase() { throw new IllegalStateException("no phrase"); }
+        }
+        n.doors.failStartOf("roll/orders", new Unreadable());
+
+        DeployRefusedException refused = n.refused(rolled("1.0.0"));
+
+        assertEquals(RefusalCode.FLOW_DID_NOT_START, refused.code(), refused.error());
+        assertEquals("flow 'roll/orders' did not start: the port is taken", refused.error());
+        assertEquals(new JsonObject(), refused.detail());
     }
 
     /**
