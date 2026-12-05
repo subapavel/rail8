@@ -6,6 +6,7 @@ import { Rail8Theme } from '../../theme';
 import { FlowCanvas } from './FlowCanvas';
 import { view } from './view';
 import { chooseLanguage, textsIn } from '../../language';
+import { opened } from '../../motion-test';
 
 const en = textsIn('en');
 
@@ -33,6 +34,7 @@ processes:
   async function mark(label: string, boundary: string) {
     const name = `Actions before ${label}`;
     await button(name).click();
+    await opened(page.getByRole('menu', { name }));
     await page.getByRole('menu', { name }).getByRole('menuitem', { name: `Set simulation ${boundary} here` }).click();
   }
   try {
@@ -69,6 +71,13 @@ steps:
   const parse = (yaml: string) => view(yaml, { endpoints: [], flows: [], steps: [] }, en);
   const flow = parse(source);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
+  /** Opens the menu of the button `name` and, once it has finished opening, chooses its item `item`. */
+  const choose = async (name: string, item: string) => {
+    await button(name).click();
+    const menu = page.getByRole('menu', { name });
+    await opened(menu);
+    await menu.getByRole('menuitem', { name: item }).click();
+  };
   const render = (sequence: number, picture = flow) => root.render(<Rail8Theme>{() => <ReactFlowProvider>
     <div style={{ width: '1080px', height: '480px' }}>
       <FlowCanvas view={picture} selected="/steps/0" onSelect={vi.fn()} onRemove={remove} inspectSequence={sequence}
@@ -89,11 +98,9 @@ steps:
     await button('Resize flow frame').click();
     await userEvent.keyboard('{ArrowRight}');
     await expect.poll(() => frame().getBoundingClientRect().width).toBeGreaterThan(width);
-    await button('Actions before Validate').click();
-    await page.getByRole('menuitem', { name: 'Set simulation start here' }).click();
+    await choose('Actions before Validate', 'Set simulation start here');
     await expect.element(button('Actions before Validate')).toHaveAttribute('title', 'Simulation starts before Validate');
-    await button('Actions before depot').click();
-    await page.getByRole('menu', { name: 'Actions before depot' }).getByRole('menuitem', { name: 'Set simulation end here' }).click();
+    await choose('Actions before depot', 'Set simulation end here');
     await expect.element(button('Actions before depot')).toHaveAttribute('title', 'Simulation ends before depot');
     expect(rangeChanged).toHaveBeenLastCalledWith(expect.objectContaining({ startIndex: 0, endIndex: 2 }));
     const tile = button('Inspect Validate');
@@ -110,8 +117,7 @@ steps:
     await expect.element(button('Actions before depot-v2')).toHaveAttribute('title', 'Simulation ends before depot-v2');
     expect(station.style.transform).toBe(moved);
     render(0);
-    await button('Actions before Validate').click();
-    await page.getByRole('menuitem', { name: 'Delete Validate' }).click();
+    await choose('Actions before Validate', 'Delete Validate');
     expect(remove.mock.calls[0]?.[0].path).toEqual(['steps', 0]);
     await button('Collapse flow').click();
     render(1);
