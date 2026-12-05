@@ -1,6 +1,7 @@
 import { Alert, Button, Descriptions, Flex, Spin, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useText, type Texts } from '../language';
+import { ActionIcon } from '../rows';
 import { MountedModal } from '../MountedModal';
 import { PackagesError, type Commit, type DeployAnswer, type NodeDeploy, type PackagesApi, type PackageState } from './api';
 import { deployedStatus } from './parts';
@@ -202,7 +203,7 @@ export function DeployDialog({ api, repository, commit, state, writable, onState
               <Button key="cancel" disabled={shown.kind === 'deploying'} onClick={onClose}>
                 {t('frame.cancel')}
               </Button>,
-              <Button key="deploy" type="primary" disabled={!writable} loading={shown.kind === 'deploying'} onClick={() => void deploy(answer)}>
+              <Button key="deploy" type="primary" icon={<ActionIcon name="deploy" />} disabled={!writable} loading={shown.kind === 'deploying'} onClick={() => void deploy(answer)}>
                 {t('packages.deploy')}
               </Button>,
             ];

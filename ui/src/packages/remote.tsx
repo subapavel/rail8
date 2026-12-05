@@ -1,6 +1,7 @@
 import { Alert, App, Button, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { msg, say, useText, type Message, type Texts } from '../language';
+import { ActionIcon } from '../rows';
 import { useWorkingFiles } from '../workingFiles';
 import { PackagesError, type PackagesApi, type PackageState } from './api';
 import { phrasesOf } from './names';
@@ -104,7 +105,7 @@ export function useRemote(api: PackagesApi, repository: string, state: PackageSt
   const button = (action: 'fetch' | 'pull' | 'push', label: string, onClick: () => void) => {
     const refused = remoteRefused(texts, action, writable, state);
     return (
-      <Button key={action} loading={running === action} disabled={refused !== null || (running !== null && running !== action)} title={refused ?? undefined} onClick={onClick}>
+      <Button key={action} icon={<ActionIcon name={action} />} loading={running === action} disabled={refused !== null || (running !== null && running !== action)} title={refused ?? undefined} onClick={onClick}>
         {label}
       </Button>
     );

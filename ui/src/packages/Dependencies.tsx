@@ -1,7 +1,8 @@
 import { ProCard, ProTable } from '@ant-design/pro-components';
-import { Alert, App, Badge, Button, Empty, Flex, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Empty, Flex, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
 import { msg, say, useText, type Message, type Texts } from '../language';
+import { ActionIcon, StateTag } from '../rows';
 import { PackagesError, type Dependency, type PackagesApi, type PackageState } from './api';
 
 /** A dependency's state as a status with its word, and what it means on hover: the status vocabulary. */
@@ -88,7 +89,7 @@ export function DependenciesCard({ api, repository, state, writable, onState }: 
       title={<h2>{t('packages.dependencies')}</h2>}
       headerBordered
       extra={
-        <Button loading={locking} disabled={refused !== null} title={refused ?? undefined} onClick={() => void lock()}>
+        <Button icon={<ActionIcon name="pin" />} loading={locking} disabled={refused !== null} title={refused ?? undefined} onClick={() => void lock()}>
           {t('packages.lock')}
         </Button>
       }
@@ -134,23 +135,23 @@ export function DependenciesCard({ api, repository, state, writable, onState }: 
             cardProps={false}
             columns={[
               { title: t('packages.dependency'), dataIndex: 'name' },
-              { title: t('packages.version'), dataIndex: 'version', width: 112 },
+              { title: t('packages.version'), dataIndex: 'version', className: 'rail8-nowrap' },
               { title: t('packages.pin'), key: 'pin', render: (_, d) => (d.pin === null ? '-' : d.pin.repository) },
               { title: t('packages.dependency.candidate'), key: 'candidate', render: (_, d) => (d.candidate === null ? '-' : <Candidate folder={d.candidate.folder} head={d.candidate.head} />) },
               {
                 title: t('packages.dependency.state'),
                 key: 'state',
-                width: 128,
+                className: 'rail8-nowrap',
                 render: (_, d) => (
                   <Tooltip title={say(texts, STATE[d.state].hint)}>
-                    <Badge status={STATE[d.state].status} text={say(texts, STATE[d.state].text)} />
+                    <StateTag status={STATE[d.state].status} text={say(texts, STATE[d.state].text)} />
                   </Tooltip>
                 ),
               },
               {
                 title: t('packages.dependency.running'),
                 key: 'running',
-                width: 112,
+                className: 'rail8-nowrap',
                 render: (_, d) => (d.running === undefined ? '-' : d.running.commit === d.pin?.commit ? t('packages.dependency.running.pinned') : t('packages.dependency.running.other')),
               },
             ]}

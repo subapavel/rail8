@@ -1,6 +1,7 @@
 import { Alert, App, Button, Checkbox, Flex, Form, Input, Table, Typography } from 'antd';
 import { useId, useState } from 'react';
 import { msg, say, useText, type Message } from '../language';
+import { ActionIcon, KindWord } from '../rows';
 import { MountedModal } from '../MountedModal';
 import { useWorkingFiles } from '../workingFiles';
 import { PackagesError, type Change, type DiscardAnswer, type PackagesApi, type PackageState } from './api';
@@ -170,7 +171,7 @@ export function DiscardChangesDialog({ api, repository, state, picked, onState, 
         <Button key="cancel" autoFocus disabled={discarding} onClick={onClose}>
           {t('frame.cancel')}
         </Button>,
-        <Button key="discard" type="primary" danger loading={discarding} disabled={!confirmed} onClick={() => void discard()}>
+        <Button key="discard" type="primary" danger icon={<ActionIcon name="discard" />} loading={discarding} disabled={!confirmed} onClick={() => void discard()}>
           {t('packages.discard.files', { count: n })}
         </Button>,
       ]}
@@ -225,8 +226,8 @@ export function DiscardChangesDialog({ api, repository, state, picked, onState, 
           pagination={false}
           columns={[
             { title: t('packages.name'), key: 'name', render: (_, { change }) => <ChangedName change={change} shown={named} /> },
-            { title: t('packages.kind'), key: 'kind', width: 112, render: (_, { change }) => say(texts, KIND[change.kind]) },
-            { title: t('packages.change'), key: 'change', width: 112, render: (_, { change }) => <ChangeBadge status={change.status} /> },
+            { title: t('packages.kind'), key: 'kind', className: 'rail8-nowrap', render: (_, { change }) => <KindWord kind={change.kind} text={say(texts, KIND[change.kind])} /> },
+            { title: t('packages.change'), key: 'change', className: 'rail8-nowrap', render: (_, { change }) => <ChangeBadge status={change.status} /> },
             {
               title: t('packages.discard.action'),
               key: 'action',
