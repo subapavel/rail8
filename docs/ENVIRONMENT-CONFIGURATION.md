@@ -922,8 +922,8 @@ This is a loop of activations, not a change list.
 | 409 | `config-full` | beyond a limit |
 | 412 | `changed` | `expect` or a digest differs; answers the object, or a new dry run, as it is now |
 | 413 | `too-large` | a request's body over its limit |
-| 422 | `invalid`, `reserved` | a value against its field, a value in a secret field, a URL with user information, a number beyond ±2^53, a note over 200 characters or holding U+0000; a `rail8.` name |
-| 422 | `incomplete` | an activation's problems, each with field, code and direction, never a value |
+| 422 | `invalid`, `reserved` | a value against its field, a value in a secret field, a URL with user information, a number beyond ±2^53, a note over 200 characters or holding U+0000; a `rail8.` name. A value the form's check refused carries that `problem`, `{path, code, message, text, values, refs}`, and the `names` of its refs |
+| 422 | `incomplete` | an activation's problems, each with field, code and direction, never a value; a problem the form's check found also its `message`, `text`, `values` and `refs`, with the `names` of the refs beside the lines |
 | 422 | `format` | an import file of an unknown kind or a newer format |
 | 422 | `problems` | an import whose dry run has problems, `draft-waits` among them |
 | 503 | `audit-unavailable` | an audit row not written |

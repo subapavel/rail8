@@ -1,5 +1,8 @@
 package dev.rail8.runtime.admin;
 
+import dev.rail8.api.Fault;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.PhrasedException;
 import dev.rail8.runtime.deploy.TestActors;
 import dev.rail8.api.Ack;
 import dev.rail8.api.Envelope;
@@ -858,6 +861,19 @@ class AdminServerDeployTest {
      * {@code {error, problems}} — the error names the version that did not start and the one that runs again, each problem is a
      * line, one names the flow and the cause — and GET /admin/flows and /admin/packages list what ran before, every flow RUNNING.
      */
+    @Test
+    void aFirstDeployWhoseStartFailedWithAPhraseAnswersItAsTheCause() throws Exception {
+        doors.failStartOf("shop/orders", new PhrasedException(Phrase.of("portTaken", "the port {port} is taken", "port", 8080), Fault.Kind.DOWNSTREAM));
+
+        Answer failed = deploy(shop());
+
+        assertJson(500, failed, "FAILED");
+        assertEquals(Set.of("error", "code", "values", "cause"), failed.json().fieldNames(), failed.json().encode());
+        assertEquals("flow 'shop/orders' did not start: the port 8080 is taken", failed.json().getString("error"));
+        assertEquals(new JsonObject().put("namespace", "component").put("code", "portTaken").put("template", "the port {port} is taken")
+                .put("values", new JsonObject().put("port", 8080)).put("refs", new JsonObject()), failed.json().getJsonObject("cause"));
+    }
+
     @Test
     void failedStart500HasProblems() throws Exception {
         assertJson(200, deploy(ordersAndPing("1.0.0", "v1")), "fixture: v1");
