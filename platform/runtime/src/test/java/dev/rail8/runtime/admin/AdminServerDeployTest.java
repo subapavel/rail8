@@ -613,7 +613,7 @@ class AdminServerDeployTest {
     @Test
     void aMessageAnswersTheFlowAsItRunsNowAndTheAttemptsThatRanIt() throws Exception {
         PackageDraft p = pkg("shop", "1.0.0", Map.of("orders", "sync", "bills", "at-least-once"));
-        p.flowDoc("bills").put("recording", new JsonObject().put("level", "errors"));
+        p.flowDoc("bills").put("recording", new JsonObject().put("level", "errors").put("payload", "metadata-only"));
         p.flowDoc("orders").put("recording", new JsonObject().put("level", "ends").put("payload", "metadata-only"))
                 .put("steps", new JsonArray().add(new JsonObject().put("type", "sheet").put("name", "fill").put("template", "t")
                         .put("recording", new JsonObject().put("level", "all"))).addAll(PackageDraft.toPartner()));
@@ -639,7 +639,7 @@ class AdminServerDeployTest {
         assertEquals("arrival", m1.getString("attemptsStartAt"), "a later attempt runs the message again from its arrival");
         assertEquals("split", get("/admin/messages/m-1.0").json().getString("attemptsStartAt"), "a split's child is made again by its parent's later attempt");
         assertEquals(new JsonObject().put("step", 0).put("name", "ingress").put("recording", new JsonObject().put("level", "all").put("payload", "keep")),
-                get("/admin/messages/m-2").json().getJsonObject("runs").getJsonArray("steps").getJsonObject(0), "an at-least-once flow records its arrival always");
+                get("/admin/messages/m-2").json().getJsonObject("runs").getJsonArray("steps").getJsonObject(0), "an at-least-once flow records its arrival always, with its body");
         JsonObject gone = get("/admin/messages/m-9").json();
         assertTrue(gone.containsKey("runs") && gone.getValue("runs") == null, "a flow not deployed here: runs null: " + gone);
     }
