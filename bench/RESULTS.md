@@ -1703,6 +1703,11 @@ The first cut asked the flow's virtual thread for its Vert.x context to answer t
 every message, and built the flow thread's name per message. The endpoint now names the thread once and hands the answer to the
 caller's context without asking.
 
+The arrivals presented no credential, so the native path skipped the check of the presented kind against the input's
+description. Each arrival now presents an API key, a kind the input declares: one run, 9 rounds of 200 000, while other builds
+ran on the same 4 cores, gave a median of 3 104 B/message for the legacy entry and 3 024 B/message for the adapter endpoint.
+The check adds no allocation beyond the noise between runs.
+
 ## Send path allocation — an adapter's send part against a legacy producer
 
 `SendAllocMain` (`java -cp bench/target/rail8-bench-*.jar:bench/target/lib/* dev.rail8.bench.SendAllocMain`): heap bytes the
