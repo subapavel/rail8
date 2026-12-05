@@ -77,9 +77,13 @@ const errorsOnly: Timeline = {
   steps: [step(1, 2, 'send', { outcome: 'FAILED', error: 'partner refused: 503' })],
 };
 
-/** The flow of m-7 as the node runs it now: three steps after its arrival, recorded at the level ends, run by `attempts`. */
-const runsNow = (attempts: number[]): Runs => ({
+/**
+ * The flow of m-7 as the node runs it now, deployed from `commit`: three steps after its arrival, which records all of
+ * itself, recorded at the level ends, run by `attempts`.
+ */
+const runsNow = (attempts: number[], commit: string | null = '4f1c2e9'): Runs => ({
   packageVersion: '2.4.0',
+  commit,
   recording: { level: 'ends', payload: 'keep' },
   steps: ['ingress', 'validate', 'map', 'send'].map((name, n) => ({ step: n, name, recording: { level: n === 0 ? 'all' : 'ends', payload: 'keep' } })),
   attempts,
@@ -101,6 +105,16 @@ const known: Timeline = {
 /** m-7 as read from a node that now runs another commit of its flow, which none of its attempts ran. */
 const otherVersion: Timeline = { ...known, id: 'm-8', runs: runsNow([]) };
 
+/** m-7 as read from a node that runs its flow recording every step: steps it did not record can only have been lost. */
+const allLevel: Timeline = {
+  ...known,
+  id: 'm-10',
+  runs: { ...runsNow([1, 2]), recording: { level: 'all', payload: 'keep' }, steps: runsNow([]).steps.map((s) => ({ ...s, recording: { level: 'all', payload: 'keep' } })) },
+};
+
+/** m-7 as read from a node that runs its flow deployed from no repository, so no attempt is known to have run it. */
+const noCommit: Timeline = { ...known, id: 'm-9', runs: runsNow([], null) };
+
 /** m-1's audit, newest first: a view of a payload by a session, a retry by a token, and on the next page a row from before users. */
 const audited: Audited[] = [
   { id: 9, at: '2026-11-17T10:05:00Z', action: 'message.body.view', actor: 'anna', via: 'session', credential: '0123456789abcdef', detail: { step: 1, remote: '10.0.0.7' } },
@@ -119,7 +133,7 @@ const NOW = new Date('2026-11-19T08:00:00Z');
 
 /** An admin API over the two messages above, listed newest first a page at a time; every call can be replaced in a test. */
 function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
-  const byId = new Map([failedTwice, delivered, waited, throughConnection, ends, errorsOnly, known, otherVersion].map((t) => [t.id, t]));
+  const byId = new Map([failedTwice, delivered, waited, throughConnection, ends, errorsOnly, known, otherVersion, noCommit, allLevel].map((t) => [t.id, t]));
   return {
     list: vi.fn(async (_query: ListQuery, after?: string) =>
       after === undefined
@@ -573,6 +587,8 @@ describe('Messages', () => {
     await expect
       .element(timeline.getByText(`As this node runs the flow now: 3 steps after the arrival; it records ${records}, with their bodies.`))
       .toBeVisible();
+    // the arrival records every time while the flow records at the level ends
+    await expect.element(timeline.getByText('Step 0 ingress records by settings of its own.')).toBeVisible();
     const between = 'Steps 1–2 not recorded (validate and map), between step 0 and step 3: 10.0 ms';
     expect(timeline.getByRole('list', { name: 'Timeline of attempt 1', exact: true }).getByRole('listitem').nth(1).element().getAttribute('aria-label')).toBe(between);
     await expect.element(page.getByRole('table', { name: 'Steps of attempt 1' }).getByText(between)).toBeVisible();
@@ -595,6 +611,25 @@ describe('Messages', () => {
     expect(items.nth(1).element().getAttribute('aria-label')).toBe('Steps 1–2 not recorded, between step 0 and step 3: 10.0 ms');
     await expect.element(timeline.getByText('Waiting to retry, then steps 1–2 not recorded: 59.99 s')).toBeVisible();
     await expect.element(timeline.getByText("The flow's recording settings leave out the steps marked not recorded.")).toBeVisible();
+  });
+
+  test('says nothing of which attempts ran a flow deployed from no repository', async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-9');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+    await expect.element(timeline.getByText(/^As this node runs the flow now: 3 steps after the arrival/)).toBeVisible();
+    await expect.element(timeline.getByText("The flow's recording settings leave out the steps marked not recorded.")).toBeVisible();
+    expect(timeline.element().textContent).not.toContain('ran this version');
+  });
+
+  test('does not put steps missing under a recording of every step down to that recording', async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-10');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+    await expect.element(timeline.getByText("The flow's recording settings leave out the steps marked not recorded.")).toBeVisible();
+    expect(timeline.element().textContent).not.toContain('by settings of');
   });
 
   test('measures from the first recorded step when it is not the arrival, and claims nothing before it', async () => {
