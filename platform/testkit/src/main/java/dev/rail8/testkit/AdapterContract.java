@@ -90,7 +90,8 @@ import static org.junit.jupiter.api.Assertions.fail;
  * <p>The send cases: a build sends nothing; each send reaches the partner with the message id and its body, and its outcome
  * keeps the message's identity; with no time left nothing reaches the partner; a send still open at its deadline is cut and
  * fails retryably; a send open when its generation is closed is not cut, and the part closes after it settled and after its
- * prepare settled, once; a break is reported once, never after the close, and a fresh part works; a send ends with one
+ * prepare settled, once; a cut send's late completion after its connection's version changed changes nothing, the old part
+ * closes once, and two flows keep sending through the fresh part; a break is reported once, never after the close, and a fresh part works; a send ends with one
  * {@code sent} or one {@code reply}, as the side's exchange allows, and a second, a wrong or a late answer fails, as does an
  * outcome its dispatch did not produce; a reply is written under the next key of its attempt, so two attempts keep each
  * reply under its own key; and a reply over the limit fails as the store refuses it.
@@ -108,6 +109,9 @@ public abstract class AdapterContract {
 
     /** The flow every send case sends from. */
     protected static final String SEND_FLOW = "contract/out";
+
+    /** A second flow that sends through the connection of the send cases. */
+    static final String OTHER_SEND_FLOW = "contract/other-out";
 
     /** The send step of every send case. */
     protected static final String STEP = "send";
@@ -495,6 +499,42 @@ public abstract class AdapterContract {
         assertTrue(settled(close).succeeded());
     }
 
+    /**
+     * Two flows send through one connection; one send is cut at its deadline; the connection's version changes, so a fresh
+     * part is built and the old generation closed; then the cut send's late completion arrives. The late outcome changes
+     * nothing, the old part closes once, and both flows keep sending through the fresh part.
+     */
+    @Test
+    public void aCutSendsLateCompletionAcrossAVersionChangeChangesNothing() {
+        Adapter given = adapter();
+        sending(given.describe());
+        CountedCloses adapter = new CountedCloses((Sends) given);
+        sendsBegun(adapter);
+        SendPartner partner = partner(adapter.adapter);
+        SendRun old = build(adapter);
+        assertTrue(settled(dispatched(old, message(SEND_FLOW, "first"))).succeeded(), "the first flow sends");
+        assertTrue(settled(dispatched(old, message(OTHER_SEND_FLOW, "second"))).succeeded(), "the second flow sends");
+        partner.hold();
+        Future<Envelope> cut = old.send(message(SEND_FLOW, "cut"), STEP, sendSettings(), MAX_BYTES, within(Duration.ofSeconds(5)));
+        waitFor(() -> partner.received().size() == 3, "the send reached the partner");
+        rt.clock().advance(Duration.ofSeconds(6));
+        Throwable cause = settled(cut).cause();
+        assertTrue(assertInstanceOf(NackException.class, cause).retryable(), "the cut send fails retryably");
+
+        SendRun fresh = build(adapter);   // the connection's version changed
+        Future<Void> closing = old.close();
+        partner.release();
+        assertTrue(settled(closing).succeeded(), "the old part closes once its last send settled");
+        assertEquals(1, adapter.closes.get(), "the old part is closed once");
+        assertSame(cause, cut.cause(), "the late outcome changes nothing");
+
+        assertTrue(settled(dispatched(fresh, message(SEND_FLOW, "third"))).succeeded(), "the first flow sends through the fresh part");
+        assertTrue(settled(dispatched(fresh, message(OTHER_SEND_FLOW, "fourth"))).succeeded(), "the second flow sends through the fresh part");
+        assertEquals(5, partner.received().size(), "every send reached the partner once");
+        closed(fresh);
+        assertEquals(2, adapter.closes.get(), "each part is closed once");
+    }
+
     @Test
     public void aBreakIsReportedOnceNeverAfterTheCloseAndAFreshPartWorks() {
         Sends adapter = sendsBegun();
@@ -657,7 +697,10 @@ public abstract class AdapterContract {
 
     /** A fresh adapter, begun over the case's scope; the case is skipped when it does not send. */
     private Sends sendsBegun() {
-        Adapter adapter = adapter();
+        return sendsBegun(adapter());
+    }
+
+    private Sends sendsBegun(Adapter adapter) {
         sending(adapter.describe());
         adapter.begin(scopes.adapter(adapter, adapter.describe()));
         return (Sends) adapter;
@@ -689,7 +732,12 @@ public abstract class AdapterContract {
 
     /** A message of the send cases' flow, its body {@code text}, stored in the case's blob store. */
     private Envelope message(String text) {
-        return rt.ingress(SEND_FLOW, Headers.empty(), Buffer.buffer(text));
+        return message(SEND_FLOW, text);
+    }
+
+    /** A message of {@code flow}, its body {@code text}, stored in the case's blob store. */
+    private Envelope message(String flow, String text) {
+        return rt.ingress(flow, Headers.empty(), Buffer.buffer(text));
     }
 
     /** The time left until {@code time} from now on the case's clock, re-read at each call. */
@@ -873,6 +921,36 @@ public abstract class AdapterContract {
                 delivered.add(delivery);
                 return delivery;
             }
+        }
+    }
+
+    /** The adapter under test, the closes of every send part it built counted in {@link #closes}. */
+    private static final class CountedCloses implements Sends {
+        final Sends adapter;
+        final AtomicInteger closes = new AtomicInteger();
+
+        CountedCloses(Sends adapter) { this.adapter = adapter; }
+
+        @Override public Description describe() { return adapter.describe(); }
+
+        @Override public void begin(AdapterScope scope) { adapter.begin(scope); }
+
+        @Override public Future<Void> end() { return adapter.end(); }
+
+        @Override
+        public Send send(ConnectionScope connection) {
+            Send part = adapter.send(connection);
+            if (part == null) return null;
+            return new Send() {
+                @Override public Future<Envelope> send(Envelope out, Use use, Dispatch message) { return part.send(out, use, message); }
+
+                @Override public Future<Void> prepare() { return part.prepare(); }
+
+                @Override public Future<Void> close() {
+                    closes.incrementAndGet();
+                    return part.close();
+                }
+            };
         }
     }
 
