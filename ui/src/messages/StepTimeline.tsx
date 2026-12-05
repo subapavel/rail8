@@ -2,7 +2,7 @@ import { Flex, theme, Tooltip, Typography } from 'antd';
 import type { CSSProperties } from 'react';
 import { say, useText, type Message, type Texts } from '../language';
 import { StateTag } from '../rows';
-import type { Outcome, Runs } from './admin';
+import type { Outcome, Recording, Runs } from './admin';
 import { duration, INGRESS, type Account, type Row, type WaitReason } from './progress';
 
 /** The points of the axis, as parts of the message's duration. */
@@ -45,15 +45,16 @@ export function unrecordedWords(texts: Texts, row: Extract<Row, { kind: 'unrecor
   return names === null ? texts.t('messages.unrecorded.between', values) : texts.t('messages.unrecorded.betweenNamed', { ...values, names: texts.intl.formatList(names) });
 }
 
-/** The steps a row of `attempt` says were not recorded, as from and to, or null when it says none. */
+/** The steps a row says were not recorded, as from and to, or null when it says none. */
 const unrecordedOf = (row: Row): { from: number; to: number } | null => (row.kind === 'unrecorded' ? row : row.kind === 'wait' ? (row.then ?? null) : null);
 
 /**
- * The words of why steps were not recorded: the flow's recording named when every attempt with such steps ran the version
- * the node runs now and each of those steps runs under the flow's own recording; otherwise the recording settings unnamed.
+ * The words of why steps were not recorded: the flow's recording named when it does not record every step, every attempt
+ * with such steps ran the version the node runs now and each of those steps runs under the flow's own recording; otherwise
+ * the recording settings unnamed.
  */
 function whyWords(texts: Texts, accounted: Account, runs: Runs | null | undefined): string {
-  const level = runs?.recording.level;
+  const level = runs?.recording.level === 'all' ? undefined : runs?.recording.level;
   const named = accounted.attempts.every(({ attempt, rows }) =>
     rows.every((row) => {
       const steps = unrecordedOf(row);
@@ -86,9 +87,9 @@ interface StepTimelineProps {
  * and its label say where it starts and how long it takes, or for steps not recorded the time between the recorded steps
  * around them. The first attempt's axis starts at the arrival, or at its first recorded step when that is not the
  * arrival, a later one's at its first step; a line under the rows says why steps were not recorded when some were not.
- * With the flow as the node runs it now, a line above the attempts gives its steps and its recording, and which attempts
- * ran that version when not all did; steps not recorded by an attempt that ran it are named, and the recording that left
- * them out too when it is the flow's own.
+ * With the flow as the node runs it now, a line above the attempts gives its steps and its recording, the steps that record
+ * by settings of their own, and which attempts ran that version when not all did and that is known; steps not recorded
+ * by an attempt that ran it are named, and the recording that left them out too when it is the flow's own.
  */
 export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineProps) {
   const texts = useText();
@@ -98,6 +99,9 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
   const arrival = first?.kind === 'step' && first.step.step === 0;
   const unrecorded = accounted.attempts.some((a) => a.rows.some((r) => unrecordedOf(r) !== null));
   const ran = runs ? accounted.attempts.filter(({ attempt }) => runs.attempts.includes(attempt)).map(({ attempt }) => attempt) : [];
+  const same = (a: Recording, b: Recording) => a.level === b.level && a.payload === b.payload;
+  // the steps, the arrival among them, that run under a recording of their own rather than the flow's
+  const own = runs ? runs.steps.filter((s) => !same(s.recording, runs.recording)) : [];
   const several = accounted.attempts.length > 1;
   const colours: Record<Outcome, string> = { OK: token.colorPrimary, FAILED: token.colorError, FILTERED: token.colorTextQuaternary };
 
@@ -151,7 +155,12 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
           <Typography.Text type="secondary">
             {t('messages.runs.now', { count: runs.steps.filter((s) => s.step > 0).length, level: runs.recording.level, payload: runs.recording.payload })}
           </Typography.Text>
-          {ran.length < accounted.attempts.length && (
+          {own.length > 0 && (
+            <Typography.Text type="secondary">
+              {t('messages.runs.own', { count: own.length, list: texts.intl.formatList(own.map((s) => `${s.step} ${s.name}`)) })}
+            </Typography.Text>
+          )}
+          {runs.commit !== null && ran.length < accounted.attempts.length && (
             <Typography.Text type="secondary">{t('messages.runs.attempts', { count: ran.length, list: texts.intl.formatList(ran.map(String)) })}</Typography.Text>
           )}
         </Flex>

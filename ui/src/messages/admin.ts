@@ -31,12 +31,14 @@ export interface Recording {
 }
 
 /**
- * The flow as the node runs it now: its package version, its recording, each step with its number, name and the recording
- * it runs under (step 0 is the arrival), and the message's attempts whose rows name this version and its commit, the
- * attempts these settings ran.
+ * The flow as the node runs it now: its package version, the commit it was deployed from (null when it was deployed from no
+ * repository), its recording, each step with its number, name and the recording it runs under (step 0 is the arrival), and
+ * the message's attempts whose rows name this version and its commit, the attempts these settings ran; with no commit no
+ * attempt is known to have run them, so `attempts` is empty.
  */
 export interface Runs {
   packageVersion: string;
+  commit: string | null;
   recording: Recording;
   steps: { step: number; name: string; recording: Recording }[];
   attempts: number[];

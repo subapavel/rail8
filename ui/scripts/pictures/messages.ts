@@ -25,6 +25,7 @@ const step = (
 /** The orders flow as the node runs it now, recording at `level`, a version that `attempts` ran. */
 const ordersNow = (level: Recording['level'], attempts: number[]): Runs => ({
   packageVersion: '2.4.0',
+  commit: '9c4e1d07a2b35f6e8d1c0b9a7f6e5d4c3b2a1908',
   recording: { level, payload: 'keep' },
   steps: ['ingress', 'orders/validate', 'orders/map', 'orders/send'].map((name, n) => ({ step: n, name, recording: { level: n === 0 ? 'all' : level, payload: 'keep' } })),
   attempts,
