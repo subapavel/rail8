@@ -251,6 +251,13 @@ class RetentionIT {
     }
 
     /** An open work item of {@code id}; a held one has {@code held_at} set (D-055). */
+    /** The phrase of attempt 1 of message {@code id}'s row at {@code step}. */
+    void phrase(String id, int step) {
+        db.preparedQuery("insert into message_phrases(id, step, attempt, phrase) values ($1, $2, 1, $3)")
+                .execute(Tuple.of(id, step, new JsonObject().put("namespace", "platform").put("code", "x"))).await();
+        seeded.add("phrase " + id + "@" + step + "#1");
+    }
+
     void work(String id, boolean held) {
         db.preparedQuery("insert into work(id, flow, step, held_at) values ($1, 'shop/orders', 0, $2)")
                 .execute(Tuple.tuple().addValue(id).addValue(held ? at(clock.instant()) : null)).await();
@@ -281,6 +288,9 @@ class RetentionIT {
         }
         for (Row r : db.query("select id from dlq").execute().await()) rows.add("dlq " + r.getString(0));
         for (Row r : db.query("select id from work").execute().await()) rows.add("work " + r.getString(0));
+        for (Row r : db.query("select id, step, attempt from message_phrases").execute().await()) {
+            rows.add("phrase " + r.getString(0) + "@" + r.getInteger(1) + "#" + r.getInteger(2));
+        }
         rows.sort(null);
         return rows;
     }
@@ -288,7 +298,7 @@ class RetentionIT {
     /** The seeded rows of message {@code id}: its messages, key and bodies rows (not its work or DLQ rows). */
     List<String> rowsOf(String id) {
         List<String> of = seeded.stream().filter(l -> l.startsWith("messages " + id + "@") || l.startsWith("key " + id + " ")
-                || l.startsWith("body " + id + "/")).toList();
+                || l.startsWith("body " + id + "/") || l.startsWith("phrase " + id + "@")).toList();
         assertFalse(of.isEmpty(), "fixture: rows seeded for " + id);
         return of;
     }
@@ -523,6 +533,24 @@ class RetentionIT {
 
         assertEquals(seededWithout(rowsOf("done")), left(), "a work item, held or not, keeps its message, keys and bodies");
         assertEquals(List.of(1L, 1L), List.of(run.messages(), run.bodies()));
+    }
+
+    @Test
+    void aFailuresPhraseGoesWithItsMessageAndStaysWhileItsMessageIsInWorkOrTheDlq() {
+        message("gone", 0, cutoff.minus(DAY), "invoiceId=1");
+        message("gone", 1, cutoff.minus(DAY));
+        phrase("gone", 1);
+        message("working", 0, cutoff.minus(DAY));
+        phrase("working", 0);
+        work("working", false);
+        message("parked", 0, cutoff.minus(DAY));
+        phrase("parked", 0);
+        dlq("parked", null, cutoff.minus(DAY));
+
+        Retention.Run run = run(job(1000));
+
+        assertEquals(seededWithout(rowsOf("gone")), left(), "the aged message goes with its phrase; work and a DLQ row keep theirs");
+        assertEquals(2L, run.messages(), "both rows of the aged message");
     }
 
     @Test

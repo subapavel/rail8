@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -99,6 +100,17 @@ class PgBatchSinkIT {
         PgBatchSink<Item> sink = new PgBatchSink<>(pool, List.of(INSERT, keys));
         sink.write(List.of(new Item("p", 7), new Item("q", 8))).await();
         assertEquals(2, pool.query("select count(*) from item_keys").execute().await().iterator().next().getLong(0));
+    }
+
+    @Test
+    void aStatementABatchDoesNotApplyToIsNotSentOnEitherPath() {
+        PgBatchSink.Statement<Item> failsIfSent = new PgBatchSink.Statement<>("select 1 / (0 * $1::int)", b -> Tuple.of(b.size()),
+                b -> b.stream().anyMatch(i -> i.n() < 0));
+        PgBatchSink<Item> sink = new PgBatchSink<>(pool, List.of(INSERT, failsIfSent));
+        sink.write(List.of(new Item("a", 1))).await();
+        pool.withTransaction(conn -> sink.write(conn, List.of(new Item("b", 2)))).await();
+        assertEquals(2, count(), "both batches committed: the statement that would fail was not sent");
+        assertThrows(Exception.class, () -> sink.write(List.of(new Item("c", -1))).await(), "witness: a batch it applies to sends it, and fails");
     }
 
     @Test

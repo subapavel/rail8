@@ -11,12 +11,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * A {@link BatchSink} that commits one batch as one Postgres transaction. Each {@link Statement}
  * is fixed-shape SQL over {@code unnest} arrays, so the statement text never changes with the batch
- * size and the client's prepared-statement cache applies; statements
- * run in order inside the transaction and a failure rolls the whole batch back. {@link #write(SqlClient, List)} runs the same
+ * size and the client's prepared-statement cache applies; the statements the batch needs
+ * ({@link #statements}) run in order inside the transaction and a failure rolls the whole batch back. {@link #write(SqlClient, List)} runs the same
  * statements inside a transaction the caller holds, all sent before the first reply.
  *
  * @param <T> the item type
@@ -25,15 +26,21 @@ import java.util.function.Function;
 public final class PgBatchSink<T> implements BatchSink<T> {
 
     /**
-     * One statement of the batch: SQL with array parameters and the function that turns the batch
-     * into those arrays.
+     * One statement of the batch: SQL with array parameters, the function that turns the batch into those arrays, and
+     * whether a batch needs it: a batch it does not apply to never sends it.
      *
      * @since 0.1
      */
-    public record Statement<T>(String sql, Function<List<T>, Tuple> arrays) {
+    public record Statement<T>(String sql, Function<List<T>, Tuple> arrays, Predicate<List<T>> applies) {
         public Statement {
             Objects.requireNonNull(sql, "sql");
             Objects.requireNonNull(arrays, "arrays");
+            Objects.requireNonNull(applies, "applies");
+        }
+
+        /** A statement every batch sends. */
+        public Statement(String sql, Function<List<T>, Tuple> arrays) {
+            this(sql, arrays, batch -> true);
         }
     }
 
@@ -48,7 +55,8 @@ public final class PgBatchSink<T> implements BatchSink<T> {
 
     @Override public Future<Void> write(List<T> batch) {
         if (batch.isEmpty()) return Future.succeededFuture();
-        return PgTx.inTransaction(pool, conn -> run(conn, batch, 0));
+        List<Statement<T>> sent = statements(batch);
+        return PgTx.inTransaction(pool, conn -> run(conn, batch, sent, 0));
     }
 
     /**
@@ -58,16 +66,24 @@ public final class PgBatchSink<T> implements BatchSink<T> {
      * names the failure. Every statement's arrays are built before any is sent.
      */
     public Future<Void> write(SqlClient client, List<T> batch) {
-        List<Tuple> arrays = statements.stream().map(s -> s.arrays().apply(batch)).toList();
-        List<Future<?>> replies = new ArrayList<>(statements.size());
-        for (int i = 0; i < statements.size(); i++) replies.add(client.preparedQuery(statements.get(i).sql()).execute(arrays.get(i)));
+        List<Statement<T>> sent = statements(batch);
+        List<Tuple> arrays = sent.stream().map(s -> s.arrays().apply(batch)).toList();
+        List<Future<?>> replies = new ArrayList<>(sent.size());
+        for (int i = 0; i < sent.size(); i++) replies.add(client.preparedQuery(sent.get(i).sql()).execute(arrays.get(i)));
         return Future.join(replies).mapEmpty();
     }
 
-    private Future<Void> run(SqlClient conn, List<T> batch, int index) {
-        if (index == statements.size()) return Future.succeededFuture();
-        Statement<T> s = statements.get(index);
+    /** The statements {@code batch} sends, in order: those it applies to. */
+    public List<Statement<T>> statements(List<T> batch) {
+        List<Statement<T>> sent = new ArrayList<>(statements.size());
+        for (Statement<T> s : statements) if (s.applies().test(batch)) sent.add(s);
+        return sent;
+    }
+
+    private Future<Void> run(SqlClient conn, List<T> batch, List<Statement<T>> sent, int index) {
+        if (index == sent.size()) return Future.succeededFuture();
+        Statement<T> s = sent.get(index);
         return conn.preparedQuery(s.sql()).execute(s.arrays().apply(batch))
-                .compose(rows -> run(conn, batch, index + 1));
+                .compose(rows -> run(conn, batch, sent, index + 1));
     }
 }

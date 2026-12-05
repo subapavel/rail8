@@ -21,7 +21,8 @@ import java.util.function.UnaryOperator;
  * Wraps a step's stage so it leaves a {@link Snapshot}. The step's own time is measured from its start to the moment it
  * hands an envelope on — for a stage that hands on several, to the first — and the snapshot shows that envelope. A stage
  * that hands nothing on ended the message ({@link Snapshot.Outcome#FILTERED}); one that throws is recorded
- * {@link Snapshot.Outcome#FAILED} with the envelope it was given, and the failure is rethrown.
+ * {@link Snapshot.Outcome#FAILED} with the envelope it was given and the failure's text and phrase ({@link Phrases#recorded}),
+ * and the failure is rethrown.
  *
  * <p>Each snapshot, with the body it shows, goes to the run's {@link Trail} when one is bound: persisted and written at the
  * run's end, or earlier when more than {@value Trail#FLUSH_AT} are buffered — the step whose snapshot crosses that line
@@ -81,7 +82,7 @@ public final class Recorder {
      */
     public Snapshot startSnapshot(Envelope e, String name, RecordingPolicy policy) {
         Objects.requireNonNull(name, "name");
-        return snapshot(e, e.step(), name, Snapshot.Outcome.OK, null, clock.instant(), 0, Snapshot.CPU_UNKNOWN, policy, StepLog.EMPTY, versions);
+        return snapshot(e, e.step(), name, Snapshot.Outcome.OK, null, Map.of(), clock.instant(), 0, Snapshot.CPU_UNKNOWN, policy, StepLog.EMPTY, versions);
     }
 
     /** {@code stage} (already numbered) recorded under {@code policy}; {@code last} marks the flow's final step. */
@@ -112,7 +113,7 @@ public final class Recorder {
                 result = lines.during(() -> stage.apply(e, out -> {
                     if (!handedOn[0]) {
                         handedOn[0] = true;
-                        if (policy.records(step.index(), last, Snapshot.Outcome.OK)) record(out, step, Snapshot.Outcome.OK, null, started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                        if (policy.records(step.index(), last, Snapshot.Outcome.OK)) record(out, step, Snapshot.Outcome.OK, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
                         else lines.seal();
                     }
                     return rest.apply(out);
@@ -120,7 +121,7 @@ public final class Recorder {
             } catch (Throwable failure) {   // checked ones too (an interrupted await throws InterruptedException undeclared) and Errors: recorded, then rethrown unchanged
                 if (!handedOn[0] && policy.records(step.index(), last, Snapshot.Outcome.FAILED)) {
                     try {
-                        record(e, step, Snapshot.Outcome.FAILED, failure.toString(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                        record(e, step, Snapshot.Outcome.FAILED, failure.toString(), Phrases.recorded(failure), started, cpu0, policy, lines.kept(scrubber), rowVersions);
                     } catch (Throwable recordingFailure) {   // the step's failure is what leaves, whatever recording did; a throwable cannot suppress itself
                         if (recordingFailure != failure) failure.addSuppressed(recordingFailure);
                         // The recording failure is deliberately NOT passed to the logger: a handler would have to format it (toString, stack), and
@@ -134,18 +135,18 @@ public final class Recorder {
                 throw failure;
             }
             if (!handedOn[0] && policy.records(step.index(), last, Snapshot.Outcome.FILTERED)) {
-                record(result, step, Snapshot.Outcome.FILTERED, null, started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                record(result, step, Snapshot.Outcome.FILTERED, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
             }
             return result;
         };
     }
 
-    private void record(Envelope e, StepConfig step, Snapshot.Outcome outcome, String error, Instant started, long cpu0, RecordingPolicy policy, StepLog log,
-                        Map<String, String> rowVersions) {
+    private void record(Envelope e, StepConfig step, Snapshot.Outcome outcome, String error, Map<String, Object> phrase, Instant started, long cpu0,
+                        RecordingPolicy policy, StepLog log, Map<String, String> rowVersions) {
         long wall = Math.max(0, Duration.between(started, clock.instant()).toNanos());
         long cpu1 = meter.cpuNanos();
         long cpu = cpu0 == Snapshot.CPU_UNKNOWN || cpu1 == Snapshot.CPU_UNKNOWN ? Snapshot.CPU_UNKNOWN : Math.max(0, cpu1 - cpu0);
-        keep(snapshot(e, step.index(), step.name(), outcome, error, started, wall, cpu, policy, log, rowVersions), e.body());
+        keep(snapshot(e, step.index(), step.name(), outcome, error, phrase, started, wall, cpu, policy, log, rowVersions), e.body());
     }
 
     /** {@code s}, showing {@code body}, to the run's trail; without one, to a trail of its own, closed at once and not awaited. */
@@ -156,9 +157,9 @@ public final class Recorder {
         if (run.isEmpty()) trail.close();
     }
 
-    private Snapshot snapshot(Envelope e, int step, String name, Snapshot.Outcome outcome, String error, Instant started, long wall, long cpu, RecordingPolicy policy,
-                              StepLog log, Map<String, String> versions) {
+    private Snapshot snapshot(Envelope e, int step, String name, Snapshot.Outcome outcome, String error, Map<String, Object> phrase, Instant started, long wall,
+                              long cpu, RecordingPolicy policy, StepLog log, Map<String, String> versions) {
         return new Snapshot(e.id(), e.flow(), step, Snapshot.attemptOf(e.props()), name, outcome, Optional.ofNullable(error), started, wall, cpu, e.headers(), e.props(), e.keys(),
-                e.body().hash(), e.body().size(), policy.keepsBody() ? Optional.of(e.body().key()) : Optional.empty(), versions, log);
+                e.body().hash(), e.body().size(), policy.keepsBody() ? Optional.of(e.body().key()) : Optional.empty(), versions, log, phrase);
     }
 }

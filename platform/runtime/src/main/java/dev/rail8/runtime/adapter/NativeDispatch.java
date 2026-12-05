@@ -10,7 +10,7 @@ import dev.rail8.api.Props;
 import dev.rail8.api.Views;
 import dev.rail8.api.adapter.Dispatch;
 import dev.rail8.api.adapter.Exchange;
-import dev.rail8.core.flow.Stamps;
+import dev.rail8.core.record.Stamps;
 import io.vertx.core.Completable;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;

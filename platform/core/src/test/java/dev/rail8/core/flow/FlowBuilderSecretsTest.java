@@ -22,6 +22,7 @@ import dev.rail8.core.dlq.ParkedException;
 import dev.rail8.core.node.FencedException;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.core.record.Snapshot;
+import dev.rail8.core.record.Stamps;
 import dev.rail8.core.record.StepLog;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.buffer.Buffer;

@@ -336,6 +336,23 @@ class TrailTest {
     }
 
     @Test
+    void aRowRecordedMetadataOnlyKeepsItsFailureAndItsPhrase() {
+        HoldingBlobStore failing = another();
+        Body down = body(failing, "m-p", 1, "<down/>");
+        failing.refuse(new IllegalStateException("pg down"));
+        Map<String, Object> phrase = Map.of("namespace", "platform", "code", "x", "template", "x", "values", Map.of(), "refs", Map.of());
+        Snapshot failed = new Snapshot("m-p", "f", 1, 1, "s1", Snapshot.Outcome.FAILED, Optional.of("boom"), FakeRuntime.T0, 0, 0, Headers.empty(),
+                Props.empty(), Keys.empty(), down.hash(), down.size(), Optional.of(down.key()), Map.of(), StepLog.EMPTY, phrase);
+        Trail trail = new Trail(Set.of());
+        trail.add(store, failed, down);
+        settled(trail.close());
+        Snapshot row = store.of("m-p").getFirst();
+        assertEquals(Optional.empty(), row.bodyKey(), "fixture: the row went metadata-only");
+        assertEquals(Optional.of("boom"), row.error());
+        assertEquals(phrase, row.phrase());
+    }
+
+    @Test
     void aFailedOrTooLargePersistRecordsTheRowMetadataOnlyAndCountsIt() {
         HoldingBlobStore failing = another();
         HoldingBlobStore bounded = another();
