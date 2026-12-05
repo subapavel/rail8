@@ -20,7 +20,7 @@ import dev.rail8.api.text.Phrased;
 import dev.rail8.api.text.PhrasedException;
 import dev.rail8.components.sftp.SftpAdapter;
 import dev.rail8.core.dlq.InMemoryDlq;
-import dev.rail8.core.flow.Stamps;
+import dev.rail8.core.record.Stamps;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.deploy.DeployRefusedException.Kind;
 import dev.rail8.runtime.node.NodeConfig;

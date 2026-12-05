@@ -11,6 +11,7 @@ import dev.rail8.api.StepConfig;
 import dev.rail8.api.text.Phrase;
 import dev.rail8.api.text.Phrased;
 import dev.rail8.core.node.FencedException;
+import dev.rail8.core.record.Stamps;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;

@@ -29,7 +29,7 @@ import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.api.text.Phrase;
 import dev.rail8.api.text.PhrasedException;
-import dev.rail8.core.flow.Stamps;
+import dev.rail8.core.record.Stamps;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;

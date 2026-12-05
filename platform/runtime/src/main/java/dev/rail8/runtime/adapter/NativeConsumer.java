@@ -2,7 +2,7 @@ package dev.rail8.runtime.adapter;
 
 import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.Receives;
-import dev.rail8.core.flow.Stamps;
+import dev.rail8.core.record.Stamps;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import org.jspecify.annotations.Nullable;

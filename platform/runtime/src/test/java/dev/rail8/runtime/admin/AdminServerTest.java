@@ -11,7 +11,10 @@ import dev.rail8.api.Headers;
 import dev.rail8.api.Health;
 import dev.rail8.api.Key;
 import dev.rail8.api.Keys;
+import dev.rail8.api.NackException;
 import dev.rail8.api.Props;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Ref;
 import dev.rail8.core.dlq.Dlq;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.dlq.Parked;
@@ -19,9 +22,11 @@ import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.core.record.MessageStore;
 import dev.rail8.core.record.Meter;
 import dev.rail8.core.record.Page;
+import dev.rail8.core.record.Phrases;
 import dev.rail8.core.record.Recorder;
 import dev.rail8.core.record.RecordingPolicy;
 import dev.rail8.core.record.Snapshot;
+import dev.rail8.core.record.Stamps;
 import dev.rail8.core.record.StepLog;
 import dev.rail8.runtime.git.CredentialsCheck;
 import dev.rail8.runtime.refusal.RefusalCode;
@@ -262,11 +267,11 @@ class AdminServerTest {
         JsonArray steps = t.getJsonArray("steps");
         assertEquals(4, steps.size(), "one entry per step, in step order");
         // FIX-175 (P3) changed this expectation: each step object gains its attempt (additive), 1 for a first run's rows
-        Set<String> fields = Set.of("step", "attempt", "name", "outcome", "error", "startedAt", "wallNanos", "cpuNanos", "headers", "props", "keys", "body", "versions",
+        Set<String> fields = Set.of("step", "attempt", "name", "outcome", "error", "phrase", "startedAt", "wallNanos", "cpuNanos", "headers", "props", "keys", "body", "versions",
                 "log");
         for (int i = 0; i < 4; i++) {
             JsonObject s = steps.getJsonObject(i);
-            assertEquals(fields, s.fieldNames(), "step " + i + ": the D-057 fields and the attempt, cpuNanos and error present even when null");
+            assertEquals(fields, s.fieldNames(), "step " + i + ": the D-057 fields and the attempt, cpuNanos, error and phrase present even when null");
             assertEquals(i, s.getInteger("step"));
             assertEquals(1, s.getValue("attempt"), "step " + i + ": a first run's props carry no attempt: attempt 1");
             assertEquals(T0.plusSeconds(i), Instant.parse(s.getString("startedAt")), "startedAt as ISO-8601, microseconds kept");
@@ -398,7 +403,7 @@ class AdminServerTest {
         Answer a = admin("/admin/messages/m-r");
         assertEquals(200, a.status(), a.body().toString());
         JsonObject t = a.json();
-        assertEquals(Set.of("id", "flow", "steps", "runs", "attemptsStartAt"), t.fieldNames(), "the shape stays a flat steps list: " + t.encode());
+        assertEquals(Set.of("id", "flow", "steps", "runs", "attemptsStartAt", "names"), t.fieldNames(), "the shape stays a flat steps list: " + t.encode());
         List<String> rows = t.getJsonArray("steps").stream().map(JsonObject.class::cast)
                 .map(s -> s.getValue("attempt") + " " + s.getInteger("step") + " " + s.getString("name") + " " + s.getString("outcome")).toList();
         assertEquals(List.of("1 0 ingress OK", "1 1 partner FAILED", "2 1 partner FAILED", "3 1 partner OK"), rows, t.encode());
@@ -849,7 +854,7 @@ class AdminServerTest {
             Answer a = admin("/admin/dlq" + (after == null ? "" : "?after=" + enc(after)));
             assertEquals(200, a.status(), a.body().toString());
             JsonObject page = a.json();
-            assertEquals(Set.of("items", "next"), page.fieldNames(), "{items, next|null}");
+            assertEquals(Set.of("items", "next", "names"), page.fieldNames(), "{items, next|null, names}");
             JsonArray items = page.getJsonArray("items");
             assertEquals(pages < 2 ? 50 : 20, items.size(), "page " + pages + ": at most 50 without a limit");
             for (int i = 0; i < items.size(); i++) walked.add(items.getJsonObject(i).getString("id"));
@@ -980,7 +985,8 @@ class AdminServerTest {
                 Keys.empty().with("invoiceId", "4711"), new Hash("sha256-64", 9), 187, BlobKey.body("d-1", 2), Map.of("flow", "invoice-sync@0.1.0"));
         dlq.park(row).await();
         JsonObject item = admin("/admin/dlq").json().getJsonArray("items").getJsonObject(0);
-        assertEquals(Set.of("id", "flow", "step", "name", "error", "parkedAt", "headers", "props", "keys", "body", "versions"), item.fieldNames());
+        assertEquals(Set.of("id", "flow", "step", "name", "error", "phrase", "parkedAt", "headers", "props", "keys", "body", "versions"), item.fieldNames());
+        assertNull(item.getValue("phrase"), "parked without a phrase");
         assertEquals("d-1", item.getString("id"));
         assertEquals("invoice-sync", item.getString("flow"));
         assertEquals(3, item.getInteger("step"));
@@ -992,6 +998,63 @@ class AdminServerTest {
         assertEquals(new JsonObject().put("invoiceId", "4711"), item.getJsonObject("keys"));
         assertEquals(new JsonObject().put("hash", "sha256-64:" + new Hash("sha256-64", 9).hex()).put("size", 187), item.getJsonObject("body"), "by reference: hash and size, never bytes");
         assertEquals(new JsonObject().put("flow", "invoice-sync@0.1.0"), item.getJsonObject("versions"));
+    }
+
+    /** A failure as the recorder keeps it: an adapter's phrase naming a connection and a setting, stamped with the adapter's scheme. */
+    static Map<String, Object> recordedPhrase() {
+        return Phrases.recorded(Stamps.stamp(new NackException(Phrase.of("refused", "{connection} refused {path}", "connection", Ref.connection("acme/erp/rest"),
+                "path", Ref.setting("path")), false), "http"));
+    }
+
+    @Test
+    void aFailedStepsPhraseIsOnItsTimelineRowAndItsReferencesInTheAnswersNames() throws Exception {
+        start();
+        Body b = blobs.write(BlobKey.body("m-ph", 0), xml, MAX).await();
+        Snapshot ok = snapshot("m-ph", 0, "ingress", Snapshot.Outcome.OK, Optional.empty(), 1L, 1L, Headers.empty(), Keys.empty(), b, true);
+        Snapshot failed = snapshot("m-ph", 1, "partner", Snapshot.Outcome.FAILED, Optional.of("dev.rail8.api.NackException: acme/erp/rest refused path"), 1L, 1L,
+                Headers.empty(), Keys.empty(), b, true);
+        messages.record(ok).await();
+        messages.record(new Snapshot(failed.messageId(), failed.flow(), failed.step(), failed.attempt(), failed.stepName(), failed.outcome(), failed.error(),
+                failed.startedAt(), failed.wallNanos(), failed.cpuNanos(), failed.headers(), failed.props(), failed.keys(), failed.bodyHash(), failed.bodySize(),
+                failed.bodyKey(), failed.versions(), failed.log(), recordedPhrase())).await();
+        JsonObject t = admin("/admin/messages/m-ph").json();
+        JsonArray steps = t.getJsonArray("steps");
+        assertNull(steps.getJsonObject(0).getValue("phrase"), "an OK row has none: " + t.encode());
+        JsonObject phrase = steps.getJsonObject(1).getJsonObject("phrase");
+        assertEquals("dev.rail8.api.NackException: acme/erp/rest refused path", steps.getJsonObject(1).getString("error"), "the English text stays beside it");
+        assertEquals("component", phrase.getString("namespace"));
+        assertEquals("http", phrase.getString("scheme"));
+        assertEquals("refused", phrase.getString("code"));
+        assertEquals(new JsonObject().put("kind", "connection").put("key", "acme/erp/rest"), phrase.getJsonObject("refs").getJsonObject("connection"));
+        assertEquals(new JsonObject().put("kind", "setting").put("key", "path").put("scheme", "http"), phrase.getJsonObject("refs").getJsonObject("path"),
+                "a setting's ref names the adapter it was stamped with; no deployment here, so no form");
+        assertEquals(new JsonObject().put("connection:acme/erp/rest", new JsonObject().putNull("name")), t.getJsonObject("names"),
+                "one table at the top; a connection's name waits for the configuration to keep one");
+    }
+
+    @Test
+    void aTimelineWithoutAPhraseHasEmptyNames() throws Exception {
+        start();
+        recordInvoice();
+        JsonObject t = admin("/admin/messages/m-1").json();
+        assertEquals(new JsonObject(), t.getJsonObject("names"), "no phrase, no names: " + t.encode());
+        t.getJsonArray("steps").forEach(s -> assertNull(((JsonObject) s).getValue("phrase"), t.encode()));
+    }
+
+    @Test
+    void aParkedFailuresPhraseIsOnItsItemAndItsReferencesInThePagesNames() throws Exception {
+        start();
+        Parked p = parked("d-ph", T0);
+        dlq.park(new Parked(p.messageId(), p.flow(), p.step(), p.stepName(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(), p.bodyHash(), p.bodySize(),
+                p.bodyKey(), p.versions(), p.partitionKey(), recordedPhrase())).await();
+        dlq.park(parked("d-plain", T0.plusSeconds(1))).await();
+        JsonObject page = admin("/admin/dlq").json();
+        Map<String, JsonObject> items = new java.util.HashMap<>();
+        page.getJsonArray("items").forEach(i -> items.put(((JsonObject) i).getString("id"), (JsonObject) i));
+        assertEquals("refused", items.get("d-ph").getJsonObject("phrase").getString("code"), page.encode());
+        assertEquals("http", items.get("d-ph").getJsonObject("phrase").getString("scheme"));
+        assertNull(items.get("d-plain").getValue("phrase"));
+        assertEquals(new JsonObject().put("connection:acme/erp/rest", new JsonObject().putNull("name")), page.getJsonObject("names"));
     }
 
     @Test

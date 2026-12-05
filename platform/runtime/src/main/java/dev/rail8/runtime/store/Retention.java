@@ -27,9 +27,10 @@ import java.util.Set;
  * at most {@link Config#batch} scanned rows, one transaction per batch whose first statement tries the advisory lock
  * {@link #LOCK_KEY} without waiting:
  * <ol>
- *   <li>{@code messages} and {@code message_keys}: a message with a scanned row older than the cutoff goes whole — every row of it,
+ *   <li>{@code messages}, {@code message_keys} and {@code message_phrases}: a message with a scanned row older than the cutoff goes whole — every row of it,
  *       in that batch's transaction, those beyond the scan included — when no row of it is at or after the cutoff and no work row
- *       (held or not) and no DLQ row has its id; the key rows of the deleted rows' {@code keys} go with them. A scanned row whose
+ *       (held or not) and no DLQ row has its id; the key rows of the deleted rows' {@code keys} and the message's
+ *       {@code message_phrases} rows go with them. A scanned row whose
  *       message stays is passed by the cursor and counted in {@link Run#kept}.</li>
  *   <li>{@code bodies} and {@code body_refs}, scanned as one keyset: a body or a kept ref older than the cutoff goes
  *       when no messages row and no work row has its message's id and no DLQ row's {@code body_key} names it (orphans included),
@@ -204,7 +205,9 @@ public final class Retention {
                 keys as (
                     delete from message_keys k using (select distinct g.id, e.key, e.value from gone g, jsonb_each_text(g.keys) e) x
                      where k.name = x.key and k.value = x.value and k.message_id = x.id
-                     returning 1)
+                     returning 1),
+                phrases as (
+                    delete from message_phrases p using (select distinct id from gone) g where p.id = g.id)
                 select (select count(*) from scan), (select count(*) from gone), (select count(*) from keys),
                        (select count(*) from scan s where not exists (select 1 from gone g where g.id = s.id)), last.created_at, last.id, last.step
                   from (select 1) one left join lateral

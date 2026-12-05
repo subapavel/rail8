@@ -26,7 +26,7 @@ import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
-import dev.rail8.core.flow.Stamps;
+import dev.rail8.core.record.Stamps;
 import dev.rail8.runtime.node.LateBlobStore;
 import io.vertx.core.Future;
 import org.jspecify.annotations.Nullable;
