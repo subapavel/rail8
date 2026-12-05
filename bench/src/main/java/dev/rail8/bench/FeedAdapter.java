@@ -141,14 +141,16 @@ final class FeedAdapter implements Receives {
         while (true) {
             InputScope input = live.get();
             if (input == null) {   // between two generations: the gate of neither takes it
-                gateClosed(arriveBusy);
+                arriveBusy.incrementAndGet();
+                LockSupport.parkNanos(GATE_PAUSE.toNanos());
                 continue;
             }
             Future<Arrival> arrival = input.arrive(NOTHING);
             arrival.otherwiseEmpty().await();
             if (arrival.failed()) {
                 if (!busy(arrival.cause())) return "arrive failed: " + arrival.cause();
-                gateClosed(arriveBusy);
+                arriveBusy.incrementAndGet();
+                LockSupport.parkNanos(GATE_PAUSE.toNanos());
                 continue;
             }
             Across armed = across;
@@ -175,14 +177,6 @@ final class FeedAdapter implements Receives {
         }
     }
 
-    /** An arrive refused at the closed gate: counted, it releases a held body watched for it, and the next try waits {@link #GATE_PAUSE}. */
-    private void gateClosed(AtomicLong arriveBusy) {
-        arriveBusy.incrementAndGet();
-        Across armed = across;
-        if (armed != null && armed.watching) armed.release();
-        LockSupport.parkNanos(GATE_PAUSE.toNanos());
-    }
-
     private static boolean busy(Throwable cause) {
         return cause instanceof Refused refused && refused.reason() == Refused.Reason.BUSY;
     }
@@ -196,25 +190,19 @@ final class FeedAdapter implements Receives {
 
     /**
      * One message of a push delivered across the gate's closing: its delivery begins while the gate is open ({@link #begun}), and
-     * its body is held open until an arrive is refused at the closed gate after {@link #watch}, or until {@link #release}. Only
-     * then does its body end, so the input's last check of the gate, made once the body ended, comes after the gate closed: the
-     * delivery is refused {@code BUSY} and the message pushed again as any other.
+     * its body is held open until {@link #release}. Only then does its body end, and the input checks the gate again before it
+     * hands the message to the flow: released once the gate closed, the delivery is refused {@code BUSY} there and the message
+     * pushed again as any other.
      */
     static final class Across {
         private final AtomicBoolean taken = new AtomicBoolean();
         private final AtomicBoolean begun = new AtomicBoolean();
         private final Promise<Void> released = Promise.promise();
         private final Promise<Void> answered = Promise.promise();
-        private volatile boolean watching;
 
         /** Whether its delivery began: the gate let it in and its body is held. */
         boolean begun() {
             return begun.get();
-        }
-
-        /** From now on, an arrive refused at the closed gate releases its body. */
-        void watch() {
-            watching = true;
         }
 
         /** Releases its body: it ends now. */
