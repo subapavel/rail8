@@ -1,7 +1,7 @@
 import { ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
 import { Alert, Badge, Button, Empty, Flex, Form, Input, Space, Typography } from 'antd';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { msg, say, useText, type Message, type Texts } from '../language';
+import { instant, msg, say, useText, type Message, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
@@ -115,7 +115,7 @@ function columnsIn(texts: Texts, flows: Flows): ProColumns<Listed, 'text'>[] {
       search: false,
       render: (_, row) => <MessageLink id={row.id} />,
     },
-    { title: t('messages.startedAt'), dataIndex: 'startedAt', search: false, width: 240 },
+    { title: t('messages.startedAt'), dataIndex: 'startedAt', search: false, width: 240, render: (_, row) => instant(texts, row.startedAt) },
     {
       title: t('messages.flow'),
       dataIndex: 'flow',
