@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { homeScreen } from './Home';
 import { HOURS, type Failure, type OverviewApi, type StatusCounts } from './overview';
 import { RegisteredScreens, type Screen } from './screens';
@@ -135,6 +135,34 @@ describe('Home', () => {
     const bars = chart.getByRole('listitem').elements();
     expect(bars).toHaveLength(HOURS);
     expect(bars.at(-1)!.getAttribute('aria-label')).toBe('09:00–10:00 UTC: Completed 10, Failed 3, Running 2, Cancelled 1');
+  });
+
+  test("opens a bar's tooltip below the bars, where it covers no count and lets the pointer through", async () => {
+    const opened = await show(busy());
+    const messages = region('Messages in the last 24 hours');
+    const failed = messages.getByRole('button', { name: 'Failed 3', exact: true });
+    await expect.element(failed).toBeVisible();
+    // the bar under the count, as a person passes over it on the way to the count
+    const number = failed.element().getBoundingClientRect();
+    const bar = messages
+      .getByRole('listitem')
+      .elements()
+      .find((item) => {
+        const { left, right } = item.getBoundingClientRect();
+        return left <= number.right && right >= number.left;
+      })!;
+    await userEvent.hover(bar);
+    const tooltip = page.getByRole('tooltip');
+    await expect.element(tooltip).toBeVisible();
+    const shown = tooltip.element().getBoundingClientRect();
+    expect(shown.top).toBeGreaterThanOrEqual(bar.getBoundingClientRect().bottom);
+    for (const count of messages.getByRole('button').elements()) {
+      const { top, bottom, left, right } = count.getBoundingClientRect();
+      expect(shown.top >= bottom || shown.bottom <= top || shown.left >= right || shown.right <= left).toBe(true);
+    }
+    expect(getComputedStyle(tooltip.element().closest('.ant-tooltip')!).pointerEvents).toBe('none');
+    await failed.click();
+    expect(opened).toEqual(['messages:{"status":"failed","minutes":"1440"}']);
   });
 
   test('marks each count as a lower bound when the node counted only the newest messages', async () => {

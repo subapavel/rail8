@@ -101,6 +101,10 @@ body {
 .rail8-bar:focus-visible {
   outline: var(--ant-line-width-focus) solid var(--ant-color-primary-border);
 }
+/* a tooltip that only tells: the pointer passes through it to what lies under it */
+.rail8-tooltip-passive {
+  pointer-events: none;
+}
 .rail8-link.ant-btn {
   height: auto;
   padding: 0;
