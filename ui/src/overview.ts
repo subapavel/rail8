@@ -42,7 +42,7 @@ export interface ExpiringToken {
 export const HOURS = 24;
 export const FAILURES = 5;
 /** The tokens listed are those that expire within this many days, as the Tokens screen lists them. */
-export const TOKEN_DAYS = 14;
+const TOKEN_DAYS = 14;
 
 /** What Home asks of the node, each read rejecting with the node's reason when it refuses. */
 export interface OverviewApi {

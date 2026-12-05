@@ -63,6 +63,7 @@
   "frame.home.running": "Běží",
   "frame.home.state": "Stav",
   "frame.home.unread": "Část přehledu se nepodařilo načíst",
+  "frame.home.unread.all": "Přehled se nepodařilo načíst",
   "frame.home.unread.certificates": "Certifikáty se nepodařilo načíst: {reason}",
   "frame.home.unread.connections": "Spojení se nepodařilo načíst: {reason}",
   "frame.home.unread.counts": "Počty zpráv se nepodařilo načíst: {reason}",
