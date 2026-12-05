@@ -1,22 +1,25 @@
 import type { Texts } from './language';
 
-/** A system or a connection as the node lists it: its key, whose segments are split by `/`, and its name, when it has one. */
-export interface Named {
-  key: string;
-  name?: string;
+/**
+ * A system as `GET /admin/systems` lists it, as far as its name goes: its name, null when the environment holds no such
+ * system, and its partner by name, null for a system of no partner.
+ */
+export interface NamedSystem {
+  name: string | null;
+  partner: { name: string } | null;
 }
 
-/** The partner of `system`: the first segment of its key when the key has two; null for a system of no partner. */
-export const partnerOf = (system: Named): string | null => (system.key.includes('/') ? system.key.slice(0, system.key.indexOf('/')) : null);
+/** A connection as `GET /admin/systems` lists it, as far as its name goes: null when the environment holds no such connection. */
+export interface NamedConnection {
+  name: string | null;
+}
 
-/** The name a person reads for `system`: its name, else the last segment of its key. */
-export const systemName = (system: Named): string => system.name ?? system.key.slice(system.key.lastIndexOf('/') + 1);
+/** The name a person reads for `system`: its name, or that the environment does not hold it. */
+export const systemName = ({ t }: Texts, system: NamedSystem): string => system.name ?? t('systems.notSet');
 
-/** The name a person reads for `connection`: its name, else the last segment of its key. */
-export const connectionName = (connection: Named): string => connection.name ?? connection.key.slice(connection.key.lastIndexOf('/') + 1);
+/** The name a person reads for `connection`: its name, or that the environment does not hold it. */
+export const connectionName = ({ t }: Texts, connection: NamedConnection): string => connection.name ?? t('systems.notSet');
 
-/** `system`'s name with its partner, as a tab names it: `erp (acme)`, or the name alone for a system of no partner. */
-export const systemTitle = ({ t }: Texts, system: Named): string => {
-  const partner = partnerOf(system);
-  return partner === null ? systemName(system) : t('systems.withPartner', { name: systemName(system), partner });
-};
+/** `system`'s name with its partner's, as a tab names it: `ERP (ACME)`, or the name alone for a system of no partner. */
+export const systemTitle = (texts: Texts, system: NamedSystem): string =>
+  system.partner === null ? systemName(texts, system) : texts.t('systems.withPartner', { name: systemName(texts, system), partner: system.partner.name });

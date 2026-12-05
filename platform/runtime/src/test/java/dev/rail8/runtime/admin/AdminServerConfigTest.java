@@ -1,5 +1,10 @@
 package dev.rail8.runtime.admin;
 
+import dev.rail8.api.Hash;
+import dev.rail8.api.Headers;
+import dev.rail8.api.Keys;
+import dev.rail8.api.Props;
+import dev.rail8.core.record.Snapshot;
 import dev.rail8.runtime.config.Actor;
 import dev.rail8.runtime.config.Answers;
 import dev.rail8.runtime.config.Change;
@@ -12,6 +17,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -97,6 +103,58 @@ class AdminServerConfigTest extends AdminAccessFixture {
         Answer answer = call(bearer, "POST", path, body);
         assertEquals(201, answer.status(), "POST " + path + ": " + answer.body());
         return answer.json();
+    }
+
+    /** A step of the message {@code id} of the flow {@code shop/orders} that sent through the connection {@code connection}. */
+    static Snapshot sent(String id, int step, String connection) {
+        return new Snapshot(id, "shop/orders", step, "send-" + step, Snapshot.Outcome.OK, Optional.empty(), Instant.parse("2026-01-01T00:00:00Z").plusSeconds(step),
+                1_000L, 10L, Headers.empty(), Props.empty(), Keys.empty(), new Hash("sha256-64", 9), 3, Optional.empty(), Map.of("connection", connection));
+    }
+
+    @Test
+    void aMessageNamesTheConnectionsItsStepsSentThroughWithTheirSystemsAndPartnersReadAtOnce() {
+        String partners = changed("partners", person(root, "partners", "partner-administrator"));
+        created(partners, "/admin/config/partners/-/create", new JsonObject().put("name", "ACME Corporation"));
+        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("partner", "acme-corporation").put("instanceName", "ERP"));
+        created(connections, "/admin/config/connections/-/create", new JsonObject().put("system", "erp").put("name", "REST API").put("adapter", "web")
+                .put("values", PLAIN));
+        messages.record(sent("m-1", 1, "erp/rest-api")).await();
+        messages.record(sent("m-1", 2, "crm/api")).await();
+        messages.record(sent("m-1", 3, "erp/rest-api")).await();
+        String operator = changed("ops", person(root, "ops", "operator"));
+        configCalls.clear();
+
+        JsonObject timeline = ok(operator, "GET", "/admin/messages/m-1", null);
+        assertEquals(new JsonObject()
+                .put("erp/rest-api", new JsonObject().put("name", "REST API").put("removed", false)
+                        .put("system", new JsonObject().put("name", "ERP").put("removed", false)).put("partner", new JsonObject().put("name", "ACME Corporation")))
+                .put("crm/api", new JsonObject().putNull("name").put("removed", false).putNull("system").putNull("partner")),
+                timeline.getJsonObject("connections"), "a connection no row holds has no name");
+        assertEquals(List.of("labels"), configCalls, "one read names every connection of the message");
+    }
+
+    /**
+     * The systems no use names, and the partners, are listed only to a caller who may read the configuration: the shared token
+     * and the open loopback API, which may read the deployments but not the configuration, get none of them.
+     */
+    @Test
+    void theSystemsNoUseNamesAreListedOnlyToACallerWhoMayReadTheConfiguration() {
+        String partners = changed("partners", person(root, "partners", "partner-administrator"));
+        created(partners, "/admin/config/partners/-/create", new JsonObject().put("name", "ACME Corporation"));
+        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("partner", "acme-corporation").put("instanceName", "ERP"));
+        created(connections, "/admin/config/connections/-/create", new JsonObject().put("system", "erp").put("name", "REST API").put("adapter", "web")
+                .put("values", PLAIN));
+        JsonObject none = new JsonObject().put("environment", "dev").put("partners", new JsonArray()).put("systems", new JsonArray());
+
+        assertEquals(none, send(shared, "GET", "/admin/systems", Optional.of(SHARED), null).json(), "the shared token");
+        assertEquals(none, send(open, "GET", "/admin/systems", Optional.empty(), null).json(), "the open loopback API");
+        JsonObject listed = ok(developer, "GET", "/admin/systems", null);
+        assertEquals(new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").putNull("description")),
+                listed.getJsonArray("partners"));
+        assertEquals(new JsonArray().add(new JsonObject().put("key", "erp").put("name", "ERP").putNull("description")
+                .put("partner", new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation")).putNull("instanceName")
+                .put("connections", new JsonArray().add(new JsonObject().put("key", "erp/rest-api").put("name", "REST API").putNull("description")
+                        .put("adapter", "web").put("state", "missing").put("flows", new JsonArray())))), listed.getJsonArray("systems"));
     }
 
     @Test

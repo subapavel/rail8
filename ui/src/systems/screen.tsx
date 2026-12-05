@@ -20,7 +20,7 @@ export function whereUsedTab(api: SystemsApi, system: SystemEntry, connection?: 
     connection === undefined
       ? systemTitle(texts, system)
       : texts.t('systems.connection.in', {
-          connection: connectionName(connection),
+          connection: connectionName(texts, connection),
           system: systemTitle(texts, system),
         });
   return {
@@ -46,7 +46,7 @@ export function systemTab(api: SystemsApi, system: SystemEntry): Screen {
   };
 }
 
-/** The Partners screen over `api`, in the Configure group: the partners the environment's systems name, each with its systems. Read-only. */
+/** The Partners screen over `api`, in the Configure group: the partners of the environment, each with its systems. Read-only. */
 export function partnersScreen(api: SystemsApi): Screen {
   return {
     id: 'partners',

@@ -270,7 +270,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   // the name people read for each connection of the node's environment, by its key: its system and its name
   const systems = context.systems;
   const connectionLabels = new Map(
-    (Array.isArray(systems) ? systems : []).flatMap((s) => s.connections.map((c) => [c.key, t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(c) })] as const)),
+    (Array.isArray(systems) ? systems : []).flatMap((s) => s.connections.map((c) => [c.key, t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(texts, c) })] as const)),
   );
   const connectionOf = (key: string) => connectionLabels.get(key) ?? key;
 

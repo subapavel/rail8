@@ -96,6 +96,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -172,17 +173,21 @@ import org.jspecify.annotations.Nullable;
  * another flow's question is 500). With {@code ?check=true} (a {@code check} other than {@code true} or {@code false} is 400) it
  * answers what the deploy would do, the same answer, or its refusal: nothing that runs changes and no record is written.
  * {@code GET /admin/flows} and
- * {@code GET /admin/packages} list what runs, sorted, not paged; a flow shows its effective {@code hash} and its {@code state}
+ * {@code GET /admin/packages} list what runs, sorted, not paged; a flow shows its {@code title} and its package's
+ * ({@code packageTitle}, null for a package installed with none), its effective {@code hash} and its {@code state}
  * ({@code RUNNING}, {@code RESTARTING} or {@code FAILED}; a RESTARTING one also {@code restart: {failures, next, cause}}) and the
  * {@code commit} its package was deployed from (null for a deploy with no origin), a package its {@code repository} and
  * {@code commit} (null for a deploy with no origin), its {@code state} and its {@code problems} (FAILED when the restore could not install it, with no
  * flows, no files, no folders and no artifacts) and its tree: {@code folders:[{path, namespace|null, description|null}]}
  * and {@code artifacts:[{path, kind, id|null}]}, each sorted by path, its {@code content} digest (null when FAILED) and its
  * {@code dependencies:[{name, version, content, repository, commit, direct}]}, the closure its deploy resolved.
- * {@code GET /admin/systems} lists the systems the pool's records define: 200 {@code {environment, systems:[{key, package, partner,
- * name, description, instanceName, connections:[{name, key, adapter, description, state, flows:[{flow, step}]}]}]}}, sorted by
- * key and by name, {@code state} the connection's in this node's environment: {@code set}, {@code mocked}, {@code stopped} or
- * {@code missing}, never a value.
+ * {@code GET /admin/systems} lists the systems and connections the pool's recorded uses name, and to a caller who may also read
+ * the configuration every other one the configuration holds: 200 {@code {environment, partners:[{key, name, description}],
+ * systems:[{key, name, description, partner:{key, name}|null, instanceName, connections:[{key, name, description, adapter, state,
+ * flows:[{flow:{id, title}, package:{name, title}, step}]}]}]}}, a name null for an object the configuration does not hold,
+ * {@code state} the connection's in this node's environment: {@code set}, {@code mocked}, {@code stopped} or {@code missing},
+ * never a value; partners those of the systems listed, or every one for that caller; sorted as {@code Deployments.systems}
+ * says.
  * {@code DELETE /admin/packages/{name}} undeploys on the route's virtual thread: 200 {@code {name, version, flowsRemoved}}
  * (its flows' qualified ids, sorted), or a refusal by the deploy's status map — 400, 403, 409 (another deploy or undeploy runs on
  * the node, or the work queue holds items of a flow of it), 503 (the node stops; or the
@@ -784,7 +789,9 @@ public final class AdminServer {
                 admin.delete("/admin/packages/:name", Action.PACKAGE_UNDEPLOY, (c, who) -> undeployed(c, who, d));
                 admin.get("/admin/flows", Action.DEPLOYMENT_READ, (c, who) -> flows(d));
                 admin.get("/admin/packages", Action.DEPLOYMENT_READ, (c, who) -> packages(d));
-                admin.get("/admin/systems", Action.DEPLOYMENT_READ, (c, who) -> Json.of(200, d.systems()));
+                // a caller who may read the configuration also gets the systems and connections no use names, which its lists show it
+                admin.get("/admin/systems", Action.DEPLOYMENT_READ, (c, who) -> Json.of(200, d.systems(configuration.map(Configuration::store),
+                        who.may(Action.CONFIG_READ, PackageRef.ANY))));
                 admin.get("/admin/pool/packages", Action.DEPLOYMENT_READ, (c, who) -> poolPackages(d));
                 admin.get("/admin/nodes", Action.DEPLOYMENT_READ, (c, who) -> nodes(d));
                 admin.get("/admin/targets", Action.DEPLOYMENT_READ, (c, who) -> targets(d));
@@ -1218,9 +1225,44 @@ public final class AdminServer {
         for (Snapshot s : timeline) steps.add(step(s, forms, names));
         String flow = timeline.getFirst().flow();
         boolean child = timeline.stream().anyMatch(s -> s.props().get(Split.PARENT_ID).isPresent());
-        return Json.of(200, new JsonObject().put("id", id).put("flow", flow).put("steps", steps)
-                .put("runs", deployments.flatMap(d -> d.running(flow)).map(r -> runs(r, timeline)).orElse(null))
-                .put("attemptsStartAt", child ? "split" : "arrival").put("names", names));
+        Optional<Deployments.Running> running = deployments.flatMap(d -> d.running(flow));
+        String packageTitle = running.flatMap(r -> deployments.get().packages().stream().filter(p -> p.name().equals(r.flow().pkg())).findFirst())
+                .flatMap(DeployedPackage::title).orElse(null);
+        return Json.of(200, new JsonObject().put("id", id).put("flow", flow).put("flowTitle", running.map(r -> r.flow().title()).orElse(null))
+                .put("packageTitle", packageTitle).put("steps", steps).put("runs", running.map(r -> runs(r, timeline)).orElse(null))
+                .put("attemptsStartAt", child ? "split" : "arrival").put("names", names).put("connections", connections(timeline)));
+    }
+
+    /**
+     * The connections the steps of {@code timeline} sent through, by key, each as {@code {name, removed, system: {name, removed} |
+     * null, partner: {name} | null}}: its name, its system's and the system's partner's, read in one call of the configuration's
+     * labels; a removed object keeps its last name. The name is null, and so are the system and the partner, for a connection no
+     * row holds. Empty when the node serves no configuration.
+     */
+    private JsonObject connections(List<Snapshot> timeline) {
+        Map<String, Ref> keys = new TreeMap<>();   // by connection key: its system
+        for (Snapshot s : timeline) {
+            String key = s.versions().get("connection");
+            if (key == null || keys.containsKey(key)) continue;
+            try {
+                keys.put(key, Ref.system(dev.rail8.core.key.Keys.systemOf(key)));
+            } catch (IllegalArgumentException notAKey) {
+                // a version that names no connection key; it has no name
+            }
+        }
+        JsonObject named = new JsonObject();
+        if (keys.isEmpty() || configuration.isEmpty()) return named;
+        Set<Ref> refs = new HashSet<>(keys.values());
+        keys.keySet().forEach(key -> refs.add(Ref.connection(key)));
+        Map<Ref, ConfigStore.Label> labels = configuration.get().store().labels(refs);
+        keys.forEach((key, system) -> {
+            Optional<ConfigStore.Label> c = Optional.ofNullable(labels.get(Ref.connection(key)));
+            Optional<ConfigStore.Label> sys = c.flatMap(l -> Optional.ofNullable(labels.get(system)));
+            named.put(key, new JsonObject().put("name", c.map(ConfigStore.Label::name).orElse(null)).put("removed", c.map(ConfigStore.Label::removed).orElse(false))
+                    .put("system", sys.map(l -> new JsonObject().put("name", l.name()).put("removed", l.removed())).orElse(null))
+                    .put("partner", sys.flatMap(ConfigStore.Label::partner).map(l -> new JsonObject().put("name", l.name())).orElse(null)));
+        });
+        return named;
     }
 
     /**
@@ -2280,14 +2322,17 @@ public final class AdminServer {
     // --- JSON
 
     /**
-     * {@code GET /admin/flows}: every flow deployed here with its state; a flow whose consumer waits for its next attempt also
+     * {@code GET /admin/flows}: every flow deployed here with its title, its package's title and its state; a flow whose consumer waits for its next attempt also
      * carries {@code restart}: its failures in a row, when the next attempt is due and the last failure's cause.
      */
     private static Reply flows(Deployments deployments) {
         JsonArray items = new JsonArray();
         Map<String, Deployments.Restarting> restarting = deployments.restarting();
+        Map<String, String> titles = new HashMap<>();   // by package name
+        deployments.packages().forEach(p -> p.title().ifPresent(title -> titles.put(p.name(), title)));
         for (DeployedFlow f : deployments.flows()) {
-            JsonObject item = new JsonObject().put("id", f.id()).put("package", f.pkg()).put("packageVersion", f.packageVersion()).put("commit", f.commit().orElse(null))
+            JsonObject item = new JsonObject().put("id", f.id()).put("title", f.title()).put("package", f.pkg())
+                    .put("packageTitle", titles.get(f.pkg())).put("packageVersion", f.packageVersion()).put("commit", f.commit().orElse(null))
                     .put("flowVersion", f.flowVersion()).put("delivery", f.delivery()).put("hash", f.hash()).put("state", f.state().name());
             Deployments.Restarting r = restarting.get(f.id());
             if (r != null) item.put("restart", new JsonObject().put("failures", r.failures()).put("next", r.next().toString()).put("cause", r.cause()));

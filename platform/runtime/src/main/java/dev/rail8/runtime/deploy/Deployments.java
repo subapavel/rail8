@@ -46,6 +46,7 @@ import dev.rail8.core.node.Holdings;
 import dev.rail8.core.node.Inputs;
 import dev.rail8.core.node.Schedule;
 import dev.rail8.core.flow.Workers;
+import dev.rail8.core.key.Names;
 import dev.rail8.core.queue.WorkQueue;
 import dev.rail8.core.record.Meter;
 import dev.rail8.core.record.MessageStore;
@@ -55,8 +56,10 @@ import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.runtime.adapter.AdapterComponent;
+import dev.rail8.runtime.config.ConfigStore;
 import dev.rail8.runtime.config.ConnectionState;
 import dev.rail8.runtime.config.Environment;
+import dev.rail8.runtime.config.Ref;
 import dev.rail8.runtime.deploy.DeployRefusedException.Kind;
 import dev.rail8.runtime.deploy.DeploymentStore.Listings;
 import dev.rail8.runtime.deploy.DeploymentStore.NodePackage;
@@ -3051,42 +3054,123 @@ public final class Deployments {
     }
 
     /**
-     * The systems the pool's records define, sorted by key, each with its package, partner, name and description, and its
-     * connections, sorted by name, each with its key, adapter and description, its state in this node's environment ({@code set},
-     * {@code mocked}, {@code stopped} or {@code missing}, never a value), and the flows that can reach it, each with its step
-     * ({@code from} for the sender). Blocking: on a virtual thread.
+     * The systems of this node's environment as {@code GET /admin/systems} answers them: each system a recorded use names, with
+     * the connections a use names; with {@code everyRow} also each other system and connection of {@code store} whose removal is
+     * not in force. A system carries its name, description and partner {@code {key, name}} from {@code store} (null when it holds
+     * no row), and its instance name from this node's snapshot. A connection carries its name and description (null when the
+     * store holds no row), its adapter (the one its uses name, else its row's), its state in this node's environment
+     * ({@code set}, {@code mocked}, {@code stopped} or {@code missing}, never a value) and the flows that can reach it, each
+     * {@code {flow: {id, title}, package: {name, title}, step}} ({@code from} for the sender), a title null for a flow or package
+     * not deployed here. {@code partners} are the listed systems' partners, with {@code everyRow} every partner whose removal is
+     * not in force, each with its description. Partners are sorted by name; systems by their partner's name, those of no partner
+     * last, then by name; connections by name; names by their fold, a null name last, a key settling a tie. The names of what
+     * the uses name are one batched read of {@code store}; with {@code everyRow} its lists are paged after it. Blocking: on a
+     * virtual thread.
      *
-     * @throws IllegalStateException the pool's records could not be read: the message names the read
+     * @throws IllegalStateException the pool's uses could not be read: the message names the read
      */
-    public JsonObject systems() {
-        Future<List<DeploymentStore.DeployedSystem>> systems = bounded(records.systems(), "the read of the pool's systems");
-        Future<List<DeploymentStore.ConnectionUse>> uses = bounded(records.connectionUses(), "the read of the pool's connection uses");
-        Future.join(systems, uses).otherwiseEmpty().await();
-        Throwable failed = systems.failed() ? systems.cause() : uses.cause();
-        if (failed != null) throw new IllegalStateException("the pool's systems could not be read: " + reason(failed), failed);
-        Environment.Snapshot snapshot = environment.current();
-        Map<String, JsonArray> reaching = new TreeMap<>();   // by connection key: the flows that can reach it
-        uses.result().stream().sorted(Comparator.comparing(DeploymentStore.ConnectionUse::flow).thenComparing(DeploymentStore.ConnectionUse::step))
-                .forEach(u -> reaching.computeIfAbsent(u.connection(), k -> new JsonArray()).add(new JsonObject().put("flow", u.flow()).put("step", u.step())));
-        JsonArray items = new JsonArray();
-        for (DeploymentStore.DeployedSystem sys : systems.result().stream().sorted(Comparator.comparing(DeploymentStore.DeployedSystem::key)).toList()) {
-            JsonObject def = sys.definition();
-            JsonArray connections = new JsonArray();
-            JsonObject defined = def.getJsonObject("connections", new JsonObject());
-            for (String connection : new TreeSet<>(defined.fieldNames())) {
-                JsonObject c = defined.getJsonObject(connection);
-                String key = sys.key() + "/" + connection;
-                String state = snapshot.connection(key).map(held -> held.stopped().isPresent() ? "stopped"
-                        : held instanceof ConnectionState.Mocked ? "mocked" : "set").orElse("missing");
-                connections.add(new JsonObject().put("name", connection).put("key", key).put("adapter", c.getString("adapter"))
-                        .put("description", c.getString("description")).put("state", state)
-                        .put("flows", reaching.getOrDefault(key, new JsonArray())));
-            }
-            items.add(new JsonObject().put("key", sys.key()).put("package", sys.deployment()).put("partner", def.getString("partner"))
-                    .put("name", def.getString("name")).put("description", def.getString("description"))
-                    .put("instanceName", snapshot.instanceName(sys.key()).orElse(null)).put("connections", connections));
+    public JsonObject systems(Optional<ConfigStore> store, boolean everyRow) {
+        Future<List<DeploymentStore.ConnectionUse>> read = bounded(records.connectionUses(), "the read of the pool's connection uses");
+        read.otherwiseEmpty().await();
+        if (read.failed()) throw new IllegalStateException("the pool's systems could not be read: " + reason(read.cause()), read.cause());
+        Map<String, String> flowTitles = new HashMap<>();   // by flow id
+        flows().forEach(f -> flowTitles.put(f.id(), f.title()));
+        Map<String, String> packageTitles = new HashMap<>();   // by package name
+        packages().forEach(p -> p.title().ifPresent(title -> packageTitles.put(p.name(), title)));
+        Map<String, JsonArray> reaching = new HashMap<>();   // by connection key: the flows that can reach it
+        Map<String, String> usedAdapters = new HashMap<>();   // by connection key
+        read.result().stream().sorted(Comparator.comparing(DeploymentStore.ConnectionUse::flow).thenComparing(DeploymentStore.ConnectionUse::step))
+                .filter(u -> u.connection().lastIndexOf('/') > 0).forEach(u -> {
+                    reaching.computeIfAbsent(u.connection(), k -> new JsonArray()).add(new JsonObject()
+                            .put("flow", new JsonObject().put("id", u.flow()).put("title", flowTitles.get(u.flow())))
+                            .put("package", new JsonObject().put("name", u.deployment()).put("title", packageTitles.get(u.deployment())))
+                            .put("step", u.step()));
+                    usedAdapters.putIfAbsent(u.connection(), u.adapter());
+                });
+        Map<String, JsonObject> systems = new HashMap<>();   // by key: name, description, partner
+        Map<String, JsonObject> connections = new HashMap<>();   // by key: name, description, adapter
+        Map<String, JsonObject> partners = new HashMap<>();   // by key
+        Set<Ref> refs = new HashSet<>();
+        reaching.keySet().forEach(c -> {
+            refs.add(Ref.connection(c));
+            refs.add(Ref.system(systemOf(c)));
+        });
+        Map<Ref, ConfigStore.Label> labels = store.isEmpty() || refs.isEmpty() ? Map.of() : store.get().labels(refs);
+        for (String c : reaching.keySet()) {
+            Optional<ConfigStore.Label> connection = Optional.ofNullable(labels.get(Ref.connection(c)));
+            connections.put(c, new JsonObject().put("name", connection.map(ConfigStore.Label::name).orElse(null))
+                    .put("description", connection.flatMap(ConfigStore.Label::description).orElse(null)).put("adapter", usedAdapters.get(c)));
+            String key = systemOf(c);
+            Optional<ConfigStore.Label> system = Optional.ofNullable(labels.get(Ref.system(key)));
+            Optional<ConfigStore.Label> partner = system.flatMap(ConfigStore.Label::partner);
+            partner.ifPresent(p -> partners.putIfAbsent(p.ref().key(), new JsonObject().put("key", p.ref().key()).put("name", p.name())
+                    .put("description", p.description().orElse(null))));
+            systems.putIfAbsent(key, new JsonObject().put("name", system.map(ConfigStore.Label::name).orElse(null))
+                    .put("description", system.flatMap(ConfigStore.Label::description).orElse(null))
+                    .put("partner", partner.map(p -> new JsonObject().put("key", p.ref().key()).put("name", p.name())).orElse(null)));
         }
-        return new JsonObject().put("environment", environment.name()).put("systems", items);
+        if (everyRow && store.isPresent()) {
+            for (JsonObject o : rows(store.get(), Ref.Kind.PARTNER)) {
+                partners.putIfAbsent(o.getString("key"), new JsonObject().put("key", o.getString("key")).put("name", o.getString("name"))
+                        .put("description", o.getString("description")));
+            }
+            for (JsonObject o : rows(store.get(), Ref.Kind.SYSTEM)) {
+                systems.putIfAbsent(o.getString("key"), new JsonObject().put("name", o.getString("name")).put("description", o.getString("description"))
+                        .put("partner", o.getJsonObject("partner")));
+            }
+            for (JsonObject o : rows(store.get(), Ref.Kind.CONNECTION)) {
+                String key = o.getString("key");
+                if (key.lastIndexOf('/') <= 0) continue;
+                connections.putIfAbsent(key, new JsonObject().put("name", o.getString("name")).put("description", o.getString("description"))
+                        .put("adapter", o.getString("adapter")));
+                systems.putIfAbsent(systemOf(key), new JsonObject().putNull("name").putNull("description").putNull("partner"));
+            }
+        }
+        Environment.Snapshot snapshot = environment.current();
+        Map<String, List<JsonObject>> bySystem = new HashMap<>();
+        connections.forEach((key, c) -> {
+            String state = snapshot.connection(key).map(held -> held.stopped().isPresent() ? "stopped"
+                    : held instanceof ConnectionState.Mocked ? "mocked" : "set").orElse("missing");
+            bySystem.computeIfAbsent(systemOf(key), k -> new ArrayList<>()).add(new JsonObject().put("key", key).put("name", c.getString("name"))
+                    .put("description", c.getString("description")).put("adapter", c.getString("adapter")).put("state", state)
+                    .put("flows", reaching.getOrDefault(key, new JsonArray())));
+        });
+        List<JsonObject> listed = new ArrayList<>();
+        systems.forEach((key, sys) -> {
+            List<JsonObject> its = bySystem.getOrDefault(key, List.of()).stream().sorted(BY_NAME).toList();
+            listed.add(new JsonObject().put("key", key).put("name", sys.getString("name")).put("description", sys.getString("description"))
+                    .put("partner", sys.getJsonObject("partner")).put("instanceName", snapshot.instanceName(key).orElse(null))
+                    .put("connections", new JsonArray(new ArrayList<>(its))));
+        });
+        Comparator<JsonObject> byPartner = Comparator.comparing((JsonObject s) -> Optional.ofNullable(s.getJsonObject("partner"))
+                .map(p -> Names.fold(p.getString("name"))).orElse(null), Comparator.nullsLast(Comparator.naturalOrder()));
+        return new JsonObject().put("environment", environment.name())
+                .put("partners", new JsonArray(new ArrayList<>(partners.values().stream().sorted(BY_NAME).toList())))
+                .put("systems", new JsonArray(new ArrayList<>(listed.stream().sorted(byPartner.thenComparing(BY_NAME)).toList())));
+    }
+
+    /** Objects by the fold of their {@code name}, a null name last, then by {@code key}. */
+    private static final Comparator<JsonObject> BY_NAME = Comparator.comparing((JsonObject o) -> Optional.ofNullable(o.getString("name"))
+            .map(Names::fold).orElse(null), Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(o -> o.getString("key"));
+
+    /** The key of the system of the connection {@code connection}: its key up to its last {@code /}. */
+    private static String systemOf(String connection) {
+        return connection.substring(0, connection.lastIndexOf('/'));
+    }
+
+    /** Every object of {@code kind} that {@code store} lists, page by page, but those whose removal is in force, as the lists show them. */
+    private static List<JsonObject> rows(ConfigStore store, Ref.Kind kind) {
+        List<JsonObject> rows = new ArrayList<>();
+        Optional<String> after = Optional.empty();
+        do {
+            ConfigStore.Page<ConfigStore.ObjectView> page = store.list(new ConfigStore.Query(kind, Optional.empty(), after, ConfigStore.MAX_PAGE, Optional.empty()));
+            for (ConfigStore.ObjectView view : page.items()) {
+                JsonObject inForce = view.json().getJsonObject("inForce");
+                if (inForce == null || !inForce.getBoolean("removed", false)) rows.add(view.json());
+            }
+            after = page.next();
+        } while (after.isPresent());
+        return rows;
     }
 
     /**

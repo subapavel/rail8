@@ -433,13 +433,15 @@ describe('names, never paths', () => {
 
   const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] } };
   const systems = [
-    { key: 'billing', name: 'Billing', instanceName: null, connections: [{ key: 'billing/sftp', name: 'Invoice drop', adapter: 'sftp', state: 'set', flows: [] }] },
+    { key: 'billing', name: 'Billing', partner: null, instanceName: null, connections: [{ key: 'billing/sftp', name: 'Invoice drop', adapter: 'sftp', state: 'set', flows: [] }] },
     {
       key: 'acme/erp',
+      name: 'erp',
+      partner: { key: 'acme', name: 'acme' },
       instanceName: null,
       connections: [
-        { key: 'acme/erp/rest', adapter: 'http', state: 'set', flows: [] },
-        { key: 'acme/erp/files', adapter: 'sftp', state: 'set', flows: [] },
+        { key: 'acme/erp/rest', name: 'rest', adapter: 'http', state: 'set', flows: [] },
+        { key: 'acme/erp/files', name: 'files', adapter: 'sftp', state: 'set', flows: [] },
       ],
     },
   ];

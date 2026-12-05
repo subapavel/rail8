@@ -730,8 +730,8 @@ steps:
   - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
 `;
     const systems = vi.fn(async () => [
-      { key: 'acme/erp', name: 'erp', connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
-      { key: 'billing', name: 'billing', connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
+      { key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
+      { key: 'billing', name: 'billing', partner: null, connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
     ]);
     await open(fakeFlows({ 'demo/flows/invoice.yaml': named }, { systems }));
     await expect.element(nodeOf('billing › sftp')).toBeVisible();

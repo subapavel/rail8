@@ -108,7 +108,7 @@ steps:
   });
 
   it('draws a receiver by the name of its connection once the connections are read', () => {
-    const systems = [{ key: 'acme/erp', name: 'erp', connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] }];
+    const systems = [{ key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] }];
     const picture = view(`schemaVersion: 2
 kind: flow
 title: Invoices

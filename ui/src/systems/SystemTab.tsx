@@ -4,17 +4,18 @@ import { useText } from '../language';
 import { ActionIcon, RowActions, StateTag } from '../rows';
 import { Page } from '../Page';
 import type { SystemConnection, SystemEntry, SystemsApi } from './api';
-import { connectionName, NotRead, partnerOf, RefreshButton, State, systemTitle, useSystems } from './parts';
+import { connectionName, NotRead, RefreshButton, State, systemTitle, useSystems, usedBy } from './parts';
 
 /** What a connection's row opens to: its type, its state in the environment and its whole description. */
 function ConnectionFacts({ connection }: { connection: SystemConnection }) {
-  const { t } = useText();
+  const texts = useText();
+  const { t } = texts;
   return (
     <Descriptions
       size="small"
       column={2}
       aria-label={t('systems.connection.of', {
-        name: connectionName(connection),
+        name: connectionName(texts, connection),
       })}
       items={[
         { key: 'type', label: t('systems.type'), children: connection.adapter },
@@ -48,7 +49,9 @@ export interface SystemTabProps {
  * The tab of one system, as a detail page: its name with its partner as the heading, the environment beside it, Refresh
  * and Where used in its corner, and its partner, instance name and description as its facts. Below, one card with its
  * connections, one row each, with its name, its type, its state in the environment and its description, and Where used;
- * a row opens to the connection's facts. Never a value. A system the environment no longer holds says so.
+ * a row opens to the connection's facts. A connection a flow uses that the environment does not hold says so in place of
+ * its name, and names those flows in place of its description. Never a value and never a key. A system the environment no
+ * longer holds says so.
  */
 export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps) {
   const { read, refresh } = useSystems(api);
@@ -91,7 +94,7 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
             {
               key: 'partner',
               label: t('systems.partner'),
-              children: partnerOf(system) ?? '-',
+              children: system.partner?.name ?? '-',
             },
             {
               key: 'instanceName',
@@ -126,7 +129,7 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
             {
               title: t('systems.name'),
               key: 'name',
-              render: (_, connection) => connectionName(connection),
+              render: (_, connection) => connectionName(texts, connection),
             },
             {
               title: t('systems.type'),
@@ -142,8 +145,10 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
               title: t('systems.description'),
               key: 'description',
               className: 'rail8-fill',
-              render: (_, connection) =>
-                connection.description ? <Typography.Text ellipsis={{ tooltip: connection.description }}>{connection.description}</Typography.Text> : '-',
+              render: (_, connection) => {
+                const words = connection.name === null ? usedBy(texts, [connection]) : connection.description;
+                return words ? <Typography.Text ellipsis={{ tooltip: words }}>{words}</Typography.Text> : '-';
+              },
             },
             {
               title: t('systems.actions'),
