@@ -4,6 +4,7 @@ import dev.rail8.core.dlq.Dlq;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.queue.InMemoryWorkQueue;
 import dev.rail8.core.queue.WorkQueue;
+import dev.rail8.core.record.Page;
 import dev.rail8.testkit.FakeClock;
 
 import java.time.Duration;
@@ -50,5 +51,18 @@ class InMemoryWorkQueueContractTest extends WorkQueueContract {
     @Override
     protected Dlq dlq() {
         return dlq;
+    }
+
+    /** The default count reads the held rows a page at a time: 501 of them span two pages, and a bound of 500 stops at the second. */
+    @org.junit.jupiter.api.Test
+    void theDefaultCountReadsPastTheFirstPage() {
+        WorkQueue queue = emptyQueue();
+        for (int i = 0; i < Page.MAX_LIMIT + 1; i++) await(queue.enqueue("h" + i, "t", 1, null));
+        for (WorkQueue.Item item : await(queue.claim("w1", "t", Page.MAX_LIMIT + 1, LEASE))) {
+            org.junit.jupiter.api.Assertions.assertTrue(await(queue.hold(item.seq(), item.attempts())), "fixture: held");
+        }
+        WorkQueue.Count none = new WorkQueue.Count(0, false);
+        org.junit.jupiter.api.Assertions.assertEquals(new WorkQueue.Counts(new WorkQueue.Count(501, false), none, none), await(queue.counts(600)), "two pages");
+        org.junit.jupiter.api.Assertions.assertEquals(new WorkQueue.Counts(new WorkQueue.Count(500, true), none, none), await(queue.counts(500)), "over the bound");
     }
 }

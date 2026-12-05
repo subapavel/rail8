@@ -602,7 +602,7 @@ class AdminServerDeployTest {
     /**
      * {@code GET /admin/nodes} answers each node whose lease holds as {@code up}, with the packages it runs behind the pool's
      * records: one it does not run, one it runs at another commit with why its last install was refused, and one the pool no
-     * longer records; and each node whose lease ended unreleased as {@code lease-ended}, whose packages are not known. A node that
+     * longer records, and one it lists FAILED at the record's commit; and each node whose lease ended unreleased as {@code lease-ended}, whose packages are not known. A node that
      * runs the records is behind on nothing; a store that cannot read them is 500 naming why.
      */
     @Test
@@ -617,6 +617,8 @@ class AdminServerDeployTest {
         up.put("node-1", List.of(new NodePackage("old", "0.9.0", "old", "d".repeat(40), at, DeployedPackage.State.RUNNING, List.of()),
                 new NodePackage("shop", "1.0.0", "shop", shopBefore, at, DeployedPackage.State.RUNNING, List.of("the commit cannot be read"))));
         up.put("node-3", List.of(new NodePackage("mail", "2.0.0", "mail", mail, at, DeployedPackage.State.RUNNING, List.of()),
+                new NodePackage("shop", "1.1.0", "shop", shopNow, at, DeployedPackage.State.RUNNING, List.of())));
+        up.put("node-5", List.of(new NodePackage("mail", "2.0.0", "mail", mail, at, DeployedPackage.State.FAILED, List.of("the step 'fill' cannot be built")),
                 new NodePackage("shop", "1.1.0", "shop", shopNow, at, DeployedPackage.State.RUNNING, List.of())));
         Listings listings = new Listings(records, up, new TreeSet<>(List.of("node-2")));
         InMemoryDeploymentStore rows = new InMemoryDeploymentStore();
@@ -641,7 +643,9 @@ class AdminServerDeployTest {
         assertEquals(new JsonObject().put("items", new JsonArray()
                 .add(new JsonObject().put("node", "node-1").put("state", "up").put("behind", behind))
                 .add(new JsonObject().put("node", "node-2").put("state", "lease-ended").put("behind", null))
-                .add(new JsonObject().put("node", "node-3").put("state", "up").put("behind", new JsonArray()))), a.json());
+                .add(new JsonObject().put("node", "node-3").put("state", "up").put("behind", new JsonArray()))
+                .add(new JsonObject().put("node", "node-5").put("state", "up").put("behind", new JsonArray().add(new JsonObject().put("package", "mail")
+                        .put("version", "2.0.0").put("runs", null).put("why", new JsonArray().add("the step 'fill' cannot be built")))))), a.json());
 
         int unreadable = serve(Optional.of(deployments(tmp.resolve("node-4"), answering.apply(Future.failedFuture(new IllegalStateException("connection reset by peer"))), true)));
         Answer failed = request(unreadable, HttpMethod.GET, "/admin/nodes", AUTH, null);
