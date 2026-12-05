@@ -20,11 +20,11 @@ export type FlowContext = Omit<ServedContext, 'partial'> & { partial?: boolean; 
 
 /**
  * Where the node takes requests: its environment, its advertised origin, and the HTTP prefix of each scheme that has one; and
- * how each adapter that receives takes messages.
+ * how each component the node names takes messages, null for one that does not tell (it does not receive in rounds).
  */
 export interface FlowIngress extends NodeIngress {
   prefixes: Record<string, string>;
-  modes: Record<string, ReceiveMode>;
+  modes: Record<string, ReceiveMode | null>;
 }
 
 /**

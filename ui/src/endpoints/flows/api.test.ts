@@ -91,7 +91,7 @@ describe('httpFlowsApi', () => {
       { scheme: 'older', httpPrefix: null, settings },
     ];
     const send = vi.fn(async () => answer(200, { environment: 'dev', httpOrigin: 'http://localhost:8080', items }));
-    expect(await httpFlowsApi(send).ingress()).toEqual({ environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: { http: 'listens', sftp: 'rounds' } });
+    expect(await httpFlowsApi(send).ingress()).toEqual({ environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: { http: 'listens', sftp: 'rounds', legacy: null } });
     expect(send).toHaveBeenCalledWith('/admin/components', expect.anything());
     expect(await httpFlowsApi(async () => answer(502, { error: 'down' })).ingress()).toBeUndefined();
   });
