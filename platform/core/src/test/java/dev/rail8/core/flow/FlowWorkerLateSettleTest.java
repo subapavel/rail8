@@ -578,6 +578,27 @@ class FlowWorkerLateSettleTest {
     }
 
     /**
+     * A fast path that fails on every try for its whole window is given up. A try that landed unseen may have leased the key's next
+     * row here, so the key goes back to the claim: the chain's end claims at once, the tick being an hour.
+     */
+    @Test
+    void aFastPathGivenUpClaimsAtItsChainsEnd() {
+        queued("K");
+        queued("K");
+        queue.failAll("take", new IllegalStateException("the database is away"));
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP), RETRY, Duration.ofHours(1));
+        gate.open();
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the fast path failed: " + queue.calls);
+        long claims = queue.count("claim");
+
+        passWindow();
+        until(() -> w.unsettled() == 0, () -> "given up: " + queue.calls);
+        assertEquals(1, giveUpWarnings().size(), logs.all().toString());
+        until(() -> queue.count("claim") > claims, () -> "the chain's end claims: " + queue.calls);
+    }
+
+    /**
      * A complete whose answer is lost after it landed: the try sent again finds the row gone and answers stale, logged at INFO and
      * not counted as a stale settle. The message ran once.
      */
@@ -669,7 +690,8 @@ class FlowWorkerLateSettleTest {
 
     /**
      * A fast path whose answer is lost after it landed, and whose next item is held before the call is sent again: that call answers
-     * stale, logged at INFO and not counted.
+     * stale, logged at INFO and not counted. The key goes back to the claim at the chain's end, and the lease-end wake claims once
+     * more, for an earlier send may have leased a row to this worker unseen.
      */
     @Test
     void aStaleAnswerToAFastPathSentAgainIsNotCounted() {
@@ -689,6 +711,34 @@ class FlowWorkerLateSettleTest {
         assertEquals(List.of(0L, 1L), List.of(w.staleSettles(), w.resentSettles()), "the stale answer to a call sent again is not counted");
         assertEquals(1, logs.at(Level.INFO, "an earlier send may have landed").size(), logs.all().toString());
         assertEquals(1, gate.entered(), "the held item did not run");
+        until(() -> queue.count("claim") == 2, () -> "the chain's end claims, the key back with the claim: " + queue.calls);
+
+        rt.clock().advance(LEASE);
+        until(() -> queue.count("claim") == 3, () -> "the lease-end wake claims, an earlier send may have leased a row here: " + queue.calls);
+    }
+
+    /**
+     * The item a fast path sent again takes is leased from that call's send: its answer, withheld while the clock passes a lease,
+     * hands out an item whose lease has run out, and its completion is logged as late.
+     */
+    @Test
+    void anItemTakenByAFastPathSentAgainIsLeasedFromThatCallsSend() {
+        queued("K");
+        String next = queued("K");
+        queue.loseNext("take", new IllegalStateException("the connection was lost before the answer"));
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP), RETRY, Duration.ofHours(1));
+        gate.open();
+        w.start();
+        until(() -> resendWarnings().size() == 1, () -> "the fast path's answer was lost: " + queue.calls);
+        queue.answerLater("take");
+        rt.clock().advance(Duration.ofSeconds(1));
+        until(() -> queue.holding("take"), () -> "the call sent again reached the rows: " + queue.calls);
+
+        rt.clock().advance(LEASE.plusSeconds(1));
+        queue.release("take");
+        until(() -> rows.size() == 0 && w.unsettled() == 0, () -> "the next item ran in the chain: " + queue.calls);
+        assertEquals(2, gate.entered(), "each message ran once");
+        assertEquals(1, lateWarnings().stream().filter(l -> l.contains("message " + next + " ")).count(), "the taken item was late: " + logs.all());
     }
 
     /**
@@ -719,7 +769,8 @@ class FlowWorkerLateSettleTest {
         assertEquals(2, gate.entered(), "each message ran once");
         WorkQueue.Item taken = queue.handedOut.getLast();
         assertEquals(List.of(next, 1), List.of(taken.messageId(), taken.attempts()), "its first hand-out: " + taken);
-        assertEquals("row", queue.calls.getLast(), "the stopped worker completes it plainly, taking nothing: " + queue.calls);
+        List<String> after = queue.calls.subList(queue.calls.lastIndexOf("take") + 1, queue.calls.size());
+        assertEquals(List.of("row"), after.stream().filter(c -> !c.equals("claim")).toList(), "the stopped worker completes it plainly, taking nothing: " + queue.calls);
         assertEquals(0, w1.staleSettles());
     }
 
