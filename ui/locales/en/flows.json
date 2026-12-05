@@ -298,6 +298,8 @@
   "flows.view.processSteps": "a process has its list of steps under steps",
   "flows.view.processes": "processes names each process with its steps",
   "flows.view.runsProcess": "runs process {process}",
+  "flows.view.schedule.refused": "the adapter ''{adapter}'' does not receive in rounds: only a sender whose adapter does takes a schedule",
+  "flows.view.schedule.required": "the adapter ''{adapter}'' receives in rounds: give the sender a schedule",
   "flows.view.schemaVersion": "schemaVersion is {version}, not 1 or 2",
   "flows.view.schemaVersion.readOnly": "schemaVersion is {version}, not 1 or 2: the editor shows this flow read-only",
   "flows.view.secondDocument": "the file holds a second document, which the node does not read",

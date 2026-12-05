@@ -104,7 +104,8 @@ export function httpFlowsApi(send: typeof fetch = uiFetch): FlowsApi {
       try {
         const { environment, httpOrigin, items } = (await (await call('/admin/components', { signal })).json()) as NodeComponents;
         const prefixes = Object.fromEntries(items.flatMap((c) => (c.httpPrefix === null ? [] : [[c.scheme, c.httpPrefix]])));
-        return { environment, httpOrigin, prefixes };
+        const modes = Object.fromEntries(items.flatMap((c) => (c.receiveMode == null ? [] : [[c.scheme, c.receiveMode]])));
+        return { environment, httpOrigin, prefixes, modes };
       } catch {
         return undefined;
       }

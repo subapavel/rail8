@@ -204,6 +204,7 @@ const SCENES = {
   'endpoint-sftp-in-polling-cs': [...endpointOf('invoice-files'), tab('Polling'), speak('Čeština')],
   flow: orders,
   'flow-named': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out')],
+  'flow-named-problems': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Show the problems')],
   'flow-de': [...orders, speak('Deutsch')],
   'flow-cs': [...orders, speak('Čeština')],
   'flow-ru': [...orders, speak('Русский')],

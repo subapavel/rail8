@@ -921,6 +921,14 @@ public final class Deployments {
         return components.get(scheme) instanceof AdapterComponent adapter ? adapter.description().receive().map(ReceiveSide::exchange) : Optional.empty();
     }
 
+    /**
+     * How the receive side of the adapter of {@code scheme} takes messages, which decides whether a flow on it gives a schedule;
+     * empty for a legacy component, for an adapter that does not receive, and for no component.
+     */
+    public Optional<Mode> receiveMode(String scheme) {
+        return components.get(scheme) instanceof AdapterComponent adapter ? adapter.receiveMode() : Optional.empty();
+    }
+
     /** The forms of every component the node serves, by scheme in name order. */
     public SortedMap<String, Forms> forms() {
         SortedMap<String, Forms> all = new TreeMap<>();

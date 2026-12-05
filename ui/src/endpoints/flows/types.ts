@@ -1,4 +1,5 @@
 import type { FlowContext as ServedContext } from '../files/flowFiles';
+import type { ReceiveMode } from '../api';
 import type { NodeIngress } from '../inbound';
 import type { SettingsDescription, SettingsField } from '../settings';
 
@@ -17,9 +18,13 @@ export type ServedSteps = { type: string; configSchema: unknown }[] | { missing:
  */
 export type FlowContext = Omit<ServedContext, 'partial'> & { partial?: boolean; steps: ServedSteps | undefined; ingress?: FlowIngress };
 
-/** Where the node takes requests: its environment, its advertised origin, and the HTTP prefix of each scheme that has one. */
+/**
+ * Where the node takes requests: its environment, its advertised origin, and the HTTP prefix of each scheme that has one; and
+ * how each adapter that receives takes messages.
+ */
 export interface FlowIngress extends NodeIngress {
   prefixes: Record<string, string>;
+  modes: Record<string, ReceiveMode>;
 }
 
 /**
