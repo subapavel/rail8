@@ -121,7 +121,8 @@ export function pictureFlows(): FlowsApi {
     read: async (path) => ({ file: { path, text: FLOWS[path] ?? '', editable: FLOWS[path] === INVOICE_OUT, context }, etag: '"1"' }),
     save: refused,
     steps: async () => [],
-    ingress: async () => undefined,
+    // a node that names no HTTP prefix and whose sftp adapter receives in rounds: the flow of schemaVersion 2 gives its sender no schedule
+    ingress: async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: { sftp: 'rounds' } }),
   };
 }
 

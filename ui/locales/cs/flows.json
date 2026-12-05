@@ -298,6 +298,8 @@
   "flows.view.processSteps": "proces má svůj seznam kroků pod steps",
   "flows.view.processes": "processes uvádí každý proces s jeho kroky",
   "flows.view.runsProcess": "spouští proces {process}",
+  "flows.view.schedule.refused": "adaptér „{adapter}“ nepřijímá v kolech: plán má jen odesílatel, jehož adaptér v kolech přijímá",
+  "flows.view.schedule.required": "adaptér „{adapter}“ přijímá v kolech: dejte odesílateli plán",
   "flows.view.schemaVersion": "schemaVersion je {version}, ne 1 ani 2",
   "flows.view.schemaVersion.readOnly": "schemaVersion je {version}, ne 1 ani 2: editor zobrazuje tento tok jen pro čtení",
   "flows.view.secondDocument": "soubor obsahuje druhý dokument, který uzel nečte",
