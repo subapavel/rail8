@@ -312,8 +312,10 @@ export function Shell({ screens, start, find }: ShellProps) {
             }}
             menuItemRender={(item, dom, { collapsed: folded }) => (
               // Each item keeps its screen's name for assistive technology while the collapsed menu hides the text, and the
-              // item of the shown tab's screen is marked for it, as it is marked on screen.
+              // item of the shown tab's screen is marked for it, as it is marked on screen. The tooltip opens over the whole
+              // width of the item, not only over its name.
               <span
+                className="rail8-menu-entry"
                 ref={(span) => {
                   const entry = span?.closest('li');
                   if (item.name) entry?.setAttribute('aria-label', item.name);

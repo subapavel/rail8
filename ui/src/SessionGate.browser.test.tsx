@@ -246,7 +246,9 @@ describe('a screen the caller may not open', () => {
     await expect.element(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
     await expect.element(menuItem('Mappings')).toHaveAttribute('aria-disabled', 'true');
     await expect.element(menuItem('Messages')).not.toHaveAttribute('aria-disabled', 'true');
-    await menuItem('Mappings').hover();
+    // anywhere on the item, past the end of its name too, says why
+    const { width, height } = menuItem('Mappings').element().getBoundingClientRect();
+    await menuItem('Mappings').hover({ position: { x: width - 16, y: height / 2 } });
     await expect.element(page.getByRole('tooltip')).toHaveTextContent('Needs the role developer or administrator');
 
     await button('Quick open').click();
