@@ -399,7 +399,7 @@ check_quickstart() {
   # New flow, and the endpoint a call of a flow creates: a file that does not exist is written once, never over itself
   create() { curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'Sec-Fetch-Site: same-origin' -H 'Content-Type: application/json' -H 'If-None-Match: *' --data-binary "$2" "localhost:5173/files/$1"; }
   local new_flow new_endpoint body first again
-  new_flow=$(jq -n '{text: "schemaVersion: 1\nkind: flow\nid: audit\nversion: 0.1.0\nfrom:\n  endpoint: http-in\ndelivery:\n  mode: sync\nlimits:\n  maxBodyBytes: 1048576\nsteps:\n  - type: to\n    endpoint: partner-domestic\n"}')
+  new_flow=$(jq -n '{text: "schemaVersion: 1\nkind: flow\ntitle: Audit\nid: audit\nversion: 0.1.0\nfrom:\n  endpoint: http-in\ndelivery:\n  mode: sync\nlimits:\n  maxBodyBytes: 1048576\nsteps:\n  - type: to\n    endpoint: partner-domestic\n"}')
   new_endpoint=$(jq -n '{text: "schemaVersion: 1\nkind: endpoint\nid: call-audit\nscheme: direct\ndirection: out\nconfig:\n  address: /audit\n"}')
   for file in flows/demo/flows/audit.yaml endpoints/demo/endpoints/call-audit.yaml; do
     body=$new_flow; [ "${file%%/*}" = endpoints ] && body=$new_endpoint

@@ -14,6 +14,7 @@ const page = { 'sec-fetch-site': 'same-origin', origin: 'http://localhost:5173' 
 const caller = `# calls the partner flow
 schemaVersion: 1
 kind: flow
+title: Caller
 id: caller
 version: 0.1.0
 from: { endpoint: http-in }
@@ -25,6 +26,7 @@ steps:
 `;
 const partner = `schemaVersion: 1
 kind: flow
+title: Partner
 id: partner
 version: 0.1.0
 from: { endpoint: partner-in }

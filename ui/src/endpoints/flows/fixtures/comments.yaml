@@ -1,6 +1,7 @@
 # a flow with comments in every place
 schemaVersion: 1 # the file format
 kind: flow
+title: Commented # its id
 id: commented # its id
 version: 0.1.0
 from: # where messages arrive

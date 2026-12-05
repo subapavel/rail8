@@ -5,9 +5,12 @@ import { MountedModal } from '../MountedModal';
 import { PackagesError, type PackagesApi } from './api';
 import { refusedIn } from './refusals';
 import { newPackageBodyOf } from './rules';
+import { freeSlug } from '../titles';
 
 export interface NewPackageDialogProps {
   api: PackagesApi;
+  /** The folders and the package names of the working folder's packages, which the new package's are kept free of. */
+  taken: ReadonlySet<string>;
   /** Given the folder of the new package, which the screen then opens in its tab. */
   onPackage: (repository: string) => void;
   /** Called after every new package put in place, so the list reads the working folder again. */
@@ -18,30 +21,32 @@ export interface NewPackageDialogProps {
 type Shown = { kind: 'asking' } | { kind: 'making' } | { kind: 'refused'; error: string; output?: string } | { kind: 'made'; repository: string; problem: string };
 
 /**
- * The dialog of New package: the repository's name, which names the new folder of the working folder, and the
- * package's name, each saying as the author types why it is refused. Create makes the package there, a git repository
- * of its own with its first commit; nothing closes the dialog meanwhile. A new package closes the dialog and opens its
- * tab. One whose state could not be read stays in place, and the dialog says why. A refusal says why, with what git
- * said. The dialog says that a deployed environment needs the repository on the git host first.
+ * The dialog of New package: it asks for the package's title, saying as the author types why it is refused, and makes
+ * from it the folder of the working folder the package goes in and the package's name: the title's slug, free of the
+ * folders and names in `taken`. Create makes the package there, a git repository of its own with its first commit;
+ * nothing closes the dialog meanwhile. A new package closes the dialog and opens its tab. One whose state could not be
+ * read stays in place, and the dialog says why. A refusal says why, with what git said, and keeps the title to change.
+ * The dialog says that a deployed environment needs the repository on the git host first.
  */
-export function NewPackageDialog({ api, onPackage, onMade, onClose }: NewPackageDialogProps) {
-  const [repository, setRepository] = useState('');
-  const [name, setName] = useState('');
+export function NewPackageDialog({ api, taken, onPackage, onMade, onClose }: NewPackageDialogProps) {
+  const [title, setTitle] = useState('');
   const [shown, setShown] = useState<Shown>({ kind: 'asking' });
   const ids = useId();
   const texts = useText();
   const { t, rich } = texts;
   const making = shown.kind === 'making';
-  // each field's own refusal: the other field is given a name the rule takes, so only this one's is found
-  const repositoryError = repository === '' ? null : newPackageBodyOf({ repository, name: 'x' });
-  const nameError = name === '' ? null : newPackageBodyOf({ repository: 'x', name });
-  const ready = !making && !('error' in newPackageBodyOf({ repository, name }));
+  // the title as written: without the spaces at its ends, which the author may type on the way
+  const trimmed = title.trim();
+  // the folder and the package's name, one slug for both
+  const made = freeSlug(trimmed, taken);
+  const titleError = trimmed === '' ? null : newPackageBodyOf({ repository: 'x', name: 'x', title: trimmed });
+  const ready = !making && !('error' in newPackageBodyOf({ repository: made, name: made, title: trimmed }));
 
   const create = async () => {
     if (!ready) return;
     setShown({ kind: 'making' });
     try {
-      const answer = await api.create(repository, name);
+      const answer = await api.create(made, made, trimmed);
       onMade();
       if (answer.package !== null) {
         onClose();
@@ -108,41 +113,23 @@ export function NewPackageDialog({ api, onPackage, onMade, onClose }: NewPackage
             }
           />
         )}
-        <Form layout="vertical" requiredMark>
+        <Form layout="vertical" requiredMark onFinish={() => void create()}>
           <Form.Item
-            label={t('packages.repository')}
-            htmlFor={`${ids}-repository`}
-            required
-            validateStatus={repositoryError !== null && 'error' in repositoryError ? 'error' : undefined}
-            help={repositoryError !== null && 'error' in repositoryError ? refusedIn(texts, repositoryError) : t('packages.new.repository.help')}
-          >
-            <Input
-              id={`${ids}-repository`}
-              autoFocus
-              disabled={making}
-              spellCheck={false}
-              autoComplete="off"
-              placeholder="orders"
-              value={repository}
-              onChange={(event) => setRepository(event.target.value)}
-            />
-          </Form.Item>
-          <Form.Item
-            label={t('packages.new.name')}
-            htmlFor={`${ids}-name`}
+            label={t('packages.new.title')}
+            htmlFor={`${ids}-title`}
             required
             style={{ marginBottom: 0 }}
-            validateStatus={nameError !== null && 'error' in nameError ? 'error' : undefined}
-            help={nameError !== null && 'error' in nameError ? refusedIn(texts, nameError) : t('packages.new.name.help')}
+            validateStatus={titleError !== null && 'error' in titleError ? 'error' : undefined}
+            help={titleError !== null && 'error' in titleError ? refusedIn(texts, titleError) : t('packages.new.title.help')}
           >
             <Input
-              id={`${ids}-name`}
+              id={`${ids}-title`}
+              autoFocus
               disabled={making}
-              spellCheck={false}
               autoComplete="off"
-              placeholder="orders"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
+              placeholder={t('packages.new.title.placeholder')}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
             />
           </Form.Item>
         </Form>

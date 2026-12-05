@@ -1,6 +1,7 @@
 # The check of an order, called on direct /check: sent to the partner through acme/erp/rest, its reply the answer.
 schemaVersion: 2
 kind: flow
+title: Check
 id: check
 version: 0.1.0
 from:

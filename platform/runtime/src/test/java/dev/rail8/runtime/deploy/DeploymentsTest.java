@@ -356,6 +356,36 @@ class DeploymentsTest {
                 "the at-least-once worker was started: it polls on its timer, as worker " + NODE + " (the node id): " + queue.claims());
     }
 
+    /**
+     * The node keeps each flow's title and its package's as the deployed files have them; a redeploy that renames both lists
+     * the new titles.
+     */
+    @Test
+    void theNodeKeepsTheTitlesOfTheDeployedFiles() throws Exception {
+        PackageDraft shop = shop("shop");
+        shop.manifest().put("title", "Shop orders");
+        shop.flowDoc("orders").put("title", "Orders from the shop");
+
+        DeployedPackage first = deploy(shop);
+
+        assertEquals(Optional.of("Shop orders"), first.title());
+        assertEquals(Map.of("shop/orders", "Orders from the shop", "shop/audit", "Flow audit", "shop/ping", "Flow ping"), titles(deployments.flows()));
+
+        shop.manifest().put("title", "Shop");
+        shop.flowDoc("orders").put("title", "Orders");
+        DeployedPackage renamed = deploy(shop);
+
+        assertEquals(Optional.of("Shop"), renamed.title());
+        assertEquals("Orders", titles(deployments.flows()).get("shop/orders"));
+        assertEquals(Optional.of("Shop"), deployments.packages().getFirst().title());
+    }
+
+    static Map<String, String> titles(List<DeployedFlow> flows) {
+        Map<String, String> titles = new HashMap<>();
+        for (DeployedFlow f : flows) titles.put(f.id(), f.title());
+        return titles;
+    }
+
     @Test
     void theNodeBuildsEachConsumerOverAnEntryOfItsFlow() throws Exception {
         deploy(shop("shop"));

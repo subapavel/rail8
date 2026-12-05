@@ -444,10 +444,10 @@ export interface PackagesApi {
   clone(address: string): Promise<CloneAnswer>;
   /**
    * Makes a new package: the new folder `repository` of the working folder, a clone of its own on `main` whose first
-   * commit, with the author's own git identity, holds `package.yaml` naming `name` at version 0.1.0, `package.lock`
+   * commit, with the author's own git identity, holds `package.yaml` naming `name`, titled `title`, at version 0.1.0, `package.lock`
    * with no dependency and `.gitattributes`. It adds no remote. An entry of that name is never written into.
    */
-  create(repository: string, name: string): Promise<NewPackageAnswer>;
+  create(repository: string, name: string, title: string): Promise<NewPackageAnswer>;
   /**
    * Pins the package's dependencies: once it has checked under the working folder's lock that `package.yaml`,
    * `package.lock` and each candidate are still what the author saw, it runs `rail8 lock`, which writes `package.lock`.
@@ -555,7 +555,7 @@ export function httpPackagesApi(send: typeof fetch = uiFetch): PackagesApi {
     discard: (repository, body) => post<DiscardAnswer>(of(repository, '/discard'), body),
     deploy: (repository, body) => post<DeployAnswer>(of(repository, '/deploy'), body),
     clone: (address) => post<CloneAnswer>('/git/clone', { address }),
-    create: (repository, name) => post<NewPackageAnswer>('/git/packages', { repository, name }),
+    create: (repository, name, title) => post<NewPackageAnswer>('/git/packages', { repository, name, title }),
     lock: (repository, body) => post<LockAnswer>(of(repository, '/lock'), body),
     fetch: (repository) => post<FetchAnswer>(of(repository, '/fetch'), {}),
     pull: (repository, body) => post<PullAnswer>(of(repository, '/pull'), body),

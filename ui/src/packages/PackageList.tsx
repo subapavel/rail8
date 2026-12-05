@@ -25,6 +25,9 @@ type Result = { kind: 'reading' } | { kind: 'failed'; message: string } | { kind
 
 /** The name a row goes by: its package's name, or its folder's when `package.yaml` cannot be read. */
 const nameOf = (row: PackageRow) => row.package?.name ?? row.repository;
+/** The folders and package names a new package's are kept free of: those of the packages listed, none before the list is read. */
+const takenOf = (result: Result): ReadonlySet<string> =>
+  new Set(result.kind === 'read' ? result.list.packages.flatMap((row) => [row.repository, ...(row.package === null ? [] : [row.package.name])]) : []);
 
 /** Whether the row's folder, package name or description holds `term`, which is lower case; every row holds the empty term. */
 const holds = (row: PackageRow, term: string) =>
@@ -215,7 +218,7 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
       extra={writable === undefined ? [refreshButton] : [refreshButton, getButton(writable), newButton(writable)]}
     >
       {body}
-      {making && <NewPackageDialog api={api} onMade={refresh} onPackage={(repository) => onOpen(repository, true)} onClose={() => setMaking(false)} />}
+      {making && <NewPackageDialog api={api} taken={takenOf(result)} onMade={refresh} onPackage={(repository) => onOpen(repository, true)} onClose={() => setMaking(false)} />}
       {getting && <GetPackageDialog api={api} onCloned={refresh} onPackage={(repository) => onOpen(repository, true)} onClose={() => setGetting(false)} />}
     </Page>
   );

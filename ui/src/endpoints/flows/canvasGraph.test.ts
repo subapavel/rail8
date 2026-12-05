@@ -7,6 +7,7 @@ const en = textsIn('en');
 
 const flow = view(`schemaVersion: 1
 kind: flow
+title: Invoices
 id: invoices
 from: { endpoint: incoming }
 steps:
@@ -65,6 +66,7 @@ describe('the flow canvas graph', () => {
   it('draws the final send directly to the receiver with the append action, and keeps fan-out receiver IDs distinct', () => {
     const picture = view(`schemaVersion: 1
 kind: flow
+title: Dispatch
 id: dispatch
 from: { endpoint: in }
 steps:
@@ -92,6 +94,7 @@ describe('the flow canvas graph of a flow of schemaVersion 2', () => {
   it('draws each receiver by its connection and adapter, and a direct call by the flow it calls', () => {
     const picture = view(`schemaVersion: 2
 kind: flow
+title: Invoices
 id: invoices
 from: { adapter: sftp, connection: billing/sftp }
 steps:
@@ -109,6 +112,7 @@ describe('the flow canvas graph in another language', () => {
   it('names the edge to a receiver that ends the flow in the language of the view', () => {
     const ending = (language: 'en' | 'cs') => canvasGraph(view(`schemaVersion: 1
 kind: flow
+title: Orders
 id: orders
 from: { endpoint: incoming }
 steps:

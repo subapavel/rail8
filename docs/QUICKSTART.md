@@ -180,9 +180,10 @@ offered by Insert step here or Add step also include Call a flow: choose `order-
 endpoint whose address that flow serves. A flow whose address no endpoint of the package names gets one,
 `call-<flow id>.yaml`, written before the step is added; Cancel leaves it in place. The connection's menu also marks where a
 simulation starts and ends: with both marked in one list of steps, the start before the end, Open simulation takes a body, attachments, properties
-and headers, and runs nothing. **New flow**, in the corner of the Flows card of `demo`'s **Artifacts**, writes a new
-flow file with one step, such as `demo/flows/audit.yaml` arriving at `http-in` and sending to `partner-domestic`, and
-opens it; it never writes over an existing file.
+and headers, and runs nothing. **New flow**, in the corner of the Flows card of `demo`'s **Artifacts**, asks for the flow's
+title, such as `Audit`, and writes a new flow file with one step, such as `demo/flows/audit.yaml` arriving at `http-in`
+and sending to `partner-domestic`, and opens it; the id and the file's name are made from the title, and it never writes
+over an existing file.
 
 The node migrates its database itself and serves `/health` on `localhost:8081`. Postgres is published on the host's
 loopback port 5432; if that is taken, prefix the `up` with `RAIL8_PG_HOST_PORT=55432`. Without the key the node exits

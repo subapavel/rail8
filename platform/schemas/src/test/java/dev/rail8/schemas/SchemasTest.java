@@ -6,7 +6,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.List;
+import java.util.Set;
 
+import static java.util.stream.Collectors.toSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -49,6 +51,7 @@ class SchemasTest {
         Schemas.Report r = Schemas.FLOW.validate(Documents.yaml("""
                 schemaVersion: 1
                 kind: flow
+                title: Ping
                 id: ping
                 version: 1.0.0
                 from: { endpoint: http-in }
@@ -62,6 +65,33 @@ class SchemasTest {
     }
 
     /**
+     * A title counts characters, not UTF-16 units: 100 characters outside the BMP pass in a flow and in a package.yaml, and 101
+     * are refused at {@code /title}.
+     */
+    @Test
+    void aTitleHoldsAHundredCharactersCountedAsCodePoints() {
+        String hundred = "\uD83D\uDCE6".repeat(100);
+        String flow = """
+                schemaVersion: 2
+                kind: flow
+                title: "%s"
+                id: ping
+                version: 1.0.0
+                from: { adapter: http, settings: { address: /in } }
+                delivery: { mode: sync }
+                limits: { maxBodyBytes: 1024 }
+                steps:
+                  - { type: to, name: out, adapter: http, connection: eshop/rest }
+                """;
+        String pkg = "schemaVersion: 1\nkind: package\ntitle: \"%s\"\nname: p\nversion: 1.0.0\n";
+
+        assertTrue(Schemas.FLOW.validate(Documents.yaml(flow.formatted(hundred))).valid());
+        assertTrue(Schemas.PACKAGE.validate(Documents.yaml(pkg.formatted(hundred))).valid());
+        assertEquals(Set.of("/title"), Schemas.FLOW.validate(Documents.yaml(flow.formatted(hundred + "x"))).problems().stream().map(Schemas.Problem::path).collect(toSet()));
+        assertEquals(Set.of("/title"), Schemas.PACKAGE.validate(Documents.yaml(pkg.formatted(hundred + "x"))).problems().stream().map(Schemas.Problem::path).collect(toSet()));
+    }
+
+    /**
      * A keyed flow states nothing about failures: it always stops behind a message that failed for good. A flow that still sets
      * {@code onFailure}, to any value, is refused at the key's own path.
      */
@@ -70,6 +100,7 @@ class SchemasTest {
         String flow = """
                 schemaVersion: 1
                 kind: flow
+                title: Orders
                 id: orders
                 version: 1.0.0
                 from: { endpoint: http-in }
@@ -97,6 +128,7 @@ class SchemasTest {
             Schemas.Report r = Schemas.FLOW.validate(Documents.yaml("""
                     schemaVersion: 1
                     kind: flow
+                    title: Ping
                     id: ping
                     version: 1.0.0
                     from: { endpoint: http-in }
@@ -114,6 +146,7 @@ class SchemasTest {
         Schemas.Report r = Schemas.FLOW.validate(Documents.yaml("""
                 schemaVersion: 1
                 kind: flow
+                title: Ping
                 id: ping
                 version: 1.0.0
                 from: { endpoint: http-in }
@@ -131,6 +164,7 @@ class SchemasTest {
         Schemas.Report r = Schemas.FLOW.validate(Documents.yaml("""
                 schemaVersion: 1
                 kind: flow
+                title: Ping
                 id: ping
                 version: 1.0.0
                 from: { endpoint: http-in }
@@ -154,6 +188,7 @@ class SchemasTest {
         Schemas.Report r = Schemas.FLOW.validate(Documents.yaml("""
                 schemaVersion: 1
                 kind: flow
+                title: Ping
                 id: ping
                 version: 1.0.0
                 from: { endpoint: http-in }

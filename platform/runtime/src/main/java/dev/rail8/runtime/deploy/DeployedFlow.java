@@ -8,6 +8,7 @@ import java.util.Optional;
  * queue items — and what it was deployed from.
  *
  * @param id the qualified id, {@code <package>/<flow>}
+ * @param title the flow's title as its file at the deployed commit gives it
  * @param pkg the package's name
  * @param packageVersion the package's version
  * @param commit the commit its package was deployed from when the flow was built: a flow a redeploy kept, its files unchanged,
@@ -19,7 +20,7 @@ import java.util.Optional;
  * @param state whether the flow runs
  * @since 0.1
  */
-public record DeployedFlow(String id, String pkg, String packageVersion, Optional<String> commit, String flowVersion, String delivery,
+public record DeployedFlow(String id, String title, String pkg, String packageVersion, Optional<String> commit, String flowVersion, String delivery,
                            String hash, State state) {
 
     /**
@@ -32,6 +33,7 @@ public record DeployedFlow(String id, String pkg, String packageVersion, Optiona
 
     public DeployedFlow {
         Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(title, "title");
         Objects.requireNonNull(commit, "commit");
         Objects.requireNonNull(hash, "hash");
         Objects.requireNonNull(state, "state");

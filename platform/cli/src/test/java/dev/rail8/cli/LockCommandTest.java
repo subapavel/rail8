@@ -161,13 +161,13 @@ class LockCommandTest {
     void namesThatAreYamlKeywordsRoundTripAsStrings() throws Exception {
         Path deps = tmp.resolve("deps");
         Path nul = copy("common", deps.resolve("null-pkg"));
-        Files.writeString(nul.resolve("package.yaml"), "schemaVersion: 1\nkind: package\nname: \"null\"\nversion: 1.0.0\ndependencies: []\n");
+        Files.writeString(nul.resolve("package.yaml"), "schemaVersion: 1\nkind: package\ntitle: \"Null\"\nname: \"null\"\nversion: 1.0.0\ndependencies: []\n");
         DepsFixture.commit(nul);
         Path tru = copy("common", deps.resolve("true-pkg"));
-        Files.writeString(tru.resolve("package.yaml"), "schemaVersion: 1\nkind: package\nname: \"true\"\nversion: 1.0.0\ndependencies: []\n");
+        Files.writeString(tru.resolve("package.yaml"), "schemaVersion: 1\nkind: package\ntitle: \"True\"\nname: \"true\"\nversion: 1.0.0\ndependencies: []\n");
         DepsFixture.relabel(tru, "true 1.0.0");
         Path app = copy("common", deps.resolve("app"));
-        Files.writeString(app.resolve("package.yaml"), "schemaVersion: 1\nkind: package\nname: app\nversion: 1.0.0\ndependencies:\n"
+        Files.writeString(app.resolve("package.yaml"), "schemaVersion: 1\nkind: package\ntitle: App\nname: app\nversion: 1.0.0\ndependencies:\n"
                 + "  - { name: \"true\", version: 1.0.0 }\n  - { name: \"null\", version: 1.0.0 }\n");
         List<String> before = Package.load(app).problems();   // the lock is missing, nothing else
         assertTrue(before.stream().noneMatch(p -> p.startsWith("package.yaml at ")), "fixture: the quoted keyword names pass package.yaml's schema: " + before);

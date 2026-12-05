@@ -5,6 +5,7 @@ import { layout, type Block } from './layout';
 import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, UNDESCRIBED, type StepType } from './steps';
 import { inboundAddress } from '../inbound';
 import type { Texts } from '../../language';
+import { MAX_TITLE, titleRule } from '../../titles';
 import type { FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, StepField, StepForm } from './types';
 
 /** The most nodes drawn, rules listed on a route's node, names listed in `runsAs`, processes inside each other, and the deepest path. */
@@ -260,6 +261,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const settings: StepForm = { path: [], settings: settingsOf(flowFields), values: flow };
   const found = new Set(problems.map((p) => pointer(p.path)));
   problems.push(...checkFields(texts, flowFields, flow, []).filter((p) => !found.has(pointer(p.path))));
+  const titleProblem = typeof flow.title === 'string' && flow.title !== '' ? titleRule(flow.title) : null;
+  if (titleProblem !== null && !found.has(pointer(['title']))) problems.push({ path: ['title'], message: t(`flows.view.title.${titleProblem}`, { max: MAX_TITLE }) });
   // the sender's schedule: given exactly when the node says its adapter receives in rounds
   if (named && isRecord(flow.from) && typeof flow.from.adapter === 'string') {
     const adapter = flow.from.adapter;

@@ -119,7 +119,7 @@ class DeploymentsSftpLoginTest {
         JsonObject system = new JsonObject().put("schemaVersion", 1).put("kind", "system").put("partner", "acme").put("name", "drop")
                 .put("connections", new JsonObject().put("inbox", new JsonObject().put("adapter", "sftp"))
                         .put("rest", new JsonObject().put("adapter", Doors.SCHEME)));
-        JsonObject flow = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("id", "feed").put("version", "1.0.0")
+        JsonObject flow = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("title", "Feed").put("id", "feed").put("version", "1.0.0")
                 .put("from", new JsonObject().put("adapter", "sftp").put("connection", "acme/drop/inbox")
                         .put("settings", new JsonObject().put("dir", "/inbox")).put("schedule", new JsonObject().put("every", "1s")))
                 .put("delivery", new JsonObject().put("mode", "at-most-once")).put("limits", new JsonObject().put("maxBodyBytes", 4096))

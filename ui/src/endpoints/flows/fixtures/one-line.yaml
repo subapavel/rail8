@@ -1,5 +1,6 @@
 schemaVersion: 1
 kind: flow
+title: One line
 id: one-line
 version: 0.1.0
 from: { endpoint: http-in }

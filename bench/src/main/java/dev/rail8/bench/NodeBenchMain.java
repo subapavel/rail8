@@ -692,7 +692,7 @@ public final class NodeBenchMain {
      */
     static Map<String, byte[]> benchPackage(Options o, int echo) throws IOException {
         Map<String, byte[]> files = new TreeMap<>();
-        files.put("package.yaml", yaml(doc("package").put("name", "bench").put("version", "0.1.0")));
+        files.put("package.yaml", yaml(doc("package").put("title", "Bench").put("name", "bench").put("version", "0.1.0")));
         files.put("endpoints/in.yaml", yaml(doc("endpoint").put("id", "in").put("scheme", "http").put("direction", "in")
                 .put("config", new JsonObject().put("address", "/in"))));
         files.put("endpoints/partner.yaml", yaml(doc("endpoint").put("id", "partner").put("scheme", "http").put("direction", "out")
@@ -719,7 +719,7 @@ public final class NodeBenchMain {
 
     /** The flow {@code id} from the endpoint {@code from} through {@code steps}, as the run's scenario, recording and limits set it. */
     static JsonObject flow(Options o, String id, String from, JsonArray steps) {
-        return doc("flow").put("id", id).put("version", "0.1.0").put("from", new JsonObject().put("endpoint", from))
+        return doc("flow").put("title", "Bench " + id).put("id", id).put("version", "0.1.0").put("from", new JsonObject().put("endpoint", from))
                 .put("delivery", new JsonObject().put("mode", switch (o.scenario()) {
                     case SYNC -> "sync";
                     case AT_MOST_ONCE -> "at-most-once";

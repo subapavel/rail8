@@ -3,6 +3,7 @@ import { flowChanges } from './changes';
 
 const flow = (steps: string, extra = '') => `schemaVersion: 1
 kind: flow
+title: Orders
 id: orders
 version: 1.0.0
 from:
@@ -103,7 +104,7 @@ describe('flowChanges', () => {
 
   it('reads a change of comments, quoting or key order only as formatting', () => {
     const before = flow(named('jq', 'normalize', '    filter: .a\n'));
-    const after = `# the orders flow\nkind: "flow"\nschemaVersion: 1\nid: 'orders'\nversion: 1.0.0\ndelivery: { mode: sync }\nfrom: { endpoint: orders-in }\nsteps:\n  - name: normalize  # first\n    type: jq\n    filter: ".a"\n`;
+    const after = `# the orders flow\nkind: "flow"\ntitle: "Orders"\nschemaVersion: 1\nid: 'orders'\nversion: 1.0.0\ndelivery: { mode: sync }\nfrom: { endpoint: orders-in }\nsteps:\n  - name: normalize  # first\n    type: jq\n    filter: ".a"\n`;
 
     expect(flowChanges(before, after)).toMatchObject({ status: 'formatting', steps: [], settings: [] });
     expect(flowChanges(before, before).status).toBe('same');

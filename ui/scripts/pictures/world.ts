@@ -6,8 +6,8 @@ import { INVOICE_OUT } from './flows';
 /** The time the pictures are taken at: every age on the screens is told against it. */
 export const NOW = new Date('2026-11-23T10:00:00Z');
 
-const flow = (id: string, endpoint: string, steps: string) =>
-  `schemaVersion: 1\nkind: flow\nid: ${id}\nversion: 1.0.0\nfrom:\n  endpoint: ${endpoint}\ndelivery:\n  mode: sync\nlimits:\n  maxBodyBytes: 1048576\nsteps:\n${steps}`;
+const flow = (title: string, id: string, endpoint: string, steps: string) =>
+  `schemaVersion: 1\nkind: flow\ntitle: ${title}\nid: ${id}\nversion: 1.0.0\nfrom:\n  endpoint: ${endpoint}\ndelivery:\n  mode: sync\nlimits:\n  maxBodyBytes: 1048576\nsteps:\n${steps}`;
 const endpoint = (id: string, scheme: string, direction: string, address: string) =>
   `schemaVersion: 1\nkind: endpoint\nid: ${id}\nscheme: ${scheme}\ndirection: ${direction}\nconfig:\n  address: ${address}\n`;
 const test = (forFlow: string, send: string, reply: string) =>
@@ -28,11 +28,12 @@ const consumerOf = (name: string, commit: string, pinned: string) => ({
 });
 
 const ORDERS = flow(
+  'Orders to the ERP',
   'orders',
   'orders-in',
   '  - type: xsd\n    name: validate\n    schema: schemas/order.xsd\n  - type: xslt\n    name: toIdoc\n    stylesheet: flows/orders.xsl\n  - type: to\n    name: erp\n    endpoint: erp-out\n',
 );
-const INVOICES = flow('invoices', 'erp-in', '  - type: xslt\n    name: toPartner\n    stylesheet: flows/invoices.xsl\n  - type: to\n    name: partner\n    endpoint: partner-out\n');
+const INVOICES = flow('Invoices to the partner', 'invoices', 'erp-in', '  - type: xslt\n    name: toPartner\n    stylesheet: flows/invoices.xsl\n  - type: to\n    name: partner\n    endpoint: partner-out\n');
 /** The demo package's files as examples/demo holds them, by their paths within the package. */
 const DEMO: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob<string>('../../../examples/demo/**/*', { query: '?raw', import: 'default', eager: true })).map(([path, text]) => [path.slice('../../../examples/demo/'.length), text]),
@@ -68,13 +69,13 @@ const SEED: Seed = {
   clones: [
     {
       folder: 'orders',
-      manifest: 'schemaVersion: 1\nkind: package\nname: orders\nversion: 2.4.0\ndescription: Orders from the web shop to the ERP, and its invoices back.\ndependencies:\n  - name: common\n    version: 1.2.1\n  - name: customers\n    version: 1.0.0\n  - name: ledger\n    version: 2.0.0\n',
+      manifest: 'schemaVersion: 1\nkind: package\ntitle: Web shop orders\nname: orders\nversion: 2.4.0\ndescription: Orders from the web shop to the ERP, and its invoices back.\ndependencies:\n  - name: common\n    version: 1.2.1\n  - name: customers\n    version: 1.0.0\n  - name: ledger\n    version: 2.0.0\n',
       files: {
         'flows/folder.yaml': 'schemaVersion: 1\nkind: folder\nnamespace: urn:acme:orders\ndescription: The flows of the orders package.\n',
         'billing/folder.yaml': 'schemaVersion: 1\nkind: folder\nnamespace: urn:acme:orders:billing\ndescription: What the orders bill.\n',
         'billing/invoices/folder.yaml': 'schemaVersion: 1\nkind: folder\nnamespace: urn:acme:orders:billing:invoices\n',
         'billing/invoices/invoice-out.yaml': INVOICE_OUT,
-        'billing/credit-notes/credit-note-out.yaml': flow('credit-note-out', 'erp-in', '  - type: to\n    name: partner\n    endpoint: partner-out\n'),
+        'billing/credit-notes/credit-note-out.yaml': flow('Credit notes to the partner', 'credit-note-out', 'erp-in', '  - type: to\n    name: partner\n    endpoint: partner-out\n'),
         'flows/orders.yaml': ORDERS,
         'flows/orders.xsl': XSL,
         'schemas/order.xsd': '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>\n',
@@ -104,18 +105,18 @@ const SEED: Seed = {
     { folder: 'demo', manifest: null, files: DEMO, commits: ['Start the demo package'], commitFiles: { 'Start the demo package': { 'Start the demo package.txt': null } } },
     {
       folder: 'mapping-corpus',
-      manifest: "schemaVersion: 1\nkind: package\nname: mapping-corpus\nversion: 0.1.0\ndescription: The mapping studio's sample mappings, with their structures and their cases.\n",
+      manifest: "schemaVersion: 1\nkind: package\ntitle: Mapping corpus\nname: mapping-corpus\nversion: 0.1.0\ndescription: The mapping studio's sample mappings, with their structures and their cases.\n",
       files: { 'README.md': '# Golden corpus\n' },
       commits: ['The mapping corpus'],
       commitFiles: { 'The mapping corpus': { 'The mapping corpus.txt': null } },
     },
-    { folder: 'common', manifest: 'schemaVersion: 1\nkind: package\nname: common\nversion: 1.2.1\ndescription: The VAT rounding the other packages share.\n', commits: ['Share the VAT rounding'], commitFiles: { 'Share the VAT rounding': { 'Share the VAT rounding.txt': null, 'flows/vat.xsl': XSL } } },
+    { folder: 'common', manifest: 'schemaVersion: 1\nkind: package\ntitle: Shared rules\nname: common\nversion: 1.2.1\ndescription: The VAT rounding the other packages share.\n', commits: ['Share the VAT rounding'], commitFiles: { 'Share the VAT rounding': { 'Share the VAT rounding.txt': null, 'flows/vat.xsl': XSL } } },
     {
       folder: 'customers',
-      manifest: 'schemaVersion: 1\nkind: package\nname: customers\nversion: 1.0.0\ndescription: Customers from the CRM to the ERP.\n',
+      manifest: 'schemaVersion: 1\nkind: package\ntitle: Customers\nname: customers\nversion: 1.0.0\ndescription: Customers from the CRM to the ERP.\n',
       commits: CUSTOMER_COMMITS,
       commitFiles: {
-        [CUSTOMER_COMMITS[0]!]: { [`${CUSTOMER_COMMITS[0]}.txt`]: null, 'flows/customers.yaml': flow('customers', 'crm-in', '  - type: to\n    name: erp\n    endpoint: erp-out\n') },
+        [CUSTOMER_COMMITS[0]!]: { [`${CUSTOMER_COMMITS[0]}.txt`]: null, 'flows/customers.yaml': flow('Customers to the ERP', 'customers', 'crm-in', '  - type: to\n    name: erp\n    endpoint: erp-out\n') },
         [CUSTOMER_COMMITS[1]!]: { [`${CUSTOMER_COMMITS[1]}.txt`]: null, 'flows/customers.xsl': XSL },
         [CUSTOMER_COMMITS[2]!]: { [`${CUSTOMER_COMMITS[2]}.txt`]: null, 'schemas/customer.xsd': '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>\n' },
       },

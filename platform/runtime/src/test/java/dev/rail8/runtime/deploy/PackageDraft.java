@@ -45,7 +45,7 @@ public final class PackageDraft {
     /** A package with only its manifest: {@code name}, {@code version}, no dependencies. */
     public static PackageDraft of(String name, String version) {
         PackageDraft p = new PackageDraft();
-        p.docs.put("package.yaml", new JsonObject().put("schemaVersion", 1).put("kind", "package").put("name", name).put("version", version));
+        p.docs.put("package.yaml", new JsonObject().put("schemaVersion", 1).put("kind", "package").put("title", "Package " + name).put("name", name).put("version", version));
         return p;
     }
 
@@ -75,7 +75,7 @@ public final class PackageDraft {
 
     /** A flow {@code id} @ {@code version} in {@code flows/<id>.yaml}: delivery {@code mode}, from {@code from}, {@code maxBodyBytes}, {@code steps}. */
     public PackageDraft flow(String id, String version, String mode, String from, long maxBodyBytes, JsonArray steps) {
-        docs.put("flows/" + id + ".yaml", new JsonObject().put("schemaVersion", 1).put("kind", "flow").put("id", id).put("version", version)
+        docs.put("flows/" + id + ".yaml", new JsonObject().put("schemaVersion", 1).put("kind", "flow").put("title", "Flow " + id).put("id", id).put("version", version)
                 .put("from", new JsonObject().put("endpoint", from)).put("delivery", new JsonObject().put("mode", mode))
                 .put("limits", new JsonObject().put("maxBodyBytes", maxBodyBytes)).put("steps", steps));
         return this;

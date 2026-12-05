@@ -1,6 +1,7 @@
 # A package over the webhook adapter: a node or the command line needs the adapter's jar to build it.
 schemaVersion: 1
 kind: package
+title: Webhook relay
 name: webhook-relay
 version: 0.1.0
 description: Relays an order received on the endpoint orders-in to the partner and answers with the partner's reply.

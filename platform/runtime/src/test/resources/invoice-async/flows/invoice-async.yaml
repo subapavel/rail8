@@ -4,6 +4,7 @@
 # (its endpoints, invoice.xsd and invoice-to-partner.xsl are the demo's).
 schemaVersion: 1
 kind: flow
+title: Invoice async
 id: invoice-async
 version: 0.1.0
 description: Validate an invoice, accept it, then route by currency, map it for the partner and send it on in invoice order.

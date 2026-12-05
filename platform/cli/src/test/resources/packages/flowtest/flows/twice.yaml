@@ -1,6 +1,7 @@
 # Sync, two sends to the partner with different bodies: the order, then the archive's reply (what `sent` checks on every send).
 schemaVersion: 1
 kind: flow
+title: Twice
 id: twice
 version: 0.1.0
 description: Send the order to the partner, archive it, send the archive's reply to the partner.

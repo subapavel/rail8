@@ -8,6 +8,7 @@ const en = textsIn('en');
 
 const flow = view(`schemaVersion: 1
 kind: flow
+title: Orders
 id: orders
 from: { endpoint: orders-in }
 steps:

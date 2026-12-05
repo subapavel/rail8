@@ -1,6 +1,7 @@
 # A flow of schemaVersion 2: its sender and its receivers named by adapter and connection, and a call of another flow.
 schemaVersion: 2
 kind: flow
+title: Sftp invoice
 id: sftp-invoice
 version: 0.2.0
 from:

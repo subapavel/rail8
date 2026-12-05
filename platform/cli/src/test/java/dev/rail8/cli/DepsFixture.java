@@ -101,7 +101,7 @@ final class DepsFixture {
         String list = deps.length == 0 ? "dependencies: []\n" : "dependencies:\n" + Stream.of(deps)
                 .map(d -> "  - { name: " + d.substring(0, d.indexOf('@')) + ", version: " + d.substring(d.indexOf('@') + 1) + " }\n")
                 .collect(Collectors.joining());
-        Files.writeString(dir.resolve("package.yaml"), "schemaVersion: 1\nkind: package\nname: " + name + "\nversion: " + version + "\n" + list);
+        Files.writeString(dir.resolve("package.yaml"), "schemaVersion: 1\nkind: package\ntitle: \"Package " + name + "\"\nname: " + name + "\nversion: " + version + "\n" + list);
         committed(dir);
     }
 

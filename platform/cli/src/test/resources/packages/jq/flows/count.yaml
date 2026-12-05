@@ -1,6 +1,7 @@
 # A recursion that is not a tail call holds one live activation per level: 15 000 levels pass only with the flow's own depth.
 schemaVersion: 1
 kind: flow
+title: Count
 id: count
 version: 0.1.0
 description: Count down recursively with jq and send the count.

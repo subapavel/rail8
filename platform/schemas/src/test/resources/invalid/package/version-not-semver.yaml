@@ -1,5 +1,6 @@
 # expect: /version
 schemaVersion: 1
 kind: package
+title: A package
 name: demo
 version: latest

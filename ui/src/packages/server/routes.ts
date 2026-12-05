@@ -261,7 +261,7 @@ export function gitPackages(options: GitPackagesOptions) {
       if ('error' in body) throw refusal(body.status, body);
       if (options.workspace === undefined) throw refusal(404, PACKAGE_REFUSALS.noWorkspace);
       const { repository } = body;
-      const done = await createPackage(options.git, lock, await rootOf(options.workspace), repository, body.name);
+      const done = await createPackage(options.git, lock, await rootOf(options.workspace), repository, body.name, body.title);
       try {
         const state = await stateOf(options.git, done.clone, repository, nodeState(req));
         return done.problem === undefined ? { repository, package: state } : { repository, package: null, problem: done.problem };

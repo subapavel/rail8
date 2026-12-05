@@ -1,6 +1,7 @@
 # Sync: keys the order, has check answer it and hands check's answer to archive.
 schemaVersion: 1
 kind: flow
+title: Order
 id: order
 version: 0.1.0
 from: { endpoint: in-order }

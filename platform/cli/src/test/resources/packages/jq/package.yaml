@@ -2,6 +2,7 @@
 # recursively with its own recursion depth of 20 000, above the default of 10 000.
 schemaVersion: 1
 kind: package
+title: Jq
 name: jq
 version: 0.1.0
 description: Two sync flows with a jq step, sending its result to the partner.
