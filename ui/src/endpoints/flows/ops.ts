@@ -1,6 +1,6 @@
 import { edit, EditRefused, follow, placeOf, type Op } from './edit';
 import { STEP_KEYS, STEP_NAME } from './steps';
-import { currentLanguage, textsIn } from '../../language';
+import { currentLanguage, textsIn, type Texts } from '../../language';
 import type { FlowContext, FlowNode, FlowView, Path } from './types';
 
 /** A step's name is at most this long. */
@@ -112,6 +112,19 @@ export const stepListsOf = (view: FlowView): Path[] => [['steps'], ...view.nodes
 
 /** The operations that move the step at `from` to the end of the list of steps at `list`, another list than its own. */
 export const moveToList = (view: FlowView, from: Path, list: Path): Op[] => [{ op: 'move', from, path: [...list, stepsIn(view, list).length] }];
+
+/**
+ * Where a step added at `at` in `view` goes, in the words of `texts`: after the step before it, by that step's name, or
+ * as the first step of the flow's main line or of its process, by the process's name.
+ */
+export function insertPlace(view: FlowView, at: Path, { t }: Texts): string {
+  const list = at.slice(0, -1);
+  const index = at.at(-1);
+  const before = typeof index === 'number' && index > 0 ? stepsIn(view, list).find((n) => n.path.at(-1) === index - 1) : undefined;
+  if (before !== undefined) return t('flows.add.after', { name: before.label });
+  const lane = view.nodes.find((n) => n.kind === 'lane' && samePath(n.path, list));
+  return lane === undefined ? t('flows.add.first') : t('flows.add.firstOf', { name: lane.label });
+}
 
 const processesOf = (flow: Record<string, unknown>) => (isRecord(flow.processes) ? Object.keys(flow.processes) : []);
 

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { edit, EditRefused } from './edit';
-import { addEntry, addProcess, addRow, callable, callOf, deleteProcess, moveRow, moveToList, removeRow, renameEntry, renameProcess, stepListsOf } from './ops';
+import { addEntry, addProcess, addRow, callable, callOf, deleteProcess, insertPlace, moveRow, moveToList, removeRow, renameEntry, renameProcess, stepListsOf } from './ops';
 import type { FlowContext } from './types';
 import { view } from './view';
 import { textsIn } from '../../language';
@@ -132,5 +132,15 @@ describe('a call of another flow', () => {
     const taken = { endpoints: [...context.endpoints, { id: 'call-invoice', path: 'demo/endpoints/x.yaml', scheme: 'http', direction: 'out' as const }] };
     expect(callOf(taken, 'demo/flows/processes.yaml', { id: 'invoice', address: '/invoices' }).create?.path).toBe('demo/endpoints/call-invoice-2.yaml');
     expect(callOf({ endpoints: [] }, 'demo/flows/processes.yaml', { id: 'invoice', address: '/invoices' }).create?.path).toBe('demo/flows/call-invoice.yaml');
+  });
+});
+
+describe('where a new step goes', () => {
+  it('is said by the name of the step before it, or as the first step of the flow or of its process, never by its path', () => {
+    expect(insertPlace(drawn, ['steps', 0], en)).toBe('First step of the flow');
+    expect(insertPlace(drawn, ['steps', 2], en)).toBe('After the step route');
+    expect(insertPlace(drawn, ['steps', 5], en)).toBe('After the step hand-over');
+    expect(insertPlace(drawn, ['processes', 'lines', 'steps', 0], en)).toBe('First step of the process lines');
+    expect(insertPlace(drawn, ['processes', 'lines', 'steps', 1], en)).toBe('After the step split');
   });
 });

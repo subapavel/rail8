@@ -133,8 +133,8 @@ describe('flowFiles', () => {
           { id: 'partner-out', path: 'demo/endpoints/partner-out.yaml', scheme: 'direct', direction: 'out', address: '/far', overlaid: true, addressIn: { prod: '/farther' } },
         ],
         flows: [
-          { path: 'demo/flows/caller.yaml', id: 'caller', mode: 'sync' },
-          { path: 'demo/flows/partner.yml', id: 'partner', mode: 'at-least-once', address: '/partner' },
+          { path: 'demo/flows/caller.yaml', id: 'caller', title: 'Caller', mode: 'sync' },
+          { path: 'demo/flows/partner.yml', id: 'partner', title: 'Partner', mode: 'at-least-once', address: '/partner' },
         ],
         partial: true,
       },

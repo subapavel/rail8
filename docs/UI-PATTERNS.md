@@ -14,6 +14,10 @@ path, no kind of file and no layout of folders, not as a column, not in a detail
 to need an internal identifier, to copy it or to search by it, the screen leaves it out and the case goes to the owner.
 What a person wants to do in the UI is not refused because of how the thing is stored.
 
+A field that refers to another object, such as the endpoint a new flow arrives at, is a `Select` of those objects by
+name, searchable; nothing that names one is typed. When there is none to choose, the field is disabled and its help says
+what to create first.
+
 ## The frame
 
 `ui/src/Shell.tsx` draws the frame with ProLayout; screens never draw it.

@@ -1,4 +1,4 @@
-import { chooseOption, expectOptions } from '../select-test';
+import { chooseOption, expectOptions } from '../../../select-test';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';

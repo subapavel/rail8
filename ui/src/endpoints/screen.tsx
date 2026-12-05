@@ -97,7 +97,7 @@ export function flowKinds(flows: FlowsApi, endpoints: EndpointsApi): ArtifactKin
     return <EndpointChange api={endpoints} {...props} />;
   }
   function NewFlowFile({ open, ...props }: NewArtifactProps) {
-    return <NewFlow api={flows} {...props} openFlow={(path, id) => open(flowTab(flows, endpoints, path, id))} />;
+    return <NewFlow api={flows} endpoints={endpoints} {...props} openFlow={(path, id) => open(flowTab(flows, endpoints, path, id))} />;
   }
   return [
     {

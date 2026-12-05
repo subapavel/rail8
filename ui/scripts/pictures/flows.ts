@@ -102,9 +102,9 @@ const FLOWS: Record<string, string> = {
 const context: FlowFile['context'] = {
   endpoints: ENDPOINTS.map(({ id, scheme, direction, address }) => ({ id, path: pathOf(id), scheme, direction, address })),
   flows: [
-    { path: 'orders/flows/orders.yaml', id: 'orders', mode: 'sync', address: '/orders' },
-    { path: 'orders/flows/invoices.yaml', id: 'invoices', mode: 'at-least-once' },
-    { path: 'orders/billing/invoices/invoice-out.yaml', id: 'invoice-out', mode: 'at-least-once' },
+    { path: 'orders/flows/orders.yaml', id: 'orders', title: 'Orders', mode: 'sync', address: '/orders' },
+    { path: 'orders/flows/invoices.yaml', id: 'invoices', title: 'Invoices', mode: 'at-least-once' },
+    { path: 'orders/billing/invoices/invoice-out.yaml', id: 'invoice-out', title: 'Invoice out', mode: 'at-least-once' },
   ],
   partial: false,
 };
@@ -120,8 +120,9 @@ export function pictureFlows(): FlowsApi {
       truncated: false,
       items: Object.keys(FLOWS).map((path) => ({ path, id: path.split('/').at(-1)!.replace('.yaml', '') })),
     }),
-    // the flow of schemaVersion 2 as a folder that could be written shows it, so the editor says why it shows it read-only
-    read: async (path) => ({ file: { path, text: FLOWS[path] ?? '', editable: FLOWS[path] === INVOICE_OUT, context }, etag: '"1"' }),
+    // the flow of schemaVersion 2 as a folder that could be written shows it, so the editor says why it shows it read-only;
+    // the invoices flow too, so that its editor can open the dialog that adds a step
+    read: async (path) => ({ file: { path, text: FLOWS[path] ?? '', editable: FLOWS[path] === INVOICE_OUT || FLOWS[path] === INVOICES, context }, etag: '"1"' }),
     save: refused,
     steps: async () => [],
     // a node that names no HTTP prefix and whose sftp adapter receives in rounds: the flow of schemaVersion 2 gives its sender no schedule

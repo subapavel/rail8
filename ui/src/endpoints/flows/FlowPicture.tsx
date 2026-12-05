@@ -15,7 +15,7 @@ import { FlowsError, type FlowsApi, type StoredFlow } from './api';
 import { canvasGraph } from './canvasGraph';
 import { edit, EditRefused, follow, placeOf, type Op } from './edit';
 import { readFlow } from './flowYaml';
-import { addProcess, addStep, callable, callOf, callsOf, deleteProcess, deleteStep, moveStep, moveToList, renameProcess, stepListsOf } from './ops';
+import { addProcess, addStep, callable, insertPlace, callOf, callsOf, deleteProcess, deleteStep, moveStep, moveToList, renameProcess, stepListsOf } from './ops';
 import type { SimulationRange } from './simulationRange';
 import { BUILT_IN } from './steps';
 import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps } from './types';
@@ -607,7 +607,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
           }
         }}
       >
-        {adding !== null && <p>{t('flows.add.at', { place: placeOf(adding) })}</p>}
+        {adding !== null && <p>{insertPlace(picture, adding, texts)}</p>}
         <Flex vertical gap="middle">
           <Menu
             aria-label={t('flows.add.types')}
@@ -638,7 +638,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
                   disabled: calling !== null,
                   label: (
                     <>
-                      {f.id} <Typography.Text type="secondary">{t('flows.add.serves', { address: f.address ?? '' })}</Typography.Text>
+                      {f.title ?? t('flows.untitled')} <Typography.Text type="secondary">{t('flows.add.serves', { address: f.address ?? '' })}</Typography.Text>
                     </>
                   ),
                 }))}

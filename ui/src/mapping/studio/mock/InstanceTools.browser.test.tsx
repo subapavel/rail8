@@ -1,4 +1,4 @@
-import { chooseOption, expectOptions } from '../select-test';
+import { chooseOption, expectOptions } from '../../../select-test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { strToU8, zipSync } from 'fflate';
 import { createRoot, type Root } from 'react-dom/client';

@@ -8,14 +8,14 @@ export type FlowItem = { path: string; id: string } | { path: string; problem: s
  * What a flow refers to in the working folder. `endpoints` are those of the flow's package, the nearest folder above the
  * file that holds `package.yaml`; `address` is the endpoint's own, `overlaid` says an environment changes it, and `addressIn`
  * holds what each environment that changes it sets it to.
- * `flows` are every flow of the working folder, `address` the one their inbound `direct` endpoint serves, or their `direct`
- * sender of schemaVersion 2. `partial` is
+ * `flows` are every flow of the working folder, with the `title` people choose it by when it has one; `address` the one
+ * their inbound `direct` endpoint serves, or their `direct` sender of schemaVersion 2. `partial` is
  * true when the walk stopped at its limit or a file of the package could not be read, so that what is not found may still
  * exist.
  */
 export interface FlowContext {
   endpoints: { id: string; path: string; scheme: string; direction: 'in' | 'out'; address?: string; overlaid?: true; addressIn?: Record<string, unknown> }[];
-  flows: { path: string; id: string; mode?: 'sync' | 'at-least-once' | 'at-most-once'; address?: string }[];
+  flows: { path: string; id: string; title?: string; mode?: 'sync' | 'at-least-once' | 'at-most-once'; address?: string }[];
   partial: boolean;
 }
 
@@ -29,7 +29,7 @@ const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/
 /** The flows and endpoints of a set of YAML files, the package folder of each path, and the packages a file could not be read in. */
 export interface Survey {
   /** Each flow: the endpoint it takes from, or the direct address a sender of schemaVersion 2 serves. */
-  flows: { item: FlowItem; from?: string; serves?: string; mode?: string; pkg: string }[];
+  flows: { item: FlowItem; title?: string; from?: string; serves?: string; mode?: string; pkg: string }[];
   endpoints: { entry: FlowContext['endpoints'][number]; pkg: string }[];
   unreadable: Set<string>;
   /** The package folder of `path`: the nearest folder above it that holds `package.yaml`, else ''. */
@@ -55,7 +55,8 @@ export function surveyOf(files: readonly { path: string; text: string }[]): Surv
       const from = typeof sender.endpoint === 'string' ? sender.endpoint : undefined;
       const serves = read.value.schemaVersion === 2 && sender.adapter === 'direct' && isRecord(sender.settings) && typeof sender.settings.address === 'string' ? sender.settings.address : undefined;
       const mode = isRecord(read.value.delivery) && typeof read.value.delivery.mode === 'string' ? read.value.delivery.mode : undefined;
-      flows.push({ item: { path, id: read.id }, from, ...(serves === undefined ? {} : { serves }), mode, pkg });
+      const title = typeof read.value.title === 'string' ? read.value.title : undefined;
+      flows.push({ item: { path, id: read.id }, ...(title === undefined ? {} : { title }), from, ...(serves === undefined ? {} : { serves }), mode, pkg });
       continue;
     }
     if (read.kind === 'problem') {
@@ -97,6 +98,7 @@ export function contextOf(survey: Survey, path: string, truncated: boolean): Flo
         {
           path: f.item.path,
           id: f.item.id,
+          ...(f.title === undefined ? {} : { title: f.title }),
           ...(f.mode !== undefined && MODES.has(f.mode) ? { mode: f.mode as 'sync' } : {}),
           ...(address === undefined ? {} : { address }),
         },
