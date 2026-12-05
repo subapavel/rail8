@@ -291,10 +291,14 @@ public abstract class WorkQueueContract {
         return new Landed(k1, k2);
     }
 
-    /** A fast path whose first try landed, sent again, answers the same hand-out of the key's next row: nothing counted, at most one. */
+    /**
+     * A fast path whose first try landed, sent again, answers the same hand-out of the key's next row, with a later row of the key
+     * waiting behind it: nothing counted, at most one.
+     */
     @Test
     void aLandedFastPathSentAgainAnswersTheSameHandOut() {
         Landed l = landed("t");
+        await(queue.enqueue("t-k3", "t", 1, "K"));
 
         WorkQueue.Completion resent = again(l.k1(), NODE);
         assertEquals(WorkQueue.Completion.done(Optional.of(l.k2())), resent, "the same hand-out: k2 at the same attempts");
