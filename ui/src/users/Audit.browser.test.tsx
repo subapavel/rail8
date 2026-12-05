@@ -81,15 +81,15 @@ describe('Audit', () => {
     const api = fakeAuditApi(ROWS, 3);
     const read = vi.spyOn(api, 'read');
     render(api);
-    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T09:50:00ZViewed the payload after step 2Message m-1annaSession-');
-    await expect.element(rows().nth(2)).toHaveTextContent('2026-11-24T09:40:00ZRetriedMessage m-1ci-deployToken-');
+    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T09:50:00ZViewed the payload after step 2Message m-1AannaSession-');
+    await expect.element(rows().nth(2)).toHaveTextContent('2026-11-24T09:40:00ZRetriedMessage m-1CDci-deployToken-');
     expect(read).toHaveBeenCalledWith({});
 
     await page.getByRole('button', { name: 'Load more', exact: false }).click();
     await expect.element(rows().nth(5)).toHaveTextContent('2026-11-24T08:30:00ZUsed the emergency keyEmergency keyEmergency keyEmergency key-');
     expect(read).toHaveBeenLastCalledWith({}, '3');
     await page.getByRole('button', { name: 'Load more', exact: false }).click();
-    await expect.element(rows().nth(7)).toHaveTextContent('2026-11-23T08:00:00ZLogged inUser alicealiceSession-');
+    await expect.element(rows().nth(7)).toHaveTextContent('2026-11-23T08:00:00ZLogged inUser aliceAaliceSession-');
     await expect.element(page.getByRole('button', { name: 'Load more', exact: false })).not.toBeInTheDocument();
   });
 
@@ -101,14 +101,14 @@ describe('Audit', () => {
 
     await page.getByLabelText('User').fill('anna');
     await page.getByRole('button', { name: 'Query', exact: false }).click();
-    await expect.element(rows().nth(2)).toHaveTextContent('2026-11-24T09:30:00ZLogged inUser annaannaSession-');
+    await expect.element(rows().nth(2)).toHaveTextContent('2026-11-24T09:30:00ZLogged inUser annaAannaSession-');
     await expect.element(rows().nth(3)).not.toBeInTheDocument();
     expect(read).toHaveBeenLastCalledWith({ user: 'anna' });
 
     await page.getByLabelText('Action').click();
     await page.getByRole('option', { name: 'Logged in' }).click();
     await page.getByRole('button', { name: 'Query', exact: false }).click();
-    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T09:30:00ZLogged inUser annaannaSession-');
+    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T09:30:00ZLogged inUser annaAannaSession-');
     await expect.element(rows().nth(2)).not.toBeInTheDocument();
     expect(read).toHaveBeenLastCalledWith({ user: 'anna', action: 'login' });
 
@@ -133,7 +133,7 @@ describe('Audit', () => {
     await expect.element(rows().nth(2)).toBeInTheDocument();
     await page.getByLabelText('User').fill('anna');
     await page.getByRole('button', { name: 'Query', exact: false }).click();
-    await expect.element(rows().nth(2)).toHaveTextContent('2026-11-24T09:30:00ZLogged inUser annaannaSession-');
+    await expect.element(rows().nth(2)).toHaveTextContent('2026-11-24T09:30:00ZLogged inUser annaAannaSession-');
 
     read.mockClear();
     await page.getByRole('button', { name: 'Export CSV', exact: false }).click();
@@ -223,7 +223,7 @@ describe('Audit', () => {
         }),
       ]),
     );
-    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T10:00:00ZIssued a tokenUser ci-deployaliceSessionToken ci, valid until Mar 4, 2027, 10:00 UTC. From 10.0.4.7.');
+    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T10:00:00ZIssued a tokenUser ci-deployAaliceSessionToken ci, valid until Mar 4, 2027, 10:00 UTC. From 10.0.4.7.');
     expect(table().element().textContent).not.toContain('aaaa000000000001');
   });
 
@@ -248,7 +248,7 @@ describe('Audit', () => {
     await page.getByRole('button', { name: 'Load more', exact: false }).click();
     await expect.element(page.getByText('The older rows could not be read')).toBeVisible();
     await expect.element(page.getByText('The node is stopping.')).toBeVisible();
-    await expect.element(rows().nth(3)).toHaveTextContent('2026-11-24T09:30:00ZLogged inUser annaannaSession-');
+    await expect.element(rows().nth(3)).toHaveTextContent('2026-11-24T09:30:00ZLogged inUser annaAannaSession-');
 
     api.read = read;
     await page.getByRole('button', { name: 'Load more', exact: false }).click();

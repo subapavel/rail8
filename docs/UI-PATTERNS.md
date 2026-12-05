@@ -97,7 +97,7 @@ Reference: Pro's Advanced Profile; in Rail8, a package's tab (`package-*.png`).
   while it is empty.
 - The actions in `extra`.
 - The facts in `content` as `Descriptions size="small" column={2}`.
-- The key state in `extraContent` as Statistics, a status as its tag.
+- The key state in `extraContent` as Statistics, a status with its dot.
 - The object's views in `tabList`. A view stays mounted once shown, so it keeps its open rows and the pages it read.
 - Below, the shown view's sections, each a titled card. Two cards stand side by side from the `xl` breakpoint on
   (`Row` with the `marginLG` gutter, `Col xs={24} xl={12}`).
@@ -166,6 +166,7 @@ Every action shows its icon, and one action has the same icon on every screen, i
 | New token | `KeyOutlined` |
 | Revoke | `DisconnectOutlined` |
 | End sessions | `LogoutOutlined` |
+| Older | `HistoryOutlined` |
 
 The actions of a row are one `RowActions` in the last column:
 
