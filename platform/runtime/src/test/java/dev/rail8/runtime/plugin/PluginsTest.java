@@ -28,6 +28,8 @@ import java.io.PrintStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -38,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -707,6 +710,22 @@ class PluginsTest {
     private static Promise<Void> heldEnd() {
         @SuppressWarnings("unchecked") Promise<Void> held = (Promise<Void>) System.getProperties().get(PluginFixtures.HELD_END);
         return held;
+    }
+
+    /** An adapter's translations are read from its own jar, not from where the node's classes are. */
+    @Test
+    void anAdaptersTranslationsAreReadFromItsJar() throws IOException {
+        Path jar = jar("hooks.jar", List.of(), List.of(PluginFixtures.Hook.class));
+        try (FileSystem zip = FileSystems.newFileSystem(jar)) {
+            Path german = zip.getPath("META-INF/rail8/texts/hook/de.json");
+            Files.createDirectories(german.getParent());
+            Files.writeString(german, "{\"hook.field.topic.label\": \"Thema\"}");
+        }
+        try (Plugins plugins = load()) {
+            Map<String, Component> components = plugins.components(context()).stream().collect(Collectors.toMap(Component::scheme, c -> c));
+            ComponentTexts texts = ComponentTexts.read(components);
+            assertEquals("Thema", texts.of("hook", "de").map(de -> de.getString("hook.field.topic.label")).orElse(null), "the jar's German text");
+        }
     }
 
     @Test
