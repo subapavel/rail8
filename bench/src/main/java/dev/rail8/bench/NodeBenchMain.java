@@ -998,8 +998,8 @@ public final class NodeBenchMain {
          * ({@code totalThroughputPerSecond}, both inputs' accepted messages over the longer window), the bench process' CPU and
          * allocation, the database's commits and WAL syncs. The fenced scenario holds the node's {@code nodes} row locked for
          * {@link #FENCE_STALL} once the feed input has a third of its messages accepted, so the node's renewals wait and its fence
-         * closes: the feed's deliveries in flight are refused {@code BUSY} at their save's last check while the http input's save,
-         * one of them held across the closing for certain ({@link #stallRenewals}).
+         * closes: the feed's deliveries in flight are refused {@code BUSY} at the input's or the save's last check of the gate while
+         * the http input's save, one of them held across the closing for certain ({@link #stallRenewals}).
          */
         JsonObject exclusive(int recorded, int admin, FeedAdapter feed) {
             boolean beside = beside(o.scenario());
@@ -1048,22 +1048,21 @@ public final class NodeBenchMain {
         /**
          * Once {@code accepted} reached {@code after}, has the feed deliver its next message across the gate's closing
          * ({@link FeedAdapter.Across}): once that delivery began, locks the node's own {@code nodes} row against its renewals in a
-         * transaction of the bench's pool, and from then on its body ends at the first arrive refused at the closed gate, at the
-         * latest after {@link #FENCE_STALL}. The transaction commits once both the stall passed and that delivery was answered,
-         * so the fence stays closed until its save's last check came. The lock lets a grant's key-share lock pass. When the feed
-         * stops pushing before {@code after} or before that delivery began, it locks nothing.
+         * transaction of the bench's pool, and releases its body after {@link #FENCE_STALL}, when the fence has closed. The
+         * transaction commits once that delivery was answered, so the fence is still closed when the input checks the gate for it.
+         * However the transaction ends, the body is released. The lock lets a grant's key-share lock pass. When the feed stops
+         * pushing before {@code after} or before that delivery began, it locks nothing.
          */
         private void stallRenewals(AtomicLong accepted, long after, AtomicBoolean pushing, FeedAdapter feed) {
             if (!awaitAccepted(accepted::get, after, pushing::get, () -> pause(POLL))) return;
             FeedAdapter.Across across = feed.across();
             if (!awaitAccepted(() -> across.begun() ? 1 : 0, 1, pushing::get, () -> pause(POLL))) return;
             pool.withTransaction(conn -> conn.query("select 1 from nodes where node = 'node-bench' for no key update").execute()
-                    .compose(locked -> {
-                        across.watch();
-                        Future<Void> stall = vertx.timer(FENCE_STALL.toMillis());
-                        stall.onComplete(passed -> across.release());
-                        return Future.all(stall, across.answered());
-                    })).await();
+                    .compose(locked -> vertx.timer(FENCE_STALL.toMillis()))
+                    .compose(passed -> {
+                        across.release();
+                        return across.answered();
+                    })).onComplete(ended -> across.release()).await();
         }
 
         /**
