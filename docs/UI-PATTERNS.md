@@ -68,7 +68,7 @@ Reference: Pro's Search Table; in Rail8, Packages (`packages-*.png`, `packages-s
 (`messages-*.png`) for a list with a search form.
 
 - `Page` with the title, which holds the count of the rows the list shows once it is read, such as "Packages (2)",
-  the page's actions in `extra` (Refresh as an icon button first, the main one last and primary), and no `content`.
+  the page's actions in `extra` (Refresh first, as a button with its icon and its text, the main one last and primary), and no `content`.
   The page's title is its one heading: the card has no `headerTitle`.
 - One card per list: a ProTable with `search={false}`, `options={false}`, and `toolbar.search` at the card's top
   left, an `Input.Search` with `allowClear` and an `aria-label`, which narrows the rows as it is typed over the texts
