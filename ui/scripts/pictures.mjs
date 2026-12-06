@@ -233,7 +233,7 @@ const SCENES = {
   flow: orders,
   'flow-named': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out')],
   'flow-named-problems': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Show the problems')],
-  'flow-named-sender': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Inspect billing › sftp'), press('Maximize properties'),
+  'flow-named-sender': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Inspect Billing › SFTP outbox'), press('Maximize properties'),
     (page) => page.getByRole('textbox', { name: 'from.connection', exact: true }).scrollIntoViewIfNeeded()],
   'flow-de': [...orders, speak('Deutsch')],
   'flow-cs': [...orders, speak('Čeština')],
