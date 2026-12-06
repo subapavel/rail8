@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { edit, editor, EditRefused, follow, spanOf, stepLists, type Op } from './edit';
-import { addRow, addStep, deleteStep, moveStep, renameProcess, setField, setKeys } from './ops';
-import { BUILT_IN, type StepType } from './steps';
+import { addRow, addStep, deleteStep, moveStep, namedCall, renameProcess, setField, setKeys } from './ops';
+import { BUILT_IN, NAMED_TO, type StepType } from './steps';
 import type { FlowContext, FlowView, Path } from './types';
 import { pointer, view } from './view';
 import { textsIn } from '../../language';
@@ -115,6 +115,16 @@ function cases(text: string): [string, Op[]][] {
     list.push(['add a step to the first process', addStep(drawn, ['processes', processes[0]!, 'steps', 1], 'validate', { required: 'true()' })]);
     const renamed = attempt(() => JSON.stringify(renameProcess(drawn, value, processes[0]!, 'renamed')));
     if (typeof renamed === 'string') list.push(['rename the first process', JSON.parse(renamed) as Op[]]);
+  }
+  if (value.schemaVersion === 2) {
+    const named = NAMED_TO.fields.map((f) => f.name);
+    const last = (isRecord(steps[n - 1]) ? steps[n - 1] : {}) as Record<string, unknown>;
+    list.push(['add a send by connection last', addStep(drawn, ['steps', n], 'to', { adapter: 'http', connection: 'acme/erp/rest' }, named)]);
+    list.push(['add a call of a flow last', addStep(drawn, ['steps', n], 'to', namedCall({ address: '/orders/partner' }), named)]);
+    list.push(['choose another connection for the last step', setField(['steps', n - 1], last, 'connection', 'acme/erp/files', false)]);
+    list.push(["set the sender's schedule", setField([], value, 'from.schedule.every', '30s', false)]);
+    list.push(["take out the sender's schedule", setField([], value, 'from.schedule.every', undefined, false)]);
+    list.push(["choose the sender's connection", setField([], value, 'from.connection', 'acme/erp/files', false)]);
   }
   const route = steps.findIndex((step) => isRecord(step) && step.type === 'route');
   if (route >= 0) list.push(['add a rule to the first route', addRow(['steps', route], steps[route] as Record<string, unknown>, 'routes', { when: 'true()', set: 'other' })]);

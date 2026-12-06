@@ -146,8 +146,8 @@ export const FLOW_FIELDS: StepField[] = [
 ];
 
 /**
- * The flow's own settings in a flow of schemaVersion 2: its sender is an adapter, the connection it polls or none, and the
- * settings in the flow, in place of an endpoint.
+ * The flow's own settings in a flow of schemaVersion 2: its sender is an adapter, the connection it polls or none, the
+ * settings in the flow, and the period of its rounds when its adapter receives in rounds, in place of an endpoint.
  */
 export const NAMED_FLOW_FIELDS: StepField[] = FLOW_FIELDS.flatMap((f) =>
   f.name === 'from.endpoint'
@@ -155,6 +155,7 @@ export const NAMED_FLOW_FIELDS: StepField[] = FLOW_FIELDS.flatMap((f) =>
         field('from.adapter', msg('flows.field.flow.fromAdapter'), 'text', msg('flows.help.flow.fromAdapter'), { required: true, pattern: ADAPTER }),
         field('from.connection', msg('flows.field.flow.fromConnection'), 'text', msg('flows.help.flow.fromConnection'), { pattern: CONNECTION_KEY }),
         field('from.settings', msg('flows.field.flow.fromSettings'), 'raw', msg('flows.help.flow.fromSettings')),
+        field('from.schedule.every', msg('flows.field.flow.fromScheduleEvery'), 'text', msg('flows.help.flow.fromScheduleEvery'), duration),
       ]
     : [f],
 );

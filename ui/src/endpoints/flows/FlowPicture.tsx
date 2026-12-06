@@ -15,9 +15,9 @@ import { FlowsError, type FlowsApi, type StoredFlow } from './api';
 import { canvasGraph } from './canvasGraph';
 import { edit, EditRefused, follow, type Op } from './edit';
 import { readFlow } from './flowYaml';
-import { addProcess, addStep, callable, insertPlace, callOf, callsOf, deleteProcess, deleteStep, moveStep, moveToList, renameProcess, stepListsOf } from './ops';
+import { addProcess, addStep, callable, insertPlace, callOf, callsOf, deleteProcess, deleteStep, moveStep, moveToList, namedCall, renameProcess, stepListsOf } from './ops';
 import type { SimulationRange } from './simulationRange';
-import { BUILT_IN } from './steps';
+import { BUILT_IN, NAMED_TO } from './steps';
 import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps, ServedSystems } from './types';
 import { pointer, problemPlace, view } from './view';
 import { TabBreadcrumb } from '../../Page';
@@ -303,11 +303,17 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
     setAdding(null);
     if (at !== null && change(addStep(picture, at, type))) inspect(at);
   };
-  // a call of the flow `called` at `adding`: its endpoint file is created first when the package has none, and the
-  // context read again so that the picture knows it
+  // a call of the flow `called` at `adding`: in a flow of schemaVersion 2, a send to the address it serves; else through
+  // an endpoint, whose file is created first when the package has none, and the context read again so that the picture
+  // knows it
   const addCall = async (called: { id: string; address?: string }) => {
     const at = adding;
     if (at === null) return;
+    if (value.schemaVersion === 2) {
+      setAdding(null);
+      if (change(addStep(picture, at, 'to', namedCall(called), NAMED_TO.fields.map((f) => f.name)))) inspect(at);
+      return;
+    }
     const call = callOf(file.context, path, called);
     if (call.create !== undefined) {
       const created = call.create.path;

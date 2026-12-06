@@ -65,7 +65,7 @@ interface Entry {
 export function view(text: string, context: FlowContext, texts: Texts, given: Readonly<Record<string, StepType>> = BUILT_IN): FlowView {
   const { t } = texts;
   const read = readFlow(text);
-  // a flow of schemaVersion 2 names its sender and receivers by adapter and connection, and is drawn read-only
+  // a flow of schemaVersion 2 names its sender and receivers by adapter and connection
   const named = read.kind === 'flow' && read.value.schemaVersion === 2;
   const types = named ? { ...given, to: NAMED_TO } : given;
   if (read.kind !== 'flow') {
@@ -82,8 +82,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   if (read.documents > 1) problems.push({ path: [], message: t('flows.view.secondDocument'), warning: true });
   // why the editor shows the flow read-only, when it does
   let readOnly: string | undefined;
-  if (named) readOnly = t('flows.view.named');
-  else if (flow.schemaVersion !== 1) {
+  if (!named && flow.schemaVersion !== 1) {
     const version = JSON.stringify(flow.schemaVersion ?? null);
     readOnly = t('flows.view.schemaVersion', { version });
     problems.push({ path: ['schemaVersion'], message: t('flows.view.schemaVersion.readOnly', { version }) });
@@ -273,6 +272,26 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     (Array.isArray(systems) ? systems : []).flatMap((s) => s.connections.map((c) => [c.key, t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(c) })] as const)),
   );
   const connectionOf = (key: string) => connectionLabels.get(key) ?? key;
+  const connectionAdapters = new Map((Array.isArray(systems) ? systems : []).flatMap((s) => s.connections.map((c) => [c.key, c.adapter] as const)));
+
+  /**
+   * The problems of the sender (`in`) or a receiver (`out`) of schemaVersion 2 whose keys are `values`, at `at`: an adapter
+   * the node does not have or that does not connect that way, and a connection of another adapter. Each is found only
+   * once the node, or the environment's connections, could be read.
+   */
+  const checkNamed = (values: Record<string, unknown>, at: Path, direction: 'in' | 'out') => {
+    const adapter = values.adapter;
+    if (typeof adapter !== 'string') return;
+    const served = context.ingress?.adapters;
+    if (served !== undefined && !served[direction].includes(adapter)) {
+      const known = served.in.includes(adapter) || served.out.includes(adapter);
+      problems.push({ path: [...at, 'adapter'], message: t(known ? `flows.view.adapter.not.${direction}` : 'flows.view.adapter.unknown', { adapter }) });
+    }
+    const of = typeof values.connection === 'string' ? connectionAdapters.get(values.connection) : undefined;
+    if (of !== undefined && of !== adapter) {
+      problems.push({ path: [...at, 'connection'], message: t('flows.view.connection.adapter', { connection: connectionOf(values.connection as string), of, adapter }) });
+    }
+  };
 
   /**
    * `field` of a sender (`in`) or a receiver (`out`) of schemaVersion 2 as a choice by name, when it names an adapter or a
@@ -297,20 +316,22 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
 
   // the flow's own settings, checked as a form checks them, but a value whose YAML is a problem already
   const flowFields = (named ? NAMED_FLOW_FIELDS : FLOW_FIELDS).map((f) => (f.name === 'from.endpoint' ? { ...f, choices: context.endpoints.filter((e) => e.direction === 'in').map((e) => e.id) } : f));
-  const sender = isRecord(flow.from) ? flow.from.adapter : undefined;
-  const settings: StepForm = { path: [], settings: settingsOf(named ? flowFields.map((f) => picked(f, 'in', sender)) : flowFields), values: flow };
+  const sender = isRecord(flow.from) ? flow.from : {};
+  const adapter = typeof sender.adapter === 'string' ? sender.adapter : undefined;
+  // how the node says the sender's adapter receives: a schedule is given exactly when it receives in rounds, and its field
+  // is hidden while the node says it does not and the flow sets none
+  const mode = named && adapter !== undefined ? context.ingress?.modes[adapter] : undefined;
+  const scheduled = sender.schedule !== undefined;
+  const unscheduled = mode !== undefined && mode !== 'rounds' && !scheduled;
+  const ownFields = named ? flowFields.map((f) => (f.name === 'from.schedule.every' && unscheduled ? { ...f, hidden: true as const } : picked(f, 'in', adapter))) : flowFields;
+  const settings: StepForm = { path: [], settings: settingsOf(ownFields), values: flow };
   const found = new Set(problems.map((p) => pointer(p.path)));
   problems.push(...checkFields(texts, flowFields, flow, []).filter((p) => !found.has(pointer(p.path))));
   const titleProblem = typeof flow.title === 'string' && flow.title !== '' ? titleRule(flow.title) : null;
   if (titleProblem !== null && !found.has(pointer(['title']))) problems.push({ path: ['title'], message: t(`flows.view.title.${titleProblem}`, { max: MAX_TITLE }) });
-  // the sender's schedule: given exactly when the node says its adapter receives in rounds
-  if (named && isRecord(flow.from) && typeof flow.from.adapter === 'string') {
-    const adapter = flow.from.adapter;
-    const mode = context.ingress?.modes[adapter];
-    const scheduled = flow.from.schedule !== undefined;
-    if (mode === 'rounds' && !scheduled) problems.push({ path: ['from'], message: t('flows.view.schedule.required', { adapter }) });
-    if (mode !== undefined && mode !== 'rounds' && scheduled) problems.push({ path: ['from', 'schedule'], message: t('flows.view.schedule.refused', { adapter }) });
-  }
+  if (mode === 'rounds' && !scheduled) problems.push({ path: ['from', 'schedule', 'every'], message: t('flows.view.schedule.required', { adapter }) });
+  if (mode !== undefined && mode !== 'rounds' && scheduled) problems.push({ path: ['from', 'schedule'], message: t('flows.view.schedule.refused', { adapter }) });
+  if (named) checkNamed(sender, ['from'], 'in');
   const endpointOf = (id: unknown) => (typeof id === 'string' ? context.endpoints.find((e) => e.id === id) : undefined);
 
   /** The flow a `to` of the endpoint `id` calls, through a direct endpoint, with a problem when the call cannot be followed. */
@@ -351,7 +372,10 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const settings = settingsOf(fields, builtIn.rules);
       // a process call's keys are judged by the rules of calls above
       problems.push(...checkStep(texts, settings, values, entry.path, false, builtIn.check));
-      if (builtIn === NAMED_TO) return { path: entry.path, settings: { ...settings, fields: settings.fields.map((f) => picked(f, 'out', values.adapter)) }, values };
+      if (builtIn === NAMED_TO) {
+        checkNamed(values, entry.path, 'out');
+        return { path: entry.path, settings: { ...settings, fields: settings.fields.map((f) => picked(f, 'out', values.adapter)) }, values };
+      }
       return { path: entry.path, settings, values };
     }
     if (served === null) {

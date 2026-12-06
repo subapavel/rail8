@@ -211,6 +211,12 @@ export const renameEntry = (at: Path, from: string, to: string): Op[] => (from =
 export const callable = (context: Pick<FlowContext, 'flows'>, path: string) => context.flows.filter((f) => f.address !== undefined && f.path !== path);
 
 /**
+ * The settings of a step `to` of schemaVersion 2 that calls the flow `called`: a send with the adapter `direct` to the
+ * address it serves. No endpoint file is needed.
+ */
+export const namedCall = (called: { address?: string }) => ({ adapter: 'direct', settings: { address: called.address ?? '' } });
+
+/**
  * How the flow at `path` calls the flow `called`: through the `direct` out endpoint of its package whose address
  * `called` serves, or, when there is none, through a new one, to be created as the file `create.path` with the text
  * `create.text` before the call is added. The new endpoint is named `call-<flow id>`, with the smallest free n from 2
