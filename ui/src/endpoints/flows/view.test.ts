@@ -7,7 +7,7 @@ import { stringify } from 'yaml';
 import { workingFolderWrites } from '../../../server/workingFolder';
 import { flowFiles, type FlowFile } from '../files/flowFiles';
 import { BUILT_IN, type StepType } from './steps';
-import type { FlowContext, FlowView, Path } from './types';
+import type { FlowContext, FlowView, Path, StepField } from './types';
 import { MAX_NODES, pointer, problemPlace, view } from './view';
 import { textsIn } from '../../language';
 
@@ -344,7 +344,7 @@ steps:
 
   it('applies the rules of names to each list on its own', () => {
     expect(view(text, demo, en, types).problems).toEqual([
-      { path: ['steps', 0, 'when', 0, 'steps', 1], message: "has no name, and its default 'xsd' is the name of steps[0].when[0].steps[0] too: step names are unique in a list" },
+      { path: ['steps', 0, 'when', 0, 'steps', 1], message: "has no name, and its default 'xsd' is the name of another step in its list too: step names are unique in a list" },
     ]);
   });
 });
@@ -420,6 +420,9 @@ describe('names, never paths', () => {
     expect(place(['processes', 'enrich', 'steps', 0, 'endpoints', 'a'])).toBe('Step partner, endpoints');
     expect(place(['processes', 'enrich', 'steps'])).toBe('Process enrich');
     expect(place(['processes', 'gone'])).toBe('Process gone');
+    // a field is named by its label when it has one, as the form names it
+    const labelled = { ...drawn, settings: { ...drawn.settings!, settings: { ...drawn.settings!.settings, fields: [{ name: 'title', type: 'text', label: 'Title of the flow', help: '', tab: 'general', required: false, directions: [] } satisfies StepField] } } };
+    expect(problemPlace(labelled, ['title'], en)).toBe('Flow, Title of the flow');
   });
 
   it("keeps the flow's id out of its settings form, and checks it all the same", () => {
@@ -454,6 +457,8 @@ describe('names, never paths', () => {
     });
     expect(fieldOf(drawn, '/steps/1', 'adapter')).toMatchObject({ type: 'choice', choices: ['direct', 'http'], pick: {} });
     expect(fieldOf(drawn, '/steps/1', 'connection')).toMatchObject({ type: 'choice', choices: ['acme/erp/rest'], choiceLabels: { 'acme/erp/rest': 'erp (acme) › rest' }, pick: {} });
+    // a connection of another adapter than the one set is not offered, but still named
+    expect(fieldOf(drawn, '/steps/1', 'connection')).toMatchObject({ choiceLabels: { 'billing/sftp': 'Billing › Invoice drop' } });
     expect(drawn.problems).toEqual([]);
   });
 

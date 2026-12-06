@@ -376,7 +376,7 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
         disabled={choices.length === 0 && current === undefined}
         value={current}
         options={[
-          ...(current !== undefined && !choices.includes(current) ? [{ value: current, label: current }] : []),
+          ...(current !== undefined && !choices.includes(current) ? [{ value: current, label: field.choiceLabels?.[current] ?? current }] : []),
           ...choices.map((c) => ({ value: c, label: field.choiceLabels?.[c] ?? c })),
         ]}
         onChange={(chosen: string | undefined) => onChange(chosen)}
