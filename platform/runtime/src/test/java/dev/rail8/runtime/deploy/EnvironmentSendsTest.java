@@ -254,14 +254,18 @@ class EnvironmentSendsTest {
         Map<String, Object> said = two.phrase().values();
         assertEquals(List.of("out", "required", "unknown"), List.of(said.get("direction"), said.get("code1"), said.get("code2")), "the direction and each field's code");
         Map<String, Object> many = new java.util.TreeMap<>();
-        for (int i = 1; i <= 7; i++) many.put("unheard" + i, "x");
+        for (int i = 1; i <= 6; i++) many.put("unheard" + i, "x");
         environment.connection(KEY, new ConnectionState.Values("web", 3, many, Optional.empty()));
+        NackException seven = refusal();
+        assertEquals(Ref.setting("unheard6"), seven.phrase().refs().get("field7"), "as many fields as a phrase holds: the seventh named");
+        many.put("unheard7", "x");
+        environment.connection(KEY, new ConnectionState.Values("web", 4, many, Optional.empty()));
         NackException eight = refusal();
         assertTrue(eight.reason().endsWith("url (required), unheard1 (unknown), unheard2 (unknown), unheard3 (unknown), unheard4 (unknown), "
                 + "unheard5 (unknown), unheard6 (unknown), unheard7 (unknown)"), eight.reason());
         assertNull(eight.phrase(), "more fields than a phrase holds: its English, no phrase");
 
-        environment.connection(KEY, new ConnectionState.Values("post", 4, Map.of(), Optional.empty()));
+        environment.connection(KEY, new ConnectionState.Values("post", 5, Map.of(), Optional.empty()));
         NackException noAdapter = assertThrows(NackException.class, () -> sends.attempt(KEY, "post", WITHIN));
         assertEquals("connection 'acme/erp/rest' cannot serve the send: left out by this node: no adapter 'post' on this node", noAdapter.reason());
         assertPhrase(noAdapter, "no-adapter", Map.of("connection", Ref.connection(KEY)));
