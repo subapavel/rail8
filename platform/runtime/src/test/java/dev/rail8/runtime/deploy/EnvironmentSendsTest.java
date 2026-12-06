@@ -33,10 +33,13 @@ import dev.rail8.api.Secret;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Ref;
 import dev.rail8.core.flow.ConnectionSends;
 import dev.rail8.runtime.adapter.SendGeneration;
 import dev.rail8.runtime.config.ConnectionState;
 import dev.rail8.runtime.config.InMemoryEnvironment;
+import dev.rail8.runtime.config.StoredEnvironment;
 import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeTimer;
 import io.vertx.core.Future;
@@ -55,6 +58,8 @@ import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -123,6 +128,9 @@ class EnvironmentSendsTest {
         environment.connection(KEY, values(1, "http://bad host/"));
         NackException refused = assertThrows(NackException.class, () -> sends.attempt(KEY, "web", WITHIN));
         assertTrue(refused.retryable());
+        assertEquals("connection 'acme/erp/rest' cannot serve the send: left out by this node: its producer could not be built (IllegalArgumentException)",
+                refused.reason());
+        assertPhrase(refused, "unbuilt", Map.of("connection", Ref.connection(KEY)));
         assertEquals(List.of(), web.built, "no part is built that the refusal would leave open");
     }
 
@@ -203,24 +211,64 @@ class EnvironmentSendsTest {
         NackException nack = (NackException) failed;
         assertTrue(nack.retryable());
         assertEquals("connection 'acme/erp/rest' cannot serve the send: its 4 old producers are still closing after PT2S", nack.reason());
+        assertPhrase(nack, "closing", Map.of("connection", Ref.connection(KEY)));
     }
 
     @Test
     void aConnectionThatCannotServeFailsTheAttemptRetryablyNamingTheReason() {
-        assertRefused("connection 'acme/erp/rest' cannot serve the send: not set");
+        assertRefused("unset", "connection 'acme/erp/rest' cannot serve the send: not set");
         environment.connection(KEY, new ConnectionState.Values("web", 1, Map.of("url", "https://erp.example"),
                 Optional.of(new ConnectionState.Stop("ops", Instant.parse("2026-11-26T09:00:00Z")))));
-        assertRefused("connection 'acme/erp/rest' cannot serve the send: stopped by ops at 2026-11-26T09:00:00Z");
+        assertRefused("stopped", "connection 'acme/erp/rest' cannot serve the send: stopped by ops at 2026-11-26T09:00:00Z");
         environment.connection(KEY, new ConnectionState.Values("sftp", 2, Map.of("host", "files.example"), Optional.empty()));
-        assertRefused("connection 'acme/erp/rest' cannot serve the send: set for the adapter 'sftp', not 'web'");
+        assertRefused("adapter", "connection 'acme/erp/rest' cannot serve the send: set for the adapter 'sftp', not 'web'");
         environment.connection(KEY, new ConnectionState.Values("web", 3, Map.of(), Optional.empty()));
-        assertRefused("connection 'acme/erp/rest' cannot serve the send: incomplete for the out direction: url (required)");
+        assertRefused("incomplete", "connection 'acme/erp/rest' cannot serve the send: incomplete for the out direction: url (required)");
         environment.connection(KEY, new ConnectionState.Mocked("web", 4, new ConnectionState.MockBehaviour(ConnectionState.MockBehaviour.Reply.ECHO,
                 Duration.ZERO, Optional.empty()), Optional.empty()));
-        assertRefused("connection 'acme/erp/rest' cannot serve the send: left out by this node: it is mocked, and this node serves no mocked connection yet");
+        assertRefused("mocked", "connection 'acme/erp/rest' cannot serve the send: left out by this node: it is mocked, and this node serves no mocked connection yet");
         environment.leftOut(KEY, "its binding does not verify: save and activate it again");
-        assertRefused("connection 'acme/erp/rest' cannot serve the send: left out by this node: its binding does not verify: save and activate it again");
+        assertRefused("binding", "connection 'acme/erp/rest' cannot serve the send: left out by this node: its binding does not verify: save and activate it again");
         assertEquals(0, web.built.size(), "no producer is built for a connection that cannot serve");
+    }
+
+    /** Each reason a connection cannot serve says its phrase, naming the connection and the settings by reference. */
+    @Test
+    void eachReasonSaysItsPhraseWhoseEnglishIsItsText() {
+        environment.leftOut(KEY, StoredEnvironment.unread(3));
+        assertRefused("format", "connection 'acme/erp/rest' cannot serve the send: left out by this node: its format 3 is not one this node reads");
+        environment.leftOut(KEY, StoredEnvironment.MOCKS_REFUSED);
+        assertRefused("mocks-refused", "connection 'acme/erp/rest' cannot serve the send: left out by this node: it is mocked and the environment does not allow mocks");
+        environment.leftOut(KEY, "a reason this test makes up");
+        NackException unknown = assertThrows(NackException.class, () -> sends.attempt(KEY, "web", WITHIN));
+        assertEquals("connection 'acme/erp/rest' cannot serve the send: left out by this node: a reason this test makes up", unknown.reason());
+        assertNull(unknown.phrase(), "a reason the platform does not know keeps its English and has no phrase");
+
+        environment.connection(KEY, new ConnectionState.Values("web", 1, Map.of("token", "x"), Optional.of(new ConnectionState.Stop("ops", Instant.EPOCH))));
+        Map<String, Object> stopped = refusal().phrase().values();
+        assertEquals(List.of("ops", "1970-01-01T00:00:00Z"), List.of(stopped.get("by"), stopped.get("at")), "who stopped it, as a plain value, and when");
+        environment.connection(KEY, new ConnectionState.Values("web", 2, Map.of("unheard", "x"), Optional.empty()));
+        NackException two = refusal();
+        assertEquals("connection 'acme/erp/rest' cannot serve the send: incomplete for the out direction: url (required), unheard (unknown)", two.reason());
+        assertEquals(Map.of("connection", Ref.connection(KEY), "field1", Ref.setting("url"), "field2", Ref.setting("unheard")), two.phrase().refs());
+        Map<String, Object> said = two.phrase().values();
+        assertEquals(List.of("out", "required", "unknown"), List.of(said.get("direction"), said.get("code1"), said.get("code2")), "the direction and each field's code");
+        Map<String, Object> many = new java.util.TreeMap<>();
+        for (int i = 1; i <= 6; i++) many.put("unheard" + i, "x");
+        environment.connection(KEY, new ConnectionState.Values("web", 3, many, Optional.empty()));
+        NackException seven = refusal();
+        assertEquals(Ref.setting("unheard6"), seven.phrase().refs().get("field7"), "as many fields as a phrase holds: the seventh named");
+        many.put("unheard7", "x");
+        environment.connection(KEY, new ConnectionState.Values("web", 4, many, Optional.empty()));
+        NackException eight = refusal();
+        assertTrue(eight.reason().endsWith("url (required), unheard1 (unknown), unheard2 (unknown), unheard3 (unknown), unheard4 (unknown), "
+                + "unheard5 (unknown), unheard6 (unknown), unheard7 (unknown)"), eight.reason());
+        assertNull(eight.phrase(), "more fields than a phrase holds: its English, no phrase");
+
+        environment.connection(KEY, new ConnectionState.Values("post", 5, Map.of(), Optional.empty()));
+        NackException noAdapter = assertThrows(NackException.class, () -> sends.attempt(KEY, "post", WITHIN));
+        assertEquals("connection 'acme/erp/rest' cannot serve the send: left out by this node: no adapter 'post' on this node", noAdapter.reason());
+        assertPhrase(noAdapter, "no-adapter", Map.of("connection", Ref.connection(KEY)));
     }
 
     @Test
@@ -233,6 +281,8 @@ class EnvironmentSendsTest {
         NackException nack = assertThrows(NackException.class, () -> withStore.attempt(KEY, "web", WITHIN));
         assertEquals("connection 'acme/erp/rest' cannot serve the send: not set: its field 'token': secret 'secret://erp-token' is not set: "
                 + "enter it in the secret store", nack.reason());
+        assertPhrase(nack, "secret-unset", Map.of("connection", Ref.connection(KEY), "setting", Ref.setting("token")));
+        assertEquals("secret://erp-token", nack.phrase().values().get("secret"), "the reference as a plain value");
         dev.rail8.runtime.secret.MemorySecretStores.createValue(store, "erp-token", "s3cr3t-value");
         ConnectionSends.Attempt attempt = withStore.attempt(KEY, "web", WITHIN);
         Secret token = web.built.getFirst().out.connection().orElseThrow().secret("token").orElseThrow();
@@ -319,10 +369,25 @@ class EnvironmentSendsTest {
         prebuild.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
     }
 
-    void assertRefused(String message) {
-        NackException nack = assertThrows(NackException.class, () -> sends.attempt(KEY, "web", WITHIN));
+    void assertRefused(String code, String message) {
+        NackException nack = refusal();
         assertTrue(nack.retryable(), "a connection that cannot serve is a failed send, retried");
         assertEquals(message, nack.reason());
+        assertPhrase(nack, code, Map.of("connection", Ref.connection(KEY)));
+    }
+
+    NackException refusal() {
+        return assertThrows(NackException.class, () -> sends.attempt(KEY, "web", WITHIN));
+    }
+
+    /** {@code nack} says the platform's phrase {@code cannot-serve-<code>}, its English the reason, with at least {@code refs}. */
+    static void assertPhrase(NackException nack, String code, Map<String, Ref> refs) {
+        Phrase phrase = nack.phrase();
+        assertNotNull(phrase, nack.reason());
+        assertEquals("platform", phrase.namespace(), "the platform's own sentence");
+        assertEquals("cannot-serve-" + code, phrase.code());
+        assertEquals(nack.reason(), phrase.english(), "its English is the reason, byte for byte");
+        refs.forEach((name, ref) -> assertEquals(ref, phrase.refs().get(name), name));
     }
 
     /** Waits on the test's thread, spinning and never asleep, for a condition another thread brings about, at most 10 s. */

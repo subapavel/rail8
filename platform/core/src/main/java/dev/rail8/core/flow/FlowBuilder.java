@@ -14,6 +14,9 @@ import dev.rail8.api.Expressions;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Key;
 import dev.rail8.api.NackException;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
+import dev.rail8.api.text.Ref;
 import dev.rail8.api.Pipeline;
 import dev.rail8.api.Producer;
 import dev.rail8.api.adapter.Use;
@@ -724,9 +727,13 @@ public final class FlowBuilder {
         Map<String, Send> sends = new LinkedHashMap<>();
         choices.forEach((choice, endpoint) -> sends.put(String.valueOf(choice), send(step, flow, String.valueOf(endpoint), opened, fence, secrets)));
         return Stage.of(e -> {
-            String choice = e.get(prop).orElseThrow(() -> new IllegalStateException(step + ": prop " + prop.name() + " is not set; a route step before it decides"));
+            String choice = e.get(prop).orElseThrow(() -> Unrouted.of(step, "route-prop-unset", "prop {prop} is not set; a route step before it decides",
+                    "prop", prop.name()));
             Send send = sends.get(choice);
-            if (send == null) throw new IllegalStateException(step + ": no endpoint for " + prop.name() + " = '" + choice + "' (" + sends.keySet() + ")");
+            if (send == null) {
+                throw Unrouted.of(step, "route-no-endpoint", "no endpoint for {prop} = '{value}' ({endpoints})",
+                        "prop", prop.name(), "value", Phrase.quote(choice), "endpoints", sends.keySet().toString());
+            }
             return send.apply(forward.apply(e));
         });
     }
@@ -765,7 +772,7 @@ public final class FlowBuilder {
         }
         if (producer == null) throw Objects.requireNonNull(first, "no producer was built");
         opened.add(producer);
-        return new Send("endpoint '" + endpoint + "'", producer, call, new StepUse(call), component.target(out).map(targets::of).orElseGet(targets::unshared), runtime.clock(), runtime.timer(), fence,
+        return new Send(new To("endpoint", endpoint), producer, call, new StepUse(call), component.target(out).map(targets::of).orElseGet(targets::unshared), runtime.clock(), runtime.timer(), fence,
                 fence instanceof Fence f ? f : null);   // only a Fence bounds a send in time and abandons it when the fence closes
     }
 
@@ -802,12 +809,12 @@ public final class FlowBuilder {
             Outbound out = new Outbound(Optional.empty());
             Producer producer = component.producer(out);
             opened.add(producer);
-            Send send = new Send("adapter '" + use.adapter() + "'", producer, call, stepUse, component.target(out).map(targets::of).orElseGet(targets::unshared),
+            Send send = new Send(new To("adapter", use.adapter()), producer, call, stepUse, component.target(out).map(targets::of).orElseGet(targets::unshared),
                     runtime.clock(), runtime.timer(), fence, bound);
             return Stage.of(e -> send.apply(forward.apply(e)));
         }
         String key = use.connection().get();
-        String to = "connection '" + key + "'";
+        To to = new To("connection", Ref.connection(key));
         TargetLimit unshared = targets.unshared();
         return Stage.of(e -> {
             Envelope out = forward.apply(e);
@@ -907,19 +914,20 @@ public final class FlowBuilder {
      * called, and a send it starts is watched by the run, which returns only once that send has settled. Otherwise what the
      * send fails with comes out as is.
      */
-    private record Send(String to, Producer producer, Call call, Use use, TargetLimit limit, Clock clock, Timer timer, BooleanSupplier fence, Fence bound) {
+    private record Send(To to, Producer producer, Call call, Use use, TargetLimit limit, Clock clock, Timer timer, BooleanSupplier fence, Fence bound) {
         Envelope apply(Envelope e) {
             MessageContext context = MessageContext.isBound() ? MessageContext.current() : null;
             Runs.Run run = Runs.current();
             FencedWait wait = bound == null ? null : new FencedWait(bound, timer, e.id(), to);
             Supplier<Future<Envelope>> send = () -> {
                 if (!fence.getAsBoolean()) {
-                    throw new FencedException("message " + e.id() + " not sent to " + to + ": the node's fence is closed (D-101 (2)); "
-                            + "its item is left to whoever runs it next");
+                    throw new FencedException(to.said("send-fenced", "message {message} not sent to ", ": the node's fence is closed (D-101 (2)); "
+                            + "its item is left to whoever runs it next", e.id()));
                 }
                 Deadline d = context == null ? null : deadline(context.deadline());
                 if (d != null && !d.remaining().isPositive()) {
-                    return Future.failedFuture(new NackException("message " + e.id() + " not sent to " + to + ": its deadline passed (D-113)", true));
+                    return Future.failedFuture(new NackException(to.said("send-deadline-passed", "message {message} not sent to ",
+                            ": its deadline passed (D-113)", e.id()), true));
                 }
                 Runs.Why stopped = run == null ? null : run.why();
                 if (stopped != null) return Future.failedFuture(new RunStoppedException(stopped, null));
@@ -965,11 +973,11 @@ public final class FlowBuilder {
         private final Fence fence;
         private final Timer timer;
         private final String messageId;
-        private final String to;
+        private final To to;
         private final Promise<Envelope> out = Promise.promise();
         private Timer.Cancellable armed;   // guarded by this: the re-read pending, the latest one scheduled
 
-        FencedWait(Fence fence, Timer timer, String messageId, String to) {
+        FencedWait(Fence fence, Timer timer, String messageId, To to) {
             this.fence = fence;
             this.timer = timer;
             this.messageId = messageId;
@@ -1000,8 +1008,8 @@ public final class FlowBuilder {
                 arm();
                 return;
             }
-            out.tryFail(new FencedException("message " + messageId + ": its send to " + to + " was abandoned, still open when the "
-                    + "node's fence closed (D-101 (2), D-113); its item is left to whoever runs it next"));
+            out.tryFail(new FencedException(to.said("send-abandoned", "message {message}: its send to ", " was abandoned, still open when the "
+                    + "node's fence closed (D-101 (2), D-113); its item is left to whoever runs it next", messageId)));
         }
 
         /** What the run waits for: {@code sent}'s outcome, unless the fence closes first. */
@@ -1013,11 +1021,70 @@ public final class FlowBuilder {
                 } else if (fence.getAsBoolean()) {
                     out.tryFail(settled.cause());
                 } else {
-                    out.tryFail(new FencedException("message " + messageId + ": its send to " + to + " failed while the node's fence was "
-                            + "closed (D-101 (2)); its item is left to whoever runs it next", settled.cause()));
+                    Phrase failed = to.said("send-failed-fenced", "message {message}: its send to ", " failed while the node's fence was "
+                            + "closed (D-101 (2)); its item is left to whoever runs it next", messageId);
+                    out.tryFail(new FencedException(failed.because(phraseOf(settled.cause())), settled.cause()));
                 }
             });
             return out.future();
+        }
+    }
+
+    /**
+     * Whom a send goes to: an endpoint or an adapter by its name, or a connection by its key. Its text, such as
+     * {@code endpoint 'partner'}, is how a failure of the send names it.
+     */
+    private record To(String kind, Object name) {
+
+        /**
+         * The platform's phrase {@code code} of a send of message {@code message} to this: {@code before}, this as
+         * {@code kind '{to}'}, then {@code after}; its English the same text with the name in place.
+         */
+        Phrase said(String code, String before, String after, String message) {
+            return Phrase.platform(code, before + kind + " '{to}'" + after, "message", message, "to", name);
+        }
+
+        @Override
+        public String toString() {
+            return kind + " '" + name + "'";
+        }
+    }
+
+    /** A {@code to} step that cannot pick its endpoint for a message: the prop it routes by is unset or names none. */
+    private static final class Unrouted extends IllegalStateException implements Phrased {
+
+        private final @Nullable Phrase phrase;
+
+        private Unrouted(Phrase phrase) {
+            super(phrase.english());
+            this.phrase = phrase.malformed() ? null : phrase;
+        }
+
+        /** The platform's phrase {@code code}: {@code step} as its text gives it, then {@code what} with its {@code pairs}. */
+        static Unrouted of(StepConfig step, String code, String what, Object... pairs) {
+            Object[] all = new Object[pairs.length + 6];
+            all[0] = "step";
+            all[1] = step.name();
+            all[2] = "index";
+            all[3] = step.index();
+            all[4] = "type";
+            all[5] = step.type();
+            System.arraycopy(pairs, 0, all, 6, pairs.length);
+            return new Unrouted(Phrase.platform(code, "step '{step}' (step {index}, {type}): " + what, all));
+        }
+
+        @Override
+        public @Nullable Phrase phrase() {
+            return phrase;
+        }
+    }
+
+    /** The phrase {@code failure} says, or null when it says none or its {@code phrase()} throws. */
+    private static @Nullable Phrase phraseOf(Throwable failure) {
+        try {
+            return failure instanceof Phrased phrased ? phrased.phrase() : null;
+        } catch (RuntimeException unreadable) {
+            return null;
         }
     }
 

@@ -34,6 +34,9 @@ import dev.rail8.api.settings.Escape;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
+import dev.rail8.api.text.Ref;
 import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
@@ -52,6 +55,7 @@ import org.jspecify.annotations.Nullable;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -418,7 +422,8 @@ public final class HttpAdapter implements Receives, Sends {
                 return Future.failedFuture(refused);
             }
             Duration left = message.deadline().remaining();
-            if (!left.isPositive()) return Future.failedFuture(new NackException("deadline passed: message " + out.id() + " not sent to " + name, true));
+            if (!left.isPositive()) return Future.failedFuture(new NackException(Phrase.of("deadline-passed", "deadline passed: message {message} not sent to {connection}",
+                    "message", out.id(), "connection", Ref.connection(name)), true));
             Cut cut = new Cut(message);
             try {
                 cut.arm(left);   // before the request exists: a cut that comes first resets it unsent
@@ -432,6 +437,17 @@ public final class HttpAdapter implements Receives, Sends {
         }
 
         /**
+         * A refusal of {@code use}'s send for the setting {@code field}: {@code what} says what is wrong with it, and
+         * {@code more} gives the arguments of its own placeholders, as pairs.
+         */
+        private PathRefused refused(Use use, String code, Field<String> field, String what, Object... more) {
+            Object[] whose = {"connection", Ref.connection(name), "flow", Ref.flow(use.flow()), "step", use.step(), "setting", Ref.setting(field.name())};
+            Object[] args = Arrays.copyOf(whose, whose.length + more.length);
+            System.arraycopy(more, 0, args, whose.length, more.length);
+            return new PathRefused(Phrase.of(code, "connection '{connection}', flow '{flow}', step '{step}': the setting '{setting}' " + what, args));
+        }
+
+        /**
          * The POST of a send: to {@code url} as it is without a {@code path}; with one, to the url with the path joined to the
          * url's path and its query kept, built from the parts of the one joined URI.
          *
@@ -442,14 +458,13 @@ public final class HttpAdapter implements Receives, Sends {
             String path = use.find(SEND_PATH);
             RequestOptions options = new RequestOptions().setMethod(HttpMethod.POST);
             if (path == null) return options.setAbsoluteURI(url);
-            String who = "connection '" + name + "', flow '" + use.flow() + "', step '" + use.step() + "': ";
             if (!path.startsWith("/") || path.indexOf('?') >= 0 || path.indexOf('#') >= 0) {
-                throw new PathRefused(who + "the setting 'path' must be a path from /, without a query or fragment");
+                throw refused(use, "path-form", SEND_PATH, "must be a path from /, without a query or fragment");
             }
             URI base = this.base;
-            if (base == null) throw new PathRefused(who + "the setting 'url' takes no path: it does not parse as a URI with a host");
+            if (base == null) throw refused(use, "url-without-host", URL, "takes no path: it does not parse as a URI with a host");
             String scheme = base.getScheme().toLowerCase(Locale.ROOT);
-            if (!scheme.equals("http") && !scheme.equals("https")) throw new PathRefused(who + "the setting 'url' is no http(s) URL");
+            if (!scheme.equals("http") && !scheme.equals("https")) throw refused(use, "url-not-http", URL, "is no http(s) URL");
             String prefix = Optional.ofNullable(base.getRawPath()).orElse("");
             if (prefix.endsWith("/")) prefix = prefix.substring(0, prefix.length() - 1);
             URI joined;
@@ -459,13 +474,13 @@ public final class HttpAdapter implements Receives, Sends {
                 joined = new URI(base.getScheme() + "://" + base.getRawAuthority() + prefix + dotted
                         + (base.getRawQuery() == null ? "" : "?" + base.getRawQuery())).normalize();
             } catch (URISyntaxException unparsable) {
-                throw new PathRefused(who + "the setting 'path' does not parse joined to the url: " + path);
+                throw refused(use, "path-unparsable", SEND_PATH, "does not parse joined to the url: {path}", "path", path);
             }
             int port = port(base);
             if (!scheme.equalsIgnoreCase(joined.getScheme()) || !base.getHost().equalsIgnoreCase(String.valueOf(joined.getHost()))
                     || port != port(joined) || !joined.getRawPath().startsWith(prefix + "/")
                     || joined.getRawPath().equals("/..") || joined.getRawPath().startsWith("/../")) {   // a dot segment normalize() keeps above the root
-                throw new PathRefused(who + "the setting 'path' leaves the url's path: " + path);
+                throw refused(use, "path-leaves-url", SEND_PATH, "leaves the url's path: {path}", "path", path);
             }
             return options.setSsl(scheme.equals("https")).setHost(joined.getHost()).setPort(port)
                     .setURI(joined.getRawPath() + (joined.getRawQuery() == null ? "" : "?" + joined.getRawQuery()));
@@ -496,7 +511,7 @@ public final class HttpAdapter implements Receives, Sends {
          */
         private Throwable retryableIfTimedOut(Throwable failure) {
             return failure instanceof TimeoutException
-                    ? new NackException("HTTP request to " + name + " timed out", true)
+                    ? new NackException(Phrase.of("request-timed-out", "HTTP request to {connection} timed out", "connection", Ref.connection(name)), true)
                     : failure;
         }
 
@@ -504,7 +519,7 @@ public final class HttpAdapter implements Receives, Sends {
             int status = res.statusCode();
             if (status / 100 == 2) return message.reply(headers(res.headers()), out.props().with(STATUS, status), out.keys(), res);
             return drain(res).compose(drained -> {
-                if (status == 503 || status == 429) return Future.failedFuture(new NackException("HTTP " + status + " from " + name, true));
+                if (status == 503 || status == 429) return Future.failedFuture(new NackException(HttpStatusException.phrase(status, name), true));
                 return Future.failedFuture(new HttpStatusException(status, name));
             });
         }
@@ -575,7 +590,8 @@ public final class HttpAdapter implements Receives, Sends {
             }
 
             NackException failure() {
-                return new NackException("deadline passed: the HTTP request to " + name + " was cut", true);
+                return new NackException(Phrase.of("request-cut", "deadline passed: the HTTP request to {connection} was cut",
+                        "connection", Ref.connection(name)), true);
             }
 
             Future<Envelope> watch(Future<Envelope> sent) {
@@ -594,13 +610,17 @@ public final class HttpAdapter implements Receives, Sends {
     }
 
     /** A send whose path the connection refuses: the flow's settings broke a rule, and the same send fails again. */
-    static final class PathRefused extends IllegalArgumentException implements Fault {
+    static final class PathRefused extends IllegalArgumentException implements Fault, Phrased {
         private static final long serialVersionUID = 1L;
+        private final transient @Nullable Phrase phrase;
 
-        PathRefused(String message) {
-            super(message);
+        PathRefused(Phrase phrase) {
+            super(phrase.english());
+            this.phrase = phrase.malformed() ? null : phrase;
         }
 
         @Override public Kind kind() { return Kind.INVALID; }
+
+        @Override public @Nullable Phrase phrase() { return phrase; }
     }
 }

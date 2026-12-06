@@ -31,6 +31,9 @@ import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
+import dev.rail8.api.text.Ref;
 import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -143,7 +146,8 @@ public final class DirectAdapter implements Receives, Sends {
             public Future<Void> start() {
                 InputScope holder = served.putIfAbsent(address, input);
                 if (holder != null && holder != input) {
-                    return Future.failedFuture(new IllegalStateException("the direct address " + address + " is served by the flow " + holder.flow() + " already"));
+                    return Future.failedFuture(new AddressTaken(Phrase.of("address-taken", "the direct address {address} is served by the flow {flow} already",
+                            "address", address, "flow", Ref.flow(holder.flow()))));
                 }
                 return Future.succeededFuture();
             }
@@ -176,20 +180,22 @@ public final class DirectAdapter implements Receives, Sends {
     private Future<Envelope> call(Envelope out, Use use, Dispatch message, Timer timer) {
         String address = use.find(ADDRESS);
         if (address == null || !ADDRESS_FORM.matcher(address).matches()) {
-            return Future.failedFuture(new CallFailed(Fault.Kind.INVALID, "flow '" + use.flow() + "', step '" + use.step() + "': " + notAPath(address), null));
+            return Future.failedFuture(new CallFailed(Fault.Kind.INVALID, Phrase.of("address-form", "flow '{flow}', step '{step}': the setting '{setting}' "
+                    + "must be a path such as /orders, of at most 256 characters, was {address}", "flow", Ref.flow(use.flow()), "step", use.step(),
+                    "setting", Ref.setting(ADDRESS.name()), "address", String.valueOf(address)), null));
         }
         Object stamped = out.props().asMap().get(DEPTH);
         Integer depth = depth(stamped);
         if (depth == null) {
-            return Future.failedFuture(new NackException("message " + out.id() + ": the prop " + DEPTH
-                    + " is not a whole number of calls from 0 to " + MAX_DEPTH + ", was " + stamped, false));
+            return Future.failedFuture(new NackException(Phrase.of("depth-unreadable", "message {message}: the prop {prop} is not a whole number "
+                    + "of calls from 0 to {max}, was {depth}", "message", out.id(), "prop", DEPTH, "max", MAX_DEPTH, "depth", Phrase.quote(String.valueOf(stamped))), false));
         }
         if (depth > MAX_DEPTH) {
-            return Future.failedFuture(new NackException("message " + out.id() + " would call " + address + " " + depth
-                    + " calls deep, more than the " + MAX_DEPTH + " a chain of calls may go", false));
+            return Future.failedFuture(new NackException(Phrase.of("too-deep", "message {message} would call {address} {depth} calls deep, more than "
+                    + "the {max} a chain of calls may go", "message", out.id(), "address", address, "depth", depth, "max", MAX_DEPTH), false));
         }
         if (!message.deadline().remaining().isPositive()) {
-            return Future.failedFuture(new NackException("deadline passed: message " + out.id() + " not sent", true));
+            return Future.failedFuture(new NackException(Phrase.of("deadline-passed", "deadline passed: message {message} not sent", "message", out.id()), true));
         }
         InputScope callee = served.get(address);
         if (callee == null) return notServed(address);
@@ -236,7 +242,7 @@ public final class DirectAdapter implements Receives, Sends {
     }
 
     private static Future<Envelope> notServed(String address) {
-        return Future.failedFuture(new NackException("no flow serves the direct address " + address, true));
+        return Future.failedFuture(new NackException(Phrase.of("not-served", "no flow serves the direct address {address}", "address", address), true));
     }
 
     /**
@@ -249,7 +255,7 @@ public final class DirectAdapter implements Receives, Sends {
             if (outcome.future().isComplete()) return;
             Duration left = message.deadline().remaining();
             if (left.isPositive()) armed.set(timer.schedule(left, reread[0]));
-            else outcome.tryFail(new NackException("deadline passed: the call was cut", true));
+            else outcome.tryFail(new NackException(Phrase.of("call-cut", "deadline passed: the call was cut"), true));
         };
         reread[0].run();
     }
@@ -259,8 +265,8 @@ public final class DirectAdapter implements Receives, Sends {
         if (done.failed()) {
             Throwable failed = done.cause();
             if (failed instanceof BodyNotTaken notTaken && notTaken.getCause() instanceof BodyTooLargeException tooLarge) {
-                return Future.failedFuture(new NackException("a body of " + tooLarge.size() + " bytes is above the " + callee.maxBodyBytes()
-                        + " the flow " + callee.flow() + " takes", false));
+                return Future.failedFuture(new NackException(Phrase.of("body-too-large", "a body of {size} bytes is above the {max} the flow {flow} takes",
+                        "size", tooLarge.size(), "max", callee.maxBodyBytes(), "flow", Ref.flow(callee.flow())), false));
             }
             if (failed instanceof Refused refused && refused.reason() == Refused.Reason.BUSY) return notServed(callee.get(ADDRESS));
             return Future.failedFuture(failure(calleeId, failed));
@@ -288,12 +294,25 @@ public final class DirectAdapter implements Receives, Sends {
             }
         }
         if (decides instanceof NackException nack) {
-            NackException rebuilt = new NackException("message " + calleeId + " of the called flow: " + nack.reason(), nack.retryable());
+            NackException rebuilt = new NackException(caused(Phrase.of("callee-nacked", "message {message} of the called flow: {reason}",
+                    "message", calleeId, "reason", Phrase.quote(nack.reason())), nack), nack.retryable());
             rebuilt.initCause(failed);
             return rebuilt;
         }
         Fault.Kind kind = decides instanceof Fault f ? f.kind() : Fault.Kind.INTERNAL;
-        return new CallFailed(kind, "message " + calleeId + " of the called flow failed: " + (decides == null ? failed : decides), failed);
+        Throwable what = decides == null ? failed : decides;
+        return new CallFailed(kind, caused(Phrase.of("callee-failed", "message {message} of the called flow failed: {failure}",
+                "message", calleeId, "failure", Phrase.quote(String.valueOf(what))), what), failed);
+    }
+
+    /** {@code phrase} with the phrase of {@code failure} as its cause, when it has one; never throws. */
+    private static Phrase caused(Phrase phrase, Throwable failure) {
+        try {
+            Phrase own = failure instanceof Phrased phrased ? phrased.phrase() : null;
+            return own == null ? phrase : phrase.because(own);
+        } catch (RuntimeException unreadable) {   // a phrase() that throws leaves the phrase without a cause
+            return phrase;
+        }
     }
 
     /**
@@ -309,14 +328,30 @@ public final class DirectAdapter implements Receives, Sends {
     }
 
     /** A callee's failure that is not a refusal, named by the callee's message, with the kind of its first fault. */
-    private static final class CallFailed extends RuntimeException implements Fault {
+    private static final class CallFailed extends RuntimeException implements Fault, Phrased {
         private final Kind kind;
+        private final transient @Nullable Phrase phrase;
 
-        CallFailed(Kind kind, String message, @Nullable Throwable cause) {
-            super(message, cause);
+        CallFailed(Kind kind, Phrase phrase, @Nullable Throwable cause) {
+            super(phrase.english(), cause);
             this.kind = kind;
+            this.phrase = phrase.malformed() ? null : phrase;
         }
 
         @Override public Kind kind() { return kind; }
+
+        @Override public @Nullable Phrase phrase() { return phrase; }
+    }
+
+    /** A second input of an address fails its start: its message is its phrase's English. */
+    private static final class AddressTaken extends IllegalStateException implements Phrased {
+        private final transient @Nullable Phrase phrase;
+
+        AddressTaken(Phrase phrase) {
+            super(phrase.english());
+            this.phrase = phrase.malformed() ? null : phrase;
+        }
+
+        @Override public @Nullable Phrase phrase() { return phrase; }
     }
 }

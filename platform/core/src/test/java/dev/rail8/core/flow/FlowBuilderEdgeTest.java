@@ -110,6 +110,11 @@ class FlowBuilderEdgeTest {
                 Map.of("type", "to", "name", "send", "byProp", "P", "endpoints", Map.of("a", "n"))))), FlowBuilderTest.NO_FILES);
         IllegalStateException unset = assertThrows(IllegalStateException.class, () -> p.apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"))));
         assertTrue(unset.getMessage().contains("P") && unset.getMessage().contains("send"), unset.getMessage());
+        BuiltInStepsTest.assertSaid(unset, "route-prop-unset");
+        IllegalStateException none = assertThrows(IllegalStateException.class,
+                () -> p.apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>")).with(new dev.rail8.api.Key<String>("P"), "b")));
+        assertEquals("step 'send' (step 1, to): no endpoint for P = 'b' ([a])", none.getMessage());
+        assertEquals(dev.rail8.api.text.Phrase.quote("b"), BuiltInStepsTest.assertSaid(none, "route-no-endpoint").values().get("value"), "the prop's value quoted");
         Pipeline direct = builder.build(FlowDefinition.from(FlowBuilderTest.flow(List.of(Map.of("type", "to", "name", "send", "endpoint", "n")))), FlowBuilderTest.NO_FILES);
         assertEquals(1, direct.apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"))).step());
     }

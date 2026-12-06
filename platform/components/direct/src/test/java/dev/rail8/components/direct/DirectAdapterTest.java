@@ -13,6 +13,9 @@ import dev.rail8.api.NackException;
 import dev.rail8.api.Part;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
+import dev.rail8.api.text.Ref;
 import dev.rail8.testkit.FakeRuntime;
 import dev.rail8.testkit.ReceiveRun;
 import dev.rail8.testkit.SendRun;
@@ -163,6 +166,9 @@ class DirectAdapterTest {
             Throwable refused = failure(send(part, caller("x"), bad, within(Duration.ofSeconds(30))));
             assertEquals(Fault.Kind.INVALID, assertInstanceOf(Fault.class, refused).kind(), "a send of " + bad + ": the flow's settings are wrong");
             assertTrue(refused.getMessage().contains("flow 'shop', step 'send'"), refused.getMessage());
+            Phrase phrase = said(refused, "address-form");
+            assertEquals(Ref.flow("shop"), phrase.refs().get("flow"), "the flow as a reference");
+            assertEquals(Ref.setting("address"), phrase.refs().get("setting"), "the setting as a reference");
         }
     }
 
@@ -340,6 +346,8 @@ class DirectAdapterTest {
         NackException nack = assertInstanceOf(NackException.class, f.failure());
         assertFalse(nack.retryable(), "final as the callee's");
         assertTrue(nack.reason().contains(f.calleeId()) && nack.reason().contains("partner said no"), nack.reason());
+        assertEquals(Phrase.of("callee-nacked", "message {message} of the called flow: {reason}", "message", f.calleeId(),
+                "reason", Phrase.quote("partner said no")), said(nack, "callee-nacked"), "the callee's reason quoted");
         assertSame(thrown, nack.getCause(), "the callee's failure is the cause");
     }
 
@@ -365,6 +373,7 @@ class DirectAdapterTest {
             assertEquals(kind, fault.kind(), "the callee's kind");
             assertTrue(f.failure().toString().contains(f.calleeId()), "the failed row names the callee's message: " + f.failure());
             assertTrue(f.failure().toString().contains("bad order " + kind), "and what failed there: " + f.failure());
+            said(f.failure(), "callee-failed");
             assertSame(thrown, f.failure().getCause().getCause(), "the callee's failure is the cause");
         }
     }
@@ -376,6 +385,7 @@ class DirectAdapterTest {
 
         assertEquals(Fault.Kind.INTERNAL, assertInstanceOf(Fault.class, f.failure()).kind());
         assertTrue(f.failure().toString().contains(f.calleeId()) && f.failure().toString().contains("boom"), f.failure().toString());
+        assertEquals(Phrase.quote(thrown.toString()), said(f.failure(), "callee-failed").values().get("failure"), "the failure quoted");
         assertSame(thrown, f.failure().getCause());
     }
 
@@ -437,6 +447,7 @@ class DirectAdapterTest {
         NackException deep = assertInstanceOf(NackException.class, failure(call.send(caller("ninth").with(DEPTH, 8))));
         assertFalse(deep.retryable(), "a chain that deep never gets shallower");
         assertTrue(deep.reason().contains("8"), deep.reason());
+        said(deep, "too-deep");
         assertEquals(2, intake.size(), "the ninth call is not made");
     }
 
@@ -451,6 +462,7 @@ class DirectAdapterTest {
         for (Object bad : List.of("3", 2.5, -1, Integer.MAX_VALUE, Long.MAX_VALUE, Double.NaN)) {
             NackException nack = assertInstanceOf(NackException.class, failure(call.send(caller("bad").with(DEPTH, bad))), String.valueOf(bad));
             assertFalse(nack.retryable(), bad + ": final");
+            assertEquals(Phrase.quote(String.valueOf(bad)), said(nack, "depth-unreadable").values().get("depth"), bad + ": the prop's value quoted");
         }
         assertEquals(0, delivered.get(), "none of them is called");
     }
@@ -463,6 +475,7 @@ class DirectAdapterTest {
 
         assertTrue(nack.retryable(), "the callee's flow may be deployed later");
         assertTrue(nack.reason().contains("/orders"), nack.reason());
+        said(nack, "not-served");
     }
 
     @Test
@@ -483,9 +496,18 @@ class DirectAdapterTest {
 
         assertFalse(nack.retryable(), "the same body is as large next time");
         assertTrue(nack.reason().contains("4") && nack.reason().contains("fulfil"), nack.reason());
+        assertEquals(Ref.flow("fulfil"), said(nack, "body-too-large").refs().get("flow"), "the callee's flow as a reference");
         assertEquals(1, delivered.get(), "only the body within the limit is delivered");
         assertTrue(callee.stop().isComplete(), "nothing is left in flight");
         running.remove(callee);
+    }
+
+    /** The phrase {@code failure} says: of {@code code}, its English the failure's text (a Nack's reason). */
+    private static Phrase said(Throwable failure, String code) {
+        Phrase phrase = assertInstanceOf(Phrased.class, failure, "a phrase: " + failure).phrase();
+        assertEquals(code, phrase.code(), failure.getMessage());
+        assertEquals(failure instanceof NackException nack ? nack.reason() : failure.getMessage(), phrase.english(), "its text is its phrase's English");
+        return phrase;
     }
 
     // --- claim, stop and swap
@@ -499,6 +521,7 @@ class DirectAdapterTest {
 
         assertInstanceOf(IllegalStateException.class, refused);
         assertTrue(refused.getMessage().contains("/orders") && refused.getMessage().contains("fulfil"), refused.getMessage());
+        assertEquals(Ref.flow("fulfil"), said(refused, "address-taken").refs().get("flow"), "the serving flow as a reference");
         assertEquals("fulfil", call.send(caller("order")).await().header("x-by").orElseThrow());
         second.stop().await();
         assertEquals("fulfil", call.send(caller("order")).await().header("x-by").orElseThrow(), "the refused one's stop releases nothing");
@@ -564,6 +587,7 @@ class DirectAdapterTest {
         answer.complete(new Ack.Reply(arrival.get().next(other.store(arrival.get(), Buffer.buffer("too late")))));
         stopped.await();
         assertFalse(rt.blobs().contains(sent.nextKey()), "the late reply was not written");
+        said(failure(cut), "call-cut");
     }
 
     @Test

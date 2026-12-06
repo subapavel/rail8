@@ -306,8 +306,8 @@ final class NamedChecks {
                 String where = "flow '" + id + "' " + use.label() + " connection '" + key + "' in the environment '" + pooled.environment() + "'";
                 Optional<ConnectionState> state = snapshot.connection(key);
                 state.ifPresent(s -> reached.put(key, new Reached(s.version(), s.stopped().isPresent())));
-                Optional<String> problem = Serving.problem(snapshot, key, use.adapter(), use.direction(), components, secrets, false);
-                problem.ifPresent(p -> lines.add(where + ": " + p));
+                Optional<Reason> problem = Serving.problem(snapshot, key, use.adapter(), use.direction(), components, secrets, false);
+                problem.ifPresent(p -> lines.add(where + ": " + p.text()));
                 String system = Keys.systemOf(key);
                 boolean hasName = snapshot.instanceName(system).isPresent();
                 named.put(system, hasName);

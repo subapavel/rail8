@@ -25,6 +25,9 @@ import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.api.settings.Tab;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
+import dev.rail8.api.text.Ref;
 import io.vertx.core.Future;
 import org.apache.sshd.client.SshClient;
 import org.apache.sshd.client.config.hosts.HostConfigEntryResolver;
@@ -52,6 +55,7 @@ import java.security.KeyPair;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -219,9 +223,10 @@ public final class SftpAdapter implements Receives {
             boolean credentials = password != null && password.kind() == Secret.Kind.CREDENTIALS;   // its kind, which is no read
             String named = input.find(USER);
             if (credentials && named != null) {
-                throw new IllegalArgumentException("input " + input.key() + ": the setting 'user' is given by the credentials of 'password'; leave it out");
+                throw refused("user-beside-credentials", "the setting '{setting}' is given by the credentials of '{secret}'; leave it out",
+                        "setting", Ref.setting(USER.name()), "secret", Ref.setting(PASSWORD.name()));
             }
-            if (!credentials && named == null) throw new IllegalArgumentException("input " + input.key() + ": the setting 'user' is required");
+            if (!credentials && named == null) throw refused("user-required", "the setting '{setting}' is required", "setting", Ref.setting(USER.name()));
             this.user = named;
             this.privateKey = input.find(PRIVATE_KEY);
             this.hostKey = input.get(HOST_KEY);
@@ -231,11 +236,21 @@ public final class SftpAdapter implements Receives {
             this.minAge = Duration.ofMillis(input.get(MIN_AGE));
             boolean move = "move".equals(input.get(AFTER_SUCCESS));
             this.moveTo = move ? input.find(MOVE_TO) : null;
-            if (move && moveTo == null) throw new IllegalArgumentException("input " + input.key() + ": the setting 'moveTo' is required when afterSuccess is move");
+            if (move && moveTo == null) {
+                throw refused("move-to-required", "the setting '{setting}' is required when {field} is {value}", "setting", Ref.setting(MOVE_TO.name()),
+                        "field", Ref.setting(AFTER_SUCCESS.name()), "value", Ref.choice(AFTER_SUCCESS.name(), "move"));
+            }
             this.errorDir = input.find(ERROR_DIR);
             this.connectTimeout = Duration.ofMillis(input.get(CONNECT_TIMEOUT));
             this.ioTimeout = Duration.ofMillis(input.get(IO_TIMEOUT));
             this.presented = new Presented.Nothing(Presented.Via.of(host, true));
+        }
+
+        /** The start refused: {@code what} said of this input, with the arguments of its placeholders as pairs. */
+        private StartRefused refused(String code, String what, Object... pairs) {
+            Object[] args = Arrays.copyOf(new Object[] {"input", input.key()}, 2 + pairs.length);
+            System.arraycopy(pairs, 0, args, 2, pairs.length);
+            return new StartRefused(Phrase.of(code, "input {input}: " + what, args));
         }
 
         @Override
@@ -433,5 +448,18 @@ public final class SftpAdapter implements Receives {
             polled = null;
             if (s != null) s.close(true);
         }
+    }
+
+    /** An input's settings refuse its start: its message is its phrase's English. */
+    static final class StartRefused extends IllegalArgumentException implements Phrased {
+        private static final long serialVersionUID = 1L;
+        private final transient @Nullable Phrase phrase;
+
+        StartRefused(Phrase phrase) {
+            super(phrase.english());
+            this.phrase = phrase.malformed() ? null : phrase;
+        }
+
+        @Override public @Nullable Phrase phrase() { return phrase; }
     }
 }
