@@ -411,6 +411,12 @@ Every step also has the tab "Step":
 
 A key no field describes keeps its own raw field and its own lines.
 
+Every field the UI describes has a label among the UI's texts, in every language: the built-in steps', the "Step"
+tab's, the flow's own settings' and the settings of the platform's own modules' steps. The form shows a field by its label,
+and a problem names its place by it ("Step validate, Schema"), or by the group its key is in ("Flow, Delivery"). A field
+of a plugin's step is labelled by its property's `title` in the `configSchema`, else by its key. A test fails for a
+field that has no label.
+
 **Endpoints** are shown through their component's settings description, as in the endpoint form. A
 click on `from` or on a `to`'s endpoint or destination shows the endpoint file's form read-only in the
 panel, with "Open endpoint", which opens its own tab, where it is edited.

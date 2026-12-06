@@ -328,7 +328,7 @@ steps:
 
   it('places a problem in the innermost step it is in', () => {
     const drawn = view(text, demo, en, types);
-    expect(problemPlace(drawn, ['steps', 0, 'when', 1, 'steps', 0, 'endpoint'], en)).toBe('Step to, endpoint');
+    expect(problemPlace(drawn, ['steps', 0, 'when', 1, 'steps', 0, 'endpoint'], en)).toBe('Step to, Endpoint');
     expect(problemPlace(drawn, ['steps', 0, 'prop'], en)).toBe('Step choose, prop');
   });
 
@@ -409,17 +409,20 @@ describe('names, never paths', () => {
     const drawn = view(text, demo, en);
     const place = (path: Path) => problemPlace(drawn, path, en);
     expect(place([])).toBe('Flow');
-    expect(place(['title'])).toBe('Flow, title');
-    expect(place(['delivery', 'timeout'])).toBe('Flow, delivery.timeout');
-    expect(place(['from', 'endpoint'])).toBe('Flow, from.endpoint');
-    expect(place(['from'])).toBe('Flow, from');
-    expect(place(['steps'])).toBe('Flow, steps');
+    expect(place(['title'])).toBe('Flow, Title');
+    expect(place(['delivery', 'timeout'])).toBe('Flow, Run timeout');
+    expect(place(['from', 'endpoint'])).toBe('Flow, Inbound endpoint');
+    expect(place(['from'])).toBe('Flow, Sender');
+    expect(place(['steps'])).toBe('Flow, Steps');
     expect(place(['steps', 0])).toBe('Step enrich');
-    expect(place(['steps', 1, 'name'])).toBe('Step route, name');
-    expect(place(['steps', 1, 'routes', 0, 'when'])).toBe('Step route, routes');
-    expect(place(['processes', 'enrich', 'steps', 0, 'endpoints', 'a'])).toBe('Step partner, endpoints');
+    expect(place(['steps', 1, 'name'])).toBe('Step route, Name');
+    expect(place(['steps', 1, 'routes', 0, 'when'])).toBe('Step route, Rules');
+    expect(place(['processes', 'enrich', 'steps', 0, 'endpoints', 'a'])).toBe('Step partner, Endpoints by value');
     expect(place(['processes', 'enrich', 'steps'])).toBe('Process enrich');
     expect(place(['processes', 'gone'])).toBe('Process gone');
+    expect(place(['steps', 1, 'recording'])).toBe('Step route, Recording');
+    expect(place(['delivery', 'colour'])).toBe('Flow, Delivery');
+    expect(place(['colour', 'red'])).toBe('Flow, colour.red');
     // a field is named by its label when it has one, as the form names it
     const labelled = { ...drawn, settings: { ...drawn.settings!, settings: { ...drawn.settings!.settings, fields: [{ name: 'title', type: 'text', label: 'Title of the flow', help: '', tab: 'general', required: false, directions: [] } satisfies StepField] } } };
     expect(problemPlace(labelled, ['title'], en)).toBe('Flow, Title of the flow');

@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, FLOW_PARTS, KEY_NAME, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, STEP_NAME } from './steps';
+import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, FLOW_PARTS, KEY_NAME, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, STEP_NAME, stepTabFields } from './steps';
 import type { StepField } from './types';
-import { textsIn } from '../../language';
+import { LANGUAGES, textsIn, textsOf, type Message } from '../../language';
 
 const en = textsIn('en');
 
@@ -143,8 +143,8 @@ describe('checkStep', () => {
 
   it('asks for exactly one of endpoint and byProp, and for endpoints with byProp', () => {
     expect(checkStep(en, settings, { type: 'to', endpoint: 'a' }, ['steps', 0], false, to.check)).toEqual([]);
-    expect(checkStep(en, settings, { type: 'to' }, ['steps', 0], false, to.check)).toEqual([{ path: ['steps', 0], message: 'set exactly one of endpoint, byProp' }]);
-    expect(checkStep(en, settings, { type: 'to', byProp: 'P' }, ['steps', 0], false, to.check)).toEqual([{ path: ['steps', 0, 'endpoints'], message: 'is required when byProp is set' }]);
+    expect(checkStep(en, settings, { type: 'to' }, ['steps', 0], false, to.check)).toEqual([{ path: ['steps', 0], message: 'set exactly one of Endpoint, Chosen by prop' }]);
+    expect(checkStep(en, settings, { type: 'to', byProp: 'P' }, ['steps', 0], false, to.check)).toEqual([{ path: ['steps', 0, 'endpoints'], message: 'is required when Chosen by prop is set' }]);
   });
 
   it('judges a list field item by item and a map field entry by entry', () => {
@@ -216,5 +216,53 @@ describe('describeSchema', () => {
   it('describes nothing of a schema without properties', () => {
     expect(describeSchema({ type: 'object' })).toBeNull();
     expect(describeSchema(null)).toBeNull();
+  });
+});
+
+/** Every field of `fields`, with the fields of a list's item and a map's value, to any depth. */
+const everyField = (fields: readonly StepField[]): StepField[] =>
+  fields.flatMap((f) => [f, ...(f.type === 'list' ? everyField(f.item) : f.type === 'map' ? everyField([f.value]) : [])]);
+
+/** The step type and the configSchema of each step factory of the platform's modules, as its source writes them. */
+const moduleSchemas = (() => {
+  const steps = join(platform, 'steps');
+  return readdirSync(steps, { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.includes(join('src', 'main')) && file.endsWith('StepFactory.java'))
+    .map((file) => {
+      const source = readFileSync(join(steps, file), 'utf8');
+      const type = /String type\(\) \{ return "([^"]+)"; \}/.exec(source)?.[1];
+      const block = /CONFIG_SCHEMA = """\s*([\s\S]*?)""";/.exec(source)?.[1];
+      if (type === undefined || block === undefined) throw new Error(`${file}: no type or CONFIG_SCHEMA`);
+      // a backslash at a line's end joins it to the next one, as in a Java text block
+      return [type, JSON.parse(block.replace(/\\\n\s*/g, '')) as unknown] as const;
+    })
+    .sort(([a], [b]) => a.localeCompare(b));
+})();
+
+describe('the labels of the fields', () => {
+  const forms: (readonly [string, readonly StepField[]])[] = [
+    ...Object.entries(BUILT_IN).map(([type, t]) => [type, t.fields] as const),
+    ['to of schemaVersion 2', NAMED_TO.fields],
+    ["the flow's own settings", FLOW_FIELDS],
+    ["the flow's own settings of schemaVersion 2", NAMED_FLOW_FIELDS],
+    ['the Step tab', stepTabFields('to', 'to')],
+    ['the Step tab of a process call', stepTabFields('process', 'enrich')],
+    ...moduleSchemas.map(([type, configSchema]) => [`the module step ${type}`, describeSchema(configSchema, type)!.settings.fields] as const),
+  ];
+
+  it('cover the step types of the platform’s modules', () => {
+    expect(moduleSchemas.map(([type]) => type)).toEqual(['jq', 'mapping', 'xsd', 'xslt']);
+  });
+
+  it.each(forms)('name every field of %s in every language', (_, fields) => {
+    for (const f of everyField(fields)) {
+      expect(f.label, `${f.name} has no label`).toMatchObject({ id: expect.stringMatching(/^flows\.field\./) });
+      for (const language of LANGUAGES) expect(textsOf(language)[(f.label as Message).id], `${f.name} in ${language}`).toBeDefined();
+    }
+  });
+
+  it('name a plugin’s field by its schema’s title, else by its key', () => {
+    const fields = describeSchema({ type: 'object', properties: { depth: { type: 'integer', title: 'Depth' }, code: { type: 'string' } } }, 'plugin')!.settings.fields;
+    expect(fields.map((f) => f.label)).toEqual(['Depth', undefined]);
   });
 });

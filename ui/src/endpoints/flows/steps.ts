@@ -4,14 +4,15 @@ import type { FlowProblem, Path, StepField, StepSettings, ValueField } from './t
 
 /**
  * A built-in step type as the UI describes it: the fields of its form, its rules, which paths inside it hold lists of steps (`stepLists`, where `*` stands for any
- * key or index), which key its node shows as its detail, and a check of what its fields alone cannot say.
+ * key or index), which key its node shows as its detail, and a check of what its fields alone cannot say, given what the
+ * form calls each field by its name.
  */
 export interface StepType {
   fields: StepField[];
   rules?: SettingsRule[];
   stepLists?: readonly (readonly string[])[];
   detail?: string;
-  check?: (values: Record<string, unknown>) => { key: string; message: Message }[];
+  check?: (values: Record<string, unknown>, labelOf: (name: string) => string) => { key: string; message: Message }[];
 }
 
 /** The keys of a step that are the platform's, on the "Step" tab: never the step's own settings. */
@@ -24,8 +25,9 @@ export const STEP_NAME = '[a-z][a-zA-Z0-9_-]*';
 
 type Extra = Partial<Omit<ValueField, 'name' | 'type'>>;
 
-const field = (name: string, type: ValueField['type'], help: Label, extra: Extra = {}): ValueField => ({
+const field = (name: string, label: Label | undefined, type: ValueField['type'], help: Label, extra: Extra = {}): ValueField => ({
   name,
+  ...(label === undefined ? {} : { label }),
   type,
   help,
   tab: 'general',
@@ -34,65 +36,65 @@ const field = (name: string, type: ValueField['type'], help: Label, extra: Extra
   ...extra,
 });
 
-const language = field('language', 'text', msg('flows.help.language'), { default: 'xpath' });
+const language = field('language', msg('flows.field.language'), 'text', msg('flows.help.language'), { default: 'xpath' });
 
 /** The built-in steps, described in the UI. The choices of `endpoint` and `process` are filled from the flow and its context. */
 export const BUILT_IN: Readonly<Record<string, StepType>> = {
   to: {
     fields: [
-      field('endpoint', 'choice', msg('flows.help.to.endpoint'), { choices: [], reference: 'endpoint' }),
-      field('byProp', 'text', msg('flows.help.to.byProp'), { pattern: KEY_NAME }),
+      field('endpoint', msg('flows.field.to.endpoint'), 'choice', msg('flows.help.to.endpoint'), { choices: [], reference: 'endpoint' }),
+      field('byProp', msg('flows.field.to.byProp'), 'text', msg('flows.help.to.byProp'), { pattern: KEY_NAME }),
       {
-        ...field('endpoints', 'text', msg('flows.help.to.endpoints')),
+        ...field('endpoints', msg('flows.field.to.endpoints'), 'text', msg('flows.help.to.endpoints')),
         type: 'map',
         key: {},
-        value: field('endpoint', 'choice', msg('flows.help.to.endpointsValue'), { required: true, choices: [], reference: 'endpoint' }),
+        value: field('endpoint', msg('flows.field.to.endpointsValue'), 'choice', msg('flows.help.to.endpointsValue'), { required: true, choices: [], reference: 'endpoint' }),
       },
     ],
     rules: [{ kind: 'exactlyOne', fields: ['endpoint', 'byProp'] }],
-    check: (values) =>
+    check: (values, labelOf) =>
       values.byProp !== undefined && values.byProp !== null && (values.endpoints === undefined || values.endpoints === null)
-        ? [{ key: 'endpoints', message: msg('flows.check.endpointsRequired') }]
+        ? [{ key: 'endpoints', message: msg('flows.check.endpointsRequired', { field: labelOf('byProp') }) }]
         : [],
   },
   route: {
     fields: [
-      field('prop', 'text', msg('flows.help.route.prop'), { required: true, pattern: KEY_NAME }),
+      field('prop', msg('flows.field.route.prop'), 'text', msg('flows.help.route.prop'), { required: true, pattern: KEY_NAME }),
       language,
       {
-        ...field('routes', 'text', msg('flows.help.route.routes'), { required: true }),
+        ...field('routes', msg('flows.field.route.routes'), 'text', msg('flows.help.route.routes'), { required: true }),
         type: 'list',
         item: [
-          field('when', 'text', msg('flows.help.route.when'), { required: true }),
-          field('set', 'text', msg('flows.help.route.set'), { required: true, emptyAllowed: true }),
+          field('when', msg('flows.field.route.when'), 'text', msg('flows.help.route.when'), { required: true }),
+          field('set', msg('flows.field.route.set'), 'text', msg('flows.help.route.set'), { required: true, emptyAllowed: true }),
         ],
       },
-      field('otherwise', 'text', msg('flows.help.route.otherwise'), { emptyAllowed: true }),
+      field('otherwise', msg('flows.field.route.otherwise'), 'text', msg('flows.help.route.otherwise'), { emptyAllowed: true }),
     ],
     detail: 'prop',
   },
   filter: {
-    fields: [field('when', 'text', msg('flows.help.filter.when'), { required: true }), language],
+    fields: [field('when', msg('flows.field.filter.when'), 'text', msg('flows.help.filter.when'), { required: true }), language],
     detail: 'when',
   },
   extractKey: {
     fields: [
-      field('key', 'text', msg('flows.help.extractKey.key'), { required: true, pattern: KEY_NAME }),
-      field('xpath', 'text', msg('flows.help.extractKey.xpath'), { required: true }),
+      field('key', msg('flows.field.extractKey.key'), 'text', msg('flows.help.extractKey.key'), { required: true, pattern: KEY_NAME }),
+      field('xpath', msg('flows.field.extractKey.xpath'), 'text', msg('flows.help.extractKey.xpath'), { required: true }),
       language,
     ],
     detail: 'key',
   },
   validate: {
-    fields: [field('required', 'text', msg('flows.help.validate.required'), { required: true }), language],
+    fields: [field('required', msg('flows.field.validate.required'), 'text', msg('flows.help.validate.required'), { required: true }), language],
     detail: 'required',
   },
   split: {
-    fields: [field('xpath', 'text', msg('flows.help.split.xpath'), { required: true }), language],
+    fields: [field('xpath', msg('flows.field.split.xpath'), 'text', msg('flows.help.split.xpath'), { required: true }), language],
     detail: 'xpath',
   },
   process: {
-    fields: [field('process', 'choice', msg('flows.help.process.process'), { required: true, choices: [], reference: 'process' })],
+    fields: [field('process', msg('flows.field.process.process'), 'choice', msg('flows.help.process.process'), { required: true, choices: [], reference: 'process' })],
     detail: 'process',
   },
 };
@@ -108,10 +110,10 @@ export const CONNECTION_KEY = '(?!(rail8|subscribers|by-agreement)/)[a-z][a-z0-9
  */
 export const NAMED_TO: StepType = {
   fields: [
-    field('adapter', 'text', msg('flows.help.to.adapter'), { required: true, pattern: ADAPTER }),
-    field('connection', 'text', msg('flows.help.to.connection'), { pattern: CONNECTION_KEY }),
-    field('settings', 'raw', msg('flows.help.to.settings')),
-    field('maxReplyBytes', 'integer', msg('flows.help.to.maxReplyBytes'), { min: 1 }),
+    field('adapter', msg('flows.field.to.adapter'), 'text', msg('flows.help.to.adapter'), { required: true, pattern: ADAPTER }),
+    field('connection', msg('flows.field.to.connection'), 'text', msg('flows.help.to.connection'), { pattern: CONNECTION_KEY }),
+    field('settings', msg('flows.field.to.settings'), 'raw', msg('flows.help.to.settings')),
+    field('maxReplyBytes', msg('flows.field.to.maxReplyBytes'), 'integer', msg('flows.help.to.maxReplyBytes'), { min: 1 }),
   ],
 };
 
@@ -123,24 +125,24 @@ const duration = { pattern: '\\d+(ms|s|m|h)' };
  * is checked but never shown in the form.
  */
 export const FLOW_FIELDS: StepField[] = [
-  field('title', 'text', msg('flows.help.flow.title'), { required: true }),
-  field('id', 'text', msg('flows.help.flow.id'), { required: true, pattern: '[a-z][a-z0-9-]*', hidden: true }),
-  field('version', 'text', msg('flows.help.flow.version'), { required: true, pattern: '\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?' }),
-  field('description', 'text', msg('flows.help.flow.description')),
-  field('from.endpoint', 'choice', msg('flows.help.flow.from'), { required: true, choices: [], reference: 'endpoint' }),
-  field('delivery.mode', 'choice', msg('flows.help.flow.deliveryMode'), { required: true, choices: ['sync', 'at-least-once', 'at-most-once'] }),
-  field('delivery.timeout', 'text', msg('flows.help.flow.deliveryTimeout'), duration),
-  field('delivery.saveTimeout', 'text', msg('flows.help.flow.saveTimeout'), duration),
-  field('delivery.queue', 'choice', msg('flows.help.flow.queue'), { choices: ['postgres', 'kafka'] }),
-  field('delivery.retries', 'raw', msg('flows.help.flow.retries')),
-  field('recording.level', 'choice', msg('flows.help.flow.recordingLevel'), { choices: ['all', 'ends', 'errors', 'off'] }),
-  field('recording.payload', 'choice', msg('flows.help.flow.recordingPayload'), { choices: ['keep', 'metadata-only'] }),
-  field('limits.maxBodyBytes', 'integer', msg('flows.help.flow.maxBodyBytes'), { required: true, min: 1 }),
-  field('limits.maxInFlight', 'integer', msg('flows.help.flow.maxInFlight'), { min: 1 }),
-  field('limits.maxInFlightBytes', 'integer', msg('flows.help.flow.maxInFlightBytes'), { min: 1 }),
-  field('partitionBy', 'text', msg('flows.help.flow.partitionBy'), { pattern: KEY_NAME }),
-  field('forwardHeaders', 'raw', msg('flows.help.flow.forwardHeaders')),
-  field('retry', 'raw', msg('flows.help.flow.retry')),
+  field('title', msg('flows.field.flow.title'), 'text', msg('flows.help.flow.title'), { required: true }),
+  field('id', msg('flows.field.flow.id'), 'text', msg('flows.help.flow.id'), { required: true, pattern: '[a-z][a-z0-9-]*', hidden: true }),
+  field('version', msg('flows.field.flow.version'), 'text', msg('flows.help.flow.version'), { required: true, pattern: '\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?' }),
+  field('description', msg('flows.field.flow.description'), 'text', msg('flows.help.flow.description')),
+  field('from.endpoint', msg('flows.field.flow.fromEndpoint'), 'choice', msg('flows.help.flow.from'), { required: true, choices: [], reference: 'endpoint' }),
+  field('delivery.mode', msg('flows.field.flow.deliveryMode'), 'choice', msg('flows.help.flow.deliveryMode'), { required: true, choices: ['sync', 'at-least-once', 'at-most-once'] }),
+  field('delivery.timeout', msg('flows.field.flow.deliveryTimeout'), 'text', msg('flows.help.flow.deliveryTimeout'), duration),
+  field('delivery.saveTimeout', msg('flows.field.flow.saveTimeout'), 'text', msg('flows.help.flow.saveTimeout'), duration),
+  field('delivery.queue', msg('flows.field.flow.queue'), 'choice', msg('flows.help.flow.queue'), { choices: ['postgres', 'kafka'] }),
+  field('delivery.retries', msg('flows.field.flow.retries'), 'raw', msg('flows.help.flow.retries')),
+  field('recording.level', msg('flows.field.flow.recordingLevel'), 'choice', msg('flows.help.flow.recordingLevel'), { choices: ['all', 'ends', 'errors', 'off'] }),
+  field('recording.payload', msg('flows.field.flow.recordingPayload'), 'choice', msg('flows.help.flow.recordingPayload'), { choices: ['keep', 'metadata-only'] }),
+  field('limits.maxBodyBytes', msg('flows.field.flow.maxBodyBytes'), 'integer', msg('flows.help.flow.maxBodyBytes'), { required: true, min: 1 }),
+  field('limits.maxInFlight', msg('flows.field.flow.maxInFlight'), 'integer', msg('flows.help.flow.maxInFlight'), { min: 1 }),
+  field('limits.maxInFlightBytes', msg('flows.field.flow.maxInFlightBytes'), 'integer', msg('flows.help.flow.maxInFlightBytes'), { min: 1 }),
+  field('partitionBy', msg('flows.field.flow.partitionBy'), 'text', msg('flows.help.flow.partitionBy'), { pattern: KEY_NAME }),
+  field('forwardHeaders', msg('flows.field.flow.forwardHeaders'), 'raw', msg('flows.help.flow.forwardHeaders')),
+  field('retry', msg('flows.field.flow.retry'), 'raw', msg('flows.help.flow.retry')),
 ];
 
 /**
@@ -150,25 +152,34 @@ export const FLOW_FIELDS: StepField[] = [
 export const NAMED_FLOW_FIELDS: StepField[] = FLOW_FIELDS.flatMap((f) =>
   f.name === 'from.endpoint'
     ? [
-        field('from.adapter', 'text', msg('flows.help.flow.fromAdapter'), { required: true, pattern: ADAPTER }),
-        field('from.connection', 'text', msg('flows.help.flow.fromConnection'), { pattern: CONNECTION_KEY }),
-        field('from.settings', 'raw', msg('flows.help.flow.fromSettings')),
+        field('from.adapter', msg('flows.field.flow.fromAdapter'), 'text', msg('flows.help.flow.fromAdapter'), { required: true, pattern: ADAPTER }),
+        field('from.connection', msg('flows.field.flow.fromConnection'), 'text', msg('flows.help.flow.fromConnection'), { pattern: CONNECTION_KEY }),
+        field('from.settings', msg('flows.field.flow.fromSettings'), 'raw', msg('flows.help.flow.fromSettings')),
       ]
     : [f],
 );
+
+/** What a problem's place calls a key that groups fields, of the flow or of a step, when no field holds the place. */
+export const GROUPS: ReadonlyMap<string, Message> = new Map([
+  ['from', msg('flows.field.group.from')],
+  ['delivery', msg('flows.field.group.delivery')],
+  ['limits', msg('flows.field.group.limits')],
+  ['recording', msg('flows.field.group.recording')],
+  ['steps', msg('flows.field.group.steps')],
+]);
 
 /** The top-level keys of a flow file that are not among its own settings. */
 export const FLOW_PARTS = new Set(['schemaVersion', 'kind', 'steps', 'processes']);
 
 /** The fields of the "Step" tab: a process call takes only the name. */
 export function stepTabFields(type: string | undefined, defaultName: string): StepField[] {
-  const name = field('name', 'text', msg('flows.help.step.name', { name: defaultName }), { pattern: STEP_NAME });
+  const name = field('name', msg('flows.field.step.name'), 'text', msg('flows.help.step.name', { name: defaultName }), { pattern: STEP_NAME });
   if (type === 'process') return [name];
   return [
     name,
-    field('retryable', 'boolean', msg('flows.help.step.retryable')),
-    field('recording.level', 'choice', msg('flows.help.step.recordingLevel'), { choices: ['all', 'ends', 'errors', 'off'] }),
-    field('recording.payload', 'choice', msg('flows.help.step.recordingPayload'), { choices: ['keep', 'metadata-only'] }),
+    field('retryable', msg('flows.field.step.retryable'), 'boolean', msg('flows.help.step.retryable')),
+    field('recording.level', msg('flows.field.step.recordingLevel'), 'choice', msg('flows.help.step.recordingLevel'), { choices: ['all', 'ends', 'errors', 'off'] }),
+    field('recording.payload', msg('flows.field.step.recordingPayload'), 'choice', msg('flows.help.step.recordingPayload'), { choices: ['keep', 'metadata-only'] }),
   ];
 }
 
@@ -182,37 +193,49 @@ export const UNDESCRIBED: StepSettings = { format: 1, described: false, tabs: []
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** The labels of the settings of the step types of the platform's own modules, by type and key. */
+const MODULE_LABELS: ReadonlyMap<string, Readonly<Record<string, Message>>> = new Map<string, Record<string, Message>>([
+  ['jq', { filter: msg('flows.field.jq.filter'), maxRecursionDepth: msg('flows.field.jq.maxRecursionDepth') }],
+  ['mapping', { mapping: msg('flows.field.mapping.mapping') }],
+  ['xsd', { schema: msg('flows.field.xsd.schema') }],
+  ['xslt', { stylesheet: msg('flows.field.xslt.stylesheet') }],
+]);
+
 /**
- * The form of a step of a module or plugin from its `configSchema`: each top-level property but the platform's keys
- * becomes a field (a string text with its pattern, or a choice when it has an `enum`; an integer a whole number with its
- * bounds; a boolean a switch; anything else a raw field), with its `description`, `default` and `required`. Null when the
- * schema has no top-level properties. `closed` is true when the schema refuses other keys.
+ * The form of a step of the `type` of a module or plugin from its `configSchema`: each top-level property but the
+ * platform's keys becomes a field (a string text with its pattern, or a choice when it has an `enum`; an integer a whole
+ * number with its bounds; a boolean a switch; anything else a raw field), with its `description`, `default` and
+ * `required`. A field of one of the platform's own modules is labelled in the UI's texts; any other by its property's
+ * `title`, when it has one. Null when the schema has no top-level properties. `closed` is true when the schema refuses
+ * other keys.
  */
-export function describeSchema(schema: unknown): { settings: StepSettings; closed: boolean } | null {
+export function describeSchema(schema: unknown, type?: string): { settings: StepSettings; closed: boolean } | null {
   if (!isRecord(schema) || !isRecord(schema.properties)) return null;
   const required = new Set(Array.isArray(schema.required) ? schema.required.filter((r): r is string => typeof r === 'string') : []);
   const fields: StepField[] = [];
+  const labels = type === undefined ? undefined : MODULE_LABELS.get(type);
   for (const [name, property] of Object.entries(schema.properties)) {
     if (STEP_KEYS.has(name)) continue;
     const p = isRecord(property) ? property : {};
     const extra: Extra = { required: required.has(name) };
     if (typeof p.description === 'string') extra.help = p.description;
     if (p.default !== undefined) extra.default = p.default;
-    let type: ValueField['type'] = 'raw';
+    let kind: ValueField['type'] = 'raw';
     if (p.type === 'string' && Array.isArray(p.enum) && p.enum.every((c) => typeof c === 'string')) {
-      type = 'choice';
+      kind = 'choice';
       extra.choices = p.enum as string[];
     } else if (p.type === 'string') {
-      type = 'text';
+      kind = 'text';
       // a schema's pattern may match any part of the value; a field's pattern matches the whole of it
       if (typeof p.pattern === 'string') extra.pattern = `[\\s\\S]*(?:${p.pattern})[\\s\\S]*`;
     } else if (p.type === 'integer') {
-      type = 'integer';
+      kind = 'integer';
       if (typeof p.minimum === 'number') extra.min = p.minimum;
       if (typeof p.maximum === 'number') extra.max = p.maximum;
-    } else if (p.type === 'boolean') type = 'boolean';
+    } else if (p.type === 'boolean') kind = 'boolean';
     const { help, ...rest } = extra;
-    fields.push(field(name, type, help ?? '', rest));
+    const label = labels !== undefined && Object.hasOwn(labels, name) ? labels[name] : typeof p.title === 'string' ? p.title : undefined;
+    fields.push(field(name, label, kind, help ?? '', rest));
   }
   return { settings: settingsOf(fields), closed: schema.additionalProperties === false };
 }
@@ -268,13 +291,17 @@ export function checkFields(texts: Texts, fields: readonly StepField[], values: 
 export function checkStep(texts: Texts, settings: StepSettings, values: Record<string, unknown>, at: Path, closed: boolean, own?: StepType['check']): FlowProblem[] {
   if (!settings.described) return [];
   const { t } = texts;
+  const labelOf = (name: string) => {
+    const label = settings.fields.find((f) => f.name === name)?.label;
+    return label === undefined ? name : say(texts, label);
+  };
   const problems = checkFields(texts, settings.fields, values, at);
   for (const rule of settings.rules) {
     if (rule.kind === 'exactlyOne' && rule.fields.filter((name) => present(values[name])).length !== 1) {
-      problems.push({ path: at, message: t('endpoints.check.exactlyOne', { fields: rule.fields.join(', ') }) });
+      problems.push({ path: at, message: t('endpoints.check.exactlyOne', { fields: rule.fields.map(labelOf).join(', ') }) });
     }
   }
-  for (const { key, message } of own?.(values) ?? []) problems.push({ path: [...at, key], message: say(texts, message) });
+  for (const { key, message } of own?.(values, labelOf) ?? []) problems.push({ path: [...at, key], message: say(texts, message) });
   if (closed) {
     const described = new Set(settings.fields.map((f) => f.name));
     for (const key of Object.keys(values)) {

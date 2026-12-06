@@ -1,7 +1,7 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusCircleOutlined } from '@ant-design/icons';
 import { Alert, Button, Flex, Form, Input, Select, Table, Tabs, Tooltip, Typography } from 'antd';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
-import { say, useText } from '../../language';
+import { say, useText, type Texts } from '../../language';
 import { ActionIcon } from '../../rows';
 import { FieldControl } from '../FieldControl';
 import { RawOptions } from '../RawOptions';
@@ -64,6 +64,9 @@ function Problems({ problems }: { problems: FlowProblem[] }) {
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** What the form calls `field`: its label, else its name. */
+const labelOf = (texts: Texts, field: StepField) => (field.label === undefined ? field.name : say(texts, field.label));
 
 /** The problems at `at` or inside it. */
 const inside = (problems: FlowProblem[], at: Path) => problems.filter((p) => at.every((s, i) => p.path[i] === s));
@@ -129,17 +132,18 @@ function ListTable({
   const { t } = texts;
   const items = Array.isArray(values[field.name]) ? (values[field.name] as unknown[]) : [];
   const step = at.slice(0, -1);
+  const label = labelOf(texts, field);
   return (
-    <Form.Item label={field.name}>
+    <Form.Item label={label}>
       <Typography.Text type="secondary">{say(texts, field.help)}</Typography.Text>
       <Table
-        aria-label={field.name}
+        aria-label={label}
         size="small"
         pagination={false}
         dataSource={items.map((item, index) => ({ key: index, item }))}
         columns={[
           ...field.item.map((f) => ({
-            title: f.name,
+            title: labelOf(texts, f),
             key: f.name,
             render: (_: unknown, { item, key: i }: { item: unknown; key: number }) => {
               const row = isRecord(item) ? item : {};
@@ -147,7 +151,7 @@ function ListTable({
                 <Cell
                   field={f}
                   value={row[f.name]}
-                  label={t('flows.panel.cell', { name: f.name, row: i + 1 })}
+                  label={t('flows.panel.cell', { name: labelOf(texts, f), row: i + 1 })}
                   problem={inside(problems, [...at, i, f.name]).length > 0}
                   {...(edit === undefined || !isRecord(item)
                     ? {}
@@ -274,11 +278,12 @@ function MapTable({
   const value = values[field.name];
   const entries = isRecord(value) ? Object.entries(value) : [];
   const keys = entries.map(([k]) => k);
+  const label = labelOf(texts, field);
   return (
-    <Form.Item label={field.name}>
+    <Form.Item label={label}>
       <Typography.Text type="secondary">{say(texts, field.help)}</Typography.Text>
       <Table
-        aria-label={field.name}
+        aria-label={label}
         size="small"
         pagination={false}
         dataSource={entries.map(([name, value]) => ({ key: name, name, value }))}
@@ -289,13 +294,13 @@ function MapTable({
             render: (_, row) => (edit === undefined ? row.name : <EntryKey key={edit.generation} field={field} name={row.name} taken={keys} at={at} edit={edit} />),
           },
           {
-            title: field.value.name,
+            title: labelOf(texts, field.value),
             key: 'value',
             render: (_, row) => (
               <Cell
                 field={field.value}
                 value={row.value}
-                label={t('flows.panel.entry', { name: field.value.name, row: row.name })}
+                label={t('flows.panel.entry', { name: labelOf(texts, field.value), row: row.name })}
                 problem={inside(problems, [...at, row.name]).length > 0}
                 {...(edit === undefined
                   ? {}
@@ -345,7 +350,7 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
   const id = `${useId()}-${field.name}`;
   const choices = field.choices ?? [];
   const current = typeof value === 'string' && value !== '' ? value : undefined;
-  const label = field.label === undefined ? field.name : say(texts, field.label);
+  const label = labelOf(texts, field);
   const status = problem === undefined ? undefined : 'error';
   return (
     <Form.Item
@@ -400,7 +405,7 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
         const value = f.name.split('.').reduce<unknown>((v, k) => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[k] : undefined), values);
         if ((f.type === 'list' || f.type === 'map') && (value === undefined || value === null)) {
           return (
-            <Form.Item key={f.name} label={f.name}>
+            <Form.Item key={f.name} label={labelOf(texts, f)}>
               <Typography.Text type="secondary">{t('flows.panel.notSet', { help: say(texts, f.help) })}</Typography.Text>
               {edit !== undefined && (
                 <Button
