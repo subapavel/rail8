@@ -634,14 +634,16 @@ function Panel({ title, settings, node, calls, laneCalls, problems, endpointForm
   const opens = node.opens;
   const flowLink = calls?.opens !== undefined && 'flow' in calls.opens ? calls.opens.flow : opens !== undefined && 'flow' in opens ? opens.flow : undefined;
   const editable = edit !== undefined && node.kind === 'step' && node.locked === undefined ? edit : undefined;
+  // what the node is, in words: the sender, a receiver of a choice, or a step by its type; a process says it in its heading
+  const kind = node.kind === 'from' ? t('flows.canvas.sender') : node.kind === 'destination' ? t('flows.canvas.receiver') : node.type;
   return (
     <Flex vertical gap="middle">
       <div>
         <Typography.Title level={2}>{node.kind === 'lane' ? t('flows.change.process', { name: node.label }) : node.label}</Typography.Title>
         <Typography.Text type="secondary">
           {node.runs === 0
-            ? (node.type ?? node.kind)
-            : t(node.runs > node.runsAs.length ? 'flows.panel.runsAsMore' : 'flows.panel.runsAs', { type: node.type ?? node.kind, names: node.runsAs.join(', '), more: node.runs - node.runsAs.length })}
+            ? kind
+            : t(node.runs > node.runsAs.length ? 'flows.panel.runsAsMore' : 'flows.panel.runsAs', { type: kind, names: node.runsAs.join(', '), more: node.runs - node.runsAs.length })}
         </Typography.Text>
       </div>
       {editable !== undefined && (
