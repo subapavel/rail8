@@ -13,13 +13,13 @@ import { FlowPanel, type PanelEdit } from './FlowPanel';
 import { SimulationDialog } from './SimulationDialog';
 import { FlowsError, type FlowsApi, type StoredFlow } from './api';
 import { canvasGraph } from './canvasGraph';
-import { edit, EditRefused, follow, placeOf, type Op } from './edit';
+import { edit, EditRefused, follow, type Op } from './edit';
 import { readFlow } from './flowYaml';
 import { addProcess, addStep, callable, insertPlace, callOf, callsOf, deleteProcess, deleteStep, moveStep, moveToList, renameProcess, stepListsOf } from './ops';
 import type { SimulationRange } from './simulationRange';
 import { BUILT_IN } from './steps';
-import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps } from './types';
-import { pointer, view } from './view';
+import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps, ServedSystems } from './types';
+import { pointer, problemPlace, view } from './view';
 import { TabBreadcrumb } from '../../Page';
 import './flow-editor.css';
 
@@ -76,6 +76,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
   const [result, setResult] = useState<Result>({ kind: 'reading' });
   const [steps, setSteps] = useState<ServedSteps>();
   const [ingress, setIngress] = useState<FlowIngress>();
+  const [systems, setSystems] = useState<ServedSystems>();
   const [asked, setAsked] = useState(0);
   // the read that ended last: while a later one is under way, Edit waits, so a working copy always starts from the text it saves over
   const [readFor, setReadFor] = useState(-1);
@@ -94,7 +95,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
   const [refused, setRefused] = useState<string | null>(null);
   const [check, setCheck] = useState<FlowProblem[] | null>(null);
   const [adding, setAdding] = useState<Path | null>(null);
-  // the endpoint file a call of a flow is creating, and why that failed
+  // the name of the endpoint a call of a flow is creating, and why that failed
   const [calling, setCalling] = useState<string | null>(null);
   const [callFailure, setCallFailure] = useState<string | null>(null);
   // the new process asked for, and why it was refused
@@ -131,6 +132,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
       (address) => !signal.aborted && setIngress(address),
       () => !signal.aborted && setIngress(undefined),
     );
+    api.systems(signal).then((served) => !signal.aborted && setSystems(served));
     return () => controller.abort();
   }, [api, path, asked]);
 
@@ -139,9 +141,9 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
   const drawn = useMemo(() => {
     if (result.kind !== 'read') return null;
     const read = readFlow(text);
-    const context = { ...result.stored.file.context, steps, ingress };
+    const context = { ...result.stored.file.context, steps, ingress, systems };
     return { view: view(text, context, texts), value: read.kind === 'flow' ? read.value : {} };
-  }, [result, text, steps, ingress, texts]);
+  }, [result, text, steps, ingress, systems, texts]);
   const searchable = useMemo(() => {
     if (!drawn?.view.readable) return [];
     return canvasGraph(drawn.view, false, false).nodes.flatMap((item) =>
@@ -171,10 +173,10 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
       const next = await api.save(path, work.text, stored.etag);
       // editing goes on from the text saved, and undo still goes back through it
       setResult({ kind: 'read', stored: next });
-      const id = drawn?.value.id;
+      const named = drawn?.value.title;
       notification.success({
         key: path,
-        title: t('flows.saved', { id: typeof id === 'string' ? id : path }),
+        title: t('flows.saved', { title: typeof named === 'string' && named.trim() !== '' ? named : t('flows.untitled') }),
         duration: 8,
         role: 'status',
         closable: { 'aria-label': t('endpoints.form.saved.dismiss') },
@@ -309,7 +311,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
     const call = callOf(file.context, path, called);
     if (call.create !== undefined) {
       const created = call.create.path;
-      setCalling(created);
+      setCalling(call.endpoint);
       setCallFailure(null);
       try {
         await createEndpoint(created, call.create.text);
@@ -463,7 +465,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
                 <ul aria-label={t('endpoints.form.check.list')}>
                   {check.map((p, i) => (
                     <li key={i}>
-                      {placeOf(p.path)}: {p.message}
+                      {problemPlace(picture, p.path, texts)}: {p.message}
                     </li>
                   ))}
                 </ul>
@@ -487,7 +489,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
                 <Flex vertical>
                   {picture.problems.map((p, i) => (
                     <Typography.Text key={i} type={p.warning === true ? 'warning' : 'danger'}>
-                      {placeOf(p.path)}: {p.message}
+                      {problemPlace(picture, p.path, texts)}: {p.message}
                     </Typography.Text>
                   ))}
                 </Flex>
@@ -582,7 +584,8 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
         }
       >
         <FlowPanel
-          flow={value}
+          title={title}
+          place={(at) => problemPlace(picture, at, texts)}
           {...(picture.settings === undefined ? {} : { settings: picture.settings })}
           node={node}
           {...(calls === undefined ? {} : { calls })}
@@ -625,7 +628,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
           />
           {flowsCalled.length > 0 && (
             <>
-              <Typography.Title level={3}>{t('flows.add.call')}</Typography.Title>
+              <Typography.Title level={5}>{t('flows.add.call')}</Typography.Title>
               <Menu
                 aria-label={t('flows.add.flows')}
                 selectable={false}
@@ -647,7 +650,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
           )}
           {calling !== null && (
             <Flex gap="small">
-              <Spin aria-label={t('flows.add.creating', { path: calling })} /> {t('flows.add.creatingEndpoint', { path: calling })}
+              <Spin aria-label={t('flows.add.creatingEndpoint', { name: calling })} /> {t('flows.add.creatingEndpoint', { name: calling })}
             </Flex>
           )}
           {callFailure !== null && <Alert type="error" showIcon title={t('flows.add.callFailed')} description={callFailure} />}

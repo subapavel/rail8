@@ -10,21 +10,37 @@ export type Path = readonly (string | number)[];
 export type ServedSteps = { type: string; configSchema: unknown }[] | { missing: string };
 
 /**
- * What a flow refers to, from the development server (`endpoints`, `flows`, `partial`) and the node (`steps`, `ingress`).
- * The endpoints are those of the flow's package; `address` is an endpoint's own, `overlaid` says an environment changes
- * it, and `addressIn` what each such environment sets it to. The flows are those of the working folder, `address` the one
- * their inbound `direct` endpoint serves. `partial` says the working folder was not read whole, so that what is not found
- * may still exist. `ingress`, when the node could be asked, is where the node takes requests.
+ * A system of the node's environment as `GET /admin/systems` lists it, as far as a flow names it: its key, its name, and
+ * its connections, each with its key, its name and the adapter it is of.
  */
-export type FlowContext = Omit<ServedContext, 'partial'> & { partial?: boolean; steps: ServedSteps | undefined; ingress?: FlowIngress };
+export interface ServedSystem {
+  key: string;
+  name?: string;
+  connections: { key: string; name?: string; adapter: string }[];
+}
+
+/** The systems of the node's environment with their connections, or why they could not be read. */
+export type ServedSystems = ServedSystem[] | { missing: string };
 
 /**
- * Where the node takes requests: its environment, its advertised origin, and the HTTP prefix of each scheme that has one; and
- * how each component the node names takes messages, null for one that does not tell (it does not receive in rounds).
+ * What a flow refers to, from the development server (`endpoints`, `flows`, `partial`) and the node (`steps`, `ingress`,
+ * `systems`). The endpoints are those of the flow's package; `address` is an endpoint's own, `overlaid` says an environment
+ * changes it, and `addressIn` what each such environment sets it to. The flows are those of the working folder, `address`
+ * the one their inbound `direct` endpoint serves. `partial` says the working folder was not read whole, so that what is
+ * not found may still exist. `ingress`, when the node could be asked, is where the node takes requests; `systems`, once
+ * asked for, the systems whose connections a flow of schemaVersion 2 names.
+ */
+export type FlowContext = Omit<ServedContext, 'partial'> & { partial?: boolean; steps: ServedSteps | undefined; ingress?: FlowIngress; systems?: ServedSystems };
+
+/**
+ * Where the node takes requests: its environment, its advertised origin, and the HTTP prefix of each scheme that has one;
+ * how each component the node names takes messages, null for one that does not tell (it does not receive in rounds); and
+ * the components that receive (`in`) and that send (`out`), each sorted by scheme, when the node was asked for them.
  */
 export interface FlowIngress extends NodeIngress {
   prefixes: Record<string, string>;
   modes: Record<string, ReceiveMode | null>;
+  adapters?: { in: string[]; out: string[] };
 }
 
 /**
@@ -36,11 +52,17 @@ export type StepField =
   | (Omit<SettingsField, 'type'> & { type: 'list'; item: StepField[] })
   | (Omit<SettingsField, 'type'> & { type: 'map'; key: { pattern?: string }; value: StepField });
 
-/** A field that holds one value: an endpoint's kinds of field, or `raw` for a value of any shape. */
+/**
+ * A field that holds one value: an endpoint's kinds of field, or `raw` for a value of any shape. `hidden` marks a field
+ * that is checked but never shown or changed in the form. `pick` marks a choice of an object by its name, searchable:
+ * `none` says why there is none to choose, and `loading` that the objects are still being read.
+ */
 export type ValueField = Omit<SettingsField, 'type'> & {
   type: 'text' | 'secret' | 'integer' | 'boolean' | 'choice' | 'raw';
   emptyAllowed?: boolean;
   reference?: 'endpoint' | 'process';
+  hidden?: true;
+  pick?: { none?: string; loading?: true };
 };
 
 /** A step's settings description: an endpoint's, whose fields may also be lists and maps. */

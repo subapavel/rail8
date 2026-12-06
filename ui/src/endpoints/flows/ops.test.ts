@@ -54,7 +54,7 @@ describe('the operations on processes', () => {
 
   it('refuse a rename that gives a call without a name the name of another step of its list', () => {
     expect(refusal(() => renameProcess(drawn, flow, 'lines', 'extractKey'))).toBe(
-      'processes.enrich.steps[1] has no name and would be named extractKey, the name of processes.enrich.steps[0] in its list',
+      'the step lines is named after its process and would be renamed extractKey, the name of another step in its list',
     );
     expect(refusal(() => renameProcess(drawn, flow, 'lines', 'spare'))).toBe('the flow has a process spare already');
     expect(refusal(() => renameProcess(drawn, flow, 'lines', 'Lines'))).toContain('a process name matches');

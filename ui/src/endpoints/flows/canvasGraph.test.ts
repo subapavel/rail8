@@ -100,10 +100,10 @@ from: { adapter: sftp, connection: billing/sftp }
 steps:
   - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
   - { type: to, name: order, adapter: direct, settings: { address: /orders } }
-`, { endpoints: [], flows: [{ path: 'demo/flows/orders.yaml', id: 'orders', mode: 'sync', address: '/orders' }], steps: [] }, en);
+`, { endpoints: [], flows: [{ path: 'demo/flows/orders.yaml', id: 'orders', title: 'Order intake', mode: 'sync', address: '/orders' }], steps: [] }, en);
     const graph = canvasGraph(picture, false, false);
     const receivers = graph.nodes.filter(n => n.role === 'receiver').map(n => ({ label: n.label, detail: n.detail }));
-    expect(receivers).toEqual([{ label: 'acme/erp/rest', detail: 'http' }, { label: 'orders', detail: '/orders' }]);
+    expect(receivers).toEqual([{ label: 'acme/erp/rest', detail: 'http' }, { label: 'Order intake', detail: '/orders' }]);
     expect(graph.nodes.find(n => n.role === 'sender')).toMatchObject({ label: 'billing/sftp', detail: 'sftp' });
   });
 });

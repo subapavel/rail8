@@ -1,4 +1,4 @@
-import { edit, EditRefused, follow, placeOf, type Op } from './edit';
+import { edit, EditRefused, follow, type Op } from './edit';
 import { STEP_KEYS, STEP_NAME } from './steps';
 import { currentLanguage, textsIn, type Texts } from '../../language';
 import type { FlowContext, FlowNode, FlowView, Path } from './types';
@@ -166,7 +166,7 @@ export function renameProcess(view: FlowView, flow: Record<string, unknown>, fro
   const calls = callsOf(view, from);
   for (const call of calls.filter((c) => c.defaultName)) {
     const clash = stepsIn(view, call.path.slice(0, -1)).find((n) => n.label === to && !calls.some((c) => c.defaultName && c.id === n.id));
-    if (clash !== undefined) throw new EditRefused(textsIn(currentLanguage()).t('flows.ops.nameClash', { place: placeOf(call.path), name: to, other: placeOf(clash.path) }));
+    if (clash !== undefined) throw new EditRefused(textsIn(currentLanguage()).t('flows.ops.nameClash', { step: call.label, name: to }));
   }
   const move: Op = { op: 'move', from: ['processes', from], path: ['processes', to] };
   return [move, ...calls.map((c): Op => ({ op: 'replace', path: [...(follow(c.path, [move]) ?? c.path), 'process'], value: to }))];

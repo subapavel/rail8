@@ -3,22 +3,9 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useText, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { ReadSpinner } from '../ReadSpinner';
-import type { ConnectionUse, SystemConnection, SystemEntry, SystemList, SystemsApi } from './api';
+import type { ConnectionUse, SystemList, SystemsApi } from './api';
 
-/** The partner of `system`: the first segment of its key when the key has two; null for a system of no partner. */
-export const partnerOf = (system: SystemEntry): string | null => (system.key.includes('/') ? system.key.slice(0, system.key.indexOf('/')) : null);
-
-/** The name a person reads for `system`: its name, else the last segment of its key. */
-export const systemName = (system: SystemEntry): string => system.name ?? system.key.slice(system.key.lastIndexOf('/') + 1);
-
-/** The name a person reads for `connection`: its name, else the last segment of its key. */
-export const connectionName = (connection: SystemConnection): string => connection.name ?? connection.key.slice(connection.key.lastIndexOf('/') + 1);
-
-/** `system`'s name with its partner, as a tab names it: `erp (acme)`, or the name alone for a system of no partner. */
-export const systemTitle = ({ t }: Texts, system: SystemEntry): string => {
-  const partner = partnerOf(system);
-  return partner === null ? systemName(system) : t('systems.withPartner', { name: systemName(system), partner });
-};
+export { connectionName, partnerOf, systemName, systemTitle } from '../systemNames';
 
 /** A flow's id split into its package and its own id, as `<package>/<flow>` names it. */
 export const flowOf = (use: ConnectionUse): { pkg: string; flow: string } => {
