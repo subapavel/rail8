@@ -43,7 +43,7 @@ processes:
     await mark('Normalize', 'start');
     await mark('back to the call', 'end');
     expect(rangeChanged).toHaveBeenLastCalledWith(expect.objectContaining({ list: ['processes', 'prepare', 'steps'], startIndex: 0, endIndex: 1 }));
-    await button('Add a step at processes.prepare.steps[0]').click();
+    await button('Add a step: First step of the process prepare').click();
     expect(insert).toHaveBeenCalledWith(['processes', 'prepare', 'steps', 0]);
   } finally {
     root.unmount();

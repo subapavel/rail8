@@ -1,11 +1,12 @@
 import { isSeq } from 'yaml';
-import { matching, placeOf } from './edit';
+import { matching } from './edit';
 import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
 import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, UNDESCRIBED, type StepType } from './steps';
 import { inboundAddress } from '../inbound';
 import type { Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
+import { connectionName, systemTitle } from '../../systemNames';
 import type { FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, StepField, StepForm } from './types';
 
 /** The most nodes drawn, rules listed on a route's node, names listed in `runsAs`, processes inside each other, and the deepest path. */
@@ -127,11 +128,13 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     else collect(['processes', name, 'steps'], process.steps, name);
   }
   collect(['steps'], flow.steps, null);
+  // the first list written on one line, which makes the flow read-only
+  let oneLine: StepList | undefined;
   for (const list of lists) {
     const node = read.doc.getIn(list.path, true);
     if (isSeq(node) && node.flow === true) {
       problems.push({ path: list.path, message: t('flows.view.oneLine'), warning: true });
-      readOnly ??= t('flows.view.oneLine.reason', { place: placeOf(list.path) });
+      oneLine ??= list;
     }
   }
 
@@ -170,6 +173,17 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       if (!named.has(name)) named.set(name, path);
       entries.set(pointer(path), { path, value: item, type, name, defaultName: !written, ...(calls === undefined ? {} : { calls }), owner: list.owner });
     });
+  }
+  if (oneLine !== undefined) {
+    // named by what holds it: the flow, its process, or the step it is inside
+    const at = oneLine.path;
+    const holder = [...entries.values()].filter((e) => e.path.length < at.length && within(at, e.path)).sort((a, b) => b.path.length - a.path.length)[0];
+    readOnly ??=
+      at.length === 1
+        ? t('flows.view.oneLine.flow')
+        : holder === undefined
+          ? t('flows.view.oneLine.process', { name: oneLine.owner ?? '' })
+          : t('flows.view.oneLine.step', { name: holder.name });
   }
   const callsOf = (owner: string | null) => lists.filter((l) => l.owner === owner).flatMap((l) => l.items.map((_, i) => entries.get(pointer([...l.path, i]))!)).filter((e) => e.calls !== undefined);
 
@@ -256,9 +270,36 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const served = Array.isArray(context.steps) ? new Map(context.steps.map((s) => [s.type, s.configSchema])) : null;
   const outEndpoints = context.endpoints.filter((e) => e.direction === 'out').map((e) => e.id);
 
+  /**
+   * `field` of a sender (`in`) or a receiver (`out`) of schemaVersion 2 as a choice by name, when it names an adapter or a
+   * connection: of the adapters the node serves that way, or of the connections of `adapter` in the node's environment.
+   */
+  const picked = (field: StepField, direction: 'in' | 'out', adapter: unknown): StepField => {
+    const key = field.name.split('.').at(-1);
+    if (field.type === 'list' || field.type === 'map' || (key !== 'adapter' && key !== 'connection')) return field;
+    if (key === 'adapter') {
+      const served = context.ingress?.adapters?.[direction];
+      const none = served === undefined ? t('flows.pick.adapter.unread') : served.length === 0 ? t(`flows.pick.adapter.${direction}.none`) : undefined;
+      return { ...field, type: 'choice', choices: served ?? [], pick: none === undefined ? {} : { none } };
+    }
+    const systems = context.systems;
+    if (systems === undefined) return { ...field, type: 'choice', choices: [], pick: { loading: true } };
+    if (!Array.isArray(systems)) return { ...field, type: 'choice', choices: [], pick: { none: t('flows.pick.connection.unread', { reason: systems.missing }) } };
+    const choices = systems
+      .flatMap((s) =>
+        s.connections
+          .filter((c) => typeof adapter !== 'string' || c.adapter === adapter)
+          .map((c) => ({ key: c.key, label: t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(c) }) })),
+      )
+      .sort((a, b) => a.label.localeCompare(b.label));
+    const none = choices.length > 0 ? undefined : typeof adapter === 'string' ? t('flows.pick.connection.noneOf', { adapter }) : t('flows.pick.connection.none');
+    return { ...field, type: 'choice', choices: choices.map((c) => c.key), choiceLabels: Object.fromEntries(choices.map((c) => [c.key, c.label])), pick: none === undefined ? {} : { none } };
+  };
+
   // the flow's own settings, checked as a form checks them, but a value whose YAML is a problem already
   const flowFields = (named ? NAMED_FLOW_FIELDS : FLOW_FIELDS).map((f) => (f.name === 'from.endpoint' ? { ...f, choices: context.endpoints.filter((e) => e.direction === 'in').map((e) => e.id) } : f));
-  const settings: StepForm = { path: [], settings: settingsOf(flowFields), values: flow };
+  const sender = isRecord(flow.from) ? flow.from.adapter : undefined;
+  const settings: StepForm = { path: [], settings: settingsOf(named ? flowFields.map((f) => picked(f, 'in', sender)) : flowFields), values: flow };
   const found = new Set(problems.map((p) => pointer(p.path)));
   problems.push(...checkFields(texts, flowFields, flow, []).filter((p) => !found.has(pointer(p.path))));
   const titleProblem = typeof flow.title === 'string' && flow.title !== '' ? titleRule(flow.title) : null;
@@ -311,6 +352,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const settings = settingsOf(fields, builtIn.rules);
       // a process call's keys are judged by the rules of calls above
       problems.push(...checkStep(texts, settings, values, entry.path, false, builtIn.check));
+      if (builtIn === NAMED_TO) return { path: entry.path, settings: { ...settings, fields: settings.fields.map((f) => picked(f, 'out', values.adapter)) }, values };
       return { path: entry.path, settings, values };
     }
     if (served === null) {
@@ -502,13 +544,13 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       id: `${pointer(at)}#calls`,
       kind: 'flow',
       path: at,
-      label: called.id,
+      label: called.title ?? t('flows.untitled'),
       detail: t(called.mode === 'sync' ? 'flows.view.waits' : 'flows.view.handsOver'),
       opens: { flow: called.path },
       ...(parent === undefined ? {} : { parent }),
       ...SIZE.flow,
     });
-    edge(caller.id, n.id, 'calls', { label: t('flows.view.callsFlow', { id: called.id }) });
+    edge(caller.id, n.id, 'calls', { label: t('flows.view.callsFlow', { title: called.title ?? t('flows.untitled') }) });
     return n;
   };
 
@@ -553,6 +595,33 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const order = (n: FlowNode) => (n.kind === 'lane' ? 0 : n.kind === 'group' ? 1 : 2);
   const sorted = nodes.map((n, i) => ({ n, i })).sort((a, b) => order(a.n) - order(b.n) || a.i - b.i).map(({ n }) => n);
   return { readable: true, nodes: sorted, edges, problems, settings, ...(readOnly === undefined ? {} : { readOnly }) };
+}
+
+/**
+ * Where the problem at `path` is in `picture`, in the words of `texts`: in the step it is in, by its name, else in the
+ * process it is in, else in the flow; with the field of the form it is in, as the form names it, when it is in one.
+ */
+export function problemPlace(picture: Pick<FlowView, 'nodes' | 'settings'>, path: Path, { t }: Texts): string {
+  const step = picture.nodes.filter((n) => n.kind === 'step' && within(path, n.path)).sort((a, b) => b.path.length - a.path.length)[0];
+  if (step !== undefined) {
+    const field = fieldAt(step.form?.settings.fields ?? [], path.slice(step.path.length));
+    return field === undefined ? t('flows.problem.step', { name: step.label }) : t('flows.problem.stepField', { name: step.label, field });
+  }
+  if (path[0] === 'processes' && typeof path[1] === 'string') {
+    const field = fieldAt([], path.slice(path[2] === 'steps' ? 3 : 2));
+    return field === undefined ? t('flows.problem.process', { name: path[1] }) : t('flows.problem.processField', { name: path[1], field });
+  }
+  const field = fieldAt(picture.settings?.settings.fields ?? [], path);
+  return field === undefined ? t('flows.problem.flow') : t('flows.problem.flowField', { field });
+}
+
+/** The name of the field of `fields` that the place `rest` is in, the longest whose keys start it; else its keys up to its first index, dotted. */
+function fieldAt(fields: StepField[], rest: Path): string | undefined {
+  const field = fields.filter((f) => within(rest, f.name.split('.'))).sort((a, b) => b.name.length - a.name.length)[0];
+  if (field !== undefined) return field.name;
+  const index = rest.findIndex((s) => typeof s === 'number');
+  const keys = index < 0 ? rest : rest.slice(0, index);
+  return keys.length === 0 ? undefined : keys.join('.');
 }
 
 /** The label of a sender of schemaVersion 2: the connection it polls, else its adapter. */

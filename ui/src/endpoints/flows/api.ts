@@ -1,7 +1,7 @@
 import { currentLanguage, textsIn } from '../../language';
 import type { FlowFile, FlowItem } from '../files/flowFiles';
 import type { NodeComponents } from '../api';
-import type { FlowIngress, ServedSteps } from './types';
+import type { FlowIngress, ServedSteps, ServedSystem, ServedSystems } from './types';
 import { refusalText } from '../../refusal';
 import { uiFetch } from '../../session';
 
@@ -35,6 +35,8 @@ export interface FlowsApi {
   steps(signal?: AbortSignal): Promise<ServedSteps>;
   /** Where the node takes requests, from its admin API, or undefined when it could not be asked. */
   ingress(signal?: AbortSignal): Promise<FlowIngress | undefined>;
+  /** The systems of the node's environment with their connections, from its admin API, or why they could not be read. */
+  systems(signal?: AbortSignal): Promise<ServedSystems>;
 }
 
 /** A refusal: its HTTP status (0 when the server did not answer) and the error text it gave. */
@@ -59,8 +61,9 @@ async function refusal(res: Response): Promise<FlowsError> {
 }
 
 /**
- * The working folder's flow files at `/files/flows`, and the node's step types at `/admin/steps` and components at
- * `/admin/components`, of the server that serves the UI, through `send` (the page's `uiFetch` by default).
+ * The working folder's flow files at `/files/flows`, and the node's step types at `/admin/steps`, components at
+ * `/admin/components` and systems at `/admin/systems`, of the server that serves the UI, through `send` (the page's
+ * `uiFetch` by default).
  */
 export function httpFlowsApi(send: typeof fetch = uiFetch): FlowsApi {
   async function call(url: string, init: RequestInit = {}): Promise<Response> {
@@ -105,9 +108,17 @@ export function httpFlowsApi(send: typeof fetch = uiFetch): FlowsApi {
         const { environment, httpOrigin, items } = (await (await call('/admin/components', { signal })).json()) as NodeComponents;
         const prefixes = Object.fromEntries(items.flatMap((c) => (c.httpPrefix === null ? [] : [[c.scheme, c.httpPrefix]])));
         const modes = Object.fromEntries(items.flatMap((c) => (c.receiveMode === undefined ? [] : [[c.scheme, c.receiveMode]])));
-        return { environment, httpOrigin, prefixes, modes };
+        const serving = (direction: 'in' | 'out') => items.filter((c) => c.settings.reach[direction] !== undefined).map((c) => c.scheme).sort();
+        return { environment, httpOrigin, prefixes, modes, adapters: { in: serving('in'), out: serving('out') } };
       } catch {
         return undefined;
+      }
+    },
+    async systems(signal) {
+      try {
+        return ((await (await call('/admin/systems', { signal })).json()) as { systems: ServedSystem[] }).systems;
+      } catch (failed) {
+        return { missing: failed instanceof Error ? failed.message : String(failed) };
       }
     },
   };

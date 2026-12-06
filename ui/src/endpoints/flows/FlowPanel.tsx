@@ -1,11 +1,11 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusCircleOutlined } from '@ant-design/icons';
 import { Alert, Button, Flex, Form, Input, Select, Table, Tabs, Tooltip, Typography } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { say, useText } from '../../language';
 import { ActionIcon } from '../../rows';
 import { FieldControl } from '../FieldControl';
 import { RawOptions } from '../RawOptions';
-import { placeOf, type Op } from './edit';
+import type { Op } from './edit';
 import { addEntry, addRow, moveRow, removeRow, renameEntry, setField, setKeys } from './ops';
 import { FLOW_PARTS, STEP_KEYS, stepTabFields } from './steps';
 import type { FlowNode, FlowProblem, Path, StepField, StepForm, ValueField } from './types';
@@ -45,14 +45,18 @@ const shown = (value: unknown) => (value === undefined || value === null ? '' : 
 
 const samePath = (a: Path, b: Path) => a.length === b.length && a.every((s, i) => b[i] === s);
 
-/** The problems at `path`, as a list. */
+/** Names the place of a problem by the step, process or flow it is in, and its field. */
+const PlaceOf = createContext<(path: Path) => string>(pointer);
+
+/** The problems at `path`, as a list, each after the name of its place. */
 function Problems({ problems }: { problems: FlowProblem[] }) {
+  const place = useContext(PlaceOf);
   if (problems.length === 0) return null;
   return (
     <Flex vertical>
       {problems.map((p, i) => (
         <Typography.Text key={i} type={p.warning === true ? 'warning' : 'danger'}>
-          {placeOf(p.path)}: {p.message}
+          {place(p.path)}: {p.message}
         </Typography.Text>
       ))}
     </Flex>
@@ -331,13 +335,67 @@ function MapTable({
   );
 }
 
-/** The fields of a form, each with its value from `values` and its problem, and editable with `edit`; lists and maps are tables. */
+/**
+ * A field that picks an object by its name, while the flow is edited: a select searched by the names, with "Not set"
+ * when the field may be empty. With none to choose it is disabled, and its help says why.
+ */
+function PickField({ field, pick, value, problem, onChange }: { field: ValueField; pick: NonNullable<ValueField['pick']>; value: unknown; problem?: string; onChange: (value: unknown) => void }) {
+  const texts = useText();
+  const { t } = texts;
+  const id = `${useId()}-${field.name}`;
+  const choices = field.choices ?? [];
+  const current = typeof value === 'string' && value !== '' ? value : undefined;
+  const label = field.label === undefined ? field.name : say(texts, field.label);
+  const status = problem === undefined ? undefined : 'error';
+  return (
+    <Form.Item
+      label={label}
+      htmlFor={id}
+      required={field.required}
+      validateStatus={status}
+      help={
+        <div id={`${id}-help`}>
+          <div>{say(texts, field.help)}</div>
+          {pick.none !== undefined && <div>{pick.none}</div>}
+          {problem !== undefined && <div>{problem}</div>}
+        </div>
+      }
+    >
+      <Select
+        id={id}
+        aria-label={label}
+        aria-describedby={`${id}-help`}
+        aria-invalid={status === 'error'}
+        aria-required={field.required}
+        status={status}
+        virtual={false}
+        showSearch={{ optionFilterProp: 'label' }}
+        allowClear={field.required !== true}
+        placeholder={t('endpoints.field.notSet')}
+        loading={pick.loading === true}
+        disabled={choices.length === 0 && current === undefined}
+        value={current}
+        options={[
+          ...(current !== undefined && !choices.includes(current) ? [{ value: current, label: current }] : []),
+          ...choices.map((c) => ({ value: c, label: field.choiceLabels?.[c] ?? c })),
+        ]}
+        onChange={(chosen: string | undefined) => onChange(chosen)}
+      />
+    </Form.Item>
+  );
+}
+
+/**
+ * The fields of a form, but hidden ones, each with its value from `values` and its problem, and editable with `edit`;
+ * lists and maps are tables.
+ */
 function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; values: Record<string, unknown>; at: Path; problems: FlowProblem[]; edit?: PanelEdit }) {
   const texts = useText();
   const { t } = texts;
   return (
     <Form className="rail8-property-form" size="small" labelAlign="start" labelWrap colon={false}>
       {fields.map((f) => {
+        if (f.type !== 'list' && f.type !== 'map' && f.hidden === true) return null;
         const path = [...at, ...f.name.split('.')];
         const value = f.name.split('.').reduce<unknown>((v, k) => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[k] : undefined), values);
         if ((f.type === 'list' || f.type === 'map') && (value === undefined || value === null)) {
@@ -362,6 +420,18 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
         if (f.type === 'map') return <MapTable key={f.name} field={f} values={values} at={path} problems={problems} {...own} />;
         const problem = problems.find((p) => samePath(p.path, path));
         const key = pointer(path);
+        if (f.pick !== undefined && edit !== undefined) {
+          return (
+            <PickField
+              key={`${edit.generation}-${f.name}`}
+              field={f}
+              pick={f.pick}
+              value={value}
+              onChange={(next) => edit.change(setField(at, values, f.name, next, f.required), key)}
+              {...(problem === undefined ? {} : { problem: problem.message })}
+            />
+          );
+        }
         return (
           <FieldControl
             key={`${edit?.generation ?? 0}-${f.name}`}
@@ -371,6 +441,7 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
             onChange={(next) => edit?.change(setField(at, values, f.name, next, f.required), key)}
             onInvalid={(bad) => edit?.invalid(key, bad)}
             {...(problem === undefined ? {} : { problem: problem.message })}
+            {...(f.pick?.none === undefined ? {} : { note: f.pick.none })}
           />
         );
       })}
@@ -447,7 +518,7 @@ function FlowSettings({ form, problems, edit }: { form: StepForm; problems: Flow
   const { t } = useText();
   const described = new Set(form.settings.fields.map((f) => f.name.split('.')[0]!));
   const undescribed = Object.fromEntries(Object.entries(form.values).filter(([k]) => !described.has(k) && !FLOW_PARTS.has(k)));
-  const fields = new Set(form.settings.fields.map((f) => pointer(f.name.split('.'))));
+  const fields = new Set(form.settings.fields.filter((f) => f.type === 'list' || f.type === 'map' || f.hidden !== true).map((f) => pointer(f.name.split('.'))));
   const rest = problems.filter((p) => p.path.length === 0 || (p.path[0] !== 'steps' && p.path[0] !== 'processes' && !fields.has(pointer(p.path))));
   return (
     <Flex vertical gap="middle">
@@ -498,7 +569,7 @@ function LaneEdit({ name, calls, edit }: { name: string; calls: FlowNode[]; edit
           {t('flows.panel.deleteProcess')}
         </Button>
         {calls.length > 0 && (
-          <Typography.Text type="secondary">{t('flows.panel.callers', { count: calls.length, places: calls.map((c) => placeOf(c.path)).join(', ') })}</Typography.Text>
+          <Typography.Text type="secondary">{t('flows.panel.callers', { count: calls.length, names: calls.map((c) => c.label).join(', ') })}</Typography.Text>
         )}
       </Flex>
     </Form>
@@ -506,8 +577,8 @@ function LaneEdit({ name, calls, edit }: { name: string; calls: FlowNode[]; edit
 }
 
 export interface FlowPanelProps {
-  /** The flow's value as the file holds it. */
-  flow: Record<string, unknown>;
+  /** The flow's title, which heads its own settings. */
+  title: string;
   /** The form of the flow's own settings. */
   settings?: StepForm;
   /** The node selected, or null for the flow's own settings. */
@@ -521,6 +592,8 @@ export interface FlowPanelProps {
   endpointForm: (path: string) => ReactNode;
   openEndpoint: (path: string) => void;
   openFlow: (path: string) => void;
+  /** Names the place of a problem, by the step, process or flow it is in. */
+  place: (path: Path) => string;
   /** What may be changed while the flow is edited; without it the panel only shows. */
   edit?: PanelEdit;
 }
@@ -532,13 +605,21 @@ export interface FlowPanelProps {
  * deleted, and its fields changed; a process renamed, deleted while no step calls it, and added; and the flow's own
  * settings changed.
  */
-export function FlowPanel({ flow, settings, node, calls, laneCalls, problems, endpointForm, openEndpoint, openFlow, edit }: FlowPanelProps) {
+export function FlowPanel({ place, ...props }: FlowPanelProps) {
+  return (
+    <PlaceOf.Provider value={place}>
+      <Panel {...props} />
+    </PlaceOf.Provider>
+  );
+}
+
+function Panel({ title, settings, node, calls, laneCalls, problems, endpointForm, openEndpoint, openFlow, edit }: Omit<FlowPanelProps, 'place'>) {
   const { t } = useText();
   const own = edit === undefined ? {} : { edit };
   if (node === null) {
     return (
       <Flex vertical gap="middle">
-        <Typography.Title level={2}>{t('flows.panel.flow', { id: shown(flow.id) })}</Typography.Title>
+        <Typography.Title level={2}>{title}</Typography.Title>
         {settings !== undefined && <FlowSettings key={edit?.generation ?? 0} form={settings} problems={problems} {...own} />}
       </Flex>
     );
@@ -605,7 +686,7 @@ export function FlowPanel({ flow, settings, node, calls, laneCalls, problems, en
       )}
       {node.kind === 'from' && settings !== undefined && (
         <div>
-          <Typography.Title level={3}>{t('flows.panel.flow', { id: shown(flow.id) })}</Typography.Title>
+          <Typography.Title level={3}>{title}</Typography.Title>
           <FlowSettings key={edit?.generation ?? 0} form={settings} problems={problems} {...own} />
         </div>
       )}

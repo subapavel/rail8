@@ -7,8 +7,8 @@ import { stringify } from 'yaml';
 import { workingFolderWrites } from '../../../server/workingFolder';
 import { flowFiles, type FlowFile } from '../files/flowFiles';
 import { BUILT_IN, type StepType } from './steps';
-import type { FlowContext, FlowView } from './types';
-import { MAX_NODES, pointer, view } from './view';
+import type { FlowContext, FlowView, Path } from './types';
+import { MAX_NODES, pointer, problemPlace, view } from './view';
 import { textsIn } from '../../language';
 
 const en = textsIn('en');
@@ -34,7 +34,7 @@ const demo: FlowContext = {
   ],
   flows: [
     { path: 'demo/flows/invoice-sync.yaml', id: 'invoice-sync', mode: 'sync' },
-    { path: 'demo/flows/order-partner.yaml', id: 'order-partner', mode: 'sync', address: '/orders/partner' },
+    { path: 'demo/flows/order-partner.yaml', id: 'order-partner', title: 'Order to partner', mode: 'sync', address: '/orders/partner' },
   ],
   partial: false,
   steps: moduleSteps,
@@ -133,7 +133,7 @@ describe('view of awkward files', () => {
       { path: ['steps', 1, '<<'], message: 'the node reads the alias *check as the text check, not as what &check holds' },
       { path: ['steps', 1], message: 'a step is a mapping with a text type' },
     ]);
-    expect(view(readFileSync(join(fixtures, 'one-line.yaml'), 'utf8'), demo, en).readOnly).toBe('steps is written on one line ([ … ])');
+    expect(view(readFileSync(join(fixtures, 'one-line.yaml'), 'utf8'), demo, en).readOnly).toBe('the steps of the flow are written on one line ([ … ])');
     expect(view(readFileSync(join(fixtures, 'comments.yaml'), 'utf8'), demo, en).readOnly).toBeUndefined();
     expect(problems('one-line.yaml')).toEqual([
       { path: ['steps'], message: 'the list is written on one line ([ … ]): the editor shows this flow read-only', warning: true },
@@ -169,7 +169,7 @@ describe('view of awkward files', () => {
     expect(byId.get('/processes/enrich/steps/0')).toMatchObject({ runs: 2, runsAs: ['first/extractKey', 'second/extractKey'] });
     expect(byId.get('/processes/spare/steps/0')).toMatchObject({ runs: 0, runsAs: [] });
     expect(byId.get('/steps/0#each')).toMatchObject({ kind: 'group', label: 'each part of /Invoice/Line' });
-    expect(byId.get('/steps/4#calls')).toMatchObject({ kind: 'flow', label: 'order-partner', opens: { flow: 'demo/flows/order-partner.yaml' } });
+    expect(byId.get('/steps/4#calls')).toMatchObject({ kind: 'flow', label: 'Order to partner', opens: { flow: 'demo/flows/order-partner.yaml' } });
   });
 
   it('warns, and does not refuse, what is not found in a working folder read in part', () => {
@@ -214,7 +214,7 @@ describe('view of a file it cannot draw', () => {
     expect(at('/steps/1')).toMatchObject({ label: 'partner', detail: 'acme/erp/rest · http' });
     expect(at('/steps/1')!.form!.settings.fields.map((f) => f.name)).toEqual(['adapter', 'connection', 'settings', 'maxReplyBytes']);
     expect(at('/steps/2')).toMatchObject({ label: 'order', detail: 'direct · /orders/partner' });
-    expect(at('/steps/2#calls')).toMatchObject({ kind: 'flow', label: 'order-partner', opens: { flow: 'demo/flows/order-partner.yaml' } });
+    expect(at('/steps/2#calls')).toMatchObject({ kind: 'flow', label: 'Order to partner', opens: { flow: 'demo/flows/order-partner.yaml' } });
     const flowFields = drawn.settings!.settings.fields.map((f) => f.name);
     expect(flowFields).toContain('from.adapter');
     expect(flowFields).not.toContain('from.endpoint');
@@ -326,6 +326,12 @@ steps:
     endpoint: partner-domestic
 `;
 
+  it('places a problem in the innermost step it is in', () => {
+    const drawn = view(text, demo, en, types);
+    expect(problemPlace(drawn, ['steps', 0, 'when', 1, 'steps', 0, 'endpoint'], en)).toBe('Step to, endpoint');
+    expect(problemPlace(drawn, ['steps', 0, 'prop'], en)).toBe('Step choose, prop');
+  });
+
   it('draws a fork of one column per list, each joining the step after it', async () => {
     const drawn = view(text, demo, en, types);
     await expect(golden(drawn)).toMatchFileSnapshot(join('golden', 'branching.txt'));
@@ -367,5 +373,100 @@ describe('where messages arrive', () => {
     expect(from({ endpoints: [httpIn] })).toBe('http');
     expect(from({ endpoints: [httpIn], ingress: { ...ingress, prefixes: {} } })).toBe('http');
     expect(from({ endpoints: [{ ...httpIn, address: undefined }], ingress })).toBe('http');
+  });
+});
+
+describe('names, never paths', () => {
+  const flow = (steps: string, rest = '') =>
+    `schemaVersion: 1\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:${steps}${rest}`;
+  const named = readFileSync(join(fixtures, 'named.yaml'), 'utf8');
+
+  it('names a list of steps written on one line by what holds it: the flow, a process or a step', () => {
+    expect(view(flow(' [ { type: to, endpoint: partner-domestic } ]\n'), demo, en).readOnly).toBe('the steps of the flow are written on one line ([ … ])');
+    const process = flow('\n  - { type: process, process: enrich }\n', 'processes:\n  enrich:\n    steps: [ { type: to, endpoint: partner-domestic } ]\n');
+    expect(view(process, demo, en).readOnly).toBe('the steps of the process enrich are written on one line ([ … ])');
+    const types: Record<string, StepType> = { ...BUILT_IN, choose: { fields: [], stepLists: [['when', '*', 'steps']] } };
+    const inside = flow('\n  - type: choose\n    name: pick\n    when:\n      - steps: [ { type: to, endpoint: partner-domestic } ]\n');
+    expect(view(inside, demo, en, types).readOnly).toBe('the steps inside the step pick are written on one line ([ … ])');
+    const deeper = flow('\n  - type: choose\n    name: outer\n    when:\n      - steps:\n          - type: choose\n            name: inner\n            when:\n              - steps: [ { type: to, endpoint: partner-domestic } ]\n');
+    expect(view(deeper, demo, en, types).readOnly).toBe('the steps inside the step inner are written on one line ([ … ])');
+  });
+
+  it('labels a flow called by its title, and one without a title as untitled', () => {
+    const drawn = view(named, demo, en);
+    expect(drawn.nodes.find((n) => n.id === '/steps/2#calls')).toMatchObject({ label: 'Order to partner' });
+    expect(drawn.edges.find((e) => e.target === '/steps/2#calls')).toMatchObject({ label: 'calls Order to partner' });
+    const untitled = view(named, { ...demo, flows: [{ path: 'demo/flows/order-partner.yaml', id: 'order-partner', mode: 'sync', address: '/orders/partner' }] }, en);
+    expect(untitled.nodes.find((n) => n.id === '/steps/2#calls')).toMatchObject({ label: 'Untitled flow' });
+    expect(untitled.edges.find((e) => e.target === '/steps/2#calls')).toMatchObject({ label: 'calls Untitled flow' });
+  });
+
+  it('places a problem in the step, the process or the flow it is in, by name, with the field it is in', () => {
+    const text = flow(
+      '\n  - type: process\n    process: enrich\n  - type: route\n    prop: P\n    routes:\n      - when: a\n        set: b\n',
+      'processes:\n  enrich:\n    steps:\n      - type: to\n        name: partner\n        byProp: P\n        endpoints: { a: partner-domestic }\n',
+    );
+    const drawn = view(text, demo, en);
+    const place = (path: Path) => problemPlace(drawn, path, en);
+    expect(place([])).toBe('Flow');
+    expect(place(['title'])).toBe('Flow, title');
+    expect(place(['delivery', 'timeout'])).toBe('Flow, delivery.timeout');
+    expect(place(['from', 'endpoint'])).toBe('Flow, from.endpoint');
+    expect(place(['from'])).toBe('Flow, from');
+    expect(place(['steps'])).toBe('Flow, steps');
+    expect(place(['steps', 0])).toBe('Step enrich');
+    expect(place(['steps', 1, 'name'])).toBe('Step route, name');
+    expect(place(['steps', 1, 'routes', 0, 'when'])).toBe('Step route, routes');
+    expect(place(['processes', 'enrich', 'steps', 0, 'endpoints', 'a'])).toBe('Step partner, endpoints');
+    expect(place(['processes', 'enrich', 'steps'])).toBe('Process enrich');
+    expect(place(['processes', 'gone'])).toBe('Process gone');
+  });
+
+  it("keeps the flow's id out of its settings form, and checks it all the same", () => {
+    const drawn = view(flow('\n  - type: to\n    endpoint: partner-domestic\n').replace('id: x', 'id: X'), demo, en);
+    expect(drawn.settings!.settings.fields.find((f) => f.name === 'id')).toMatchObject({ hidden: true });
+    expect(drawn.problems).toEqual([{ path: ['id'], message: expect.stringContaining('must match') }]);
+  });
+
+  const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] } };
+  const systems = [
+    { key: 'billing', name: 'Billing', instanceName: null, connections: [{ key: 'billing/sftp', name: 'Invoice drop', adapter: 'sftp', state: 'set', flows: [] }] },
+    {
+      key: 'acme/erp',
+      instanceName: null,
+      connections: [
+        { key: 'acme/erp/rest', adapter: 'http', state: 'set', flows: [] },
+        { key: 'acme/erp/files', adapter: 'sftp', state: 'set', flows: [] },
+      ],
+    },
+  ];
+  const fieldsOf = (drawn: FlowView, id: string | null) => (id === null ? drawn.settings! : drawn.nodes.find((n) => n.id === id)!.form!).settings.fields;
+  const fieldOf = (drawn: FlowView, id: string | null, name: string) => fieldsOf(drawn, id).find((f) => f.name === name);
+
+  it('lets the sender and each receiver of schemaVersion 2 choose an adapter the node serves and a connection of it, by name', () => {
+    const drawn = view(named, { ...demo, ingress, systems }, en);
+    expect(fieldOf(drawn, null, 'from.adapter')).toMatchObject({ type: 'choice', choices: ['http', 'sftp'], pick: {} });
+    expect(fieldOf(drawn, null, 'from.connection')).toMatchObject({
+      type: 'choice',
+      choices: ['billing/sftp', 'acme/erp/files'],
+      choiceLabels: { 'billing/sftp': 'Billing › Invoice drop', 'acme/erp/files': 'erp (acme) › files' },
+      pick: {},
+    });
+    expect(fieldOf(drawn, '/steps/1', 'adapter')).toMatchObject({ type: 'choice', choices: ['direct', 'http'], pick: {} });
+    expect(fieldOf(drawn, '/steps/1', 'connection')).toMatchObject({ type: 'choice', choices: ['acme/erp/rest'], choiceLabels: { 'acme/erp/rest': 'erp (acme) › rest' }, pick: {} });
+    expect(drawn.problems).toEqual([]);
+  });
+
+  it('says why there is no adapter or connection to choose', () => {
+    const asked = view(named, demo, en);
+    expect(fieldOf(asked, null, 'from.adapter')).toMatchObject({ choices: [], pick: { none: 'The node could not be asked for its adapters.' } });
+    expect(fieldOf(asked, null, 'from.connection')).toMatchObject({ choices: [], pick: { loading: true } });
+    const unread = view(named, { ...demo, ingress, systems: { missing: 'not allowed' } }, en);
+    expect(fieldOf(unread, '/steps/1', 'connection')).toMatchObject({ choices: [], pick: { none: 'The connections could not be read: not allowed' } });
+    const none = view(named, { ...demo, ingress: { ...ingress, adapters: { in: [], out: [] } }, systems: [] }, en);
+    expect(fieldOf(none, null, 'from.adapter')).toMatchObject({ choices: [], pick: { none: 'The node has no adapter that receives messages: add a module with one to the node first.' } });
+    expect(fieldOf(none, '/steps/1', 'adapter')).toMatchObject({ choices: [], pick: { none: 'The node has no adapter that sends messages: add a module with one to the node first.' } });
+    expect(fieldOf(none, '/steps/1', 'connection')).toMatchObject({ choices: [], pick: { none: 'The environment has no connection of the adapter http: add one to a system first.' } });
+    expect(none.problems).toEqual([]);
   });
 });

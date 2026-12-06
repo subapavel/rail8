@@ -23,10 +23,10 @@ describe('httpFlowsApi', () => {
     const api = httpFlowsApi(send);
     const controller = new AbortController();
     const signal = controller.signal;
-    const requests = [api.list(signal), api.read('demo/flows/order.yaml', signal), api.steps(signal), api.ingress(signal)];
+    const requests = [api.list(signal), api.read('demo/flows/order.yaml', signal), api.steps(signal), api.ingress(signal), api.systems(signal)];
     controller.abort();
     await Promise.all(requests);
-    expect(send).toHaveBeenCalledTimes(4);
+    expect(send).toHaveBeenCalledTimes(5);
     for (const [, init] of send.mock.calls) {
       expect(init?.signal).toBe(signal);
     }
@@ -82,17 +82,31 @@ describe('httpFlowsApi', () => {
     expect(await httpFlowsApi(async () => Promise.reject(new Error('refused'))).steps()).toEqual({ missing: 'the server does not answer: Error: refused' });
   });
 
-  it("gives where the node takes requests, the prefix of each scheme that has one, how each adapter receives, or nothing when it cannot be asked", async () => {
+  it("gives where the node takes requests, the prefix of each scheme that has one, how each adapter receives, the adapters that receive and send, or nothing when it cannot be asked", async () => {
     const settings = { format: 2, reach: { in: 'connection', out: 'connection' }, described: { connection: false, flow: false }, tabs: [], connection: [], flow: [], rules: [] };
     const items = [
       { scheme: 'http', httpPrefix: '/http', receiveMode: 'listens', settings },
       { scheme: 'sftp', httpPrefix: null, receiveMode: 'rounds', settings },
-      { scheme: 'legacy', httpPrefix: null, receiveMode: null, settings },
-      { scheme: 'older', httpPrefix: null, settings },
+      { scheme: 'legacy', httpPrefix: null, receiveMode: null, settings: { ...settings, reach: { out: 'none' } } },
+      { scheme: 'older', httpPrefix: null, settings: { ...settings, reach: { in: 'none' } } },
     ];
     const send = vi.fn(async () => answer(200, { environment: 'dev', httpOrigin: 'http://localhost:8080', items }));
-    expect(await httpFlowsApi(send).ingress()).toEqual({ environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: { http: 'listens', sftp: 'rounds', legacy: null } });
+    expect(await httpFlowsApi(send).ingress()).toEqual({
+      environment: 'dev',
+      httpOrigin: 'http://localhost:8080',
+      prefixes: { http: '/http' },
+      modes: { http: 'listens', sftp: 'rounds', legacy: null },
+      adapters: { in: ['http', 'older', 'sftp'], out: ['http', 'legacy', 'sftp'] },
+    });
     expect(send).toHaveBeenCalledWith('/admin/components', expect.anything());
     expect(await httpFlowsApi(async () => answer(502, { error: 'down' })).ingress()).toBeUndefined();
+  });
+
+  it("gives the systems of the node's environment with their connections, or why they could not be read", async () => {
+    const systems = [{ key: 'acme/erp', name: 'ERP', instanceName: null, connections: [{ key: 'acme/erp/rest', adapter: 'http', state: 'set', flows: [] }] }];
+    const send = vi.fn(async () => answer(200, { environment: 'dev', systems }));
+    expect(await httpFlowsApi(send).systems()).toEqual(systems);
+    expect(send).toHaveBeenCalledWith('/admin/systems', expect.anything());
+    expect(await httpFlowsApi(async () => answer(403, { error: 'not allowed' })).systems()).toEqual({ missing: 'not allowed' });
   });
 });
