@@ -403,7 +403,7 @@ class AdminServerTest {
         Answer a = admin("/admin/messages/m-r");
         assertEquals(200, a.status(), a.body().toString());
         JsonObject t = a.json();
-        assertEquals(Set.of("id", "flow", "steps", "runs", "attemptsStartAt", "names"), t.fieldNames(), "the shape stays a flat steps list: " + t.encode());
+        assertEquals(Set.of("id", "flow", "flowTitle", "packageTitle", "steps", "runs", "attemptsStartAt", "names", "connections"), t.fieldNames(), "the shape stays a flat steps list: " + t.encode());
         List<String> rows = t.getJsonArray("steps").stream().map(JsonObject.class::cast)
                 .map(s -> s.getValue("attempt") + " " + s.getInteger("step") + " " + s.getString("name") + " " + s.getString("outcome")).toList();
         assertEquals(List.of("1 0 ingress OK", "1 1 partner FAILED", "2 1 partner FAILED", "3 1 partner OK"), rows, t.encode());
