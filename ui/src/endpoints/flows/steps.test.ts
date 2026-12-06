@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, FLOW_PARTS, KEY_NAME, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, STEP_NAME, stepTabFields } from './steps';
 import type { StepField } from './types';
@@ -223,20 +223,25 @@ describe('describeSchema', () => {
 const everyField = (fields: readonly StepField[]): StepField[] =>
   fields.flatMap((f) => [f, ...(f.type === 'list' ? everyField(f.item) : f.type === 'map' ? everyField([f.value]) : [])]);
 
-/** The step type and the configSchema of each step factory of the platform's modules, as its source writes them. */
+/** The step factories of the platform's modules, under platform/steps: their step types' fields must each have a label. */
+const FACTORIES = [
+  'jq/src/main/java/dev/rail8/steps/jq/JqStepFactory.java',
+  'mapping/src/main/java/dev/rail8/steps/mapping/MappingStepFactory.java',
+  'validate/src/main/java/dev/rail8/steps/validate/XsdStepFactory.java',
+  'xslt/src/main/java/dev/rail8/steps/xslt/XsltStepFactory.java',
+];
+
+/** The step type and the configSchema of each of the {@link FACTORIES}, as its source writes them. */
 const moduleSchemas = (() => {
   const steps = join(platform, 'steps');
-  return readdirSync(steps, { recursive: true, encoding: 'utf8' })
-    .filter((file) => file.includes(join('src', 'main')) && file.endsWith('StepFactory.java'))
-    .map((file) => {
-      const source = readFileSync(join(steps, file), 'utf8');
-      const type = /String type\(\) \{ return "([^"]+)"; \}/.exec(source)?.[1];
-      const block = /CONFIG_SCHEMA = """\s*([\s\S]*?)""";/.exec(source)?.[1];
-      if (type === undefined || block === undefined) throw new Error(`${file}: no type or CONFIG_SCHEMA`);
-      // a backslash at a line's end joins it to the next one, as in a Java text block
-      return [type, JSON.parse(block.replace(/\\\n\s*/g, '')) as unknown] as const;
-    })
-    .sort(([a], [b]) => a.localeCompare(b));
+  return FACTORIES.map((file) => {
+    const source = readFileSync(join(steps, file), 'utf8');
+    const type = /String type\(\) \{ return "([^"]+)"; \}/.exec(source)?.[1];
+    const block = /CONFIG_SCHEMA = """\s*([\s\S]*?)""";/.exec(source)?.[1];
+    if (type === undefined || block === undefined) throw new Error(`${file}: no type or CONFIG_SCHEMA`);
+    // a backslash at a line's end joins it to the next one, as in a Java text block
+    return [type, JSON.parse(block.replace(/\\\n\s*/g, '')) as unknown] as const;
+  });
 })();
 
 describe('the labels of the fields', () => {
@@ -250,7 +255,9 @@ describe('the labels of the fields', () => {
     ...moduleSchemas.map(([type, configSchema]) => [`the module step ${type}`, describeSchema(configSchema, type)!.settings.fields] as const),
   ];
 
-  it('cover the step types of the platform’s modules', () => {
+  it('cover every step factory of the platform’s modules', () => {
+    const found = readdirSync(join(platform, 'steps'), { recursive: true, encoding: 'utf8' }).filter((file) => file.includes(join('src', 'main')) && file.endsWith('StepFactory.java'));
+    expect(found.map((file) => file.split(sep).join('/')).sort()).toEqual(FACTORIES);
     expect(moduleSchemas.map(([type]) => type)).toEqual(['jq', 'mapping', 'xsd', 'xslt']);
   });
 
@@ -263,6 +270,6 @@ describe('the labels of the fields', () => {
 
   it('name a plugin’s field by its schema’s title, else by its key', () => {
     const fields = describeSchema({ type: 'object', properties: { depth: { type: 'integer', title: 'Depth' }, code: { type: 'string' } } }, 'plugin')!.settings.fields;
-    expect(fields.map((f) => f.label)).toEqual(['Depth', undefined]);
+    expect(fields.map((f) => f.label)).toEqual(['Depth', 'code']);
   });
 });
