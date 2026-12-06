@@ -1,0 +1,131 @@
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { textsIn } from '../../language';
+import { chooseOption, expectOptions } from '../../select-test';
+import { Rail8Theme } from '../../theme';
+import type { Op } from './edit';
+import { FlowPanel, type PanelEdit } from './FlowPanel';
+import type { FlowContext } from './types';
+import { problemPlace, view } from './view';
+
+const en = textsIn('en');
+
+const named = `schemaVersion: 2
+kind: flow
+title: Invoice
+id: invoice
+version: 0.2.0
+from: { adapter: sftp, connection: billing/sftp }
+delivery: { mode: at-least-once }
+limits: { maxBodyBytes: 1048576 }
+steps:
+  - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
+`;
+
+const systems: FlowContext['systems'] = [
+  { key: 'acme/erp', name: 'erp', connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
+  {
+    key: 'billing',
+    connections: [
+      { key: 'billing/sftp', name: 'sftp', adapter: 'sftp' },
+      { key: 'billing/archive', name: 'archive', adapter: 'sftp' },
+    ],
+  },
+];
+
+let root: Root | undefined;
+let host: HTMLElement | undefined;
+
+afterEach(() => {
+  root?.unmount();
+  host?.remove();
+  root = undefined;
+  host = undefined;
+});
+
+/** The panel of the flow `text`'s own settings, editable, with the context `extra`; answers what each change is told. */
+function panel(extra: Partial<FlowContext>, text = named) {
+  const picture = view(text, { endpoints: [], flows: [], steps: [], ...extra }, en);
+  const change = vi.fn<PanelEdit['change']>(() => true);
+  const edit: PanelEdit = {
+    change,
+    invalid: () => {},
+    move: () => {},
+    remove: () => {},
+    up: false,
+    down: false,
+    lists: [],
+    moveTo: () => {},
+    renameProcess: () => {},
+    deleteProcess: () => {},
+    addProcess: () => {},
+    generation: 0,
+  };
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  root.render(
+    <Rail8Theme>
+      {() => <FlowPanel
+        title="Invoice"
+        {...(picture.settings === undefined ? {} : { settings: picture.settings })}
+        node={null}
+        problems={picture.problems}
+        place={(at) => problemPlace(picture, at, en)}
+        endpointForm={() => null}
+        openEndpoint={() => {}}
+        openFlow={() => {}}
+        edit={edit}
+      />}
+    </Rail8Theme>,
+  );
+  return change;
+}
+
+const combobox = (name: string) => page.getByRole('combobox', { name, exact: true });
+
+describe('a field that names an adapter or a connection, while the flow is edited', () => {
+  test('is a select searched by name, showing the connection by its system and name, never its key', async () => {
+    const change = panel({ systems, ingress: { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } } });
+    const connection = combobox('from.connection');
+    await expect.element(connection).toBeEnabled();
+    expect(host!.textContent).toContain('billing › sftp');
+    expect(host!.textContent).not.toContain('billing/sftp');
+    await expectOptions(connection, ['billing › archive', 'billing › sftp']);
+    await connection.click();
+    // searched by the names it shows, not by the keys behind them
+    await userEvent.keyboard('› arch');
+    await expect.element(page.getByRole('listbox').getByRole('option')).toHaveLength(1);
+    await expect.element(page.getByRole('listbox').getByRole('option')).toHaveTextContent('billing › archive');
+    await userEvent.keyboard('{Escape}');
+    await chooseOption(connection, 'billing › archive');
+    const ops = change.mock.lastCall![0] as Op[];
+    expect(ops).toEqual([expect.objectContaining({ path: ['from', 'connection'], value: 'billing/archive' })]);
+    await expectOptions(combobox('from.adapter'), ['http', 'sftp']);
+  });
+
+  test('is disabled with none to choose, and its help says what to create first', async () => {
+    const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: [], out: [] } };
+    panel({ systems: [], ingress }, named.replace('from: { adapter: sftp, connection: billing/sftp }', 'from: {}'));
+    await expect.element(combobox('from.adapter')).toBeDisabled();
+    await expect.element(page.getByText('The node has no adapter that receives messages: add a module with one to the node first.')).toBeVisible();
+    await expect.element(combobox('from.connection')).toBeDisabled();
+    await expect.element(page.getByText('The environment has no connection: add one to a system first.')).toBeVisible();
+  });
+
+  test('of an adapter with no connection says so', async () => {
+    panel({ systems: systems.filter((s) => s.key !== 'billing') }, named.replace('connection: billing/sftp', 'settings: {}'));
+    await expect.element(combobox('from.connection')).toBeDisabled();
+    await expect.element(page.getByText('The environment has no connection of the adapter sftp: add one to a system first.')).toBeVisible();
+  });
+});
+
+describe("the flow's own settings", () => {
+  test('name the place of a problem no field shows by the flow, and show a problem of the id, which is no field', async () => {
+    panel({ systems }, named.replace('id: invoice', 'id: Bad_Id'));
+    expect(page.getByRole('textbox', { name: 'id', exact: true }).elements()).toHaveLength(0);
+    await expect.element(page.getByText(/^Flow, id: /)).toBeVisible();
+    expect(host!.textContent).not.toContain('Bad_Id');
+  });
+});

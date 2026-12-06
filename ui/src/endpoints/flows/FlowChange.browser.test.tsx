@@ -40,6 +40,7 @@ const api: FlowsApi = {
   },
   steps: async () => [],
   ingress: async () => undefined,
+  systems: async () => [],
 };
 
 const ENDPOINTS = { 'orders/endpoints/orders-in.yaml': endpoint('orders-in', 'in'), 'orders/endpoints/partner.yaml': endpoint('partner', 'out') };
@@ -69,6 +70,8 @@ describe('the readable change of a flow', () => {
     const after = flow('  - type: jq\n    name: tidy\n  - type: validate\n    name: check\n    required: /b\n  - type: jq\n    name: normalize\n  - type: filter\n    name: only-big\n    when: /big\n  - type: to\n    name: send\n    endpoint: partner\n');
     draw(side(COMMIT, before, ENDPOINTS), side('work', after, ENDPOINTS));
 
+    // the picture's frame is named by the flow's title, never its id
+    await expect.element(page.getByRole('region', { name: 'Flow Orders', exact: true })).toBeInTheDocument();
     await expect.element(tile('only-big')).toHaveAttribute('data-change', 'added');
     await expect.element(tile('check')).toHaveAttribute('data-change', 'changed');
     await expect.element(tile('tidy')).toHaveAttribute('data-change', 'changed');

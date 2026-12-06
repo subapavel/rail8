@@ -119,11 +119,12 @@ const duration = { pattern: '\\d+(ms|s|m|h)' };
 
 /**
  * The flow's own settings, every top-level key of a flow file but `schemaVersion`, `kind`, `steps` and `processes`, a
- * key inside a key dotted (`delivery.mode`). The choices of `from.endpoint` are the in endpoints of the package.
+ * key inside a key dotted (`delivery.mode`). The choices of `from.endpoint` are the in endpoints of the package. The id
+ * is checked but never shown in the form.
  */
 export const FLOW_FIELDS: StepField[] = [
   field('title', 'text', msg('flows.help.flow.title'), { required: true }),
-  field('id', 'text', msg('flows.help.flow.id'), { required: true, pattern: '[a-z][a-z0-9-]*' }),
+  field('id', 'text', msg('flows.help.flow.id'), { required: true, pattern: '[a-z][a-z0-9-]*', hidden: true }),
   field('version', 'text', msg('flows.help.flow.version'), { required: true, pattern: '\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?' }),
   field('description', 'text', msg('flows.help.flow.description')),
   field('from.endpoint', 'choice', msg('flows.help.flow.from'), { required: true, choices: [], reference: 'endpoint' }),

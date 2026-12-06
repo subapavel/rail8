@@ -3,6 +3,7 @@ import type { TextBundle } from '../../src/endpoints/componentTexts';
 import type { FlowFile, FlowsApi } from '../../src/endpoints/flows/api';
 import { DIRECT_FORMS, HTTP_FORMS, SFTP_FORMS } from '../../src/endpoints/fake/forms';
 import type { Options } from '../../src/endpoints/settings';
+import { pictureSystems } from './systems';
 
 // The working folder that the pictures of the Endpoints and Flows screens show: the endpoints and flows of the orders
 // package, read-only. Nothing is ever saved.
@@ -126,7 +127,9 @@ export function pictureFlows(): FlowsApi {
     save: refused,
     steps: async () => [],
     // a node that names no HTTP prefix and whose sftp adapter receives in rounds: the flow of schemaVersion 2 gives its sender no schedule
-    ingress: async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: { sftp: 'rounds' } }),
+    ingress: async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: { sftp: 'rounds' }, adapters: { in: ['http', 'sftp'], out: ['direct', 'http', 'sftp'] } }),
+    // the systems of the pictures' environment, whose connections the flow of schemaVersion 2 names
+    systems: async () => (await pictureSystems().list()).systems,
   };
 }
 

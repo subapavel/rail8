@@ -12,9 +12,9 @@ import { Button, Dropdown, Space, type MenuProps } from 'antd';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useText } from '../../language';
 import { canvasGraph, canvasStructure, FLOW_FRAME, TILE, type CanvasEdge, type CanvasItem, type Point, type Size } from './canvasGraph';
-import { placeOf } from './edit';
 import { simulationRange, type SimulationRange } from './simulationRange';
 import type { FlowEdge, FlowNode, FlowProblem, FlowView, Path } from './types';
+import { insertPlace } from './ops';
 import { pointer } from './view';
 import './FlowCanvas.css';
 
@@ -36,6 +36,8 @@ export interface FlowCanvasProps {
   /** Marks steps by the pointer of their path: added ones with the success token, changed or moved ones with the warning token. */
   marks?: ReadonlyMap<string, 'added' | 'changed'>;
 }
+
+const flowTitle = (value: unknown) => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
 
 export const selectionOf = (node: FlowNode) => node.kind === 'lane' ? node.id : pointer(node.path);
 
@@ -134,12 +136,12 @@ const StationNode = memo(function StationNode({ data }: NodeProps<Station>) {
 type Boundary = 'start' | 'end';
 type Action = Edge<{
   edge: CanvasEdge; target: CanvasItem; starts: boolean; ends: boolean; vertical: boolean; mark?: (boundary: Boundary) => void;
-  insert?: () => void; remove?: () => void;
+  insert?: () => void; place?: string; remove?: () => void;
 }, 'action'>;
 
 const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
   const { t } = useText();
-  const { edge, target, starts, ends, mark, insert, remove, vertical } = props.data!;
+  const { edge, target, starts, ends, mark, insert, place, remove, vertical } = props.data!;
   let [path, x, y] = getBezierPath(props);
   if (edge.deliverySide !== undefined) {
     // Leave the station along its line, then turn through the gap between columns.
@@ -168,7 +170,7 @@ const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
       <div className={`flow-connection-actions nodrag nopan${vertical ? ' vertical' : ''}`}
         style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
         {edge.label && <span className="flow-branch-label" title={edge.label}>{edge.label}</span>}
-        {insert && edge.insertAt && <Button size="small" shape="circle" aria-label={t('flows.canvas.addAt', { place: placeOf(edge.insertAt) })}
+        {insert && edge.insertAt && <Button size="small" shape="circle" aria-label={t('flows.canvas.addAt', { place })}
           title={t('flows.canvas.insert')} icon={<PlusOutlined />} onClick={insert} />}
         {items.length > 0 && <Dropdown menu={{ items, 'aria-label': actionLabel }} trigger={['click']}>
           <Button size="small" shape="circle" className={starts || ends ? 'marked' : ''} aria-label={actionLabel}
@@ -204,7 +206,8 @@ function Camera({ fit, manual }: { fit: () => void; manual: () => void }) {
  * the markers are offered only with `onRangeChange`.
  */
 export function FlowCanvas({ view, selected, onSelect, onInsert, onRemove, onFlowSelect, onRangeChange, title, description, direction, inspectSequence = 0, inspectTarget, layoutRevision = 0, marks }: FlowCanvasProps) {
-  const { t } = useText();
+  const texts = useText();
+  const { t } = texts;
   const host = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0, visible: false });
   const [ready, setReady] = useState(false);
@@ -248,7 +251,7 @@ export function FlowCanvas({ view, selected, onSelect, onInsert, onRemove, onFlo
   const automaticNodes = useMemo<CanvasNode[]>(() => graph.nodes.map(item => {
     if (item.role === 'frame') return {
       id: item.id, type: 'frame', position: { x: 0, y: 0 }, width: item.width, height: item.height, draggable: false, zIndex: 0,
-      data: { title: title ?? String(view.settings?.values.id ?? t('flows.list.flow')), description: description ?? String(view.settings?.values.description ?? ''),
+      data: { title: title ?? flowTitle(view.settings?.values.title) ?? t('flows.untitled'), description: description ?? String(view.settings?.values.description ?? ''),
         count: view.nodes.filter(n => n.kind === 'step').length, size: item, minimum: graph.minimum, vertical, folded,
         toggle: () => { manual.current = false; setFoldedAt(folded ? null : inspectSequence); }, inspect: onFlowSelect,
         resize: ({ width, height }) => { manual.current = true; setSizes(old => ({ ...old, [axis]: { width, height } })); },
@@ -299,10 +302,11 @@ export function FlowCanvas({ view, selected, onSelect, onInsert, onRemove, onFlo
         sourceHandle: edge.deliverySide !== undefined ? 'delivery' : side ? 'side' : undefined,
         targetHandle: side || edge.deliverySide !== undefined ? 'side' : undefined,
         style: { strokeDasharray: dashes[edge.kind] },
-        data: { edge, target, vertical, insert, remove, starts: start?.id === edge.id, ends: end?.id === edge.id, mark },
+        data: { edge, target, vertical, insert, ...(insert && at ? { place: insertPlace(view, at, texts) } : {}), remove,
+          starts: start?.id === edge.id, ends: end?.id === edge.id, mark },
       };
     });
-  }, [graph, byId, onInsert, onRemove, onRangeChange, start, end, structure, vertical]);
+  }, [graph, byId, onInsert, onRemove, onRangeChange, start, end, structure, vertical, view, texts]);
   const moveNodes = (changes: NodeChange<CanvasNode>[]) => {
     const changesAt: Record<string, Point> = {};
     for (const c of changes) if (c.type === 'position' && c.position) changesAt[c.id] = c.position;
