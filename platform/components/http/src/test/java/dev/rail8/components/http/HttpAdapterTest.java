@@ -5,6 +5,9 @@ import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.NackException;
 import dev.rail8.api.plugin.HttpIngress;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
+import dev.rail8.api.text.Ref;
 import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Context;
@@ -349,6 +352,35 @@ class HttpAdapterTest {
         p.close().await();
     }
 
+    /** A send to a path the connection refuses fails, before any request, with a phrase whose English is its text. */
+    @Test
+    void aRefusedPathFailsTheSendWithAPhraseNamingTheConnectionTheFlowAndTheSetting() {
+        HttpServer partner = partner(req -> { req.response().end(); return null; });
+        Parts.Connection p = connectionTo(partner, "/in", Map.of());
+        Envelope in = rt.ingress("f", Headers.empty(), Buffer.buffer("x"));
+        String who = "connection '{connection}', flow '{flow}', step '{step}': ";
+        Object[] whose = {"connection", Ref.connection("partner"), "flow", Ref.flow(Parts.FLOW), "step", "send"};
+        Map<String, Phrase> refused = Map.of(
+                "orders?draft", Phrase.of("path-form", who + "the setting '{setting}' must be a path from /, without a query or fragment",
+                        with(whose, "setting", Ref.setting("path"))),
+                "/../x", Phrase.of("path-leaves-url", who + "the setting '{setting}' leaves the url's path: {path}",
+                        with(whose, "setting", Ref.setting("path"), "path", "/../x")));
+        refused.forEach((path, phrase) -> {
+            Future<Envelope> f = p.send(in, path, 4096);
+            f.otherwiseEmpty().await();
+            assertTrue(f.cause() instanceof Phrased, path + ": " + f.cause());
+            assertEquals(phrase, ((Phrased) f.cause()).phrase(), path);
+            assertEquals(f.cause().getMessage(), phrase.english(), path + ": its text is its phrase's English");
+        });
+        p.close().await();
+    }
+
+    private static Object[] with(Object[] pairs, Object... more) {
+        Object[] all = java.util.Arrays.copyOf(pairs, pairs.length + more.length);
+        System.arraycopy(more, 0, all, pairs.length, more.length);
+        return all;
+    }
+
     @Test
     void non2xxResponsesFailTheSendRetryableFor503And429FinalOtherwise() {
         HttpServer partner = partner(req -> { req.body().onSuccess(b -> {
@@ -361,6 +393,8 @@ class HttpAdapterTest {
             Future<Envelope> f = p.send(in, 4096);
             f.otherwiseEmpty().await();
             assertTrue(f.cause() instanceof NackException n && n.retryable() && n.reason().equals("HTTP " + status + " from partner"), String.valueOf(f.cause()));
+            assertEquals(Phrase.of("status-from", "HTTP {status} from {connection}", "status", status, "connection", Ref.connection("partner")),
+                    ((NackException) f.cause()).phrase(), "its phrase says the same");
             p.close().await();
         }
         for (int status : List.of(400, 404, 500)) {
@@ -368,6 +402,8 @@ class HttpAdapterTest {
             Future<Envelope> f = p.send(in, 4096);
             f.otherwiseEmpty().await();
             assertTrue(f.cause() instanceof HttpStatusException x && x.status() == status && x.retryable() == (status >= 500) && x.getMessage().equals("HTTP " + status + " from partner"), String.valueOf(f.cause()));
+            assertEquals(Phrase.of("status-from", "HTTP {status} from {connection}", "status", status, "connection", Ref.connection("partner")),
+                    ((HttpStatusException) f.cause()).phrase(), "its phrase says the same");
             p.close().await();
         }
         Parts.Connection p = connectionTo(partner, "/502", Map.of());
@@ -377,6 +413,7 @@ class HttpAdapterTest {
         p.close().await();
         HttpStatusException e = new HttpStatusException(502, "");
         assertEquals("HTTP 502", e.getMessage());
+        assertEquals(Phrase.of("status", "HTTP {status}", "status", 502), e.phrase(), "without a connection, its phrase names none");
         assertTrue(e.retryable());
     }
 
