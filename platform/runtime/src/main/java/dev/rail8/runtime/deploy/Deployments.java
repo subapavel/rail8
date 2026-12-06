@@ -46,6 +46,7 @@ import dev.rail8.core.node.Holdings;
 import dev.rail8.core.node.Inputs;
 import dev.rail8.core.node.Schedule;
 import dev.rail8.core.flow.Workers;
+import dev.rail8.core.key.Keys;
 import dev.rail8.core.key.Names;
 import dev.rail8.core.queue.WorkQueue;
 import dev.rail8.core.record.Meter;
@@ -3093,14 +3094,14 @@ public final class Deployments {
         Set<Ref> refs = new HashSet<>();
         reaching.keySet().forEach(c -> {
             refs.add(Ref.connection(c));
-            refs.add(Ref.system(systemOf(c)));
+            refs.add(Ref.system(Keys.systemOf(c)));
         });
         Map<Ref, ConfigStore.Label> labels = store.isEmpty() || refs.isEmpty() ? Map.of() : store.get().labels(refs);
         for (String c : reaching.keySet()) {
             Optional<ConfigStore.Label> connection = Optional.ofNullable(labels.get(Ref.connection(c)));
             connections.put(c, new JsonObject().put("name", connection.map(ConfigStore.Label::name).orElse(null))
                     .put("description", connection.flatMap(ConfigStore.Label::description).orElse(null)).put("adapter", usedAdapters.get(c)));
-            String key = systemOf(c);
+            String key = Keys.systemOf(c);
             Optional<ConfigStore.Label> system = Optional.ofNullable(labels.get(Ref.system(key)));
             Optional<ConfigStore.Label> partner = system.flatMap(ConfigStore.Label::partner);
             partner.ifPresent(p -> partners.putIfAbsent(p.ref().key(), new JsonObject().put("key", p.ref().key()).put("name", p.name())
@@ -3123,7 +3124,7 @@ public final class Deployments {
                 if (key.lastIndexOf('/') <= 0) continue;
                 connections.putIfAbsent(key, new JsonObject().put("name", o.getString("name")).put("description", o.getString("description"))
                         .put("adapter", o.getString("adapter")));
-                systems.putIfAbsent(systemOf(key), new JsonObject().putNull("name").putNull("description").putNull("partner"));
+                systems.putIfAbsent(Keys.systemOf(key), new JsonObject().putNull("name").putNull("description").putNull("partner"));
             }
         }
         Environment.Snapshot snapshot = environment.current();
@@ -3131,7 +3132,7 @@ public final class Deployments {
         connections.forEach((key, c) -> {
             String state = snapshot.connection(key).map(held -> held.stopped().isPresent() ? "stopped"
                     : held instanceof ConnectionState.Mocked ? "mocked" : "set").orElse("missing");
-            bySystem.computeIfAbsent(systemOf(key), k -> new ArrayList<>()).add(new JsonObject().put("key", key).put("name", c.getString("name"))
+            bySystem.computeIfAbsent(Keys.systemOf(key), k -> new ArrayList<>()).add(new JsonObject().put("key", key).put("name", c.getString("name"))
                     .put("description", c.getString("description")).put("adapter", c.getString("adapter")).put("state", state)
                     .put("flows", reaching.getOrDefault(key, new JsonArray())));
         });
@@ -3152,11 +3153,6 @@ public final class Deployments {
     /** Objects by the fold of their {@code name}, a null name last, then by {@code key}. */
     private static final Comparator<JsonObject> BY_NAME = Comparator.comparing((JsonObject o) -> Optional.ofNullable(o.getString("name"))
             .map(Names::fold).orElse(null), Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(o -> o.getString("key"));
-
-    /** The key of the system of the connection {@code connection}: its key up to its last {@code /}. */
-    private static String systemOf(String connection) {
-        return connection.substring(0, connection.lastIndexOf('/'));
-    }
 
     /** Every object of {@code kind} that {@code store} lists, page by page, but those whose removal is in force, as the lists show them. */
     private static List<JsonObject> rows(ConfigStore store, Ref.Kind kind) {
