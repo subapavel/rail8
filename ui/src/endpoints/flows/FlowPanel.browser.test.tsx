@@ -88,7 +88,7 @@ const combobox = (name: string) => page.getByRole('combobox', { name, exact: tru
 describe('a field that names an adapter or a connection, while the flow is edited', () => {
   test('is a select searched by name, showing the connection by its system and name, never its key', async () => {
     const change = panel({ systems, ingress: { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } } });
-    const connection = combobox('from.connection');
+    const connection = combobox('Sender connection');
     await expect.element(connection).toBeEnabled();
     expect(host!.textContent).toContain('billing › sftp');
     expect(host!.textContent).not.toContain('billing/sftp');
@@ -102,13 +102,13 @@ describe('a field that names an adapter or a connection, while the flow is edite
     await chooseOption(connection, 'billing › archive');
     const ops = change.mock.lastCall![0] as Op[];
     expect(ops).toEqual([expect.objectContaining({ path: ['from', 'connection'], value: 'billing/archive' })]);
-    await expectOptions(combobox('from.adapter'), ['http', 'sftp']);
+    await expectOptions(combobox('Sender adapter'), ['http', 'sftp']);
   });
 
   test('names a connection of another adapter than the one set, which it does not offer, by its system and name', async () => {
     const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } };
     panel({ systems, ingress }, named.replace('adapter: sftp, connection: billing/sftp', 'adapter: http, connection: billing/sftp'));
-    await expect.element(combobox('from.connection')).toBeEnabled();
+    await expect.element(combobox('Sender connection')).toBeEnabled();
     expect(host!.textContent).toContain('billing › sftp');
     expect(host!.textContent).not.toContain('billing/sftp');
   });
@@ -116,15 +116,15 @@ describe('a field that names an adapter or a connection, while the flow is edite
   test('is disabled with none to choose, and its help says what to create first', async () => {
     const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: [], out: [] } };
     panel({ systems: [], ingress }, named.replace('from: { adapter: sftp, connection: billing/sftp }', 'from: {}'));
-    await expect.element(combobox('from.adapter')).toBeDisabled();
+    await expect.element(combobox('Sender adapter')).toBeDisabled();
     await expect.element(page.getByText('The node has no adapter that receives messages: add a module with one to the node first.')).toBeVisible();
-    await expect.element(combobox('from.connection')).toBeDisabled();
+    await expect.element(combobox('Sender connection')).toBeDisabled();
     await expect.element(page.getByText('The environment has no connection: add one to a system first.')).toBeVisible();
   });
 
   test('of an adapter with no connection says so', async () => {
     panel({ systems: systems.filter((s) => s.key !== 'billing') }, named.replace('connection: billing/sftp', 'settings: {}'));
-    await expect.element(combobox('from.connection')).toBeDisabled();
+    await expect.element(combobox('Sender connection')).toBeDisabled();
     await expect.element(page.getByText('The environment has no connection of the adapter sftp: add one to a system first.')).toBeVisible();
   });
 });
@@ -133,7 +133,7 @@ describe("the flow's own settings", () => {
   test('name the place of a problem no field shows by the flow, and show a problem of the id, which is no field', async () => {
     panel({ systems }, named.replace('id: invoice', 'id: Bad_Id'));
     expect(page.getByRole('textbox', { name: 'id', exact: true }).elements()).toHaveLength(0);
-    await expect.element(page.getByText(/^Flow, id: /)).toBeVisible();
+    await expect.element(page.getByText(/^Flow, Id: /)).toBeVisible();
     expect(host!.textContent).not.toContain('Bad_Id');
   });
 });
