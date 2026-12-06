@@ -50,6 +50,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.security.cert.X509Certificate;
 import java.time.Duration;
@@ -106,9 +107,13 @@ import static org.junit.jupiter.api.Assertions.fail;
  * outcome its dispatch did not produce; a reply is written under the next key of its attempt, so two attempts keep each
  * reply under its own key; and a reply over the limit fails as the store refuses it.
  *
+ * <p>Every case also fails when a phrase built while it runs is malformed: a template, a code or an argument that is not
+ * well formed, which a screen could show only as its bare English.
+ *
  * @since 0.5
  */
 @Timeout(60)
+@ExtendWith(MalformedPhrases.class)
 public abstract class AdapterContract {
 
     /** The flow every case's input belongs to. */

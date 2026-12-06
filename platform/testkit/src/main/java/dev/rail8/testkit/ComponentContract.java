@@ -31,6 +31,7 @@ import io.vertx.core.buffer.Buffer;
 import io.vertx.core.streams.ReadStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -104,9 +105,13 @@ import static org.junit.jupiter.api.Assertions.fail;
  * {@code enter} as that kind ({@link #presenting}); and no delivered envelope holds the presented password, key or token in
  * its headers, props, keys or body.
  *
+ * <p>Every case also fails when a phrase built while it runs is malformed: a template, a code or an argument that is not
+ * well formed, which a screen could show only as its bare English.
+ *
  * @since 0.1
  */
 @Timeout(60)
+@ExtendWith(MalformedPhrases.class)
 public abstract class ComponentContract {
 
     /** The flow every default {@link Call} names. */
