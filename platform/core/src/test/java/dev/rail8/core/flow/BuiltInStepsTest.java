@@ -22,6 +22,8 @@ import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,6 +79,7 @@ class BuiltInStepsTest {
         assertEquals("validate", failed.step());
         assertEquals("id=4711", failed.expression());
         assertTrue(failed.getMessage().contains("validate") && failed.getMessage().contains("id=4711"), failed.getMessage());
+        assertSaid(failed, "validation-failed");
     }
 
     @Test
@@ -142,5 +145,15 @@ class BuiltInStepsTest {
         };
         String processRefused = assertThrows(IllegalArgumentException.class, () -> new FlowBuilder(rt.runtime(), List.of(process), List.of(HEADERS), Map.of())).getMessage();
         assertTrue(processRefused.contains("'process'") && processRefused.contains("built in"), processRefused);
+    }
+
+    /** {@code failure} says the platform's phrase {@code code}, its English the failure's text (a Nack's reason). */
+    static dev.rail8.api.text.Phrase assertSaid(Throwable failure, String code) {
+        dev.rail8.api.text.Phrase said = assertInstanceOf(dev.rail8.api.text.Phrased.class, failure, "a phrase: " + failure).phrase();
+        assertNotNull(said, failure.toString());
+        assertEquals("platform", said.namespace(), "the platform's own sentence");
+        assertEquals(code, said.code());
+        assertEquals(failure instanceof dev.rail8.api.NackException n ? n.reason() : failure.getMessage(), said.english(), "its English is its text");
+        return said;
     }
 }
