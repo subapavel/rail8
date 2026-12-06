@@ -1043,11 +1043,11 @@ class AdminServerDeployTest {
 
         assertJson(200, a, "GET /admin/flows");
         JsonObject expected = new JsonObject().put("items", new JsonArray()
-                .add(new JsonObject().put("id", "alpha/orders").put("package", "alpha").put("packageVersion", "2.0.0").put("commit", alpha.commit())
+                .add(new JsonObject().put("id", "alpha/orders").put("title", "Flow orders").put("package", "alpha").put("packageTitle", "Package alpha").put("packageVersion", "2.0.0").put("commit", alpha.commit())
                         .put("flowVersion", "1.0.0").put("delivery", "at-most-once"))
-                .add(new JsonObject().put("id", "zeta/alpha").put("package", "zeta").put("packageVersion", "3.0.0").put("commit", zeta.commit())
+                .add(new JsonObject().put("id", "zeta/alpha").put("title", "Flow alpha").put("package", "zeta").put("packageTitle", "Package zeta").put("packageVersion", "3.0.0").put("commit", zeta.commit())
                         .put("flowVersion", "1.0.0").put("delivery", "at-least-once"))
-                .add(new JsonObject().put("id", "zeta/beta").put("package", "zeta").put("packageVersion", "3.0.0").put("commit", zeta.commit())
+                .add(new JsonObject().put("id", "zeta/beta").put("title", "Flow beta").put("package", "zeta").put("packageTitle", "Package zeta").put("packageVersion", "3.0.0").put("commit", zeta.commit())
                         .put("flowVersion", "1.0.0").put("delivery", "sync")));
         JsonObject listed = a.json();
         for (Object o : listed.getJsonArray("items")) {   // each item also shows its flow's effective hash and its state
@@ -1055,7 +1055,7 @@ class AdminServerDeployTest {
             assertTrue(String.valueOf(item.remove("hash")).matches("sha256:[0-9a-f]{64}"), "the item's effective hash: " + a.json());
             assertEquals("RUNNING", item.remove("state"), "the item's state: " + a.json());
         }
-        assertEquals(expected, listed, "every flow by qualified id, sorted by id, with its package's commit, not paged");
+        assertEquals(expected, listed, "every flow by qualified id, sorted by id, with its title, its package's title and commit, not paged");
     }
 
     @Test
