@@ -2,7 +2,7 @@ import { isSeq } from 'yaml';
 import { matching } from './edit';
 import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
-import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, UNDESCRIBED, type StepType } from './steps';
+import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
 import { inboundAddress } from '../inbound';
 import { say, type Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
@@ -362,7 +362,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       problems.push({ path: [...entry.path, 'type'], message: t('flows.view.unknownType', { type: entry.type }), warning: true });
       return { path: entry.path, settings: UNDESCRIBED, values, missing: t('flows.view.unknownType.form', { type: entry.type }) };
     }
-    const described = describeSchema(served.get(entry.type));
+    const described = describeSchema(served.get(entry.type), entry.type);
     if (described === null) return { path: entry.path, settings: UNDESCRIBED, values, missing: t('flows.view.noSettings', { type: entry.type }) };
     problems.push(...checkStep(texts, described.settings, values, entry.path, described.closed));
     return { path: entry.path, settings: described.settings, values };
@@ -605,7 +605,7 @@ export function problemPlace(picture: Pick<FlowView, 'nodes' | 'settings'>, path
   const { t } = texts;
   const step = picture.nodes.filter((n) => n.kind === 'step' && within(path, n.path)).sort((a, b) => b.path.length - a.path.length)[0];
   if (step !== undefined) {
-    const field = fieldAt(step.form?.settings.fields ?? [], path.slice(step.path.length), texts);
+    const field = fieldAt([...(step.form?.settings.fields ?? []), ...stepTabFields(step.type, '')], path.slice(step.path.length), texts);
     return field === undefined ? t('flows.problem.step', { name: step.label }) : t('flows.problem.stepField', { name: step.label, field });
   }
   if (path[0] === 'processes' && typeof path[1] === 'string') {
@@ -618,11 +618,13 @@ export function problemPlace(picture: Pick<FlowView, 'nodes' | 'settings'>, path
 
 /**
  * How the form names the field of `fields` that the place `rest` is in, the longest whose keys start it: its label, else
- * its name; else the keys of `rest` up to its first index, dotted.
+ * its name; else the group its first key names; else the keys of `rest` up to its first index, dotted.
  */
 function fieldAt(fields: StepField[], rest: Path, texts: Texts): string | undefined {
   const field = fields.filter((f) => within(rest, f.name.split('.'))).sort((a, b) => b.name.length - a.name.length)[0];
   if (field !== undefined) return field.label === undefined ? field.name : say(texts, field.label);
+  const group = typeof rest[0] === 'string' ? GROUPS.get(rest[0]) : undefined;
+  if (group !== undefined) return say(texts, group);
   const index = rest.findIndex((s) => typeof s === 'number');
   const keys = index < 0 ? rest : rest.slice(0, index);
   return keys.length === 0 ? undefined : keys.join('.');

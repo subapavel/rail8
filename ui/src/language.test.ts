@@ -12,12 +12,13 @@ const english = textsOf('en');
  * Texts whose English is one of the terms kept in English, translated all the same in every language: the heading of the
  * endpoint form's group of connection settings, translated like the heading of the flow's group beside it; the menu group
  * Configure; Connection and Instance name as the Partners and Systems screens name them; and Sender and Receiver on the
- * flow's canvas.
+ * flow's canvas, and Sender in the places of its problems.
  */
 const TRANSLATED_TERMS = [
   'endpoints.form.group.connection',
   'flows.canvas.receiver',
   'flows.canvas.sender',
+  'flows.field.group.from',
   'frame.group.configure',
   'systems.connection',
   'systems.instanceName',

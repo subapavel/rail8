@@ -74,7 +74,7 @@ test('@stack the real node: edit a flow, commit it, deploy the commit, and a mes
   await expect(page.getByRole('heading', { level: 1, name: 'greet' })).toBeVisible();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByTestId('flow-canvas').getByText('greeting', { exact: true }).click();
-  await page.getByRole('textbox', { name: 'filter', exact: true }).fill('{greeting: ("hi " + .name)}');
+  await page.getByRole('textbox', { name: 'Filter', exact: true }).fill('{greeting: ("hi " + .name)}');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
 
