@@ -457,6 +457,20 @@ describe('names, never paths', () => {
     expect(drawn.problems).toEqual([]);
   });
 
+  it('labels the sender and each receiver of schemaVersion 2 by the name of its connection, by its key while the connections are unread or do not hold it', () => {
+    const at = (drawn: FlowView, id: string) => drawn.nodes.find((n) => n.id === id);
+    const drawn = view(named, { ...demo, ingress, systems }, en);
+    expect(at(drawn, '/from')).toMatchObject({ label: 'Billing › Invoice drop', detail: 'sftp' });
+    expect(at(drawn, '/steps/1')).toMatchObject({ label: 'partner', detail: 'erp (acme) › rest · http', connection: 'erp (acme) › rest' });
+    const unread = view(named, { ...demo, ingress }, en);
+    expect(at(unread, '/from')).toMatchObject({ label: 'billing/sftp' });
+    expect(at(unread, '/steps/1')).toMatchObject({ detail: 'acme/erp/rest · http', connection: 'acme/erp/rest' });
+    const elsewhere = view(named, { ...demo, ingress, systems: systems.filter((s) => s.key !== 'billing') }, en);
+    expect(at(elsewhere, '/from')).toMatchObject({ label: 'billing/sftp' });
+    expect(at(elsewhere, '/steps/1')).toMatchObject({ connection: 'erp (acme) › rest' });
+    expect(at(view(named, { ...demo, ingress, systems: { missing: 'not allowed' } }, en), '/from')).toMatchObject({ label: 'billing/sftp' });
+  });
+
   it('says why there is no adapter or connection to choose', () => {
     const asked = view(named, demo, en);
     expect(fieldOf(asked, null, 'from.adapter')).toMatchObject({ choices: [], pick: { none: 'The node could not be asked for its adapters.' } });

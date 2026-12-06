@@ -717,7 +717,7 @@ steps:
     expect(button('Edit').elements()).toHaveLength(0);
   });
 
-  test("a flow of schemaVersion 2 shows its sender's connection by its system and name in the properties", async () => {
+  test("a flow of schemaVersion 2 shows its sender's and receiver's connections by their system and name, never their keys", async () => {
     const named = `schemaVersion: 2
 kind: flow
 title: Invoice
@@ -729,11 +729,21 @@ limits: { maxBodyBytes: 1048576 }
 steps:
   - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
 `;
-    const systems = vi.fn(async () => [{ key: 'billing', name: 'billing', connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] }]);
+    const systems = vi.fn(async () => [
+      { key: 'acme/erp', name: 'erp', connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
+      { key: 'billing', name: 'billing', connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
+    ]);
     await open(fakeFlows({ 'demo/flows/invoice.yaml': named }, { systems }));
-    await button('Properties').click();
+    await expect.element(nodeOf('billing › sftp')).toBeVisible();
+    await expect.element(nodeOf('erp (acme) › rest')).toBeVisible();
+    expect(canvas().element().textContent).not.toMatch(/billing\/sftp|acme\/erp\/rest/);
+    await canvas().getByRole('button', { name: 'Inspect billing › sftp' }).click();
     const properties = page.getByRole('region', { name: 'Flow properties' });
+    await expect.element(properties.getByRole('heading', { name: 'billing › sftp', level: 2 })).toBeVisible();
     await expect.element(properties.getByRole('textbox', { name: 'from.connection' })).toHaveValue('billing › sftp');
+    expect(properties.element().textContent).not.toContain('billing/sftp');
+    // the step that sends names its connection the same way
+    await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('title', 'partner\nerp (acme) › rest · http');
     expect(systems).toHaveBeenCalled();
   });
 });
