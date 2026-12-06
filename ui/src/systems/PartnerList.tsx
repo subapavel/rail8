@@ -1,37 +1,29 @@
 import { ProTable } from '@ant-design/pro-components';
-import { Button, Empty, Flex, Tag } from 'antd';
+import { Button, Empty, Flex, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useText } from '../language';
 import { Page } from '../Page';
-import type { SystemEntry, SystemsApi } from './api';
-import { holds, NotRead, partnerOf, RefreshButton, systemName, useSystems } from './parts';
+import type { Partner, SystemEntry, SystemsApi } from './api';
+import { holds, NotRead, RefreshButton, systemName, useSystems } from './parts';
 
 /** A partner and its systems. */
 interface PartnerRow {
-  partner: string;
+  partner: Partner;
   systems: SystemEntry[];
-}
-
-/** The partners of `systems`, sorted by name, each with its systems in their order. */
-function partnersOf(systems: readonly SystemEntry[]): PartnerRow[] {
-  const partners = new Map<string, SystemEntry[]>();
-  for (const system of systems) {
-    const partner = partnerOf(system);
-    if (partner !== null) partners.set(partner, [...(partners.get(partner) ?? []), system]);
-  }
-  return [...partners.entries()].map(([partner, held]) => ({ partner, systems: held })).sort((a, b) => a.partner.localeCompare(b.partner));
 }
 
 /**
  * The Partners screen, read-only, as a list page: Refresh in the page's corner and the environment the node runs in
- * beside the heading, which counts the partners shown; one card with a table of the partners the environment's systems
- * name, one row each, with its name and its systems, each a link that opens the system's tab. A search by the partner's
- * and its systems' names narrows the rows as it is typed. A system of no partner is listed on Systems only.
+ * beside the heading, which counts the partners shown; one card with a table of the environment's partners in the node's
+ * order, one row each, with its name, its description and its systems, each a link that opens the system's tab. A search
+ * by the partner's name and description and its systems' names narrows the rows as it is typed; a key is never shown and
+ * never searched. A system of no partner is listed on Systems only.
  */
 export function PartnerList({ api, onOpen }: { api: SystemsApi; onOpen: (system: SystemEntry) => void }) {
   const { read, refresh } = useSystems(api);
   const [query, setQuery] = useState('');
-  const { t } = useText();
+  const texts = useText();
+  const { t } = texts;
 
   if (read.kind !== 'read') {
     return (
@@ -41,9 +33,12 @@ export function PartnerList({ api, onOpen }: { api: SystemsApi; onOpen: (system:
     );
   }
   const { list } = read;
-  const partners = partnersOf(list.systems);
+  const partners: PartnerRow[] = list.partners.map((partner) => ({
+    partner,
+    systems: list.systems.filter((system) => system.partner?.key === partner.key),
+  }));
   const term = query.trim().toLowerCase();
-  const rows = partners.filter((row) => holds(term, row.partner, ...row.systems.map(systemName)));
+  const rows = partners.filter((row) => holds(term, row.partner.name, row.partner.description, ...row.systems.map((system) => system.name)));
   return (
     <Page
       title={t('systems.partners.count', { count: rows.length })}
@@ -52,7 +47,7 @@ export function PartnerList({ api, onOpen }: { api: SystemsApi; onOpen: (system:
     >
       <ProTable<PartnerRow>
         aria-label={t('systems.partners')}
-        rowKey="partner"
+        rowKey={(row) => row.partner.key}
         className="rail8-one-line"
         size="small"
         dataSource={rows}
@@ -81,21 +76,30 @@ export function PartnerList({ api, onOpen }: { api: SystemsApi; onOpen: (system:
           {
             title: t('systems.partner'),
             key: 'partner',
-            render: (_, row) => row.partner,
+            render: (_, row) => row.partner.name,
+          },
+          {
+            title: t('systems.description'),
+            key: 'description',
+            render: (_, row) =>
+              row.partner.description ? <Typography.Text ellipsis={{ tooltip: row.partner.description }}>{row.partner.description}</Typography.Text> : '-',
           },
           {
             title: t('systems.screen'),
             key: 'systems',
             className: 'rail8-fill',
-            render: (_, row) => (
-              <Flex wrap>
-                {row.systems.map((system) => (
-                  <Button key={system.key} type="link" className="rail8-link" onClick={() => onOpen(system)}>
-                    {systemName(system)}
-                  </Button>
-                ))}
-              </Flex>
-            ),
+            render: (_, row) =>
+              row.systems.length === 0 ? (
+                '-'
+              ) : (
+                <Flex wrap>
+                  {row.systems.map((system) => (
+                    <Button key={system.key} type="link" className="rail8-link" onClick={() => onOpen(system)}>
+                      {systemName(texts, system)}
+                    </Button>
+                  ))}
+                </Flex>
+              ),
           },
         ]}
       />

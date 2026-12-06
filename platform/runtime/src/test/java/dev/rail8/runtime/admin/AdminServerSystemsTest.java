@@ -46,7 +46,7 @@ import static dev.rail8.runtime.admin.AdminServerDeployTest.assertJson;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * {@code GET /admin/systems} answers the systems the pool's records define in the node's environment; it needs the token like
+ * {@code GET /admin/systems} answers the systems the pool's uses name in the node's environment; it needs the token like
  * every {@code /admin/*} route. What each system holds is the case of {@code Deployments.systems()}.
  */
 class AdminServerSystemsTest {
@@ -120,13 +120,13 @@ class AdminServerSystemsTest {
                 .await(20, TimeUnit.SECONDS);
     }
 
-    /** A pool whose records define no system answers none, naming its environment; without the token the route is 401. */
+    /** A pool whose uses name no system answers none, and no partner, naming its environment; without the token the route is 401. */
     @Test
     void systemsRouteAnswersTheEnvironmentAndNeedsTheToken() throws Exception {
         int port = serve();
         Answer none = get(port, "/admin/systems", AUTH);
         assertJson(200, none, "GET /admin/systems");
-        assertEquals(new JsonObject("{\"environment\": \"dev\", \"systems\": []}"), none.json());
+        assertEquals(new JsonObject("{\"environment\": \"dev\", \"partners\": [], \"systems\": []}"), none.json());
         for (String auth : Arrays.asList(null, "Bearer wrong", TOKEN)) {
             assertUnauthenticated(get(port, "/admin/systems", auth), auth, "GET /admin/systems with Authorization " + auth);
         }

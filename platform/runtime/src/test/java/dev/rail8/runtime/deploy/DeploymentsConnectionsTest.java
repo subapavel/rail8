@@ -25,7 +25,13 @@ import dev.rail8.core.flow.WorkSignals;
 import dev.rail8.core.flow.Workers;
 import dev.rail8.core.node.Inputs;
 import dev.rail8.core.record.InMemoryMessageStore;
+import dev.rail8.runtime.config.Actor;
+import dev.rail8.runtime.config.Change;
+import dev.rail8.runtime.config.ConfigRefusal;
+import dev.rail8.runtime.config.ConfigStore;
 import dev.rail8.runtime.config.ConnectionState;
+import dev.rail8.runtime.config.MemoryConfigStores;
+import dev.rail8.runtime.config.Ref;
 import dev.rail8.runtime.config.InMemoryEnvironment;
 import dev.rail8.runtime.deploy.DeploymentStore.ConnectionUse;
 import dev.rail8.runtime.deploy.DeploymentStore.DeployedSystem;
@@ -237,33 +243,91 @@ class DeploymentsConnectionsTest {
         assertEquals(1, doors.producerConfigs("acme/erp/rest").size(), "the first message takes the producer built ahead of it");
     }
 
+    /** A connection administrator who also gives consent, as the configuration's store records its writes. */
+    static final Actor ADMIN = new Actor(TestActors.named("admin"), true);
+
+    /** {@code change} written to {@code ref} of {@code config}, its expect the etag of the object as it is, or of no row. */
+    static void write(ConfigStore config, Ref ref, Function<String, Change> change) {
+        String etag;
+        try {
+            etag = config.read(ref).etag();
+        } catch (ConfigRefusal none) {
+            etag = none.object().orElseThrow().etag();
+        }
+        config.write(ADMIN, ref, change.apply(etag));
+    }
+
+    /** A connection of {@code config} at {@code key} named {@code name}, of the store's adapter {@code web}. */
+    static void connection(ConfigStore config, String key, String name) {
+        write(config, Ref.connection(key), etag -> new Change.Save(etag, "web", Map.of("url", "https://plain.example/api", "inbox", "/in"),
+                Optional.empty(), Optional.of(name)));
+    }
+
     /**
-     * The systems the pool's records define, each connection with its state in the environment and the flows that reach it,
-     * never a value.
+     * The configuration of {@link #theSystemsAreTheUsedOnesByTheirNamesAndWithEveryRowAlsoTheUnusedOnes}: the partner ACME
+     * Corporation and the partner Initech, which no system names; the used system {@code acme/erp} as ACME ERP under ACME,
+     * with its used connection {@code acme/erp/rest} as REST API and the unused one {@code acme/erp/archive} as Archive, its
+     * used {@code acme/erp/inbox} without a row; the unused system Billing with its connection SFTP outbox; and a system
+     * removed since.
+     */
+    ConfigStore configured() {
+        ConfigStore config = new MemoryConfigStores().start("node-1", 1, store, rt.clock());
+        String acme = config.create(ADMIN, new ConfigStore.Create.Partner("ACME Corporation", Optional.of("The customer."))).json().getString("key");
+        config.create(ADMIN, new ConfigStore.Create.Partner("Initech", Optional.empty()));
+        write(config, Ref.system("acme/erp"), etag -> new Change.SaveSystem(etag, "ACME-ERP-DEV", Optional.of("ACME ERP")));
+        write(config, Ref.system("acme/erp"), etag -> new Change.Name(etag, Optional.empty(), Optional.of(Optional.of("Orders and invoices.")),
+                Optional.of(Optional.of(acme))));
+        connection(config, "acme/erp/rest", "REST API");
+        connection(config, "acme/erp/archive", "Archive");
+        String billing = config.create(ADMIN, new ConfigStore.Create.System("Billing", Optional.empty(), Optional.empty(), "BILL-DEV")).json().getString("key");
+        connection(config, billing + "/sftp-outbox", "SFTP outbox");
+        String gone = config.create(ADMIN, new ConfigStore.Create.System("Books", Optional.empty(), Optional.empty(), "BOOKS")).json().getString("key");
+        write(config, Ref.system(gone), Change.Remove::new);
+        write(config, Ref.system(gone), etag -> new Change.Activate(etag, Optional.empty(), Optional.empty()));
+        return config;
+    }
+
+    /**
+     * The systems are those the uses name, each with only its used connections, by their names in the configuration, a used
+     * connection with no row unnamed; every row of the configuration but a removed one joins them when asked, with every
+     * partner. Each connection has its state in the environment and the flows that reach it with their titles, never a value.
      */
     @Test
-    void theSystemsListEachConnectionsStateAndTheFlowsThatReachIt() throws Exception {
+    void theSystemsAreTheUsedOnesByTheirNamesAndWithEveryRowAlsoTheUnusedOnes() throws Exception {
         node();
         serving();
         deploy(withSystem(erp(), "billing", Doors.SCHEME, "inbox"));
         deploy(shop());
         env.connection("acme/erp/inbox", new ConnectionState.Values(Doors.SCHEME, 1, Map.of("url", "rec://inbox"),
                 Optional.of(new ConnectionState.Stop("ops", Instant.parse("2026-11-26T10:00:00Z")))));
+        ConfigStore config = configured();
 
-        JsonObject listed = OnVirtualThread.call(deployments::systems);
-        assertEquals(new JsonObject("""
-                {"environment": "dev", "systems": [
-                  {"key": "acme/erp", "package": "erp", "partner": "acme", "name": "erp", "description": null, "instanceName": "ACME-ERP-DEV",
-                   "connections": [
-                     {"name": "inbox", "key": "acme/erp/inbox", "adapter": "rec", "description": null, "state": "stopped",
-                      "flows": [{"flow": "shop/orders", "step": "from"}]},
-                     {"name": "rest", "key": "acme/erp/rest", "adapter": "rec", "description": null, "state": "set",
-                      "flows": [{"flow": "shop/orders", "step": "send"}]}]},
-                  {"key": "billing", "package": "erp", "partner": null, "name": "billing", "description": null, "instanceName": null,
-                   "connections": [
-                     {"name": "inbox", "key": "billing/inbox", "adapter": "rec", "description": null, "state": "missing", "flows": []}]}]}
-                """), listed);
-        assertTrue(!listed.encode().contains("rec://"), "no value of a connection");
+        JsonObject used = OnVirtualThread.call(() -> deployments.systems(Optional.of(config), false));
+        JsonObject acme = new JsonObject("""
+                {"key": "acme/erp", "name": "ACME ERP", "description": "Orders and invoices.", "partner": {"key": "acme-corporation", "name": "ACME Corporation"},
+                 "instanceName": "ACME-ERP-DEV",
+                 "connections": [
+                   {"key": "acme/erp/rest", "name": "REST API", "description": null, "adapter": "rec", "state": "set",
+                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop"}, "step": "send"}]},
+                   {"key": "acme/erp/inbox", "name": null, "description": null, "adapter": "rec", "state": "stopped",
+                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop"}, "step": "from"}]}]}
+                """);
+        assertEquals(new JsonObject().put("environment", "dev")
+                .put("partners", new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").put("description", "The customer.")))
+                .put("systems", new JsonArray().add(acme)), used, "only what a use names");
+
+        JsonObject every = OnVirtualThread.call(() -> deployments.systems(Optional.of(config), true));
+        JsonObject withArchive = acme.copy();
+        withArchive.getJsonArray("connections").add(0, new JsonObject().put("key", "acme/erp/archive").put("name", "Archive").putNull("description")
+                .put("adapter", "web").put("state", "missing").put("flows", new JsonArray()));
+        assertEquals(new JsonObject().put("environment", "dev")
+                .put("partners", new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").put("description", "The customer."))
+                        .add(new JsonObject().put("key", "initech").put("name", "Initech").putNull("description")))
+                .put("systems", new JsonArray().add(withArchive).add(new JsonObject("""
+                        {"key": "billing", "name": "Billing", "description": null, "partner": null, "instanceName": null,
+                         "connections": [{"key": "billing/sftp-outbox", "name": "SFTP outbox", "description": null, "adapter": "web", "state": "missing", "flows": []}]}
+                        """))), every, "every row but the removed one, the systems of no partner last");
+        assertTrue(!every.encode().contains("rec://") && !every.encode().contains("plain.example"), "no value of a connection");
     }
 
     /**

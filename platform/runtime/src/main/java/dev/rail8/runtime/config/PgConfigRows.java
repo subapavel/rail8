@@ -70,6 +70,10 @@ final class PgConfigRows implements ConfigRows {
             + " and not (kind = $1 and key = $4) and " + ALIVE;
     private static final String SYSTEMS_OF = "select " + READ + " from config_objects where kind = 'system' and partner = $1 and " + ALIVE
             + " order by key collate \"C\"";
+    private static final String LABELLED = "with wanted (kind, key) as (select * from unnest($1::text[], $2::text[]))"
+            + " select " + READ + " from config_objects where (kind, key) in (select kind, key from wanted)"
+            + " or (kind = 'partner' and key in (select o.partner from config_objects o join wanted w on o.kind = w.kind and o.key = w.key"
+            + " where o.kind = 'system'))";
     private static final String ROWS = "select " + READ + " from config_objects where kind = $1 and starts_with(key, $2) and key collate \"C\" > $3"
             + " order by key collate \"C\" limit $4";
     /** The rows in force, each read as {@link #READ} reads it but for its draft and consent, which are SQL NULL. */
@@ -305,6 +309,16 @@ final class PgConfigRows implements ConfigRows {
         public List<ConfigRows.ObjectRow> systemsOf(String partner) {
             List<ConfigRows.ObjectRow> rows = new ArrayList<>();
             run(SYSTEMS_OF, Tuple.of(partner)).forEach(r -> rows.add(object(r)));
+            return rows;
+        }
+
+        @Override
+        public List<ConfigRows.ObjectRow> labelled(Set<Ref> refs) {
+            List<ConfigRows.ObjectRow> rows = new ArrayList<>();
+            List<Ref> each = List.copyOf(refs);
+            Tuple keys = Tuple.tuple().addArrayOfString(each.stream().map(r -> r.kind().id()).toArray(String[]::new))
+                    .addArrayOfString(each.stream().map(Ref::key).toArray(String[]::new));
+            run(LABELLED, keys).forEach(r -> rows.add(object(r)));
             return rows;
         }
 

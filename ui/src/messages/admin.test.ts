@@ -96,9 +96,19 @@ describe('httpAdminApi', () => {
     await expect(api.counts(range)).rejects.toMatchObject({ status: 400, code: undefined, values: {}, message: 'bad request: from must be before to' });
   });
 
-  it('lists the ids of the deployed flows', async () => {
-    const { send, calls } = fakeFetch(json(200, { items: [{ id: 'demo/invoice', state: 'RUNNING' }, { id: 'demo/order-jq', state: 'FAILED' }] }));
-    expect(await httpAdminApi(send).flows()).toEqual(['demo/invoice', 'demo/order-jq']);
+  it('lists the deployed flows by id, each with its title and its package title', async () => {
+    const { send, calls } = fakeFetch(
+      json(200, {
+        items: [
+          { id: 'demo/invoice', title: 'Invoice', package: 'demo', packageTitle: 'Demo', state: 'RUNNING' },
+          { id: 'demo/order-jq', title: 'Order', package: 'demo', packageTitle: null, state: 'FAILED' },
+        ],
+      }),
+    );
+    expect(await httpAdminApi(send).flows()).toEqual([
+      { id: 'demo/invoice', title: 'Invoice', packageTitle: 'Demo' },
+      { id: 'demo/order-jq', title: 'Order', packageTitle: null },
+    ]);
     expect(calls[0]?.url).toBe('/admin/flows');
   });
 

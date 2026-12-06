@@ -208,6 +208,12 @@ final class MemoryConfigRows implements ConfigRows {
                     .map(ObjectRow::copy).toList();
         }
 
+        @Override public List<ObjectRow> labelled(Set<Ref> refs) {
+            Set<Ref> partners = refs.stream().map(d.objects::get).filter(r -> r != null && r.partner != null).map(r -> Ref.partner(r.partner))
+                    .collect(java.util.stream.Collectors.toSet());
+            return d.objects.values().stream().filter(r -> refs.contains(r.ref) || partners.contains(r.ref)).map(ObjectRow::copy).toList();
+        }
+
         @Override public List<ObjectRow> rows(Ref.Kind kind, String prefix, String after, int limit) {
             return d.objects.values().stream().filter(r -> r.ref.kind() == kind && r.ref.key().startsWith(prefix) && r.ref.key().compareTo(after) > 0)
                     .sorted(Comparator.comparing(r -> r.ref.key())).limit(limit).map(ObjectRow::copy).toList();

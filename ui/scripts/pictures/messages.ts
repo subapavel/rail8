@@ -31,12 +31,20 @@ const ordersNow = (level: Recording['level'], attempts: number[]): Runs => ({
   attempts,
 });
 
+/** The titles of the flow of every message here, and the names of the connection its sends go through. */
+const NAMED = {
+  flowTitle: 'Orders to the partner',
+  packageTitle: 'Demo',
+  connections: { 'acme/erp/rest': { name: 'REST API', removed: false, system: { name: 'ACME ERP', removed: false }, partner: { name: 'ACME Corporation' } } },
+};
+
 const STOPPED = "connection 'acme/erp/rest' cannot serve the send: stopped by dirk at 2026-11-23T09:48:31Z";
 
 /** An order whose send failed while its connection was stopped, and failed again when a technical account retried it. */
 const orders: Timeline = {
   id: 'm-7f3a',
   flow: 'demo/orders',
+  ...NAMED,
   runs: ordersNow('all', [1, 2]),
   attemptsStartAt: 'arrival',
   steps: [
@@ -54,6 +62,7 @@ const orders: Timeline = {
 const delivered: Timeline = {
   id: 'm-7f39',
   flow: 'demo/orders',
+  ...NAMED,
   runs: ordersNow('all', [1]),
   attemptsStartAt: 'arrival',
   steps: [
@@ -68,6 +77,7 @@ const delivered: Timeline = {
 const sparse: Timeline = {
   id: 'm-7f36',
   flow: 'demo/orders',
+  ...NAMED,
   runs: ordersNow('ends', [1]),
   attemptsStartAt: 'arrival',
   steps: [
@@ -129,7 +139,7 @@ export function pictureMessages(answer: CountsAnswer = 'exact'): AdminApi {
   return {
     list: async (query) => ({ items: rowsOf(query).filter((row) => query.status === undefined || row.status === query.status), next: null }),
     counts: countsOf(answer),
-    flows: async () => ['demo/orders'],
+    flows: async () => [{ id: 'demo/orders', title: 'Orders to the partner', packageTitle: 'Demo' }],
     timeline: async (id) => [orders, delivered, sparse].find((t) => t.id === id) ?? null,
     payload: async () => ({ contentType: 'application/json', text: '{"order":"A-7"}', complete: true }),
     restart: async (id) => ({ id, attempt: 2 }),
