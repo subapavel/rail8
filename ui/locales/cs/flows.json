@@ -113,7 +113,7 @@
   "flows.field.flow.fromAdapter": "Adaptér odesílatele",
   "flows.field.flow.fromConnection": "Spojení odesílatele",
   "flows.field.flow.fromEndpoint": "Vstupní koncový bod",
-  "flows.field.flow.fromScheduleEvery": "Každých",
+  "flows.field.flow.fromScheduleEvery": "Kola každých",
   "flows.field.flow.fromSettings": "Nastavení odesílatele",
   "flows.field.flow.id": "Id",
   "flows.field.flow.maxBodyBytes": "Největší tělo (bajty)",
