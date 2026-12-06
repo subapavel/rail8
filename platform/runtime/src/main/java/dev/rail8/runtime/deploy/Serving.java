@@ -108,13 +108,14 @@ final class Serving {
     /**
      * The connection is incomplete for {@code direction}: each problem of {@code fields}, a field and its code. Its phrase
      * names each field as a numbered pair of placeholders, {@code field<n>} and {@code code<n>}, for at most
-     * {@value #MAX_NAMED_FIELDS} fields; more are plain English.
+     * {@value #MAX_NAMED_FIELDS} fields. More fields, or a problem of no one field (such as one of two fields required, whose
+     * field is empty), are plain English.
      */
-    private static Reason incomplete(String direction, List<Map.Entry<String, String>> fields) {
+    static Reason incomplete(String direction, List<Map.Entry<String, String>> fields) {
         List<String> listed = new ArrayList<>();
         fields.forEach(f -> listed.add(f.getKey() + " (" + f.getValue() + ")"));
         String text = "incomplete for the " + direction + " direction: ";
-        if (fields.size() > MAX_NAMED_FIELDS) return Reason.plain(text + String.join(", ", listed));
+        if (fields.size() > MAX_NAMED_FIELDS || fields.stream().anyMatch(f -> f.getKey().isEmpty())) return Reason.plain(text + String.join(", ", listed));
         List<String> parts = new ArrayList<>();
         List<Object> args = new ArrayList<>(List.of("direction", direction));
         int n = 0;

@@ -16,13 +16,13 @@ public enum FailureCode {
     CANNOT_SERVE_UNSET("cannot-serve-unset"),
     /** The connection was stopped {@code by} someone {@code at} an instant. */
     CANNOT_SERVE_STOPPED("cannot-serve-stopped"),
-    /** The connection is closing: {@code count} sends still open {@code after} a time. */
+    /** The connection's {@code count} old producers are still closing {@code after} the attempt's time. */
     CANNOT_SERVE_CLOSING("cannot-serve-closing"),
     /** The connection is of {@code adapter}, the step expects {@code expected}. */
     CANNOT_SERVE_ADAPTER("cannot-serve-adapter"),
     /** The connection's settings are incomplete: each field and its problem, {@code field1}, {@code code1} and on. */
     CANNOT_SERVE_INCOMPLETE("cannot-serve-incomplete"),
-    /** The connection is a mock where the environment takes none. */
+    /** The connection is mocked, and this node serves no mocked connection yet. */
     CANNOT_SERVE_MOCKED("cannot-serve-mocked"),
     /** The environment's connections were left out: their binding is not verified. */
     CANNOT_SERVE_BINDING("cannot-serve-binding"),

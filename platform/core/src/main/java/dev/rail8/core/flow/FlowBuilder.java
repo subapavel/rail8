@@ -1023,7 +1023,7 @@ public final class FlowBuilder {
                 } else {
                     Phrase failed = to.said("send-failed-fenced", "message {message}: its send to ", " failed while the node's fence was "
                             + "closed (D-101 (2)); its item is left to whoever runs it next", messageId);
-                    out.tryFail(new FencedException(settled.cause() instanceof Phrased cause ? failed.because(cause.phrase()) : failed, settled.cause()));
+                    out.tryFail(new FencedException(failed.because(phraseOf(settled.cause())), settled.cause()));
                 }
             });
             return out.future();
@@ -1076,6 +1076,15 @@ public final class FlowBuilder {
         @Override
         public @Nullable Phrase phrase() {
             return phrase;
+        }
+    }
+
+    /** The phrase {@code failure} says, or null when it says none or its {@code phrase()} throws. */
+    private static @Nullable Phrase phraseOf(Throwable failure) {
+        try {
+            return failure instanceof Phrased phrased ? phrased.phrase() : null;
+        } catch (RuntimeException unreadable) {
+            return null;
         }
     }
 

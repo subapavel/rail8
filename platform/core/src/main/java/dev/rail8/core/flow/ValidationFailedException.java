@@ -3,6 +3,7 @@ package dev.rail8.core.flow;
 import dev.rail8.api.Fault;
 import dev.rail8.api.text.Phrase;
 import dev.rail8.api.text.Phrased;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -16,7 +17,7 @@ public final class ValidationFailedException extends RuntimeException implements
 
     private final String step;
     private final String expression;
-    private final Phrase phrase;
+    private final @Nullable Phrase phrase;
 
     public ValidationFailedException(String step, String expression) {
         this(Phrase.platform("validation-failed", "validation failed at step '{step}': {expression}",
@@ -27,7 +28,7 @@ public final class ValidationFailedException extends RuntimeException implements
         super(phrase.english());
         this.step = step;
         this.expression = expression;
-        this.phrase = phrase;
+        this.phrase = phrase.malformed() ? null : phrase;
     }
 
     public String step() { return step; }
@@ -36,7 +37,7 @@ public final class ValidationFailedException extends RuntimeException implements
 
     /** {@code validation-failed}: the step and the condition that was false. */
     @Override
-    public Phrase phrase() { return phrase; }
+    public @Nullable Phrase phrase() { return phrase; }
 
     /** {@link Fault.Kind#INVALID}: the message broke the step's rule. */
     @Override
