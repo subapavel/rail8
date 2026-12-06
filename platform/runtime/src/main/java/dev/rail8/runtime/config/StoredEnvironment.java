@@ -52,8 +52,10 @@ public final class StoredEnvironment implements Environment {
 
     private static final int MAX_NAMED = ConfigObjects.MAX_REFUSED;
     private static final Pattern DELAY = Pattern.compile("([0-9]{1,5})(ms|s)");
-    private static final String NOT_VERIFIED = "its binding does not verify: save and activate it again";
-    private static final String MOCKS_REFUSED = "it is mocked and the environment does not allow mocks";
+    /** The reason an object whose binding does not verify is left out. */
+    public static final String NOT_VERIFIED = "its binding does not verify: save and activate it again";
+    /** The reason a mocked connection is left out of an environment that does not allow mocks. */
+    public static final String MOCKS_REFUSED = "it is mocked and the environment does not allow mocks";
     private static final System.Logger LOG = System.getLogger(StoredEnvironment.class.getName());
 
     private final String name;
@@ -306,10 +308,15 @@ public final class StoredEnvironment implements Environment {
         }
     }
 
+    /** The reason an object of the format {@code format}, one this node does not read, is left out. */
+    public static String unread(int format) {
+        return "its format " + format + " is not one this node reads";
+    }
+
     /** Takes {@code f} into the snapshot's maps; the reason it is left out when it is. */
     private static Optional<String> take(ConfigStore.InForce f, boolean mocksAllowed, Map<String, ConnectionState> connections,
                                          Map<String, String> instanceNames) {
-        if (f.format() != ConfigFiles.STANDARD.newest(f.ref().kind())) return Optional.of("its format " + f.format() + " is not one this node reads");
+        if (f.format() != ConfigFiles.STANDARD.newest(f.ref().kind())) return Optional.of(unread(f.format()));
         JsonObject body = f.body();
         if (f.ref().kind() == Ref.Kind.SYSTEM) {
             instanceNames.put(f.ref().key(), body.getString("instanceName"));

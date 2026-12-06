@@ -7,6 +7,7 @@ import dev.rail8.api.NackException;
 import dev.rail8.api.Outbound;
 import dev.rail8.api.Producer;
 import dev.rail8.api.Timer;
+import dev.rail8.api.text.Phrase;
 import dev.rail8.core.flow.ConnectionSends;
 import dev.rail8.runtime.adapter.SendGeneration;
 import dev.rail8.runtime.config.ConnectionState;
@@ -33,7 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * builds a new producer from the snapshot's values and the old one closes once every attempt that took it settled; at most
  * {@value #MAX_CLOSING} old producers of one connection close at once, and an attempt that would need one more waits for one to close, at most its own time. An activation that changes or removes a connection
  * retires its producer at once, within that limit. A connection that cannot serve fails the attempt retryably, naming the
- * connection and the reason ({@link Serving#problem}). Once a deploy has started its flows, the producer of each connection
+ * connection and the reason ({@link Serving#problem}) in the platform's phrase {@code cannot-serve-<code>}. Once a deploy has started its flows, the producer of each connection
  * they send through is built ahead of their first send, in the background ({@link #prebuild}).
  */
 final class EnvironmentSends implements ConnectionSends {
@@ -68,7 +69,7 @@ final class EnvironmentSends implements ConnectionSends {
     @Override
     public Attempt attempt(String key, String adapter, Duration within) {
         Environment.Snapshot snapshot = environment.current();
-        Optional<String> problem = Serving.problem(snapshot, key, adapter, Direction.OUT, components, secrets, true);
+        Optional<Reason> problem = Serving.problem(snapshot, key, adapter, Direction.OUT, components, secrets, true);
         if (problem.isPresent()) throw cannot(key, problem.get());
         ConnectionState.Values values = (ConnectionState.Values) snapshot.connection(key).orElseThrow();
         Pool pool = pools.computeIfAbsent(key, k -> new Pool());
@@ -90,7 +91,8 @@ final class EnvironmentSends implements ConnectionSends {
                 }
                 Future.any(closed.future(), expired.future()).otherwiseEmpty().await();
                 if (expired.future().isComplete()) {
-                    throw cannot(key, "its " + MAX_CLOSING + " old producers are still closing after " + within);
+                    throw cannot(key, Reason.of("closing", "its {count} old producers are still closing after {after}",
+                            "count", MAX_CLOSING, "after", within.toString()));
                 }
             }
         } finally {
@@ -168,7 +170,8 @@ final class EnvironmentSends implements ConnectionSends {
             target = Objects.requireNonNull(component.target(out), "the adapter's target answered null");   // before a part is built that a refusal would leave open
             producer = Objects.requireNonNull(component.producer(out), "the adapter built no producer");
         } catch (RuntimeException refused) {
-            throw cannot(key, "left out by this node: its producer could not be built (" + refused.getClass().getSimpleName() + ")");
+            throw cannot(key, Reason.of("unbuilt", "left out by this node: its producer could not be built ({exception})",
+                    "exception", refused.getClass().getSimpleName()));
         }
         return new Held(pool, key, values.version(), producer, target);
     }
@@ -187,8 +190,10 @@ final class EnvironmentSends implements ConnectionSends {
         });
     }
 
-    private static NackException cannot(String key, String reason) {
-        return new NackException("connection '" + key + "' cannot serve the send: " + reason, true);
+    /** The failed attempt of {@code key} for {@code reason}: the platform's phrase {@code cannot-serve-<code>}, or its English. */
+    private static NackException cannot(String key, Reason reason) {
+        Phrase phrase = reason.phrase(key, "the send");
+        return phrase != null ? new NackException(phrase, true) : new NackException("connection '" + key + "' cannot serve the send: " + reason.text(), true);
     }
 
     /** The producers of one connection: the one in use, and the old ones closing. Guarded by itself. */

@@ -3717,8 +3717,8 @@ public final class Deployments {
     private Inbound inbound(FlowDefinition def, AdapterUse sender, Component component) {
         String key = sender.connection().orElseThrow();
         Environment.Snapshot snapshot = environment.current();
-        Optional<String> problem = Serving.problem(snapshot, key, sender.adapter(), Direction.IN, components, config.secrets(), true);
-        if (problem.isPresent()) throw new CannotServe("connection '" + key + "' cannot serve the sender: " + problem.get());
+        Optional<Reason> problem = Serving.problem(snapshot, key, sender.adapter(), Direction.IN, components, config.secrets(), true);
+        if (problem.isPresent()) throw new CannotServe("connection '" + key + "' cannot serve the sender: " + problem.get().text());
         ConnectionState.Values values = (ConnectionState.Values) snapshot.connection(key).orElseThrow();
         Connection connection = Serving.connection(key, sender.adapter(), component.forms(), Direction.IN, values.values(), config.secrets(), named::add);
         Map<String, Object> settings = new LinkedHashMap<>(component.forms().flow().defaults(Direction.IN));

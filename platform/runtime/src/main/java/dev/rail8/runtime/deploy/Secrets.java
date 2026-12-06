@@ -159,14 +159,27 @@ public final class Secrets {
      * @throws IllegalArgumentException {@code reference} is malformed or under {@code rail8.}; the message names the reference
      */
     public Optional<String> problem(String reference, Set<Secret.Kind> kinds, Optional<SecretStore.Held> held) {
+        return reason(reference, kinds, held).map(Reason::text);
+    }
+
+    /** {@link #problem(String, Set)} as a reason a connection cannot serve: its code and its English. */
+    Optional<Reason> reason(String reference, Set<Secret.Kind> kinds) {
+        return reason(reference, kinds, held(reference));
+    }
+
+    private Optional<Reason> reason(String reference, Set<Secret.Kind> kinds, Optional<SecretStore.Held> held) {
         name(reference);
         if (placeholder) return Optional.empty();
-        if (held.isEmpty()) return Optional.of("secret '" + reference + "' is not set: enter it in the secret store");
+        if (held.isEmpty()) return Optional.of(Reason.of("secret-unset", "secret '{secret}' is not set: enter it in the secret store", "secret", reference));
         SecretStore.Held h = held.get();
         if (!kinds.contains(h.kind())) {
-            return Optional.of("secret '" + reference + "' is a secret of kind " + h.kind().id() + " in the secret store, taken here as " + ids(kinds));
+            return Optional.of(Reason.of("secret-kind", "secret '{secret}' is a secret of kind {kind} in the secret store, taken here as {kinds}",
+                    "secret", reference, "kind", h.kind().id(), "kinds", ids(kinds).toString()));
         }
-        if (!h.readable()) return Optional.of("secret '" + reference + "' does not open on this node: it is sealed under the key " + h.keyId());
+        if (!h.readable()) {
+            return Optional.of(Reason.of("secret-sealed", "secret '{secret}' does not open on this node: it is sealed under the key {key}",
+                    "secret", reference, "key", h.keyId()));
+        }
         return Optional.empty();
     }
 
