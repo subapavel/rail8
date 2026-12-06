@@ -1609,7 +1609,10 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
   `choice:<scheme>:<form>:<field>:<value>` the choice's label and its key too, and by
   `connection:`, `system:`, `partner:`, `flow:` or `package:` and the key `{name}`, which is null
   until the configuration keeps names. A copy of a failure scrubbed of a flow's secrets keeps its
-  phrase, scrubbed, and its stamp.
+  phrase, scrubbed, and its stamp. `FailureCode` lists the platform's failure codes: one
+  `cannot-serve-<reason>` for each reason a connection cannot serve a send, and one for each
+  reason a run or a built-in step fails. The HTTP, SFTP and Direct adapters say their failures as
+  their own phrases. Each English is the text the failure had before it carried a phrase.
 - A login, `POST /admin/sessions {name, password}`, gives a session of 12 hours that ends after 2
   hours without a request, at its logout, at a block of its user, at a reset of the password, at the
   user's own password change (the other sessions) and at an administrator's end of the user's
