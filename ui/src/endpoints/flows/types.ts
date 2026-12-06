@@ -101,6 +101,11 @@ export interface FlowNode {
   /** True when label is the default name: shown dimmed, never written. */
   defaultName: boolean;
   detail?: string;
+  /**
+   * The connection a receiver of schemaVersion 2 names, as people read it: its system and its name, else, while
+   * the connections are unread or do not hold it, its key as written.
+   */
+  connection?: string;
   /** A route's rules, at most 8. */
   rows?: string[];
   /** A file of the working folder the node links to. */

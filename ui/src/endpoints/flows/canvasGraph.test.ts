@@ -106,6 +106,20 @@ steps:
     expect(receivers).toEqual([{ label: 'acme/erp/rest', detail: 'http' }, { label: 'Order intake', detail: '/orders' }]);
     expect(graph.nodes.find(n => n.role === 'sender')).toMatchObject({ label: 'billing/sftp', detail: 'sftp' });
   });
+
+  it('draws a receiver by the name of its connection once the connections are read', () => {
+    const systems = [{ key: 'acme/erp', name: 'erp', connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] }];
+    const picture = view(`schemaVersion: 2
+kind: flow
+title: Invoices
+id: invoices
+from: { adapter: http, settings: { address: /in } }
+steps:
+  - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
+`, { endpoints: [], flows: [], steps: [], systems }, en);
+    const receivers = canvasGraph(picture, false, false).nodes.filter(n => n.role === 'receiver').map(n => ({ label: n.label, detail: n.detail }));
+    expect(receivers).toEqual([{ label: 'erp (acme) › rest', detail: 'http' }]);
+  });
 });
 
 describe('the flow canvas graph in another language', () => {

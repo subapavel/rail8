@@ -270,6 +270,13 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const served = Array.isArray(context.steps) ? new Map(context.steps.map((s) => [s.type, s.configSchema])) : null;
   const outEndpoints = context.endpoints.filter((e) => e.direction === 'out').map((e) => e.id);
 
+  // the name people read for each connection of the node's environment, by its key: its system and its name
+  const systems = context.systems;
+  const connectionLabels = new Map(
+    (Array.isArray(systems) ? systems : []).flatMap((s) => s.connections.map((c) => [c.key, t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(c) })] as const)),
+  );
+  const connectionOf = (key: string) => connectionLabels.get(key) ?? key;
+
   /**
    * `field` of a sender (`in`) or a receiver (`out`) of schemaVersion 2 as a choice by name, when it names an adapter or a
    * connection: of the adapters the node serves that way, or of the connections of `adapter` in the node's environment.
@@ -282,15 +289,10 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const none = served === undefined ? t('flows.pick.adapter.unread') : served.length === 0 ? t(`flows.pick.adapter.${direction}.none`) : undefined;
       return { ...field, type: 'choice', choices: served ?? [], pick: none === undefined ? {} : { none } };
     }
-    const systems = context.systems;
     if (systems === undefined) return { ...field, type: 'choice', choices: [], pick: { loading: true } };
     if (!Array.isArray(systems)) return { ...field, type: 'choice', choices: [], pick: { none: t('flows.pick.connection.unread', { reason: systems.missing }) } };
     const choices = systems
-      .flatMap((s) =>
-        s.connections
-          .filter((c) => typeof adapter !== 'string' || c.adapter === adapter)
-          .map((c) => ({ key: c.key, label: t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(c) }) })),
-      )
+      .flatMap((s) => s.connections.filter((c) => typeof adapter !== 'string' || c.adapter === adapter).map((c) => ({ key: c.key, label: connectionLabels.get(c.key)! })))
       .sort((a, b) => a.label.localeCompare(b.label));
     const none = choices.length > 0 ? undefined : typeof adapter === 'string' ? t('flows.pick.connection.noneOf', { adapter }) : t('flows.pick.connection.none');
     return { ...field, type: 'choice', choices: choices.map((c) => c.key), choiceLabels: Object.fromEntries(choices.map((c) => [c.key, c.label])), pick: none === undefined ? {} : { none } };
@@ -464,8 +466,9 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         const settings = isRecord(value.settings) ? value.settings : {};
         const address = value.adapter === 'direct' && typeof settings.address === 'string' ? settings.address : undefined;
         const call = address === undefined ? { flow: undefined } : servedFlow(address, path);
-        const detail = typeof value.connection === 'string' ? `${value.connection} · ${String(value.adapter ?? '?')}` : address === undefined ? value.adapter : `direct · ${address}`;
-        const n = node({ ...base, ...(typeof detail === 'string' ? { detail: cut(detail) } : {}) });
+        const connection = typeof value.connection === 'string' ? connectionOf(value.connection) : undefined;
+        const detail = connection !== undefined ? `${connection} · ${String(value.adapter ?? '?')}` : address === undefined ? value.adapter : `direct · ${address}`;
+        const n = node({ ...base, ...(typeof detail === 'string' ? { detail: cut(detail) } : {}), ...(connection === undefined ? {} : { connection }) });
         blocks.push(call.flow === undefined ? { kind: 'node', node: n } : { kind: 'beside', main: n, side: calls(n, call.flow, path, parent) });
         into = [{ from: n.id, kind: 'next' }];
         continue;
@@ -571,7 +574,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     id: pointer(['from']),
     kind: 'from',
     path: ['from'],
-    label: named ? fromLabel(from) ?? t('flows.view.noSender') : typeof from.endpoint === 'string' ? from.endpoint : t('flows.view.noFrom'),
+    label: named ? fromLabel(from, connectionOf) ?? t('flows.view.noSender') : typeof from.endpoint === 'string' ? from.endpoint : t('flows.view.noFrom'),
     ...(named ? fromDetail(from) : inbound === undefined ? {} : { detail: arrival(inbound), opens: { endpoint: inbound.path } }),
     ...SIZE.from,
   });
@@ -624,9 +627,9 @@ function fieldAt(fields: StepField[], rest: Path): string | undefined {
   return keys.length === 0 ? undefined : keys.join('.');
 }
 
-/** The label of a sender of schemaVersion 2: the connection it polls, else its adapter. */
-function fromLabel(from: Record<string, unknown>): string | undefined {
-  if (typeof from.connection === 'string') return from.connection;
+/** The label of a sender of schemaVersion 2: the connection it polls, by the name `connectionOf` gives it, else its adapter. */
+function fromLabel(from: Record<string, unknown>, connectionOf: (key: string) => string): string | undefined {
+  if (typeof from.connection === 'string') return connectionOf(from.connection);
   return typeof from.adapter === 'string' ? from.adapter : undefined;
 }
 
