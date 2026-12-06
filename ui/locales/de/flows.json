@@ -113,7 +113,7 @@
   "flows.field.flow.fromAdapter": "Adapter des Senders",
   "flows.field.flow.fromConnection": "Verbindung des Senders",
   "flows.field.flow.fromEndpoint": "Eingangs-Endpunkt",
-  "flows.field.flow.fromScheduleEvery": "Alle",
+  "flows.field.flow.fromScheduleEvery": "Runden alle",
   "flows.field.flow.fromSettings": "Einstellungen des Senders",
   "flows.field.flow.id": "Id",
   "flows.field.flow.maxBodyBytes": "Größter Body (Bytes)",

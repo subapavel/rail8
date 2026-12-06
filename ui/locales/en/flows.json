@@ -113,7 +113,7 @@
   "flows.field.flow.fromAdapter": "Sender adapter",
   "flows.field.flow.fromConnection": "Sender connection",
   "flows.field.flow.fromEndpoint": "Inbound endpoint",
-  "flows.field.flow.fromScheduleEvery": "Every",
+  "flows.field.flow.fromScheduleEvery": "Rounds every",
   "flows.field.flow.fromSettings": "Sender settings",
   "flows.field.flow.id": "Id",
   "flows.field.flow.maxBodyBytes": "Largest body (bytes)",

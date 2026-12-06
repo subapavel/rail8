@@ -328,6 +328,14 @@ preview and markers are local to the open editor. Preparing an input does not ex
   of the working folder serves has a `calls` edge to a `flow` node beside it. That node shows the flow
   called and whether the caller waits for its reply (a `sync` flow) or hands the message over. It opens
   that flow. A `direct` endpoint whose address no flow serves is marked as a problem.
+- **A flow of schemaVersion 2.** `from` names its sender by adapter, and by the connection it fetches
+  from, or the address a `direct` one serves. A `to` names an adapter and a connection, each chosen by
+  name: the adapters the node serves in that direction, the connections of that adapter. A call of
+  another flow is a `to` with the adapter `direct` and the address in its `settings`; adding one writes
+  that step and creates no endpoint file. The sender's schedule has a field for its period (`every`),
+  hidden while the node says the adapter does not receive in rounds and the flow sets no schedule. A
+  problem marks an adapter the node does not have or that does not connect that way, and a connection
+  of another adapter, once the node and the environment's connections could be read.
 - **`filter`.** A node with a `next` edge down and an `ends` edge to an end node beside it.
 - **`split`.** An `each` edge into a frame around the rest of its list, titled "each part of <xpath>".
   A split inside a process also frames the rest of each list that calls that process.
@@ -459,7 +467,7 @@ into a value. `rail8 validate` and the deploy stay the authority.
 
 - **No YAML, not a mapping, not a flow, or a `steps` that is no list.** The file is listed with its
   problem. Its tab explains why the diagram cannot be opened.
-- **A `schemaVersion` other than 1.** The file is drawn when it can be, and opens read-only, saying why.
+- **A `schemaVersion` other than 1 or 2.** The file is drawn when it can be, and opens read-only, saying why.
 - **A step that is no mapping with a text `type`.** It is drawn in its place as a step with a problem,
   locked.
 - **Anchors, aliases, tags, merge keys or a second document.** Operations on the spans that hold them

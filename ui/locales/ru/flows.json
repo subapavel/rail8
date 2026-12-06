@@ -113,7 +113,7 @@
   "flows.field.flow.fromAdapter": "Адаптер отправителя",
   "flows.field.flow.fromConnection": "Соединение отправителя",
   "flows.field.flow.fromEndpoint": "Входная конечная точка",
-  "flows.field.flow.fromScheduleEvery": "Каждые",
+  "flows.field.flow.fromScheduleEvery": "Раунды каждые",
   "flows.field.flow.fromSettings": "Настройки отправителя",
   "flows.field.flow.id": "Id",
   "flows.field.flow.maxBodyBytes": "Наибольшее тело (байты)",
