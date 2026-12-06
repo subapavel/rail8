@@ -249,6 +249,7 @@ class FlowBuilderSendDeadlineTest {
         assertEquals(1, round.await(10, SECONDS), "the run stopped waiting at the fence: the round ends though the send never answered");
         assertEquals(1, w.seen.size(), "the send's step failed once: " + w.seen);
         assertInstanceOf(FencedException.class, w.seen.get(0), "abandoned at the fence: fenced, " + w.seen.get(0));
+        BuiltInStepsTest.assertSaid(w.seen.get(0), "send-abandoned");
         assertEquals(1, w.partner.calls.size(), "not retried, though the step is retryable with 3 attempts");
         assertEquals(List.of(), w.queue.completeCalls(), "not completed");
         assertEquals(List.of(), w.queue.holds(), "nor held");
@@ -336,11 +337,32 @@ class FlowBuilderSendDeadlineTest {
         assertEquals(1, w.seen.size(), "the send's step failed once: " + w.seen);
         FencedException f = assertInstanceOf(FencedException.class, w.seen.get(0), "a failure landing while the fence is closed is fenced: " + w.seen.get(0));
         assertSame(busy, f.getCause(), "carrying the producer's failure as its cause");
+        BuiltInStepsTest.assertSaid(f, "send-failed-fenced");
         assertEquals(3, w.partner.calls.size(), "not retried");
         assertEquals(1, w.backoffs.get(), "no backoff armed for it");
         assertEquals(List.of(), w.dlqRows(), "not parked");
         assertEquals(1, w.queue.completes().size(), "the second item not completed");
         assertEquals(1, w.rows.size(), "the second item left unsettled");
+    }
+
+    @Test
+    void aSendReachedAfterTheFenceClosedIsNotStarted() throws Exception {
+        World w = new World(16);
+        ClockFence fence = new ClockFence(w.rt.clock(), T0.plusMillis(250));   // the step before the send outlasts it
+        FlowBuilder b = w.builder(fence);
+        FlowDefinition def = flow("at-least-once", "30s", List.of(PROBE, TICK, TO));
+        Delivery delivery = b.delivery(def, NO_FILES);
+        FlowWorker worker = w.worker(b, def);
+        Envelope in = w.accept(delivery);
+
+        assertEquals(1, worker.poll().await(10, SECONDS), "the round ends");
+        assertEquals(1, w.seen.size(), "the send's step failed once: " + w.seen);
+        FencedException f = assertInstanceOf(FencedException.class, w.seen.get(0), "the closed fence refuses the send: " + w.seen.get(0));
+        assertEquals("message " + in.id() + " not sent to endpoint 'partner': the node's fence is closed (D-101 (2)); its item is left to whoever runs it next",
+                f.getMessage());
+        BuiltInStepsTest.assertSaid(f, "send-fenced");
+        assertEquals(List.of(), w.partner.calls, "the producer never called");
+        assertEquals(List.of(), w.dlqRows(), "not parked");
     }
 
     @Test
@@ -366,6 +388,7 @@ class FlowBuilderSendDeadlineTest {
         NackException nack = assertInstanceOf(NackException.class, failure, "past the deadline the send fails with a Nack: " + failure);
         assertTrue(nack.retryable(), "retryable: a rerun gets fresh time: " + nack);
         assertTrue(nack.reason().contains("deadline passed"), nack.reason());
+        BuiltInStepsTest.assertSaid(nack, "send-deadline-passed");
         assertEquals(List.of(), w.partner.calls, "send(e, d) never called with no time left");
         assertEquals(List.of(), w.partner.plainCalls, "nor send(e)");
         assertEquals(0, w.limit().gauge().inFlight(), "the permit given back");

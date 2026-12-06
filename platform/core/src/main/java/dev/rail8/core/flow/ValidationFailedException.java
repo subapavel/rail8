@@ -1,6 +1,8 @@
 package dev.rail8.core.flow;
 
 import dev.rail8.api.Fault;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
 
 import java.util.Objects;
 
@@ -10,20 +12,31 @@ import java.util.Objects;
  *
  * @since 0.1
  */
-public final class ValidationFailedException extends RuntimeException implements Fault {
+public final class ValidationFailedException extends RuntimeException implements Fault, Phrased {
 
     private final String step;
     private final String expression;
+    private final Phrase phrase;
 
     public ValidationFailedException(String step, String expression) {
-        super("validation failed at step '" + step + "': " + expression);
-        this.step = Objects.requireNonNull(step, "step");
-        this.expression = Objects.requireNonNull(expression, "expression");
+        this(Phrase.platform("validation-failed", "validation failed at step '{step}': {expression}",
+                "step", Objects.requireNonNull(step, "step"), "expression", Objects.requireNonNull(expression, "expression")), step, expression);
+    }
+
+    private ValidationFailedException(Phrase phrase, String step, String expression) {
+        super(phrase.english());
+        this.step = step;
+        this.expression = expression;
+        this.phrase = phrase;
     }
 
     public String step() { return step; }
 
     public String expression() { return expression; }
+
+    /** {@code validation-failed}: the step and the condition that was false. */
+    @Override
+    public Phrase phrase() { return phrase; }
 
     /** {@link Fault.Kind#INVALID}: the message broke the step's rule. */
     @Override
