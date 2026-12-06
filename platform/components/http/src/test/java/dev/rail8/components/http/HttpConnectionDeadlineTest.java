@@ -5,6 +5,8 @@ import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.NackException;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Ref;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -117,6 +119,8 @@ class HttpConnectionDeadlineTest {
             NackException timedOut = assertInstanceOf(NackException.class, failureOf(p.send(tagged("named"), 4096)), "the partner never answers");
             assertEquals(List.of("named"), tags, "fixture: the request reached the partner");
             assertEquals("HTTP request to partner timed out", timedOut.reason());
+            assertEquals(Phrase.of("request-timed-out", "HTTP request to {connection} timed out", "connection", Ref.connection("partner")),
+                    timedOut.phrase(), "its phrase says the same, the connection as a reference");
         } finally {
             p.close().await();
         }
@@ -129,6 +133,9 @@ class HttpConnectionDeadlineTest {
             for (Duration left : List.of(Duration.ZERO, Duration.ofMillis(-5))) {
                 NackException refused = assertInstanceOf(NackException.class, failureOf(p.send(tagged("late"), null, 4096, () -> left)), left + " left");
                 assertTrue(refused.retryable(), refused.toString());
+                assertEquals("deadline-passed", refused.phrase().code(), "its phrase");
+                assertEquals(refused.reason(), refused.phrase().english(), "its phrase's English is its text");
+                assertEquals(Ref.connection("partner"), refused.phrase().refs().get("connection"), "the connection as a reference");
             }
             Future<Envelope> inTime = p.send(tagged("in-time"), null, 4096, () -> Duration.ofMinutes(1));
             assertTrue(soon(() -> open.containsKey("in-time")), "witness: with time left the request goes out: " + tags);
@@ -230,6 +237,8 @@ class HttpConnectionDeadlineTest {
             Throwable failure = failureOf(p.send(tagged("silent"), null, 4096, () -> Duration.between(Instant.now(), until)));
             NackException cut = assertInstanceOf(NackException.class, failure, "cut at its deadline, the partner silent");
             assertTrue(cut.retryable() && cut.reason().contains("was cut"), "the cut, not the 30 s timeoutMs: " + cut);
+            assertEquals("request-cut", cut.phrase().code(), "its phrase");
+            assertEquals(cut.reason(), cut.phrase().english(), "its phrase's English is its text");
         } finally {
             p.close().await();
         }

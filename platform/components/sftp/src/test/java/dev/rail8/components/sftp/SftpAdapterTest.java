@@ -4,6 +4,9 @@ import dev.rail8.api.Ack;
 import dev.rail8.api.Body;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Secret;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.Phrased;
+import dev.rail8.api.text.Ref;
 import dev.rail8.testkit.FakeRuntime;
 import dev.rail8.testkit.GeneratedReadStream;
 import dev.rail8.testkit.Ports;
@@ -49,6 +52,7 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -247,7 +251,9 @@ class SftpAdapterTest {
         values.put(SftpAdapter.PASSWORD.name(), Secret.credentials("secret://sftp-login",
                 () -> new Secret.Credentials(EmbeddedSftp.USER, EmbeddedSftp.PASSWORD)));
         ReceiveRun run = scopes.receive(adapter, adapter.describe(), "sftp/in", values, 1_000_000, e -> Future.succeededFuture(new Ack.Accepted(e.id())));
-        assertTrue(settled(run.start()).failed(), "the user is the credentials' own");
+        Future<?> start = settled(run.start());
+        assertTrue(start.failed(), "the user is the credentials' own");
+        assertRefusal(start.cause(), "user-beside-credentials", Map.of("setting", Ref.setting("user"), "secret", Ref.setting("password")));
     }
 
     @Test
@@ -774,7 +780,10 @@ class SftpAdapterTest {
         Map<String, Object> values = new HashMap<>(SftpAdapterContractTest.input(base()));
         values.put(SftpAdapter.AFTER_SUCCESS.name(), "move");
         ReceiveRun run = scopes.receive(adapter, adapter.describe(), "sftp/in", values, 1_000_000, e -> Future.succeededFuture(new Ack.Accepted(e.id())));
-        assertTrue(settled(run.start()).failed(), "no directory to move into");
+        Future<?> start = settled(run.start());
+        assertTrue(start.failed(), "no directory to move into");
+        assertRefusal(start.cause(), "move-to-required", Map.of("setting", Ref.setting("moveTo"), "field", Ref.setting("afterSuccess"),
+                "value", Ref.choice("afterSuccess", "move")));
     }
 
     @Test
@@ -782,7 +791,17 @@ class SftpAdapterTest {
         Map<String, Object> values = new HashMap<>(SftpAdapterContractTest.input(base()));
         values.remove(SftpAdapter.USER.name());
         ReceiveRun run = scopes.receive(adapter, adapter.describe(), "sftp/in", values, 1_000_000, e -> Future.succeededFuture(new Ack.Accepted(e.id())));
-        assertTrue(settled(run.start()).failed(), "a plain password names no user");
+        Future<?> start = settled(run.start());
+        assertTrue(start.failed(), "a plain password names no user");
+        assertRefusal(start.cause(), "user-required", Map.of("setting", Ref.setting("user")));
+    }
+
+    /** A start refused by {@code failure} says its text as a phrase of {@code code} naming the settings {@code refs}. */
+    private static void assertRefusal(Throwable failure, String code, Map<String, Ref> refs) {
+        Phrase phrase = assertInstanceOf(Phrased.class, failure, "its refusal has a phrase").phrase();
+        assertEquals(code, phrase.code(), failure.getMessage());
+        assertEquals(failure.getMessage(), phrase.english(), "its text is its phrase's English");
+        assertEquals(refs, phrase.refs(), "the settings as references");
     }
 
     /** The input's values without the form's defaults: the server, the login and the directory. */
