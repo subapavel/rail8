@@ -927,7 +927,8 @@ describe('Editing the rest of a flow', () => {
     await expect.element(page.getByRole('dialog').getByLabelText('Creating the endpoint call-payment', { exact: true })).toBeInTheDocument();
     expect(page.getByRole('dialog').element().innerHTML).not.toContain('demo/endpoints');
     refuse(new Error('the file exists already; nothing was written'));
-    await expect.element(text('demo/endpoints/call-payment.yaml was not created: the file exists already')).toBeVisible();
+    await expect.element(text('The endpoint call-payment was not created: the file exists already')).toBeVisible();
+    expect(page.getByRole('dialog').element().innerHTML).not.toContain('demo/endpoints');
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect.element(button('Save')).toBeDisabled();
   });

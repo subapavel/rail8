@@ -72,6 +72,7 @@ describe('the readable change of a flow', () => {
 
     // the picture's frame is named by the flow's title, never its id
     await expect.element(page.getByRole('region', { name: 'Flow Orders', exact: true })).toBeInTheDocument();
+    await expect.element(page.getByLabelText('Flow picture of Orders', { exact: true })).toBeInTheDocument();
     await expect.element(tile('only-big')).toHaveAttribute('data-change', 'added');
     await expect.element(tile('check')).toHaveAttribute('data-change', 'changed');
     await expect.element(tile('tidy')).toHaveAttribute('data-change', 'changed');
@@ -108,6 +109,13 @@ describe('the readable change of a flow', () => {
     await expect.element(tile('check')).toHaveAttribute('aria-pressed', 'true');
     await expect.element(tile('check')).toHaveAttribute('data-change', 'changed');
     await expect.element(tile('only-big')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('names the flow by its title, never its file, while the context of its revision is read', async () => {
+    const pending: Side = { ...side('work', flow('  - type: to\n    name: send\n    endpoint: partner\n')), artifacts: () => new Promise<never>(() => {}) };
+    draw(null, pending);
+    await expect.element(page.getByLabelText('Reading the context of Orders', { exact: true })).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(PATH);
   });
 
   test('draws an added flow all as added', async () => {

@@ -316,7 +316,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
       try {
         await createEndpoint(created, call.create.text);
       } catch (error) {
-        setCallFailure(t('flows.add.notCreated', { path: created, reason: messageOf(error) }));
+        setCallFailure(t('flows.add.notCreated', { name: call.endpoint, reason: messageOf(error) }));
         setCalling(null);
         return;
       }
@@ -324,7 +324,7 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
         const fresh = await api.read(path);
         setResult({ ...result, stored: { ...result.stored, file: { ...result.stored.file, context: fresh.file.context } } });
       } catch (error) {
-        setCallFailure(t('flows.add.contextUnread', { path: created, reason: messageOf(error) }));
+        setCallFailure(t('flows.add.contextUnread', { name: call.endpoint, reason: messageOf(error) }));
         setCalling(null);
         return;
       }

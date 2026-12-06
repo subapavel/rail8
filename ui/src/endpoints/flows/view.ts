@@ -4,7 +4,7 @@ import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
 import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, UNDESCRIBED, type StepType } from './steps';
 import { inboundAddress } from '../inbound';
-import type { Texts } from '../../language';
+import { say, type Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
 import { connectionName, systemTitle } from '../../systemNames';
 import type { FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, StepField, StepForm } from './types';
@@ -31,9 +31,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** `path` as a JSON Pointer: `['steps', 2]` is `/steps/2`. */
 export const pointer = (path: Path) => path.map((s) => `/${String(s).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
-
-/** The place of `path` as the node writes it in its refusals: `processes.enrich.steps[1].name`. */
-const place = (path: Path) => path.reduce<string>((out, s) => (typeof s === 'number' ? `${out}[${s}]` : out === '' ? s : `${out}.${s}`), '');
 
 const within = (path: Path, prefix: Path) => prefix.length <= path.length && prefix.every((s, i) => path[i] === s);
 
@@ -141,7 +138,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   // the rules of names and calls, as the node applies them: the processes' lists before the flow's own
   const entries = new Map<string, Entry>();
   for (const list of lists) {
-    const named = new Map<string, Path>();
+    const named = new Set<string>();
     list.items.forEach((item, i) => {
       const path = [...list.path, i];
       if (!isRecord(item) || typeof item.type !== 'string' || item.type === '') {
@@ -169,8 +166,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const naming = { name, named: written ? 'written' : 'default' };
       if (name.length > MAX_NAME) problems.push({ path: at, message: t('flows.view.name.long', { ...naming, max: MAX_NAME }) });
       else if (name === 'ingress') problems.push({ path: at, message: t('flows.view.name.ingress', naming) });
-      else if (named.has(name)) problems.push({ path: at, message: t('flows.view.name.twice', { ...naming, place: place(named.get(name)!) }) });
-      if (!named.has(name)) named.set(name, path);
+      else if (named.has(name)) problems.push({ path: at, message: t('flows.view.name.twice', naming) });
+      named.add(name);
       entries.set(pointer(path), { path, value: item, type, name, defaultName: !written, ...(calls === undefined ? {} : { calls }), owner: list.owner });
     });
   }
@@ -295,7 +292,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       .flatMap((s) => s.connections.filter((c) => typeof adapter !== 'string' || c.adapter === adapter).map((c) => ({ key: c.key, label: connectionLabels.get(c.key)! })))
       .sort((a, b) => a.label.localeCompare(b.label));
     const none = choices.length > 0 ? undefined : typeof adapter === 'string' ? t('flows.pick.connection.noneOf', { adapter }) : t('flows.pick.connection.none');
-    return { ...field, type: 'choice', choices: choices.map((c) => c.key), choiceLabels: Object.fromEntries(choices.map((c) => [c.key, c.label])), pick: none === undefined ? {} : { none } };
+    return { ...field, type: 'choice', choices: choices.map((c) => c.key), choiceLabels: Object.fromEntries(connectionLabels), pick: none === undefined ? {} : { none } };
   };
 
   // the flow's own settings, checked as a form checks them, but a value whose YAML is a problem already
@@ -604,24 +601,28 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
  * Where the problem at `path` is in `picture`, in the words of `texts`: in the step it is in, by its name, else in the
  * process it is in, else in the flow; with the field of the form it is in, as the form names it, when it is in one.
  */
-export function problemPlace(picture: Pick<FlowView, 'nodes' | 'settings'>, path: Path, { t }: Texts): string {
+export function problemPlace(picture: Pick<FlowView, 'nodes' | 'settings'>, path: Path, texts: Texts): string {
+  const { t } = texts;
   const step = picture.nodes.filter((n) => n.kind === 'step' && within(path, n.path)).sort((a, b) => b.path.length - a.path.length)[0];
   if (step !== undefined) {
-    const field = fieldAt(step.form?.settings.fields ?? [], path.slice(step.path.length));
+    const field = fieldAt(step.form?.settings.fields ?? [], path.slice(step.path.length), texts);
     return field === undefined ? t('flows.problem.step', { name: step.label }) : t('flows.problem.stepField', { name: step.label, field });
   }
   if (path[0] === 'processes' && typeof path[1] === 'string') {
-    const field = fieldAt([], path.slice(path[2] === 'steps' ? 3 : 2));
+    const field = fieldAt([], path.slice(path[2] === 'steps' ? 3 : 2), texts);
     return field === undefined ? t('flows.problem.process', { name: path[1] }) : t('flows.problem.processField', { name: path[1], field });
   }
-  const field = fieldAt(picture.settings?.settings.fields ?? [], path);
+  const field = fieldAt(picture.settings?.settings.fields ?? [], path, texts);
   return field === undefined ? t('flows.problem.flow') : t('flows.problem.flowField', { field });
 }
 
-/** The name of the field of `fields` that the place `rest` is in, the longest whose keys start it; else its keys up to its first index, dotted. */
-function fieldAt(fields: StepField[], rest: Path): string | undefined {
+/**
+ * How the form names the field of `fields` that the place `rest` is in, the longest whose keys start it: its label, else
+ * its name; else the keys of `rest` up to its first index, dotted.
+ */
+function fieldAt(fields: StepField[], rest: Path, texts: Texts): string | undefined {
   const field = fields.filter((f) => within(rest, f.name.split('.'))).sort((a, b) => b.name.length - a.name.length)[0];
-  if (field !== undefined) return field.name;
+  if (field !== undefined) return field.label === undefined ? field.name : say(texts, field.label);
   const index = rest.findIndex((s) => typeof s === 'number');
   const keys = index < 0 ? rest : rest.slice(0, index);
   return keys.length === 0 ? undefined : keys.join('.');
