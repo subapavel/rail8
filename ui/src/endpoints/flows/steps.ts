@@ -25,9 +25,9 @@ export const STEP_NAME = '[a-z][a-zA-Z0-9_-]*';
 
 type Extra = Partial<Omit<ValueField, 'name' | 'type'>>;
 
-const field = (name: string, label: Label | undefined, type: ValueField['type'], help: Label, extra: Extra = {}): ValueField => ({
+const field = (name: string, label: Label, type: ValueField['type'], help: Label, extra: Extra = {}): ValueField => ({
   name,
-  ...(label === undefined ? {} : { label }),
+  label,
   type,
   help,
   tab: 'general',
@@ -206,7 +206,7 @@ const MODULE_LABELS: ReadonlyMap<string, Readonly<Record<string, Message>>> = ne
  * platform's keys becomes a field (a string text with its pattern, or a choice when it has an `enum`; an integer a whole
  * number with its bounds; a boolean a switch; anything else a raw field), with its `description`, `default` and
  * `required`. A field of one of the platform's own modules is labelled in the UI's texts; any other by its property's
- * `title`, when it has one. Null when the schema has no top-level properties. `closed` is true when the schema refuses
+ * `title`, else by its key. Null when the schema has no top-level properties. `closed` is true when the schema refuses
  * other keys.
  */
 export function describeSchema(schema: unknown, type?: string): { settings: StepSettings; closed: boolean } | null {
@@ -234,7 +234,8 @@ export function describeSchema(schema: unknown, type?: string): { settings: Step
       if (typeof p.maximum === 'number') extra.max = p.maximum;
     } else if (p.type === 'boolean') kind = 'boolean';
     const { help, ...rest } = extra;
-    const label = labels !== undefined && Object.hasOwn(labels, name) ? labels[name] : typeof p.title === 'string' ? p.title : undefined;
+    const own = labels !== undefined && Object.hasOwn(labels, name) ? labels[name] : undefined;
+    const label = own ?? (typeof p.title === 'string' ? p.title : name);
     fields.push(field(name, label, kind, help ?? '', rest));
   }
   return { settings: settingsOf(fields), closed: schema.additionalProperties === false };
