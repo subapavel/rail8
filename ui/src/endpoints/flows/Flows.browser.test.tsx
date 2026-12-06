@@ -718,7 +718,7 @@ describe('Editing a flow', () => {
     const properties = page.getByRole('region', { name: 'Flow properties' });
     await expect.element(properties.getByText('Sender', { exact: true })).toBeVisible();
     expect(properties.getByText('from', { exact: true }).elements()).toHaveLength(0);
-    const every = properties.getByRole('textbox', { name: 'Every', exact: true });
+    const every = properties.getByRole('textbox', { name: 'Rounds every', exact: true });
     await expect.element(every).toHaveValue('10s');
     await every.fill('30s');
     // a call of a flow: a send to the address it serves, no endpoint file

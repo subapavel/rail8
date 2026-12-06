@@ -121,8 +121,8 @@ export function pictureFlows(): FlowsApi {
       truncated: false,
       items: Object.keys(FLOWS).map((path) => ({ path, id: path.split('/').at(-1)!.replace('.yaml', '') })),
     }),
-    // the flow of schemaVersion 2 as a folder that could be written shows it, so the editor says why it shows it read-only;
-    // the invoices flow too, so that its editor can open the dialog that adds a step
+    // the flow of schemaVersion 2 and the invoices flow as a folder that could be written shows them, so that their editor
+    // opens: on the sender's schedule, and on the dialog that adds a step
     read: async (path) => ({ file: { path, text: FLOWS[path] ?? '', editable: FLOWS[path] === INVOICE_OUT || FLOWS[path] === INVOICES, context }, etag: '"1"' }),
     save: refused,
     steps: async () => [],
