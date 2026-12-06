@@ -20,4 +20,4 @@ edges:
   {"id":"/steps/0/when/1/steps#end->/steps/1","source":"/steps/0/when/1/steps#end","target":"/steps/1","kind":"join","insertAt":["steps",1]}
   {"id":"/steps/1->/steps#end","source":"/steps/1","target":"/steps#end","kind":"next","insertAt":["steps",2]}
 problems:
-  {"path":["steps",0,"when",0,"steps",1],"message":"has no name, and its default 'xsd' is the name of steps[0].when[0].steps[0] too: step names are unique in a list"}
+  {"path":["steps",0,"when",0,"steps",1],"message":"has no name, and its default 'xsd' is the name of another step in its list too: step names are unique in a list"}

@@ -105,6 +105,14 @@ describe('a field that names an adapter or a connection, while the flow is edite
     await expectOptions(combobox('from.adapter'), ['http', 'sftp']);
   });
 
+  test('names a connection of another adapter than the one set, which it does not offer, by its system and name', async () => {
+    const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } };
+    panel({ systems, ingress }, named.replace('adapter: sftp, connection: billing/sftp', 'adapter: http, connection: billing/sftp'));
+    await expect.element(combobox('from.connection')).toBeEnabled();
+    expect(host!.textContent).toContain('billing › sftp');
+    expect(host!.textContent).not.toContain('billing/sftp');
+  });
+
   test('is disabled with none to choose, and its help says what to create first', async () => {
     const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: [], out: [] } };
     panel({ systems: [], ingress }, named.replace('from: { adapter: sftp, connection: billing/sftp }', 'from: {}'));

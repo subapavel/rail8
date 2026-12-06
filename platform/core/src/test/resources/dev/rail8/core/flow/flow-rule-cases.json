@@ -38,7 +38,7 @@
       1,
       "name"
      ],
-     "message": "'validate' is the name of steps[0] too: step names are unique in a list"
+     "message": "'validate' is the name of another step in its list too: step names are unique in a list"
     }
    ]
   },
@@ -60,7 +60,7 @@
       "steps",
       1
      ],
-     "message": "has no name, and its default 'xsd' is the name of steps[0] too: step names are unique in a list"
+     "message": "has no name, and its default 'xsd' is the name of another step in its list too: step names are unique in a list"
     }
    ]
   },
@@ -84,7 +84,7 @@
       1,
       "name"
      ],
-     "message": "'xsd' is the name of steps[0] too: step names are unique in a list"
+     "message": "'xsd' is the name of another step in its list too: step names are unique in a list"
     }
    ]
   },
@@ -144,7 +144,7 @@
       1,
       "name"
      ],
-     "message": "'enrich' is the name of steps[0] too: step names are unique in a list"
+     "message": "'enrich' is the name of another step in its list too: step names are unique in a list"
     }
    ]
   },
@@ -181,7 +181,7 @@
       1,
       "name"
      ],
-     "message": "'a' is the name of processes.enrich.steps[0] too: step names are unique in a list"
+     "message": "'a' is the name of another step in its list too: step names are unique in a list"
     }
    ]
   },

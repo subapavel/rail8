@@ -8,6 +8,7 @@ import { contextOf, surveyOf } from '../files/flowContext';
 import type { FlowsApi } from './api';
 import { flowChanges, type FlowChanges, type SettingChange, type StepChange } from './changes';
 import { FlowCanvas } from './FlowCanvas';
+import { readFlow } from './flowYaml';
 import type { FlowContext, FlowProblem, Path } from './types';
 import { pointer, view } from './view';
 import './flow-editor.css';
@@ -142,6 +143,11 @@ export function FlowChange({ api, path, before, after }: FlowChangeProps) {
       new Map(changes.status === 'deleted' ? [] : changes.steps.flatMap((s) => (s.status === 'removed' ? [] : [[pointer(s.path), s.status === 'added' ? 'added' : 'changed'] as const]))),
     [changes],
   );
+  const title = useMemo(() => {
+    const read = drawn === null ? null : readFlow(drawn.text);
+    const named = read?.kind === 'flow' ? read.value.title : undefined;
+    return typeof named === 'string' && named.trim() !== '' ? named : t('flows.untitled');
+  }, [drawn, t]);
   const picture = useMemo(() => (context !== null && 'context' in context && drawn !== null ? view(drawn.text, context.context, texts) : null), [context, drawn, texts]);
 
   if (changes.status === 'same') return <Typography.Text type="secondary">{t('endpoints.change.none')}</Typography.Text>;
@@ -159,7 +165,7 @@ export function FlowChange({ api, path, before, after }: FlowChangeProps) {
       </Flex>
     );
   }
-  if (drawn === null || context === null || context.side !== drawn) return <ReadSpinner label={t('flows.change.readingContext', { path })} />;
+  if (drawn === null || context === null || context.side !== drawn) return <ReadSpinner label={t('flows.change.readingContext', { title })} />;
   if ('failed' in context) return <Alert type="error" showIcon title={t('flows.change.contextUnread')} description={context.failed} />;
   if (picture === null || !picture.readable) {
     return <Diagnostics title={t(changes.status === 'deleted' ? 'flows.change.olderUndrawn' : 'flows.change.newerUndrawn')} problems={picture?.problems ?? []} />;
@@ -176,7 +182,7 @@ export function FlowChange({ api, path, before, after }: FlowChangeProps) {
         <Alert key={r.list} type="info" showIcon title={t('flows.change.repeated', { list: r.list, names: r.names.join(', ') })} />
       ))}
       <Flex gap="small" align="stretch">
-        <div className="rail8-flow-change" aria-label={t('flows.change.picture', { path })}>
+        <div className="rail8-flow-change" aria-label={t('flows.change.picture', { title })}>
           <ReactFlowProvider>
             <FlowCanvas
               view={picture}
