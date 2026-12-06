@@ -13,6 +13,7 @@ import { FlowsError, type FlowFile, type FlowsApi } from './api';
 import { NewFlow } from './NewFlow';
 import { opened } from '../../motion-test';
 import { chooseOption, expectOptions } from '../../select-test';
+import sftpInvoice from '../../../../examples/demo/flows/sftp-invoice.yaml?raw';
 
 const invoice = `schemaVersion: 1
 kind: flow
@@ -699,26 +700,45 @@ describe('Editing a flow', () => {
     expect(button('Edit').elements()).toHaveLength(0);
   });
 
-  test('a flow of schemaVersion 2 is drawn by its connections, read-only, saying why', async () => {
-    const named = `schemaVersion: 2
-kind: flow
-title: Invoice
-id: invoice
-version: 0.2.0
-from: { adapter: sftp, connection: billing/sftp, settings: { dir: /inbox } }
-delivery: { mode: at-least-once }
-limits: { maxBodyBytes: 1048576 }
-steps:
-  - { type: to, name: partner, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } }
-`;
-    await open(fakeFlows({ 'demo/flows/invoice.yaml': named }));
-    await expect.element(page.getByText('Read-only', { exact: true })).toBeVisible();
-    await expect
-      .element(text('The editor shows this flow read-only: it names its sender and receivers by connection (schemaVersion 2), and the editor changes flows of schemaVersion 1 only.'))
-      .toBeVisible();
-    await expect.element(nodeOf('billing/sftp')).toBeVisible();
-    await expect.element(nodeOf('acme/erp/rest')).toBeVisible();
-    expect(button('Edit').elements()).toHaveLength(0);
+  test('a flow of schemaVersion 2 is edited: its schedule, a call of a flow by its address with no endpoint file, and a step that sends by adapter and connection', async () => {
+    const systems = vi.fn(async () => [
+      { key: 'acme/erp', name: 'erp', connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
+      { key: 'billing', name: 'billing', connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
+    ]);
+    const ingress = vi.fn(async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: { sftp: 'rounds' as const }, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] } }));
+    const flows = fakeFlows({ 'demo/flows/sftp-invoice.yaml': sftpInvoice }, { systems, ingress });
+    const endpoints = fakeEndpoints();
+    render(flows, endpoints);
+    await button('sftp-invoice').click();
+    await expect.element(page.getByRole('heading', { name: 'Invoice file from SFTP', level: 1 })).toBeVisible();
+    expect(page.getByText('Read-only', { exact: true }).elements()).toHaveLength(0);
+    await button('Edit').click();
+    // the sender: its kind in words under its heading, and its schedule
+    await canvas().getByRole('button', { name: 'Inspect billing › sftp' }).click();
+    const properties = page.getByRole('region', { name: 'Flow properties' });
+    await expect.element(properties.getByText('Sender', { exact: true })).toBeVisible();
+    expect(properties.getByText('from', { exact: true }).elements()).toHaveLength(0);
+    const every = properties.getByRole('textbox', { name: 'Every', exact: true });
+    await expect.element(every).toHaveValue('10s');
+    await every.fill('30s');
+    // a call of a flow: a send to the address it serves, no endpoint file
+    await button('Add a step: After the step partner').click();
+    await opened(page.getByRole('menuitem', { name: /^Payment run/ }));
+    await page.getByRole('menuitem', { name: /^Payment run/ }).click();
+    await expect.element(page.getByRole('heading', { name: 'to', level: 2 })).toBeVisible();
+    expect(endpoints.create).not.toHaveBeenCalled();
+    // a step that sends, by an adapter the node serves and a connection of it, chosen by name
+    await button('Add a step: After the step to').click();
+    await opened(page.getByRole('menuitem', { name: /^to/ }));
+    await page.getByRole('menuitem', { name: /^to/ }).click();
+    await expect.element(page.getByRole('heading', { name: 'to-2', level: 2 })).toBeVisible();
+    await chooseOption(page.getByRole('combobox', { name: 'Receiver adapter', exact: true }), 'http');
+    await chooseOption(page.getByRole('combobox', { name: 'Receiver connection', exact: true }), 'erp (acme) › rest');
+    await expect.element(page.getByText(/^\d+ problems?$/)).not.toBeInTheDocument();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(
+      `${sftpInvoice.replace('schedule: { every: 10s }', 'schedule: { every: 30s }')}  - type: to\n    adapter: direct\n    settings:\n      address: /payments\n  - type: to\n    name: to-2\n    adapter: http\n    connection: acme/erp/rest\n`,
+    );
   });
 
   test("a flow of schemaVersion 2 shows its sender's and receiver's connections by their system and name, never their keys", async () => {

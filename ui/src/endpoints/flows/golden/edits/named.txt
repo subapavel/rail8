@@ -70,3 +70,38 @@
 {"op":"add","path":["steps",0,"note"],"value":"yes"}
 @@ line 19
 +    note: "yes"
+
+=== add a send by connection last
+{"op":"add","path":["steps",3],"value":{"type":"to","adapter":"http","connection":"acme/erp/rest"}}
+@@ line 29
++  - type: to
++    adapter: http
++    connection: acme/erp/rest
+
+=== add a call of a flow last
+{"op":"add","path":["steps",3],"value":{"type":"to","adapter":"direct","settings":{"address":"/orders/partner"}}}
+@@ line 29
++  - type: to
++    adapter: direct
++    settings:
++      address: /orders/partner
+
+=== choose another connection for the last step
+{"op":"add","path":["steps",2,"connection"],"value":"acme/erp/files"}
+@@ line 29
++    connection: acme/erp/files
+
+=== set the sender's schedule
+{"op":"add","path":["from","schedule"],"value":{"every":"30s"}}
+@@ line 11
++  schedule:
++    every: 30s
+
+=== take out the sender's schedule
+unchanged
+
+=== choose the sender's connection
+{"op":"replace","path":["from","connection"],"value":"acme/erp/files"}
+@@ line 9
+-  connection: billing/sftp
++  connection: acme/erp/files
