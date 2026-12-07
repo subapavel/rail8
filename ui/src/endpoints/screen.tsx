@@ -46,10 +46,14 @@ function readOnly(api: EndpointsApi): EndpointsApi {
   };
 }
 
+/** The step each flow's tab was made to open at, by its screen. */
+const stepOfTab = new WeakMap<Screen, string>();
+
 /**
  * The tab of one flow file: its id is `flow:` and the file's path, its title the flow's id. It opens with `step` chosen
- * when one is given, as the node names it, `from` for the sender. Its picture opens the endpoints and flows it links to
- * in tabs of their own. Closing it while the flow has unsaved changes asks first whether to save them.
+ * when one is given, as the node names it, `from` for the sender; opened again at a step while it is open, it chooses
+ * that step and keeps what is being edited. Its picture opens the endpoints and flows it links to in tabs of their own.
+ * Closing it while the flow has unsaved changes asks first whether to save them.
  */
 export function flowTab(flows: FlowsApi, endpoints: EndpointsApi, path: string, id: string, step?: string): Screen {
   const shown = readOnly(endpoints);
@@ -58,17 +62,26 @@ export function flowTab(flows: FlowsApi, endpoints: EndpointsApi, path: string, 
   const guardClose = (next: UnsavedChanges | null) => {
     guard = next;
   };
+  let choose: ((step: string) => void) | null = null;
+  const chooser = (next: ((step: string) => void) | null) => {
+    choose = next;
+  };
   const componentTexts = (scheme: string, language: string) => endpoints.texts(scheme, language);
-  return {
+  const screen: Screen = {
     id: `flow:${path}`,
     title: id,
     icon: <KindIcon kind="flow" />,
     group: msg('frame.group.design'),
+    reopen: (newer) => {
+      const at = stepOfTab.get(newer);
+      if (at !== undefined) choose?.(at);
+    },
     render: (open) => (
       <FlowPicture
         api={flows}
         path={path}
         step={step}
+        chooser={chooser}
         endpointForm={(file) => <EndpointForm key={file} api={shown} path={file} />}
         openEndpoint={(file) => open(endpointTab(endpoints, file, idOf(file)))}
         openFlow={(file) => open(flowTab(flows, endpoints, file, idOf(file)))}
@@ -79,6 +92,8 @@ export function flowTab(flows: FlowsApi, endpoints: EndpointsApi, path: string, 
     ),
     unsaved: () => guard,
   };
+  if (step !== undefined) stepOfTab.set(screen, step);
+  return screen;
 }
 
 /** The id a tab shows for the file at `path`: its name without `.yaml` or `.yml`. */

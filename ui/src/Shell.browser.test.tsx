@@ -219,6 +219,43 @@ describe('Shell', () => {
     await expect.element(page.getByText('Child screen')).toBeVisible();
   });
 
+  test('hands an open tab the newer screen it is opened with again, which it shows as it is; a tab without the hook stays as it was', async () => {
+    const handed: string[] = [];
+    const child = (version: string, hooked: boolean): Screen => ({
+      id: 'child',
+      title: 'Child',
+      render: () => <p>Child {version}</p>,
+      ...(hooked ? { reopen: (newer: Screen) => handed.push(`${version} got ${String(newer.title)}`) } : {}),
+    });
+    const opener: Screen = {
+      id: 'opener',
+      title: 'Opener',
+      render: (open) => (
+        <>
+          <button type="button" onClick={() => open(child('first', true))}>Open hooked</button>
+          <button type="button" onClick={() => open({ ...child('second', false), title: 'Newer' })}>Open again</button>
+          <button type="button" onClick={() => open(child('plain', false))}>Open plain</button>
+        </>
+      ),
+    };
+    render([opener], 'opener');
+    await page.getByRole('button', { name: 'Open hooked' }).click();
+    await expect.element(page.getByText('Child first')).toBeVisible();
+    expect(handed).toEqual([]);
+    await tab('Opener').click();
+    await page.getByRole('button', { name: 'Open again' }).click();
+    await expect.element(tab('Child')).toHaveAttribute('aria-selected', 'true');
+    await expect.element(page.getByText('Child first')).toBeVisible();
+    expect(handed).toEqual(['first got Newer']);
+
+    await page.getByRole('button', { name: 'Close Child' }).click();
+    await page.getByRole('button', { name: 'Open plain' }).click();
+    await tab('Opener').click();
+    await page.getByRole('button', { name: 'Open hooked' }).click();
+    await expect.element(page.getByText('Child plain')).toBeVisible();
+    expect(handed).toEqual(['first got Newer']);
+  });
+
   test('keeps the menu beside the screens and the tabs in a row of their own under the header', async () => {
     render(two, 'first');
     await expect.element(tab('First')).toBeVisible();

@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type AriaAttributes,
   type HTMLAttributes,
@@ -84,6 +85,11 @@ export function Shell({ screens, start, find }: ShellProps) {
   const [collapsed, setCollapsed] = useState(() => matchMedia(narrow).matches);
   const [tabs, setTabs] = useState(() => (start === undefined ? noTabs : openTab(noTabs, start)));
   const [opened, setOpened] = useState<ReadonlyMap<string, Opened>>(() => new Map());
+  // the tabs opened as of the last render, for an open that hands an open tab its newer screen
+  const openedNow = useRef(opened);
+  useEffect(() => {
+    openedNow.current = opened;
+  }, [opened]);
   // the tab whose menu is open, and the tabs with unsaved changes the shell is asking about
   const [menu, setMenu] = useState<string | null>(null);
   const [asking, setAsking] = useState<readonly string[]>([]);
@@ -124,10 +130,13 @@ export function Shell({ screens, start, find }: ShellProps) {
   }, []);
 
   /**
-   * Opens `screen` in a tab, or shows the tab it has. A tab it opens for the first time remembers the screens that led
-   * to it, which `trailOf` gives from the tabs open now, up to `screen` itself when it led there before.
+   * Opens `screen` in a tab, or shows the tab it has, whose screen's `reopen` is given `screen`. A tab it opens for the
+   * first time remembers the screens that led to it, which `trailOf` gives from the tabs open now, up to `screen` itself
+   * when it led there before.
    */
   const openAfter = useCallback((screen: Screen, trailOf: (current: ReadonlyMap<string, Opened>) => readonly Screen[]) => {
+    const open = openedNow.current.get(screen.id)?.screen;
+    if (open !== undefined && open !== screen) open.reopen?.(screen);
     setOpened((current) => {
       if (current.has(screen.id)) return current;
       const trail = trailOf(current);
