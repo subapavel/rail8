@@ -702,8 +702,8 @@ describe('Editing a flow', () => {
 
   test('a flow of schemaVersion 2 is edited: its schedule, a call of a flow by its address with no endpoint file, and a step that sends by adapter and connection', async () => {
     const systems = vi.fn(async () => [
-      { key: 'acme/erp', name: 'erp', connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
-      { key: 'billing', name: 'billing', connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
+      { key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
+      { key: 'billing', name: 'billing', partner: null, connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
     ]);
     const ingress = vi.fn(async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: { sftp: 'rounds' as const }, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] } }));
     const flows = fakeFlows({ 'demo/flows/sftp-invoice.yaml': sftpInvoice }, { systems, ingress });
