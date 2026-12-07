@@ -40,7 +40,7 @@ export function canvasStructure(view: FlowView, revision: number): string {
 }
 
 /**
- * What the node `n` sends to, when it sends: an endpoint by its id, a connection by its name with its adapter's, or the
+ * What the node `n` sends to, when it sends: an endpoint by its id, a connection by its name with its adapter's title, or the
  * address a `direct` send of a flow of schemaVersion 2 calls.
  */
 function receiverOf(n: FlowNode): { name: string; detail: string } | undefined {

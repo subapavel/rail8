@@ -28,19 +28,17 @@ export function adapterForm(forms: ComponentForms | undefined, scheme: string, d
   const text = (key: string | undefined, english: string) => componentText(texts, scheme, key, english);
   const fields = read.fields
     .filter((f) => f.directions.includes(direction))
-    .map((f): ValueField => {
-      const field = { ...f };
-      delete field.group;
-      return {
-        ...field,
+    .map(
+      (f): ValueField => ({
+        ...f,
         type: KNOWN_TYPES.has(f.type) ? (f.type as ValueField['type']) : 'raw',
         label: text(f.labelKey, typeof f.label === 'string' ? f.label : f.name),
         help: text(f.helpKey, typeof f.help === 'string' ? f.help : ''),
         ...(f.choiceLabels === undefined
           ? {}
           : { choiceLabels: Object.fromEntries(Object.entries(f.choiceLabels).map(([value, label]) => [value, text(f.choiceKeys?.[value], label)])) }),
-      };
-    });
+      }),
+    );
   const names = new Set(fields.map((f) => f.name));
   return { fields, rules: forms.rules.filter((r) => names.has(r.fields[0] ?? '')) };
 }
