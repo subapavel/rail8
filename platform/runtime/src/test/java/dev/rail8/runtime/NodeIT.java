@@ -1293,11 +1293,12 @@ class NodeIT {
 
     /**
      * The {@code deployments} health check: UP while every package and flow runs; DEGRADED — /health 200 with the status UP, the
-     * other checks UP, the wire showing the status only, never a name — while a flow is FAILED (a redeploy's rollback could not
-     * build it again), and while a package could not be restored (its commit gone); UP again once a deploy of that package ran it.
+     * other checks UP, the wire showing the status only, never a name — while a flow is RESTARTING (its way in, opened again after
+     * a refused redeploy, does not start), and while a package could not be restored (its commit gone); UP again once a deploy of
+     * that package ran it.
      */
     @Test
-    void healthIsDegradedWhileAFlowOrPackageIsFailed() throws Exception {
+    void healthIsDegradedWhileAFlowIsRestartingOrAPackageIsFailed() throws Exception {
         PackageDraft shop = doorsPackage("shop", "a", "b");
         PackageDraft store = doorsPackage("store", "c");
         Doors doors = new Doors();
@@ -1307,10 +1308,10 @@ class NodeIT {
         JsonObject up = health(node.adminPort(), 200);
         assertEquals("UP", up.getJsonObject("checks").getString("deployments"), "the node reports a deployments check, UP while everything runs: " + up.encode());
 
-        failB(doors, node.adminPort());
+        restartB(doors, node.adminPort());
         JsonObject flowDown = health(node.adminPort(), 200);
-        assertEquals("UP", flowDown.getString("status"), "a FAILED flow does not take the node down: " + flowDown.encode());
-        assertEquals("DEGRADED", flowDown.getJsonObject("checks").getString("deployments"), "a FAILED flow: " + flowDown.encode());
+        assertEquals("UP", flowDown.getString("status"), "a RESTARTING flow does not take the node down: " + flowDown.encode());
+        assertEquals("DEGRADED", flowDown.getJsonObject("checks").getString("deployments"), "a RESTARTING flow: " + flowDown.encode());
         assertEquals("UP", flowDown.getJsonObject("checks").getString("postgres"), "the other checks are UP: " + flowDown.encode());
         assertFalse(flowDown.encode().contains("shop"), "the wire shows the status only, never which flow: " + flowDown.encode());
         closeNode(node);
@@ -2439,19 +2440,19 @@ class NodeIT {
     }
 
     /**
-     * R2 deployments: a node with a FAILED flow — a redeploy's rollback could not build it again — stays ready, /ready 200 with
-     * deployments UP, for the flows that run, and live.
+     * R2 deployments: a node whose refused redeploy left a flow RESTARTING — its way in, opened again, does not start — stays
+     * ready, /ready 200 with deployments UP, for the flows that run, and live.
      */
     @Test
-    void failedFlowNodeStaysReady() throws Exception {
+    void aNodeWhoseRefusedRedeployLeftAFlowRestartingStaysReady() throws Exception {
         Doors doors = new Doors();
         node = startWith(env("ci"), doors);
         int port = node.adminPort();
         deployOk(port, doorsPackage("shop", "a", "b"));
-        failB(doors, port);
+        restartB(doors, port);
 
-        assertEquals(readyBody("UP"), answer(port, "/ready", 200), "a FAILED flow: the node stays ready for the flows that run");
-        assertEquals(LIVE, answer(port, "/live", 200), "a node with a FAILED flow is still live");
+        assertEquals(readyBody("UP"), answer(port, "/ready", 200), "a RESTARTING flow: the node stays ready for the flows that run");
+        assertEquals(LIVE, answer(port, "/live", 200), "a node with a RESTARTING flow is still live");
     }
 
     /**
@@ -2477,21 +2478,22 @@ class NodeIT {
     }
 
     /**
-     * Makes shop/b FAILED on the node at {@code admin}, which runs shop with flows a and b on {@code doors}: a redeploy changes b,
-     * whose start fails, and its rollback cannot build the b before again. The deploy answers 500.
+     * Makes shop/b RESTARTING on the node at {@code admin}, which runs shop with flows a and b on {@code doors}: a redeploy changes
+     * b, whose new consumer does not start, so the deploy is refused (500); b's way in opens again, but its fresh consumer does not
+     * build, and its next tries do not start.
      */
-    static void failB(Doors doors, int admin) throws Exception {
-        doors.failStartOf("shop/b", "address in use");
+    static void restartB(Doors doors, int admin) throws Exception {
+        for (int i = 0; i < 4; i++) doors.failStartOf("shop/b", "address in use");
         AtomicInteger builds = new AtomicInteger();
-        doors.onConsumer(cfg -> {   // the second: the redeploy builds the first
+        doors.onConsumer(cfg -> {   // the second: the redeploy's b is the first, the reopening's fresh consumer the second
             if ("shop/b".equals(cfg.options().get("flow")) && builds.incrementAndGet() == 2) throw new IllegalArgumentException("shop/b cannot be built again");
         });
         PackageDraft changed = doorsPackage("shop", "a", "b").flow("b", "2.0.0", "sync", "b-in", 1024, PackageDraft.toPartner());
         try (HttpClient client = http()) {
             HttpResponse<String> put = deploy(client, admin, changed);
-            assertEquals(500, put.statusCode(), "fixture: the redeploy, whose b does not start, rolled back: " + put.body());
+            assertEquals(500, put.statusCode(), "fixture: the redeploy, whose b does not start, is refused: " + put.body());
         }
-        assertEquals("FAILED", itemOf(listed(admin, "flows", "id"), "shop/b", "after the rollback").getString("state"), "fixture: the rollback could not build b again");
+        assertEquals("RESTARTING", itemOf(listed(admin, "flows", "id"), "shop/b", "after the refusal").getString("state"), "fixture: b's way in, opened again, does not build");
     }
 
     /**
