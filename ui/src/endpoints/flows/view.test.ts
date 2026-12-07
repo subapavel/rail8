@@ -261,6 +261,9 @@ describe('view of a file it cannot draw', () => {
     expect(every('{ adapter: http, schedule: { every: 30s } }'), 'a schedule set is shown to be taken out').not.toHaveProperty('hidden');
     expect(every('{ adapter: other }'), 'an adapter the node does not name').not.toHaveProperty('hidden');
     expect(every('{ adapter: http }', demo), 'without the node').not.toHaveProperty('hidden');
+    // a schedule written by its times is kept as the file holds it: a period beside its times would be refused
+    expect(every("{ adapter: tick, schedule: { at: ['06:00'], zone: Europe/Prague } }"), 'a schedule by its times').toMatchObject({ hidden: true });
+    expect(every("{ adapter: tick, schedule: { at: ['06:00'], zone: Europe/Prague } }", demo), 'a schedule by its times, without the node').toMatchObject({ hidden: true });
   });
 
   it('finds a connection of another adapter, and an adapter that does not connect in the way the flow uses it', () => {
@@ -282,6 +285,7 @@ describe('view of a file it cannot draw', () => {
       { path: ['steps', 0, 'adapter'], message: "the node has no adapter 'ftp'" },
     ]);
     expect(problems('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: ftp }', { ...demo, systems }), 'without the node').toEqual([]);
+    expect(problems('{ adapter: Sftp }', '{ type: to, adapter: FTP }').map((p) => pointer(p.path)), 'an adapter that is no adapter name has that one problem').toEqual(['/from/adapter', '/steps/0/adapter']);
     expect(problems('{ adapter: http, connection: billing/sftp }', '{ type: to, adapter: sftp, connection: acme/erp/rest }', { ...demo, ingress }), 'while the connections are unread').toEqual([]);
     expect(problems('{ adapter: http, connection: elsewhere/x }', '{ type: to, adapter: http }'), 'a connection the environment does not hold').toEqual([]);
     const outOnly = { ...demo, ingress: { ...ingress, adapters: { in: ['http'], out: ['http', 'mail'] } }, systems };
