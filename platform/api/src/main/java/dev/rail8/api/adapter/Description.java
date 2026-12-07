@@ -4,18 +4,29 @@ import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.api.text.Phrase;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * What an adapter is and offers: its type, the api version it was built against, its two forms and its sides. Immutable,
- * and built only through {@link #of}, so a later declaration is a new builder method with a default.
+ * What an adapter is and offers: its type, the api version it was built against, its two forms, its sides, and its own texts
+ * beside its forms: its title and the phrases it says. Immutable, and built only through {@link #of}, so a later declaration
+ * is a new builder method with a default.
+ *
+ * <p>The keys of its own texts come from its type: {@code <type>.title} for the title and {@code <type>.phrase.<code>} for a
+ * phrase. A translation of either, in the adapter's texts files, is an ICU message; the title itself is plain text, and a
+ * template is in {@link Phrase}'s syntax, {@code {name}} placeholders with every other character literal.
  *
  * @since 0.5
  */
@@ -25,19 +36,31 @@ public final class Description {
     private static final Pattern API = Pattern.compile("\\d{1,4}\\.\\d{1,4}");
     private static final Set<String> PLATFORM_TYPES = Set.of("mock", "rail8", "step");
     private static final List<String> PLATFORM_PREFIXES = List.of("rail8.", "step.");
+    private static final Pattern CODE = Pattern.compile("[a-z][a-z0-9]*(-[a-z0-9]+)*");
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z][a-zA-Z0-9]*)}");
+    private static final int MAX_TITLE = 64;
+    private static final int MAX_CODE = 64;
+    private static final int MAX_TEMPLATE = 512;
+    private static final int MAX_PLACEHOLDERS = 16;
+    private static final int MAX_PHRASES = 256;
 
     private final String type;
     private final String api;
     private final Forms forms;
     private final @Nullable ReceiveSide receive;
     private final @Nullable SendSide send;
+    private final @Nullable String title;
+    private final Map<String, String> phrases;
 
-    private Description(String type, String api, Forms forms, @Nullable ReceiveSide receive, @Nullable SendSide send) {
+    private Description(String type, String api, Forms forms, @Nullable ReceiveSide receive, @Nullable SendSide send, @Nullable String title,
+                        Map<String, String> phrases) {
         this.type = type;
         this.api = api;
         this.forms = forms;
         this.receive = receive;
         this.send = send;
+        this.title = title;
+        this.phrases = phrases;
     }
 
     /**
@@ -66,6 +89,27 @@ public final class Description {
     /** The send side, when the adapter sends. */
     public Optional<SendSide> send() { return Optional.ofNullable(send); }
 
+    /** The name people read for the adapter, in English, such as {@code SFTP}; empty when it declares none. */
+    public Optional<String> title() { return Optional.ofNullable(title); }
+
+    /** Each phrase the adapter declares, its code to its English template, in the order declared; unmodifiable. */
+    public Map<String, String> phrases() { return phrases; }
+
+    /**
+     * The declared phrase {@code code}, with the arguments as pairs of a placeholder's name and its argument: the same as
+     * {@link Phrase#of} with the declared template. A code the adapter does not declare makes a phrase without a template,
+     * which is malformed. Never throws.
+     */
+    public Phrase say(String code, Object... nameArgPairs) {
+        String template;
+        try {
+            template = phrases.get(code);
+        } catch (RuntimeException noTemplate) {
+            template = null;
+        }
+        return Phrase.of(code, template, nameArgPairs);
+    }
+
     @Override
     public String toString() {
         return "Description[" + type + ", api " + api + (receive != null ? ", receives" : "") + (send != null ? ", sends" : "") + "]";
@@ -83,6 +127,9 @@ public final class Description {
         private @Nullable Forms forms;
         private @Nullable ReceiveSide receive;
         private @Nullable SendSide send;
+        private final List<String> titles = new ArrayList<>(1);
+        private final Map<String, String> phrases = new LinkedHashMap<>();
+        private final Set<String> twice = new HashSet<>();
 
         private Builder(String type, String api) {
             this.type = type;
@@ -111,6 +158,27 @@ public final class Description {
         }
 
         /**
+         * The adapter's title, the name people read for it, in English and plain text: such as {@code SFTP}, {@code HTTP} or
+         * {@code Direct call}. Given once, of at most 64 characters, with no control character and no brace.
+         */
+        public Builder title(String english) {
+            titles.add(Objects.requireNonNull(english, "english"));
+            return this;
+        }
+
+        /**
+         * One phrase the adapter says: its {@code code}, kebab case of at most 64 characters, and its English {@code template}
+         * in {@link Phrase}'s syntax, of at most 512 characters, with at most 16 distinct placeholders and no brace that is
+         * not part of one. One call per code; at most 256 phrases.
+         */
+        public Builder phrase(String code, String template) {
+            Objects.requireNonNull(code, "code");
+            Objects.requireNonNull(template, "template");
+            if (phrases.putIfAbsent(code, template) != null) twice.add(code);
+            return this;
+        }
+
+        /**
          * The description.
          *
          * @throws IllegalArgumentException naming every problem at once: a type or an api version not of their form, a type
@@ -118,7 +186,11 @@ public final class Description {
          *                                  served without its side, a field a side names that is not in its form or does not
          *                                  serve the side's direction, a place on a side that does not hold one, a
          *                                  {@link Mode#CONNECTION} side without one, and a listener on a side that does not
-         *                                  listen or two listeners on one side
+         *                                  listen or two listeners on one side; a title given twice, blank, over 64
+         *                                  characters, or holding a control character or a brace; a phrase's code not in
+         *                                  kebab case, over 64 characters or declared twice; a template blank, over 512
+         *                                  characters, with more than 16 placeholders or a brace that is no placeholder; and
+         *                                  more than 256 phrases
          */
         public Description build() {
             List<String> problems = new ArrayList<>();
@@ -145,8 +217,41 @@ public final class Description {
                 if (receive != null) receiveProblems(f, receive, problems);
                 if (send != null) sendProblems(f, send, problems);
             }
+            titleProblems(titles, problems);
+            phraseProblems(phrases, twice, problems);
             if (!problems.isEmpty()) throw new IllegalArgumentException("adapter '" + type + "': " + String.join("; ", problems));
-            return new Description(type, api, Objects.requireNonNull(forms), receive, send);
+            return new Description(type, api, Objects.requireNonNull(forms), receive, send, titles.isEmpty() ? null : titles.getFirst(),
+                    Collections.unmodifiableMap(new LinkedHashMap<>(phrases)));
+        }
+
+        private static void titleProblems(List<String> titles, List<String> problems) {
+            if (titles.size() > 1) problems.add("the title is given twice");
+            if (titles.isEmpty()) return;
+            String title = titles.getFirst();
+            if (title.strip().isEmpty()) problems.add("the title is blank");
+            if (title.length() > MAX_TITLE) problems.add("the title is over " + MAX_TITLE + " characters");
+            if (title.chars().anyMatch(Character::isISOControl)) problems.add("the title holds a control character");
+            if (title.indexOf('{') >= 0 || title.indexOf('}') >= 0) problems.add("the title holds a brace");
+        }
+
+        private static void phraseProblems(Map<String, String> phrases, Set<String> twice, List<String> problems) {
+            if (phrases.size() > MAX_PHRASES) problems.add("more than " + MAX_PHRASES + " phrases");
+            phrases.forEach((code, template) -> {
+                if (!CODE.matcher(code).matches() || code.length() > MAX_CODE) {
+                    problems.add("the phrase code '" + code + "' is not lower-case letters and digits in words joined by single dashes, "
+                            + "starting with a letter, of at most " + MAX_CODE + " characters");
+                }
+                if (twice.contains(code)) problems.add("the phrase '" + code + "' is declared twice");
+                String of = "the template of phrase '" + code + "'";
+                if (template.strip().isEmpty()) problems.add(of + " is blank");
+                if (template.length() > MAX_TEMPLATE) problems.add(of + " is over " + MAX_TEMPLATE + " characters");
+                Set<String> names = new HashSet<>();
+                Matcher m = PLACEHOLDER.matcher(template);
+                while (m.find()) names.add(m.group(1));
+                if (names.size() > MAX_PLACEHOLDERS) problems.add(of + " has more than " + MAX_PLACEHOLDERS + " placeholders");
+                String rest = m.replaceAll("");
+                if (rest.indexOf('{') >= 0 || rest.indexOf('}') >= 0) problems.add(of + " holds a brace that is no placeholder");
+            });
         }
 
         private static void receiveProblems(Forms f, ReceiveSide side, List<String> problems) {

@@ -158,15 +158,29 @@ public final class HttpAdapter implements Receives, Sends {
             Settings.of(HttpIngress.ADDRESS, SEND_PATH),
             Map.of(Direction.IN, Forms.Reach.NO_CONNECTION, Direction.OUT, Forms.Reach.CONNECTION));
 
+    /** The start of every phrase that refuses a send for one of its settings, naming the connection, flow, step and setting. */
+    static final String REFUSED_SETTING = "connection '{connection}', flow '{flow}', step '{step}': the setting '{setting}' ";
+
     /**
-     * What the adapter is: its forms; a receive side that listens on the node's HTTP port, answers a message with a 202 or the
-     * flow's reply, and is handed every kind of credential the port reads; and a send side whose every send ends with the
-     * partner's reply, limited per partner by the connection's url.
+     * What the adapter is: its title; its forms; a receive side that listens on the node's HTTP port, answers a message with a
+     * 202 or the flow's reply, and is handed every kind of credential the port reads; a send side whose every send ends with the
+     * partner's reply, limited per partner by the connection's url; and every phrase it says.
      */
     static final Description DESCRIPTION = Description.of(TYPE, Adapter.API)
+            .title("HTTP")
             .forms(FORMS)
             .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).onNodePort().presents(HttpIngress.READS.toArray(CredentialKind[]::new)))
             .send(SendSide.of(Exchange.REQUEST_REPLY).target(URL))
+            .phrase("deadline-passed", "deadline passed: message {message} not sent to {connection}")
+            .phrase("path-form", REFUSED_SETTING + "must be a path from /, without a query or fragment")
+            .phrase("url-without-host", REFUSED_SETTING + "takes no path: it does not parse as a URI with a host")
+            .phrase("url-not-http", REFUSED_SETTING + "is no http(s) URL")
+            .phrase("path-unparsable", REFUSED_SETTING + "does not parse joined to the url: {path}")
+            .phrase("path-leaves-url", REFUSED_SETTING + "leaves the url's path: {path}")
+            .phrase("request-timed-out", "HTTP request to {connection} timed out")
+            .phrase("request-cut", "deadline passed: the HTTP request to {connection} was cut")
+            .phrase("status", HttpStatusException.STATUS)
+            .phrase("status-from", HttpStatusException.STATUS_FROM)
             .build();
 
     @Override
@@ -422,7 +436,7 @@ public final class HttpAdapter implements Receives, Sends {
                 return Future.failedFuture(refused);
             }
             Duration left = message.deadline().remaining();
-            if (!left.isPositive()) return Future.failedFuture(new NackException(Phrase.of("deadline-passed", "deadline passed: message {message} not sent to {connection}",
+            if (!left.isPositive()) return Future.failedFuture(new NackException(DESCRIPTION.say("deadline-passed",
                     "message", out.id(), "connection", Ref.connection(name)), true));
             Cut cut = new Cut(message);
             try {
@@ -437,14 +451,14 @@ public final class HttpAdapter implements Receives, Sends {
         }
 
         /**
-         * A refusal of {@code use}'s send for the setting {@code field}: {@code what} says what is wrong with it, and
+         * A refusal of {@code use}'s send for the setting {@code field}: the phrase {@code code} says what is wrong with it, and
          * {@code more} gives the arguments of its own placeholders, as pairs.
          */
-        private PathRefused refused(Use use, String code, Field<String> field, String what, Object... more) {
+        private PathRefused refused(Use use, String code, Field<String> field, Object... more) {
             Object[] whose = {"connection", Ref.connection(name), "flow", Ref.flow(use.flow()), "step", use.step(), "setting", Ref.setting(field.name())};
             Object[] args = Arrays.copyOf(whose, whose.length + more.length);
             System.arraycopy(more, 0, args, whose.length, more.length);
-            return new PathRefused(Phrase.of(code, "connection '{connection}', flow '{flow}', step '{step}': the setting '{setting}' " + what, args));
+            return new PathRefused(DESCRIPTION.say(code, args));
         }
 
         /**
@@ -459,12 +473,12 @@ public final class HttpAdapter implements Receives, Sends {
             RequestOptions options = new RequestOptions().setMethod(HttpMethod.POST);
             if (path == null) return options.setAbsoluteURI(url);
             if (!path.startsWith("/") || path.indexOf('?') >= 0 || path.indexOf('#') >= 0) {
-                throw refused(use, "path-form", SEND_PATH, "must be a path from /, without a query or fragment");
+                throw refused(use, "path-form", SEND_PATH);
             }
             URI base = this.base;
-            if (base == null) throw refused(use, "url-without-host", URL, "takes no path: it does not parse as a URI with a host");
+            if (base == null) throw refused(use, "url-without-host", URL);
             String scheme = base.getScheme().toLowerCase(Locale.ROOT);
-            if (!scheme.equals("http") && !scheme.equals("https")) throw refused(use, "url-not-http", URL, "is no http(s) URL");
+            if (!scheme.equals("http") && !scheme.equals("https")) throw refused(use, "url-not-http", URL);
             String prefix = Optional.ofNullable(base.getRawPath()).orElse("");
             if (prefix.endsWith("/")) prefix = prefix.substring(0, prefix.length() - 1);
             URI joined;
@@ -474,13 +488,13 @@ public final class HttpAdapter implements Receives, Sends {
                 joined = new URI(base.getScheme() + "://" + base.getRawAuthority() + prefix + dotted
                         + (base.getRawQuery() == null ? "" : "?" + base.getRawQuery())).normalize();
             } catch (URISyntaxException unparsable) {
-                throw refused(use, "path-unparsable", SEND_PATH, "does not parse joined to the url: {path}", "path", path);
+                throw refused(use, "path-unparsable", SEND_PATH, "path", path);
             }
             int port = port(base);
             if (!scheme.equalsIgnoreCase(joined.getScheme()) || !base.getHost().equalsIgnoreCase(String.valueOf(joined.getHost()))
                     || port != port(joined) || !joined.getRawPath().startsWith(prefix + "/")
                     || joined.getRawPath().equals("/..") || joined.getRawPath().startsWith("/../")) {   // a dot segment normalize() keeps above the root
-                throw refused(use, "path-leaves-url", SEND_PATH, "leaves the url's path: {path}", "path", path);
+                throw refused(use, "path-leaves-url", SEND_PATH, "path", path);
             }
             return options.setSsl(scheme.equals("https")).setHost(joined.getHost()).setPort(port)
                     .setURI(joined.getRawPath() + (joined.getRawQuery() == null ? "" : "?" + joined.getRawQuery()));
@@ -511,7 +525,7 @@ public final class HttpAdapter implements Receives, Sends {
          */
         private Throwable retryableIfTimedOut(Throwable failure) {
             return failure instanceof TimeoutException
-                    ? new NackException(Phrase.of("request-timed-out", "HTTP request to {connection} timed out", "connection", Ref.connection(name)), true)
+                    ? new NackException(DESCRIPTION.say("request-timed-out", "connection", Ref.connection(name)), true)
                     : failure;
         }
 
@@ -590,7 +604,7 @@ public final class HttpAdapter implements Receives, Sends {
             }
 
             NackException failure() {
-                return new NackException(Phrase.of("request-cut", "deadline passed: the HTTP request to {connection} was cut",
+                return new NackException(DESCRIPTION.say("request-cut",
                         "connection", Ref.connection(name)), true);
             }
 

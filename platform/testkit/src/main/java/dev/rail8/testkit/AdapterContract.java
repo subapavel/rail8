@@ -369,14 +369,17 @@ public abstract class AdapterContract {
 
     /**
      * Every English text of the forms is an ICU message, and each file of translations the adapter's jar carries,
-     * {@code META-INF/rail8/texts/<type>/<language>.json}, holds only keys the forms declare, each an ICU message with the
-     * same argument names as its English, each of the same type; a failure names the type, the language and the key.
+     * {@code META-INF/rail8/texts/<type>/<language>.json}, holds only keys the description declares: of the forms, each an ICU
+     * message with the same argument names as its English, each of the same type; of the title, an ICU message with no
+     * argument, not blank, of at most 64 characters and with no control character; of a phrase, an ICU message whose argument
+     * names are the template's placeholder names. Every declared template is checked, said in a case or not; a failure names
+     * the type, the language and the key.
      */
     @Test
     public void theTextsAreIcuMessagesAndEachTranslationKeepsTheKeysAndArgumentsOfTheEnglish() {
         Adapter adapter = adapter();
         Description d = adapter.describe();
-        assertEquals(List.of(), Translations.problems(d.type(), d.forms(), Translations.location(adapter.getClass())),
+        assertEquals(List.of(), Translations.problems(d, Translations.location(adapter.getClass())),
                 "the texts of adapter " + d.type() + " and its translations");
     }
 

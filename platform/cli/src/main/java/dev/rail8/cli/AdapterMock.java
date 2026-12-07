@@ -88,13 +88,15 @@ final class AdapterMock implements Receives, Sends {
 
     /**
      * {@code real} with a connection form that describes nothing, as a mock's: no connection values, no secrets; so its send
-     * side names no target, and its receive side holds only the places of its flow form.
+     * side names no target, and its receive side holds only the places of its flow form. Its title and phrases are the adapter's.
      */
     static Description described(Description real) {
         Forms forms = real.forms();
         Description.Builder mock = Description.of(real.type(), real.api()).forms(new Forms(Settings.NONE, forms.flow(), forms.reach()));
         real.receive().ifPresent(side -> mock.receive(inFlowForm(side, forms.flow())));
         real.send().ifPresent(side -> mock.send(side.internalAddress().map(SendSide.of(side.exchange())::internal).orElse(SendSide.of(side.exchange()))));
+        real.title().ifPresent(mock::title);
+        real.phrases().forEach(mock::phrase);
         return mock.build();
     }
 

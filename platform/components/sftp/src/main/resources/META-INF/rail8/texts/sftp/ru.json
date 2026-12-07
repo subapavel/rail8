@@ -1,4 +1,5 @@
 {
+  "sftp.title": "SFTP",
   "sftp.tab.polling": "Опрос",
   "sftp.field.host.label": "Хост",
   "sftp.field.host.help": "Имя или адрес сервера.",

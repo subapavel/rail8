@@ -46,7 +46,7 @@ the sample under the new names:
 | `pom.xml` | the build: `mvn package` writes the adapter's jar into `target/plugin` |
 | `src/main/java/…/AcmeAdapter.java` | the adapter: its description and forms, its input's receive part and its connection's send part |
 | `src/main/resources/META-INF/services/dev.rail8.api.adapter.Adapter` | the file that names the adapter's class, so the node finds it |
-| `src/main/resources/META-INF/rail8/texts/acme/*.json` | the forms' texts in Czech, German and Russian |
+| `src/main/resources/META-INF/rail8/texts/acme/*.json` | the adapter's texts in Czech, German and Russian: its title, its forms' and its phrase's |
 | `src/test/java/…/AcmeAdapterContractTest.java` | the adapter against the contract suite, over real sockets |
 | `src/test/java/…/AcmeMockContractTest.java` | the adapter's mock against the same suite |
 | `src/test/java/…/AcmeAdapterTest.java` | what the suite leaves to the adapter: its own answers and refusals |
@@ -76,14 +76,20 @@ constructor that takes no arguments. `describe()` answers what it is:
 
 ```java
 static final Description DESCRIPTION = Description.of(TYPE, Adapter.API)
+        .title("Webhook")
         .forms(FORMS)
         .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).onNodePort()
                 .presents(CredentialKind.BASIC, CredentialKind.API_KEY, CredentialKind.OAUTH2, CredentialKind.CERTIFICATE))
         .send(SendSide.of(Exchange.BOTH).target(URL))
+        .phrase("status-from", "HTTP {status} from {connection}")
         .build();
 ```
 
 - **The type** and **the api**: `Adapter.API` is the version of the contract the adapter is built against.
+- **The title**: the name people read for the adapter, in English plain text, such as `SFTP` or `Direct call`; at most 64
+  characters, with no control character and no brace. Screens name the adapter by it, never by its type. An adapter
+  without one still loads, with a WARNING in the node's log.
+- **The phrases**, below: each code the adapter says, with its English template.
 - **The forms**, below: the fields an endpoint of the adapter may set.
 - **The receive side**, for an adapter that implements `Receives`. Its mode says how it takes messages: `LISTENS` on
   every node (`.onNodePort()` for the node's own HTTP port, or `.listensOn(host, port)` for a port of its own),
@@ -149,11 +155,12 @@ In a package, an endpoint file of `direction: in` sets an input's flow form, and
 connection, its key the endpoint's id, together with the flow form of the steps that send through it. Both forms give each
 value its default when the file sets none. On an out endpoint `maxBodyBytes` is the reply's limit.
 
-The UI reads the forms from `GET /admin/components`, format 2: for each type its `reach`, the fields of each form with
-their label, help, type, default and rules, and the tabs. Every label and help text has a text key, derived and never
-written: `<type>.field.<name>.label` and `<type>.field.<name>.help` for a field, `<type>.field.<name>.choice.<value>`
-for a choice, `<type>.tab.<id>` for a tab of the adapter's own and `rail8.tab.<id>` for a common one. The types `rail8`
-and `step`, and every type that starts `rail8.` or `step.`, are the platform's and no adapter may take them.
+The UI reads the forms from `GET /admin/components`, format 2: for each type its `title` and `titleKey`, its `reach`, the
+fields of each form with their label, help, type, default and rules, and the tabs. Every label and help text has a text
+key, derived and never written: `<type>.field.<name>.label` and `<type>.field.<name>.help` for a field,
+`<type>.field.<name>.choice.<value>` for a choice, `<type>.tab.<id>` for a tab of the adapter's own and `rail8.tab.<id>`
+for a common one. The title's key is `<type>.title`, and a phrase's `<type>.phrase.<code>`. The types `rail8` and `step`,
+and every type that starts `rail8.` or `step.`, are the platform's and no adapter may take them.
 
 An adapter carries its own translations of those texts in its jar:
 `src/main/resources/META-INF/rail8/texts/<type>/<language>.json`, one flat JSON object of its keys to ICU messages, the
@@ -161,11 +168,17 @@ form of the UI's own texts, such as `{"acme.field.url.label": "Adresa URL"}`, at
 type. The language is two or three lower-case letters, perhaps a dash and two upper-case letters (`cs`, `pt-BR`); English
 is the text in the code, so a jar needs no `en.json` and the UI asks for none. The node serves each file at
 `GET /admin/components/<type>/texts/<language>`, and the UI shows the adapter's English for every key a language lacks.
-A file over the limit, one that is not a flat object of strings, or one holding a key the adapter does not declare is left
-out with a WARNING in the node's log, and the adapter shows its English. The contract suite fails for a translation that
-holds an undeclared key, does not parse as ICU, or names other arguments than its English (`{count}` for `{n}`), or the
-same argument with another type (a `plural` for a plain one). The names of `ui/locales/<language>/terms.md` stay in
-English in a translation, as they do in the UI's own texts. The template ships `cs`, `de` and `ru`.
+A file over the limit, or one that is not a flat object of strings, is left out with a WARNING in the node's log, and the
+adapter shows its English. A key the adapter does not declare is left out alone, with a WARNING; the rest of its file is
+kept. The contract suite fails for a translation that holds an undeclared key or does not parse as ICU. A form's text
+fails when it names other arguments than its English (`{count}` for `{n}`), or the same argument with another type (a
+`plural` for a plain one). A title's translation fails when it has an argument, is blank, is over 64 characters or holds
+a control character. A phrase's template is no ICU message: its arguments are its placeholders' names, and its
+translation fails when it names fewer or others; their types are free, so `{size, number}` or a `plural` on `{size}` is
+allowed. In ICU an apostrophe before a brace quotes it, so the template's `'{setting}'` is written `’{setting}’`,
+`„{setting}“` or `''{setting}''` in a translation, never `'{setting}'`, which would lose the argument. The names of
+`ui/locales/<language>/terms.md` stay in English in a translation, as they do in the UI's own texts. The template ships
+`cs`, `de` and `ru`.
 
 ## The send part
 
@@ -211,6 +224,23 @@ once: a second call, or a call after the send's future settled, fails.
 wrong for it). Any other failure counts as retryable. Its reason names what failed and where, such as `HTTP 500 from
 partner`, and never the partner's answer: the reason is logged and shown to every operator, while the answer may hold what
 only the message's readers may see.
+
+**Phrases.** A reason a screen can translate is a phrase: a code, an English template with `{name}` placeholders, and the
+placeholders' values. The adapter declares each phrase it says on its description, `.phrase(code, template)`, and says it
+with `DESCRIPTION.say(code, name, value, ...)`; the sample says its refusal so:
+
+```java
+new NackException(DESCRIPTION.say("status-from", "status", status, "connection", Ref.connection(name)), retryable)
+```
+
+A code is lower-case letters and digits in words joined by single dashes, such as `status-from`, of at most 64
+characters. A template is at most 512 characters with at most 16 placeholders; every character but a placeholder is
+literal, an apostrophe included, so a brace that is no placeholder is refused. An adapter declares at most 256 phrases. A
+value that names an object of the platform is a `Ref` (`Ref.connection(..)`, `Ref.flow(..)`, `Ref.setting(..)`), which a
+screen shows by its name. The English, `english()`, is the text the logs and the recorded failure show. A code and its
+placeholders' names never change once shipped. `say` with a code the adapter does not declare makes a malformed phrase,
+shown only as its bare English, and the contract suite fails the case that said it. A class that does not hold the
+description may make the same phrase with `Phrase.of(code, template, ...)`, its declared code and template.
 
 **The deadline.** The part re-reads `message.deadline()` while a send is open and cuts its transport once no time is left,
 also for a request it obtained after that moment: such a request is reset and never reaches the partner. With no time
@@ -302,8 +332,8 @@ named by their URL. Change the two fields to the ones that name your input and y
 
 What the suite checks:
 
-- the forms: the connection form only adds to the recorded one, and every translation keeps the English's keys and
-  arguments;
+- the texts: the connection form only adds to the recorded one, and every translation, of the forms, the title and every
+  declared phrase, keeps the keys and arguments of its English;
 - the receive side: a build opens nothing; each message reaches the flow once, with its body intact, and the caller gets
   the flow's answer; each kind of credential the side presents arrives as that kind; an arrival delivers once; a body over
   the limit is not taken, while a failure of the flow's own stays the flow's; a stop refuses new callers, waits for the

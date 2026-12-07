@@ -266,6 +266,7 @@ public final class Plugins implements AutoCloseable {
             adapters.addAll(Adapters.find(classPath, type -> true, "the class path", type -> location(type).map(Plugins::fileName)));
             if (dir.isPresent()) plugins(dir.get(), loaded, adapters, adapterLoaders);
             Adapters.unique(adapters);
+            Adapters.warn(adapters);
             Map<String, String> whereByName = new HashMap<>();
             for (Loaded l : loaded) {
                 String other = whereByName.putIfAbsent(l.name(), l.where());

@@ -202,9 +202,10 @@ import org.jspecify.annotations.Nullable;
  * {@code GET /admin/targets} lists the node's limits per target system, sorted by target: 200
  * {@code {items:[{target, maxCalls, maxWaitMs, inFlight, waiting, refused}]}}, every target a built flow named so far; a limit of a
  * component that names no target is not listed. {@code GET /admin/components} lists every component the node serves, sorted by
- * scheme: 200 {@code {environment, httpOrigin, items:[{scheme, httpPrefix, receiveExchange, receiveMode, settings}]}}, {@code environment} the
- * node's {@code RAIL8_ENV}, {@code httpOrigin} the origin senders call its HTTP port at ({@code RAIL8_HTTP_ORIGIN}, null when not
- * set), {@code httpPrefix} the path the component's in endpoints are served under on that port (null when it takes no requests
+ * scheme: 200 {@code {environment, httpOrigin, items:[{scheme, title, titleKey, httpPrefix, receiveExchange, receiveMode, settings}]}},
+ * {@code environment} the node's {@code RAIL8_ENV}, {@code httpOrigin} the origin senders call its HTTP port at
+ * ({@code RAIL8_HTTP_ORIGIN}, null when not set), {@code title} an adapter's English title and {@code titleKey} the key of its
+ * translations, {@code <scheme>.title} (both null for an adapter without a title and for a legacy component), {@code httpPrefix} the path the component's in endpoints are served under on that port (null when it takes no requests
  * there), {@code receiveExchange} what an adapter's receive side exchanges, {@code oneWay}, {@code requestReply} or {@code both},
  * which decides the delivery modes a flow on it may use (null for a legacy component and for an adapter that does not receive),
  * {@code receiveMode} how it takes messages, {@code listens}, {@code connection} or {@code rounds}, which decides whether a flow on
@@ -2389,11 +2390,14 @@ public final class AdminServer {
 
     /**
      * {@code GET /admin/components}: the node's environment and advertised origin, then every component the node serves, sorted by
-     * scheme, with its HTTP prefix, the exchange its receive side takes and its forms as {@code settings}.
+     * scheme, with its English title and the key of its translations, its HTTP prefix, the exchange its receive side takes and its
+     * forms as {@code settings}.
      */
     private static Reply components(Deployments deployments) {
         JsonArray items = new JsonArray();
         deployments.forms().forEach((scheme, forms) -> items.add(new JsonObject().put("scheme", scheme)
+                .put("title", deployments.title(scheme).orElse(null))
+                .put("titleKey", deployments.title(scheme).map(title -> scheme + ".title").orElse(null))
                 .put("httpPrefix", deployments.httpPrefix(scheme).orElse(null))
                 .put("receiveExchange", deployments.receiveExchange(scheme).map(AdminServer::exchange).orElse(null))
                 .put("receiveMode", deployments.receiveMode(scheme).map(mode -> mode.name().toLowerCase(Locale.ROOT)).orElse(null))

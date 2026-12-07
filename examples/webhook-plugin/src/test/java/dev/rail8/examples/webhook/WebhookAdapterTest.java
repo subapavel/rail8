@@ -159,6 +159,7 @@ class WebhookAdapterTest {
                 NackException nack = assertInstanceOf(NackException.class, sent.cause(), status + ": " + sent.cause());
                 assertEquals(status == 429 || status >= 500, nack.retryable(), status + ": " + nack);
                 assertEquals("HTTP " + status + " from partner", nack.reason(), "the status and the connection, nothing of the partner's answer");
+                assertEquals("status-from", nack.phrase().code(), "said as the declared phrase, which a screen translates");
             } finally {
                 run.close().await();
                 partner.close().await();

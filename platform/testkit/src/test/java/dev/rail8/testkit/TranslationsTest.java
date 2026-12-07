@@ -1,11 +1,17 @@
 package dev.rail8.testkit;
 
+import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.Description;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.Mode;
+import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.settings.Choice;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.api.settings.Tab;
+import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,15 +22,19 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The suite's check of a component's texts and translations: it passes for translations that keep the keys and arguments
- * of the English, and fails naming the scheme, the language and the key for each that does not.
+ * of the English, and fails naming the scheme, the language and the key for each that does not. An adapter's title and
+ * phrases are checked from its description: a title's translation is a short ICU message with no argument, a phrase's an ICU
+ * message whose argument names are the template's placeholder names.
  */
 class TranslationsTest {
 
@@ -48,6 +58,90 @@ class TranslationsTest {
         Files.createDirectories(file.getParent());
         Files.writeString(file, json);
         return Optional.of(tmp);
+    }
+
+    /** The adapter {@code drop}, over {@link #GOOD_FORMS}, titled and with the phrases {@code phrases} declares, code to template. */
+    static Description drop(Map<String, String> phrases) {
+        Description.Builder b = Description.of("drop", Adapter.API).forms(GOOD_FORMS).receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY)).title("Drop");
+        new TreeMap<>(phrases).forEach(b::phrase);
+        return b.build();
+    }
+
+    static final Description DROP = drop(Map.of("status-from", "HTTP {status} from '{connection}'", "cut", "the call was cut"));
+
+    @Test
+    void translationsOfTheTitleAndThePhrasesThatKeepTheirArgumentsPass() throws IOException {
+        Optional<Path> at = classes("cs", """
+                {"drop.title": "Odkládání", "drop.field.dir.label": "Adresář",
+                 "drop.phrase.status-from": "HTTP {status} z „{connection}“", "drop.phrase.cut": "volání bylo přerušeno"}""");
+        assertEquals(List.of(), Translations.problems(DROP, at));
+        assertEquals(List.of(), Translations.problems(DROP, Optional.empty()), "no translations at all");
+    }
+
+    /** A template is not parsed as ICU: its apostrophes are literal, and its arguments are its placeholders' names. */
+    @Test
+    void aTemplateIsNoIcuMessageAndItsArgumentsAreItsPlaceholders() throws IOException {
+        Description d = drop(Map.of("quoted", "the setting '{setting}' is required, it's {count}"));
+        assertEquals(List.of(), Translations.problems(d, classes("de", """
+                {"drop.phrase.quoted": "die Einstellung ’{setting}’ ist nötig: {count, plural, one {# Datei} other {# Dateien}}"}""")),
+                "an argument's type is free, as the template has none");
+    }
+
+    @Test
+    void aPhrasesTranslationWithOtherArgumentsFails() throws IOException {
+        List<String> problems = Translations.problems(DROP, classes("de", """
+                {"drop.phrase.status-from": "HTTP {status}", "drop.phrase.cut": "abgebrochen um {time}"}"""));
+        assertEquals(2, problems.size(), problems.toString());
+        assertTrue(problems.stream().anyMatch(p -> p.startsWith("scheme drop, language de, key drop.phrase.status-from: the arguments [status]")
+                && p.contains("[connection, status]")), problems.toString());
+        assertTrue(problems.stream().anyMatch(p -> p.startsWith("scheme drop, language de, key drop.phrase.cut: the arguments [time]")), problems.toString());
+    }
+
+    /** An apostrophe before a brace quotes it in ICU: the argument is lost, and the problem says how to write a quote mark. */
+    @Test
+    void anApostropheBeforeABraceIsHinted() throws IOException {
+        List<String> problems = Translations.problems(DROP, classes("ru", """
+                {"drop.phrase.status-from": "HTTP {status} от '{connection}'"}"""));
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.getFirst().contains("in ICU an apostrophe before a brace quotes it; write ’ or „“ or ''"), problems.toString());
+        List<String> plain = Translations.problems(DROP, classes("ru", """
+                {"drop.phrase.status-from": "HTTP {status}"}"""));
+        assertFalse(plain.getFirst().contains("apostrophe"), "no hint without an apostrophe before a brace: " + plain);
+    }
+
+    @Test
+    void aPhrasesTranslationThatIsNoIcuMessageFails() throws IOException {
+        List<String> problems = Translations.problems(DROP, classes("cs", """
+                {"drop.phrase.cut": "přerušeno {"}"""));
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.getFirst().startsWith("scheme drop, language cs, key drop.phrase.cut: "), problems.toString());
+    }
+
+    @Test
+    void aTitlesTranslationIsAShortIcuMessageWithoutArguments() throws IOException {
+        for (String bad : List.of("Ablage {count}", "Ablage {", "  ", "x".repeat(65), "Ab\nlage")) {
+            List<String> problems = Translations.problems(DROP, classes("de", new JsonObject().put("drop.title", bad).encode()));
+            assertEquals(1, problems.size(), bad + ": " + problems);
+            assertTrue(problems.getFirst().startsWith("scheme drop, language de, key drop.title: "), problems.toString());
+        }
+        assertEquals(List.of(), Translations.problems(DROP, classes("de", "{\"drop.title\": \"'{'Ablage'}'\"}")), "quoted braces are text");
+    }
+
+    @Test
+    void aKeyTheDescriptionDoesNotDeclareFails() throws IOException {
+        Description untitled = Description.of("drop", Adapter.API).forms(GOOD_FORMS).receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY)).build();
+        List<String> problems = Translations.problems(untitled, classes("cs", """
+                {"drop.title": "Odkládání", "drop.phrase.cut": "přerušeno"}"""));
+        assertEquals(List.of("scheme drop, language cs, key drop.title: the component declares no such key",
+                "scheme drop, language cs, key drop.phrase.cut: the component declares no such key"), problems);
+    }
+
+    @Test
+    void theEnglishOfTheFormsIsStillCheckedForAnAdapter() {
+        Description broken = Description.of("drop", Adapter.API).forms(FORMS).receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY)).build();
+        List<String> problems = Translations.problems(broken, Optional.empty());
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.getFirst().startsWith("scheme drop, English, key drop.field.broken.label: "), problems.toString());
     }
 
     @Test
