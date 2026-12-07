@@ -5,7 +5,7 @@
   "http.field.timeoutMs.label": "Zeitlimit (ms)",
   "http.field.timeoutMs.help": "Wie lange eine Anfrage dauern darf, in Millisekunden, einschließlich des Wartens auf eine Verbindung.",
   "http.field.poolSize.label": "Poolgröße",
-  "http.field.poolSize.help": "Wie viele Verbindungen zum Partner höchstens offen gehalten werden.",
+  "http.field.poolSize.help": "Wie viele Verbindungen zur Gegenstelle höchstens offen gehalten werden.",
   "http.field.address.label": "Adresse",
   "http.field.address.help": "Der Pfad unter dem Präfix des Adapters am HTTP-Port des Knotens, den ein Sender aufruft, etwa /orders; er muss genau übereinstimmen.",
   "http.field.path.label": "Pfad",

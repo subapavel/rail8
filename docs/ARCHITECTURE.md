@@ -18,8 +18,8 @@ Valkey (optional), and git repositories the packages are deployed from. Licence 
 | --- | --- | --- |
 | **Envelope** | One message as it moves through a flow: id, flow, step number, headers, props, keys, body, attachments. Immutable; every step returns a new one. | the message in the pipeline |
 | **Body** | The payload. A handle to bytes in a `BlobStore`; `open()` gives a fresh stream each time, so a body can be read any number of times and is never held as a byte array. | payload / main document |
-| **Headers** | Transport metadata as it arrived. Nothing is passed on to a partner unless the flow lists it in `forwardHeaders`. | HTTP headers, adapter-specific attributes |
-| **Props** | Typed values a flow keeps for itself while it runs (for example the partner a `route` chose). Never sent out. | exchange properties in CPI |
+| **Headers** | Transport metadata as it arrived. Nothing is passed on to a party unless the flow lists it in `forwardHeaders`. | HTTP headers, adapter-specific attributes |
+| **Props** | Typed values a flow keeps for itself while it runs (for example the party a `route` chose). Never sent out. | exchange properties in CPI |
 | **Keys** | Business keys (an invoice number), set by `extractKey` and indexed for search. Never sent out. | user-defined message search attributes |
 | **Step** | `Envelope apply(Envelope)`: one change to a message. | an iFlow step |
 | **Stage** | `Envelope apply(Envelope, Pipeline rest)`: a step that decides how often the rest runs (zero, once, many times). Route, filter, split and retry are stages. | router, filter, splitter |
@@ -36,26 +36,26 @@ documents:
 
 | Term | What it is |
 | --- | --- |
-| **Partner** | A company Rail8 exchanges messages with, or one's own, marked **Own company**. A whole profile: basic data, contacts, identifiers, systems, certificates, parameters, agreements. |
-| **System** | An application that sends or receives, with a **Name** (logical, in git, the same in every environment) and an **Instance name** (entered in each environment). Its key is partner and system, the partner optional: `eshop`, `acme/edi`. |
+| **Party** | A company Rail8 exchanges messages with, or one's own, marked **Own company**. A whole profile: basic data, contacts, identifiers, systems, certificates, parameters, agreements. |
+| **System** | An application that sends or receives, with a **Name** (logical, in git, the same in every environment) and an **Instance name** (entered in each environment). Its key is party and system, the party optional: `eshop`, `acme/edi`. |
 | **Connection** | How Rail8 reaches a system with one adapter: `eshop/rest`, `acme/edi/as2`. Git holds its name, its adapter type and a description; its settings are entered in each environment, or it is switched to a built-in mock. |
 | **Credential** | How a system proves itself to Rail8: a name and a password, an API key, a client certificate, an OAuth2 token. Belongs to one system; entered in the environment. |
-| **Identifier** | What a partner or a system is called inside messages: a type and a value, optionally valid in one named system. |
+| **Identifier** | What a party or a system is called inside messages: a type and a value, optionally valid in one named system. |
 | **Interface** | The description of an API or a message (OpenAPI, WSDL, OData metadata), a file of the package. |
 | **Sender, Receiver** | The two ends of a flow. The sender holds the adapter type, the settings in the flow and who may send; a send step picks its connection by name, computed, or by agreement. |
 | **Allowed senders** | Who may send to a flow: Named systems, Subscribers, By agreement. |
 | **API product, Subscription** | A set of flows offered to callers as one, composed in the environment; a system's right to call it. |
-| **Agreement, Transaction, Agreement template** | What is exchanged with a partner and how; one exchange of an agreement, switched on and off on its own; a prepared set of transactions, in git beside the flows it names. |
+| **Agreement, Transaction, Agreement template** | What is exchanged with a party and how; one exchange of an agreement, switched on and off on its own; a prepared set of transactions, in git beside the flows it names. |
 | **Interchange, Number sequence** | One EDI envelope; a counter for interchange numbers, in Postgres. |
 | **Draft, Activate** | A change saved but not yet in force; putting it in force. |
 | **Design, Configure, Monitor** | The three parts of the UI: what is in git, what an environment holds, and monitoring. |
-| **Connection administrator, Partner administrator, Message sender** | The roles of the configuration of an environment and of the entry; the first two exist, the message sender is planned (`docs/USERS-AND-ROLES.md`). |
+| **Connection administrator, Party administrator, Message sender** | The roles of the configuration of an environment and of the entry; the first two exist, the message sender is planned (`docs/USERS-AND-ROLES.md`). |
 
 From the words of SAP PO and SAP Integration Suite to these. Rail8 supports moving from both and is a copy of neither.
 
 | SAP PO and Integration Suite | Rail8 |
 | --- | --- |
-| Party | Partner |
+| Party | Party |
 | Business system, business component, communication component | System (its name) |
 | The technical name in the SLD, such as `EP1CLNT100` | The system's instance name; Rail8 has no SLD and no renaming at deploy |
 | Communication channel (PO) | A connection, whose settings are entered in the environment |
@@ -66,7 +66,7 @@ From the words of SAP PO and SAP Integration Suite to these. Rail8 supports movi
 | `SAP_Sender` and `SAP_Receiver`, the sender and receiver searched by party, component and interface | The sender and every receiver on every message |
 
 Every step and stage runs on the message's own virtual thread and may block (wait for a database,
-for a partner) without holding a platform thread. Vert.x verticles own sockets and timers and never
+for a party) without holding a platform thread. Vert.x verticles own sockets and timers and never
 run a pipeline. Clock, timers and id generation are injected, so tests run on a fake clock.
 
 The modules point one way: `rail8-api` ← `rail8-core` ← `rail8-runtime`, checked by an architecture
@@ -102,7 +102,7 @@ A flow sets `delivery.mode`:
    standby by default (`RAIL8_PG_DURABILITY=ha`).
 
 HTTP answers: 200 a reply, 202 accepted, 400 malformed or refused for good, 413 too large, 422
-invalid, 502 or 503 a partner failed (503 when worth trying again), 500 anything else.
+invalid, 502 or 503 a party failed (503 when worth trying again), 500 anything else.
 A failed run's answer carries a fixed text per status ("the message is invalid", "the receiver
 cannot be reached now", "the flow failed") and the message's id in `x-message-id`; a body the store
 cannot take is 500 "the message could not be stored". The failure's detail goes to the node's log and
@@ -157,7 +157,7 @@ There are two levels:
   `delivery.retries: {count, interval, multiplier, maxInterval}`. No thread sleeps while it waits.
   Like the retry of a message in error in PO's adapter engine, but automatic.
 
-A fault that cannot get better (malformed or invalid input, a final refusal by the partner) is not
+A fault that cannot get better (malformed or invalid input, a final refusal by the party) is not
 retried.
 
 ### Failed messages
@@ -248,7 +248,7 @@ it does not read the same file twice: once a file is delivered it is deleted or 
 delete or move failed is delivered again in a later round, and a file uploaded again is processed
 again, each as a new message. HTTP has no deduplication either.
 
-When a node dies after sending but before recording the send, the next worker sends again: partners
+When a node dies after sending but before recording the send, the next worker sends again: parties
 see a second delivery with the same `x-message-id`, by which they can drop it.
 
 **Upgrading to the stop.** The migration adds the column `work.stopped_at`. While nodes of the
@@ -260,13 +260,13 @@ with `partitionBy`, this one refuses it. Upgrade every node, then deploy such pa
 
 **Planned**
 - Deduplication only where the flow's author asks for it, by a key the author chooses.
-- What happens when a step fails, defined by the flow's author: an error message to a partner, a
+- What happens when a step fails, defined by the flow's author: an error message to a party, a
   chosen answer to the caller, or a few steps of its own (like an exception subprocess in CPI).
 - What is left in the code from replay is removed.
-- A message is done when it is sent. A partner's acknowledgement is a separate fact on it: waiting,
+- A message is done when it is sent. A party's acknowledgement is a separate fact on it: waiting,
   acknowledged, rejected or overdue. On a rejection or an overdue acknowledgement Rail8 alerts and
   shows the state; it does not send again by itself.
-- The sender and every receiver on every message: partner (may be empty), system, and the instance
+- The sender and every receiver on every message: party (may be empty), system, and the instance
   name as it held then, and what the caller proved itself with. They are written at every recording
   level, `off` included. A call between flows keeps the caller's sender (`docs/WHO-MAY-SEND.md`).
 - A number from a number sequence is given to a message once and kept with it; a retry uses the same
@@ -396,11 +396,11 @@ any work row points at that place, so the callee can read the body after the cal
 - Message history and payloads move to ClickHouse, off the message's path, kept long and searchable
   including payload content. Each flow sets what is recorded and for how long, with installation
   defaults. The `bodies` table goes away.
-- Bodies that wait long (a parked message, a partner down for days) move to S3 in the background, so
+- Bodies that wait long (a parked message, a party down for days) move to S3 in the background, so
   a node's journal stays small.
 - Valkey also serves as a distributed cache.
 - What an environment holds outside git, in Postgres: the settings of every connection (or its switch
-  to a built-in mock), a system's instance name, credentials, identifiers, partner profiles, API
+  to a built-in mock), a system's instance name, credentials, identifiers, party profiles, API
   products and subscriptions, agreements, number sequences, and whether a connection is stopped. Each
   object has a draft, the version in force and its history, kept for the audit's age and at most 1,000
   changes an object (`docs/ENVIRONMENT-CONFIGURATION.md`).
@@ -823,7 +823,7 @@ producer calls.
 - A **consumer** calls the flow's handler for every message and finishes its protocol from the
   answer: *accepted* (the message is durable; the sender may let go), *reply* (sync), or *refused*,
   either "try again" or for good.
-- A **producer** sends an envelope by streaming its body and returns the partner's reply. It sends the
+- A **producer** sends an envelope by streaming its body and returns the party's reply. It sends the
   message id as `x-message-id`. It may be retried; each try opens the body again.
 - **Back-pressure**: a flow with no room answers "try again" before anything runs; an HTTP consumer
   turns that into 503, a poller ends its round and tries later. Sends to one target system are
@@ -839,7 +839,7 @@ producer calls.
   those after it as DEBUG, and a consumer that runs again as INFO.
 
 Components today: `mock`. `http`, `direct` and `sftp` are adapters: the inputs of `http` are served
-on the node's HTTP port under `/http`, and each send of its connections ends with the partner's reply;
+on the node's HTTP port under `/http`, and each send of its connections ends with the party's reply;
 `direct` receives and sends between the flows of one node, with no connection; `sftp` reads a
 directory of its connection in rounds, at the flow's `from.schedule`, deletes or moves a file only
 once the flow took it, and sends nothing.
@@ -1036,7 +1036,7 @@ Two tools start a new adapter and run it (`docs/ADAPTERS.md`):
   key made for the run, its HTTP port on `127.0.0.1:18090`), makes its first users with
   `rail8 bootstrap` and gives the technical account `deploy` the roles `operator` and `message-bodies`,
   deploys `package/` with that account's token as the adapter's `HEAD` commit holds it (one line says so
-  when the folder differs from `HEAD`), starts a partner that echoes on `127.0.0.1:18091`, and runs the
+  when the folder differs from `HEAD`), starts a party that echoes on `127.0.0.1:18091`, and runs the
   UI with the adapter's folder as its working folder, without a login, as `deploy`, until Ctrl+C. A taken port or a missing tool
   stops it before it starts anything.
 
@@ -1062,12 +1062,12 @@ script in SAP Integration Suite works with security material.
   a day. Keys are up to 256 characters, values up to 64 KiB. The steps of one type in one package share
   their keys, and no one else sees them; entries stay across a redeploy. `remove(key)` forgets a key, and
   a load under way is not kept. On a 401 a step calls `remove(key, token)` with the token that failed,
-  exactly as `get` returned it, then `get` again, and calls the partner once more, never in a loop: the
+  exactly as `get` returned it, then `get` again, and calls the party once more, never in a loop: the
   cache forgets the key only while it still keeps that token, and leaves a load under way alone. Of K
   messages that see one token fail at once, the first forgets it and the others find the next token or
   wait for its load, so one load fetches it for the pool, as `get` loads a key once. A `get` right after
   the remove can, rarely, still return the token that failed.
-  - With Valkey, the nodes share the cache, so a partner that limits token requests sees one per
+  - With Valkey, the nodes share the cache, so a party that limits token requests sees one per
     pool. A key loads on one node at a time while that node holds the key's lock, which it renews
     every 3 s and which lapses 10 s after its node stops. A node that stalls for longer, or a Valkey
     that fails over to a replica without the lock, can let a second node load; only the load that
@@ -1102,7 +1102,7 @@ Every component ships with a mock that passes the same contract suite as the rea
 holds the suites: one for every component (delivery, stop, acknowledgement, retry, streaming of large
 bodies, deadlines, message id, the settings description its endpoints pass, a fresh consumer of an
 endpoint once the last one stopped, and no break while a consumer works or stops), one for polling
-consumers (a partner out of reach breaks the consumer and the file waits for a fresh one), and one
+consumers (a party out of reach breaks the consumer and the file waits for a fresh one), and one
 for blob stores.
 
 In `rail8 test` the testkit's in-memory adapter, the mock that passes the adapter contract suite,
@@ -1112,7 +1112,7 @@ connection values and no target, and its receive side keeps only the places of t
 input reads the queue its flow names: a case's send reaches the flow as a caller who presented
 nothing would hand it over, and where the adapter receives in rounds, `sftp` today, the case's
 `files` and `messages` wait there and the node runs its rounds at the flow's `from.schedule`. A feed
-to an adapter that listens fails its case. Its connection sends to the partner the endpoint's id or
+to an adapter that listens fails its case. Its connection sends to the party the endpoint's id or
 the connection's key names, which answers as the case's mock says: after the `delay`, it fails the
 sends `fail` names, or replies with the `reply` fixture; without one it echoes, taking the message one
 way, or, where the adapter's sends are answered, replying with the request. A `reply` on a send side
@@ -1217,7 +1217,7 @@ so it cannot act after others think it dead. A node replaced by a newer start of
 - Level 2, only after it is measured: a second copy on another node before the sender gets its answer.
   Without a reachable second node the node keeps accepting and warns. Takeover of a dead node's
   messages, and restoring missing copies.
-- What Rail8 promises partners about a second delivery when a node dies.
+- What Rail8 promises parties about a second delivery when a node dies.
 
 ## 7. Mapping
 
@@ -1550,20 +1550,20 @@ The Audit screen lists the whole audit, newest first, with each row's actor, how
 their session or token, narrowed by user, action and time. Export CSV saves every row the filters keep, read page by
 page, as a UTF-8 file with every column, up to 100,000 rows; a longer list asks for a narrower time.
 
-The Partners and Systems screens, under Configure, show what `GET /admin/systems` answers. It lists the
+The Parties and Systems screens, under Configure, show what `GET /admin/systems` answers. It lists the
 systems and connections the recorded uses name; to a caller who may read the configuration (`config.read`) it also lists
-every other system, connection and partner the configuration holds, and to the shared token and the open loopback API
-only what the uses name. Every object comes by its name, a system with its partner's name, and every use by its flow's
-and package's titles. Systems lists each system with its partner, name, instance name and description, sorted by
-partner and name, and searched by name, partner, instance name and description; a system or connection the configuration
+every other system, connection and party the configuration holds, and to the shared token and the open loopback API
+only what the uses name. Every object comes by its name, a system with its party's name, and every use by its flow's
+and package's titles. Systems lists each system with its party, name, instance name and description, sorted by
+party and name, and searched by name, party, instance name and description; a system or connection the configuration
 does not hold shows as not set, with the flows that use it. A system opens as a tab with its connections, each with its
 type (the adapter) and its state there (set, mocked, stopped or missing), never a value, and opens to its whole
 description. Where used, on a system or a connection, opens a table of the flows that can reach it, by title, and how:
 as the flow's sender or at a step. Each use names the repository its package was deployed from, so the package, the
 flow and the use link to the package's tab, the flow's tab and the flow at that step chosen, where the working folder
-holds that package's clone and the flow's file and the caller may open them; else they are plain text. Partners lists each partner by name with its description and its systems. No screen
-shows a key. A partner administrator creates a partner on Partners, and renames and describes one. A connection
-administrator renames and describes a system or a connection on the system's tab, and moves a system to another partner,
+holds that package's clone and the flow's file and the caller may open them; else they are plain text. Parties lists each party by name with its description and its systems. No screen
+shows a key. A party administrator creates a party on Parties, and renames and describes one. A connection
+administrator renames and describes a system or a connection on the system's tab, and moves a system to another party,
 chosen by name, or to none, while no deployed flow uses it; otherwise the dialog names those flows by their titles. A
 system or connection that a deployed flow uses and the environment lacks is created there from its name, and a system's
 instance name; a connection's settings come later. The node makes each key from the name.
@@ -1707,7 +1707,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/message-status-counts?from=…&to=…` | how many rows the list shows for `flow`, `key` and `step` are completed, failed, running and cancelled, with `since`: null when every number is exact, else the arrival of the oldest row counted |
 | `GET /admin/messages?key=…` | find messages by business key, each as `{id, flow}` |
 | `GET /admin/messages?flow=…&step=…` | find a flow's messages that passed a named step, newest first, each as `{id, flow}` |
-| `GET /admin/messages/{id}` | a message's steps with their times and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its partner's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, name and recording) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
+| `GET /admin/messages/{id}` | a message's steps with their times and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its party's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, name and recording) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
 | `GET /admin/messages/{id}/steps/{n}/body` | the body after step `n` |
 | `GET /admin/messages/{id}/audit` | who retried, cancelled or viewed the body of a message, and how, newest first |
 | `GET /admin/audit?user=…&action=…&from=…&to=…` | the whole audit (administrator), newest first, 50 rows a page by default and 500 at most, narrowed by a user's name, an action and a time (`from` included, `to` left out) |
@@ -1820,7 +1820,7 @@ orchestrator mounts secrets:
 
 ### Running it
 
-`deploy/compose` starts a node with Postgres, Valkey, an SFTP server and a partner
+`deploy/compose` starts a node with Postgres, Valkey, an SFTP server and a party
 that echoes, and deploys `examples/demo` from the checkout's `HEAD`, the checkout mounted as the git
 repository `rail8`. The root `docker-compose.yml` is a smaller quickstart
 (`docs/QUICKSTART.md`).
@@ -1840,8 +1840,8 @@ repository `rail8`. The root `docker-compose.yml` is a smaller quickstart
   one file per object. An export holds no secret value and no state; an import
   is a dry run, then drafts, and never deletes; a command of `rail8` does both from files
   (`docs/ENVIRONMENT-CONFIGURATION.md`).
-- Monitor has three views: Messages and Connections from the start, Interchanges with partner
-  communication. Messages are searched by sender, receiver, partner, instance name, what the caller
+- Monitor has three views: Messages and Connections from the start, Interchanges with party
+  communication. Messages are searched by sender, receiver, party, instance name, what the caller
   proved itself with, and the tester of a test message (`docs/WHO-MAY-SEND.md`).
-- Partner communication with EDI and the management of APIs are part of the platform; each design
+- Party communication with EDI and the management of APIs are part of the platform; each design
   says how a scenario of SAP PO and of SAP Integration Suite maps onto the model.

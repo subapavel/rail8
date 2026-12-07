@@ -47,7 +47,7 @@ export const HTTP_FORMS: ComponentForms = {
       type: 'integer',
       label: 'Pool size',
       labelKey: 'http.field.poolSize.label',
-      help: 'How many connections to the partner are kept open at most.',
+      help: 'How many connections to the party are kept open at most.',
       helpKey: 'http.field.poolSize.help',
       tab: 'general',
       required: false,

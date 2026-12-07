@@ -5,7 +5,7 @@
   "http.field.timeoutMs.label": "Тайм-аут (мс)",
   "http.field.timeoutMs.help": "Сколько может длиться запрос, в миллисекундах, включая ожидание соединения.",
   "http.field.poolSize.label": "Размер пула",
-  "http.field.poolSize.help": "Сколько соединений с партнёром держится открытыми самое большее.",
+  "http.field.poolSize.help": "Сколько соединений со стороной держится открытыми самое большее.",
   "http.field.address.label": "Адрес",
   "http.field.address.help": "Путь под префиксом адаптера на HTTP-порту узла, который вызывает Sender, например /orders; должен совпадать точно.",
   "http.field.path.label": "Путь",

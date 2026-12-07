@@ -143,7 +143,7 @@ public final class HttpAdapter implements Receives, Sends {
     static final Field<Long> TIMEOUT_MS = Field.integer("timeoutMs", "Timeout (ms)", "How long a request may take, in milliseconds, waiting for a connection included.")
             .range(1, Integer.MAX_VALUE).byDefault(30_000).out();
     /** How many connections the client keeps open to the partner. It has a default, so it is always set. */
-    static final Field<Long> POOL_SIZE = Field.integer("poolSize", "Pool size", "How many connections to the partner are kept open at most.")
+    static final Field<Long> POOL_SIZE = Field.integer("poolSize", "Pool size", "How many connections to the party are kept open at most.")
             .range(1, Integer.MAX_VALUE).byDefault(8).out();
     /** A send step's path under the connection's url. Optional, so a send reads it with {@code find}. */
     static final Field<String> SEND_PATH = Field.text("path", "Path", "The path a send goes to, joined to the path of the connection's URL, such as /orders. "

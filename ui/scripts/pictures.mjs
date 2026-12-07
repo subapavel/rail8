@@ -167,7 +167,7 @@ const systemAction = (action) => (page) => shown(page).getByRole('button', { nam
 const connectionAction = (text, action) => (page) =>
   shown(page).getByRole('table', { name: /^(Connections|Spojení)$/ }).getByRole('row').filter({ hasText: text }).getByRole('button', { name: action, exact: true }).click();
 /** Opens Partners as someone who may write the partners. */
-const partnersWriting = [visit('config'), menu('Partners')];
+const partnersWriting = [visit('config'), menu('Parties')];
 /** Opens billing. */
 const billing = systemOf('Billing', 'BILLING-DEV');
 /** Opens billing, as someone who may write the systems. */
@@ -344,18 +344,18 @@ const SCENES = {
   'systems-cs': [visit('developer'), menu('Systems'), speak('Čeština')],
   'systems-empty': [emptyAs('developer'), menu('Systems')],
   'systems-empty-cs': [emptyAs('developer'), menu('Systems'), speak('Čeština')],
-  'partners-empty': [emptyAs('developer'), menu('Partners')],
-  'partners-empty-cs': [emptyAs('developer'), menu('Partners'), speak('Čeština')],
+  'partners-empty': [emptyAs('developer'), menu('Parties')],
+  'partners-empty-cs': [emptyAs('developer'), menu('Parties'), speak('Čeština')],
   partners: partnersWriting,
   'partners-cs': [...partnersWriting, speak('Čeština')],
-  'partner-new': [...partnersWriting, press('New partner'), fill('Name', 'Umbrella Corporation'), fill('Description', 'Our new partner for spare parts.')],
-  'partner-new-cs': [...partnersWriting, speak('Čeština'), press('Nový partner'), fill('Název', 'Umbrella Corporation'), fill('Popis', 'Náš nový partner pro náhradní díly.')],
-  'partner-edit': [...partnersWriting, (page) => shown(page).getByRole('table', { name: 'Partners' }).getByRole('row').filter({ hasText: 'Initech' }).getByRole('button', { name: 'Edit', exact: true }).click()],
-  'partner-edit-cs': [...partnersWriting, speak('Čeština'), (page) => shown(page).getByRole('table', { name: 'Partneři' }).getByRole('row').filter({ hasText: 'Initech' }).getByRole('button', { name: 'Upravit', exact: true }).click()],
+  'partner-new': [...partnersWriting, press('New party'), fill('Name', 'Umbrella Corporation'), fill('Description', 'Our new party for spare parts.')],
+  'partner-new-cs': [...partnersWriting, speak('Čeština'), press('Nová protistrana'), fill('Název', 'Umbrella Corporation'), fill('Popis', 'Naše nová protistrana pro náhradní díly.')],
+  'partner-edit': [...partnersWriting, (page) => shown(page).getByRole('table', { name: 'Parties' }).getByRole('row').filter({ hasText: 'Initech' }).getByRole('button', { name: 'Edit', exact: true }).click()],
+  'partner-edit-cs': [...partnersWriting, speak('Čeština'), (page) => shown(page).getByRole('table', { name: 'Protistrany' }).getByRole('row').filter({ hasText: 'Initech' }).getByRole('button', { name: 'Upravit', exact: true }).click()],
   'system-edit': [...acmeErpWriting, systemAction('Edit')],
   'system-edit-cs': [...acmeErpWriting, speak('Čeština'), systemAction('Upravit')],
-  'system-move': [...globexErp, systemAction('Edit'), list('Partner')],
-  'system-move-cs': [...globexErp, speak('Čeština'), systemAction('Upravit'), list('Partner')],
+  'system-move': [...globexErp, systemAction('Edit'), list('Party')],
+  'system-move-cs': [...globexErp, speak('Čeština'), systemAction('Upravit'), list('Protistrana')],
   'system-create': [...directory, systemAction('Create'), fill('Name', 'Staff directory'), fill('Instance name', 'LDAP-DEV')],
   'system-create-cs': [...directory, speak('Čeština'), systemAction('Vytvořit'), fill('Název', 'Adresář zaměstnanců'), fill('Název instance', 'LDAP-DEV')],
   'connection-edit': [...billingWriting, connectionAction('Archive', 'Edit')],
