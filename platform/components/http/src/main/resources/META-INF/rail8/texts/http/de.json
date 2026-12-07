@@ -1,4 +1,5 @@
 {
+  "http.title": "HTTP",
   "http.field.url.label": "URL",
   "http.field.url.help": "Die http- oder https-URL, an die Anfragen gesendet werden: Schema, Host, Port und ein Pfadpräfix, etwa https://partner.example/api. Ohne Benutzernamen und Passwort.",
   "http.field.timeoutMs.label": "Zeitlimit (ms)",

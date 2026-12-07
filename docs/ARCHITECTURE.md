@@ -749,12 +749,22 @@ producer calls.
   its screens from them. A hidden field is never required, and the empty string is no value.
   Forms that cannot be built, or are null, refuse the node's start, naming their owner; so does a
   plugin's component of the scheme `rail8` or `step`, or of one that starts `rail8.` or `step.`:
-  the platform's own texts and the steps' are keyed under them. A component's jar may carry its
-  translations of those texts, `META-INF/rail8/texts/<scheme>/<language>.json`, and the platform's
-  own are in the runtime's jar under `rail8`; the node reads them as it builds its components,
-  leaves out a bad file with a WARNING, and serves each at
-  `GET /admin/components/<scheme>/texts/<language>`. The UI lays them over the English. A form that describes nothing
-  (`Settings.NONE`) takes every key the other form does not.
+  the platform's own texts and the steps' are keyed under them. An adapter's description also
+  declares its own texts beside its forms: its title, the name people read for it, under
+  `<type>.title`, and each phrase it says, a code and its English template, under
+  `<type>.phrase.<code>`; `build()` refuses a title or template a screen could not show, and
+  `say(code, ...)` makes the declared phrase. A title is plain text; a template is in the phrase
+  syntax, `{name}` placeholders with every other character literal; a translation of either is an
+  ICU message, in which an apostrophe before a brace quotes it. An adapter without a title loads
+  with one WARNING naming its type and jar, and adapters that share a title with one WARNING per
+  title. A component's jar may carry its translations of those texts,
+  `META-INF/rail8/texts/<scheme>/<language>.json`, and the platform's own are in the runtime's jar
+  under `rail8`; the node reads them as it builds its components, leaves out a bad file with a
+  WARNING, leaves out alone a key its component does not declare, with one WARNING per file, and
+  serves each at `GET /admin/components/<scheme>/texts/<language>`. The UI lays them over the
+  English. A form that describes nothing (`Settings.NONE`) takes every key the other form does not.
+  None of this is read on a message's path: the node reads the description and the files once, at
+  load.
 - **An endpoint file of `schemaVersion: 1`** is one use of the forms. The node splits its config, the
   environment's overlay applied: the connection form's fields become a `Connection` whose key is the
   endpoint's id (a secret field's value a `Secret` handle, read by the adapter through
@@ -1633,7 +1643,8 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
   phrase, scrubbed, and its stamp. `FailureCode` lists the platform's failure codes: one
   `cannot-serve-<reason>` for each reason a connection cannot serve a send, and one for each
   reason a run or a built-in step fails. The HTTP, SFTP and Direct adapters say their failures as
-  their own phrases. Each English is the text the failure had before it carried a phrase.
+  their own phrases, each declared on their description. Each English is the text the failure had
+  before it carried a phrase.
 - A login, `POST /admin/sessions {name, password}`, gives a session of 12 hours that ends after 2
   hours without a request, at its logout, at a block of its user, at a reset of the password, at the
   user's own password change (the other sessions) and at an administrator's end of the user's
@@ -1685,7 +1696,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/pool/packages` | the pool's records and what each node of the pool runs |
 | `GET /admin/nodes` | each node of the pool, `up` while its lease holds or `lease-ended` once it ended unreleased (it has fenced itself), and the packages a node that is up runs other than the pool's records, with why its install was refused; a node that left is not listed |
 | `GET /admin/targets`, `GET /admin/flows/{flow}/cpu` | limits per target system, CPU by step |
-| `GET /admin/components` | the components the node serves, their forms (format 2), and the exchange each adapter receives (`receiveExchange`: `oneWay`, `requestReply`, `both`, or null), which decides the delivery modes a flow on it may use, and how it receives (`receiveMode`: `listens`, `connection`, `rounds`, or null), which decides whether a flow on it gives a schedule |
+| `GET /admin/components` | the components the node serves, each adapter's English `title` and the key of its translations, `titleKey` (both null for an adapter without a title and for a legacy component), their forms (format 2), and the exchange each adapter receives (`receiveExchange`: `oneWay`, `requestReply`, `both`, or null), which decides the delivery modes a flow on it may use, and how it receives (`receiveMode`: `listens`, `connection`, `rounds`, or null), which decides whether a flow on it gives a schedule |
 | `GET /admin/components/{scheme}/texts/{language}` | the translations an adapter carries of the texts it declares, or the platform's own under `rail8`, into one language |
 | `GET /admin/steps` | the step types of the node's modules and plugins, each with its `configSchema`, sorted by type |
 | `GET /admin/modules` | the loaded modules and plugins, each with its version, api, SHA-256, where it came from and what it brings (part 5) |

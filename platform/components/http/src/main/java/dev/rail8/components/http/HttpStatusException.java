@@ -17,6 +17,11 @@ import org.jspecify.annotations.Nullable;
  */
 public final class HttpStatusException extends RuntimeException implements Fault, Phrased {
 
+    /** The template of the phrase {@code status}, which the adapter declares. */
+    static final String STATUS = "HTTP {status}";
+    /** The template of the phrase {@code status-from}, which the adapter declares. */
+    static final String STATUS_FROM = "HTTP {status} from {connection}";
+
     private final int status;
     private final transient @Nullable Phrase phrase;
 
@@ -34,8 +39,8 @@ public final class HttpStatusException extends RuntimeException implements Fault
     /** The phrase of a status {@code status} answered through {@code connection}, which may be null or empty. */
     static Phrase phrase(int status, String connection) {
         return connection == null || connection.isEmpty()
-                ? Phrase.of("status", "HTTP {status}", "status", status)
-                : Phrase.of("status-from", "HTTP {status} from {connection}", "status", status, "connection", Ref.connection(connection));
+                ? Phrase.of("status", STATUS, "status", status)
+                : Phrase.of("status-from", STATUS_FROM, "status", status, "connection", Ref.connection(connection));
     }
 
     public int status() { return status; }

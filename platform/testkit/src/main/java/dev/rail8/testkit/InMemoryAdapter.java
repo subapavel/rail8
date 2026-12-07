@@ -84,7 +84,7 @@ public final class InMemoryAdapter implements Receives, Sends {
 
     /** An in-memory adapter whose callers present {@code kinds}. */
     public InMemoryAdapter(CredentialKind... kinds) {
-        this(Description.of("memory", Adapter.API).forms(FORMS)
+        this(Description.of("memory", Adapter.API).title("In memory").forms(FORMS)
                 .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).presents(kinds)).send(SendSide.of(Exchange.BOTH)).build(), QUEUE, PARTNER);
     }
 

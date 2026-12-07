@@ -1,4 +1,5 @@
 {
+  "webhook.title": "Webhook",
   "webhook.field.url.label": "URL",
   "webhook.field.url.help": "URL, на который отправляется каждое сообщение, например https://partner.example/hook. Без имени пользователя и пароля.",
   "webhook.field.timeoutMs.label": "Тайм-аут (мс)",
@@ -6,5 +7,6 @@
   "webhook.field.address.label": "Адрес",
   "webhook.field.address.help": "Путь под префиксом адаптера на HTTP-порту узла, который вызывает Sender, например /orders; должен совпадать точно.",
   "webhook.field.path.label": "Путь",
-  "webhook.field.path.help": "Путь, добавляемый к URL для сообщений этого потока, например /orders; без него сообщения отправляются на сам URL."
+  "webhook.field.path.help": "Путь, добавляемый к URL для сообщений этого потока, например /orders; без него сообщения отправляются на сам URL.",
+  "webhook.phrase.status-from": "HTTP {status} от {connection}"
 }

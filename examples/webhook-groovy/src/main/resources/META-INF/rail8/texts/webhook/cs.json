@@ -1,4 +1,5 @@
 {
+  "webhook.title": "Webhook",
   "webhook.field.url.label": "URL",
   "webhook.field.url.help": "URL, na kterou se posílá každá zpráva, například https://partner.example/hook. Bez uživatelského jména a hesla.",
   "webhook.field.timeoutMs.label": "Časový limit (ms)",
@@ -6,5 +7,6 @@
   "webhook.field.address.label": "Adresa",
   "webhook.field.address.help": "Cesta pod předponou adaptéru na portu HTTP uzlu, kterou volá Sender, například /orders; musí se shodovat přesně.",
   "webhook.field.path.label": "Cesta",
-  "webhook.field.path.help": "Cesta přidaná k URL pro zprávy tohoto toku, například /orders; bez ní se zprávy posílají přímo na URL."
+  "webhook.field.path.help": "Cesta přidaná k URL pro zprávy tohoto toku, například /orders; bez ní se zprávy posílají přímo na URL.",
+  "webhook.phrase.status-from": "HTTP {status} z {connection}"
 }

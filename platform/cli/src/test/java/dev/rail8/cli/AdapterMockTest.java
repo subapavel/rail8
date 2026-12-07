@@ -59,6 +59,8 @@ class AdapterMockTest {
                     Map.of(Direction.IN, Forms.Reach.CONNECTION, Direction.OUT, Forms.Reach.CONNECTION)))
             .receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY).place(DIR, PATTERN))
             .send(SendSide.of(Exchange.REQUEST_REPLY).target(URL))
+            .title("Files")
+            .phrase("too-old", "the file {file} is too old")
             .build();
 
     /** The same adapter, its sends taken one way. */
@@ -110,6 +112,8 @@ class AdapterMockTest {
         assertEquals(Exchange.REQUEST_REPLY, described.send().orElseThrow().exchange(), "the sends exchange as the adapter's");
         assertEquals(List.of(PATTERN), described.receive().orElseThrow().placeFields(), "only the places of the flow form");
         assertEquals(Mode.ROUNDS, described.receive().orElseThrow().mode(), "the receive mode as the adapter's");
+        assertEquals(REAL.title(), described.title(), "the title as the adapter's");
+        assertEquals(REAL.phrases(), described.phrases(), "the phrases as the adapter's");
         assertTrue(standIn(REAL).rounds(), "a stand-in of an adapter in rounds receives in rounds");
     }
 

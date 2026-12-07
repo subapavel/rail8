@@ -115,13 +115,26 @@ public final class DirectAdapter implements Receives, Sends {
             Map.of(Direction.IN, Forms.Reach.NO_CONNECTION, Direction.OUT, Forms.Reach.NO_CONNECTION));
 
     /**
-     * What the adapter is: its forms, a receive side whose inputs listen on their internal address and answer with the flow's
-     * reply or take the message one way, and a send side that calls the flow serving the step's address.
+     * What the adapter is: its title, its forms, a receive side whose inputs listen on their internal address and answer with
+     * the flow's reply or take the message one way, a send side that calls the flow serving the step's address, and every
+     * phrase it says.
      */
     static final Description DESCRIPTION = Description.of(TYPE, Adapter.API)
+            .title("Direct call")
             .forms(FORMS)
             .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).internal(ADDRESS))
             .send(SendSide.of(Exchange.BOTH).internal(ADDRESS))
+            .phrase("address-taken", "the direct address {address} is served by the flow {flow} already")
+            .phrase("address-form", "flow '{flow}', step '{step}': the setting '{setting}' must be a path such as /orders, "
+                    + "of at most 256 characters, was {address}")
+            .phrase("depth-unreadable", "message {message}: the prop {prop} is not a whole number of calls from 0 to {max}, was {depth}")
+            .phrase("too-deep", "message {message} would call {address} {depth} calls deep, more than the {max} a chain of calls may go")
+            .phrase("deadline-passed", "deadline passed: message {message} not sent")
+            .phrase("not-served", "no flow serves the direct address {address}")
+            .phrase("call-cut", "deadline passed: the call was cut")
+            .phrase("body-too-large", "a body of {size} bytes is above the {max} the flow {flow} takes")
+            .phrase("callee-nacked", "message {message} of the called flow: {reason}")
+            .phrase("callee-failed", "message {message} of the called flow failed: {failure}")
             .build();
 
     /** The input serving each address, with its flow. */
@@ -146,7 +159,7 @@ public final class DirectAdapter implements Receives, Sends {
             public Future<Void> start() {
                 InputScope holder = served.putIfAbsent(address, input);
                 if (holder != null && holder != input) {
-                    return Future.failedFuture(new AddressTaken(Phrase.of("address-taken", "the direct address {address} is served by the flow {flow} already",
+                    return Future.failedFuture(new AddressTaken(DESCRIPTION.say("address-taken",
                             "address", address, "flow", Ref.flow(holder.flow()))));
                 }
                 return Future.succeededFuture();
@@ -180,22 +193,19 @@ public final class DirectAdapter implements Receives, Sends {
     private Future<Envelope> call(Envelope out, Use use, Dispatch message, Timer timer) {
         String address = use.find(ADDRESS);
         if (address == null || !ADDRESS_FORM.matcher(address).matches()) {
-            return Future.failedFuture(new CallFailed(Fault.Kind.INVALID, Phrase.of("address-form", "flow '{flow}', step '{step}': the setting '{setting}' "
-                    + "must be a path such as /orders, of at most 256 characters, was {address}", "flow", Ref.flow(use.flow()), "step", use.step(),
+            return Future.failedFuture(new CallFailed(Fault.Kind.INVALID, DESCRIPTION.say("address-form", "flow", Ref.flow(use.flow()), "step", use.step(),
                     "setting", Ref.setting(ADDRESS.name()), "address", String.valueOf(address)), null));
         }
         Object stamped = out.props().asMap().get(DEPTH);
         Integer depth = depth(stamped);
         if (depth == null) {
-            return Future.failedFuture(new NackException(Phrase.of("depth-unreadable", "message {message}: the prop {prop} is not a whole number "
-                    + "of calls from 0 to {max}, was {depth}", "message", out.id(), "prop", DEPTH, "max", MAX_DEPTH, "depth", Phrase.quote(String.valueOf(stamped))), false));
+            return Future.failedFuture(new NackException(DESCRIPTION.say("depth-unreadable", "message", out.id(), "prop", DEPTH, "max", MAX_DEPTH, "depth", Phrase.quote(String.valueOf(stamped))), false));
         }
         if (depth > MAX_DEPTH) {
-            return Future.failedFuture(new NackException(Phrase.of("too-deep", "message {message} would call {address} {depth} calls deep, more than "
-                    + "the {max} a chain of calls may go", "message", out.id(), "address", address, "depth", depth, "max", MAX_DEPTH), false));
+            return Future.failedFuture(new NackException(DESCRIPTION.say("too-deep", "message", out.id(), "address", address, "depth", depth, "max", MAX_DEPTH), false));
         }
         if (!message.deadline().remaining().isPositive()) {
-            return Future.failedFuture(new NackException(Phrase.of("deadline-passed", "deadline passed: message {message} not sent", "message", out.id()), true));
+            return Future.failedFuture(new NackException(DESCRIPTION.say("deadline-passed", "message", out.id()), true));
         }
         InputScope callee = served.get(address);
         if (callee == null) return notServed(address);
@@ -242,7 +252,7 @@ public final class DirectAdapter implements Receives, Sends {
     }
 
     private static Future<Envelope> notServed(String address) {
-        return Future.failedFuture(new NackException(Phrase.of("not-served", "no flow serves the direct address {address}", "address", address), true));
+        return Future.failedFuture(new NackException(DESCRIPTION.say("not-served", "address", address), true));
     }
 
     /**
@@ -255,7 +265,7 @@ public final class DirectAdapter implements Receives, Sends {
             if (outcome.future().isComplete()) return;
             Duration left = message.deadline().remaining();
             if (left.isPositive()) armed.set(timer.schedule(left, reread[0]));
-            else outcome.tryFail(new NackException(Phrase.of("call-cut", "deadline passed: the call was cut"), true));
+            else outcome.tryFail(new NackException(DESCRIPTION.say("call-cut"), true));
         };
         reread[0].run();
     }
@@ -265,7 +275,7 @@ public final class DirectAdapter implements Receives, Sends {
         if (done.failed()) {
             Throwable failed = done.cause();
             if (failed instanceof BodyNotTaken notTaken && notTaken.getCause() instanceof BodyTooLargeException tooLarge) {
-                return Future.failedFuture(new NackException(Phrase.of("body-too-large", "a body of {size} bytes is above the {max} the flow {flow} takes",
+                return Future.failedFuture(new NackException(DESCRIPTION.say("body-too-large",
                         "size", tooLarge.size(), "max", callee.maxBodyBytes(), "flow", Ref.flow(callee.flow())), false));
             }
             if (failed instanceof Refused refused && refused.reason() == Refused.Reason.BUSY) return notServed(callee.get(ADDRESS));
@@ -294,14 +304,14 @@ public final class DirectAdapter implements Receives, Sends {
             }
         }
         if (decides instanceof NackException nack) {
-            NackException rebuilt = new NackException(caused(Phrase.of("callee-nacked", "message {message} of the called flow: {reason}",
+            NackException rebuilt = new NackException(caused(DESCRIPTION.say("callee-nacked",
                     "message", calleeId, "reason", Phrase.quote(nack.reason())), nack), nack.retryable());
             rebuilt.initCause(failed);
             return rebuilt;
         }
         Fault.Kind kind = decides instanceof Fault f ? f.kind() : Fault.Kind.INTERNAL;
         Throwable what = decides == null ? failed : decides;
-        return new CallFailed(kind, caused(Phrase.of("callee-failed", "message {message} of the called flow failed: {failure}",
+        return new CallFailed(kind, caused(DESCRIPTION.say("callee-failed",
                 "message", calleeId, "failure", Phrase.quote(String.valueOf(what))), what), failed);
     }
 

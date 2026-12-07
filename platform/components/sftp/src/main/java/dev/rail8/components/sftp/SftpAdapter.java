@@ -145,12 +145,22 @@ public final class SftpAdapter implements Receives {
     static final Field<String> ERROR_DIR = Field.text("errorDir", "Error directory", "The directory a refused file is moved to; none: it stays and is not "
             + "taken again.").tab(POLLING).in();
 
-    /** The adapter's description: its connection holds the server, the login and the timeouts; its flow which files a round takes. */
+    /** The start of every phrase that refuses an input's start, naming the input. */
+    static final String REFUSED_INPUT = "input {input}: ";
+
+    /**
+     * The adapter's description: its title; its connection holds the server, the login and the timeouts; its flow which files a
+     * round takes; and every phrase it says.
+     */
     public static final Description DESCRIPTION = Description.of("sftp", Adapter.API)
+            .title("SFTP")
             .forms(new Forms(Settings.of(HOST, PORT, USER, PASSWORD, PRIVATE_KEY, HOST_KEY, CONNECT_TIMEOUT, IO_TIMEOUT).exactlyOne("password", "privateKey"),
                     Settings.of(DIR, GLOB, MAX_FILES, MIN_AGE, AFTER_SUCCESS, MOVE_TO, ERROR_DIR),
                     Map.of(Direction.IN, Forms.Reach.CONNECTION)))
             .receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY).place(DIR, GLOB))
+            .phrase("user-beside-credentials", REFUSED_INPUT + "the setting '{setting}' is given by the credentials of '{secret}'; leave it out")
+            .phrase("user-required", REFUSED_INPUT + "the setting '{setting}' is required")
+            .phrase("move-to-required", REFUSED_INPUT + "the setting '{setting}' is required when {field} is {value}")
             .build();
 
     static {
@@ -223,10 +233,10 @@ public final class SftpAdapter implements Receives {
             boolean credentials = password != null && password.kind() == Secret.Kind.CREDENTIALS;   // its kind, which is no read
             String named = input.find(USER);
             if (credentials && named != null) {
-                throw refused("user-beside-credentials", "the setting '{setting}' is given by the credentials of '{secret}'; leave it out",
+                throw refused("user-beside-credentials",
                         "setting", Ref.setting(USER.name()), "secret", Ref.setting(PASSWORD.name()));
             }
-            if (!credentials && named == null) throw refused("user-required", "the setting '{setting}' is required", "setting", Ref.setting(USER.name()));
+            if (!credentials && named == null) throw refused("user-required", "setting", Ref.setting(USER.name()));
             this.user = named;
             this.privateKey = input.find(PRIVATE_KEY);
             this.hostKey = input.get(HOST_KEY);
@@ -237,7 +247,7 @@ public final class SftpAdapter implements Receives {
             boolean move = "move".equals(input.get(AFTER_SUCCESS));
             this.moveTo = move ? input.find(MOVE_TO) : null;
             if (move && moveTo == null) {
-                throw refused("move-to-required", "the setting '{setting}' is required when {field} is {value}", "setting", Ref.setting(MOVE_TO.name()),
+                throw refused("move-to-required", "setting", Ref.setting(MOVE_TO.name()),
                         "field", Ref.setting(AFTER_SUCCESS.name()), "value", Ref.choice(AFTER_SUCCESS.name(), "move"));
             }
             this.errorDir = input.find(ERROR_DIR);
@@ -246,11 +256,11 @@ public final class SftpAdapter implements Receives {
             this.presented = new Presented.Nothing(Presented.Via.of(host, true));
         }
 
-        /** The start refused: {@code what} said of this input, with the arguments of its placeholders as pairs. */
-        private StartRefused refused(String code, String what, Object... pairs) {
+        /** The start refused: the phrase {@code code} said of this input, with the arguments of its own placeholders as pairs. */
+        private StartRefused refused(String code, Object... pairs) {
             Object[] args = Arrays.copyOf(new Object[] {"input", input.key()}, 2 + pairs.length);
             System.arraycopy(pairs, 0, args, 2, pairs.length);
-            return new StartRefused(Phrase.of(code, "input {input}: " + what, args));
+            return new StartRefused(DESCRIPTION.say(code, args));
         }
 
         @Override

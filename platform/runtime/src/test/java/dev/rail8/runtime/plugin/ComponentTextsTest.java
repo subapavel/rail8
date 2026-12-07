@@ -1,5 +1,10 @@
 package dev.rail8.runtime.plugin;
 
+import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.Description;
+import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.Mode;
+import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.settings.Choice;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
@@ -34,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * A component's translations are the files {@code META-INF/rail8/texts/<scheme>/<language>.json} where its class comes from,
  * a jar or a directory of classes; a file that breaks a rule is left out with a WARNING naming it and why, and the rest are
- * still read.
+ * still read; a key its component does not declare is left out alone, with one WARNING per file.
  */
 class ComponentTextsTest {
 
@@ -85,6 +90,42 @@ class ComponentTextsTest {
                 ComponentTexts.declared(Forms.PLATFORM, new Forms(Settings.NONE, Settings.NONE, Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))));
     }
 
+    /** An adapter declares its forms' keys, its title's when it has one, and one key per phrase, each derived from its type. */
+    @Test
+    void theKeysOfAnAdapterAreItsFormsTitleAndPhrases() {
+        Description.Builder drop = Description.of("drop", Adapter.API).forms(FORMS)
+                .receive(ReceiveSide.of(Mode.LISTENS, Exchange.ONE_WAY));
+        Set<String> forms = ComponentTexts.declared("drop", FORMS);
+        assertEquals(forms, ComponentTexts.declared(drop.build()), "no title, no phrases: the forms' keys alone");
+        Set<String> all = new java.util.HashSet<>(forms);
+        all.addAll(Set.of("drop.title", "drop.phrase.cut", "drop.phrase.status-from"));
+        assertEquals(all, ComponentTexts.declared(drop.title("Drop").phrase("cut", "cut").phrase("status-from", "HTTP {status} from {connection}").build()));
+    }
+
+    /**
+     * A key the component does not declare is left out of its file alone: the file's other keys are kept, and one WARNING per
+     * file names the file, at most 16 such keys and how many more there are.
+     */
+    @Test
+    void anUndeclaredKeyIsLeftOutAloneWithOneWarningPerFile() throws IOException {
+        StringBuilder many = new StringBuilder("{\"drop.field.host.label\": \"Server\"");
+        for (int i = 0; i < 20; i++) many.append(", \"drop.phrase.gone").append(i).append("\": \"pryč\"");
+        Path at = classes(Map.of(
+                "META-INF/rail8/texts/drop/cs.json", many.append("}").toString(),
+                "META-INF/rail8/texts/drop/de.json", "{\"drop.title\": \"Ablage\", \"drop.field.host.label\": \"Server\"}"));
+        Map<String, JsonObject> read = ComponentTexts.bundles("drop", at, ComponentTexts.declared("drop", FORMS));
+        assertEquals(Set.of("cs", "de"), read.keySet(), "both files are kept");
+        assertEquals(new JsonObject().put("drop.field.host.label", "Server"), read.get("cs"));
+        assertEquals(new JsonObject().put("drop.field.host.label", "Server"), read.get("de"));
+        List<String> warnings = warnings();
+        assertEquals(2, warnings.size(), warnings.toString());
+        String cs = warnings.stream().filter(w -> w.contains("drop/cs.json")).findFirst().orElseThrow();
+        assertTrue(cs.contains("'drop.phrase.gone0'") && cs.contains("'drop.phrase.gone15'") && !cs.contains("'drop.phrase.gone16'")
+                && cs.contains("and 4 more"), cs);
+        String de = warnings.stream().filter(w -> w.contains("drop/de.json")).findFirst().orElseThrow();
+        assertTrue(de.contains("declares no key 'drop.title'") && !de.contains("more"), de);
+    }
+
     @Test
     void eachLanguageOfADirectoryOfClassesIsReadAndAnotherSchemesAreNot() throws IOException {
         Path at = classes(Map.of(
@@ -116,8 +157,9 @@ class ComponentTextsTest {
     }
 
     /**
-     * A file over 256 KiB, one that is not a flat object of strings, one with a key the component does not declare and one
-     * whose name is no language are each left out with a WARNING naming the file and why; the good one is still read.
+     * A file over 256 KiB, one that is not a flat object of strings and one whose name is no language are each left out with a
+     * WARNING naming the file and why; the good one is still read, and so are those that hold only keys the component does not
+     * declare, without those keys.
      */
     @Test
     void aBadFileIsLeftOutWithAWarningAndTheOthersAreStillRead() throws IOException {
@@ -131,7 +173,9 @@ class ComponentTextsTest {
                 "META-INF/rail8/texts/drop/it.json", "{\"rail8.tab.general\": \"Generale\"}",
                 "META-INF/rail8/texts/drop/cz_CZ.json", "{\"drop.field.host.label\": \"Server\"}"));
         Map<String, JsonObject> read = ComponentTexts.bundles("drop", at, ComponentTexts.declared("drop", FORMS));
-        assertEquals(Set.of("cs"), read.keySet(), "only the good file");
+        assertEquals(Set.of("cs", "pl", "it"), read.keySet(), "the good file, and those whose only fault is a key not declared");
+        assertEquals(new JsonObject(), read.get("pl"));
+        assertEquals(new JsonObject(), read.get("it"));
         List<String> warnings = warnings();
         assertEquals(6, warnings.size(), warnings.toString());
         assertTrue(warnings.stream().anyMatch(w -> w.contains("drop/de.json") && w.contains("over " + ComponentTexts.MAX_BYTES + " bytes")), warnings.toString());

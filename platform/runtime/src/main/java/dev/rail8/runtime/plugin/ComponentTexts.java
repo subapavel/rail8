@@ -1,6 +1,7 @@
 package dev.rail8.runtime.plugin;
 
 import dev.rail8.api.Component;
+import dev.rail8.api.adapter.Description;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
@@ -36,16 +37,19 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * The translations of the texts each component declares for its forms, and of the platform's own, read once, when the node
- * builds its components. A component's translations are files of the jar, or the directory of classes, its class comes from:
- * {@code META-INF/rail8/texts/<scheme>/<language>.json}, each one flat JSON object of the component's text keys to ICU
- * messages. The platform's own, the keys under {@value Forms#PLATFORM}, are files of the same form in this module's jar, under
- * {@code META-INF/rail8/texts/rail8/}.
+ * The translations of the texts each component declares, and of the platform's own, read once, when the node builds its
+ * components. A component declares the texts of its forms; an adapter also its title, {@code <type>.title}, and each phrase it
+ * says, {@code <type>.phrase.<code>}. A component's translations are files of the jar, or the directory of classes, its class
+ * comes from: {@code META-INF/rail8/texts/<scheme>/<language>.json}, each one flat JSON object of the component's text keys to
+ * ICU messages. The platform's own, the keys under {@value Forms#PLATFORM}, are files of the same form in this module's jar,
+ * under {@code META-INF/rail8/texts/rail8/}.
  *
  * <p>At most {@value #MAX_BUNDLES} files a scheme are read, in name order. A file is left out, with a WARNING naming it and
  * why, when its name is no language of {@link #LANGUAGE} followed by {@code .json}, when it is over {@value #MAX_BYTES} bytes,
- * is no UTF-8, is not one flat JSON object of strings, or holds a key its component does not declare. Its component still
- * loads and shows its English. No message is parsed as ICU: the contract suite and the UI do that.
+ * is no UTF-8, or is not one flat JSON object of strings. A key its component does not declare is left out alone: the rest of
+ * the file is kept, and one WARNING per file names at most {@value #MAX_NAMED} such keys and how many more there are. A
+ * component still loads and shows its English where it has no translation. No message is parsed as ICU: the contract suite
+ * and the UI do that.
  *
  * @since 0.4
  */
@@ -59,6 +63,8 @@ public final class ComponentTexts {
     public static final Pattern LANGUAGE = Pattern.compile("[a-z]{2,3}(-[A-Z]{2})?");
     /** Where the files of a scheme are, under the root of a jar or a directory of classes: this, the scheme and a slash. */
     static final String ROOT = "META-INF/rail8/texts/";
+    /** The most keys one WARNING names of a file's keys its component does not declare. */
+    static final int MAX_NAMED = 16;
 
     private static final System.Logger LOG = System.getLogger(ComponentTexts.class.getName());
     /** The keys of the platform's own texts: those of its common tabs. */
@@ -78,8 +84,11 @@ public final class ComponentTexts {
      */
     public static ComponentTexts read(Map<String, Component> components) {
         Map<String, Map<String, JsonObject>> all = new HashMap<>();
-        components.forEach((scheme, component) -> all.put(scheme, location(component instanceof AdapterComponent a ? a.adapterClass() : component.getClass())
-                .map(at -> bundles(scheme, at, declared(scheme, component.forms()))).orElse(Map.of())));
+        components.forEach((scheme, component) -> {
+            Set<String> declared = component instanceof AdapterComponent a ? declared(a.description()) : declared(scheme, component.forms());
+            all.put(scheme, location(component instanceof AdapterComponent a ? a.adapterClass() : component.getClass())
+                    .map(at -> bundles(scheme, at, declared)).orElse(Map.of()));
+        });
         all.put(Forms.PLATFORM, location(ComponentTexts.class).map(at -> bundles(Forms.PLATFORM, at, PLATFORM_KEYS)).orElse(Map.of()));
         return new ComponentTexts(Map.copyOf(all));
     }
@@ -118,6 +127,17 @@ public final class ComponentTexts {
         return Collections.unmodifiableSet(keys);
     }
 
+    /**
+     * The text keys the adapter {@code d} describes declares: those of its forms, {@code <type>.title} when it has a title, and
+     * {@code <type>.phrase.<code>} for each phrase it declares.
+     */
+    static Set<String> declared(Description d) {
+        Set<String> keys = new LinkedHashSet<>(declared(d.type(), d.forms()));
+        if (d.title().isPresent()) keys.add(d.type() + ".title");
+        for (String code : d.phrases().keySet()) keys.add(d.type() + ".phrase." + code);
+        return Collections.unmodifiableSet(keys);
+    }
+
     /** The jar, or the directory of classes, {@code type} was loaded from; empty when that is no file. */
     static Optional<Path> location(Class<?> type) {
         CodeSource source = type.getProtectionDomain().getCodeSource();
@@ -132,7 +152,7 @@ public final class ComponentTexts {
 
     /**
      * The translations of {@code scheme} found at {@code at}, a jar or a directory of classes, by language: each file that keeps
-     * the rules of the class comment and holds only keys of {@code declared}; each other one left out with a WARNING.
+     * the rules of the class comment, without its keys that are not of {@code declared}; each other one left out with a WARNING.
      */
     static Map<String, JsonObject> bundles(String scheme, Path at, Set<String> declared) {
         String prefix = ROOT + scheme + "/";
@@ -198,7 +218,7 @@ public final class ComponentTexts {
             if (refused.isEmpty()) {
                 try {
                     bundle = new JsonObject(utf8(bytes));
-                    refused = refusal(bundle, declared);
+                    refused = refusal(bundle);
                 } catch (DecodeException | CharacterCodingException | ClassCastException notAnObject) {
                     refused = Optional.of("it is not one flat JSON object of strings in UTF-8");
                 }
@@ -206,19 +226,33 @@ public final class ComponentTexts {
             if (refused.isPresent()) {
                 LOG.log(System.Logger.Level.WARNING, "the translations " + where + " are left out, and scheme " + scheme + " shows its English there: " + refused.get());
             } else {
-                found.put(language, bundle);
+                found.put(language, withoutUndeclared(scheme, where, bundle, declared));
             }
         }
         return Collections.unmodifiableMap(found);
     }
 
-    /** Why {@code bundle} is left out: a value that is no string, or a key that is not {@code declared}; empty when neither. */
-    private static Optional<String> refusal(JsonObject bundle, Set<String> declared) {
+    /** Why {@code bundle} is left out: a value that is no string; empty when none is. */
+    private static Optional<String> refusal(JsonObject bundle) {
         for (Map.Entry<String, Object> e : bundle) {
             if (!(e.getValue() instanceof String)) return Optional.of("it is not one flat JSON object of strings: the value of '" + e.getKey() + "' is no string");
-            if (!declared.contains(e.getKey())) return Optional.of("its component declares no key '" + e.getKey() + "'");
         }
         return Optional.empty();
+    }
+
+    /**
+     * {@code bundle}, read from {@code where}, without its keys that are not {@code declared}; when it had any, one WARNING names
+     * at most {@value #MAX_NAMED} of them, in the file's order, and how many more there are.
+     */
+    private static JsonObject withoutUndeclared(String scheme, String where, JsonObject bundle, Set<String> declared) {
+        List<String> undeclared = bundle.fieldNames().stream().filter(key -> !declared.contains(key)).toList();
+        if (undeclared.isEmpty()) return bundle;
+        undeclared.forEach(bundle::remove);
+        String named = String.join(", ", undeclared.stream().limit(MAX_NAMED).map(key -> "'" + key + "'").toList());
+        String more = undeclared.size() > MAX_NAMED ? " and " + (undeclared.size() - MAX_NAMED) + " more" : "";
+        LOG.log(System.Logger.Level.WARNING, "scheme " + scheme + " declares no key " + named + more + ", so the translations " + where
+                + " leave them out and keep the rest");
+        return bundle;
     }
 
     private static String utf8(byte[] bytes) throws CharacterCodingException {
