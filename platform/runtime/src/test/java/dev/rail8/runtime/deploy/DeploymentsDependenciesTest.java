@@ -681,11 +681,11 @@ class DeploymentsDependenciesTest {
 
     /**
      * invoice 1.0.0 maps with common 1.2.0, whose stylesheet is then deleted from its directory; 1.0.1 (on common 1.3.0) does not
-     * start: the rollback cannot build 1.0.0's flow again, and its line names the dependency file without an absolute path or the
-     * package's directory.
+     * start: the refusal reads no dependency's directory and builds 1.0.0's flow nothing again — it runs on as listed — and no
+     * line names an absolute path or the package's directory.
      */
     @Test
-    void aRollbackThatCannotRebuildFromADependencyNamesNoAbsolutePath() throws Exception {
+    void aRefusalReadsNoDependencyDirectoryAndNamesNoAbsolutePath() throws Exception {
         Node node = new Node("node-1");
         Committed c120 = committed(common("1.2.0", "UBL 1.2.0"));
         node.deploy(c120);
@@ -694,13 +694,12 @@ class DeploymentsDependenciesTest {
         node.deploy(c130);
         Files.delete(node.dir("common", c120.hex()).resolve("xslt/to-ubl.xsl"));
         node.doors.failStartOf(FLOW, "address in use");
+        List<DeployedFlow> before = node.deployments.flows();
 
         DeployRefusedException refused = assertThrows(DeployRefusedException.class, () -> node.deploy(invoice("1.0.1", c130)), "1.0.1 does not start");
 
         assertEquals(Kind.FAILED, refused.kind(), refused.getMessage() + " " + refused.problems());
-        List<String> again = refused.problems().stream().filter(l -> l.startsWith("flow 'to-ubl' does not build again: ")).toList();
-        assertEquals(1, again.size(), "a line says to-ubl does not build again: " + refused.problems());
-        assertTrue(again.getFirst().contains("to-ubl.xsl"), "it names the file: " + again);
+        assertEquals(before, node.deployments.flows(), "to-ubl runs on as listed, nothing of it built again: " + refused.problems());
         assertNoAbsolutePath(refused.problems());
         for (String l : refused.problems()) assertFalse(l.contains(c120.hex()), "no package directory in '" + l + "'");
     }

@@ -1236,7 +1236,8 @@ class DeploymentsRedeployTest {
 
     /**
      * A sync message of {@code orders} is in flight at the partner when v2 swaps it: the install closes v1's way in — its consumer
-     * stops, waiting for the answer within the node's stop deadline — and a new message on v1's consumer is refused (retryable).
+     * stops, waiting for the answer within the node's stop deadline — and a new message the mock's consumer still hands in
+     * meanwhile is answered by v1, whose delivery runs until the retire.
      * {@code answered}: v1 answers it, and v2 starts only once v1's consumer stopped. {@code deadline}: at the stop deadline the
      * close gives up waiting and v2 starts, not a millisecond before; v1's delivery goes on with the message until the retire stops
      * it with the stop deadline, which cancels it with a retryable Nack exactly then on the fake clock. The next message runs on v2.
@@ -1257,8 +1258,8 @@ class DeploymentsRedeployTest {
 
         untilWhile(d, () -> log.contains("stop shop/orders") && timer.all().stream().anyMatch(t -> t.owner().equals("Deployments") && t.delay().equals(STOP_DEADLINE) && t.live()),
                 "the install closes v1's orders, its consumer's stop bounded by the node's stop deadline " + STOP_DEADLINE + ": " + timer.all());
-        Ack late = within(v1.deliver(envelope("shop/orders")), "a new message on v1's consumer during the swap");
-        assertTrue(late instanceof Ack.Nack n && n.retryable(), "a new message in the window is refused, retryable: " + late);
+        Ack late = within(v1.deliver(envelope("shop/orders")), "a new message v1's consumer still hands in while it closes");
+        assertInstanceOf(Ack.Reply.class, late, "v1's delivery runs until the retire: the version recorded answers it");
         assertFalse(d.isDone(), "the swap waits for the message in flight");
         if (outcome.equals("answered")) {
             held.countDown();
