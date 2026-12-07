@@ -40,8 +40,8 @@ class PgDeploymentStoreConnectSilenceTest {
     }
 
     @AfterAll
-    static void stop() {
-        vertx.close().await();
+    static void stop() throws InterruptedException {
+        SilentServer.closeWithinDeadline(vertx);
     }
 
     @Test

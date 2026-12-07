@@ -15,6 +15,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -25,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static dev.rail8.runtime.db.SilentServer.DEADLINE_SECONDS;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -46,8 +48,8 @@ class PgConnectTest {
     }
 
     @AfterAll
-    static void stop() {
-        vertx.close().await();
+    static void stop() throws InterruptedException {
+        SilentServer.closeWithinDeadline(vertx);
     }
 
     @Test
@@ -110,6 +112,28 @@ class PgConnectTest {
     }
 
     /**
+     * A connection whose server never ends the session: the client's close waits for the server to close the socket, so the close
+     * fails at the bound of its attempt instead of waiting for ever, and says what did not end.
+     */
+    @Test
+    void aCloseTheServerNeverEndsFailsAtTheBound() throws Exception {
+        FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
+        try (SilentServer server = SilentServer.holdingSessions()) {
+            PgConnection connection = PgConnect.open(vertx, server.options(), new FakeTimer(clock), BOUND).await(DEADLINE_SECONDS, TimeUnit.SECONDS);
+            Peer socket = server.awaitConnection();
+            Future<Void> closing = connection.close();
+            assertTrue(socket.closedByClient(), "the client ended its side of the socket");
+            clock.advance(BOUND.minusMillis(1));
+            assertFalse(closing.isComplete(), "the close waits while the bound has not passed");
+
+            clock.advance(Duration.ofMillis(1));
+            assertTrue(closing.failed(), "the close fails at the bound");
+            assertInstanceOf(TimeoutException.class, closing.cause(), "the close fails at the bound");
+            assertEquals("closing the connection did not answer within PT10S", closing.cause().getMessage());
+        }
+    }
+
+    /**
      * A connection closed while its transaction is open and the server answers nothing: the client would send a ROLLBACK and wait
      * for it before closing, so the socket is closed at once instead — the server ends the transaction with the session.
      */
@@ -156,7 +180,7 @@ class PgConnectTest {
             Pool pool = pool(server);
             PgConnect.open(pool, new FakeTimer(clock), BOUND).await(DEADLINE_SECONDS, TimeUnit.SECONDS);
             server.awaitConnection();
-            server.dropClients();
+            server.close();   // ends the session and refuses every connection after it
             assertClosed(pool);
         }
     }
@@ -170,7 +194,7 @@ class PgConnectTest {
             CountDownLatch told = new CountDownLatch(1);
             connection.closeHandler(gone -> told.countDown());
             server.awaitConnection();
-            server.dropClients();
+            server.close();   // ends the session and refuses every connection after it
             assertTrue(told.await(DEADLINE_SECONDS, TimeUnit.SECONDS), "the owner's close handler ran");
             assertClosed(pool);
         }
@@ -182,7 +206,8 @@ class PgConnectTest {
 
     /**
      * Waits until {@code pool} refuses a connection because it is closed. An open pool connects to the server, or keeps waiting
-     * for it; a connection it gives meanwhile, because the close had not reached it yet, is closed and the pool asked again.
+     * for it; a connection it gives meanwhile, because the close had not reached it yet, is closed and the pool asked again. A
+     * refused connection is no sign of a closed pool, so the pool is asked again then too.
      */
     private static void assertClosed(Pool pool) {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(DEADLINE_SECONDS);
@@ -192,7 +217,10 @@ class PgConnectTest {
                 if (System.nanoTime() > end) throw new AssertionError("the pool was not closed within " + DEADLINE_SECONDS + " s");
                 Thread.onSpinWait();
             }
-            if (attempt.failed()) return;
+            if (attempt.failed()) {
+                if (attempt.cause() instanceof ConnectException) continue;
+                return;
+            }
             attempt.result().close();
         }
     }
