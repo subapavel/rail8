@@ -51,6 +51,23 @@ function markedField(error: unknown): string | undefined {
 /** The value the partner field holds for no partner: no partner's key is empty. */
 const NO_PARTNER = '';
 
+/** The choice of a system's partner by name among the partners of `list`, or none; `value` is the partner's key. */
+function PartnerSelect({ id, list, value, onChange, disabled }: { id: string; list: SystemList; value: string; onChange: (key: string) => void; disabled?: boolean }) {
+  const { t } = useText();
+  return (
+    <Select
+      id={id}
+      aria-label={t('systems.partner')}
+      virtual={false}
+      showSearch={{ optionFilterProp: 'label' }}
+      disabled={disabled}
+      value={value}
+      onChange={onChange}
+      options={[{ value: NO_PARTNER, label: t('systems.partner.none') }, ...list.partners.map((p) => ({ value: p.key, label: p.name }))]}
+    />
+  );
+}
+
 export interface NameDialogProps {
   api: SystemsApi;
   /** What the environment holds now: its partners to choose from, and the flows a refusal names by id. */
@@ -168,16 +185,7 @@ export function NameDialog({ api, list, kind, objectKey, system, title, onClose 
           </Form.Item>
           {system !== undefined && (
             <Form.Item label={t('systems.partner')} htmlFor={`${ids}-partner`} validateStatus={marked('partner')} help={kept}>
-              <Select
-                id={`${ids}-partner`}
-                aria-label={t('systems.partner')}
-                virtual={false}
-                showSearch={{ optionFilterProp: 'label' }}
-                disabled={kept !== undefined}
-                value={partner}
-                onChange={(value: string) => setPartner(value)}
-                options={[{ value: NO_PARTNER, label: t('systems.partner.none') }, ...list.partners.map((p) => ({ value: p.key, label: p.name }))]}
-              />
+              <PartnerSelect id={`${ids}-partner`} list={list} value={partner} onChange={setPartner} disabled={kept !== undefined} />
             </Form.Item>
           )}
         </Form>
@@ -188,6 +196,8 @@ export function NameDialog({ api, list, kind, objectKey, system, title, onClose 
 
 export interface NotSetDialogProps {
   api: SystemsApi;
+  /** What the environment holds now: the partners a system is created under. */
+  list: SystemList;
   /** The system the environment lacks, or the system of the connection it lacks. */
   system: SystemEntry;
   /** The connection the environment lacks; none to create the system. */
@@ -198,10 +208,11 @@ export interface NotSetDialogProps {
 
 /**
  * The dialog that creates a system or a connection that a deployed flow uses and the environment lacks, at the place the
- * flow names: it names the flows that use it, and asks for its name, and a system's instance name; a connection is of the
- * adapter the flow uses, and its settings come later. A refusal shows in the UI's words, and never a key.
+ * flow names: it names the flows that use it, and asks for its name, and a system's instance name and its partner, chosen by
+ * name or none; a connection is of the adapter the flow uses, and its settings come later. A refusal shows in the UI's
+ * words, and never a key.
  */
-export function NotSetDialog({ api, system, connection, onClose }: NotSetDialogProps) {
+export function NotSetDialog({ api, list, system, connection, onClose }: NotSetDialogProps) {
   const texts = useText();
   const { t } = texts;
   const ids = useId();
@@ -210,6 +221,7 @@ export function NotSetDialog({ api, system, connection, onClose }: NotSetDialogP
   const [etag, setEtag] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [instanceName, setInstanceName] = useState('');
+  const [partner, setPartner] = useState(NO_PARTNER);
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<{ text: string; field?: string } | null>(null);
 
@@ -233,8 +245,9 @@ export function NotSetDialog({ api, system, connection, onClose }: NotSetDialogP
     setSending(true);
     setRefused(null);
     try {
-      if (connection === undefined) await api.saveSystem(system.key, { expect: etag, name: named, instanceName: instanceName.trim() });
-      else await api.saveConnection(connection.key, { expect: etag, name: named, adapter: connection.adapter });
+      if (connection === undefined) {
+        await api.saveSystem(system.key, { expect: etag, name: named, instanceName: instanceName.trim(), ...(partner === NO_PARTNER ? {} : { partner }) });
+      } else await api.saveConnection(connection.key, { expect: etag, name: named, adapter: connection.adapter });
       onClose(t('systems.created', { name: named }));
     } catch (error) {
       const field = markedField(error);
@@ -272,6 +285,11 @@ export function NotSetDialog({ api, system, connection, onClose }: NotSetDialogP
           {connection === undefined && (
             <Form.Item label={t('systems.instanceName')} htmlFor={`${ids}-instance`} required validateStatus={marked('instanceName')}>
               <Input id={`${ids}-instance`} value={instanceName} onChange={(event) => setInstanceName(event.target.value)} />
+            </Form.Item>
+          )}
+          {connection === undefined && (
+            <Form.Item label={t('systems.partner')} htmlFor={`${ids}-partner`} validateStatus={marked('partner')}>
+              <PartnerSelect id={`${ids}-partner`} list={list} value={partner} onChange={setPartner} />
             </Form.Item>
           )}
         </Form>

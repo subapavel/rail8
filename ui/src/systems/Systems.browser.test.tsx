@@ -641,6 +641,21 @@ describe('naming on a system’s tab', () => {
     expectNoKey();
   });
 
+  test('creates a system the environment lacks under the partner chosen by name', async () => {
+    const writes = renderWriting('systems');
+    await openSystem('Not set in this environment');
+    await page.getByRole('button', { name: 'Create', exact: true }).first().click();
+    await opened(dialog());
+    await expect.element(dialog().getByText('No partner', { exact: true })).toBeVisible();
+    await dialog().getByLabelText('Name', { exact: true }).fill('People directory');
+    await dialog().getByLabelText('Instance name', { exact: true }).fill('LDAP-DEV');
+    await chooseOption(dialog().getByRole('combobox', { name: 'Partner' }), 'Initech');
+    await inDialog('Create').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes).toEqual([['save', 'system', 'people-dir', { expect: 'e1', name: 'People directory', instanceName: 'LDAP-DEV', partner: 'initech' }]]);
+    expectNoKey();
+  });
+
   test('creates a connection the environment lacks from its name, its settings to come later', async () => {
     const writes = renderWriting('systems');
     await openSystem('CRM');
