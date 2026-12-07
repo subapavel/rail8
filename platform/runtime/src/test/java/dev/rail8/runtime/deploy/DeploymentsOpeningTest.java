@@ -12,15 +12,19 @@ import dev.rail8.api.Outbound;
 import dev.rail8.api.Producer;
 import dev.rail8.api.Refused;
 import dev.rail8.api.Runtime;
+import dev.rail8.api.Timer;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.deploy.DeployRefusedException.Kind;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.runtime.refusal.RefusalCode;
+import dev.rail8.runtime.secret.MemorySecretStores;
+import dev.rail8.runtime.secret.SecretStore;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,9 +36,13 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
+import static dev.rail8.runtime.deploy.DeploymentsRedeployTest.FIRST_TICKS;
 import static dev.rail8.runtime.deploy.DeploymentsRedeployTest.changed;
 import static dev.rail8.runtime.deploy.DeploymentsRedeployTest.reachedWhile;
 import static dev.rail8.runtime.deploy.DeploymentsRedeployTest.syncFlows;
@@ -68,7 +76,11 @@ class DeploymentsOpeningTest {
     final Doors doors = new Doors();
     final CountingQueue queue = new CountingQueue(rt.clock());
     final Ledger records = new Ledger(line -> {});
+    /** While above zero, the schedule of a worker's first tick throws and counts it down: that worker's start throws. */
+    final AtomicInteger firstTickThrows = new AtomicInteger();
     GitRepos repos;
+    /** The secret store of the node under test, holding {@value #TOKEN_NAME} as {@code t-1}. */
+    SecretStore secrets;
     Deployments deployments;
 
     @AfterEach
@@ -79,15 +91,31 @@ class DeploymentsOpeningTest {
 
     /** The node under test, its components {@code doors} under its scheme, or {@code component} in its place. */
     Deployments node(Component component) {
-        repos = new GitRepos(tmp.resolve("repos"));
-        Map<String, String> env = new HashMap<>();
+        return node(component, "data");
+    }
+
+    /**
+     * As {@link #node(Component)}, with its data directory {@code data}: a second node over the same repositories and records. Its
+     * timer throws at the schedule of a worker's first tick while {@link #firstTickThrows} is above zero.
+     */
+    Deployments node(Component component, String data) {
+        if (repos == null) repos = new GitRepos(tmp.resolve("repos"));
+        Map<String, String> env = new HashMap<>(DeploymentsSecretStoreTest.KEY);
         env.put("RAIL8_ENV", "dev");
         env.put("RAIL8_NODE_ID", NODE);
-        env.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
+        env.put("RAIL8_DATA_DIR", tmp.resolve(data).toString());
         env.put("RAIL8_STOP_DEADLINE", STOP_DEADLINE.toString());
         env.put("RAIL8_MAX_PACKAGE_BYTES", Long.toString(2L * 1024 * 1024));
-        Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, component));
-        deployments = new Deployments(NodeConfig.from(repos.env(env)), runtime, Map.of(Doors.SCHEME, component), rt.clock(), rt.timer(), List.of(), List.of(),
+        Timer timer = (delay, task) -> {
+            if (FIRST_TICKS.contains(delay) && firstTickThrows.getAndUpdate(n -> Math.max(0, n - 1)) > 0) throw new AssertionError("the first tick cannot be scheduled");
+            return rt.timer().schedule(delay, task);
+        };
+        secrets = new MemorySecretStores().start(NODE, env, rt.clock(), rt.timer());
+        MemorySecretStores.createValue(secrets, TOKEN_NAME, "t-1");
+        NodeConfig config = NodeConfig.from(repos.env(env));
+        config = config.withSecrets(config.secrets().withStore(secrets));
+        Runtime runtime = new Runtime(rt.clock(), timer, rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, component));
+        deployments = new Deployments(config, runtime, Map.of(Doors.SCHEME, component), rt.clock(), timer, List.of(), List.of(),
                 new InMemoryMessageStore(), new InMemoryDlq(), queue, () -> 0L, records);
         return deployments;
     }
@@ -286,5 +314,261 @@ class DeploymentsOpeningTest {
         assertEquals(Kind.FAILED, refused.kind(), refused.getMessage());
         for (Doors.Door door : doors.doors()) busy(door, door.flow() + " was never opened");
         assertEquals(0, sent());
+    }
+
+    // --- exclusive inputs, FAILED flows, and what follows the commit
+
+    static final String TOKEN_NAME = "inbox-token";
+
+    /** {@code doors} as a legacy component that polls: each in endpoint polls the place named after it, which one holder holds. */
+    static Component polled(Doors doors) {
+        return new Component() {
+            @Override public String scheme() { return doors.scheme(); }
+            @Override public Forms forms() { return doors.forms(); }
+            @Override public Consumer consumer(Inbound in, Function<Envelope, Future<Ack>> handler) { return doors.consumer(in, handler); }
+            @Override public Consumer consumer(Inbound in, dev.rail8.api.Entry entry) { return doors.consumer(in, entry); }
+            @Override public Producer producer(Outbound out) { return doors.producer(out); }
+            @Override public Future<Health> health() { return doors.health(); }
+            @Override public Optional<String> polledPlace(Inbound in) { return Optional.of(doors.endpoint(in).name()); }
+        };
+    }
+
+    /**
+     * {@code shop} at {@code version}: the at-least-once flow {@code audit}, at version 1.0.0 whatever the package's, from
+     * {@code audit-in}, whose {@code token} is the secret {@value #TOKEN_NAME}, to the partner.
+     */
+    static PackageDraft polledShop(String version) {
+        return PackageDraft.of("shop", version).endpoint("partner", "out", new JsonObject().put("url", "rec://partner"))
+                .endpoint("audit-in", "in", new JsonObject().put("path", "/audit").put("token", "secret://" + TOKEN_NAME))
+                .flow("audit", "1.0.0", "at-least-once", "audit-in", 1024, PackageDraft.toPartner());
+    }
+
+    /** {@code shop} at {@code version}: {@code audit} at-least-once and {@code orders} sync, each from its own in endpoint. */
+    static PackageDraft auditAndOrders(String version) {
+        Map<String, String> modes = new LinkedHashMap<>();
+        modes.put("audit", "at-least-once");
+        modes.put("orders", "sync");
+        return shop(version, modes);
+    }
+
+    /** The doors of {@code flow} built with the token value {@code token} whose start was called: each a poller that listed its place. */
+    List<Doors.Door> polling(String flow, String token) {
+        return doors.doors().stream().filter(d -> d.flow().equals(flow) && token.equals(d.cfg().options().get("token")) && d.history().contains("start")).toList();
+    }
+
+    /**
+     * Moves the fake clock a second at a time, {@code seconds} times; after each move it gives the node's other threads (a held
+     * generation asks for its place from a thread of its own) up to 20 ms of real time to act on it.
+     */
+    void walk(int seconds) {
+        for (int i = 0; i < seconds; i++) step(() -> false);
+    }
+
+    /** Moves the fake clock a second at a time, as {@link #walk} does, until {@code done}, for at most two minutes of the clock. */
+    void walkUntil(BooleanSupplier done, String what) {
+        for (int i = 0; i < 120 && !done.getAsBoolean(); i++) step(done);
+        assertTrue(done.getAsBoolean(), what);
+    }
+
+    private void step(BooleanSupplier done) {
+        rt.clock().advance(Duration.ofSeconds(1));
+        long settle = System.nanoTime() + Duration.ofMillis(20).toNanos();
+        while (!done.getAsBoolean() && System.nanoTime() < settle) Thread.onSpinWait();
+    }
+
+    DeployedFlow.State state(String flow) {
+        return deployments.flows().stream().filter(f -> f.id().equals(flow)).findFirst().orElseThrow(() -> new AssertionError(flow + " is not listed")).state();
+    }
+
+    /**
+     * {@code p} deployed by a first node, which then closes; the node under test, a second one over the same repositories and
+     * records, restores it with the first start of {@code audit}'s worker throwing: audit is listed FAILED.
+     */
+    void restoredWithAuditFailed(Component component, PackageDraft p) throws Exception {
+        node(component, "data-1");
+        deploy(p);
+        OnVirtualThread.call(() -> {
+            deployments.close();
+            return null;
+        });
+        node(component, "data-2");
+        firstTickThrows.set(1);
+        OnVirtualThread.call(() -> {
+            deployments.restore();
+            return null;
+        });
+        assertEquals(0, firstTickThrows.get(), "fixture: audit's worker start threw");
+        assertEquals(DeployedFlow.State.FAILED, state("shop/audit"));
+    }
+
+    /**
+     * An at-least-once flow that polls, redeployed with its hash unchanged and only its endpoint's secret value changed: the
+     * candidate's start barrier answers barred until the flow opens, so while its record is written no poller of the candidate is
+     * granted the place the closed one released, and once the save is refused none ever is; the old version's fresh generation
+     * polls the place again. A node alone ({@link OneNodeInputs}), whose barrier never bars.
+     */
+    @Test
+    void aPollerWhoseValueAloneChangedListsNothingBeforeItsRecordAndNothingOnceTheSaveIsRefused() throws Exception {
+        node(polled(doors));
+        deploy(polledShop("1.0.0"));
+        walkUntil(() -> polling("shop/audit", "t-1").size() == 1, "v1's poller is granted its place");
+        Doors.Door v1 = polling("shop/audit", "t-1").getFirst();
+        String hash = deployments.flows().getFirst().hash();
+        MemorySecretStores.overwriteValue(secrets, TOKEN_NAME, "t-2");
+        Ledger.Hold save = records.holdNextSave();
+        OnVirtualThread.Call<DeployResult> d = deploying(polledShop("1.0.1"));
+        reachedWhile(d, save.reached(), "the redeploy saves its record");
+        parked(d, "the redeploy waits for its record");
+        assertTrue(v1.stopped(), "v1's poller is closed: its place is free");
+        walk(20);   // four holding ticks, within the stop deadline
+        assertEquals(List.of(), polling("shop/audit", "t-2"), "no poller of the candidate lists the place while its record is written");
+        save.fail("connection reset by peer");
+        joinRefused(d, "the save is refused");
+        walkUntil(() -> polling("shop/audit", "t-1").size() == 2, "the old version's fresh generation polls the place again");
+        assertEquals(List.of(), polling("shop/audit", "t-2"), "no poller of the refused version ever listed the place");
+
+        deploy(polledShop("1.0.1"));
+        assertEquals(hash, deployments.flows().getFirst().hash(), "fixture: the value is not in the hash");
+        walkUntil(() -> polling("shop/audit", "t-2").size() == 1, "once recorded, the new version polls");
+    }
+
+    /**
+     * A restore onto nothing whose {@code audit} worker does not start lists exactly audit FAILED: its consumer never opened, so it
+     * took no message, and no row was written; orders runs. The next deploy of the package starts audit, which accepts.
+     */
+    @Test
+    void aRestoredFlowWhoseWorkerDoesNotStartIsFailedTookNothingAndTheNextDeployStartsIt() throws Exception {
+        restoredWithAuditFailed(doors, auditAndOrders("1.0.0"));
+        assertEquals(DeployedFlow.State.RUNNING, state("shop/orders"));
+        Doors.Door audit = last("shop/audit");
+        assertTrue(audit.stopped(), "the FAILED flow's consumer was stopped: " + audit.history());
+        busy(audit, "the FAILED flow's consumer never opened");
+        assertEquals(List.of(), queue.enqueued(), "no row");
+
+        deploy(auditAndOrders("1.0.1"));
+        assertEquals(DeployedFlow.State.RUNNING, state("shop/audit"), "the next deploy starts the FAILED flow");
+        Envelope e = order("shop/audit");
+        assertEquals(new Ack.Accepted(e.id()), within(last("shop/audit").deliver(e), "audit's answer"));
+    }
+
+    /** A version without a FAILED flow removes it, with nothing of it to stop; the node is UP again. */
+    @Test
+    void aVersionWithoutAFailedFlowRemovesItWithNothingToStop() throws Exception {
+        restoredWithAuditFailed(doors, auditAndOrders("1.0.0"));
+        deploy(shop("1.0.1", Map.of("orders", "sync")));
+        assertEquals(List.of("shop/orders"), deployments.flows().stream().map(DeployedFlow::id).toList());
+        assertEquals(DeployedFlow.State.RUNNING, state("shop/orders"));
+        assertEquals(Health.up(), deployments.health(), "nothing is listed FAILED any more");
+    }
+
+    /**
+     * A FAILED flow that polls counts as added to the next version, its revision the one its row names: its candidate is
+     * granted nothing while its record is written, and a refused save leaves the flow FAILED, nothing of it polling.
+     */
+    @Test
+    void aFailedPollerIsGrantedNothingBeforeItsRecordAndARefusedSaveLeavesItFailed() throws Exception {
+        restoredWithAuditFailed(polled(doors), polledShop("1.0.0"));
+        walk(20);
+        int before = polling("shop/audit", "t-1").size();   // the first node's poller, and the restore's if it listed before its worker threw
+        Ledger.Hold save = records.holdNextSave();
+        OnVirtualThread.Call<DeployResult> d = deploying(polledShop("1.0.1"));
+        reachedWhile(d, save.reached(), "the deploy saves its record");
+        parked(d, "the deploy waits for its record");
+        walk(20);
+        assertEquals(before, polling("shop/audit", "t-1").size(), "no poller of the candidate lists the place while its record is written");
+        save.fail("connection reset by peer");
+        joinRefused(d, "the save is refused");
+        walk(20);
+        assertEquals(before, polling("shop/audit", "t-1").size(), "none once the save is refused");
+        assertEquals(DeployedFlow.State.FAILED, state("shop/audit"), "a refused deploy leaves it FAILED: nothing of it ran to close or open again");
+    }
+
+    /**
+     * After the commit nothing fails the deploy: a write of what the node runs that fails is a warning, the deploy answers with the
+     * new version, which serves, and the next tick writes the listing.
+     */
+    @Test
+    void aListingWriteThatFailsAfterTheCommitIsNoFailureOfTheDeploy() throws Exception {
+        node();
+        deploy(sync("1.0.0"));
+        records.failNextListing();
+        DeployResult r = deploy(changed(sync("2.0.0"), "a", "v2"));
+        assertEquals("2.0.0", r.pkg().version());
+        assertInstanceOf(Ack.Reply.class, within(last("shop/a").deliver(order("shop/a")), "v2's a answer"));
+        assertFalse(listed("2.0.0"), "fixture: the write of what the node runs failed");
+        follow();
+        assertTrue(listed("2.0.0"), "the next tick writes what the node runs: " + records.listings().await().nodes());
+    }
+
+    /**
+     * A deploy with no origin writes no record: until its flows open they refuse {@code busy}, while its at-least-once flow is
+     * admitted from the node's memory; once open it accepts. A deploy with no origin that does not start leaves nothing admitted
+     * and no row.
+     */
+    @Test
+    void aDeployWithNoOriginTakesNothingUntilItOpensIsAdmittedFromMemoryAndLeavesNoRowWhenRefused() throws Exception {
+        node();
+        Map<String, String> modes = new LinkedHashMap<>();
+        modes.put("q", "at-least-once");
+        modes.put("z", "sync");
+        Doors.Gate z = doors.holdStartOf("shop/z");
+        Path folder = shop("1.0.0", modes).folderIn(tmp.resolve("folders"));
+        OnVirtualThread.Call<DeployResult> d = OnVirtualThread.start(() -> deployments.deploy("shop", folder));
+        reachedWhile(d, z.reached(), "the deploy starts z");
+        assertEquals(Set.of("shop/q"), deployments.unrecorded(), "an install with no origin admits its at-least-once flow from the node's memory");
+        busy(last("shop/q"), "q before it opens");
+        assertEquals(List.of(), queue.enqueued(), "no row");
+        z.release();
+        OnVirtualThread.join(d);
+        Envelope e = order("shop/q");
+        assertEquals(new Ack.Accepted(e.id()), within(last("shop/q").deliver(e), "q's answer"), "q accepts once open");
+        assertEquals(List.of("shop/q"), queue.enqueued());
+
+        doors.failStartOf("other/z", "address in use");
+        Path refused = DeploymentsTest.flows("other", Map.of("q", "at-least-once", "z", "sync")).folderIn(tmp.resolve("folders"));
+        DeployRefusedException failed = joinRefused(OnVirtualThread.start(() -> deployments.deploy("other", refused)), "the deploy that does not start");
+        assertEquals(Kind.FAILED, failed.kind(), failed.getMessage());
+        assertEquals(Set.of("shop/q"), deployments.unrecorded(), "nothing of the refused deploy is admitted");
+        assertEquals(List.of("shop/q"), queue.enqueued(), "no row of it");
+    }
+
+    /** Whether the pool's listing says the node runs {@code shop} at {@code version}. */
+    boolean listed(String version) {
+        return records.listings().await().nodes().getOrDefault(NODE, List.of()).stream().anyMatch(p -> p.name().equals("shop") && p.version().equals(version));
+    }
+
+    /** One tick of the node's follow of the pool's records. */
+    void follow() throws Exception {
+        OnVirtualThread.call(() -> {
+            deployments.follow();
+            return null;
+        });
+    }
+
+    /**
+     * A follow that replaces the running package and cannot start a flow (its worker's start throws): the old version runs on and
+     * is listed, its closed way in opens again and serves, the package is behind, and the next tick follows the record.
+     */
+    @Test
+    void aFollowThatCannotStartAFlowKeepsTheOldVersionServingAndThePackageBehind() throws Exception {
+        Deployments follower = node(doors, "data-1");
+        deploy(auditAndOrders("1.0.0"));
+        Deployments writer = node(doors, "data-2");
+        deploy(changed(auditAndOrders("2.0.0"), "audit", "v2"));
+        OnVirtualThread.call(() -> {
+            writer.close();
+            return null;
+        });
+        deployments = follower;
+        firstTickThrows.set(2);   // the tick tries a refused record twice
+        follow();
+        assertEquals(0, firstTickThrows.get(), "fixture: v2's audit worker start threw at both tries");
+        assertEquals("1.0.0", deployments.packages().getFirst().version(), "the old version is listed");
+        until(() -> live("shop/audit").size() == 1, "the old way in of audit opens again");
+        Envelope e = order("shop/audit");
+        assertEquals(new Ack.Accepted(e.id()), within(live("shop/audit").getFirst().deliver(e), "audit's answer"), "the old version serves");
+        assertTrue(deployments.health().detail().contains("BEHIND: package shop runs version 1.0.0"), "behind: " + deployments.health());
+        follow();
+        assertEquals("2.0.0", deployments.packages().getFirst().version(), "the next tick follows the record");
     }
 }
