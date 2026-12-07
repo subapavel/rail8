@@ -100,6 +100,10 @@ const FLOWS: Record<string, string> = {
   'orders/flows/invoices.yaml': INVOICES,
   'orders/billing/invoices/invoice-out.yaml': INVOICE_OUT,
 };
+/** The invoice-out flow with a sender's setting that is not finished: what becomes of a file is no choice the adapter has. */
+const UNFINISHED_INVOICE_OUT = INVOICE_OUT.replace('afterSuccess: delete', 'afterSuccess: copy');
+/** The invoice files with settings that are not finished: where a moved file goes is missing, and a poll takes no file. */
+const UNFINISHED_FILES = { ...INVOICE_FILES.config, moveTo: undefined, maxFilesPerPoll: 0 };
 
 const context: FlowFile['context'] = {
   endpoints: ENDPOINTS.map(({ id, scheme, direction, address }) => ({ id, path: pathOf(id), scheme, direction, address })),
@@ -113,9 +117,13 @@ const context: FlowFile['context'] = {
 
 const refused = () => Promise.reject(new Error('the pictures save nothing'));
 
-/** The flows of the folder, each as written above, and any other flow of the working folder as `packages` holds it on disk. */
-export function pictureFlows(packages: PackagesApi): FlowsApi {
+/**
+ * The flows of the folder, each as written above, the invoice-out flow's sender not finished when `unfinished`, and any
+ * other flow of the working folder as `packages` holds it on disk.
+ */
+export function pictureFlows(packages: PackagesApi, unfinished = false): FlowsApi {
   const textOf = async (path: string) => {
+    if (unfinished && FLOWS[path] === INVOICE_OUT) return UNFINISHED_INVOICE_OUT;
     if (FLOWS[path] !== undefined) return FLOWS[path];
     const found = await packages.file(path.slice(0, path.indexOf('/')), 'work', path);
     return 'text' in found ? found.text : '';
@@ -164,12 +172,15 @@ function bundleOf(scheme: string, language: string): TextBundle | null {
 }
 
 /**
- * The endpoints of the folder, and a node that serves the http, sftp and direct components as they describe themselves,
- * with their translations and the platform's.
+ * The endpoints of the folder, the invoice files' settings not finished when `unfinished`, and a node that serves the
+ * http, sftp and direct components as they describe themselves, with their translations and the platform's.
  */
-export function pictureEndpoints(): EndpointsApi {
+export function pictureEndpoints(unfinished = false): EndpointsApi {
   const file = (path: string): EndpointFile => {
-    if (path === pathOf(INVOICE_FILES.id)) return { path, editable: false, ...INVOICE_FILES, description: 'The invoices the partner leaves on its server.', environments: [] };
+    if (path === pathOf(INVOICE_FILES.id)) {
+      const config = unfinished ? UNFINISHED_FILES : INVOICE_FILES.config;
+      return { path, editable: false, ...INVOICE_FILES, config, description: 'The invoices the partner leaves on its server.', environments: [] };
+    }
     const found = ENDPOINTS.find((e) => pathOf(e.id) === path) ?? ENDPOINTS[0]!;
     return { path, editable: false, id: found.id, scheme: found.scheme, direction: found.direction, description: null, config: CONFIG[found.id] ?? { address: found.address }, environments: [] };
   };

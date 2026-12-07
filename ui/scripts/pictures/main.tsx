@@ -34,8 +34,10 @@ const modules = import.meta.glob('../../src/*/module.tsx', { eager: true });
 const query = new URLSearchParams(location.search);
 // with ?workspace=empty, Packages shows a working folder that holds nothing
 const world = pictureWorld(query.get('workspace') === 'empty');
+// with ?settings=unfinished, the invoice files' settings and the invoice-out flow's sender are not finished
+const unfinished = query.get('settings') === 'unfinished';
 const kinds = new Map(
-  [...flowKinds(pictureFlows(world), pictureEndpoints()), mappingKind(fakeApiClient(), storageBrowserState(window.sessionStorage))].map((kind) => [kind.kind, kind]),
+  [...flowKinds(pictureFlows(world, unfinished), pictureEndpoints(unfinished)), mappingKind(fakeApiClient(), storageBrowserState(window.sessionStorage))].map((kind) => [kind.kind, kind]),
 );
 // with ?lists=empty, Systems, Partners, Secrets and My tokens show a node that holds none of their rows
 const lists = query.get('lists') === 'empty';
