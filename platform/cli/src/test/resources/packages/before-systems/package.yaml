@@ -1,0 +1,8 @@
+# The demo package as it was before it had systems: every flow names endpoint files (schemaVersion 1). rail8 migrate moves it.
+schemaVersion: 1
+kind: package
+title: Demo invoices and orders
+name: demo
+version: 0.1.0
+description: The prototype's invoice flow, converted to the v1 file model.
+dependencies: []

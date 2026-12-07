@@ -1,0 +1,8 @@
+# invoice-async's door: served at /http/invoice/async on the node's HTTP port.
+schemaVersion: 1
+kind: endpoint
+id: http-in-async
+scheme: http
+direction: in
+config:
+  address: /invoice/async

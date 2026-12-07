@@ -576,6 +576,10 @@ root of its working tree, or whose files differ from its `HEAD`, is refused. `ra
 `rail8 test` read each dependency's files from its pinned commit in that folder of repositories, through
 the git seam the node will use, and the package itself from its working folder. A node still resolves
 a dependency by its content among the packages it holds.
+`rail8 migrate <dir> --config <dir>` moves a package from endpoint files to systems and connections: it rewrites its
+flows of `schemaVersion: 1` and their tests in place at `schemaVersion: 2`, changing only the lines that name an endpoint,
+and writes outside it the configuration's import files of a system and a connection for each endpoint a flow sends
+through or polls, one folder for the base values and one for each environment an override names. It deletes nothing.
 `rail8 deploy <repository> <commit|ref> --expect <commit|none|any>` asks a node's admin API to deploy
 that commit of that repository over the state `--expect` names (`POST /admin/deploy`) and prints the
 node's answer; without `--expect` a deploy is a usage error and sends nothing. `--check` deploys
