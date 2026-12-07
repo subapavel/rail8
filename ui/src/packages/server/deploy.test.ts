@@ -68,6 +68,18 @@ describe('deployCommit', () => {
     await expect(refused).rejects.toMatchObject({ status: 500, message: 'the record write failed for ***', problems: ['a *** b'] });
   });
 
+  test('passes on the phrase of the failure that caused a refusal and the names of what it names, the token removed', async () => {
+    const cause = { namespace: 'component', scheme: 'http', code: 'status-from', template: 'HTTP {status} from {connection}', values: { status: 503, connection: `erp ${TOKEN}` }, refs: { connection: { kind: 'connection', key: 'acme/erp/rest' } } };
+    const names = { 'connection:acme/erp/rest': { name: `REST API ${TOKEN}` } };
+    const refused = deploy(answering(500, JSON.stringify({ error: 'flow did not start', code: 'flow-did-not-start', values: { flow: 'orders/in' }, cause, names })));
+    await expect(refused).rejects.toMatchObject({
+      status: 500,
+      code: 'flow-did-not-start',
+      detail: { cause: { ...cause, values: { status: 503, connection: 'erp ***' } }, names: { 'connection:acme/erp/rest': { name: 'REST API ***' } } },
+    });
+    await expect(deploy(answering(500, JSON.stringify({ error: 'no', code: 'x', cause: 'not a phrase' })))).rejects.toMatchObject({ detail: {} });
+  });
+
   test('a deploy answered with a 200 that is no deploy, an answer over 8 MiB or one broken off has an unknown outcome: 504', async () => {
     const unknown = { status: 504, message: expect.stringMatching(/so the outcome of the deploy is unknown: read what it runs before you try again$/) };
     await expect(deploy(answering(200, '{"package": "orders"}'))).rejects.toMatchObject(unknown);

@@ -424,8 +424,8 @@ export const httpWorld: Build = async (seed) => {
   const deploy = (check: boolean, asked: { repository: string; commit: string; expect?: string }, actor: string, res: ServerResponse) => {
     sent.push({ check, body: asked, actor });
     if (typeof seed.deploys === 'object') {
-      const { status, error, code, values, problems } = seed.deploys;
-      answer(res, status, { error, ...(code === undefined ? {} : { code, values: values ?? {} }), ...(problems === undefined ? {} : { problems }) });
+      const { status, error, code, values, problems, cause, names } = seed.deploys;
+      answer(res, status, { error, ...(code === undefined ? {} : { code, values: values ?? {} }), ...(problems === undefined ? {} : { problems }), cause, names });
       return;
     }
     const record = running.get(asked.repository);

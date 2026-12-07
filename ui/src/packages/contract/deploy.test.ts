@@ -117,6 +117,17 @@ describe.each<[string, Build]>([
     expect((await api.get('orders')).deployed).toMatchObject({ relation: 'none' });
   });
 
+  test('a refusal caused by a failure passes on its phrase and the names of what it names, and the screen reads them', async () => {
+    const cause = { namespace: 'component', scheme: 'http', code: 'status', template: 'HTTP {status} from {connection}', values: { status: 503 }, refs: { connection: { kind: 'connection', key: 'acme/erp/rest' } } };
+    const names = { 'connection:acme/erp/rest': { name: 'REST API' } };
+    const { api } = await one(FLOWS, { deploys: { status: 500, error: 'the start of orders/a failed', code: 'flow-did-not-start', values: { flow: 'orders/a' }, cause, names } });
+
+    const refused = await refusalOf(api.deploy('orders', { commit: world!.id('orders', 'second'), check: false, expect: 'none' }));
+
+    expect(refused.causePhrase).toEqual({ ...cause, cause: null });
+    expect(refused.names).toEqual(names);
+  });
+
   test('a deploy after the node’s commit changed since its check is the node’s 412, and the node runs on what it ran', async () => {
     const { api } = await one(FLOWS);
     const second = world!.id('orders', 'second');

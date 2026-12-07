@@ -7,6 +7,7 @@ import { fakeApiClient } from '../../src/mapping/api/fake/fake-api';
 import { mappingKind } from '../../src/mapping/screen';
 import { messagesScreen } from '../../src/messages/screen';
 import { storageBrowserState } from '../../src/mapping/studio/browser-state/browser-state';
+import { PackagesError, type PackagesApi } from '../../src/packages/api';
 import { findArtifacts, packagesScreen } from '../../src/packages/screen';
 import { screenList, type Screen } from '../../src/screens';
 import { sessionClient, type Me } from '../../src/session';
@@ -39,8 +40,32 @@ const kinds = new Map(
 // with ?lists=empty, Systems, Partners, Secrets and My tokens show a node that holds none of their rows
 const lists = query.get('lists') === 'empty';
 const systems = pictureSystems(lists);
+/** `api`, whose deploys the node refuses: a flow of the package did not start, its address served by another flow already. */
+const startRefused = (api: PackagesApi): PackagesApi => ({
+  ...api,
+  deploy: (repository, body) =>
+    body.check
+      ? api.deploy(repository, body)
+      : Promise.reject(
+          PackagesError.of(500, {
+            error: "flow 'orders/from-shop' did not start: the direct address /orders is served by the flow billing/orders-in already",
+            code: 'flow-did-not-start',
+            values: { flow: 'orders/from-shop' },
+            cause: {
+              namespace: 'component',
+              scheme: 'direct',
+              code: 'address-taken',
+              template: 'the direct address {address} is served by the flow {flow} already',
+              values: { address: '/orders', flow: 'billing/orders-in' },
+              refs: { flow: { kind: 'flow', key: 'billing/orders-in' } },
+            },
+            names: { 'flow:billing/orders-in': { name: 'Orders into billing' } },
+          }),
+        ),
+});
 const fakes: Record<string, Screen> = {
-  packages: packagesScreen(world, () => NOW),
+  // with ?deploy=refused, the node refuses every deploy for a flow that did not start
+  packages: packagesScreen(query.get('deploy') === 'refused' ? startRefused(world) : world, () => NOW),
   // with ?counts=bound, ended or no-route, the node counts past its limit, its database ends the count, or it is older than the page
   messages: messagesScreen(pictureMessages((query.get('counts') ?? 'exact') as CountsAnswer), () => NOW),
   users: usersScreen(people.users, people.tokens),

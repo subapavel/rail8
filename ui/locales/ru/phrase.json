@@ -1,0 +1,22 @@
+{
+  "phrase.detail": "Записанная подробность",
+  "phrase.detail.note": "Так, как её записал узел, без перевода.",
+  "phrase.failed": "Шаг завершился ошибкой.",
+  "phrase.missing.connection": "соединение, не заданное в этом окружении",
+  "phrase.missing.partner": "партнёр, не заданный в этом окружении",
+  "phrase.missing.system": "система, не заданная в этом окружении",
+  "phrase.noun.choice": "вариант",
+  "phrase.noun.connection": "соединение",
+  "phrase.noun.flow": "поток",
+  "phrase.noun.other": "объект",
+  "phrase.noun.package": "пакет",
+  "phrase.noun.partner": "партнёр",
+  "phrase.noun.setting": "настройка",
+  "phrase.noun.system": "система",
+  "phrase.off": "выкл.",
+  "phrase.on": "вкл.",
+  "phrase.quote.note": "В кавычках: слова другой стороны или собственного кода, как они пришли, без перевода.",
+  "phrase.quoted": "«{text}»",
+  "phrase.removed": "{name} (удалено)",
+  "phrase.system": "{partner} / {system}"
+}

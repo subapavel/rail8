@@ -40,21 +40,34 @@ const NAMED = {
 
 const STOPPED = "connection 'acme/erp/rest' cannot serve the send: stopped by dirk at 2026-11-23T09:48:31Z";
 
-/** An order whose send failed while its connection was stopped, and failed again when a technical account retried it. */
+/** The phrase the node recorded beside {@link STOPPED}. */
+const stopped: StepRecord['phrase'] = {
+  namespace: 'platform',
+  code: 'cannot-serve-stopped',
+  template: "connection '{connection}' cannot serve the send: stopped by {by} at {at}",
+  values: { connection: 'acme/erp/rest', by: 'dirk', at: '2026-11-23T09:48:31Z' },
+  refs: { connection: { kind: 'connection', key: 'acme/erp/rest' } },
+};
+
+/** What a step that failed without a phrase recorded, as it came. */
+const REFUSED = 'java.net.ConnectException: Connection refused: erp.acme.example/10.0.4.17:443\n\tat java.base/sun.nio.ch.Net.pollConnect(Native Method)';
+
+/** An order whose send failed while its connection was stopped, and failed again, its partner refusing the connection, when a technical account retried it. */
 const orders: Timeline = {
   id: 'm-7f3a',
   flow: 'demo/orders',
   ...NAMED,
   runs: ordersNow('all', [1, 2]),
   attemptsStartAt: 'arrival',
+  names: { 'connection:acme/erp/rest': { name: 'REST API' } },
   steps: [
     step(0, 'ingress', '2026-11-23T09:50:00Z', 'OK', null, undefined, { wallNanos: 0 }),
     step(1, 'orders/validate', '2026-11-23T09:50:00.004Z', 'OK', null, undefined, { wallNanos: 3_100_000 }),
     step(2, 'orders/map', '2026-11-23T09:50:00.0075Z', 'OK', null, undefined, { wallNanos: 6_400_000 }),
-    step(3, 'orders/send', '2026-11-23T09:50:00.0142Z', 'FAILED', STOPPED, 'acme/erp/rest', { wallNanos: 1_200_000 }),
+    step(3, 'orders/send', '2026-11-23T09:50:00.0142Z', 'FAILED', STOPPED, 'acme/erp/rest', { wallNanos: 1_200_000, phrase: stopped }),
     step(1, 'orders/validate', '2026-11-23T09:52:40.003Z', 'OK', null, undefined, { attempt: 2, wallNanos: 2_900_000 }),
     step(2, 'orders/map', '2026-11-23T09:52:40.0062Z', 'OK', null, undefined, { attempt: 2, wallNanos: 5_800_000 }),
-    step(3, 'orders/send', '2026-11-23T09:52:40.0123Z', 'FAILED', STOPPED, 'acme/erp/rest', { attempt: 2, wallNanos: 1_100_000 }),
+    step(3, 'orders/send', '2026-11-23T09:52:40.0123Z', 'FAILED', REFUSED, 'acme/erp/rest', { attempt: 2, wallNanos: 1_100_000 }),
   ],
 };
 
@@ -143,6 +156,7 @@ export function pictureMessages(answer: CountsAnswer = 'exact'): AdminApi {
     timeline: async (id) => [orders, delivered, sparse].find((t) => t.id === id) ?? null,
     payload: async () => ({ contentType: 'application/json', text: '{"order":"A-7"}', complete: true }),
     restart: async (id) => ({ id, attempt: 2 }),
+    texts: async () => null,
     audit: async (id) => ({ items: id === orders.id ? audited : [], next: null }),
   };
 }

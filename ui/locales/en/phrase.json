@@ -1,0 +1,22 @@
+{
+  "phrase.detail": "Recorded detail",
+  "phrase.detail.note": "As the node recorded it, not translated.",
+  "phrase.failed": "The step failed.",
+  "phrase.missing.connection": "a connection that is not set in this environment",
+  "phrase.missing.partner": "a partner that is not set in this environment",
+  "phrase.missing.system": "a system that is not set in this environment",
+  "phrase.noun.choice": "a choice",
+  "phrase.noun.connection": "a connection",
+  "phrase.noun.flow": "a flow",
+  "phrase.noun.other": "an object",
+  "phrase.noun.package": "a package",
+  "phrase.noun.partner": "a partner",
+  "phrase.noun.setting": "a setting",
+  "phrase.noun.system": "a system",
+  "phrase.off": "off",
+  "phrase.on": "on",
+  "phrase.quote.note": "In quotation marks: the words of the other side or of custom code, as they came, not translated.",
+  "phrase.quoted": "“{text}”",
+  "phrase.removed": "{name} (removed)",
+  "phrase.system": "{partner} / {system}"
+}

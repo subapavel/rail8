@@ -108,6 +108,7 @@
   "packages.deploy": "Bereitstellen",
   "packages.deploy.added": "Hinzugefügt",
   "packages.deploy.adds": "Fügt hinzu",
+  "packages.deploy.cause": "Ursache:",
   "packages.deploy.check.problems": "Die Prüfung hat Probleme gefunden: Nichts wurde bereitgestellt",
   "packages.deploy.check.refused": "Die Prüfung wurde abgewiesen: Nichts wurde bereitgestellt",
   "packages.deploy.checkAgain": "Erneut prüfen",

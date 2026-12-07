@@ -1,5 +1,5 @@
 import { currentLanguage, textsIn } from '../language';
-import type { TextBundle } from './componentTexts';
+import { bundleLoader, type TextBundle } from '../componentTexts';
 import type { NodeIngress } from './inbound';
 import type { ComponentForms, Options } from './settings';
 import { refusalText } from '../refusal';
@@ -102,7 +102,6 @@ async function refusal(res: Response): Promise<EndpointsError> {
  */
 export function httpEndpointsApi(send: typeof fetch = uiFetch): EndpointsApi {
   const fileUrl = (path: string) => `/files/endpoints/${path.split('/').map(encodeURIComponent).join('/')}`;
-  const bundles = new Map<string, Promise<TextBundle | null>>();
 
   async function call(url: string, init: RequestInit = {}): Promise<Response> {
     let res: Response;
@@ -139,29 +138,15 @@ export function httpEndpointsApi(send: typeof fetch = uiFetch): EndpointsApi {
     async components() {
       return (await (await call('/admin/components')).json()) as NodeComponents;
     },
-    texts(scheme, language) {
-      const url = `/admin/components/${encodeURIComponent(scheme)}/texts/${encodeURIComponent(language)}`;
-      let found = bundles.get(url);
-      if (found === undefined) {
-        found = readBundle(url);
-        bundles.set(url, found);
-        found.catch(() => bundles.delete(url));
+    texts: bundleLoader(async (url) => {
+      let res: Response;
+      try {
+        res = await call(url);
+      } catch (refused) {
+        if (refused instanceof EndpointsError && refused.status === 404) return null;
+        throw refused;
       }
-      return found;
-    },
+      return res.json();
+    }),
   };
-
-  async function readBundle(url: string): Promise<TextBundle | null> {
-    let res: Response;
-    try {
-      res = await call(url);
-    } catch (refused) {
-      if (refused instanceof EndpointsError && refused.status === 404) return null;
-      throw refused;
-    }
-    const body: unknown = await res.json();
-    if (body === null || typeof body !== 'object' || Array.isArray(body)) return null;
-    // a message is text: any other value stands for no text, and the English shows
-    return Object.fromEntries(Object.entries(body).filter(([, message]) => typeof message === 'string')) as TextBundle;
-  }
 }

@@ -1,5 +1,8 @@
 import type { AuditRow } from '../audit';
+import type { TextBundle } from '../componentTexts';
+import type { Names, Phrase } from '../phrase';
 import { refusalOf, refusalText, type RefusalValues } from '../refusal';
+import { textsLoader } from '../phraseTexts';
 import { uiFetch } from '../session';
 
 /** How a recorded step ended: it handed a message on, it handed nothing on, or it threw. */
@@ -11,8 +14,10 @@ export interface StepRecord {
   attempt: number;
   name: string;
   outcome: Outcome;
-  /** The error message of a step that failed, else null. */
+  /** The error message of a step that failed, else null: English, with keys, as logs and the command line show it. */
   error: string | null;
+  /** What a step that failed said, as a screen translates it; null or left out when it said nothing a screen can translate. */
+  phrase?: Phrase | null;
   /** When the step started, as an ISO-8601 instant. */
   startedAt: string;
   wallNanos: number;
@@ -74,6 +79,8 @@ export interface Timeline {
   flowTitle?: string | null;
   packageTitle?: string | null;
   connections?: Record<string, ConnectionNames>;
+  /** The names of what the steps' phrases refer to. */
+  names?: Names;
   steps: StepRecord[];
   runs?: Runs | null;
   attemptsStartAt?: 'arrival' | 'split';
@@ -156,6 +163,11 @@ export interface AdminApi {
   restart(id: string): Promise<Restarted>;
   /** Who retried the message, cancelled it or viewed its bodies, newest first, a page at a time from `after`. */
   audit(id: string, after?: string): Promise<Page<Audited>>;
+  /**
+   * The translations of the texts of the adapter of `scheme`, or of the platform's own for `rail8`, into `language`: null
+   * when the node has none, or does not answer them.
+   */
+  texts(scheme: string, language: string): Promise<TextBundle | null>;
 }
 
 /**
@@ -274,5 +286,7 @@ export function httpAdminApi(send: typeof fetch = uiFetch): AdminApi {
     audit(id, after) {
       return json<Page<Audited>>(`${message(id)}/audit${after === undefined ? '' : `?${new URLSearchParams({ after })}`}`);
     },
+
+    texts: textsLoader(send),
   };
 }

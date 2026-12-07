@@ -360,7 +360,7 @@ export function gitPackages(options: GitPackagesOptions) {
         else if (error instanceof CommitRefused || error instanceof DiscardRefused || error instanceof CloneRefused || error instanceof RemoteRefused) send(res, error.status, { ...error.body(), output: error.output });
         else if (error instanceof LockRefused)
           send(res, error.status, { ...error.body(), ...(error.problems === undefined ? {} : { problems: error.problems }), ...(error.output === undefined ? {} : { output: error.output }) });
-        else if (error instanceof DeployRefused) send(res, error.status, { ...error.body(), ...(error.problems === undefined ? {} : { problems: error.problems }) });
+        else if (error instanceof DeployRefused) send(res, error.status, { ...error.body(), ...(error.problems === undefined ? {} : { problems: error.problems }), ...error.detail });
         else sendFailure(res, error);
       },
     );
