@@ -337,6 +337,23 @@ class DeploymentsOpeningTest {
         assertInstanceOf(Ack.Reply.class, within(live("shop/a").getFirst().deliver(order("shop/a")), "a's answer"));
     }
 
+    /**
+     * A listener built only on the default bridge starts at the opening, and the deploy answers once that start has completed: a
+     * caller that sends as soon as the deploy answered finds it serving.
+     */
+    @Test
+    void aDeployAnswersOnceTheListenerItStartsAtTheOpeningHasStarted() throws Exception {
+        node(bridged(doors));
+        Doors.Gate start = doors.holdStartOf("shop/a");
+        OnVirtualThread.Call<DeployResult> d = deploying(sync("1.0.0"));
+        reachedWhile(d, start.reached(), "a starts at the opening");
+        parked(d, "the deploy waits for the start of a");
+        start.release();
+        OnVirtualThread.join(d);
+        assertEquals(1, live("shop/a").size(), "a serves once the deploy answered: " + doors.events());
+        assertInstanceOf(Ack.Reply.class, within(live("shop/a").getFirst().deliver(order("shop/a")), "a's answer"));
+    }
+
     /** {@code doors} built only on {@link Component#consumer(Inbound, Function)}: the node's entry reaches it through the default bridge. */
     static Component bridged(Doors doors) {
         return new Component() {

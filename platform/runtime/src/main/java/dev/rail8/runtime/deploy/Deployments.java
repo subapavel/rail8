@@ -2472,7 +2472,9 @@ public final class Deployments {
             throw failure;
         }
         // from here on nothing undoes the install, and nothing throws past it
-        for (Flow f : opens) opened(f, opening);   // the opening, flow by flow, before the listing names any of them
+        List<Future<Void>> startedAtOpening = new ArrayList<>(opens.size());
+        for (Flow f : opens) startedAtOpening.add(opened(f, opening));   // the opening, flow by flow, before the listing names any of them
+        Future.join(startedAtOpening).otherwiseEmpty().await();   // a listener that starts at the opening serves before the deploy answers; one that failed is tried again
         deployed.put(name, next);
         settled(pended);
         settled(opens);
@@ -4100,10 +4102,11 @@ public final class Deployments {
     /**
      * Opens {@code f}, a flow or a drain the install that holds {@code opening} brought, once its record is written: its gate
      * opens — its worker's fence, its entry, its input — its workers are woken to claim what waits, and a consumer that starts at
-     * the opening ({@link #startsAtOpening}) starts, once its start barrier is clear, tried again while it fails. Never throws: a
-     * wake that throws is a WARNING, and the worker's next tick claims.
+     * the opening ({@link #startsAtOpening}) starts, once its start barrier is clear, tried again while it fails. Returns that
+     * start, which fails as the start does, or a completed future when nothing starts now. Never throws: a wake that throws is a
+     * WARNING, and the worker's next tick claims.
      */
-    private void opened(Flow f, Opening opening) {
+    private Future<Void> opened(Flow f, Opening opening) {
         opening.open(f.id());
         if (f.worker() != null) {
             try {
@@ -4112,12 +4115,13 @@ public final class Deployments {
                 log(System.Logger.Level.WARNING, "flow '" + f.id() + "' opened, but its worker could not be woken; its next tick claims: " + failed, failed);
             }
         }
-        if (!startsAtOpening(f, opening)) return;
+        if (!startsAtOpening(f, opening)) return Future.succeededFuture();
         try {
-            if (!unbarred(f, false)) return;   // it starts once its barrier clears
-            Future.<Void>future(done -> f.consumer().start().onComplete(done)).onFailure(failed -> f.consumer().retry(failed));
+            if (!unbarred(f, false)) return Future.succeededFuture();   // it starts once its barrier clears
+            return Future.<Void>future(done -> f.consumer().start().onComplete(done)).onFailure(failed -> f.consumer().retry(failed));
         } catch (RuntimeException failed) {
             f.consumer().retry(failed);
+            return Future.succeededFuture();
         }
     }
 
