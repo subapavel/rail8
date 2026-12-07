@@ -26,6 +26,7 @@ public enum Action {
     WORK_RELEASE("work.release", Who.ROLES, false, false, true, OPERATOR),
     WORK_DISCARD("work.discard", Who.ROLES, false, false, true, OPERATOR),
     DEPLOYMENT_READ("deployment.read", Who.ROLES, false, false, true, DEVELOPER, OPERATOR),
+    DEPLOYMENT_USES("deployment.uses", Who.ROLES, false, false, true, DEVELOPER, OPERATOR, CONNECTION_ADMINISTRATOR, PARTNER_ADMINISTRATOR),
     PACKAGE_DEPLOY("package.deploy", Who.ROLES, false, false, true, DEVELOPER),
     PACKAGE_UNDEPLOY("package.undeploy", Who.ROLES, false, false, true, DEVELOPER),
     MODULE_CALL("module.call", Who.ROLES, false, false, true, DEVELOPER),
@@ -97,7 +98,8 @@ public enum Action {
 
     /**
      * Whether the shared token and the open loopback API keep it while the bridge is open: the actions that existed before users
-     * did, and {@code git.read}, a read with no secret that the UI's development server reads with the shared token.
+     * did, {@code git.read}, a read with no secret that the UI's development server reads with the shared token, and
+     * {@code deployment.uses}, which took over a route of {@code deployment.read}.
      */
     public boolean beforeStepOne() {
         return beforeStepOne;
