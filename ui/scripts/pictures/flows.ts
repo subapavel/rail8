@@ -144,7 +144,11 @@ export function pictureFlows(packages: PackagesApi, unfinished = false): FlowsAp
       return Promise.all([...paths].filter((path) => path.startsWith(`${folder}/`)).map(async (path) => ({ path, text: await textOf(path), context })));
     },
     save: refused,
-    steps: async () => [],
+    // the node's mapping and jq steps, which the credit notes' flow uses
+    steps: async () => [
+      { type: 'mapping', configSchema: { type: 'object', required: ['mapping'], additionalProperties: false, properties: { mapping: { type: 'string', minLength: 1, description: 'The mapping the step runs, by its name.' } } } },
+      { type: 'jq', configSchema: { type: 'object', required: ['filter'], properties: { filter: { type: 'string', minLength: 1, description: 'The jq program the step runs over the JSON body.' } } } },
+    ],
     // a node that names no HTTP prefix and whose sftp adapter receives in rounds: the flow of schemaVersion 2 gives its sender no schedule;
     // its adapters name themselves and describe their settings, which that flow's sender and send show as fields; a plugin's
     // adapter that gives no title receives too

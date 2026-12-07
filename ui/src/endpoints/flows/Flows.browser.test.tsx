@@ -253,7 +253,7 @@ describe('Flows', () => {
     expect(properties.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(canvas().element().getBoundingClientRect().bottom - 1);
     await expect.element(properties.getByRole('heading', { name: 'Invoice', level: 2 })).toBeVisible();
     await expect.element(page.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Validate an invoice and send it on.');
-    await expect.element(page.getByRole('textbox', { name: 'Delivery mode', exact: true })).toHaveValue('sync');
+    await expect.element(page.getByRole('radiogroup', { name: 'Delivery mode', exact: true }).getByRole('radio', { name: 'sync', exact: true })).toBeChecked();
     // the flow's id is neither a field nor shown
     expect(properties.getByLabelText('id', { exact: true }).elements()).toHaveLength(0);
     expect([...properties.element().querySelectorAll('input, textarea')].map((e) => (e as HTMLInputElement).value)).not.toContain('invoice');
@@ -283,12 +283,12 @@ describe('Flows', () => {
     }
   });
 
-  test("shows a step's settings when its node is chosen, and its name on the Step tab", async () => {
+  test("shows a step's settings when its node is chosen, and its name on the General tab", async () => {
     await open();
     await nodeOf('validate').click();
     await expect.element(page.getByRole('heading', { name: 'validate', level: 2 })).toBeVisible();
     await expect.element(page.getByLabelText('Schema', { exact: true })).toHaveValue('flows/invoice.xsd');
-    await page.getByRole('tab', { name: 'Step', exact: true }).click();
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
     await expect.element(page.getByLabelText('Name', { exact: true })).toHaveValue('validate');
     await button("Show the flow's settings").click();
     await expect.element(page.getByRole('heading', { name: 'Invoice', level: 2 })).toBeVisible();
@@ -369,7 +369,7 @@ describe('Flows', () => {
     await button('At partner').click();
     await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('aria-pressed', 'true');
     await button('Edit').click();
-    await page.getByRole('tab', { name: 'Step', exact: true }).click();
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
     await page.getByLabelText('Name', { exact: true }).fill('partner-out');
     await expect.element(canvas().getByRole('button', { name: 'Inspect partner-out' })).toBeVisible();
     await page.getByRole('tab', { name: 'Start', exact: true }).click();
@@ -565,7 +565,7 @@ describe('Editing a flow', () => {
     await expect.element(page.getByRole('heading', { name: 'route', level: 2 })).toBeVisible();
     await nodeOf('validate').click();
     await expect.element(button('Move up')).toBeDisabled();
-    await page.getByRole('tab', { name: 'Step', exact: true }).click();
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
     const name = page.getByLabelText('Name', { exact: true });
     await name.click();
     await userEvent.keyboard('{End}{Backspace}');
@@ -824,7 +824,8 @@ steps:
     await canvas().getByRole('button', { name: 'Inspect billing › sftp' }).click();
     const properties = page.getByRole('region', { name: 'Flow properties' });
     await expect.element(properties.getByRole('heading', { name: 'billing › sftp', level: 2 })).toBeVisible();
-    await expect.element(properties.getByRole('textbox', { name: 'Sender connection', exact: true })).toHaveValue('billing › sftp');
+    await expect.element(properties.getByRole('combobox', { name: 'Sender connection', exact: true })).toBeVisible();
+    await expect.element(properties.getByTitle('billing › sftp', { exact: true })).toBeVisible();
     expect(properties.element().textContent).not.toContain('billing/sftp');
     // the step that sends names its connection the same way
     await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('title', 'partner\nerp (acme) › rest · HTTP');
@@ -948,12 +949,12 @@ steps:
       await nodeOf('partner').click();
       await expect.element(properties.getByRole('heading', { name: 'partner', level: 2 })).toBeVisible();
       await expect.element(properties.getByText('the node does not have this adapter', { exact: true })).toBeVisible();
-      await expect.element(properties.getByText(/An adapter this node does not have/)).toBeVisible();
+      await expect.element(properties.getByText(/no connection of the adapter An adapter this node does not have/)).toBeVisible();
       expect(document.body.textContent).not.toMatch(/mailbox|\bftp\b/);
       chooseLanguage('cs');
       const vlastnosti = page.getByRole('region', { name: 'Vlastnosti toku' });
       await expect.element(vlastnosti.getByText('uzel tento adaptér nemá', { exact: true })).toBeVisible();
-      await expect.element(vlastnosti.getByText(/Adaptér, který tento uzel nemá/)).toBeVisible();
+      await expect.element(vlastnosti.getByText(/spojení adaptéru Adaptér, který tento uzel nemá/)).toBeVisible();
       await expect.element(canvas().getByText('Adaptér bez názvu', { exact: true })).toBeVisible();
       expect(document.body.textContent).not.toMatch(/mailbox|\bftp\b/);
     });
@@ -988,14 +989,16 @@ describe('Editing the rest of a flow', () => {
     await open(flows);
     await button('Edit').click();
     await nodeOf('route').click();
-    await expect.element(button('Remove row 1')).toBeDisabled();
+    const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
+    // the only row is neither moved nor removed
+    await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).not.toBeInTheDocument();
     await button('Add a row').click();
     await page.getByRole('textbox', { name: 'Condition of row 2' }).fill('true()');
     await page.getByRole('textbox', { name: 'Value of row 2' }).fill('euro');
-    await button('Move row 2 up').click();
+    await rows.nth(2).getByRole('button', { name: 'Move up', exact: true }).click();
     await button('Save').click();
     expect(lastSave(flows)).toContain(`    routes:\n      - when: true()\n        set: euro\n      - when: "/Invoice/Currency = 'CZK'"\n        set: domestic\n`);
-    await button('Remove row 1').click();
+    await rows.nth(1).getByRole('button', { name: 'Remove', exact: true }).click();
     await nodeOf('partner').click();
     const key = page.getByRole('textbox', { name: 'Value foreign' });
     await key.fill('domestic');
@@ -1013,9 +1016,7 @@ describe('Editing the rest of a flow', () => {
     await button('Edit').click();
     await button('Properties').click();
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Send an invoice on.');
-    await page.getByRole('combobox', { name: 'Delivery mode', exact: true }).click();
-    await opened(page.getByRole('option', { name: 'at-least-once', exact: true }));
-    await page.getByRole('option', { name: 'at-least-once', exact: true }).click();
+    await page.getByRole('radiogroup', { name: 'Delivery mode', exact: true }).getByText('at-least-once', { exact: true }).click();
     await button('Save').click();
     expect(lastSave(flows)).toBe(invoice.replace('Validate an invoice and send it on.', 'Send an invoice on.').replace('{ mode: sync }', '{ mode: at-least-once }'));
   });
