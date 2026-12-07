@@ -43,20 +43,40 @@ steps:
   - { type: to, name: hand-over, endpoint: order-call }
 `;
 
-/** A FlowsApi that gives `files` under any folder, each in `context`, and counts its requests; nothing else of it is called. */
+const BILLING = `schemaVersion: 2
+kind: flow
+id: billing
+from: { adapter: sftp, connection: billing/sftp }
+steps:
+  - { type: to, name: erp, adapter: http, connection: acme/erp/rest }
+`;
+
+const SYSTEMS = [
+  { key: 'billing', name: 'Billing', partner: null, connections: [{ key: 'billing/sftp', name: 'SFTP outbox', adapter: 'sftp' }] },
+  { key: 'acme/erp', name: 'ACME ERP', partner: { key: 'acme', name: 'ACME Corporation' }, connections: [{ key: 'acme/erp/rest', name: 'REST API', adapter: 'http' }] },
+];
+
+/**
+ * A FlowsApi that gives `files` under any folder, each in `context`, and the systems {@link SYSTEMS}, and counts its
+ * requests of each; nothing else of it is called.
+ */
 const flowsOf = (files: Record<string, string>) => {
-  const counted = { requests: 0 };
+  const counted = { requests: 0, systems: 0 };
   const api = {
     readUnder: async () => {
       counted.requests += 1;
       return Object.entries(files).map(([path, text]) => ({ path, text, context }));
+    },
+    systems: async () => {
+      counted.systems += 1;
+      return SYSTEMS;
     },
   } as unknown as FlowsApi;
   return { api, counted };
 };
 
 /** A FlowsApi whose every request fails. */
-const failing = { readUnder: () => Promise.reject(new Error('no answer')) } as unknown as FlowsApi;
+const failing = { readUnder: () => Promise.reject(new Error('no answer')), systems: async () => ({ missing: 'no answer' }) } as unknown as FlowsApi;
 
 const preview = (api: FlowsApi, path: string, name: string) => <FlowPreview reads={sharedReads(api)} folder="demo" path={path} name={name} />;
 
@@ -65,6 +85,12 @@ describe('the route of a flow', () => {
     show(preview(flowsOf({ 'demo/flows/invoice.yaml': INVOICE }).api, 'demo/flows/invoice.yaml', 'invoice'));
     await expect.element(page.getByRole('list', { name: 'Route of invoice' })).toBeVisible();
     expect(titles('Route of invoice')).toEqual(['From http-in', 'validate', 'hand-over', 'To order-call']);
+  });
+
+  test('names the connections of a flow of schemaVersion 2 by their systems and names', async () => {
+    show(preview(flowsOf({ 'demo/flows/billing.yaml': BILLING }).api, 'demo/flows/billing.yaml', 'Billing'));
+    await expect.element(page.getByRole('list', { name: 'Route of Billing' })).toBeVisible();
+    expect(titles('Route of Billing')).toEqual(['From Billing › SFTP outbox', 'erp', 'To ACME ERP (ACME Corporation) › REST API']);
   });
 
   test('says so when its file is not among the flows read, is no flow, or the flows cannot be read', async () => {
@@ -79,7 +105,7 @@ describe('the route of a flow', () => {
     await expect.poll(() => page.getByText('Cannot be read', { exact: true }).elements()).toHaveLength(3);
   });
 
-  test("reads every flow of a package's list in one request, not one per row", async () => {
+  test("reads every flow of a package's list, and the systems, in one request each, not one per row", async () => {
     const names = Array.from({ length: 12 }, (_, i) => `flow-${i}`);
     const { api, counted } = flowsOf(Object.fromEntries(names.map((name) => [`demo/flows/${name}.yaml`, INVOICE.replace('id: invoice', `id: ${name}`)])));
     const Preview = flowKinds(api, {} as EndpointsApi).find((kind) => kind.kind === 'flow')!.Preview!;
@@ -91,7 +117,7 @@ describe('the route of a flow', () => {
       </>,
     );
     await expect.poll(() => page.getByRole('list', { name: /^Route of flow-/ }).elements()).toHaveLength(12);
-    expect(counted.requests).toBe(1);
+    expect(counted).toEqual({ requests: 1, systems: 1 });
   });
 });
 

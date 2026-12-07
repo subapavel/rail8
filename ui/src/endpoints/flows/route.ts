@@ -1,8 +1,8 @@
 import type { Texts } from '../../language';
-import { connectionParts } from '../../keys';
+import { adapterTitle } from './adapterForm';
 import { readFlow } from './flowYaml';
 import type { FlowContext } from './types';
-import { view } from './view';
+import { connectionLabelsOf, view } from './view';
 
 /** The route of a flow by names: where its messages come from, its steps in the main line, and where they go. */
 export interface Route {
@@ -16,30 +16,27 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 /**
  * The route of the flow file `text` in `context`, with the words of `texts`' language: the name of its sender; the
  * names of the steps of its main line, as the flow's picture names them; and the names of the receivers of every
- * `to` in the file, in the order they are written, each once. Null when the file is no flow that can be drawn.
+ * `to` in the file, in the order they are written, each once. A connection is named by the systems of `context`. Null
+ * when the file is no flow that can be drawn.
  */
 export function routeOf(text: string, context: FlowContext, texts: Texts): Route | null {
   const drawn = view(text, context, texts);
   const read = readFlow(text);
   if (!drawn.readable || read.kind !== 'flow') return null;
   const named = read.value.schemaVersion === 2;
-  /** A connection by its name, its system's and its partner's; a key of another shape as it is. */
-  const connectionWords = (key: string) => {
-    const parts = connectionParts(key);
-    if (parts === null) return key;
-    return parts.partner === undefined ? texts.t('frame.route.connection', parts) : texts.t('frame.route.connectionOfPartner', { ...parts, partner: parts.partner });
-  };
+  const connections = connectionLabelsOf(texts, context.systems);
   /**
-   * The name of an end: its endpoint in schemaVersion 1; in schemaVersion 2 its connection, else, for a receiver, the
-   * flow its direct address calls, else its adapter.
+   * The name of an end: its endpoint in schemaVersion 1; in schemaVersion 2 its connection by its system and its name
+   * (by its key while the systems are not read or hold no such connection), else, for a receiver, the title of the flow
+   * its direct address calls, else its adapter's title.
    */
   const nameOf = (end: Record<string, unknown>, receives: boolean): string | undefined => {
     if (!named) return typeof end.endpoint === 'string' ? end.endpoint : undefined;
-    if (typeof end.connection === 'string') return connectionWords(end.connection);
+    if (typeof end.connection === 'string') return connections.get(end.connection) ?? end.connection;
     const address = receives && end.adapter === 'direct' && isRecord(end.settings) ? end.settings.address : undefined;
-    const called = address === undefined ? undefined : context.flows.find((f) => f.address === address)?.id;
-    const name = called ?? end.adapter;
-    return typeof name === 'string' ? name : undefined;
+    const called = address === undefined ? undefined : context.flows.find((f) => f.address === address);
+    if (called !== undefined) return called.title ?? texts.t('flows.untitled');
+    return typeof end.adapter === 'string' ? adapterTitle(texts, end.adapter) : undefined;
   };
   const sender = isRecord(read.value.from) ? nameOf(read.value.from, false) : undefined;
   // the main line's steps stand at ['steps', i]; a process's at ['processes', name, 'steps', i]
