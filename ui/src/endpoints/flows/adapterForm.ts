@@ -1,7 +1,7 @@
 import { adapterTranslations, titledSchemes } from '../../adapterTitles';
 import type { Texts } from '../../language';
 import { componentText, type ComponentTexts, type TextBundle } from '../componentTexts';
-import { exactlyOne, KNOWN_TYPES, problemText, readForm, shownFields, type ComponentForms, type SettingsRule } from '../settings';
+import { exactlyOne, KNOWN_TYPES, problemText, readForm, shownFields, type ComponentForms, type SettingsRule, type SettingsTab } from '../settings';
 import { checkFields } from './steps';
 import type { FlowIngress, FlowProblem, Path, ValueField } from './types';
 
@@ -19,16 +19,20 @@ export async function adapterTextsOf(
   return adapterTranslations([...new Set([...titledSchemes(ingress?.names), ...described])], language, load);
 }
 
-/** The flow form of an adapter in one direction: its fields, each named by its key in the settings, and its rules over them. */
+/**
+ * The flow form of an adapter in one direction: its fields, each named by its key in the settings, its rules over them,
+ * and the tabs its fields are on, each with its label in the language asked for.
+ */
 export interface AdapterForm {
   fields: ValueField[];
   rules: SettingsRule[];
+  tabs: SettingsTab[];
 }
 
 /**
  * The flow form of the adapter of `scheme` for a sender (`in`) or a send (`out`), as its `forms` describe it: the fields
  * that serve that direction, with their labels, help and choices in `texts`' language, a field of a type the form draws
- * no control for as a raw one; and the rules whose first field is one of them. Undefined when the forms are not known,
+ * no control for as a raw one; the rules whose first field is one of them; and its tabs, labelled in `texts`' language. Undefined when the forms are not known,
  * the adapter does not serve the direction, or its flow form describes nothing.
  */
 export function adapterForm(forms: ComponentForms | undefined, scheme: string, direction: 'in' | 'out', texts: ComponentTexts): AdapterForm | undefined {
@@ -49,7 +53,8 @@ export function adapterForm(forms: ComponentForms | undefined, scheme: string, d
       }),
     );
   const names = new Set(fields.map((f) => f.name));
-  return { fields, rules: forms.rules.filter((r) => names.has(r.fields[0] ?? '')) };
+  const tabs = forms.tabs.map((tab) => ({ ...tab, label: text(tab.labelKey, tab.label) }));
+  return { fields, rules: forms.rules.filter((r) => names.has(r.fields[0] ?? '')), tabs };
 }
 
 /**

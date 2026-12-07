@@ -4,7 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { textsIn } from '../../language';
 import { chooseOption, expectOptions } from '../../select-test';
 import { Rail8Theme } from '../../theme';
-import { NAMES } from '../fake/forms';
+import { HTTP_FORMS, NAMES, SFTP_FORMS } from '../fake/forms';
 import type { Op } from './edit';
 import { FlowPanel, type PanelEdit } from './FlowPanel';
 import type { FlowContext, ServedSystem } from './types';
@@ -139,5 +139,150 @@ describe("the flow's own settings", () => {
     expect(page.getByRole('textbox', { name: 'id', exact: true }).elements()).toHaveLength(0);
     await expect.element(page.getByText(/^Flow, Id: /)).toBeVisible();
     expect(host!.textContent).not.toContain('Bad_Id');
+  });
+});
+
+const MAPPING = { type: 'mapping', configSchema: { type: 'object', required: ['mapping'], additionalProperties: false, properties: { mapping: { type: 'string', minLength: 1, description: 'The mapping to run.' } } } };
+const JQ = { type: 'jq', configSchema: { type: 'object', required: ['filter'], properties: { filter: { type: 'string', minLength: 1, description: 'The jq program.' } } } };
+
+const v1 = (steps: string) => `schemaVersion: 1
+kind: flow
+title: Orders
+id: orders
+version: 1.0.0
+from: { endpoint: orders-in }
+delivery: { mode: sync }
+limits: { maxBodyBytes: 1048576 }
+steps:
+${steps}`;
+
+/** The panel of the step `label` of the flow `text`, editable when `editable`; answers what each change is told. */
+function stepPanel(text: string, label: string, extra: Partial<FlowContext> = {}, editable = true) {
+  const picture = view(text, { endpoints: [], flows: [], steps: [MAPPING, JQ], ...extra }, en);
+  const node = picture.nodes.find((n) => n.kind === 'step' && n.label === label)!;
+  const change = vi.fn<PanelEdit['change']>(() => true);
+  const edit: PanelEdit = {
+    change,
+    invalid: () => {},
+    move: () => {},
+    remove: () => {},
+    up: false,
+    down: false,
+    lists: [],
+    moveTo: () => {},
+    renameProcess: () => {},
+    deleteProcess: () => {},
+    addProcess: () => {},
+    generation: 0,
+  };
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  root.render(
+    <Rail8Theme>
+      {() => (
+        <FlowPanel
+          title="Orders"
+          node={node}
+          problems={picture.problems}
+          place={(at) => problemPlace(picture, at, en)}
+          endpointForm={() => null}
+          openEndpoint={() => {}}
+          openFlow={() => {}}
+          {...(editable ? { edit } : {})}
+        />
+      )}
+    </Rail8Theme>,
+  );
+  return change;
+}
+
+/** The names of the step's tabs, in their order, once they show. */
+async function tabNames() {
+  await expect.element(page.getByRole('tablist')).toBeVisible();
+  return page.getByRole('tablist').getByRole('tab').elements().map((tab) => tab.textContent);
+}
+
+describe("a step's properties", () => {
+  test('show its name and its kind in words, and the tabs General, its kind, Processing, on its kind', async () => {
+    stepPanel(v1('  - { type: mapping, name: toIdoc, mapping: orders/order-to-idoc }\n'), 'toIdoc');
+    await expect.element(page.getByRole('heading', { name: 'toIdoc', level: 2 })).toBeVisible();
+    await expect.element(page.getByText('Mapping', { exact: true }).first()).toBeVisible();
+    expect(await tabNames()).toEqual(['General', 'Mapping', 'Processing']);
+    await expect.element(page.getByRole('tab', { name: 'Mapping', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
+    await expect.element(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('toIdoc');
+  });
+
+  test('of a script step name it in words', async () => {
+    stepPanel(v1('  - { type: jq, filter: . }\n'), 'jq');
+    expect(await tabNames()).toEqual(['General', 'jq script', 'Processing']);
+    await expect.element(page.getByText('jq script', { exact: true }).first()).toBeVisible();
+  });
+
+  test('of a send through an adapter name the adapter, and give a tab of its form a tab of its own', async () => {
+    const http = {
+      ...HTTP_FORMS,
+      flow: [
+        ...HTTP_FORMS.flow,
+        { name: 'signWith', type: 'text', label: 'Signing key', help: 'The key the request is signed with.', tab: 'security', required: false, directions: ['out' as const] },
+      ],
+    };
+    const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['sftp'], out: ['http'] }, forms: { http, sftp: SFTP_FORMS } };
+    stepPanel(named, 'partner', { systems, ingress });
+    await expect.element(page.getByText('Send with HTTP', { exact: true }).first()).toBeVisible();
+    expect(await tabNames()).toEqual(['General', 'Send with HTTP', 'Security', 'Processing']);
+    await expect.element(page.getByRole('combobox', { name: 'Receiver adapter', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Security', exact: true }).click();
+    await expect.element(page.getByRole('textbox', { name: 'Signing key', exact: true })).toBeVisible();
+  });
+
+  test('of a process call have no Processing tab', async () => {
+    stepPanel(`${v1('  - { type: process, process: enrich }\n')}processes:\n  enrich:\n    steps:\n      - { type: filter, when: "true()" }\n`, 'enrich');
+    expect(await tabNames()).toEqual(['General', 'Process call']);
+  });
+
+  test('show a description behind a help icon, never under the field', async () => {
+    stepPanel(v1('  - { type: mapping, name: toIdoc, mapping: orders/order-to-idoc }\n'), 'toIdoc');
+    await expect.element(page.getByRole('textbox', { name: 'Mapping', exact: true })).toBeVisible();
+    expect(host!.textContent).not.toContain('The mapping to run.');
+    await page.getByRole('img', { name: 'About Mapping', exact: true }).hover();
+    await expect.element(page.getByRole('tooltip').getByText('The mapping to run.')).toBeVisible();
+  });
+
+  test('offer a choice of two or three as a segmented control with its default in words, and a longer one as a select', async () => {
+    const change = stepPanel(v1('  - { type: mapping, name: toIdoc, mapping: m, recording: { level: errors } }\n'), 'toIdoc');
+    await page.getByRole('tab', { name: 'Processing', exact: true }).click();
+    const retryable = page.getByRole('radiogroup', { name: 'Retryable', exact: true });
+    await expect.element(retryable.getByRole('radio', { name: 'Default: no', exact: true })).toBeChecked();
+    await expect.element(page.getByRole('radiogroup', { name: 'Recorded payloads', exact: true }).getByRole('radio', { name: 'As the flow', exact: true })).toBeChecked();
+    const level = page.getByRole('combobox', { name: 'Recording level', exact: true });
+    await expect.element(page.getByText('Failures only', { exact: true })).toBeVisible();
+    await expectOptions(level, ['As the flow', 'Every step', 'Arrival, last step and failures', 'Failures only', 'Off']);
+    await retryable.getByText('Yes', { exact: true }).click();
+    expect(change.mock.lastCall![0]).toEqual([expect.objectContaining({ path: ['steps', 0, 'retryable'], value: true })]);
+  });
+
+  test('read-only, still show a choice as a choice', async () => {
+    stepPanel(v1('  - { type: mapping, name: toIdoc, mapping: m, retryable: true, recording: { level: errors } }\n'), 'toIdoc', {}, false);
+    await page.getByRole('tab', { name: 'Processing', exact: true }).click();
+    await expect.element(page.getByRole('radiogroup', { name: 'Retryable', exact: true }).getByRole('radio', { name: 'Yes', exact: true })).toBeChecked();
+    await expect.element(page.getByRole('combobox', { name: 'Recording level', exact: true })).toBeVisible();
+    await expect.element(page.getByText('Failures only', { exact: true })).toBeVisible();
+  });
+
+  test('say what is wrong with a name in words, never by a pattern', async () => {
+    stepPanel(v1('  - { type: mapping, name: Bad-Name, mapping: m }\n'), 'Bad-Name');
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
+    await expect.element(page.getByText('Start with a small letter, then use only letters, digits, - and _.', { exact: true }).first()).toBeVisible();
+    expect(host!.textContent).not.toContain('[a-z]');
+  });
+
+  test("put a table row's actions beside it as icons with their names", async () => {
+    stepPanel(v1('  - type: route\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n      - { when: "b", set: y }\n'), 'route');
+    const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
+    await expect.element(rows.nth(1).getByRole('button', { name: 'Move down', exact: true })).toHaveTextContent('Move down');
+    await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toHaveTextContent('Remove');
+    await expect.element(rows.nth(2).getByRole('button', { name: 'Move up', exact: true })).toHaveTextContent('Move up');
   });
 });

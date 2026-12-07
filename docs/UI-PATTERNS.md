@@ -189,6 +189,7 @@ Every action shows its icon, and one action has the same icon on every screen, i
 | Where used | `NodeIndexOutlined` |
 | Restart | `RedoOutlined` |
 | Show | `EyeOutlined` |
+| Move up, Move down | `ArrowUpOutlined`, `ArrowDownOutlined` |
 
 The actions of a row are one `RowActions` in the last column:
 

@@ -527,7 +527,7 @@ describe('names, never paths', () => {
   it("keeps the flow's id out of its settings form, and checks it all the same", () => {
     const drawn = view(flow('\n  - type: to\n    endpoint: partner-domestic\n').replace('id: x', 'id: X'), demo, en);
     expect(drawn.settings!.settings.fields.find((f) => f.name === 'id')).toMatchObject({ hidden: true });
-    expect(drawn.problems).toEqual([{ path: ['id'], message: expect.stringContaining('must match') }]);
+    expect(drawn.problems).toEqual([{ path: ['id'], message: 'Start with a small letter, then use only small letters, digits and -.' }]);
   });
 
   const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] } };
