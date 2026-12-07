@@ -29,7 +29,8 @@ export function adapterForm(forms: ComponentForms | undefined, scheme: string, d
   const fields = read.fields
     .filter((f) => f.directions.includes(direction))
     .map((f): ValueField => {
-      const { group: _group, ...field } = f;
+      const field = { ...f };
+      delete field.group;
       return {
         ...field,
         type: KNOWN_TYPES.has(f.type) ? (f.type as ValueField['type']) : 'raw',
