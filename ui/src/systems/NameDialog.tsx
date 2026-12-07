@@ -26,7 +26,7 @@ function flowTitles(texts: Texts, list: SystemList, ids: readonly string[]): str
   return [...new Set(titles)];
 }
 
-/** Why `system`'s partner stays, naming the flows `titles`, as a sentence. */
+/** The sentence that a system keeps its partner while the flows `titles` are deployed, naming them. */
 const keepsPartner = (texts: Texts, titles: readonly string[]) =>
   texts.t('systems.partner.kept', { flows: texts.intl.formatList(titles, { type: 'conjunction' }) });
 
@@ -209,8 +209,8 @@ export interface NotSetDialogProps {
 /**
  * The dialog that creates a system or a connection that a deployed flow uses and the environment lacks, at the place the
  * flow names: it names the flows that use it, and asks for its name, and a system's instance name and its partner, chosen by
- * name or none; a connection is of the adapter the flow uses, and its settings come later. A refusal shows in the UI's
- * words, and never a key.
+ * name or none; a connection is of the adapter the flow uses, and its settings come later. When someone created it
+ * meanwhile it reads it again, keeps what was typed and says so. A refusal shows in the UI's words, and never a key.
  */
 export function NotSetDialog({ api, list, system, connection, onClose }: NotSetDialogProps) {
   const texts = useText();
@@ -252,6 +252,13 @@ export function NotSetDialog({ api, list, system, connection, onClose }: NotSetD
     } catch (error) {
       const field = markedField(error);
       setRefused({ text: error instanceof Error ? error.message : String(error), ...(field === undefined ? {} : { field }) });
+      if (error instanceof SystemsError && error.code === 'changed') {
+        setEtag(null);
+        api.read(kind, objectKey).then(
+          (read) => setEtag(read.etag),
+          (again: unknown) => setRefused({ text: again instanceof Error ? again.message : String(again) }),
+        );
+      }
     } finally {
       setSending(false);
     }

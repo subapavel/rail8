@@ -672,6 +672,20 @@ describe('naming on a system’s tab', () => {
     expectNoKey();
   });
 
+  test('reads a connection the environment lacks again when someone created it meanwhile, and saves over what it read', async () => {
+    const writes = renderWriting('systems', { refusals: [refusal(412, 'changed', 'Someone else changed it after you read it.', { values: { kind: 'connection', key: 'crm/api' } })] });
+    await openSystem('CRM');
+    await rowIn('Connections', 'Missing').getByRole('button', { name: 'Create' }).click();
+    await opened(dialog());
+    await dialog().getByLabelText('Name', { exact: true }).fill('CRM API');
+    await inDialog('Create').click();
+    await expect.element(dialog().getByText('Someone else changed it after you read it.', { exact: false })).toBeVisible();
+    await expect.element(dialog().getByLabelText('Name', { exact: true })).toHaveValue('CRM API');
+    await inDialog('Create').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes.map((w) => (w[3] as { expect: string }).expect)).toEqual(['e1', 'e2']);
+  });
+
   test('keeps Edit and Create off, saying which role they need, for someone who may not write connections', async () => {
     renderWriting('systems', { me: READER });
     await openSystem('CRM');

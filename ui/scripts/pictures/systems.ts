@@ -103,7 +103,7 @@ const SYSTEMS: SystemList = {
   ],
 };
 
-/** The name and description of the object `key` of `kind` in {@link SYSTEMS}, null for one it lacks. */
+/** The name and description of the object `key` of `kind` in {@link SYSTEMS}, undefined for one it lacks. */
 function named(kind: NamedKind, key: string): { name: string | null; description: string | null } | undefined {
   if (kind === 'partner') return SYSTEMS.partners.find((p) => p.key === key);
   if (kind === 'system') return SYSTEMS.systems.find((s) => s.key === key);
