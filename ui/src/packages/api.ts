@@ -1,5 +1,6 @@
 import type { Artifact, ChangeStatus, Kind } from '../artifacts';
 import { currentLanguage, textsIn } from '../language';
+import { phraseOf, type Names, type Phrase } from '../phrase';
 import { refusalOf, refusalText, type RefusalValues } from '../refusal';
 import { uiFetch } from '../session';
 import { PACKAGE_WORDS } from './refusals';
@@ -473,8 +474,8 @@ export interface PackagesApi {
 
 /**
  * A refusal: its HTTP status (0 when the server did not answer), its text in the language the UI showed when it came,
- * the problems or output it named, and as the server gave them its code (undefined: none), the values its text names
- * and its English text.
+ * the problems or output it named, and as the server gave them its code (undefined: none), the values its text names,
+ * its English text, and the phrase of the failure that caused it (null: none) with the names of what that phrase names.
  */
 export class PackagesError extends Error {
   readonly status: number;
@@ -483,8 +484,16 @@ export class PackagesError extends Error {
   readonly code: string | undefined;
   readonly values: RefusalValues;
   readonly english: string;
+  readonly causePhrase: Phrase | null;
+  readonly names: Names;
 
-  constructor(status: number, message: string, problems?: string[], output?: string, refusal: { code?: string; values?: RefusalValues; english?: string } = {}) {
+  constructor(
+    status: number,
+    message: string,
+    problems?: string[],
+    output?: string,
+    refusal: { code?: string; values?: RefusalValues; english?: string; causePhrase?: Phrase | null; names?: Names } = {},
+  ) {
     super(message);
     this.name = 'PackagesError';
     this.status = status;
@@ -493,18 +502,28 @@ export class PackagesError extends Error {
     this.code = refusal.code;
     this.values = refusal.values ?? {};
     this.english = refusal.english ?? message;
+    this.causePhrase = refusal.causePhrase ?? null;
+    this.names = refusal.names ?? {};
   }
 
   /**
-   * The refusal `body` of `status`, `{error, code, values}` with its `problems` or `output`: its text is the packages' or
-   * the shell's own for its code, in the language the UI shows, else its English `error`, else `fallback`.
+   * The refusal `body` of `status`, `{error, code, values}` with its `problems` or `output`, and its `cause` and `names`:
+   * its text is the packages' or the shell's own for its code, in the language the UI shows, else its English `error`,
+   * else `fallback`.
    */
   static of(status: number, body: unknown, fallback = String(status)): PackagesError {
     const { code, values, english } = refusalOf(body);
     const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
     const problems = Array.isArray(record.problems) ? record.problems.filter((p): p is string => typeof p === 'string') : undefined;
     const output = typeof record.output === 'string' ? record.output : undefined;
-    return new PackagesError(status, refusalText(body, PACKAGE_WORDS) ?? fallback, problems, output, { code, values, english: english ?? fallback });
+    const names = typeof record.names === 'object' && record.names !== null && !Array.isArray(record.names) ? (record.names as Names) : {};
+    return new PackagesError(status, refusalText(body, PACKAGE_WORDS) ?? fallback, problems, output, {
+      code,
+      values,
+      english: english ?? fallback,
+      causePhrase: phraseOf(record.cause),
+      names,
+    });
   }
 }
 

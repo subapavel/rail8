@@ -108,6 +108,7 @@
   "packages.deploy": "Nasadit",
   "packages.deploy.added": "Přidáno",
   "packages.deploy.adds": "Přidá",
+  "packages.deploy.cause": "Příčina:",
   "packages.deploy.check.problems": "Kontrola našla problémy: nic se nenasadilo",
   "packages.deploy.check.refused": "Kontrola byla odmítnuta: nic se nenasadilo",
   "packages.deploy.checkAgain": "Zkontrolovat znovu",

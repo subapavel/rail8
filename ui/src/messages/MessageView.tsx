@@ -5,6 +5,8 @@ import { auditAction, auditActor, AuditHow } from '../audit';
 import { instant, msg, preciseInstant, say, useText, type Message, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
+import type { PhraseContext } from '../phrase';
+import { FailureView, usePhraseBundles } from '../PhraseView';
 import { ReadSpinner } from '../ReadSpinner';
 import { RoutePicture, type RouteStep } from '../RoutePicture';
 import { Allowed, useMay } from '../SessionGate';
@@ -106,6 +108,7 @@ export function MessageView({ api, id }: MessageViewProps) {
   };
 
   const timeline = load.kind === 'loaded' ? load.timeline : null;
+  const phrases = usePhraseContext(api, timeline);
   const state = timeline === null ? null : latestState(timeline.steps);
   const accounted = timeline === null ? null : account(timeline.steps, timeline.attemptsStartAt);
   const statistic = { content: { fontSize: token.fontSizeHeading4 } };
@@ -135,7 +138,7 @@ export function MessageView({ api, id }: MessageViewProps) {
             showIcon
             type="error"
             title={t('messages.step.failed', { step: state.failed.step, name: state.failed.name, attempt: state.attempt })}
-            description={state.failed.error ?? t('messages.step.noError')}
+            description={<FailureView error={state.failed.error} phrase={state.failed.phrase} context={phrases} />}
           />
         )}
         {restart.kind === 'done' && (
@@ -151,7 +154,7 @@ export function MessageView({ api, id }: MessageViewProps) {
         )}
         {accounted.attempts.map(({ attempt, rows }) => (
           <ProCard key={attempt} title={<h2>{t('messages.attempt', { attempt })}</h2>} headerBordered>
-            <StepsTable attempt={attempt} rows={rows} runs={timeline.runs} connections={timeline.connections} onShow={showPayload} />
+            <StepsTable attempt={attempt} rows={rows} runs={timeline.runs} connections={timeline.connections} phrases={phrases} onShow={showPayload} />
           </ProCard>
         ))}
         {timeline.steps.length > 0 && (
@@ -216,6 +219,12 @@ export function MessageView({ api, id }: MessageViewProps) {
   );
 }
 
+/** The names and adapters' texts the phrases of `timeline` are shown with, in the language shown. */
+function usePhraseContext(api: AdminApi, timeline: Timeline | null): PhraseContext {
+  const bundles = usePhraseBundles(timeline?.steps.map((step) => step.phrase) ?? [], api.texts);
+  return { names: timeline?.names, ...(bundles === undefined ? {} : { bundles }) };
+}
+
 /**
  * The steps `attempt` ran after its arrival, in order: each recorded step by its name, a failed one marked; and the
  * steps it ran without recording them, by their names when `runs`, the flow as the node runs it now, names them, else
@@ -241,7 +250,21 @@ const byStart = (steps: readonly StepRecord[]) => byAttempt(steps).flatMap((a) =
  * time between the recorded steps around it; a send names its connection by `connections`. `ingress` times nothing, so its wall
  * and CPU time show `-`.
  */
-function StepsTable({ attempt, rows, runs, connections, onShow }: { attempt: number; rows: Row[]; runs: Timeline['runs']; connections: Timeline['connections']; onShow: (step: StepRecord) => void }) {
+function StepsTable({
+  attempt,
+  rows,
+  runs,
+  connections,
+  phrases,
+  onShow,
+}: {
+  attempt: number;
+  rows: Row[];
+  runs: Timeline['runs'];
+  connections: Timeline['connections'];
+  phrases: PhraseContext;
+  onShow: (step: StepRecord) => void;
+}) {
   const texts = useText();
   const { t } = texts;
   const step = (row: Row) => (row.kind === 'step' ? row.step : null);
@@ -306,7 +329,15 @@ function StepsTable({ attempt, rows, runs, connections, onShow }: { attempt: num
           t('messages.size.notKept', { size: row.step.body.size })
         )),
     },
-    { title: t('messages.error'), key: 'error', onCell: across(0), render: (_, row) => (row.kind === 'step' ? (row.step.error ?? '-') : '') },
+    {
+      title: t('messages.error'),
+      key: 'error',
+      onCell: across(0),
+      render: (_, row) => {
+        if (row.kind !== 'step') return '';
+        return row.step.outcome === 'FAILED' ? <FailureView error={row.step.error} phrase={row.step.phrase} context={phrases} /> : '-';
+      },
+    },
   ];
   return (
     <Table<Row>

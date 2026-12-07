@@ -1,3 +1,4 @@
+import type { Names } from '../phrase';
 import {
   PackagesError,
   type Artifact,
@@ -245,6 +246,9 @@ export interface FakeNodeRefusal {
   code?: string;
   values?: RefusalValues;
   problems?: string[];
+  /** The phrase of the failure that caused it, and the names of what that phrase names. */
+  cause?: Record<string, unknown>;
+  names?: Names;
 }
 
 /** The refusal of a page of another site, as every route of the git half answers it. */
@@ -526,7 +530,7 @@ function artifactsIn(folder: FakeFolder, files: Record<string, string>, changes:
  */
 export function fakePackagesApi(state: FakeState, lock: FakeLock = fakeLock()): PackagesApi {
   /** The refusal `refusal` with `status`, as the client takes the real half's answer of it, with its problems or output. */
-  const refused = (status: number, refusal: Refused, more: { problems?: string[]; output?: string } = {}) => PackagesError.of(status, { ...refusal, ...more });
+  const refused = (status: number, refusal: Refused, more: { problems?: string[]; output?: string; cause?: unknown; names?: Names } = {}) => PackagesError.of(status, { ...refusal, ...more });
   /** The package `repository`, refused as the real half refuses it. */
   const packageOf = (repository: string): FakeFolder => {
     if (state.foreignPage) throw refused(403, FOREIGN);
@@ -1020,9 +1024,10 @@ export function fakePackagesApi(state: FakeState, lock: FakeLock = fakeLock()): 
         actor: actorOf(state.identity),
       });
       if (typeof node.deploys === 'object') {
-        const { status, error, code, values = {}, problems } = node.deploys;
+        const { status, error, code, values = {}, problems, cause, names } = node.deploys;
         const stated = status === 412 && !asked.check ? staleDeploy(error) : error;
-        throw refused(status, code === undefined ? DEPLOY_REFUSALS.nodeRefused(stated) : { code, error: stated, values }, problems === undefined ? {} : { problems });
+        const more = { ...(problems === undefined ? {} : { problems }), ...(cause === undefined ? {} : { cause }), ...(names === undefined ? {} : { names }) };
+        throw refused(status, code === undefined ? DEPLOY_REFUSALS.nodeRefused(stated) : { code, error: stated, values }, more);
       }
       const record = node.running.find((r) => r.repository === repository);
       const replaces = record?.commit ?? 'none';

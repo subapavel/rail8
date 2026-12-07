@@ -108,6 +108,7 @@
   "packages.deploy": "Deploy",
   "packages.deploy.added": "Added",
   "packages.deploy.adds": "Adds",
+  "packages.deploy.cause": "Cause:",
   "packages.deploy.check.problems": "The check found problems: nothing was deployed",
   "packages.deploy.check.refused": "The check was refused: nothing was deployed",
   "packages.deploy.checkAgain": "Check again",
