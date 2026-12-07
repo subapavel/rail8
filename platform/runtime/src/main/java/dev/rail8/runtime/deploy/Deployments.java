@@ -104,6 +104,7 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -119,6 +120,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiPredicate;
@@ -187,25 +189,29 @@ import java.util.stream.Stream;
  * the deploy would do, stops and closes what it built, deletes the directories it wrote and changes nothing else; the commits it
  * fetched stay in the cache.
  *
- * <p>Then the swap. Phase A stops every changed and removed flow at once ({@link #stop(Flow, Duration)}: its
- * worker first, then its delivery within the node's stop deadline and its consumer together, that consumer's stop bounded by the
- * stop deadline once the delivery stopped: ≤ 2× the stop deadline), then closes its delivery's producers and asks its worker
- * to close its own, never awaited; a stop that fails or does not complete is logged at WARNING and the swap goes on. Phase B starts every
- * added and changed flow at once — its consumer, whose start is bounded by the node's stop deadline on the node's timer, then,
- * once that start succeeded, its worker, as worker {@code nodeId} — only once
- * every flow of phase A has settled: a new flow on the in endpoint of an old one never meets the old consumer there. Then the
+ * <p>Then the install, in this order. It builds each drain the install needs from the record the pool's lock read for the
+ * package. It closes the ways in of every changed and removed flow at once: their consumers stop, each stop bounded by the node's
+ * stop deadline, which frees their listener, path, address or place; their deliveries and workers go on with what they hold, and
+ * a stop that fails or does not complete is a WARNING. It starts every added and changed flow, and the drains, shut: each
+ * consumer, its start bounded by the node's stop deadline on the node's timer, then, once that start succeeded, its worker, as
+ * worker {@code nodeId}, under a closed fence. A shut flow takes nothing: its entry refuses {@code BUSY} (503 with
+ * {@code Retry-After: 1} on HTTP, a retryable Nack for a direct caller), its worker claims nothing and its exclusive input asks for
+ * no grant. A new flow on the in endpoint of an old one never meets the old consumer there. Then the
  * deploy saves its {@link DeploymentRecord} (name, version,
  * repository, commit, content digest, the package's {@code deployedAt}, the pins of its dependencies and its at-least-once flows)
  * under the pool's lock, in one transaction that raises the pool's generation and fails when the generation is no longer the one
  * read under the lock, and waits for it within twice the stop deadline, longer than the store's own bound: the commit point. A
  * save known to have written nothing refuses a first deploy ({@link Kind#FAILED} "the deploy record was not written: &lt;cause&gt;";
- * the cleanup below) and rolls a redeploy back as a failed start does (below), with that line as its first problem. A save whose
+ * the cleanup below) and refuses a redeploy as a failed start does (below), with that line as its first problem. A save whose
  * answer was lost ({@link DeploymentStore.RecordUnknown}), or that did not answer within that wait, refuses a first deploy, a
  * redeploy and an undeploy alike with {@link RefusalCode#DEPLOY_RECORD_UNKNOWN} ("whether the deploy record was written is
- * unknown: ...; this node runs what it ran before and follows the pool's record"), a redeploy rolled back as above; its audit
+ * unknown: ...; this node runs what it ran before and follows the pool's record"), a redeploy refused as above; its audit
  * row says {@code unknown}, and once the node's locks are free the node asks for a tick of {@link #follow} at once. Either way the
- * generation this node applied stays behind, so its next tick installs whatever the pool's records hold. Only once the record is written is the
- * listing replaced, and {@code packages/<name>/} is pruned to the current directory, the previous one (the last other content the
+ * generation this node applied stays behind, so its next tick installs whatever the pool's records hold. Only once the record is written
+ * does each flow open, flow by flow — its fence opens, its worker is woken, its entry and its exclusive input open — and only
+ * then is the listing replaced; then what it replaced retires: the workers and deliveries of the flows replaced or removed, and
+ * the drains brought back, stop and close, waited for within the stop deadline (what has not closed by then is a WARNING, and the
+ * node's {@link #close} waits for it). Nothing after the record throws past the deploy. Then {@code packages/<name>/} is pruned to the current directory, the previous one (the last other content the
  * package ran: a deploy of the running content keeps it), every one a running flow was built from — the directories this node
  * keeps — and every one a record pins (a
  * package's record, FAILED ones included, or during a restore any row read); one that cannot be deleted is a WARNING. Each call of
@@ -232,23 +238,19 @@ import java.util.stream.Stream;
  * a WARNING once per reason, listed UNDRAINED, and every tick tries again.
  *
  * <p>A deploy is atomic to readers: while it runs, {@link #flows()} and {@link #packages()} answer what they
- * answered before it, phase A and B and a rollback included; the listing changes once, when the deploy returns (the new version)
- * or throws (the version before; each flow phase A stopped that does not run again then is listed {@link DeployedFlow.State#FAILED},
- * with nothing of it running).
+ * answered before it, a refusal included; the listing changes once, when the deploy returns (the new version) or throws (the
+ * version before, its closed ways in open again).
  *
  * <p>A flow that does not start — its consumer's start fails, throws, or has not completed at the deadline (then it is stopped
  * once that start completes), or its worker's start throws — is {@link Kind#FAILED}. On a first deploy that is the
- * refusal "flow '&lt;id&gt;' did not start: ..." and the cleanup below. On a redeploy the deploy rolls back ({@link #rollBack}): every flow of the new version stops — one that started
- * within the stop deadline, the others at once — and closes (one whose start was still pending at the deadline stops only once
- * that start completes, maybe after the old flow started again); then every changed and removed flow is built again from
- * the directory it was built from, with its stamps, and started through the same phase B; one that does not build again, or whose
- * worker does not start again, is {@link DeployedFlow.State#FAILED}: listed, with nothing of it running; one whose consumer does
- * not start again runs, its consumer tried again (below). The refusal (500) is "version X did not start; Y runs
- * again" ("was not recorded" for a failed save, 503 when the pool refused it; "; flows [..] FAILED" when the package lists FAILED flows) with a problem line
- * per flow that did not start, build or start again (for a consumer tried again: "...; its consumer is tried again"); the
- * package's listing and record are unchanged. An Error a component or a step factory throws in the rollback breaks it off:
- * what it built is stopped as below, every flow phase A stopped is listed FAILED, and the Error is a problem line and is added to
- * the refusal as suppressed.
+ * refusal "flow '&lt;id&gt;' did not start: ..." and the cleanup below. On a redeploy the deploy is refused: every flow and drain it
+ * started stops — one that started within the stop deadline, the others at once — and closes (one whose start was still pending
+ * at the deadline stops only once that start completes); none took a message. Each way in the install closed opens again through
+ * a fresh {@link RestartingConsumer} with no first consumer, over the old flow's own entry and delivery, beside its worker, which
+ * never stopped: its first attempt builds the consumer, retried as below, and meanwhile the flow is listed
+ * {@link DeployedFlow.State#RESTARTING}. Nothing is built again and no kept directory is read. The refusal (500) is "version X did
+ * not start; Y runs again" ("was not recorded" for a failed save, 503 when the pool refused it) with a problem line per flow that
+ * did not start; the package's listing and record are unchanged.
  *
  * <p>Every deploy that held the lock, refused or not ({@link #check} excepted), writes one audit row: the actor, the repository,
  * the commit (its id once read, else as the deploy named it), the commit's author once the commit is read, and the outcome. A
@@ -276,7 +278,7 @@ import java.util.stream.Stream;
  * anything is listed FAILED or RESTARTING, while a package is behind and while the pool's records could not be read, never DOWN.
  *
  * <p>Every consumer runs in a {@link RestartingConsumer}. Once its flow started, a consumer that breaks
- * ({@code Consumer.broken}) — or, at a restore or a rollback's start again, one that did not start — is stopped, and a fresh
+ * ({@code Consumer.broken}) — or, at a restore or a refusal's reopening, one that did not start or build — is stopped, and a fresh
  * one of the same endpoint is built and started after a delay that grows with each failure in a row (1 s, doubling, at most
  * 30 s; a run of 30 s starts the count again), with no limit on the attempts, until the flow stops: no operator is needed, and
  * nothing else stops. Meanwhile the flow is listed {@link DeployedFlow.State#RESTARTING}, read live and never stored, and
@@ -292,7 +294,7 @@ import java.util.stream.Stream;
  * tick follows whatever the pool's records hold. A delete whose answer was lost, or that did not answer in time, changes
  * nothing else either and is {@link RefusalCode#DEPLOY_RECORD_UNKNOWN} as a save is, with its own audit row saying
  * {@code unknown} ({@link DeploymentStore#auditUndeploy}), and the node asks for a tick of {@link #follow} at once.
- * Then every flow of it that runs stops and closes as phase A stops a flow (a stop that fails is a WARNING and counts as settled),
+ * Then every flow of it that runs stops and closes (a stop that fails is a WARNING and counts as settled),
  * the listing drops it, each at-least-once flow of it starts its drain (above), and {@code packages/<name>/} is pruned of every
  * directory no remaining record pins and no remaining flow or drain reads (a failure is a WARNING, the undeploy stands). A package that pins it runs on: its pin's directory stays while a record
  * pins it, and a restore reads it from the pin's own commit. Deploying a commit of it again is the rollback. The other nodes
@@ -312,7 +314,7 @@ import java.util.stream.Stream;
  * claims the place at its ticks and, once granted, starts its consumer, whose messages pass only while this generation holds the
  * place and the node's fence is open. Its start completes at once, so a consumer whose start fails after the deploy is never
  * the deploy's {@link Kind#FAILED}: the held consumer breaks once its holding is released, and a fresh one is tried again as
- * above. Its stop — phase A, a rollback, {@link #close}, a restart — stops the consumer, then releases the holding: the flow that
+ * above. Its stop — an install's close, {@link #close}, a restart — stops the consumer, then releases the holding: the flow that
  * replaces it, or another node, takes the place at its next tick. The consumer of a flow whose input is not exclusive starts at
  * once while the barrier of its flow is clear, and once it cleared otherwise.
  *
@@ -406,6 +408,18 @@ public final class Deployments {
     private volatile boolean closing;
     /** The rows a {@link #restore} installs, while it runs (under {@link #deploying}): what they pin is never pruned. */
     private List<DeploymentRecord> restoringRows = List.of();
+
+    /** The pool's marks while {@link #reconcile} runs, by flow: what the drain of a flow a restore or a follow no longer runs at-least-once copies. */
+    private Map<String, DeploymentRecord> restoringMarks = Map.of();
+
+    /** Guards {@link #pending} and the node's activations ({@link #activated}). */
+    private final Object activations = new Object();
+
+    /** The flows an install started and has not listed yet, and the ways in a refused one opened again until listed; guarded by {@link #activations}. */
+    private final Set<Flow> pending = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /** What deploys retired and had not closed within their wait: the node's {@link #close} waits for it. */
+    private final List<Future<Void>> late = new CopyOnWriteArrayList<>();
     /**
      * Why a fetch of the running {@link #restore} could not reach the git host — the transport failed, or it timed out — once one
      * did (under {@link #deploying}): the restore fetches nothing more. Null otherwise.
@@ -459,8 +473,9 @@ public final class Deployments {
      */
     private final Map<String, List<Object>> candidates = new ConcurrentHashMap<>();
     /**
-     * The qualified ids of the at-least-once flows the install running now starts, from its phase B until its listing is written:
-     * the work queue admits their messages before a record names them ({@link #unrecorded}).
+     * The qualified ids of the at-least-once flows the install with no origin running now starts, from their start until its
+     * listing is written: the work queue admits their messages, which no record will name ({@link #unrecorded}). Empty during an
+     * install from git.
      */
     private volatile Set<String> unsaved = Set.of();
     /** The end of the tick of {@link #follow} in flight; null while none runs. Set under {@link #follower}. */
@@ -558,7 +573,7 @@ public final class Deployments {
      * @param inputs where the node holds each input that receives on one node at a time (a lasting connection, or a legacy
      *               component that polls), and reads the start barrier of a flow's new generation ({@link HeldConsumer})
      * @param targets the node's limits per target system: every flow built here — deployed, swapped in by a redeploy,
-     *                rebuilt by a rollback, restored — sends under them, so flows naming one target share its limit across packages
+     *                drained, restored — sends under them, so flows naming one target share its limit across packages
      *                and versions; {@link #targets()} lists their gauges
      * @param fence the node's fence ({@code NodeLease}): every at-least-once flow's worker built here sends, completes,
      *              takes the next item of a key and holds only while it is open ({@link FlowBuilder#fence})
@@ -863,7 +878,7 @@ public final class Deployments {
                             List<DeploymentRecord.Pin> pins, DeploymentRecord record) {}
 
     /**
-     * A flow phase B started ({@code failure} null) or did not ({@link #start}); {@code retried} is its consumer's failed start
+     * A flow an install started ({@code failure} null) or did not ({@link #start}); {@code retried} is its consumer's failed start
      * when that consumer is tried again, else null.
      */
     private record Start(Flow flow, Throwable failure, Throwable retried) {}
@@ -1027,8 +1042,10 @@ public final class Deployments {
 
     /**
      * The qualified ids of the at-least-once flows this node runs that no record of the pool names: those of a package deployed
-     * with no origin, and those an install starts until its listing is written. The work queue admits a message of one of them
-     * as it admits one of a flow a record or a mark of the pool names.
+     * with no origin, and those an install with no origin starts until its listing is written. A flow an install from git brings is
+     * never among them: the work queue admits its messages only through its committed record or a mark of the pool, and it takes
+     * none before its record is written. The work queue admits a message of one of them as it admits one of a flow a record or a
+     * mark of the pool names.
      */
     public Set<String> unrecorded() {
         Set<String> ids = new HashSet<>(unsaved);
@@ -1431,7 +1448,7 @@ public final class Deployments {
     }
 
     /**
-     * Ends {@code listed} on this node once its record is gone: its {@code running} flows stop and close as phase A stops a flow
+     * Ends {@code listed} on this node once its record is gone: its {@code running} flows stop and close
      * (a stop that fails is a WARNING and counts as settled), the listing drops it, a drain starts for each at-least-once one
      * ({@link #startDrains}), and {@code packages/<name>/} is pruned of every directory no remaining record pins and no remaining
      * flow or drain reads (a failure is a WARNING).
@@ -1568,7 +1585,7 @@ public final class Deployments {
         try {
             Package pkg = load(name, dir);
             Checked checked = check(name, pkg, dir, before, versions, null, new ArrayList<>(), Optional.empty(), false);
-            return build(name, Optional.empty(), pkg.manifest().getString("version"), "validate", pkg, dir, checked, built);
+            return build(name, Optional.empty(), pkg.manifest().getString("version"), "validate", pkg, dir, checked, built, null);
         } catch (DeployRefusedException refused) {
             if (refused.kind() == Kind.BUSY) throw new IOException(refused.error(), refused);   // a pool refusal lists no problem: the node's failure
             return refused.problems();
@@ -1615,11 +1632,18 @@ public final class Deployments {
             unbuilt.clear();
             Future<Void> stopped = stop(running, config.stopDeadline());   // every worker stopped first: no claim from here on
             Future<Void> drained = drain(running, stopped);                 // its bound runs from here, the start of the close
-            stopped.eventually(() -> close(running)).eventually(() -> drained).eventually(sends::close).await();
+            stopped.eventually(() -> close(running)).eventually(() -> drained).eventually(this::lateCloses).eventually(sends::close).await();
         } finally {
             places.close();   // the ticks stop; every flow's release was asked before
             unlock();
         }
+    }
+
+    /** What deploys retired and had not closed within their wait ({@link #retireWithin}), bounded by the node's stop deadline from now. */
+    private Future<Void> lateCloses() {
+        List<Future<Void>> left = List.copyOf(late);
+        late.clear();
+        return bounded(Future.join(left).<Void>mapEmpty(), "what a deploy retired").otherwiseEmpty();
     }
 
     /**
@@ -1870,7 +1894,7 @@ public final class Deployments {
         for (Flow f : retired) {
             List<String> problems = new ArrayList<>();
             Recipe fresh = resolvedAnew(f.recipe(), problems);
-            Flow drain = fresh == null ? null : rebuild(f, fresh, config.dataDir().resolve("packages").resolve(f.flow().pkg()), problems);
+            Flow drain = fresh == null ? null : rebuild(f, fresh, config.dataDir().resolve("packages").resolve(f.flow().pkg()), problems, null);
             try {
                 if (drain == null) throw new IllegalStateException(problems.getFirst());
                 drain.worker().start();
@@ -1903,7 +1927,7 @@ public final class Deployments {
                     continue;
                 }
                 try {
-                    draining.put(id, drainOf(id, mark.getValue()));
+                    draining.put(id, drainOf(id, mark.getValue(), null));
                     unbuilt.remove(id);
                 } catch (DeployRefusedException refused) {
                     unbuilt(id, String.join("; ", scrubber().texts(Stream.concat(Stream.of(refused.error()), refused.problems().stream()).toList())), refused);
@@ -1934,15 +1958,16 @@ public final class Deployments {
      * commit is read from the git cache, fetched when the cache lacks it, written into {@code .incoming}, its content checked
      * against the copy's and moved there. The package is checked as a restore checks it, its pins read the same way, but no
      * consumer is asked where it listens or what it serves: a drain has none. Only the flow is built — delivery, worker, no
-     * consumer — stamped with the copy's version and commit. Whatever refuses it stops what it built and deletes what it wrote
-     * that the node does not keep.
+     * consumer — stamped with the copy's version and commit. Built by an install ({@code opening} given), its worker starts shut,
+     * under the fence of its flow's gate there. Whatever refuses it stops what it built and deletes what it wrote that the node
+     * does not keep.
      *
      * @throws DeployRefusedException the commit cannot be read, its content is not the copy's, or the package or the flow does not
      *                                check or build
      * @throws IOException            the data directory cannot be written
      * @throws IllegalStateException  the commit holds no at-least-once flow of the id
      */
-    private Flow drainOf(String id, DeploymentRecord copy) throws DeployRefusedException, IOException {
+    private Flow drainOf(String id, DeploymentRecord copy, @Nullable Opening opening) throws DeployRefusedException, IOException {
         GitCache cache = git.orElseThrow(() -> refused(Kind.FAILED, RefusalCode.NO_GIT_BASE, "the node has no RAIL8_GIT_BASE: it reads no commit", Map.of()));
         String name = copy.name();
         String hex = hex(copy.content());
@@ -1982,7 +2007,7 @@ public final class Deployments {
             }
             Checked one = new Checked(checked.schemes(), checked.configs(), checked.resolved(), Map.of(local, def), checked.leaving(), checked.listening(),
                     checked.paths(), checked.calls(), checked.dependencies(), checked.configuration());
-            List<String> problems = build(name, Optional.of(copy.commit()), copy.version(), hex, pkg, dir, one, built);
+            List<String> problems = build(name, Optional.of(copy.commit()), copy.version(), hex, pkg, dir, one, built, opening);
             if (!problems.isEmpty()) throw invalid(name, problems);
             Flow drain = built.getFirst();
             drain.worker().start();
@@ -2012,6 +2037,7 @@ public final class Deployments {
         if (pool.generation() == applied && behind.isEmpty()) return;
         Files.createDirectories(incomingDir());
         restoringRows = pool.records();
+        restoringMarks = pool.marks();
         try {
             Set<String> named = new HashSet<>();
             pool.records().forEach(r -> named.add(r.name()));
@@ -2030,6 +2056,7 @@ public final class Deployments {
             applied = pool.generation();
         } finally {
             restoringRows = List.of();
+            restoringMarks = Map.of();
             unreachable = null;
         }
     }
@@ -2101,11 +2128,11 @@ public final class Deployments {
             if (!writing.isComplete()) {
                 why = "the write before it, which did not answer within the stop deadline, has not ended";
             } else {
-                writing = records.writeListing(config.nodeId(), epoch, rows);
                 Future<Boolean> written;
                 try {
+                    writing = records.writeListing(config.nodeId(), epoch, rows);
                     written = bounded(writing, "the write of what this node runs");
-                } catch (RuntimeException refused) {   // its bound could not be armed: not waited for
+                } catch (RuntimeException refused) {   // the write, or its bound, threw: not waited for, and due at the next tick
                     written = Future.failedFuture(refused);
                 }
                 written.otherwiseEmpty().await();
@@ -2229,13 +2256,26 @@ public final class Deployments {
 
     /**
      * Moves the folder in place (or reuses a kept directory that holds what was written into it), resolves the dependencies,
-     * checks, builds, classifies, swaps, saves the record, then replaces the package's listing and prunes — or, for a check, stops
-     * what it built and deletes what it wrote once it classified — or, when phase B does not start every flow of a
-     * redeploy or its record is not written, rolls back; whatever refuses it
-     * stops what it built and did not close yet and deletes what it wrote, unchecked failures included. It writes {@code deployed}
-     * once: the new version as it returns, or — thrown once phase A stopped flows — the version before with each of those listed
-     * FAILED unless the rollback runs it again ({@link #afterFailure}); {@code deployed.get(name)} is {@code running} until then.
-     * A package listed {@link DeployedPackage.State#FAILED} runs nothing: a deploy over it is a first deploy.
+     * checks, builds and classifies — a check stops here, stops what it built and deletes what it wrote — then installs in this
+     * order, so that no flow it brings takes a message, claims a work row, takes a hand-off or polls before its record is written:
+     * <ol>
+     *     <li>prepare: the drains the version needs are built from what their marks copy ({@link #drainFor});</li>
+     *     <li>close: the consumers of the flows it replaces or removes stop ({@link #closeWaysIn}); their workers, their deliveries
+     *     and the drains of flows it brings back go on;</li>
+     *     <li>start shut: every consumer and worker it brings starts behind its gate ({@link Opening}), each consumer reached by an
+     *     activation from now on ({@link #pending});</li>
+     *     <li>commit: a deploy from git saves the package's record;</li>
+     *     <li>open, flow by flow ({@link #opened});</li>
+     *     <li>publish the listing;</li>
+     *     <li>retire what it replaced, waited for within the stop deadline ({@link #retireWithin}), and prune.</li>
+     * </ol>
+     * A start that fails, a record known not written and a record whose write's answer is lost refuse it before anything opens:
+     * every flow and drain it built stops, and the ways in it closed open again with nothing rebuilt ({@link #refusal}). Whatever
+     * refuses it stops what it built and deletes what it wrote, unchecked failures included. It writes {@code deployed} once: the
+     * new version once it opened, or — thrown once it closed ways in — the version before with each closed flow that did not open
+     * again listed FAILED ({@link #afterFailure}); {@code deployed.get(name)} is {@code running} until then. A package listed
+     * {@link DeployedPackage.State#FAILED} runs nothing: a deploy over it is a first deploy. Once the record is written nothing
+     * undoes the install or throws past it.
      *
      * <p>{@code folder} holds the package's files in {@code .incoming}: the install moves it under {@code packages/<name>/<hex>/},
      * {@code hex} the hex of its content digest, or leaves it to the caller to delete. {@code origin} is the repository and commit the
@@ -2244,8 +2284,9 @@ public final class Deployments {
      * first; null for a deploy with no origin, which fetches nothing. {@code fetching} is the git session {@code commits} reads
      * through, closed once the pins are read so its deadline bounds the fetches only; null when nothing is fetched. {@code restoring} is null for a deploy; for a restore
      * ({@link #restore}) it is the package's record, and the install runs in restore mode: no record is written,
-     * {@code deployedAt} is the record's, and a flow that does not start is stopped, closed and listed
-     * {@link DeployedFlow.State#FAILED} while the others run — the package is installed all the same.
+     * {@code deployedAt} is the record's; over a running package a flow that does not start refuses it as it refuses a deploy, and
+     * onto nothing such a flow is stopped, closed and listed {@link DeployedFlow.State#FAILED} while the others run — the
+     * package is installed all the same.
      */
     private DeployResult install(String name, Optional<Origin> origin, Path folder, String hex, Commits commits, PackageRepositories fetching,
                                  DeploymentRecord restoring, boolean check) throws DeployRefusedException, IOException {
@@ -2258,10 +2299,13 @@ public final class Deployments {
         Files.createDirectories(packageDir);
         List<Path> written = new ArrayList<>();   // what this deploy wrote: a refusal deletes it
         List<Flow> built = new ArrayList<>();     // every flow built and neither run nor closed yet: a refusal stops and closes them
-        List<Flow> stopped = List.of();           // the running flows phase A stopped: a refusal lists each FAILED unless it runs again
-        List<Flow> again = new ArrayList<>();     // of those, the ones the rollback runs again, once its whole restart settled
-        List<Flow> revived = new ArrayList<>();   // the drains phase A stopped: this version runs their flows at-least-once again
-        List<Flow> drains = List.of();            // the at-least-once flows phase A stopped that this version does not run at-least-once
+        List<Flow> closed = List.of();            // the running flows whose ways in the install closed: a refusal opens them again
+        List<Flow> again = new ArrayList<>();     // of those, the ones a refusal opened again
+        AtomicBoolean reopened = new AtomicBoolean();   // whether a refusal opened them again already
+        List<Flow> revived = new ArrayList<>();   // the drains of flows this version runs at-least-once again: they retire once it opens
+        List<Flow> drains = new ArrayList<>();    // the drains of the flows this version no longer runs at-least-once, started shut
+        List<Flow> opens = List.of();             // what the install opens once its record is written
+        Opening opening = new Opening();          // the gates of the flows it brings, each shut until it opens
         Deployed next;
         DeployResult result;
         try {
@@ -2280,12 +2324,12 @@ public final class Deployments {
             if (fetching != null) fetching.close();   // every pin is read: the fetches' deadline ends before a flow starts
             String version = pkg.manifest().getString("version");
             Optional<String> commit = origin.map(Origin::commit);
-            List<String> problems = build(name, commit, version, hex, pkg, dir, checked, built);
+            List<String> problems = build(name, commit, version, hex, pkg, dir, checked, built, opening);
 
             Map<String, Flow> gone = new LinkedHashMap<>();   // by id: the flows listed that the new version has not classified yet
             before.forEach(f -> gone.put(f.id(), f));
             List<Flow> now = new ArrayList<>();        // the package's flows once deployed
-            List<Flow> retiring = new ArrayList<>();   // phase A: the running flows changed or removed
+            List<Flow> retiring = new ArrayList<>();   // the running flows changed or removed: closed, then retired once the others open
             List<Flow> spare = new ArrayList<>();      // the new builds of unchanged flows: closed, never run
             List<String> added = new ArrayList<>();
             List<String> swapped = new ArrayList<>();
@@ -2306,7 +2350,7 @@ public final class Deployments {
             }
             gone.values().stream().filter(Flow::runs).forEach(retiring::add);   // removed: a FAILED one has nothing to stop
             discard(List.of(), spare);
-            List<Flow> starting = consumers(built, problems);   // added and changed, each with its consumer, none started
+            List<Flow> starting = consumers(built, problems, opening, true);   // added and changed, each with its consumer, none started
             if (!problems.isEmpty()) throw invalid(name, problems);
             now.addAll(starting);
             now.sort(Comparator.comparing(Flow::id));
@@ -2323,31 +2367,46 @@ public final class Deployments {
                 quietly("package '" + name + "': its directory could not be deleted after its check", () -> deleteIfEmpty(packageDir));
                 return new DeployResult(deployedPackage, added, swapped, List.copyOf(gone.keySet()), origin.map(Origin::replaces), List.of());
             }
-            for (Flow f : now) {   // its own worker takes the items of a flow it runs at-least-once again
+            for (Flow f : now) {   // a drain of a flow this version runs at-least-once again drains on until that flow opens
                 Flow drain = AT_LEAST_ONCE.equals(f.flow().delivery()) ? draining.remove(f.id()) : null;
                 if (drain != null) revived.add(drain);
             }
-            // phase A, settled when it returns; it never throws
-            retire(Stream.concat(retiring.stream(), revived.stream()).toList(), "the redeploy replaced or removed it; the redeploy goes on");
-            stopped = retiring;
-            drains = retiring.stream().filter(f -> checked.leaving().contains(f.id())).toList();
             built.clear();
-            built.addAll(starting);   // phase B calls every start: from here on a refusal stops their consumers too
-            unsaved = Set.copyOf(starting.stream().filter(f -> AT_LEAST_ONCE.equals(f.flow().delivery())).map(Flow::id).toList());
-            List<Start> started = start(starting, restoring != null);   // a restore tries a consumer that did not start again
+            built.addAll(starting);   // from here on a refusal stops their consumers too
+            for (Flow f : retiring) {   // the drains this version needs, built from what their marks copy and started shut
+                if (!checked.leaving().contains(f.id())) continue;
+                Flow drain = drainFor(f, running, restoring != null, opening);
+                if (drain != null) {
+                    built.add(drain);
+                    drains.add(drain);
+                }
+            }
+            // the close: the ways in of the flows replaced or removed; their workers, and the drains brought back, claim on
+            closeWaysIn(retiring);
+            closed = retiring;
+            if (origin.isEmpty()) {   // only a deploy with no origin, which writes no record, is admitted from the node's memory
+                unsaved = Set.copyOf(starting.stream().filter(f -> AT_LEAST_ONCE.equals(f.flow().delivery())).map(Flow::id).toList());
+            }
+            pending(starting);   // from here on an activation reaches their consumers
+            List<Start> started = start(starting, restoring != null, opening);   // shut; a restore tries a consumer that did not start again
             List<Start> failed = started.stream().filter(s -> s.failure() != null).toList();
             if (!failed.isEmpty()) {
                 if (restoring == null && running == null) {   // a first deploy: the cleanup stops them all
                     throw refused(Kind.FAILED, RefusalCode.FLOW_DID_NOT_START, problem(failed.getFirst(), "did not start"),
                             Map.of("flow", failed.getFirst().flow().id())).with(cause(failed.getFirst().failure(), now, deployedPackage));
                 }
-                if (restoring == null) throw rollBack(Kind.FAILED, RefusalCode.ROLLED_BACK_UNSTARTED, version, "did not start", List.of(), running, retiring, started, packageDir, built, again);
-                unstarted(name, failed, now);   // a restore: those are listed FAILED, the others run
+                if (running != null) {
+                    throw refusal(Kind.FAILED, RefusalCode.ROLLED_BACK_UNSTARTED, version, "did not start", List.of(), running, closed, started, built, again, reopened);
+                }
+                unstarted(name, failed, now);   // a restore onto nothing: those are listed FAILED, the others run
+                Set<String> ids = new HashSet<>();
+                failed.forEach(s -> ids.add(s.flow().id()));
+                built.removeIf(f -> ids.contains(f.id()));
             }
             DeploymentRecord record = restoring;   // a restore or a follow installs the record it read
             List<String> paused = List.of();
             if (restoring == null && origin.isPresent()) {   // a deploy with no origin has none to write
-                // the commit point: the package's record, written once every flow started; the listing and the pruning follow it
+                // the commit point: the package's record, written while every flow it brings is shut; nothing opens before it
                 DeploymentRecord saving = new DeploymentRecord(name, version, origin.get().repository(), origin.get().commit(), deployedPackage.content(),
                         deployedAt, pins, now.stream().filter(f -> AT_LEAST_ONCE.equals(f.flow().delivery())).map(Flow::id).toList());
                 PoolLock pool = poolLock;
@@ -2365,21 +2424,22 @@ public final class Deployments {
                         : saved.failed() && saved.cause() instanceof DeploymentStore.ConfigurationChanged moved ? moved.problems() : null;
                 if (changed != null) {   // checked again in the record's transaction
                     if (running == null) throw invalid(name, changed);
-                    throw rollBack(Kind.INVALID, RefusalCode.ROLLED_BACK_UNRECORDED, version, "was not recorded", changed, running, retiring, started, packageDir, built, again);
+                    throw refusal(Kind.INVALID, RefusalCode.ROLLED_BACK_UNRECORDED, version, "was not recorded", changed, running, closed, started, built, again, reopened);
                 }
                 if (saved.failed()) {
                     // the generation this node applied stays behind: its next tick installs whatever the pool holds
-                    if (unknown(saved.cause())) {
+                    if (unknown(saved.cause())) {   // nothing prepared opens: the node runs the version before until it follows the record
                         String why = "whether the deploy record was written is unknown: " + reason(saved.cause()) + RUNS_BEFORE;
                         if (running == null) throw refused(Kind.FAILED, RefusalCode.DEPLOY_RECORD_UNKNOWN, why, Map.of());   // the cleanup stops what started
-                        throw rollBack(Kind.FAILED, RefusalCode.DEPLOY_RECORD_UNKNOWN, version, "may or may not be recorded", List.of(why), running, retiring, started,
-                                packageDir, built, again);
+                        throw refusal(Kind.FAILED, RefusalCode.DEPLOY_RECORD_UNKNOWN, version, "may or may not be recorded", List.of(why), running, closed, started,
+                                built, again, reopened);
                     }
                     String unrecorded = "the deploy record was not written: " + reason(saved.cause());
                     if (running == null) {   // a first deploy: the cleanup stops the flows that started
                         throw refused(Kind.FAILED, RefusalCode.DEPLOY_UNRECORDED, unrecorded, Map.of());
                     }
-                    throw rollBack(Kind.FAILED, RefusalCode.ROLLED_BACK_UNRECORDED, version, "was not recorded", List.of(unrecorded), running, retiring, started, packageDir, built, again);
+                    throw refusal(Kind.FAILED, RefusalCode.ROLLED_BACK_UNRECORDED, version, "was not recorded", List.of(unrecorded), running, closed, started, built,
+                            again, reopened);
                 }
                 record = saving;
                 applied = saved.result();
@@ -2396,40 +2456,57 @@ public final class Deployments {
             now.forEach(f -> kept.computeIfAbsent(f.dir(), d -> running.kept().get(d)));   // in use: an old flow's was kept with it
             next = new Deployed(deployedPackage, List.copyOf(now), Map.copyOf(kept), previous, pins, record);
             result = new DeployResult(deployedPackage, added, swapped, List.copyOf(gone.keySet()), origin.map(Origin::replaces), paused);
+            opens = List.copyOf(built);   // what started, the drains included: the record is written, or the install writes none
         } catch (Throwable failure) {
             unsaved = Set.of();
-            revived.forEach(f -> undrained.put(f.id(), f));   // their flows are still to drain: the next tick starts them again
-            if (!stopped.isEmpty()) deployed.put(name, afterFailure(running, stopped, again));   // the one write of a refused deploy
             cleanUp(failure, () -> {
                 Throwable unstopped = discard(List.of(), built);
+                built.clear();
                 if (unstopped != null) failure.addSuppressed(unstopped);
             });
+            List<Flow> toReopen = closed;
+            if (!toReopen.isEmpty() && !reopened.get()) cleanUp(failure, () -> again.addAll(reopen(toReopen, new ArrayList<>())));
+            revived.forEach(f -> draining.put(f.id(), f));   // never stopped: they drain on
+            if (!closed.isEmpty()) deployed.put(name, afterFailure(running, closed, again));   // the one write of a refused deploy
+            settled(again);
             for (Path p : written) cleanUp(failure, () -> deleteWritten(p));
             cleanUp(failure, () -> deleteIfEmpty(packageDir));   // packages/<name>/ goes with a refused first deploy; an earlier node's leftovers stay
             throw failure;
         }
-        // the new flows run: from here on nothing undoes the deploy
+        // from here on nothing undoes the install, and nothing throws past it
+        for (Flow f : opens) opened(f, opening);   // the opening, flow by flow, before the listing names any of them
         deployed.put(name, next);
+        settled(opens);
         unsaved = Set.of();
         behind.remove(name);   // what runs is what the deploy recorded, or the record a restore or a tick installed
         next.flows().stream().filter(f -> AT_LEAST_ONCE.equals(f.flow().delivery())).forEach(f -> undrained.remove(f.id()));
-        startDrains(drains);
-        if (restoring == null) {   // its own calls no flow serves, and others' calls to an address the replaced version served
-            Set<Calls.Address> left = new HashSet<>();
-            before.stream().filter(Flow::runs).forEach(f -> f.recipe().calls().serves().ifPresent(left::add));
-            warnUnserved((f, a) -> f.flow().pkg().equals(name) || left.contains(a));
+        for (Flow d : drains) {
+            draining.put(d.id(), d);
+            undrained.remove(d.id());
         }
-        Set<String> keep = new HashSet<>(next.kept().keySet());
-        keep.addAll(pinned(name));
-        keep.addAll(read(name));
-        prune(name, packageDir, keep);
+        // the retire: what the opened flows replace stops and closes, the drains brought back and the workers now drained too
+        retireWithin(Stream.concat(closed.stream(), revived.stream()).toList(), "the redeploy replaced or removed it");
+        try {
+            if (restoring == null) {   // its own calls no flow serves, and others' calls to an address the replaced version served
+                Set<Calls.Address> left = new HashSet<>();
+                before.stream().filter(Flow::runs).forEach(f -> f.recipe().calls().serves().ifPresent(left::add));
+                warnUnserved((f, a) -> f.flow().pkg().equals(name) || left.contains(a));
+            }
+            Set<String> keep = new HashSet<>(next.kept().keySet());
+            keep.addAll(pinned(name));
+            keep.addAll(read(name));
+            prune(name, packageDir, keep);
+        } catch (RuntimeException failed) {
+            log(System.Logger.Level.WARNING, "package '" + name + "' is installed, but what follows its install failed: " + failed, failed);
+        }
         return result;
     }
 
     /**
      * The flows of a restore that did not start ({@code failed}: a worker's start threw; a consumer that did not start is tried
      * again instead): each is stopped at once and closed ({@link #discard}) and replaced in {@code now} by itself
-     * {@link DeployedFlow.State#FAILED} ({@link Flow#failed}: nothing of it runs), with an ERROR log naming it.
+     * {@link DeployedFlow.State#FAILED} ({@link Flow#failed}: nothing of it runs), with an ERROR log naming it. None of them
+     * opened, so none took a message.
      */
     private void unstarted(String name, List<Start> failed, List<Flow> now) {
         Set<String> ids = new HashSet<>();
@@ -2443,100 +2520,74 @@ public final class Deployments {
     }
 
     /**
-     * Rolls back a redeploy whose phase B did not start every flow, or whose record was not written once it did,
-     * and returns the refusal to throw; it writes no listing and no record:
-     * {@code deployed} lists {@code running} throughout, and {@link #install} writes what the refusal leaves. First every flow of
-     * the new version ({@code phaseB}) stops — one that started within the node's stop deadline, the others at once — and closes
-     * (its delivery's producers awaited; a consumer whose start was still pending at the deadline stops only once that
-     * start completes); only then is each flow phase A stopped ({@code retired}: changed or removed) built again, from the
-     * directory it was built from and with its stamps, and started through phase B ({@link #start}), a consumer that does not start
-     * again tried again. One that does not build again, or whose worker does not start again, is stopped and closed in turn. Once
-     * the whole restart settled, the ones that started again (a consumer tried again included) are added to
-     * {@code again} — the one object of each, so a later stop stops each consumer once — and {@link #afterFailure} lists every
-     * other retired flow {@link DeployedFlow.State#FAILED}. An unchecked failure that breaks the rollback off (an Error a component
-     * or a step factory throws) leaves {@code again} empty — every retired flow FAILED — and what {@code built} holds to the
-     * cleanup of {@link #install}, which stops it; it is a problem line and added as suppressed. The refusal is of {@code kind}:
-     * "version {@code version} &lt;why&gt;; &lt;running version&gt; runs again", with "; flows [..] FAILED" naming every flow
-     * the package lists FAILED after it (a retired one {@link #afterFailure} lists FAILED, or one FAILED before the deploy), the
-     * {@code causes} first among its problems, then a problem line per flow that did not start, build or start again, and each
-     * stop failure added as suppressed. {@code built}
-     * holds what a throw would leave to stop wherever one can happen: discard never throws, so a list it stopped is cleared before
-     * anything that may throw runs.
+     * Undoes an install refused before or at its commit, or whose commit's answer was lost, and returns the refusal to throw; it
+     * writes no listing and no record. Every flow and drain the install built ({@code built}) stops — one whose start completed
+     * within the node's stop deadline, the others at once — and closes, and {@code built} is cleared; then the ways in it closed
+     * ({@code closed}) open again ({@link #reopen}), added to {@code again}, and {@code reopened} is set. The workers and the
+     * deliveries of the flows it replaced never stopped, and nothing of them is built again. The refusal is of {@code kind}:
+     * "version {@code version} &lt;why&gt;; &lt;running version&gt; runs again", with "; flows [..] FAILED" naming every flow the
+     * package lists FAILED after it, the {@code causes} first among its problems, then a problem line per flow of the install that
+     * did not start ({@code phaseB}) and per way in that did not open again, and a stop failure added as suppressed.
      */
-    private DeployRefusedException rollBack(Kind kind, RefusalCode code, String version, String why, List<String> causes, Deployed running, List<Flow> retired, List<Start> phaseB,
-                                            Path packageDir, List<Flow> built, List<Flow> again) {
+    private DeployRefusedException refusal(Kind kind, RefusalCode code, String version, String why, List<String> causes, Deployed running, List<Flow> closed,
+                                           List<Start> phaseB, List<Flow> built, List<Flow> again, AtomicBoolean reopened) {
         List<String> problems = new ArrayList<>(causes);
-        List<Flow> started = new ArrayList<>();
-        List<Flow> unstarted = new ArrayList<>();
+        Set<Flow> ran = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Start s : phaseB) {
-            if (s.failure() == null) {
-                started.add(s.flow());
-            } else {
-                unstarted.add(s.flow());
-                problems.add(problem(s, "did not start"));
-            }
+            if (s.failure() == null) ran.add(s.flow());
+            else problems.add(problem(s, "did not start"));
         }
-        List<Throwable> unstopped = new ArrayList<>();
-        try {
-            // the failed version's phase A: each of its flows settles before the old one starts again, but for a consumer whose
-            // start was still pending at the deadline: that one stops only once its start completes, maybe after
-            unstopped.add(discard(started, unstarted));
-            built.clear();
-            for (Flow f : retired) {
-                Flow rebuilt = rebuild(f, packageDir, problems);
-                if (rebuilt != null) built.add(rebuilt);
-            }
-            List<Flow> starting = consumers(built, problems);
-            Set<String> withConsumer = new HashSet<>();
-            starting.forEach(f -> withConsumer.add(f.id()));
-            unstopped.add(discard(List.of(), built.stream().filter(f -> !withConsumer.contains(f.id())).toList()));   // its consumer did not build
-            built.clear();
-            built.addAll(starting);
-            List<Start> restarted = start(starting, true);   // a consumer that does not start again is tried again
-            built.clear();
-            List<Flow> back = new ArrayList<>();   // the retired flows that started again
-            List<Flow> failedAgain = new ArrayList<>();
-            for (Start s : restarted) {
-                built.add(s.flow());
-                if (s.failure() == null) {
-                    back.add(s.flow());
-                    if (s.retried() != null) problems.add("flow '" + s.flow().id() + "' did not start again: " + reason(s.retried()) + "; its consumer is tried again");
-                } else {
-                    failedAgain.add(s.flow());
-                    problems.add(problem(s, "did not start again"));
-                }
-            }
-            unstopped.add(discard(List.of(), failedAgain));
-            built.clear();
-            again.addAll(back);   // the whole restart settled: they run on, listed by install over the ones phase A stopped
-        } catch (RuntimeException | Error broke) {   // e.g. an Error a component or a step factory threw: install's cleanup stops what built holds
-            problems.add("the rollback broke off: " + reason(broke));
-            unstopped.add(broke);
-        }
-        List<String> failed = afterFailure(running, retired, again).flows().stream().filter(f -> !f.runs()).map(Flow::id).sorted().toList();
+        Throwable unstopped = discard(built.stream().filter(ran::contains).toList(), built.stream().filter(f -> !ran.contains(f)).toList());
+        built.clear();
+        reopened.set(true);
+        again.addAll(reopen(closed, problems));
+        List<String> failed = afterFailure(running, closed, again).flows().stream().filter(f -> !f.runs()).map(Flow::id).sorted().toList();
         DeployRefusedException refusal = new DeployRefusedException(kind, code, "version " + version + " " + why + "; " + running.pkg().version()
                 + " runs again" + (failed.isEmpty() ? "" : "; flows " + failed + " FAILED"), Map.of("version", version, "running", running.pkg().version()),
                 problems);
-        unstopped.stream().filter(Objects::nonNull).forEach(refusal::addSuppressed);
+        if (unstopped != null) refusal.addSuppressed(unstopped);
         return refusal;
     }
 
     /**
-     * The flow {@code ran} built again — delivery, worker, effective hash; no consumer yet — from the directory it was built from,
-     * as its build took it ({@link Recipe}) and with its stamps; null when it does not build, one problem line added, its paths
-     * from the package root and its dependencies' ({@link #fromRoot}).
+     * Opens again the ways in of {@code closed}, the running flows whose ways in an install closed and that run on after all: each
+     * through a fresh {@link RestartingConsumer} with no first consumer, over the flow's own delivery, beside the worker and the
+     * delivery that ran on; nothing of the flow is built again and its directory is not read. Its first attempt is its start, and
+     * one that fails is tried again by the restart's rule (the flow listed RESTARTING meanwhile); an exclusive input's generation
+     * is of the old revision, granted its place at its next tick. Returns once every start settled, the flows with their fresh
+     * consumers; each start that failed is a line added to {@code problems}, "... did not start again: ...; its consumer is tried again". A flow whose consumer does not build again is one line added to {@code problems}, and its worker and delivery
+     * stop and close: it is listed FAILED.
      */
-    private Flow rebuild(Flow ran, Path packageDir, List<String> problems) {
-        return rebuild(ran, ran.recipe(), packageDir, problems);
+    private List<Flow> reopen(List<Flow> closed, List<String> problems) {
+        List<Flow> back = consumers(closed, problems, null, false);
+        Set<String> ids = new HashSet<>();
+        back.forEach(f -> ids.add(f.id()));
+        retire(closed.stream().filter(f -> !ids.contains(f.id())).toList(), "its way in could not be opened again after its deploy was refused");
+        pending(back);
+        List<Future<Void>> starts = new ArrayList<>(back.size());
+        for (Flow f : back) {
+            starts.add(Future.<Void>future(done -> f.consumer().start().onComplete(done)).onFailure(failed -> f.consumer().retry(failed)));
+        }
+        Future.join(starts).otherwiseEmpty().await();
+        for (int i = 0; i < back.size(); i++) {
+            Throwable failed = starts.get(i).cause();
+            if (failed != null) problems.add("flow '" + back.get(i).id() + "' did not start again: " + reason(failed) + "; its consumer is tried again");
+        }
+        return back;
     }
 
-    /** As {@link #rebuild(Flow, Path, List)}, from {@code recipe}. */
-    private Flow rebuild(Flow ran, Recipe recipe, Path packageDir, List<String> problems) {
+    /**
+     * The flow {@code ran} built again — delivery, worker, effective hash; no consumer yet — from the directory it was built from,
+     * as {@code recipe} takes it and with its stamps; null when it does not build, one problem line added, its paths from the
+     * package root and its dependencies' ({@link #fromRoot}). Its worker claims under {@code opening}'s gate of the flow, or the
+     * node's fence when none is given.
+     */
+    private Flow rebuild(Flow ran, Recipe recipe, Path packageDir, List<String> problems, @Nullable Opening opening) {
         DeployedFlow f = ran.flow();
         Path dir = packageDir.resolve(ran.dir());
         try {
             return flow(builder(f.pkg(), f.packageVersion(), f.commit(), recipe.endpoints()), f.pkg(), f.packageVersion(), f.commit(), ran.dir(),
-                    recipe, dir);
+                    recipe, dir, opening);
         } catch (IOException | RuntimeException refused) {
             problems.add("flow '" + local(f) + "' does not build again: " + fromRoot(reason(refused), dir, ran.recipe().dependencies()));
             return null;
@@ -2544,8 +2595,8 @@ public final class Deployments {
     }
 
     /**
-     * The package as a deploy refused once phase A stopped {@code retired} leaves it listed: {@code running} with each retired flow
-     * replaced by the flow of its id in {@code again} (the rollback ran it again), else by itself {@link DeployedFlow.State#FAILED}
+     * The package as a deploy refused once its install closed the ways in of {@code retired} leaves it listed: {@code running} with each
+     * retired flow replaced by the flow of its id in {@code again} (its way in opened again), else by itself {@link DeployedFlow.State#FAILED}
      * ({@link Flow#failed}); every other flow, the record, the kept directories and previous as they are. Pure: {@code deployed}
      * holds {@code running} until {@link #install} writes this.
      */
@@ -2918,7 +2969,7 @@ public final class Deployments {
 
     /**
      * The content hexes of {@code name} whose directories a listed flow's recipe reads as a dependency — a flow kept by hash
-     * across a lock bump reads the directory it was built from, and a rollback builds it from there again — and those a drain, or a
+     * across a lock bump reads the directory it was built from — and those a drain, or a
      * flow whose drain did not start, was built from or reads as a dependency.
      */
     private Set<String> read(String name) {
@@ -3488,7 +3539,7 @@ public final class Deployments {
      * {@code flows} all the same.
      */
     private List<String> build(String name, Optional<String> commit, String version, String hex, Package pkg, Path dir, Checked checked,
-                               List<Flow> flows) throws IOException {
+                               List<Flow> flows, @Nullable Opening opening) throws IOException {
         Map<String, EndpointConfig> endpoints = new LinkedHashMap<>();   // as the build takes them: references resolved, a secret field's kept
         Map<String, EndpointConfig> written = new LinkedHashMap<>();     // as the package writes them: what the hash covers
         checked.configs().forEach((id, cfg) -> {
@@ -3503,7 +3554,7 @@ public final class Deployments {
                 flows.add(flow(builder, name, version, commit, hex,
                         new Recipe(each.getValue(), pkg.flowTitle(id), pkg.flowFile(id), Map.copyOf(endpoints), Map.copyOf(written),
                                 Optional.ofNullable(checked.listening().get(id)), Optional.ofNullable(checked.paths().get(id)), checked.calls().get(id),
-                                checked.dependencies().visible()), dir));
+                                checked.dependencies().visible()), dir, opening));
             } catch (RuntimeException refused) {
                 problems.add("flow '" + id + "' does not build: " + fromRoot(reason(refused), dir, checked.dependencies().visible()));
             }
@@ -3536,12 +3587,15 @@ public final class Deployments {
      * its worker has run nothing yet, so its close runs at once; a worker that does not build has closed its own producers.
      * Its steps' secrets are the node's live handles ({@link Secrets#handle}); the plain values its endpoints were built with
      * ({@link Recipe#endpoints}) join its scrubber, and the flow keeps the names it uses: each reference of its endpoints'
-     * options, of any option, is a use of kind {@code value}.
+     * options, of any option, is a use of kind {@code value}. Its worker claims and sends under the node's fence, or, built by an
+     * install ({@code opening} given), under the fence of its flow's gate there: closed until the install opens the flow.
      *
      * @throws IOException a file the build read cannot be hashed: the node's failure
      */
-    private Flow flow(FlowBuilder builder, String name, String version, Optional<String> commit, String hex, Recipe recipe, Path dir) throws IOException {
+    private Flow flow(FlowBuilder builder, String name, String version, Optional<String> commit, String hex, Recipe recipe, Path dir,
+                      @Nullable Opening opening) throws IOException {
         FlowDefinition def = recipe.def();
+        builder.fence(opening == null ? fence : opening.fence(def.id(), fence));   // an install's worker claims nothing until its flow opens
         Map<String, EndpointConfig> endpoints = recipe.endpoints();
         Set<Path> reads = ConcurrentHashMap.newKeySet();   // the stages keep the sink: thread-safe, each path once
         Map<String, Set<Secret.Kind>> uses = new ConcurrentHashMap<>();
@@ -3679,8 +3733,15 @@ public final class Deployments {
      * its gate is open: an adapter's input asks the gate itself ({@code InputGate}), a legacy component's handler asks it before
      * the flow, and an at-least-once save asks it once more as its last check ({@link Delivery#holding}). Nothing is started: a
      * consumer never started is never stopped.
+     *
+     * <p>Built by an install ({@code opening} given), each consumer is shut until the install opens its flow: an adapter's input
+     * refuses {@code busy} ({@link AdapterComponent#consumer(Inbound, Function, BooleanSupplier)}), a legacy component's entry
+     * does ({@link Opening#entry}), and an exclusive input's start barrier answers barred, so no generation of it is granted its
+     * place; a legacy listener built only on the default bridge is started at the opening instead ({@link #start}). With
+     * {@code eager} the first consumer of a legacy component is built here, its refusal a problem line; without it, as for a
+     * way in opened again, the first attempt builds it.
      */
-    private List<Flow> consumers(List<Flow> flows, List<String> problems) {
+    private List<Flow> consumers(List<Flow> flows, List<String> problems, @Nullable Opening opening, boolean eager) {
         List<Flow> with = new ArrayList<>(flows.size());
         for (Flow f : flows) {
             EndpointConfig from = f.from();
@@ -3700,27 +3761,30 @@ public final class Deployments {
                     Inbound in = EndpointUse.inbound(component.forms(), from, def.id(), def.maxBodyBytes(), f.secrets().endpoints());
                     place = Objects.requireNonNull(component.polledPlace(in), "polledPlace answered null");
                     inbound = () -> in;
-                    checked = consumerOf(component, def.id(), f.delivery()).apply(in);   // a refusal is this deploy's problem line
+                    if (eager) checked = consumerOf(component, def.id(), f.delivery(), opening).apply(in);   // a refusal is this deploy's problem line
                 }
                 Consumer first;
                 Supplier<Consumer> fresh;
                 if (place.isPresent()) {
                     String held = place.get();
                     String revision = f.flow().hash();
-                    Function<BooleanSupplier, Consumer> build = open -> consumerOf(component, def.id(), gated(component, f.delivery(), open)).apply(inbound.get());
+                    // its generations are granted the place only once the flow is open: their inputs are born open
+                    Function<BooleanSupplier, Consumer> build = open -> consumerOf(component, def.id(), gated(component, f.delivery(), open), null).apply(inbound.get());
                     Inputs.Placed row = placed(f, held);
                     fresh = () -> {
                         BarrierWait wait = new BarrierWait(f.id(), held, revision, clock, config.stopDeadline());
-                        Supplier<Future<Optional<Duration>>> asked = () -> wait.answered(barrier(row, "sha256:" + f.dir()));
+                        Supplier<Future<Optional<Duration>>> asked = () -> opening != null && !opening.isOpen(f.id())
+                                ? Future.succeededFuture(Optional.empty())   // barred until the install opens the flow
+                                : wait.answered(barrier(row, "sha256:" + f.dir()));
                         return row.mode() == Mode.ROUNDS
                                 ? new RoundsConsumer(f.id(), config.nodeId(), held, revision, row.schedule(), places, asked, build,
                                         fence, config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t))
                                 : new HeldConsumer(f.id(), config.nodeId(), held, revision, places, asked, build,
                                         fence, config.stopDeadline(), HOLDING_TICK, timer, t -> scrubber().failure(t));
                     };
-                    first = fresh.get();
+                    first = eager ? fresh.get() : null;
                 } else {
-                    fresh = () -> consumerOf(component, def.id(), f.delivery()).apply(inbound.get());
+                    fresh = () -> consumerOf(component, def.id(), f.delivery(), opening).apply(inbound.get());
                     first = checked;
                 }
                 with.add(f.with(new RestartingConsumer(f.id(), first, fresh, config.stopDeadline(), timer, clock, t -> scrubber().failure(t)), place.orElse(null)));
@@ -3731,9 +3795,31 @@ public final class Deployments {
         return with;
     }
 
-    /** The consumers {@code component} builds for the flow {@code flow}: an adapter's takes each message itself, a legacy one's enters through an entry. */
-    private static Function<Inbound, Consumer> consumerOf(Component component, String flow, Function<Envelope, Future<Ack>> handler) {
-        return component instanceof AdapterComponent ? in -> component.consumer(in, handler) : entering(component, Entries.admitting(flow, handler));
+    /**
+     * The consumers {@code component} builds for the flow {@code flow}: an adapter's takes each message itself, a legacy one's enters
+     * through an entry. With {@code opening} given, each is shut until the opening opens the flow: an adapter's input refuses
+     * {@code busy}, and so does a legacy component's entry, unless the component is built only on the default bridge, whose start
+     * waits for the opening instead ({@link #bridged}).
+     */
+    private static Function<Inbound, Consumer> consumerOf(Component component, String flow, Function<Envelope, Future<Ack>> handler,
+                                                          @Nullable Opening opening) {
+        if (component instanceof AdapterComponent adapter) {
+            return opening == null ? in -> adapter.consumer(in, handler) : in -> adapter.consumer(in, handler, () -> opening.isOpen(flow));
+        }
+        return entering(component, opening == null || bridged(component) ? Entries.admitting(flow, handler) : opening.entry(flow, handler));
+    }
+
+    /**
+     * Whether {@code component} is a legacy one built only on {@link Component#consumer(Inbound, Function)}: its consumer stores a
+     * body before it enters ({@link Component#consumer(Inbound, Entry)}'s default), so a shut entry would come too late.
+     */
+    private static boolean bridged(Component component) {
+        if (component instanceof AdapterComponent) return false;
+        try {
+            return component.getClass().getMethod("consumer", Inbound.class, Entry.class).getDeclaringClass() == Component.class;
+        } catch (NoSuchMethodException absent) {
+            return false;
+        }
     }
 
     /**
@@ -3844,17 +3930,21 @@ public final class Deployments {
 
     /**
      * An activation: the consumer of each running flow whose sender names a connection that {@code snapshot} holds otherwise than
-     * the snapshot before (set or not, its version, stopped or not) starts again at once ({@link RestartingConsumer#restart}).
+     * the snapshot before (set or not, its version, stopped or not) starts again at once ({@link RestartingConsumer#restart}); so
+     * does that of a flow an install started and has not listed yet, or of a way in a refused install opened again ({@link #pending}).
+     * The consumers of an install are registered before they start, under the same lock, so none keeps a connection's state an
+     * activation has passed.
      */
     private void activated(Environment.Snapshot snapshot) {
-        Environment.Snapshot before = seen;
-        seen = snapshot;
-        for (Deployed d : deployed.values()) {
-            for (Flow f : d.flows()) {
+        synchronized (activations) {
+            Environment.Snapshot before = seen;
+            seen = snapshot;
+            Set<RestartingConsumer> restarted = Collections.newSetFromMap(new IdentityHashMap<>());
+            Stream.concat(deployed.values().stream().flatMap(d -> d.flows().stream()), pending.stream()).forEach(f -> {
                 Optional<String> key = f.recipe() == null ? Optional.empty() : f.recipe().def().sender().flatMap(AdapterUse::connection);
-                if (key.isEmpty() || f.consumer() == null || !f.runs()) continue;
-                if (!state(before, key.get()).equals(state(snapshot, key.get()))) f.consumer().restart();
-            }
+                if (key.isEmpty() || f.consumer() == null || !f.runs()) return;
+                if (!state(before, key.get()).equals(state(snapshot, key.get())) && restarted.add(f.consumer())) f.consumer().restart();
+            });
         }
     }
 
@@ -3864,9 +3954,9 @@ public final class Deployments {
     }
 
     /**
-     * Phase A of the swap, and the stop of an undeploy: every flow of {@code retiring} at once — stopped with the node's stop deadline, then closed
+     * The stop of an undeploy, and of drains that ended: every flow of {@code retiring} at once — stopped with the node's stop deadline, then closed
      * ({@link #stopAndClose}); a stop that fails, throws or does not complete in time is logged ({@code why} it stopped) and counts as settled, and keeps
-     * no other flow from its stop. Returns once every one has settled: the barrier phase B waits behind. Never throws.
+     * no other flow from its stop. Returns once every one has settled. Never throws.
      */
     private void retire(List<Flow> retiring, String why) {
         List<Future<Void>> settled = new ArrayList<>(retiring.size());
@@ -3879,7 +3969,86 @@ public final class Deployments {
     }
 
     /**
-     * Phase B: starts {@code flows} at once — each consumer, its start bounded by the node's stop deadline on the node's timer
+     * The close of an install: the consumer of each of {@code flows}, the flows it replaces or removes, stops — which frees its
+     * listener, its path, its address or its place — bounded by the node's stop deadline, while their workers and deliveries go
+     * on with what they hold. Returns once every stop settled; one that fails or passes the deadline is a WARNING. Never throws.
+     */
+    private void closeWaysIn(List<Flow> flows) {
+        List<Future<Void>> settled = new ArrayList<>(flows.size());
+        for (Flow f : flows) {
+            settled.add(Future.<Void>future(done -> bounded(stopConsumer(f), "flow '" + f.id() + "': its consumer's stop").onComplete(done))
+                    .onFailure(failed -> log(System.Logger.Level.WARNING, "flow '" + f.id() + "': its way in did not close cleanly as a deploy replaced it: "
+                            + failed, failed)).otherwiseEmpty());
+        }
+        Future.join(settled).await();   // never fails: each settled one is otherwiseEmpty
+    }
+
+    /**
+     * The retire of an install, once what it brings is open: as {@link #retire}, but the install waits for it only within the node's
+     * stop deadline, and no consumer is stopped again: the close stopped each of them and reported a stop that did not settle. What has not settled by then is a WARNING and is kept for the node's {@link #close}, which waits for it. Never throws.
+     */
+    private void retireWithin(List<Flow> flows, String why) {
+        List<Future<Void>> settled = new ArrayList<>(flows.size());
+        for (Flow f : flows) {
+            settled.add(stopAndClose(f, config.stopDeadline(), false).onFailure(failed -> log(System.Logger.Level.WARNING, "flow '" + f.id() + "' did not stop "
+                    + "cleanly as " + why + ": " + failed, failed)).otherwiseEmpty());
+        }
+        Future<Void> all = Future.join(settled).mapEmpty();
+        try {
+            bounded(all, "the retire of what a deploy replaced").otherwiseEmpty().await();
+        } catch (RuntimeException failed) {   // its bound could not be armed: not waited for
+            log(System.Logger.Level.WARNING, "what a deploy replaced retires without waiting for it: " + failed, failed);
+        }
+        if (all.isComplete()) return;
+        late.add(all);
+        log(System.Logger.Level.WARNING, "what a deploy replaced has not closed within the stop deadline; the node's shutdown waits for it");
+    }
+
+    /** {@code flows}, started and not yet listed, are reached by an activation ({@link #activated}) until {@link #settled}. */
+    private void pending(List<Flow> flows) {
+        synchronized (activations) {
+            pending.addAll(flows);
+        }
+    }
+
+    /** {@code flows} are listed now, or discarded: an activation reaches them through the listing only. */
+    private void settled(List<Flow> flows) {
+        synchronized (activations) {
+            flows.forEach(pending::remove);
+        }
+    }
+
+    /**
+     * The drain of {@code f}, a running at-least-once flow that an install's version runs no longer at-least-once, built from what
+     * its mark copies and started shut under {@code opening}: for a deploy from git, the pool's record of the package as the pool's
+     * lock read it, which its record's write copies into the mark; for a restore or a follow, the pool's mark of the flow, or none
+     * when the pool holds no mark of it (its rows are gone, or the tick builds the drain of a later mark). A package with no record
+     * of the pool to copy, deployed with no origin, drains through the flow built again from the directory it was built from, its
+     * endpoints' references resolved anew.
+     *
+     * @throws DeployRefusedException the drain does not build or start: the install is refused
+     */
+    private @Nullable Flow drainFor(Flow f, Deployed running, boolean restoring, Opening opening) throws DeployRefusedException, IOException {
+        PoolLock held = poolLock;
+        DeploymentRecord copy = restoring ? restoringMarks.get(f.id())
+                : held == null ? null : held.snapshot().records().stream().filter(r -> r.name().equals(f.flow().pkg())).findFirst().orElse(null);
+        if (copy != null) return drainOf(f.id(), copy, opening);
+        if (restoring) return null;
+        List<String> problems = new ArrayList<>();
+        Recipe fresh = resolvedAnew(f.recipe(), problems);
+        Flow drain = fresh == null ? null : rebuild(f, fresh, config.dataDir().resolve("packages").resolve(f.flow().pkg()), problems, opening);
+        if (drain == null) throw invalid(f.flow().pkg(), problems);
+        try {
+            drain.worker().start();
+        } catch (RuntimeException failed) {
+            dropBuilt(drain).await();
+            throw refused(Kind.FAILED, RefusalCode.FLOW_DID_NOT_START, "the drain of flow '" + f.id() + "' did not start: " + reason(failed), Map.of("flow", f.id()));
+        }
+        return drain;
+    }
+
+    /**
+     * The start of an install: starts {@code flows} at once — each consumer, its start bounded by the node's stop deadline on the node's timer
      * ({@link RestartingConsumer#start}), then, once it started, its worker (as worker {@code nodeId}) — and returns once every
      * start settled, each flow with its outcome, in order: a consumer start that failed, threw or had not completed at the deadline
      * is a failure, and so is a worker start that threw (it runs inside the flow's start future, never in a listener). With
@@ -3887,13 +4056,15 @@ public final class Deployments {
      * ({@link RestartingConsumer#retry}; the flow is listed RESTARTING meanwhile) and its worker starts all the same. A consumer
      * whose start had not completed at the deadline is stopped once that start completes: no stop meets a consumer still starting.
      * Once every start settled, the producer of each connection a flow that started sends through is built in the background
-     * ({@link EnvironmentSends#prebuild}), never waited for.
+     * ({@link EnvironmentSends#prebuild}), never waited for. A flow an install brings ({@code opening} given) starts shut: its
+     * consumer and its worker take nothing until the install opens it, and a legacy listener built only on the default bridge is
+     * not started here but at the opening ({@link #opened}).
      */
-    private List<Start> start(List<Flow> flows, boolean retry) {
+    private List<Start> start(List<Flow> flows, boolean retry, @Nullable Opening opening) {
         List<Future<Void>> calls = new ArrayList<>(flows.size());
         List<Future<Void>> started = new ArrayList<>(flows.size());
         for (Flow f : flows) {
-            Future<Void> call = f.place() == null && !unbarred(f) ? Future.succeededFuture()   // started once its barrier clears
+            Future<Void> call = startsAtOpening(f, opening) || f.place() == null && !unbarred(f, true) ? Future.succeededFuture()   // started later
                     : Future.future(done -> f.consumer().start().onComplete(done));
             calls.add(call);
             // the worker starts inside the flow's start future: a throw fails it, the flow's failed start, where a
@@ -3920,6 +4091,35 @@ public final class Deployments {
         return outcome;
     }
 
+    /** Whether the consumer of {@code f}, which an install brings through {@code opening}, starts at the opening rather than shut. */
+    private boolean startsAtOpening(Flow f, @Nullable Opening opening) {
+        return opening != null && f.consumer() != null && f.place() == null && bridged(components.get(f.from().scheme()));
+    }
+
+    /**
+     * Opens {@code f}, a flow or a drain the install that holds {@code opening} brought, once its record is written: its gate
+     * opens — its worker's fence, its entry, its input — its workers are woken to claim what waits, and a consumer that starts at
+     * the opening ({@link #startsAtOpening}) starts, once its start barrier is clear, tried again while it fails. Never throws: a
+     * wake that throws is a WARNING, and the worker's next tick claims.
+     */
+    private void opened(Flow f, Opening opening) {
+        opening.open(f.id());
+        if (f.worker() != null) {
+            try {
+                workers.wake(f.id());
+            } catch (RuntimeException | Error failed) {
+                log(System.Logger.Level.WARNING, "flow '" + f.id() + "' opened, but its worker could not be woken; its next tick claims: " + failed, failed);
+            }
+        }
+        if (!startsAtOpening(f, opening)) return;
+        try {
+            if (!unbarred(f, false)) return;   // it starts once its barrier clears
+            Future.<Void>future(done -> f.consumer().start().onComplete(done)).onFailure(failed -> f.consumer().retry(failed));
+        } catch (RuntimeException failed) {
+            f.consumer().retry(failed);
+        }
+    }
+
     /** The exclusive input of each flow of {@code flows} that runs one, a place once: the rows a deploy's record writes. */
     private static List<Inputs.Placed> exclusive(List<Flow> flows) {
         Map<String, Inputs.Placed> byPlace = new LinkedHashMap<>();
@@ -3943,10 +4143,12 @@ public final class Deployments {
      * ({@link Inputs#barrier}). Otherwise its start comes on a virtual thread of its own once the barrier cleared and its wait
      * passed, asked every {@link #HOLDING_TICK}: an older generation of the flow still holds its exclusive input on some node, or
      * the deploy that makes this generation has not committed yet. A start that fails then is tried again
-     * ({@link RestartingConsumer#retry}); one after the flow's stop does nothing. A barrier that cannot be read bars it.
+     * ({@link RestartingConsumer#retry}); one after the flow's stop does nothing. A barrier that cannot be read bars it. With
+     * {@code onLock}, before an install's record is sent, the first reading is made on the pool lock's connection while the
+     * deploy holds it; otherwise on the node's inputs.
      */
-    private boolean unbarred(Flow f) {
-        PoolLock held = poolLock;   // a deploy reads it on the lock's own connection, never waiting for the work pool
+    private boolean unbarred(Flow f, boolean onLock) {
+        PoolLock held = onLock ? poolLock : null;   // a deploy reads it on the lock's own connection, never waiting for the work pool
         BarrierWait barred = new BarrierWait(f.id(), null, f.flow().hash(), clock, config.stopDeadline());
         Future<Optional<Duration>> answer = Future.future(p -> barred.answered(held != null ? held.barrier(f.id(), f.flow().hash(), null)
                 : inputs.barrier(f.id(), f.flow().hash(), null)).onComplete(p));
@@ -3982,11 +4184,15 @@ public final class Deployments {
      * the first failure; a worker stop that throws is one, and does not keep the consumer and the delivery from stopping.
      */
     private Future<Void> stop(Flow f, Duration deadline) {
+        return stop(f, deadline, true);
+    }
+
+    private Future<Void> stop(Flow f, Duration deadline, boolean withConsumer) {
         Future<Void> worker = f.worker() == null ? Future.succeededFuture() : Future.future(stopped -> {
             f.worker().stop();
             stopped.complete();
         });
-        Future<Void> consumer = stopConsumer(f);
+        Future<Void> consumer = withConsumer ? stopConsumer(f) : Future.succeededFuture();
         Future<Void> delivery = f.delivery().stop(deadline);
         return Future.join(worker, delivery, delivery.transform(stopped -> bounded(consumer, "flow '" + f.id() + "': its consumer's stop"))).mapEmpty();
     }
@@ -4054,7 +4260,12 @@ public final class Deployments {
      * stop that throws (its delivery's stop may) fails the future instead, and nothing is closed then.
      */
     private Future<Void> stopAndClose(Flow f, Duration deadline) {
-        return Future.future(done -> stop(f, deadline).eventually(f::close).onComplete(done));
+        return stopAndClose(f, deadline, true);
+    }
+
+    /** As {@link #stopAndClose(Flow, Duration)}; when {@code withConsumer} is false the consumer is left alone: its stop was made and reported already. */
+    private Future<Void> stopAndClose(Flow f, Duration deadline, boolean withConsumer) {
+        return Future.future(done -> stop(f, deadline, withConsumer).eventually(f::close).onComplete(done));
     }
 
     /**
