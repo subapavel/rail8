@@ -673,7 +673,7 @@ describe('Messages', () => {
       .element(timeline.getByText(`As this node runs the flow now: 3 steps after the arrival; it records ${records}, with their bodies.`))
       .toBeVisible();
     // the arrival records every time while the flow records at the level ends
-    await expect.element(timeline.getByText('Step 0 ingress records by settings of its own.')).toBeVisible();
+    await expect.element(timeline.getByText('Step 0 Arrival records by settings of its own.')).toBeVisible();
     const between = 'Steps 1–2 not recorded (validate and map), between step 0 and step 3: 10.0 ms';
     expect(timeline.getByRole('list', { name: 'Timeline of attempt 1', exact: true }).getByRole('listitem').nth(1).element().getAttribute('aria-label')).toBe(between);
     await expect.element(page.getByRole('table', { name: 'Steps of attempt 1' }).getByText(between)).toBeVisible();
@@ -683,6 +683,22 @@ describe('Messages', () => {
     await expect.element(page.getByRole('table', { name: 'Steps of attempt 2' }).getByText('Waiting to retry, then steps 1–2 not recorded (validate and map)')).toBeVisible();
     await expect.element(timeline.getByText(`The flow's recording, which records ${records}, leaves out the steps marked not recorded.`)).toBeVisible();
     expect(timeline.element().textContent).not.toContain('ran this version');
+  });
+
+  test('names the arrival in words, never by its technical name, in the timeline, the steps of an attempt and the payloads', async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-7');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+    const arrival = timeline.getByRole('list', { name: 'Timeline of attempt 1', exact: true }).getByRole('listitem').nth(0);
+    await expect.element(arrival.getByText('0 Arrival', { exact: true })).toBeVisible();
+    expect(arrival.element().getAttribute('aria-label')).toBe('Step 0: the arrival, at 0 ns');
+    await expect.element(timeline.getByText('Step 0 Arrival records by settings of its own.')).toBeVisible();
+    await expect.element(page.getByRole('table', { name: 'Steps of attempt 1' }).getByRole('row').nth(1).getByText('Arrival', { exact: true })).toBeVisible();
+    await expect.element(page.getByRole('table', { name: 'Payloads' }).getByRole('row').nth(1).getByText('Arrival', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Show the payload after step 0 of attempt 1' }).click();
+    await expect.element(page.getByRole('region', { name: 'Payload after step 0 (Arrival), attempt 1' })).toBeVisible();
+    expect(page.getByRole('tabpanel', { name: 'm-7' }).element().textContent).not.toContain('ingress');
   });
 
   test('names no step and no setting of a flow whose version the attempts did not run', async () => {
@@ -964,6 +980,22 @@ describe('the Messages screen in another language', () => {
     await expect.element(page.getByRole('table', { name: 'Kroky pokusu 2' }).getByText('Krok selhal.')).toBeVisible();
     expect(texts).toHaveBeenCalledWith('http', 'cs');
     expect(page.getByRole('tabpanel', { name: 'm-1' }).element().textContent).not.toContain('acme/erp');
+  });
+
+  test('names the arrival in the language chosen', async () => {
+    render(fakeApi());
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    await page.getByRole('button', { name: 'Language: English' }).click();
+    await opened(page.getByRole('menuitem', { name: 'Čeština' }));
+    await page.getByRole('menuitem', { name: 'Čeština' }).click();
+    await page.getByRole('textbox', { name: 'Id zprávy' }).fill('m-7');
+    await page.getByRole('button', { name: 'Otevřít', exact: true }).click();
+
+    const arrival = page.getByRole('list', { name: 'Časová osa pokusu 1', exact: true }).getByRole('listitem').nth(0);
+    await expect.element(arrival.getByText('0 Příchod', { exact: true })).toBeVisible();
+    expect(arrival.element().getAttribute('aria-label')).toBe('Krok 0: příchod, v 0 ns');
+    await expect.element(page.getByRole('table', { name: 'Kroky pokusu 1' }).getByRole('row').nth(1).getByText('Příchod', { exact: true })).toBeVisible();
+    expect(page.getByRole('tabpanel', { name: 'm-7' }).element().textContent).not.toContain('ingress');
   });
 
   test('shows its texts, its ranges with their plurals, its counts and durations, and Ant Design in the language chosen in the header', async () => {
