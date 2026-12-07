@@ -27,6 +27,7 @@ jobs:
   build:
     name: check and build rail8.dev
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       # actions/configure-pages reads the repository's Pages site (GET /repos/{owner}/{repo}/pages)
@@ -48,6 +49,7 @@ jobs:
     name: deploy rail8.dev
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write

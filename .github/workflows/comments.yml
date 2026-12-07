@@ -15,6 +15,7 @@ jobs:
     name: comment cleanup changes no code
     if: startsWith(github.event.pull_request.title, 'docs(comments)')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:

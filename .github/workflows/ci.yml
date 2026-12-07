@@ -27,6 +27,7 @@ jobs:
     name: DCO sign-off on every commit
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,6 +58,7 @@ jobs:
     name: "build · unit · integration (-Pit) · ArchUnit"
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       # ci/check guard: the script tests under ci/, the name guard, and the change guard on the lines the last commit adds or
@@ -86,6 +88,7 @@ jobs:
     name: "nightly · unit · integration (-Pit) · Postgres 17.11, the oldest supported"
     if: false
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -100,6 +103,7 @@ jobs:
     name: "nightly · coverage floors and the comparison with ci/coverage-baseline.json"
     if: false
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -127,6 +131,7 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       # the node reads this checkout as its package repository rail8, and refuses a shallow one
       - uses: actions/checkout@v4
@@ -144,6 +149,7 @@ jobs:
     name: "nightly · quickstart (docs/QUICKSTART.md: first-run commands, node and UI started, a mapping read through the node, an invoice found, listed and counted)"
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -163,6 +169,7 @@ jobs:
     name: "nightly · adapter kit (docs/ADAPTERS.md: a new adapter built and tested, run with the UI, a test message found)"
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -182,6 +189,7 @@ jobs:
     name: "nightly · a test JVM that dies fails the build, in every module (ci/fork_kill_check.py)"
     if: false
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -210,6 +218,7 @@ jobs:
     if: false
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -247,6 +256,7 @@ jobs:
     if: false
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
