@@ -240,6 +240,34 @@ git -C ~/rail8-workspace/demo add -A && git -C ~/rail8-workspace/demo commit -qm
 bin/rail8 deploy demo HEAD --expect "$deployed"
 ```
 
+### A package of your own, from endpoints to connections
+
+A package of your own whose flows name endpoint files (`schemaVersion: 1`) moves with `rail8 migrate`. It rewrites each
+flow and its tests in place at `schemaVersion: 2`, changing only the lines that name an endpoint, and keeps the endpoint
+files: it deletes nothing. A flow whose send step chooses its receiver by a prop is kept as it is, and the command says
+so. Outside the package it writes the configuration's import files: a folder `base` with the endpoints' values, and one
+for each environment an endpoint's override names. Each holds a system and a connection for each endpoint a flow sends
+through or polls, named after the endpoint; secrets stay `secret://` references. At the repository root, with your
+package in `~/rail8-workspace/orders`:
+
+```sh
+bin/rail8 migrate ~/rail8-workspace/orders --config ~/rail8-workspace/orders-config
+git -C ~/rail8-workspace/orders diff                 # review what moved
+```
+
+To give a system a key and a name of your choice, write a map, one line per endpoint, such as
+`partner-domestic: { key: acme/erp, name: ACME ERP }`, and give it with `--systems <file>`. Each system's file has a line
+`# instanceName: …`: enter there the name of that system's instance in the environment, and remove the `#`. Then put the
+folder `base` in force in the quickstart's environment, as the demo's configuration is, and commit and deploy the package
+(`--expect none` when the node never ran it):
+
+```sh
+deployed=$(git -C ~/rail8-workspace/orders rev-parse HEAD)   # the commit the node runs
+deploy/quickstart/configure ~/rail8-workspace/orders-config/base
+git -C ~/rail8-workspace/orders add -A && git -C ~/rail8-workspace/orders commit -qm 'The flows name connections'
+bin/rail8 deploy orders HEAD --expect "$deployed"
+```
+
 ### Moving from the shared token, once
 
 Until now the quickstart exported a fixed string as `RAIL8_ADMIN_TOKEN`, one shared token for everything. A node started with a
