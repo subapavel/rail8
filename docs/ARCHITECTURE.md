@@ -625,7 +625,8 @@ new flows shut: an entry or an adapter's input answers `busy` (503 with `Retry-A
 retryable Nack for a direct caller) before it reads a body, a worker claims nothing, an exclusive input
 is not granted its place, and a listener built only on a component's default bridge starts later. A
 drain the version needs is built from what its mark copies and starts shut too. Then the row is written,
-and only then the node opens the new flows one by one, lists them, and retires what they replace. A
+and only then the node opens the new flows one by one, waits for the start of each listener that starts
+at the opening, lists them, and retires what they replace. A
 start that fails, a row known not written and a write whose answer is lost open nothing the deploy
 prepared: the new flows stop, and the closed ways in open again through fresh consumers of the old
 flows, with nothing of them built again. The workers of the old and the new version of a flow run side by
