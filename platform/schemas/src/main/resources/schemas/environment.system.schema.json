@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:rail8:schema:environment.system:1",
   "title": "Rail8 system of an environment, schemaVersion 1 or 2 (draft — review at hand-over)",
-  "description": "One system of an environment's configuration, as its export writes it and its import reads it, in a folder that is not a package, at system/<key>.yaml: the system's instance name in that environment, 1 to 128 printable characters. A file of schemaVersion 2, the one the export writes, also holds the system's name for people, 1 to 100 characters, its description, and the key of its partner when it has one; a file of schemaVersion 1 holds none of them. It holds no state: no revision, version, token, date, author or draft.",
+  "description": "One system of an environment's configuration, as its export writes it and its import reads it, in a folder that is not a package, at system/<key>.yaml: the system's instance name in that environment, 1 to 128 printable characters. A file of schemaVersion 2, the one the export writes, also holds the system's name for people, 1 to 100 characters, its description, and the key of its party when it has one; a file of schemaVersion 1 holds none of them. It holds no state: no revision, version, token, date, author or draft.",
   "type": "object",
   "required": ["schemaVersion", "kind", "key", "instanceName"],
   "additionalProperties": false,

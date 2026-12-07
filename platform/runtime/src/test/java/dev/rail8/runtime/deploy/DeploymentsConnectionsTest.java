@@ -482,7 +482,7 @@ class DeploymentsConnectionsTest {
         serving();
         deploy(erp());
         DeployRefusedException refused = refused(withSystem(PackageDraft.of("acme", "1.0.0"), "acme", Doors.SCHEME, "inbox"));
-        assertEquals(List.of("system 'acme': it is the partner of the system 'acme/erp' too: a first segment is a partner or a system, never both"),
+        assertEquals(List.of("system 'acme': it is the party of the system 'acme/erp' too: a first segment is a party or a system, never both"),
                 refused.problems());
     }
 

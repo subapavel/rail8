@@ -363,7 +363,7 @@ public final class ConfigObjects implements ConfigStore {
         Objects.requireNonNull(ref, "ref");
         Objects.requireNonNull(change, "change");
         if (ref.kind() == Ref.Kind.PARTNER && !(change instanceof Change.Remove || change instanceof Change.Name)) {
-            throw badRequest("a partner is created, named and removed, and has no other verb");
+            throw badRequest("a party is created, named and removed, and has no other verb");
         }
         return switch (change) {
             case Change.Save s -> {
@@ -832,7 +832,7 @@ public final class ConfigObjects implements ConfigStore {
         if (systems.isEmpty()) return;
         JsonArray names = new JsonArray();
         systems.stream().map(s -> s.name).sorted(Comparator.comparing(Names::fold)).forEach(names::add);
-        throw new ConfigRefusal(409, RefusalCode.PARTNER_IN_USE, systems.size() + " systems name the partner " + ref.key()
+        throw new ConfigRefusal(409, RefusalCode.PARTNER_IN_USE, systems.size() + " systems name the party " + ref.key()
                 + ": move or remove them first", values(ref), new JsonObject().put("systems", names), null);
     }
 
@@ -849,7 +849,7 @@ public final class ConfigObjects implements ConfigStore {
         Objects.requireNonNull(n.name(), "name");
         Objects.requireNonNull(n.description(), "description");
         Objects.requireNonNull(n.partner(), "partner");
-        if (n.partner().isPresent() && ref.kind() != Ref.Kind.SYSTEM) throw badRequest("only a system has a partner");
+        if (n.partner().isPresent() && ref.kind() != Ref.Kind.SYSTEM) throw badRequest("only a system has a party");
         Optional<String> name = n.name().map(ConfigObjects::checkedName);
         Optional<String> description = n.description().map(d -> d.flatMap(ConfigObjects::checkedDescription).orElse(""));
         Optional<Optional<Ref>> partner = n.partner().map(p -> p.map(ConfigObjects::partnerRef));
@@ -878,7 +878,7 @@ public final class ConfigObjects implements ConfigStore {
                 if (!used.isEmpty()) {
                     List<String> flows = used.stream().map(ConfigRows.Use::flow).distinct().sorted().toList();
                     throw new ConfigRefusal(409, RefusalCode.SYSTEM_IN_USE, "the flows " + flows + " use connections of " + ref
-                            + ", so its partner does not change while they are deployed", values(ref),
+                            + ", so its party does not change while they are deployed", values(ref),
                             new JsonObject().put("flows", new JsonArray(flows)), null);
                 }
                 diff.add(new JsonObject().put("field", "partner").put("from", partnerName(tx, r.partner)).put("to", partnerName(tx, newPartner)));
@@ -1004,7 +1004,7 @@ public final class ConfigObjects implements ConfigStore {
     /** Takes the partner's row {@code for share}; 422 {@code invalid} {@code partner} when it is not there or is removed. */
     private static void livePartner(ConfigRows.Tx tx, Ref partner) {
         if (tx.share(partner).filter(p -> !p.removed()).isEmpty()) {
-            throw invalid("partner", "the partner " + partner.key() + " is not there or is removed");
+            throw invalid("partner", "the party " + partner.key() + " is not there or is removed");
         }
     }
 
@@ -1031,11 +1031,11 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     private static Ref partnerRef(String key) {
-        if (key == null) throw invalid("partner", "a partner's key is one segment");
+        if (key == null) throw invalid("partner", "a party's key is one segment");
         try {
             return Ref.partner(key);
         } catch (IllegalArgumentException refused) {
-            throw invalid("partner", "a partner's key is one segment");
+            throw invalid("partner", "a party's key is one segment");
         }
     }
 
@@ -1433,14 +1433,14 @@ public final class ConfigObjects implements ConfigStore {
             boolean there = named.containsKey(partner) ? named.get(partner).row.filter(ConfigRows.ObjectRow::removed).isEmpty()
                     : tx.share(partner).filter(p -> !p.removed()).isPresent();
             if (!there) {
-                problems.add(problem(n.path, n.ref, "partner-missing", "the partner " + n.partner + " is neither in the environment nor in"
+                problems.add(problem(n.path, n.ref, "partner-missing", "the party " + n.partner + " is neither in the environment nor in"
                         + " the import").put("partner", n.partner));
             }
         }
         if (row != null && !Objects.equals(n.partner, wasPartner) && !e.uses().isEmpty()) {
             List<String> flows = e.uses().stream().map(ConfigRows.Use::flow).distinct().sorted().toList();
             problems.add(problem(n.path, n.ref, "system-in-use", "the flows " + flows + " use connections of " + n.ref
-                    + ", so its partner does not change while they are deployed").put("flows", new JsonArray(flows)));
+                    + ", so its party does not change while they are deployed").put("flows", new JsonArray(flows)));
         }
         if (row != null) {
             if (!n.name.equals(row.name)) n.relabels.add(new JsonObject().put("field", "name").put("from", row.name).put("to", n.name));

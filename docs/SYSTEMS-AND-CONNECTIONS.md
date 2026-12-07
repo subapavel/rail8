@@ -25,7 +25,7 @@ The word *endpoint* leaves Rail8. These are the names in the UI, the files and t
 
 | Concept | Name |
 | --- | --- |
-| A company Rail8 exchanges messages with, or one's own | Partner; one's own is marked **Own company** |
+| A company Rail8 exchanges messages with, or one's own | Party; one's own is marked **Own company** |
 | An application that sends or receives | System, with a **Name** and an **Instance name** |
 | How Rail8 reaches a system | Connection |
 | How a system proves itself to Rail8 | Credential |
@@ -37,7 +37,7 @@ Rail8 supports moving from SAP PO and SAP Integration Suite and is a copy of nei
 
 | SAP PO / Integration Suite | Rail8 |
 | --- | --- |
-| Party | Partner |
+| Party | Party |
 | Business system, business component, communication component; a participant of an integration flow | System (its name); the SLD's technical name, such as `EP1CLNT100`, is its instance name |
 | Communication channel; an adapter configured on an integration flow's connection | Connection (in the environment) and the settings in the flow (in the flow) |
 | Sender agreement, receiver agreement | The sender and the send step of a flow |
@@ -49,12 +49,12 @@ Rail8 supports moving from SAP PO and SAP Integration Suite and is a copy of nei
 ## The model
 
 - A **system** is an application Rail8 sends to or receives from. It is a file of a package and is defined once in an
-  installation. Its **key** is its name, or its partner and name: `eshop`, `acme/edi`.
+  installation. Its **key** is its name, or its party and name: `eshop`, `acme/edi`.
 - A **connection** is how Rail8 reaches a system with one adapter. Its key is the system's key and its own name:
   `eshop/rest`, `acme/edi/as2`. A connection is shared by every flow that names it.
 - An adapter's settings split in two. The **connection** says where and as whom: address, how to log in, certificates,
   proxy, time limits. The **settings in the flow** say what this flow does there: path, method, folder, file name.
-- Git holds the system's partner and name, a description, and for each connection its name, its adapter type and a
+- Git holds the system's party and name, a description, and for each connection its name, its adapter type and a
   description. Nothing else of a connection is in git: no address, no login, no default.
 - Each environment holds every connection's values (or the switch to a built-in mock), and each system's **instance
   name**, outside git. A flow is the same file in every environment. Storing and activating these is the configuration
@@ -72,12 +72,12 @@ A key is made of segments: `^[a-z][a-z0-9-]{0,63}$`, never `rail8`, `subscribers
 The last two are words of a flow's `senders`, which takes a system key in the same place.
 
 - A **system key** is `<name>` or `<partner>/<name>`; a **connection key** is `<system key>/<connection>`. A field that
-  takes a connection key reads 2 segments as a system without a partner and 3 as a partner's system.
-- In an installation, a first segment is either a partner or a system without a partner, never both: `acme` and
+  takes a connection key reads 2 segments as a system without a party and 3 as a party's system.
+- In an installation, a first segment is either a party or a system without a party, never both: `acme` and
   `acme/erp` cannot both be defined. So `acme/erp` always means one thing to a reader, in a list as in a file. The rule
   is there from the start because a rule added later would refuse keys already in use, and one dropped later refuses none.
-- Two partners may each have a system of the same name (`acme/erp`, `globex/erp`). A system cannot later move under a
-  partner without a new key; a key is never renamed in place.
+- Two parties may each have a system of the same name (`acme/erp`, `globex/erp`). A system cannot later move under a
+  party without a new key; a key is never renamed in place.
 - One parser of keys, in `rail8-core`, serves the node and the command line.
 
 ## The system file
@@ -116,8 +116,8 @@ connections:
 - `connections` may be empty: a system that only calls Rail8 over HTTP has none, and is still named as an allowed sender.
 - A connection's adapter must declare that it connects in some direction: one that never does (`direct`, the test
   adapter `mock`) is refused.
-- A partner is only the first segment of a key here. What a partner is beyond that (its profile, its identifiers, its
-  agreements) belongs to the configuration of an environment and to partner communication.
+- A party is only the first segment of a key here. What a party is beyond that (its profile, its identifiers, its
+  agreements) belongs to the configuration of an environment and to party communication.
 - **Defined once.** A system key is defined by one file in one deployed package of the installation. A deploy that would
   define a key another deployed package defines is refused, naming both packages, and so is one whose definition is the
   same. So one package holds each system, and whose system it is needs no mark.
@@ -186,7 +186,7 @@ Each branch refuses the keys of the others, so a stray `by` beside `connection` 
   connection, so the deploy knows every connection a step can reach. A value that is not a key of `connections` fails the
   send as invalid. Today's `byProp: PARTNER` is `by: ${prop.PARTNER}`. Settings that differ per receiver are expressions
   over a prop that a `route` step sets. A step that determines several receivers is the `receivers` step below.
-- **By agreement**: `agreement` is reserved and refused until partner communication designs it.
+- **By agreement**: `agreement` is reserved and refused until party communication designs it.
 - **No connection**: the last branch, only for the platform's internal adapters (`direct`).
 - A sender or a send step names a connection exactly when its adapter declares that it connects in that direction. The
   named connection's adapter in its system file must be the step's `adapter`.
@@ -504,7 +504,7 @@ never from what this node installed, so a package that failed to install here st
    connection key, the field and the environment, never a value.
 4. **The record**: in the transaction that writes the deployment's record, the deploy writes the generation it checked
    against (`deployments.config_generation`), the table `deployment_systems` (deployment, system key, its definition:
-   partner, name, connections and their adapters) with every system the package defines, and the table
+   party, name, connections and their adapters) with every system the package defines, and the table
    `deployment_connection_uses` (deployment, flow, step, connection key, adapter, direction, whether through an address
    field, and a sender's polled place) with every connection a flow can reach, each choice of a computed step included.
    In that transaction it checks the used connections again, under the lock on the environment that every activation
@@ -538,7 +538,7 @@ Each attempt reads one snapshot and keeps it, and the producer it took, until it
 4. It takes the connection's producer at its version, building it when there is none, and sends with the deadline under
    the limit of its target.
 5. The send step's entry in the message's history names the connection key and whether it was mocked, never a value. It
-   hands the receiver's facts (the connection key, the system key, the partner, the system's instance name, whether it
+   hands the receiver's facts (the connection key, the system key, the party, the system's instance name, whether it
    was mocked), all from the attempt's snapshot, to the record that the design of who may send to a flow writes on the
    message, whether the send succeeded or not. A system in use always has an instance name: the deploy refuses one
    without, and the configuration refuses its removal.
@@ -620,8 +620,8 @@ cases:
 
 ## The built-in mock of a connection
 
-A connection can be switched to a mock in an environment, in place of its values: a partner whose test system is down,
-or a new flow tried before the partner's side exists.
+A connection can be switched to a mock in an environment, in place of its values: a party whose test system is down,
+or a new flow tried before the party's side exists.
 
 - The mock is the platform's, not the adapter's, so every adapter has it. It is not a component and not the mock that
   each adapter ships for its contract suite. Its behaviour: `reply` (`echo`, the body sent, or `empty`), `delay` (at most
@@ -632,7 +632,7 @@ or a new flow tried before the partner's side exists.
   it for one.
 - A mocked polling sender takes nothing; its flow runs, and `/health` says the flow has a mocked sender.
 - An environment allows mocks only when it says so, and one that does not refuses them; without a setting, it does not,
-  since a mocked send completes the message without reaching the partner, and Rail8 has no replay. The configuration of
+  since a mocked send completes the message without reaching the party, and Rail8 has no replay. The configuration of
   an environment decides which do. Turning mocks off while a used connection is mocked leaves it unusable, and asks
   that design's one confirmation; a switch of a used connection to the mock leaves it usable, and asks none. The
   quickstart's environment allows them.
@@ -695,7 +695,7 @@ values: { host: sftp, port: 22, user: demo, password: "secret://sftp-password", 
 ```
 
 - `deploy/quickstart/config/` holds a file per connection and per system of the demo: `acme/erp/rest` and
-  `globex/erp/rest` at the partner echo, `http://localhost:8090`; `billing/sftp` at the stack's SFTP server, above; and
+  `globex/erp/rest` at the party echo, `http://localhost:8090`; `billing/sftp` at the stack's SFTP server, above; and
   the instance names `ACME-ERP-DEV`, `GLOBEX-ERP-DEV` and `BILLING-DEV`. Each file names its object for people: the
   systems ACME ERP, Globex ERP and Billing, their connections REST API and SFTP outbox. Its secrets are those that the secret store's
   import took from the stack's variables at the node's first start.
@@ -760,7 +760,7 @@ A tool that imports from SAP needs these from the format, and nothing else:
 
 That design owns the store outside git: drafts and activation per object, history, how every node learns of an
 activation within seconds without a restart, the admin API, the export and import format, the `rail8` command, the roles
-Connection administrator and Partner administrator, and partner profiles.
+Connection administrator and Party administrator, and party profiles.
 
 This design relies on it for:
 - the `Environment` interface above, implemented over its store, with `onActivation` called on every node once per new
@@ -790,7 +790,7 @@ mocked, stopped or missing, never a value), and `deployment_connection_uses`.
 ## The line with who may send to a flow
 
 That design owns credentials of a system, the check at the entry, Allowed senders, the switch and the limit per caller in
-the flow, test messages by the Message sender, and writing the sender and the receivers (partner, system, instance name)
+the flow, test messages by the Message sender, and writing the sender and the receivers (party, system, instance name)
 on every message.
 
 This design leaves it:
@@ -798,7 +798,7 @@ This design leaves it:
 - the place in `Component` for the kinds of credential a consumer reads and a call made before the message exists that
   presents them, each with a default that answers "not supported"; keeping what a caller presented out of the message's
   headers, the templates, the forwarded headers and the records is that design's;
-- the receiver's facts at each attempted send, failed and mocked ones included (connection key, system key, partner,
+- the receiver's facts at each attempted send, failed and mocked ones included (connection key, system key, party,
   instance name, mocked), and for a polling sender its connection's system as the sender, taken at intake;
 - what a `direct` call carries of its caller's sender.
 
@@ -948,7 +948,7 @@ contract suite's checks of them. It changes no file of the demo, the quickstart 
    writes a system file. The editor keeps comments, line ends and its compare on save in a package of both shapes.
    Changes `examples/demo` (`invoice-sync`, `order-jq` and `order-partner` on the new shape, with the call from
    `order-jq` through `direct` to `order-partner` run for real; its endpoint files gone), the template's package with
-   the configuration's files for its partner on port 18091, `rail8 new-adapter` and `bin/run-adapter`, which imports
+   the configuration's files for its party on port 18091, `rail8 new-adapter` and `bin/run-adapter`, which imports
    and activates them with its technical account's token after `rail8 bootstrap --role connection-administrator --role
    secret-administrator`, as the quickstart does (the account keeps `operator` and `message-bodies`, and the script's
    header and `docs/ADAPTERS.md` name the two roles, given on purpose elsewhere), the quickstart check of `ci/check`
@@ -962,7 +962,7 @@ contract suite's checks of them. It changes no file of the demo, the quickstart 
 6. **The built-in mock of a connection**, after the record of receivers that the design of who may send to a flow
    writes. The mocked state as the store holds it, the platform's mock with its `fail`, its mark in the send step's
    record and in the receiver's facts, its count in `/health`. Changes the quickstart's configuration (the foreign
-   partner's file mocked, and its script allowing mocks with `rail8 config mocks` when the environment does not allow
+   party's file mocked, and its script allowing mocks with `rail8 config mocks` when the environment does not allow
    them yet, so a second run changes nothing). No change to the demo or the database.
 7. **Several receivers.** The `receivers` step and the work items it starts; its own design first. Changes the database;
    `examples/demo` gains a flow that uses it, on connections the quickstart's configuration already sets.

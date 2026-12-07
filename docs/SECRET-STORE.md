@@ -492,7 +492,7 @@ The refusals and their codes:
 | 503 | `unaudited` | a write whose audit row cannot be written |
 
 - `secret.list` holds no value. The developer, the secret administrator, and the roles that edit an installation's
-  configuration (the connection administrator and the partner administrator) hold it, so that a connection's form can
+  configuration (the connection administrator and the party administrator) hold it, so that a connection's form can
   pick a secret by name and kind. The configuration's design adds the grant with those roles.
 
 ## The end of a certificate
@@ -502,7 +502,7 @@ A key pair whose leaf certificate ends within 30 days, by the dates in UTC on th
   a restart may log it again;
 - the list marks it `ending` or `ended`, and Home and the Secrets screen show the warning to whoever holds `secret.list`.
 
-An ended certificate stays stored. A key pair without a certificate is not watched. Partners' trusted certificates, when
+An ended certificate stays stored. A key pair without a certificate is not watched. Parties' trusted certificates, when
 they come, join the same watch.
 
 ## Audit
@@ -733,7 +733,7 @@ It must not:
 
 ## Out
 
-- OAuth clients and partners' trusted certificates.
+- OAuth clients and parties' trusted certificates.
 - Reading a value back, and a history of values.
 - An external vault as another source, and a key from a KMS (a later `format`).
 - The client secret of OIDC in the store: it moves there with the OIDC step, as a `rail8.` name.
@@ -819,5 +819,5 @@ builds on 1a2 and 1b, and the Secrets screen on 1a2.
   - The create form is a component that a connection's form opens as it is, so the Systems screen reuses it.
   - Texts are translated by their codes.
 - **3. The end of a certificate.** `class:B`, labelled `later`, after 1b and the Secrets screen. A key pair whose leaf
-  certificate ends within 30 days is a WARNING once a day, a row of Expires soon on Home and a warning on the Secrets screen. Partners'
+  certificate ends within 30 days is a WARNING once a day, a row of Expires soon on Home and a warning on the Secrets screen. Parties'
   trusted certificates, when they come, join the same watch.

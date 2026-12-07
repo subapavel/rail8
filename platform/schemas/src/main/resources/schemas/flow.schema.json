@@ -135,7 +135,7 @@
       ]
     },
     "adapter": { "type": "string", "pattern": "^[a-z][a-z0-9+.-]{0,31}$", "description": "The adapter's type, the scheme it serves: http, sftp, direct." },
-    "connectionKey": { "type": "string", "pattern": "^(?!(rail8|subscribers|by-agreement)/)[a-z][a-z0-9-]{0,63}(/[a-z][a-z0-9-]{0,63}){1,2}$", "description": "A connection of a system: <system>/<connection>, or <partner>/<system>/<connection>." },
+    "connectionKey": { "type": "string", "pattern": "^(?!(rail8|subscribers|by-agreement)/)[a-z][a-z0-9-]{0,63}(/[a-z][a-z0-9-]{0,63}){1,2}$", "description": "A connection of a system: <system>/<connection>, or <party>/<system>/<connection>." },
     "settings": {
       "type": "object", "maxProperties": 128,
       "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9]{0,63}$" },
