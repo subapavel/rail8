@@ -88,7 +88,7 @@ static final Description DESCRIPTION = Description.of(TYPE, Adapter.API)
 - **The type** and **the api**: `Adapter.API` is the version of the contract the adapter is built against.
 - **The title**: the name people read for the adapter, in English plain text, such as `SFTP` or `Direct call`; at most 64
   characters, with no control character and no brace. Screens name the adapter by it, never by its type. An adapter
-  without one still loads, with a WARNING in the node's log.
+  without one still loads, with a WARNING in the node's log, and the contract suite fails it.
 - **The phrases**, below: each code the adapter says, with its English template.
 - **The forms**, below: the fields an endpoint of the adapter may set.
 - **The receive side**, for an adapter that implements `Receives`. Its mode says how it takes messages: `LISTENS` on
@@ -240,7 +240,9 @@ value that names an object of the platform is a `Ref` (`Ref.connection(..)`, `Re
 screen shows by its name. The English, `english()`, is the text the logs and the recorded failure show. A code and its
 placeholders' names never change once shipped. `say` with a code the adapter does not declare makes a malformed phrase,
 shown only as its bare English, and the contract suite fails the case that said it. A class that does not hold the
-description may make the same phrase with `Phrase.of(code, template, ...)`, its declared code and template.
+description may make the same phrase with `Phrase.of(code, template, ...)`, its declared code and template; the contract
+suite fails a case in which the adapter fails with a phrase of its own that it does not declare, or declares with another
+template.
 
 **The deadline.** The part re-reads `message.deadline()` while a send is open and cuts its transport once no time is left,
 also for a request it obtained after that moment: such a request is reset and never reaches the partner. With no time
@@ -332,8 +334,10 @@ named by their URL. Change the two fields to the ones that name your input and y
 
 What the suite checks:
 
-- the texts: the connection form only adds to the recorded one, and every translation, of the forms, the title and every
-  declared phrase, keeps the keys and arguments of its English;
+- the texts: the adapter declares a title; the connection form only adds to the recorded one; every translation, of the
+  forms, the title and every declared phrase, keeps the keys and arguments of its English; and each failure of the adapter's
+  that a case receives says a phrase it declares, with the same template (only the outermost phrase: its cause may be
+  another's);
 - the receive side: a build opens nothing; each message reaches the flow once, with its body intact, and the caller gets
   the flow's answer; each kind of credential the side presents arrives as that kind; an arrival delivers once; a body over
   the limit is not taken, while a failure of the flow's own stays the flow's; a stop refuses new callers, waits for the

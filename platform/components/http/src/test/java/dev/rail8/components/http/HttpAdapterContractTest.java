@@ -1,6 +1,7 @@
 package dev.rail8.components.http;
 
 import dev.rail8.api.Ack;
+import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Presented;
 import dev.rail8.api.adapter.Adapter;
@@ -11,6 +12,7 @@ import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.testkit.AdapterContract;
 import dev.rail8.testkit.OneContext;
 import dev.rail8.testkit.ReceiveRun;
+import dev.rail8.testkit.SendRun;
 import dev.rail8.testkit.SendPartner;
 import dev.rail8.testkit.TestScopes;
 import io.vertx.core.Context;
@@ -26,8 +28,10 @@ import io.vertx.core.streams.ReadStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -35,6 +39,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The http adapter passes the contract suite every adapter passes, over the testkit's scopes, with real sockets on the
@@ -118,14 +126,34 @@ class HttpAdapterContractTest extends AdapterContract {
     }
 
     /**
+     * A partner that answers 400 fails the send with {@link HttpStatusException}, whose phrase {@code status-from} the adapter
+     * declares: the suite checks it against the declaration as the send settles.
+     */
+    @Test
+    void aPartnersRefusalFailsTheSendWithTheDeclaredStatusPhrase() {
+        HttpAdapter adapter = new HttpAdapter();
+        adapter.begin(scopes.adapter(adapter, adapter.describe()));
+        partner().status = 400;
+        SendRun run = scopes.send(adapter, adapter.describe(), CONNECTION, connectionValues());
+        Envelope out = rt.ingress(SEND_FLOW, Headers.empty(), Buffer.buffer("refused"));
+        Throwable refused = settled(run.send(out, STEP, sendSettings(), MAX_BYTES, () -> Duration.ofSeconds(30))).cause();
+        HttpStatusException status = assertInstanceOf(HttpStatusException.class, refused);
+        assertEquals(400, status.status());
+        assertEquals("status-from", status.phrase().code());
+        assertTrue(settled(run.close()).succeeded(), "the part closes");
+    }
+
+    /**
      * The far side of a connection: an HTTP server on the loopback interface that records each request and answers it 200
-     * with the reply it was told to give, empty until then, and holds the requests it takes while it is told to hold.
+     * with its {@code status}, 200 unless told otherwise, and the reply it was told to give, empty until then, and holds the requests it takes while it is told to hold.
      */
     static final class Partner implements SendPartner {
         final HttpServer server;
         private final List<Received> received = new CopyOnWriteArrayList<>();
         private final List<HttpServerRequest> held = new ArrayList<>();
         private volatile Buffer reply = Buffer.buffer();
+        /** The status it answers each request with. */
+        volatile int status = 200;
         private boolean holding;
 
         Partner(Vertx vertx) {
@@ -141,7 +169,7 @@ class HttpAdapterContractTest extends AdapterContract {
             req.headers().forEach((name, value) -> headers.put(name.toLowerCase(Locale.ROOT), value));
             received.add(new Received(new Headers(headers), body));
             if (holding) held.add(req);
-            else req.response().setStatusCode(200).end(reply);
+            else req.response().setStatusCode(status).end(reply);
         }
 
         @Override public List<Received> received() { return List.copyOf(received); }
@@ -153,7 +181,7 @@ class HttpAdapterContractTest extends AdapterContract {
         @Override
         public synchronized void release() {
             holding = false;
-            held.forEach(req -> req.response().setStatusCode(200).end(reply));   // a request the adapter reset already ignores its answer
+            held.forEach(req -> req.response().setStatusCode(status).end(reply));   // a request the adapter reset already ignores its answer
             held.clear();
         }
     }

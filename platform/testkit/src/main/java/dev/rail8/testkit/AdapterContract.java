@@ -65,6 +65,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -107,8 +108,10 @@ import static org.junit.jupiter.api.Assertions.fail;
  * outcome its dispatch did not produce; a reply is written under the next key of its attempt, so two attempts keep each
  * reply under its own key; and a reply over the limit fails as the store refuses it.
  *
- * <p>Every case also fails when a phrase built while it runs is malformed: a template, a code or an argument that is not
- * well formed, which a screen could show only as its bare English.
+ * <p>The adapter declares a title. Every case also fails when a phrase built while it runs is malformed: a template, a
+ * code or an argument that is not well formed, which a screen could show only as its bare English; and when a failure it
+ * receives from the adapter says a phrase of the adapter's own that its description does not declare, or declares with
+ * another template. Only that failure's outermost phrase is checked: its cause may be another's.
  *
  * @since 0.5
  */
@@ -144,6 +147,8 @@ public abstract class AdapterContract {
     protected FakeRuntime rt;
     /** The case's scopes. */
     protected Scopes scopes;
+    /** The description the adapter's scope was last built with in the case; null before. */
+    private @Nullable Description scoped;
 
     /** The suite over {@link TestScopes}. */
     protected AdapterContract() {
@@ -214,7 +219,8 @@ public abstract class AdapterContract {
     @BeforeEach
     void freshScopes() {
         rt = FakeRuntime.create();
-        scopes = scopesOf.apply(rt, vertx);
+        scoped = null;
+        scopes = new Declaring(scopesOf.apply(rt, vertx));
     }
 
     /**
@@ -361,6 +367,13 @@ public abstract class AdapterContract {
      * required. Stored connection values, exports and consents outlive a release. A test without the file fails and prints
      * what to write in it, once, for a new adapter.
      */
+    /** The adapter declares a title, the name screens show it by. */
+    @Test
+    public void theAdapterHasATitle() {
+        Description d = adapter().describe();
+        if (d.title().isEmpty()) fail("adapter " + d.type() + " declares no title");
+    }
+
     @Test
     public void theConnectionFormOnlyAddsToTheRecordedOne() {
         Description d = adapter().describe();
@@ -1011,13 +1024,17 @@ public abstract class AdapterContract {
         if (stop.failed()) fail("the receive part did not stop cleanly", stop.cause());
     }
 
-    /** Waits until {@code f} has completed, either way, for at most {@link #patience()}. */
+    /**
+     * Waits until {@code f} has completed, either way, for at most {@link #patience()}. When it failed, the phrase its failure
+     * says must be one the adapter's description declares, with the same template ({@link DeclaredPhrases}).
+     */
     protected final <T> Future<T> settled(Future<T> f) {
         try {
             f.otherwiseEmpty().await(patience().toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException pending) {
             fail("still pending after " + patience() + ": " + f);
         }
+        if (f.failed() && scoped != null) DeclaredPhrases.check(scoped, DeclaredPhrases.said(f.cause()));
         return f;
     }
 
@@ -1150,6 +1167,35 @@ public abstract class AdapterContract {
                 return delivery;
             }
         }
+    }
+
+    /**
+     * The case's scopes, which keep the description the adapter's scope is built with in {@link #scoped}: every case
+     * begins the adapter it runs over that scope.
+     */
+    private final class Declaring implements Scopes {
+        final Scopes scopes;
+
+        Declaring(Scopes scopes) { this.scopes = scopes; }
+
+        @Override
+        public AdapterScope adapter(Adapter adapter, Description description) {
+            scoped = description;
+            return scopes.adapter(adapter, description);
+        }
+
+        @Override
+        public ReceiveRun receive(Receives adapter, Description description, String flow, Map<String, Object> values, long maxBodyBytes,
+                                  Function<Envelope, Future<Ack>> delivery) {
+            return scopes.receive(adapter, description, flow, values, maxBodyBytes, delivery);
+        }
+
+        @Override
+        public SendRun send(Sends adapter, Description description, String key, Map<String, Object> connection) {
+            return scopes.send(adapter, description, key, connection);
+        }
+
+        @Override public InMemoryBlobStore blobs() { return scopes.blobs(); }
     }
 
     /** The adapter under test, the closes of every send part it built counted in {@link #closes}. */
