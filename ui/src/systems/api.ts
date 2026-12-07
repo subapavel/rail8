@@ -152,7 +152,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /**
  * The systems of the node's admin API, and its adapters at `/admin/components` with their texts at
- * `/admin/components/<scheme>/texts/<language>`, each read once while the API lives, through `send`, the page's `fetch` by default.
+ * `/admin/components/<scheme>/texts/<language>`, through `send`, the page's `fetch` by default. The texts of a scheme in a
+ * language are read once while the API lives.
  */
 export function httpSystemsApi(send: typeof fetch = uiFetch): SystemsApi {
   return {

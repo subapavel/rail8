@@ -303,7 +303,7 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
           {file.id}
         </Typography.Title>
         <Flex align="center" role="group" aria-label={t('endpoints.list.endpoint')} gap="small">
-          <Tag color="blue">{adapter}</Tag>
+          {adapter !== '' && <Tag color="blue">{adapter}</Tag>}
           <Tag>{t(file.direction === 'in' ? 'endpoints.direction.in' : 'endpoints.direction.out')}</Tag>
           {!file.editable && <Tag>{t('endpoints.readOnly')}</Tag>}
         </Flex>

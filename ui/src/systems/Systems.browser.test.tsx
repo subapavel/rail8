@@ -302,6 +302,18 @@ describe('the Systems screen', () => {
     expectNoKey();
   });
 
+  test('leaves the types empty while the node does not tell its adapters, never saying it lacks them', async () => {
+    const api: SystemsApi = { ...unwritten, adapters: () => Promise.reject(new Error('not allowed')), list: async () => DEMO };
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    root.render(<Shell screens={[partnersScreen(api), systemsScreen(api)]} start="systems" />);
+    await openSystem('Billing');
+    await expect.element(rowIn('Connections', 'Outbox')).toMatchTextContent(/^Outbox\s*Set\s*-\s*Where used\s*Edit$/);
+    expect(document.body.textContent).not.toContain('An adapter this node does not have');
+    expectNoKey();
+  });
+
   test('says of a connection the environment does not hold that it is not set, and which flows use it, and never its key', async () => {
     render('systems', DEMO);
     await openSystem('CRM');

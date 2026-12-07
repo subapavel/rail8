@@ -73,7 +73,8 @@ describe('the route of a flow', () => {
     expect(routeOf(text, served, en)).toEqual({ from: ['Direct call'], steps: ['to', 'to'], to: ['An adapter without a name', 'An adapter this node does not have'] });
     const czech = { language: 'cs', bundles: new Map([['direct', { 'direct.title': 'Přímé volání' }]]) };
     expect(routeOf(text, { ...served, adapterTexts: czech }, textsIn('cs'))?.from).toEqual(['Přímé volání']);
-    expect(routeOf(text, { ...served, ingress: undefined }, en)).toEqual({ from: ['An adapter this node does not have'], steps: ['to', 'to'], to: ['An adapter this node does not have'] });
+    // while the node's adapters are not known, the route names none
+    expect(routeOf(text, { ...served, ingress: undefined }, en)).toEqual({ from: [], steps: ['to', 'to'], to: [] });
   });
 
   it('leaves out an end the flow does not name', () => {
