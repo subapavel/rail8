@@ -788,7 +788,8 @@ steps:
     });
 
     test("are fields of the adapter's flow form, and keys no field describes stay apart with their problem", async () => {
-      const flows = fakeFlows({ 'demo/flows/sftp-invoice.yaml': sftpInvoice.replace('settings: { path: /invoices }', 'settings: { path: /invoices, verb: POST }') }, { ingress });
+      const text = sftpInvoice.replace('afterSuccess: delete }', 'afterSuccess: delete, sort: name }').replace('settings: { path: /invoices }', 'settings: { path: /invoices, verb: POST }');
+      const flows = fakeFlows({ 'demo/flows/sftp-invoice.yaml': text }, { ingress });
       render(flows);
       await button('sftp-invoice').click();
       await expect.element(page.getByRole('heading', { name: 'Invoice file from SFTP', level: 1 })).toBeVisible();
@@ -800,6 +801,9 @@ steps:
       expect(properties.getByRole('textbox', { name: 'Move to', exact: true }).elements(), 'shown only when a file is moved').toHaveLength(0);
       expect(properties.getByRole('textbox', { name: 'Sender settings', exact: true }).elements()).toHaveLength(0);
       await properties.getByRole('textbox', { name: 'File names', exact: true }).fill('*.xml');
+      await expect.element(properties.getByText("Flow, Sender settings: a sender with the adapter 'SFTP' takes no such setting").first()).toBeVisible();
+      await expect.element(properties.getByRole('textbox', { name: 'Settings', exact: true })).toHaveValue('{\n  "sort": "name"\n}');
+      await properties.getByRole('textbox', { name: 'Settings', exact: true }).fill('{}');
       // a send's settings, with a key the adapter does not take
       await nodeOf('partner').click();
       await expect.element(properties.getByRole('heading', { name: 'partner', level: 2 })).toBeVisible();

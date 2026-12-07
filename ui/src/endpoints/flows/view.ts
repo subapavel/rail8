@@ -291,7 +291,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     const wrong = problems.some((p) => pointer(p.path) === pointer([...at, 'adapter']));
     if (served !== undefined && !wrong && !served[direction].includes(adapter)) {
       const known = served.in.includes(adapter) || served.out.includes(adapter);
-      problems.push({ path: [...at, 'adapter'], message: known ? t(`flows.view.adapter.not.${direction}`, { adapter: title(adapter) }) : t('flows.view.adapter.unknown', { adapter }) });
+      problems.push({ path: [...at, 'adapter'], message: t(known ? `flows.view.adapter.not.${direction}` : 'flows.view.adapter.unknown', { adapter: title(adapter) }) });
     }
     const of = typeof values.connection === 'string' ? connectionAdapters.get(values.connection) : undefined;
     if (of !== undefined && of !== adapter) {
