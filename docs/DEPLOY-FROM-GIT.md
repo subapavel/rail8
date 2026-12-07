@@ -229,13 +229,16 @@ The order:
 4. **Dependencies.** Every pin of the closure is resolved, fetched and written as "Dependencies" says.
 5. **Check.** The package is checked whole with today's checks: schemas, components, endpoints,
    dependencies, listeners and calls between flows. Every problem is one line of one answer (422), and nothing has stopped. A check ends here.
-6. **Apply.** Today's swap: the changed and removed flows stop, the added and changed ones start, the
-   record is written (the commit point), and a failed start rolls back.
+6. **Apply.** Start shut, record, open. The ways in of the changed and removed flows close; their
+   workers go on. The added and changed flows start shut: they answer `busy` before reading a body, and
+   their workers claim nothing. Then the record is written (the commit point), and only then the new
+   flows open, the listing names them and what they replace retires. A failed start, a record not
+   written and a lost answer open nothing new: the closed ways in open again, and nothing is rebuilt.
 7. **Audit.** One audit row: the actor, `deploy`, the repository, the commit, the commit's author as
    git holds it (`Name <email>`), the `expect` the deploy sent, `any` included, and the outcome; an applied deploy adds
    `replaces`, what it replaced. A deploy that writes its record writes the row in
    the record's transaction: when the row cannot be written, neither is the record, and the deploy
-   rolls back as after any other failed save. A refused deploy writes its row after the refusal.
+   is refused as after any other failed save. A refused deploy writes its row after the refusal.
 
 **When the outcome is unknown.** The record's write can be lost after its `COMMIT` may have been sent:
 the `COMMIT` was sent and its reply never came, came as a `FATAL` or `PANIC` error, or did not come within

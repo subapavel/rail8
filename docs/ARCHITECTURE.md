@@ -616,9 +616,20 @@ each dependency's from the repository and commit `package.lock` pins.
 Then the node deploys that folder: it checks the package, builds every flow and computes each flow's
 hash over its file, every file it read and its endpoints' options. Every problem is one line of one
 answer (422), and nothing has stopped; with `?check=true` the node answers there and changes nothing
-but its cache. Then the flows whose hash changed are stopped and started again; the others keep
-running. The commit point is a row in `deployments`: the repository, the commit, the content digest
-and the pins. A failed start rolls back. The store decides a failed write of that row, or of its
+but its cache. The flows whose hash changed are replaced; the others keep running. The commit point
+is a row in `deployments`: the repository, the commit, the content digest and the pins. No flow the
+deploy brings takes a message, claims a work row, takes a hand-off or polls before that row is written.
+The node closes the ways in of the flows it replaces (their consumers stop, which frees their listener,
+path, address or place), while their workers and deliveries go on with what they hold. It starts the
+new flows shut: an entry or an adapter's input answers `busy` (503 with `Retry-After: 1` over HTTP, a
+retryable Nack for a direct caller) before it reads a body, a worker claims nothing, an exclusive input
+is not granted its place, and a listener built only on a component's default bridge starts later. A
+drain the version needs is built from what its mark copies and starts shut too. Then the row is written,
+and only then the node opens the new flows one by one, lists them, and retires what they replace. A
+start that fails, a row known not written and a write whose answer is lost open nothing the deploy
+prepared: the new flows stop, and the closed ways in open again through fresh consumers of the old
+flows, with nothing of them built again. The workers of the old and the new version of a flow run side by
+side on the node from the opening to the retire. The store decides a failed write of that row, or of its
 delete by an undeploy, by where the write stood, never by the type of the error: a failure before the
 `COMMIT` was sent, or the store's bound passing first (it closes the connection and never sends the
 `COMMIT`), wrote nothing. An `ERROR` reply to the `COMMIT` of a class a commit is refused with can come
@@ -628,9 +639,10 @@ the outcome is unknown and the lock's connection closes. A `COMMIT` whose reply 
 or `PANIC`, or did not come within the bound, and the node's own longer wait passing, leave the outcome
 unknown too: 500 `deploy-record-unknown` ("this node runs what it ran before and follows the pool's
 record"), an audit row with `outcome: unknown` written within the stop deadline, and, once the locks are
-released, a tick of the node's follow at once rather than at the next five-second tick. A consumer that does not start again in the rollback, or
-when a node starts and picks up the deployed packages, is tried again by the node on its own (part 5);
-its flow is listed `FAILED` only when its consumer cannot be built at all, until the next deploy.
+released, a tick of the node's follow at once rather than at the next five-second tick. Until then the
+node runs the version before. A way in that does not open again after a refusal, or a consumer that does
+not start when a node starts and picks up the deployed packages, is tried again by the node on its own
+(part 5); its flow is listed `FAILED` only when its consumer cannot be built at all, until the next deploy.
 Undeploy is `DELETE /admin/packages/{name}`; a package that pins it runs on from its pin's own commit.
 A rollback is a deploy of an earlier commit.
 

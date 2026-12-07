@@ -201,7 +201,7 @@ class DeploymentsOpeningTest {
         node();
         deploy(sync("1.0.0"));
         Doors.Door a1 = last("shop/a");
-        int producers = doors.producers().size();
+        List<Doors.Out> open = doors.openProducers();
         records.failNextSave("connection reset by peer");
         DeployRefusedException refused = joinRefused(deploying(changed(sync("2.0.0"), "a", "v2")), "the redeploy is refused");
         assertEquals(RefusalCode.ROLLED_BACK_UNRECORDED, refused.code(), refused.getMessage());
@@ -212,7 +212,7 @@ class DeploymentsOpeningTest {
         assertTrue(again != a1 && again != a2 && again.started() && !again.stopped(), "v1's a way in opened again through a fresh consumer");
         assertEquals(List.of(again), live("shop/a"));
         assertInstanceOf(Ack.Reply.class, within(again.deliver(order("shop/a")), "v1's a answer"), "v1's a serves again");
-        assertEquals(producers + 1, doors.producers().size(), "v2's a built one producer, and v1's a none again: nothing of v1 was rebuilt");
+        assertEquals(open, doors.openProducers(), "v1's producers run on and none is built again; v2's are closed: nothing of v1 was rebuilt");
         assertEquals("1.0.0", deployments.packages().getFirst().version());
     }
 
@@ -244,7 +244,7 @@ class DeploymentsOpeningTest {
         assertEquals(Set.of(), deployments.unrecorded(), "an install from git admits nothing from the node's memory");
         busy(last("shop/q"), "q while its record is written");
         assertEquals(List.of(), queue.enqueued(), "no row");
-        rt.clock().advance(Duration.ofMinutes(5));
+        rt.clock().advance(Duration.ofSeconds(30));   // many a poll of a worker, within the record's wait
         assertEquals(List.of(), queue.claims(), "its worker claims nothing while shut");
         save.release();
         OnVirtualThread.join(d);
