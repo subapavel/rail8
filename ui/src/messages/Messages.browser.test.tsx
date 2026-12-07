@@ -349,21 +349,23 @@ describe('Messages', () => {
     await page.getByRole('combobox', { name: 'Status' }).click();
     await opened(page.getByRole('option', { name: 'Failed', exact: true }));
     await page.getByRole('option', { name: 'Failed', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Step name' }).fill('send');
+    await page.getByRole('textbox', { name: 'Key name' }).fill('order');
+    await page.getByRole('textbox', { name: 'Key value' }).fill('A-7');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...lastHour, status: 'failed', step: 'send' }));
+    const keyed = { status: 'failed', key: { name: 'order', value: 'A-7' } };
+    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...lastHour, ...keyed }));
 
     now = new Date('2026-11-19T08:30:00Z');
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     const later = { from: '2026-11-19T07:30:00.000Z', to: '2026-11-19T08:30:00.000Z' };
-    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...later, status: 'failed', step: 'send' }));
-    await vi.waitFor(() => expect(api.counts).toHaveBeenLastCalledWith({ ...later, status: 'failed', step: 'send' }));
+    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...later, ...keyed }));
+    await vi.waitFor(() => expect(api.counts).toHaveBeenLastCalledWith({ ...later, ...keyed }));
 
     const calls = vi.mocked(api.list).mock.calls.length;
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(later));
     expect(api.list).toHaveBeenCalledTimes(calls + 1);
-    await expect.element(page.getByRole('textbox', { name: 'Step name' })).toHaveValue('');
+    await expect.element(page.getByRole('textbox', { name: 'Key name' })).toHaveValue('');
     await expect.element(page.getByRole('form', { name: 'Filters' }).getByText('All statuses', { exact: true })).toBeVisible();
   });
 
@@ -401,11 +403,16 @@ describe('Messages', () => {
     expect(table.element().textContent).not.toContain('gone/flow');
   });
 
-  test('narrows the list with each filter: time range, flow and status when chosen, business key and step with Search', async () => {
+  test('narrows the list with each filter: time range, flow and status when chosen, business key with Search', async () => {
     const api = fakeApi();
     render(api);
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
     expect(api.flows).toHaveBeenCalledOnce();
+    // the form searches by these filters and no other
+    const form = page.getByRole('form', { name: 'Filters' });
+    await expect.element(form.getByRole('combobox', { name: 'Status' })).toBeVisible();
+    expect(form.getByRole('combobox').elements().map((field) => field.getAttribute('aria-label'))).toEqual(['Time range', 'Flow', 'Status']);
+    expect(form.getByRole('textbox').elements().map((field) => field.getAttribute('aria-label'))).toEqual(['Key name', 'Key value']);
 
     await page.getByRole('combobox', { name: 'Time range' }).click();
     await opened(page.getByRole('option', { name: 'Last 24 hours', exact: true }));
@@ -429,10 +436,6 @@ describe('Messages', () => {
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     const keyed = { ...day, flow: 'demo/orders', status: 'failed', key: { name: 'order', value: 'A-7' } };
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(keyed));
-
-    await page.getByRole('textbox', { name: 'Step name' }).fill('send');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ ...keyed, step: 'send' }));
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
   });
 
@@ -500,10 +503,9 @@ describe('Messages', () => {
     await expect.element(strip.getByRole('button', { name: 'Completed 1,100,059' })).toBeVisible();
     await page.getByRole('textbox', { name: 'Key name' }).fill('order');
     await page.getByRole('textbox', { name: 'Key value' }).fill('A-7');
-    await page.getByRole('textbox', { name: 'Step name' }).fill('send');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect.element(strip.getByRole('button', { name: 'Completed 1', exact: true })).toBeVisible();
-    expect(api.counts).toHaveBeenLastCalledWith({ ...lastHour, key: { name: 'order', value: 'A-7' }, step: 'send' });
+    expect(api.counts).toHaveBeenLastCalledWith({ ...lastHour, key: { name: 'order', value: 'A-7' } });
     const list = page.getByRole('table', { name: 'Messages' });
     await expect.element(list.getByRole('button', { name: 'm-2' })).toBeVisible();
     await expect.element(list.getByRole('button', { name: 'm-1' })).not.toBeInTheDocument();

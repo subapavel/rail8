@@ -34,13 +34,13 @@ describe('httpAdminApi', () => {
     const api = httpAdminApi(send);
     const range = { from: '2026-11-19T07:00:00.000Z', to: '2026-11-19T08:00:00.000Z' };
     expect(await api.list(range)).toEqual({ items: [listed], next: 'c1' });
-    expect(await api.list({ ...range, flow: 'demo/order-jq', status: 'running', key: { name: 'order', value: 'A:1 & 2' }, step: 'call/pick' }, 'c1')).toEqual({
+    expect(await api.list({ ...range, flow: 'demo/order-jq', status: 'running', key: { name: 'order', value: 'A:1 & 2' } }, 'c1')).toEqual({
       items: [],
       next: null,
     });
     expect(calls.map((c) => c.url)).toEqual([
       '/admin/messages?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z',
-      '/admin/messages?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z&flow=demo%2Forder-jq&status=running&key=order%3AA%3A1+%26+2&step=call%2Fpick&after=c1',
+      '/admin/messages?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z&flow=demo%2Forder-jq&status=running&key=order%3AA%3A1+%26+2&after=c1',
     ]);
   });
 
@@ -50,14 +50,14 @@ describe('httpAdminApi', () => {
     const { send, calls } = fakeFetch(json(200, exact), json(200, bound), json(200, exact), json(200, exact));
     const api = httpAdminApi(send);
     const range = { from: '2026-11-19T07:00:00.000Z', to: '2026-11-19T08:00:00.000Z' };
-    const filtered = { ...range, flow: 'demo/order-jq', status: 'running', key: { name: 'order', value: 'A:1 & 2' }, step: 'call/pick' } as const;
+    const filtered = { ...range, flow: 'demo/order-jq', status: 'running', key: { name: 'order', value: 'A:1 & 2' } } as const;
     expect(await api.counts(range)).toEqual(exact);
     expect(await api.counts(filtered)).toEqual(bound);
     await api.list(filtered);
     expect(calls.map((c) => c.url)).toEqual([
       '/admin/message-status-counts?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z',
-      '/admin/message-status-counts?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z&flow=demo%2Forder-jq&status=running&key=order%3AA%3A1+%26+2&step=call%2Fpick',
-      '/admin/messages?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z&flow=demo%2Forder-jq&status=running&key=order%3AA%3A1+%26+2&step=call%2Fpick',
+      '/admin/message-status-counts?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z&flow=demo%2Forder-jq&status=running&key=order%3AA%3A1+%26+2',
+      '/admin/messages?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z&flow=demo%2Forder-jq&status=running&key=order%3AA%3A1+%26+2',
     ]);
   });
 
