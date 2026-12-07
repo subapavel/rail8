@@ -96,7 +96,6 @@
   "messages.step.connectionOf": "über die Verbindung {name} des Systems {system}",
   "messages.step.connectionOfPartner": "über die Verbindung {name} des Systems {partner} / {system}",
   "messages.step.failed": "Schritt {step} ({name}) von Versuch {attempt} ist fehlgeschlagen",
-  "messages.step.name": "Schrittname",
   "messages.step.title": "Name",
   "messages.timeline": "Zeitachse",
   "messages.timeline.attempt": "Zeitachse von Versuch {attempt}",

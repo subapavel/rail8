@@ -112,8 +112,6 @@ export interface ListQuery {
   status?: Status;
   /** A business key the message carries. */
   key?: { name: string; value: string };
-  /** The name of a step the message passed. */
-  step?: string;
 }
 
 /**
@@ -146,10 +144,7 @@ export type Audited = AuditRow;
 
 /** What the message screens ask of a node. Every call rejects with an {@link AdminError} when the node refuses it. */
 export interface AdminApi {
-  /**
-   * The messages `query` names, newest first, a page at a time from `after`. A step's name is `ingress` for the arrival,
-   * and `<call>/<step>` for a step of a local process.
-   */
+  /** The messages `query` names, newest first, a page at a time from `after`. */
   list(query: ListQuery, after?: string): Promise<Page<Listed>>;
   /** How many of the messages `query` names are in each status, its status not applied: the list's own rows over all its pages. */
   counts(query: ListQuery): Promise<Counts>;
@@ -204,12 +199,11 @@ async function refusal(res: Response): Promise<AdminError> {
 }
 
 /** The parameters of `query`: its range and each of its filters that is given, as the list and the counts take them. */
-function listed({ from, to, flow, status, key, step }: ListQuery): URLSearchParams {
+function listed({ from, to, flow, status, key }: ListQuery): URLSearchParams {
   const query = new URLSearchParams({ from, to });
   if (flow !== undefined) query.set('flow', flow);
   if (status !== undefined) query.set('status', status);
   if (key !== undefined) query.set('key', `${key.name}:${key.value}`);
-  if (step !== undefined) query.set('step', step);
   return query;
 }
 

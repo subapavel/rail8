@@ -96,7 +96,6 @@
   "messages.step.connectionOf": "přes spojení {name} systému {system}",
   "messages.step.connectionOfPartner": "přes spojení {name} systému {partner} / {system}",
   "messages.step.failed": "Krok {step} ({name}) pokusu {attempt} selhal",
-  "messages.step.name": "Název kroku",
   "messages.step.title": "Název",
   "messages.timeline": "Časová osa",
   "messages.timeline.attempt": "Časová osa pokusu {attempt}",

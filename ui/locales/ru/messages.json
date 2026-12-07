@@ -96,7 +96,6 @@
   "messages.step.connectionOf": "через подключение {name} системы {system}",
   "messages.step.connectionOfPartner": "через подключение {name} системы {partner} / {system}",
   "messages.step.failed": "Сбой шага {step} ({name}) в попытке {attempt}",
-  "messages.step.name": "Имя шага",
   "messages.step.title": "Имя",
   "messages.timeline": "Временная шкала",
   "messages.timeline.attempt": "Временная шкала попытки {attempt}",
