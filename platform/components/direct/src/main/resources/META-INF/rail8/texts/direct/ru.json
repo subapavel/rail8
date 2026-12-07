@@ -1,5 +1,15 @@
 {
   "direct.title": "Прямой вызов",
   "direct.field.address.label": "Адрес",
-  "direct.field.address.help": "Адрес в этом узле: его обслуживает Sender, отправка вызывает поток, который его обслуживает. Путь, например /orders, должен совпадать точно."
+  "direct.field.address.help": "Адрес в этом узле: его обслуживает Sender, отправка вызывает поток, который его обслуживает. Путь, например /orders, должен совпадать точно.",
+  "direct.phrase.address-taken": "прямой адрес {address} уже обслуживается потоком {flow}",
+  "direct.phrase.address-form": "поток {flow}, шаг {step}: настройка {setting} должна быть путём вида /orders длиной не более 256 символов, а была {address}",
+  "direct.phrase.depth-unreadable": "сообщение {message}: свойство {prop} — не целое число вызовов от 0 до {max}, а {depth}",
+  "direct.phrase.too-deep": "сообщение {message} вызвало бы {address} на глубине {depth} вызовов, а цепочка вызовов может уходить не глубже {max}",
+  "direct.phrase.deadline-passed": "срок истёк: сообщение {message} не отправлено",
+  "direct.phrase.not-served": "ни один поток не обслуживает прямой адрес {address}",
+  "direct.phrase.call-cut": "срок истёк: вызов прерван",
+  "direct.phrase.body-too-large": "содержимое размером {size} Б больше {max} Б, которые принимает поток {flow}",
+  "direct.phrase.callee-nacked": "сообщение {message} вызванного потока: {reason}",
+  "direct.phrase.callee-failed": "сообщение {message} вызванного потока завершилось ошибкой: {failure}"
 }

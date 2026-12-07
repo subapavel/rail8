@@ -1,5 +1,15 @@
 {
   "direct.title": "Direktaufruf",
   "direct.field.address.label": "Adresse",
-  "direct.field.address.help": "Die Adresse in diesem Knoten: ein Sender bedient sie, ein Versand ruft den Flow auf, der sie bedient. Ein Pfad wie /orders, der genau übereinstimmen muss."
+  "direct.field.address.help": "Die Adresse in diesem Knoten: ein Sender bedient sie, ein Versand ruft den Flow auf, der sie bedient. Ein Pfad wie /orders, der genau übereinstimmen muss.",
+  "direct.phrase.address-taken": "die direkte Adresse {address} wird bereits vom Flow {flow} bedient",
+  "direct.phrase.address-form": "Flow {flow}, Schritt {step}: die Einstellung {setting} muss ein Pfad wie /orders mit höchstens 256 Zeichen sein, war {address}",
+  "direct.phrase.depth-unreadable": "Nachricht {message}: die Eigenschaft {prop} ist keine ganze Zahl von Aufrufen von 0 bis {max}, war {depth}",
+  "direct.phrase.too-deep": "Nachricht {message} würde {address} in einer Tiefe von {depth} Aufrufen aufrufen, eine Kette von Aufrufen darf aber höchstens {max} tief gehen",
+  "direct.phrase.deadline-passed": "Frist abgelaufen: Nachricht {message} nicht gesendet",
+  "direct.phrase.not-served": "kein Flow bedient die direkte Adresse {address}",
+  "direct.phrase.call-cut": "Frist abgelaufen: der Aufruf wurde abgebrochen",
+  "direct.phrase.body-too-large": "ein Inhalt von {size} Bytes liegt über den {max} Bytes, die der Flow {flow} annimmt",
+  "direct.phrase.callee-nacked": "Nachricht {message} des aufgerufenen Flows: {reason}",
+  "direct.phrase.callee-failed": "Nachricht {message} des aufgerufenen Flows ist fehlgeschlagen: {failure}"
 }

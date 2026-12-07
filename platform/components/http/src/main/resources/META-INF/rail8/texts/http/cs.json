@@ -9,5 +9,15 @@
   "http.field.address.label": "Adresa",
   "http.field.address.help": "Cesta pod předponou adaptéru na portu HTTP uzlu, kterou volá Sender, například /orders; musí se shodovat přesně.",
   "http.field.path.label": "Cesta",
-  "http.field.path.help": "Cesta, na kterou odeslání míří, připojená k cestě URL spojení, například /orders. Žádná: URL, jak je."
+  "http.field.path.help": "Cesta, na kterou odeslání míří, připojená k cestě URL spojení, například /orders. Žádná: URL, jak je.",
+  "http.phrase.deadline-passed": "uplynul termín: zpráva {message} nebyla odeslána do {connection}",
+  "http.phrase.path-form": "spojení {connection}, tok {flow}, krok {step}: nastavení {setting} musí být cesta od /, bez dotazu a fragmentu",
+  "http.phrase.url-without-host": "spojení {connection}, tok {flow}, krok {step}: nastavení {setting} nepřijme cestu: nelze ho přečíst jako URI s hostitelem",
+  "http.phrase.url-not-http": "spojení {connection}, tok {flow}, krok {step}: nastavení {setting} není URL http(s)",
+  "http.phrase.path-unparsable": "spojení {connection}, tok {flow}, krok {step}: nastavení {setting} nelze po připojení k URL přečíst: {path}",
+  "http.phrase.path-leaves-url": "spojení {connection}, tok {flow}, krok {step}: nastavení {setting} opouští cestu URL: {path}",
+  "http.phrase.request-timed-out": "HTTP požadavku na {connection} vypršel čas",
+  "http.phrase.request-cut": "uplynul termín: HTTP požadavek na {connection} byl přerušen",
+  "http.phrase.status": "HTTP {status}",
+  "http.phrase.status-from": "HTTP {status} z {connection}"
 }

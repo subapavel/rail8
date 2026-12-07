@@ -1,5 +1,15 @@
 {
   "direct.title": "Přímé volání",
   "direct.field.address.label": "Adresa",
-  "direct.field.address.help": "Adresa v tomto uzlu: Sender ji obsluhuje, odeslání volá tok, který ji obsluhuje. Cesta, například /orders, musí se shodovat přesně."
+  "direct.field.address.help": "Adresa v tomto uzlu: Sender ji obsluhuje, odeslání volá tok, který ji obsluhuje. Cesta, například /orders, musí se shodovat přesně.",
+  "direct.phrase.address-taken": "přímou adresu {address} už obsluhuje tok {flow}",
+  "direct.phrase.address-form": "tok {flow}, krok {step}: nastavení {setting} musí být cesta jako /orders o nejvýše 256 znacích, bylo {address}",
+  "direct.phrase.depth-unreadable": "zpráva {message}: vlastnost {prop} není celý počet volání od 0 do {max}, byla {depth}",
+  "direct.phrase.too-deep": "zpráva {message} by volala {address} v hloubce {depth} volání, ale řetězec volání smí jít nejvýše do hloubky {max}",
+  "direct.phrase.deadline-passed": "uplynul termín: zpráva {message} nebyla odeslána",
+  "direct.phrase.not-served": "přímou adresu {address} neobsluhuje žádný tok",
+  "direct.phrase.call-cut": "uplynul termín: volání bylo přerušeno",
+  "direct.phrase.body-too-large": "obsah o velikosti {size} B přesahuje {max} B, které přijme tok {flow}",
+  "direct.phrase.callee-nacked": "zpráva {message} volaného toku: {reason}",
+  "direct.phrase.callee-failed": "zpráva {message} volaného toku selhala: {failure}"
 }

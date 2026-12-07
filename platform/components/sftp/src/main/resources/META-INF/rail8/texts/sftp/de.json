@@ -32,5 +32,8 @@
   "sftp.field.moveTo.label": "Verschieben nach",
   "sftp.field.moveTo.help": "Das Verzeichnis, in das eine übernommene Datei verschoben wird.",
   "sftp.field.errorDir.label": "Fehlerverzeichnis",
-  "sftp.field.errorDir.help": "Das Verzeichnis, in das eine abgelehnte Datei verschoben wird; keines: sie bleibt und wird nicht erneut genommen."
+  "sftp.field.errorDir.help": "Das Verzeichnis, in das eine abgelehnte Datei verschoben wird; keines: sie bleibt und wird nicht erneut genommen.",
+  "sftp.phrase.user-beside-credentials": "Eingang {input}: die Einstellung {setting} kommt aus den Zugangsdaten der Einstellung {secret}; lassen Sie sie weg",
+  "sftp.phrase.user-required": "Eingang {input}: die Einstellung {setting} ist erforderlich",
+  "sftp.phrase.move-to-required": "Eingang {input}: die Einstellung {setting} ist erforderlich, wenn {field} {value} ist"
 }
