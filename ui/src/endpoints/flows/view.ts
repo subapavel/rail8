@@ -277,13 +277,15 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   /**
    * The problems of the sender (`in`) or a receiver (`out`) of schemaVersion 2 whose keys are `values`, at `at`: an adapter
    * the node does not have or that does not connect that way, and a connection of another adapter. Each is found only
-   * once the node, or the environment's connections, could be read.
+   * once the node, or the environment's connections, could be read; an adapter that already has a problem, such as a
+   * name that is no adapter's, has no other.
    */
   const checkNamed = (values: Record<string, unknown>, at: Path, direction: 'in' | 'out') => {
     const adapter = values.adapter;
     if (typeof adapter !== 'string') return;
     const served = context.ingress?.adapters;
-    if (served !== undefined && !served[direction].includes(adapter)) {
+    const wrong = problems.some((p) => pointer(p.path) === pointer([...at, 'adapter']));
+    if (served !== undefined && !wrong && !served[direction].includes(adapter)) {
       const known = served.in.includes(adapter) || served.out.includes(adapter);
       problems.push({ path: [...at, 'adapter'], message: t(known ? `flows.view.adapter.not.${direction}` : 'flows.view.adapter.unknown', { adapter }) });
     }
@@ -318,12 +320,14 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const flowFields = (named ? NAMED_FLOW_FIELDS : FLOW_FIELDS).map((f) => (f.name === 'from.endpoint' ? { ...f, choices: context.endpoints.filter((e) => e.direction === 'in').map((e) => e.id) } : f));
   const sender = isRecord(flow.from) ? flow.from : {};
   const adapter = typeof sender.adapter === 'string' ? sender.adapter : undefined;
-  // how the node says the sender's adapter receives: a schedule is given exactly when it receives in rounds, and its field
-  // is hidden while the node says it does not and the flow sets none
+  // how the node says the sender's adapter receives: a schedule is given exactly when it receives in rounds. Its period's
+  // field is hidden while the node says it does not and the flow sets none, and when the schedule is written by its times
+  // (`at`, `zone`), which a period beside them would make one the node refuses
   const mode = named && adapter !== undefined ? context.ingress?.modes[adapter] : undefined;
   const scheduled = sender.schedule !== undefined;
-  const unscheduled = mode !== undefined && mode !== 'rounds' && !scheduled;
-  const ownFields = named ? flowFields.map((f) => (f.name === 'from.schedule.every' && unscheduled ? { ...f, hidden: true as const } : picked(f, 'in', adapter))) : flowFields;
+  const byTimes = isRecord(sender.schedule) && sender.schedule.every === undefined;
+  const hideEvery = (mode !== undefined && mode !== 'rounds' && !scheduled) || byTimes;
+  const ownFields = named ? flowFields.map((f) => (f.name === 'from.schedule.every' && hideEvery ? { ...f, hidden: true as const } : picked(f, 'in', adapter))) : flowFields;
   const settings: StepForm = { path: [], settings: settingsOf(ownFields), values: flow };
   const found = new Set(problems.map((p) => pointer(p.path)));
   problems.push(...checkFields(texts, flowFields, flow, []).filter((p) => !found.has(pointer(p.path))));
