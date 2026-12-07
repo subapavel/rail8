@@ -737,6 +737,7 @@ class DeploymentsPoolIT {
         a.deploy("shop", repos.commit(shop));
         List<String> dirs = a.packageDirs("shop");
         a.claims.blind = true;
+        until(a.claims::settled, "a claim the opening issued before the node went blind has its answer");   // else it could take the message
         Envelope queued = a.accept("shop/keep");
         a.undeploy("shop");
         a.deploy("store", repos.commit(pkg("store", "1.0.0").endpoint("take-in", "in", new JsonObject().put("path", "/take").put("port", 9100))
@@ -782,6 +783,7 @@ class DeploymentsPoolIT {
                 .flow("keep", "1.0.0", "at-least-once", "keep-in", 1024, PackageDraft.toPartner());
         a.deploy("shop", repos.commit(shop));
         a.claims.blind = true;
+        until(a.claims::settled, "a claim the opening issued before the node went blind has its answer");   // else it could take the message
         Envelope queued = a.accept("shop/keep");
         a.undeploy("shop");
         a.close();
