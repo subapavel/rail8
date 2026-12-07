@@ -8,6 +8,7 @@ import dev.rail8.api.Secret;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
+import dev.rail8.core.flow.AdapterUse;
 import dev.rail8.core.key.Names;
 import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.secret.SecretRefused;
@@ -565,7 +566,7 @@ public final class ConfigObjects implements ConfigStore {
      * connection's uses away; (b) the locks; (c) {@code expect} against the evaluation of the locked row, 412 {@code changed};
      * (d) a draft is there, 409 {@code no-draft}; (e) the row read in (a) is the locked one, with the same incarnation, draft
      * id, draft format and stored draft text, else 412 {@code changed}; (f) the reading of the locked draft answers a refused
-     * draft's refusal; (g) the adapter the deployed system names; (h) the length of the note, then the switch of mocks,
+     * draft's refusal; (g) the adapter every recorded use names, a retiring flow's included; (h) the length of the note, then the switch of mocks,
      * completeness, consent, the one confirmation of the uses it would leave unserved, an instance name in use, the bytes in
      * force, and the key every live node holds; (i) it binds the locked draft's stored text and format, or for a removal a body
      * and a format of SQL NULL, and writes the next version under a new activation, the history row with the same body and
@@ -2003,7 +2004,7 @@ public final class ConfigObjects implements ConfigStore {
     private static void adapterDiffers(Evaluation e, Ref ref, String adapter) {
         for (ConfigRows.Use u : e.uses()) {
             if (u.adapter().equals(adapter)) continue;
-            String step = u.step().equals("from") ? "from" : "step '" + u.step() + "'";
+            String step = u.step().equals(AdapterUse.SENDER) ? AdapterUse.SENDER : "step '" + u.step() + "'";
             throw new ConfigRefusal(409, RefusalCode.ADAPTER_DIFFERS, ref + " takes the adapter " + adapter + ", but the flow " + u.flow() + " "
                     + step + " uses it with the adapter " + u.adapter(), values(ref).put("adapter", adapter).put("deployed", u.adapter()));
         }

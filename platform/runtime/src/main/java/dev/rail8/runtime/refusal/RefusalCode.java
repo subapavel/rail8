@@ -198,7 +198,7 @@ public enum RefusalCode {
 
     // --- the configuration of an environment
 
-    /** 404: no row holds the object {@code key}, and no deployed system names it; or a version whose history row is gone. */
+    /** 404: no row holds the object {@code key}, and no recorded use names it; or a version whose history row is gone. */
     NOT_FOUND("not-found"),
     /** 409: the object {@code key} has no draft to discard or activate. */
     NO_DRAFT("no-draft"),
@@ -216,7 +216,7 @@ public enum RefusalCode {
     SYSTEM_IN_USE("system-in-use"),
     /** 409: the environment does not allow mocks. */
     MOCKS_REFUSED("mocks-refused"),
-    /** 409: the connection {@code key} takes another adapter than its deployed system names. */
+    /** 409: the connection {@code key} takes another adapter than a recorded use of it names. */
     ADAPTER_DIFFERS("adapter-differs"),
     /** 409: version {@code version} of the object {@code key} is kept, but its binding does not verify, so going back does not copy it. */
     BINDING_FAILS("binding-fails"),

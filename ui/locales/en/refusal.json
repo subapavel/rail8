@@ -1,6 +1,6 @@
 {
   "refusal.account-changed": "The account changed while the password was checked. Try again.",
-  "refusal.adapter-differs": "The connection {key} takes another adapter than its deployed system names.",
+  "refusal.adapter-differs": "The connection {key} takes another adapter than the flows that use it need.",
   "refusal.audit-unavailable": "The audit row could not be written, so nothing was changed. Try again.",
   "refusal.bad-login": "A login needs a name and a password.",
   "refusal.bad-path": "The path is not well encoded.",
