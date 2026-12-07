@@ -309,7 +309,7 @@ describe('the artifacts of the demo package', () => {
       await expect.element(name('invoice-to-partner.xsl')).toBeVisible();
       expect(box(name('invoice-to-partner.xsl')).left).toBeCloseTo(box(name('invoice.xsd')).left, 0);
       expect(box(name('person.schema.json')).left).toBeCloseTo(box(name('greeting.xsd')).left, 0);
-      expect(box(name('person.schema.json')).left).toBeGreaterThan(box(tree().getByRole('button', { name: 'systems', exact: true })).left);
+      expect(box(name('person.schema.json')).left).toBeGreaterThan(box(tree().getByRole('button', { name: 'flows', exact: true })).left);
       const toggle = greeting.getByRole('button', { name: /expand|collapse/i });
       expect(Math.abs(middle(greeting.getByRole('button', { name: 'greeting', exact: true })) - middle(toggle))).toBeLessThan(6);
       const longRow = folderRow(long);
