@@ -1,8 +1,15 @@
 package dev.rail8.cli;
 
+import com.sun.management.HotSpotDiagnosticMXBean;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import jdk.management.VirtualThreadSchedulerMXBean;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.function.IntSupplier;
@@ -101,6 +108,45 @@ final class Quiescence {
             if (thread.getClass().getName().equals(CARRIER) && thread.getState() == Thread.State.RUNNABLE) running++;
         }
         return running;
+    }
+
+    /**
+     * Whether a virtual thread of this JVM moves on without the case's clock: it runs or waits for a carrier ({@code RUNNABLE}),
+     * waits for a monitor ({@code BLOCKED}), or sleeps or parks with a time limit ({@code TIMED_WAITING}), a wait that wall time
+     * ends. A virtual thread parked with no limit ({@code WAITING}), as one that awaits a future the case's timer completes,
+     * does not count; the node's own code never waits with a time limit. Read from a JSON thread dump of the JVM
+     * ({@code HotSpotDiagnosticMXBean.dumpThreads}), the one view that lists virtual threads with their states, written to a
+     * temporary file that is deleted once read: a few milliseconds each call.
+     *
+     * @throws UncheckedIOException when the dump cannot be written or read
+     */
+    static boolean virtualThreadAwake() {
+        try {
+            Path dump = Files.createTempFile("rail8-threads-", ".json").toAbsolutePath();
+            try {
+                Files.delete(dump);   // the dump creates its file, and refuses one that exists
+                ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class).dumpThreads(dump.toString(), HotSpotDiagnosticMXBean.ThreadDumpFormat.JSON);
+                return awake(new JsonObject(Files.readString(dump)));
+            } finally {
+                Files.deleteIfExists(dump);
+            }
+        } catch (IOException failed) {
+            throw new UncheckedIOException("the JVM's threads could not be read", failed);
+        }
+    }
+
+    /** Whether {@code dump}, a JSON thread dump, lists a virtual thread whose state is other than {@code WAITING}. */
+    static boolean awake(JsonObject dump) {
+        JsonArray containers = dump.getJsonObject("threadDump", new JsonObject()).getJsonArray("threadContainers", new JsonArray());
+        for (int i = 0; i < containers.size(); i++) {
+            JsonArray threads = containers.getJsonObject(i).getJsonArray("threads", new JsonArray());
+            for (int j = 0; j < threads.size(); j++) {
+                JsonObject thread = threads.getJsonObject(j);
+                if (!"true".equals(String.valueOf(thread.getValue("virtual")))) continue;
+                if (!"WAITING".equals(thread.getString("state", "WAITING"))) return true;
+            }
+        }
+        return false;
     }
 
     /**
