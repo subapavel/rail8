@@ -210,9 +210,9 @@ describe('view of a file it cannot draw', () => {
     expect(drawn.problems).toEqual([]);
     expect(drawn.readOnly).toBeUndefined();
     const at = (id: string) => drawn.nodes.find((n) => n.id === id);
-    expect(at('/from')).toMatchObject({ label: 'billing/sftp', detail: 'SFTP' });
+    expect(at('/from')).toMatchObject({ label: 'A connection not read', detail: 'SFTP' });
     expect(at('/from')).not.toHaveProperty('opens');
-    expect(at('/steps/1')).toMatchObject({ label: 'partner', detail: 'acme/erp/rest · HTTP' });
+    expect(at('/steps/1')).toMatchObject({ label: 'partner', detail: 'A connection not read · HTTP' });
     expect(at('/steps/1')!.form!.settings.fields.map((f) => f.name)).toEqual(['adapter', 'connection', 'settings', 'maxReplyBytes']);
     expect(at('/steps/2')).toMatchObject({ label: 'order', detail: 'Direct call · /orders/partner' });
     expect(at('/steps/2#calls')).toMatchObject({ kind: 'flow', label: 'Order to partner', opens: { flow: 'demo/flows/order-partner.yaml' } });
@@ -265,6 +265,43 @@ describe('view of a file it cannot draw', () => {
     // a schedule written by its times is kept as the file holds it: a period beside its times would be refused
     expect(every("{ adapter: tick, schedule: { at: ['06:00'], zone: Europe/Prague } }"), 'a schedule by its times').toMatchObject({ hidden: true });
     expect(every("{ adapter: tick, schedule: { at: ['06:00'], zone: Europe/Prague } }", demo), 'a schedule by its times, without the node').toMatchObject({ hidden: true });
+  });
+
+  it("offers the environment's connections by name, each with its state in the environment, and names one it lacks in words, never by its key", () => {
+    const flow = (to: string) =>
+      `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: sftp, connection: billing/sftp }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, name: a, adapter: http, connection: ${to} }\n`;
+    const systems = [
+      { key: 'acme/erp', name: 'ERP', partner: { key: 'acme', name: 'ACME' }, connections: [{ key: 'acme/erp/rest', name: 'Invoices', adapter: 'http', state: 'set' }] },
+      { key: 'shop', name: 'Shop', partner: null, connections: [{ key: 'shop/rest', name: 'Orders', adapter: 'http', state: 'stopped' }, { key: 'shop/old', name: 'Old API', adapter: 'http', state: 'gone' }] },
+      { key: 'crm', name: null, partner: null, connections: [{ key: 'crm/api', name: null, adapter: 'http', state: 'missing' }] },
+      { key: 'billing', name: 'Billing', partner: null, connections: [{ key: 'billing/sftp', name: 'Outbox', adapter: 'sftp', state: 'mocked' }] },
+    ];
+    type Pick = StepField & { choices: string[]; choiceLabels: Record<string, string>; choiceNotes?: Record<string, string>; pick: object };
+    const connection = (drawn: FlowView, id: string | null, name = 'connection') =>
+      (id === null ? drawn.settings! : drawn.nodes.find((n) => n.id === id)!.form!).settings.fields.find((f) => f.name === name) as Pick;
+    const drawn = view(flow('acme/erp/rest'), { ...demo, systems }, en);
+    const http = connection(drawn, '/steps/0');
+    expect(http.choices.map((c) => http.choiceLabels[c])).toEqual(['ERP (ACME) › Invoices', 'Not set in this environment › Not set in this environment', 'Shop › Old API', 'Shop › Orders']);
+    expect(http.choices.map((c) => http.choiceNotes![c])).toEqual(['Set in this environment', 'Not set in this environment', undefined, 'Stopped in this environment']);
+    const sender = connection(drawn, null, 'from.connection');
+    expect(sender.choices.map((c) => [sender.choiceLabels[c], sender.choiceNotes![c]])).toEqual([['Billing › Outbox', 'Mocked in this environment']]);
+    expect(drawn.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'Billing › Outbox' });
+    // a connection the environment lacks: marked in words on the canvas and in the form, with no key and no problem
+    const lacking = view(flow('globex/erp/rest'), { ...demo, systems }, en);
+    expect(lacking.problems).toEqual([]);
+    expect(lacking.nodes.find((n) => n.id === '/steps/0')).toMatchObject({ detail: 'A connection this environment lacks · HTTP', connection: 'A connection this environment lacks' });
+    expect(connection(lacking, '/steps/0').choiceLabels['globex/erp/rest']).toBe('A connection this environment lacks');
+    // while the connections are read, and once they could not be, a connection is one not read
+    for (const context of [demo, { ...demo, systems: { missing: 'no node' } }]) {
+      const unread = view(flow('acme/erp/rest'), context, en);
+      expect(unread.nodes.find((n) => n.id === '/steps/0')).toMatchObject({ detail: 'A connection not read · HTTP' });
+      expect(unread.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'A connection not read' });
+      expect(connection(unread, '/steps/0').choiceLabels).toEqual({ 'acme/erp/rest': 'A connection not read' });
+    }
+    for (const drawn of [lacking, view(flow('globex/erp/rest'), demo, en)]) {
+      const shown = drawn.nodes.flatMap((n) => [n.label, n.detail, n.connection]).join(' ');
+      expect(shown).not.toMatch(/globex|billing|acme|\//);
+    }
   });
 
   it('finds a connection of another adapter, and an adapter that does not connect in the way the flow uses it', () => {
@@ -517,18 +554,18 @@ describe('names, never paths', () => {
     expect(drawn.problems).toEqual([]);
   });
 
-  it('labels the sender and each receiver of schemaVersion 2 by the name of its connection, by its key while the connections are unread or do not hold it', () => {
+  it('labels the sender and each receiver of schemaVersion 2 by the name of its connection, in words while the connections are unread or do not hold it', () => {
     const at = (drawn: FlowView, id: string) => drawn.nodes.find((n) => n.id === id);
     const drawn = view(named, { ...demo, ingress, systems }, en);
     expect(at(drawn, '/from')).toMatchObject({ label: 'Billing › Invoice drop', detail: 'SFTP' });
     expect(at(drawn, '/steps/1')).toMatchObject({ label: 'partner', detail: 'erp (acme) › rest · HTTP', connection: 'erp (acme) › rest' });
     const unread = view(named, { ...demo, ingress }, en);
-    expect(at(unread, '/from')).toMatchObject({ label: 'billing/sftp' });
-    expect(at(unread, '/steps/1')).toMatchObject({ detail: 'acme/erp/rest · HTTP', connection: 'acme/erp/rest' });
+    expect(at(unread, '/from')).toMatchObject({ label: 'A connection not read' });
+    expect(at(unread, '/steps/1')).toMatchObject({ detail: 'A connection not read · HTTP', connection: 'A connection not read' });
     const elsewhere = view(named, { ...demo, ingress, systems: systems.filter((s) => s.key !== 'billing') }, en);
-    expect(at(elsewhere, '/from')).toMatchObject({ label: 'billing/sftp' });
+    expect(at(elsewhere, '/from')).toMatchObject({ label: 'A connection this environment lacks' });
     expect(at(elsewhere, '/steps/1')).toMatchObject({ connection: 'erp (acme) › rest' });
-    expect(at(view(named, { ...demo, ingress, systems: { missing: 'not allowed' } }, en), '/from')).toMatchObject({ label: 'billing/sftp' });
+    expect(at(view(named, { ...demo, ingress, systems: { missing: 'not allowed' } }, en), '/from')).toMatchObject({ label: 'A connection not read' });
   });
 
   it('says why there is no adapter or connection to choose', () => {

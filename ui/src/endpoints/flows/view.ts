@@ -58,13 +58,42 @@ interface Entry {
   owner: string | null;
 }
 
-/** The name people read for each connection of the node's environment, by its key: its system and its name; none while `systems` is not read. */
-export function connectionLabelsOf(texts: Texts, systems: ServedSystems | undefined): Map<string, string> {
+/**
+ * A connection of the node's environment as a flow names it: its key, which the file holds and the screen never shows;
+ * its adapter; the name people read, its system's and its own; and its state in the environment in words, when the node
+ * tells it.
+ */
+export interface KnownConnection {
+  key: string;
+  adapter: string;
+  label: string;
+  state?: string;
+}
+
+/** The states of a connection in the node's environment that the editor words. */
+const STATES = new Set(['set', 'mocked', 'stopped', 'missing']);
+
+/** The connections of the node's environment, `systems`, by key; none while it is not read. */
+export function connectionsOf(texts: Texts, systems: ServedSystems | undefined): Map<string, KnownConnection> {
+  const { t } = texts;
   return new Map(
     (Array.isArray(systems) ? systems : []).flatMap((s) =>
-      s.connections.map((c) => [c.key, texts.t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(texts, c) })] as const),
+      s.connections.map((c) => {
+        const label = t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(texts, c) });
+        const state = c.state !== undefined && STATES.has(c.state) ? { state: t(`flows.pick.connection.state.${c.state}`) } : {};
+        return [c.key, { key: c.key, adapter: c.adapter, label, ...state }] as const;
+      }),
     ),
   );
+}
+
+/**
+ * The name people read for the connection `key` among `connections`, the environment's as {@link connectionsOf} gives
+ * them, `systems` as the node answered: its system and its name; else, once the environment is read, that it lacks the
+ * connection, and while it is not, that the connection is not read. Never the key.
+ */
+export function connectionLabel(texts: Texts, connections: Map<string, KnownConnection>, systems: ServedSystems | undefined, key: string): string {
+  return connections.get(key)?.label ?? texts.t(Array.isArray(systems) ? 'flows.connection.lacking' : 'flows.connection.unread');
 }
 
 /**
@@ -278,9 +307,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const outEndpoints = context.endpoints.filter((e) => e.direction === 'out').map((e) => e.id);
 
   const systems = context.systems;
-  const connectionLabels = connectionLabelsOf(texts, systems);
-  const connectionOf = (key: string) => connectionLabels.get(key) ?? key;
-  const connectionAdapters = new Map((Array.isArray(systems) ? systems : []).flatMap((s) => s.connections.map((c) => [c.key, c.adapter] as const)));
+  const connections = connectionsOf(texts, systems);
+  const connectionOf = (key: string) => connectionLabel(texts, connections, systems, key);
   const title = (scheme: string) => adapterTitle(texts, scheme);
   const adapterTexts = context.adapterTexts?.language === texts.language ? context.adapterTexts : ENGLISH;
 
@@ -299,7 +327,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const known = served.in.includes(adapter) || served.out.includes(adapter);
       problems.push({ path: [...at, 'adapter'], message: t(known ? `flows.view.adapter.not.${direction}` : 'flows.view.adapter.unknown', { adapter: title(adapter) }) });
     }
-    const of = typeof values.connection === 'string' ? connectionAdapters.get(values.connection) : undefined;
+    const of = typeof values.connection === 'string' ? connections.get(values.connection)?.adapter : undefined;
     if (of !== undefined && of !== adapter) {
       problems.push({ path: [...at, 'connection'], message: t('flows.view.connection.adapter', { connection: connectionOf(values.connection as string), of: title(of), adapter: title(adapter) }) });
     }
@@ -328,7 +356,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
    * `field` of a sender (`in`) or a receiver (`out`) of schemaVersion 2 as a choice by name, when it names an adapter or a
    * connection: of the adapters the node serves that way, or of the connections of `adapter` in the node's environment.
    */
-  const picked = (field: StepField, direction: 'in' | 'out', adapter: unknown): StepField => {
+  const picked = (field: StepField, direction: 'in' | 'out', adapter: unknown, value: unknown): StepField => {
     const key = field.name.split('.').at(-1);
     if (field.type === 'list' || field.type === 'map' || (key !== 'adapter' && key !== 'connection')) return field;
     if (key === 'adapter') {
@@ -336,13 +364,20 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const none = served === undefined ? t('flows.pick.adapter.unread') : served.length === 0 ? t(`flows.pick.adapter.${direction}.none`) : undefined;
       return { ...field, type: 'choice', choices: served ?? [], choiceLabels: Object.fromEntries((served ?? []).map((s) => [s, title(s)])), pick: none === undefined ? {} : { none } };
     }
-    if (systems === undefined) return { ...field, type: 'choice', choices: [], pick: { loading: true } };
-    if (!Array.isArray(systems)) return { ...field, type: 'choice', choices: [], pick: { none: t('flows.pick.connection.unread', { reason: systems.missing }) } };
-    const choices = systems
-      .flatMap((s) => s.connections.filter((c) => typeof adapter !== 'string' || c.adapter === adapter).map((c) => ({ key: c.key, label: connectionLabels.get(c.key)! })))
-      .sort((a, b) => a.label.localeCompare(b.label));
+    // the connection the file names is read by its name too, or as one the environment lacks, never by its key
+    const named = typeof value === 'string' ? { [value]: connectionOf(value) } : {};
+    if (systems === undefined) return { ...field, type: 'choice', choices: [], choiceLabels: named, pick: { loading: true } };
+    if (!Array.isArray(systems)) return { ...field, type: 'choice', choices: [], choiceLabels: named, pick: { none: t('flows.pick.connection.unread', { reason: systems.missing }) } };
+    const choices = [...connections.values()].filter((c) => typeof adapter !== 'string' || c.adapter === adapter).sort((a, b) => a.label.localeCompare(b.label));
     const none = choices.length > 0 ? undefined : typeof adapter === 'string' ? t('flows.pick.connection.noneOf', { adapter: title(adapter) }) : t('flows.pick.connection.none');
-    return { ...field, type: 'choice', choices: choices.map((c) => c.key), choiceLabels: Object.fromEntries(connectionLabels), pick: none === undefined ? {} : { none } };
+    return {
+      ...field,
+      type: 'choice',
+      choices: choices.map((c) => c.key),
+      choiceLabels: { ...named, ...Object.fromEntries([...connections.values()].map((c) => [c.key, c.label])) },
+      choiceNotes: Object.fromEntries(choices.flatMap((c) => (c.state === undefined ? [] : [[c.key, c.state]]))),
+      pick: none === undefined ? {} : { none },
+    };
   };
 
   // the flow's own settings, checked as a form checks them, but a value whose YAML is a problem already
@@ -364,7 +399,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   if (mode !== undefined && mode !== 'rounds' && scheduled) problems.push({ path: ['from', 'schedule'], message: t('flows.view.schedule.refused', { adapter: title(adapter!) }) });
   const senderSettings = named ? adapterSettings(sender, ['from'], 'in', flowFields.find((f) => f.name === 'from.settings')!) : undefined;
   const ownFields = named
-    ? flowFields.flatMap((f) => (f.name === 'from.settings' ? senderSettings!.fields : [f.name === 'from.schedule.every' && hideEvery ? { ...f, hidden: true as const } : picked(f, 'in', adapter)]))
+    ? flowFields.flatMap((f) => (f.name === 'from.settings' ? senderSettings!.fields : [f.name === 'from.schedule.every' && hideEvery ? { ...f, hidden: true as const } : picked(f, 'in', adapter, sender.connection)]))
     : flowFields;
   const settings: StepForm = { path: [], settings: settingsOf(ownFields), values: flow, ...(senderSettings?.strays === undefined ? {} : { strays: senderSettings.strays }) };
   if (named) checkNamed(sender, ['from'], 'in');
@@ -411,7 +446,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       if (builtIn === NAMED_TO) {
         checkNamed(values, entry.path, 'out');
         const own = adapterSettings(values, entry.path, 'out', settings.fields.find((f) => f.name === 'settings')!);
-        const fields = settings.fields.flatMap((f) => (f.name === 'settings' ? own.fields : [picked(f, 'out', values.adapter)]));
+        const fields = settings.fields.flatMap((f) => (f.name === 'settings' ? own.fields : [picked(f, 'out', values.adapter, values.connection)]));
         return { path: entry.path, settings: { ...settings, fields }, values, ...(own.strays === undefined ? {} : { strays: own.strays }) };
       }
       return { path: entry.path, settings, values };

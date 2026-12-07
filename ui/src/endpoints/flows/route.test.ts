@@ -54,9 +54,9 @@ describe('the route of a flow', () => {
     });
   });
 
-  it('names a connection by its key while the systems are not read, and a called flow without a title as untitled', () => {
+  it('names a connection in words while the systems are not read, and a called flow without a title as untitled', () => {
     const served = { ...context, flows: [called], systems: { missing: 'no answer' } };
-    expect(routeOf(BILLING, served, en)).toEqual({ from: ['billing/sftp'], steps: ['erp', 'order', 'audit'], to: ['acme/erp/rest', 'Untitled flow', 'Direct call'] });
+    expect(routeOf(BILLING, served, en)).toEqual({ from: ['A connection not read'], steps: ['erp', 'order', 'audit'], to: ['A connection not read', 'Untitled flow', 'Direct call'] });
   });
 
   it('names a sender of schemaVersion 2 without a connection by its adapter, never as the flow its own address serves', () => {

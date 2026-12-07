@@ -342,7 +342,8 @@ function MapTable({
 
 /**
  * A field that picks an object by its name, while the flow is edited: a select searched by the names, with "Not set"
- * when the field may be empty. With none to choose it is disabled, and its help says why.
+ * when the field may be empty, and each choice's note, when it has one, below its name in the list. With none to choose
+ * it is disabled, and its help says why.
  */
 function PickField({ field, pick, value, problem, onChange }: { field: ValueField; pick: NonNullable<ValueField['pick']>; value: unknown; problem?: string; onChange: (value: unknown) => void }) {
   const texts = useText();
@@ -381,9 +382,19 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
         disabled={choices.length === 0 && current === undefined}
         value={current}
         options={[
-          ...(current !== undefined && !choices.includes(current) ? [{ value: current, label: field.choiceLabels?.[current] ?? current }] : []),
-          ...choices.map((c) => ({ value: c, label: field.choiceLabels?.[c] ?? c })),
+          ...(current !== undefined && !choices.includes(current) ? [{ value: current, label: field.choiceLabels?.[current] ?? current, note: undefined }] : []),
+          ...choices.map((c) => {
+            const label = field.choiceLabels?.[c] ?? c;
+            const note = field.choiceNotes?.[c];
+            return { value: c, label, note, 'aria-label': label, ...(note === undefined ? {} : { 'aria-description': note }) };
+          }),
         ]}
+        optionRender={({ data }) => (
+          <Flex vertical>
+            <span>{data.label}</span>
+            {data.note !== undefined && <Typography.Text type="secondary">{data.note}</Typography.Text>}
+          </Flex>
+        )}
         onChange={(chosen: string | undefined) => onChange(chosen)}
       />
     </Form.Item>

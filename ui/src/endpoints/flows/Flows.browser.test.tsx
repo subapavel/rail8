@@ -773,6 +773,50 @@ steps:
     expect(systems).toHaveBeenCalled();
   });
 
+  test("a step that sends picks its connection from the environment's, each with its state in words, and one the environment lacks is marked in words, never by its key", async () => {
+    const named = `schemaVersion: 2
+kind: flow
+title: Invoice
+id: invoice
+version: 0.2.0
+from: { adapter: http }
+delivery: { mode: at-least-once }
+limits: { maxBodyBytes: 1048576 }
+steps:
+  - { type: to, name: partner, adapter: http, connection: globex/erp/rest }
+`;
+    const systems = vi.fn(async () => [
+      { key: 'acme/erp', name: 'ERP', partner: { key: 'acme', name: 'ACME' }, connections: [{ key: 'acme/erp/rest', name: 'Invoices', adapter: 'http', state: 'set' }] },
+      { key: 'crm', name: 'CRM', partner: null, connections: [{ key: 'crm/api', name: 'API', adapter: 'http', state: 'mocked' }] },
+      { key: 'shop', name: 'Shop', partner: null, connections: [{ key: 'shop/orders', name: 'Orders', adapter: 'http', state: 'stopped' }] },
+    ]);
+    const ingress = vi.fn(async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http'], out: ['http'] } }));
+    const flows = fakeFlows({ 'demo/flows/invoice.yaml': named }, { systems, ingress });
+    await open(flows);
+    // the connection the environment lacks is marked in words on the canvas
+    await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('title', 'partner\nA connection this environment lacks · HTTP');
+    expect(canvas().element().textContent).not.toContain('globex');
+    await button('Edit').click();
+    await canvas().getByRole('button', { name: 'Inspect partner' }).click();
+    // and in the form
+    const properties = page.getByRole('region', { name: 'Flow properties' });
+    await expect.element(properties.getByTitle('A connection this environment lacks', { exact: true })).toBeVisible();
+    expect(properties.element().textContent).not.toContain('globex');
+    await page.getByRole('combobox', { name: 'Receiver connection', exact: true }).click();
+    const list = page.getByRole('listbox');
+    const option = (name: string) => list.getByRole('option', { name, exact: true });
+    await opened(option('Shop › Orders'));
+    await expect.element(option('Shop › Orders')).toHaveAccessibleDescription('Stopped in this environment');
+    await expect.element(option('Shop › Orders').getByText('Stopped in this environment', { exact: true })).toBeVisible();
+    await expect.element(option('ERP (ACME) › Invoices')).toHaveAccessibleDescription('Set in this environment');
+    await expect.element(option('CRM › API')).toHaveAccessibleDescription('Mocked in this environment');
+    expect(document.body.textContent).not.toMatch(/globex|shop\/orders|crm\/api|acme\/erp\/rest/);
+    await option('Shop › Orders').click();
+    await expect.element(properties.getByTitle('Shop › Orders', { exact: true })).toBeVisible();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(named.replace('connection: globex/erp/rest', 'connection: shop/orders'));
+  });
+
   describe("the settings of a flow's adapters", () => {
     const ingress = async () => ({
       environment: 'dev',

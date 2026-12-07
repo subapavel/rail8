@@ -2,7 +2,7 @@ import type { Texts } from '../../language';
 import { adapterTitle } from './adapterForm';
 import { readFlow } from './flowYaml';
 import type { FlowContext } from './types';
-import { connectionLabelsOf, view } from './view';
+import { connectionLabel, connectionsOf, view } from './view';
 
 /** The route of a flow by names: where its messages come from, its steps in the main line, and where they go. */
 export interface Route {
@@ -24,15 +24,15 @@ export function routeOf(text: string, context: FlowContext, texts: Texts): Route
   const read = readFlow(text);
   if (!drawn.readable || read.kind !== 'flow') return null;
   const named = read.value.schemaVersion === 2;
-  const connections = connectionLabelsOf(texts, context.systems);
+  const connections = connectionsOf(texts, context.systems);
   /**
    * The name of an end: its endpoint in schemaVersion 1; in schemaVersion 2 its connection by its system and its name
-   * (by its key while the systems are not read or hold no such connection), else, for a receiver, the title of the flow
+   * (else that the environment lacks it, or that it is not read), else, for a receiver, the title of the flow
    * its direct address calls, else its adapter's title.
    */
   const nameOf = (end: Record<string, unknown>, receives: boolean): string | undefined => {
     if (!named) return typeof end.endpoint === 'string' ? end.endpoint : undefined;
-    if (typeof end.connection === 'string') return connections.get(end.connection) ?? end.connection;
+    if (typeof end.connection === 'string') return connectionLabel(texts, connections, context.systems, end.connection);
     const address = receives && end.adapter === 'direct' && isRecord(end.settings) ? end.settings.address : undefined;
     const called = address === undefined ? undefined : context.flows.find((f) => f.address === address);
     if (called !== undefined) return called.title ?? texts.t('flows.untitled');
