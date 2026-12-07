@@ -2,8 +2,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { chooseLanguage } from '../language';
+import { opened } from '../motion-test';
+import { chooseOption } from '../select-test';
+import { SessionGate } from '../SessionGate';
+import { sessionClient, type Me } from '../session';
 import { Shell } from '../Shell';
-import type { SystemList, SystemsApi } from './api';
+import { SystemsError, type NamedKind, type SystemList, type SystemsApi } from './api';
 import { partnersScreen, systemsScreen } from './screen';
 
 const DEMO_PACKAGE = { name: 'demo', title: 'Demo integrations' };
@@ -117,6 +121,15 @@ function expectNoKey() {
   expect(keysOf(DEMO).filter((key) => text.includes(key))).toEqual([]);
 }
 
+/** A node the read-only tests never write to. */
+const unwritten: Omit<SystemsApi, 'list'> = {
+  read: () => Promise.reject(new Error('no read')),
+  createPartner: () => Promise.reject(new Error('no write')),
+  name: () => Promise.reject(new Error('no write')),
+  saveSystem: () => Promise.reject(new Error('no write')),
+  saveConnection: () => Promise.reject(new Error('no write')),
+};
+
 let root: Root | undefined;
 let host: HTMLElement | undefined;
 
@@ -132,6 +145,7 @@ afterEach(() => {
 function render(start: 'partners' | 'systems', ...answers: (SystemList | Error)[]) {
   const reads = { count: 0 };
   const api: SystemsApi = {
+    ...unwritten,
     list: async () => {
       const answer = answers[Math.min(reads.count++, answers.length - 1)]!;
       if (answer instanceof Error) throw answer;
@@ -181,7 +195,7 @@ describe('the Systems screen', () => {
       .toMatchTextContent(/^-\s*Not set in this environment\s*Not set\s*1\s*Used by Removed flow \(At step send\)$/);
     await rowIn('Systems', 'Not set in this environment').getByRole('button', { name: 'Not set in this environment' }).click();
     await expect.element(heading('Not set in this environment')).toBeVisible();
-    await expect.element(rowIn('Connections', 'ldap')).toMatchTextContent(/^Not set in this environment\s*ldap\s*Missing\s*Used by Removed flow \(At step send\)\s*Where used$/);
+    await expect.element(rowIn('Connections', 'ldap')).toMatchTextContent(/^Not set in this environment\s*ldap\s*Missing\s*Used by Removed flow \(At step send\)\s*Where used\s*Create$/);
     expectNoKey();
   });
 
@@ -207,14 +221,14 @@ describe('the Systems screen', () => {
     await openSystem('Billing');
     await expect.element(heading('Billing')).toBeVisible();
     await expect.element(page.getByText('BILLING-DEV', { exact: true }).last()).toBeVisible();
-    await expect.element(rowIn('Connections', 'Archive')).toMatchTextContent(/^Archive\s*sftp\s*Stopped\s*-\s*Where used$/);
-    await expect.element(rowIn('Connections', 'Outbox')).toMatchTextContent(/^Outbox\s*sftp\s*Set\s*-\s*Where used$/);
+    await expect.element(rowIn('Connections', 'Archive')).toMatchTextContent(/^Archive\s*sftp\s*Stopped\s*-\s*Where used\s*Edit$/);
+    await expect.element(rowIn('Connections', 'Outbox')).toMatchTextContent(/^Outbox\s*sftp\s*Set\s*-\s*Where used\s*Edit$/);
     await page.getByRole('tab', { name: 'Systems' }).click();
     await openSystem('ERP', 'ACME Corporation');
     await expect.element(heading('ERP (ACME Corporation)')).toBeVisible();
     await expect.element(page.getByText('ACME Corporation', { exact: true }).last()).toBeVisible();
     await expect.element(page.getByText('ERP of the domestic partner', { exact: true }).last()).toBeVisible();
-    await expect.element(rowIn('Connections', 'Invoice API')).toMatchTextContent(/^Invoice API\s*http\s*Set\s*Its invoices\s*Where used$/);
+    await expect.element(rowIn('Connections', 'Invoice API')).toMatchTextContent(/^Invoice API\s*http\s*Set\s*Its invoices\s*Where used\s*Edit$/);
     expectNoKey();
   });
 
@@ -222,7 +236,7 @@ describe('the Systems screen', () => {
     render('systems', DEMO);
     await openSystem('CRM');
     const row = rowIn('Connections', 'Missing');
-    await expect.element(row).toMatchTextContent(/^Not set in this environment\s*http\s*Missing\s*Used by Customers to the CRM \(At step send-customer\)\s*Where used$/);
+    await expect.element(row).toMatchTextContent(/^Not set in this environment\s*http\s*Missing\s*Used by Customers to the CRM \(At step send-customer\)\s*Where used\s*Create$/);
     await row.getByRole('button', { name: /expand/i }).click();
     const facts = page.getByLabelText('Details of Not set in this environment');
     await expect.element(facts).toMatchTextContent(/^Type\s*http\s*State in this environment\s*Missing\s*Description\s*-$/);
@@ -338,9 +352,9 @@ describe('the Partners screen', () => {
   test('lists every partner by its name, with its description and its systems, and opens a system', async () => {
     render('partners', DEMO);
     await expect.element(heading('Partners (3)')).toBeVisible();
-    await expect.element(rowIn('Partners', 'ACME Corporation')).toMatchTextContent(/^ACME Corporation\s*Our domestic partner\s*ERP$/);
-    await expect.element(rowIn('Partners', 'Globex')).toMatchTextContent(/^Globex\s*-\s*ERP$/);
-    await expect.element(rowIn('Partners', 'Initech')).toMatchTextContent(/^Initech\s*A partner with no system yet\s*-$/);
+    await expect.element(rowIn('Partners', 'ACME Corporation')).toMatchTextContent(/^ACME Corporation\s*Our domestic partner\s*ERP\s*Edit$/);
+    await expect.element(rowIn('Partners', 'Globex')).toMatchTextContent(/^Globex\s*-\s*ERP\s*Edit$/);
+    await expect.element(rowIn('Partners', 'Initech')).toMatchTextContent(/^Initech\s*A partner with no system yet\s*-\s*Edit$/);
     await expect.element(page.getByText('Billing', { exact: true })).not.toBeInTheDocument();
     expectNoKey();
     await rowIn('Partners', 'Globex').getByRole('button', { name: 'ERP' }).click();
@@ -368,5 +382,292 @@ describe('the Partners screen', () => {
     render('partners', { ...DEMO, partners: [], systems: DEMO.systems.filter((s) => s.partner === null) });
     await expect.element(page.getByText('No partners', { exact: true })).toBeVisible();
     await expect.element(page.getByText('The partners of this environment and the systems of each are listed here.')).toBeVisible();
+  });
+});
+
+/** A person who may read the environment's configuration and write its systems, connections and partners. */
+const WRITER: Me = {
+  name: 'connie',
+  kind: 'person',
+  roles: ['developer', 'connection-administrator', 'partner-administrator'],
+  actions: ['self.read', 'deployment.read', 'config.read', 'config.connections', 'config.partners'],
+  refused: {},
+  via: 'session',
+  firstPassword: false,
+  expiresAt: '2026-12-07T22:00:00Z',
+  emergencyKey: false,
+  session: '0123456789abcdef',
+};
+
+/** A developer, who reads the screens and writes nothing on them. */
+const READER: Me = {
+  ...WRITER,
+  name: 'dana',
+  roles: ['developer'],
+  actions: ['self.read', 'deployment.read', 'config.read'],
+  refused: {
+    'config.connections': { code: 'not-allowed', needs: ['connection-administrator'] },
+    'config.partners': { code: 'not-allowed', needs: ['partner-administrator'] },
+  },
+};
+
+/** A write the node was asked for: its route's verb, the object's kind and key, and its body. */
+type Write = [verb: string, kind: NamedKind, key: string, body: unknown];
+
+/**
+ * A Shell behind the session's gate, as `me`, with the Partners and Systems screens on `start`, over a node that lists
+ * {@link DEMO} and then `after` once something is written, reads each object with the etag `e<n>`, the n-th read, and
+ * answers each write with the next of `refusals`, or else takes it; gives the writes asked for.
+ */
+function renderWriting(start: 'partners' | 'systems', { me = WRITER, after = DEMO, refusals = [] as SystemsError[] } = {}) {
+  const writes: Write[] = [];
+  let reads = 0;
+  const write = async (...call: Write) => {
+    writes.push(call);
+    const refusal = refusals.shift();
+    if (refusal !== undefined) throw refusal;
+  };
+  const named = (kind: NamedKind, key: string) =>
+    kind === 'partner'
+      ? DEMO.partners.find((p) => p.key === key)
+      : kind === 'system'
+        ? DEMO.systems.find((s) => s.key === key)
+        : DEMO.systems.flatMap((s) => s.connections).find((c) => c.key === key);
+  const api: SystemsApi = {
+    list: async () => (writes.length === 0 ? DEMO : after),
+    read: async (kind, key) => {
+      const found = named(kind, key);
+      return { etag: `e${++reads}`, name: found?.name ?? null, description: found?.description ?? null };
+    },
+    createPartner: (partner) => write('create', 'partner', '', partner),
+    name: (kind, key, naming) => write('name', kind, key, naming),
+    saveSystem: (key, draft) => write('save', 'system', key, draft),
+    saveConnection: (key, draft) => write('save', 'connection', key, draft),
+  };
+  const client = sessionClient({
+    send: (async () => new Response(JSON.stringify(me), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch,
+    reload: () => undefined,
+    timer: () => new Promise(() => undefined),
+  });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  root.render(
+    <SessionGate client={client}>
+      <Shell screens={[partnersScreen(api), systemsScreen(api)]} start={start} />
+    </SessionGate>,
+  );
+  return writes;
+}
+
+const dialog = () => page.getByRole('dialog');
+/** The open dialog's button whose name ends with `name`: once it has been loading, antd keeps its hidden icon in the name. */
+const inDialog = (name: string) => dialog().getByRole('button', { name: new RegExp(`${name}$`) });
+/** A refusal of the node with `code`, its values and the rest of its body, as the api gives it. */
+const refusal = (status: number, code: string, message: string, rest: Record<string, unknown> = {}) =>
+  new SystemsError(status, code, message, { code, error: 'the node’s English names acme-erp', ...rest });
+
+describe('naming on the Partners screen', () => {
+  test('creates a partner from its name and description, and lists it once read again', async () => {
+    const after = { ...DEMO, partners: [...DEMO.partners, { key: 'umbrella-corp', name: 'Umbrella', description: 'Our new partner' }] };
+    const writes = renderWriting('partners', { after });
+    await page.getByRole('button', { name: 'New partner' }).click();
+    await opened(dialog());
+    await expect.element(page.getByRole('dialog', { name: 'New partner' })).toBeVisible();
+    await dialog().getByLabelText('Name', { exact: true }).fill('Umbrella');
+    await dialog().getByLabelText('Description', { exact: true }).fill('Our new partner');
+    await inDialog('Create').click();
+    await expect.element(rowIn('Partners', 'Umbrella')).toMatchTextContent(/^Umbrella\s*Our new partner\s*-\s*Edit$/);
+    expect(writes).toEqual([['create', 'partner', '', { name: 'Umbrella', description: 'Our new partner' }]]);
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expectNoKey();
+  });
+
+  test('renames a partner and takes its description away, from the name and description it reads', async () => {
+    const writes = renderWriting('partners');
+    await rowIn('Partners', 'Initech').getByRole('button', { name: 'Edit' }).click();
+    await opened(dialog());
+    await expect.element(page.getByRole('dialog', { name: 'Edit Initech' })).toBeVisible();
+    await expect.element(dialog().getByLabelText('Name', { exact: true })).toHaveValue('Initech');
+    await expect.element(dialog().getByLabelText('Description', { exact: true })).toHaveValue('A partner with no system yet');
+    await dialog().getByLabelText('Name', { exact: true }).fill('Initech Ltd');
+    await dialog().getByLabelText('Description', { exact: true }).fill('');
+    await inDialog('Save').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes).toEqual([['name', 'partner', 'initech', { expect: 'e1', name: 'Initech Ltd', description: null }]]);
+  });
+
+  test('keeps Save off while the name is empty or longer than 100 characters', async () => {
+    renderWriting('partners');
+    await page.getByRole('button', { name: 'New partner' }).click();
+    await opened(dialog());
+    await expect.element(inDialog('Create')).toBeDisabled();
+    await dialog().getByLabelText('Name', { exact: true }).fill('x'.repeat(101));
+    await expect.element(dialog().getByText('A name has at most 100 characters')).toBeVisible();
+    await expect.element(inDialog('Create')).toBeDisabled();
+  });
+
+  test('says in its own words, by name, that a name is taken, and keeps the dialog open', async () => {
+    const writes = renderWriting('partners', { refusals: [refusal(409, 'name-taken', 'The name Globex is taken.', { values: { kind: 'partner', name: 'Globex' } })] });
+    await page.getByRole('button', { name: 'New partner' }).click();
+    await opened(dialog());
+    await dialog().getByLabelText('Name', { exact: true }).fill('globex');
+    await inDialog('Create').click();
+    await expect.element(dialog().getByText('The name Globex is taken.')).toBeVisible();
+    expect(writes).toHaveLength(1);
+    expectNoKey();
+  });
+
+  test('keeps New partner and Edit off, saying which role they need, for someone who may not write partners', async () => {
+    renderWriting('partners', { me: READER });
+    await expect.element(rowIn('Partners', 'Initech')).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'New partner' })).toBeDisabled();
+    await expect.element(rowIn('Partners', 'Initech').getByRole('button', { name: 'Edit' })).toBeDisabled();
+  });
+});
+
+describe('naming on a system’s tab', () => {
+  test('renames, describes and moves a system that no deployed flow uses, choosing its partner by name', async () => {
+    const writes = renderWriting('systems');
+    await openSystem('ERP', 'Globex');
+    await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await opened(dialog());
+    await expect.element(page.getByRole('dialog', { name: 'Edit ERP (Globex)' })).toBeVisible();
+    await dialog().getByLabelText('Name', { exact: true }).fill('Globex ERP');
+    await dialog().getByLabelText('Description', { exact: true }).fill('Their ERP');
+    await chooseOption(dialog().getByRole('combobox', { name: 'Partner' }), 'Initech');
+    await inDialog('Save').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes).toEqual([['name', 'system', 'globex-erp', { expect: 'e1', name: 'Globex ERP', description: 'Their ERP', partner: 'initech' }]]);
+  });
+
+  test('renames a system without moving it, its partner unchanged', async () => {
+    const writes = renderWriting('systems');
+    await openSystem('Billing');
+    await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await opened(dialog());
+    await dialog().getByLabelText('Name', { exact: true }).fill('Billing (SAP)');
+    await inDialog('Save').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes).toEqual([['name', 'system', 'billing', { expect: 'e1', name: 'Billing (SAP)', description: null }]]);
+  });
+
+  test('takes a system out of its partner with No partner', async () => {
+    const writes = renderWriting('systems');
+    await openSystem('ERP', 'Globex');
+    await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await opened(dialog());
+    await chooseOption(dialog().getByRole('combobox', { name: 'Partner' }), 'No partner');
+    await inDialog('Save').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes).toEqual([['name', 'system', 'globex-erp', { expect: 'e1', name: 'ERP', description: null, partner: null }]]);
+  });
+
+  test('keeps the partner of a system that deployed flows use, naming those flows, and renames it all the same', async () => {
+    const writes = renderWriting('systems');
+    await openSystem('ERP', 'ACME Corporation');
+    await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await opened(dialog());
+    await expect.element(dialog().getByRole('combobox', { name: 'Partner' })).toBeDisabled();
+    await expect
+      .element(dialog().getByText('Deployed flows use this system, so it keeps its partner while they are deployed: Invoices to the partner and Invoice files'))
+      .toBeVisible();
+    await dialog().getByLabelText('Name', { exact: true }).fill('ERP 2');
+    await inDialog('Save').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes).toEqual([['name', 'system', 'acme-erp', { expect: 'e1', name: 'ERP 2', description: 'ERP of the domestic partner' }]]);
+    expectNoKey();
+  });
+
+  test('names by their titles the flows the node gives as its reason to refuse a move', async () => {
+    const writes = renderWriting('systems', {
+      refusals: [refusal(409, 'system-in-use', 'in use', { values: { kind: 'system', key: 'globex-erp' }, flows: ['demo/sftp-invoice', 'sales/staff-sync'] })],
+    });
+    await openSystem('ERP', 'Globex');
+    await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await opened(dialog());
+    await chooseOption(dialog().getByRole('combobox', { name: 'Partner' }), 'ACME Corporation');
+    await inDialog('Save').click();
+    await expect
+      .element(dialog().getByText('Deployed flows use this system, so it keeps its partner while they are deployed: Invoice files and Removed flow'))
+      .toBeVisible();
+    expect(writes).toHaveLength(1);
+    expectNoKey();
+  });
+
+  test('reads the object again when someone changed it meanwhile, and saves over what it read', async () => {
+    const writes = renderWriting('systems', { refusals: [refusal(412, 'changed', 'Someone else changed it after you read it.', { values: { kind: 'system', key: 'billing' } })] });
+    await openSystem('Billing');
+    await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await opened(dialog());
+    await dialog().getByLabelText('Name', { exact: true }).fill('Billing 2');
+    await inDialog('Save').click();
+    await expect.element(dialog().getByText('Someone else changed it after you read it.', { exact: false })).toBeVisible();
+    await expect.element(dialog().getByLabelText('Name', { exact: true })).toHaveValue('Billing 2');
+    await inDialog('Save').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes.map((w) => (w[3] as { expect: string }).expect)).toEqual(['e1', 'e2']);
+  });
+
+  test('renames and describes a connection from its row', async () => {
+    const writes = renderWriting('systems');
+    await openSystem('Billing');
+    await rowIn('Connections', 'Archive').getByRole('button', { name: 'Edit' }).click();
+    await opened(dialog());
+    await expect.element(page.getByRole('dialog', { name: 'Edit Billing › Archive' })).toBeVisible();
+    await expect.element(dialog().getByRole('combobox', { name: 'Partner' })).not.toBeInTheDocument();
+    await dialog().getByLabelText('Name', { exact: true }).fill('Archive (10 years)');
+    await dialog().getByLabelText('Description', { exact: true }).fill('Invoices kept for ten years');
+    await inDialog('Save').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes).toEqual([['name', 'connection', 'billing/archive', { expect: 'e1', name: 'Archive (10 years)', description: 'Invoices kept for ten years' }]]);
+  });
+
+  test('creates a system the environment lacks from its name and instance name', async () => {
+    const writes = renderWriting('systems');
+    await openSystem('Not set in this environment');
+    await page.getByRole('button', { name: 'Create', exact: true }).first().click();
+    await opened(dialog());
+    await expect.element(page.getByRole('dialog', { name: 'Create the system' })).toBeVisible();
+    await expect.element(dialog().getByText('Used by Removed flow (At step send)')).toBeVisible();
+    await dialog().getByLabelText('Name', { exact: true }).fill('People directory');
+    await dialog().getByLabelText('Instance name', { exact: true }).fill('LDAP-DEV');
+    await inDialog('Create').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes).toEqual([['save', 'system', 'people-dir', { expect: 'e1', name: 'People directory', instanceName: 'LDAP-DEV' }]]);
+    expectNoKey();
+  });
+
+  test('creates a connection the environment lacks from its name, its settings to come later', async () => {
+    const writes = renderWriting('systems');
+    await openSystem('CRM');
+    await rowIn('Connections', 'Missing').getByRole('button', { name: 'Create' }).click();
+    await opened(dialog());
+    await expect.element(page.getByRole('dialog', { name: 'Create the connection' })).toBeVisible();
+    await expect.element(dialog().getByText('Used by Customers to the CRM (At step send-customer)')).toBeVisible();
+    await expect.element(dialog().getByLabelText('Instance name', { exact: true })).not.toBeInTheDocument();
+    await dialog().getByLabelText('Name', { exact: true }).fill('CRM API');
+    await inDialog('Create').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes).toEqual([['save', 'connection', 'crm/api', { expect: 'e1', name: 'CRM API', adapter: 'http' }]]);
+    expectNoKey();
+  });
+
+  test('keeps Edit and Create off, saying which role they need, for someone who may not write connections', async () => {
+    renderWriting('systems', { me: READER });
+    await openSystem('CRM');
+    await expect.element(page.getByRole('button', { name: 'Edit', exact: true }).first()).toBeDisabled();
+    await expect.element(rowIn('Connections', 'Missing').getByRole('button', { name: 'Create' })).toBeDisabled();
+  });
+
+  test('speaks Czech in its dialog', async () => {
+    chooseLanguage('cs');
+    renderWriting('systems');
+    await rowIn('Systémy', 'ACME Corporation').getByRole('button', { name: 'ERP', exact: true }).click();
+    await page.getByRole('button', { name: 'Upravit', exact: true }).first().click();
+    await opened(dialog());
+    await expect.element(page.getByRole('dialog', { name: 'Upravit ERP (ACME Corporation)' })).toBeVisible();
+    await expect.element(dialog().getByLabelText('Název', { exact: true })).toHaveValue('ERP');
+    await expect.element(dialog().getByRole('button', { name: /Uložit$/ })).toBeVisible();
   });
 });

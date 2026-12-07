@@ -55,10 +55,10 @@ const fakes: Record<string, Screen> = {
 const home = homeScreen(pictureOverview((query.get('overview') ?? 'busy') as OverviewAnswer), () => NOW);
 const screens = screenList(home, modules).map((screen) => fakes[screen.id] ?? screen);
 
-// With ?session=out, first, in, none, admin, developer, secrets or failed, the frame stands behind the session's gate over a
+// With ?session=out, first, in, none, admin, developer, config, secrets or failed, the frame stands behind the session's gate over a
 // fake UI server: nobody logged in, an operator with a first password, an operator logged in, who may not open a mapping nor
-// read a body, a person with no role, an administrator on a node that holds the emergency key, a developer, a secret
-// administrator, or a UI server that answers 503. `start`
+// read a body, a person with no role, an administrator on a node that holds the emergency key, a developer, a developer
+// who also administers connections and partners, a secret administrator, or a UI server that answers 503. `start`
 // names the screen open at first. `window.endSession()` ends the session, so the login shows over the open tabs.
 const OPERATOR: Me = {
   name: 'anna',
@@ -111,7 +111,16 @@ const DEVELOPER: Me = {
     'message.read': { code: 'not-allowed', needs: ['operator'] },
     'secret.write': { code: 'not-allowed', needs: ['secret-administrator'] },
     'secret.delete': { code: 'not-allowed', needs: ['secret-administrator'] },
+    'config.connections': { code: 'not-allowed', needs: ['connection-administrator'] },
+    'config.partners': { code: 'not-allowed', needs: ['partner-administrator'] },
   },
+};
+const CONFIGURER: Me = {
+  ...DEVELOPER,
+  name: 'connie',
+  roles: ['developer', 'connection-administrator', 'partner-administrator'],
+  actions: [...DEVELOPER.actions, 'config.read', 'config.connections', 'config.partners'],
+  refused: { 'message.read': { code: 'not-allowed', needs: ['operator'] } },
 };
 const SECRET_ADMINISTRATOR: Me = {
   ...OPERATOR,
@@ -123,7 +132,7 @@ const SECRET_ADMINISTRATOR: Me = {
     'deployment.read': { code: 'not-allowed', needs: ['developer', 'operator'] },
   },
 };
-const SESSIONS: Record<string, Me> = { none: NOBODY, admin: ADMINISTRATOR, developer: DEVELOPER, secrets: SECRET_ADMINISTRATOR };
+const SESSIONS: Record<string, Me> = { none: NOBODY, admin: ADMINISTRATOR, developer: DEVELOPER, config: CONFIGURER, secrets: SECRET_ADMINISTRATOR };
 const scene = query.get('session');
 let ended = false;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

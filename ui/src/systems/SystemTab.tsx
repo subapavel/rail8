@@ -1,10 +1,16 @@
 import { ProCard } from '@ant-design/pro-components';
-import { Button, Descriptions, Empty, Table, Tag, Typography } from 'antd';
+import { App, Button, Descriptions, Empty, Table, Tag, Typography } from 'antd';
+import { useState } from 'react';
 import { useText } from '../language';
 import { ActionIcon, RowActions, StateTag } from '../rows';
 import { Page } from '../Page';
+import { Allowed, useMay } from '../SessionGate';
 import type { SystemConnection, SystemEntry, SystemsApi } from './api';
+import { NameDialog, NotSetDialog } from './NameDialog';
 import { connectionName, NotRead, RefreshButton, State, systemTitle, useSystems, usedBy } from './parts';
+
+/** The dialog open on the tab: the system's or a connection's Edit, or the Create of one the environment lacks. */
+type Dialog = { kind: 'edit'; connection?: SystemConnection } | { kind: 'create'; connection?: SystemConnection };
 
 /** What a connection's row opens to: its type, its state in the environment and its whole description. */
 function ConnectionFacts({ connection }: { connection: SystemConnection }) {
@@ -51,12 +57,25 @@ export interface SystemTabProps {
  * connections, one row each, with its name, its type, its state in the environment and its description, and Where used;
  * a row opens to the connection's facts. A connection a flow uses that the environment does not hold says so in place of
  * its name, and names those flows in place of its description. Never a value and never a key. A system the environment no
- * longer holds says so.
+ * longer holds says so. A connection administrator renames and describes the system with Edit in the corner, and moves it
+ * to another partner or to none while no deployed flow uses it, and renames and describes a connection with its row's
+ * Edit. A system or connection the environment lacks has Create in its place, which asks for its name, and a system's
+ * instance name. For anyone else these are disabled, saying which role they need.
  */
 export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps) {
   const { read, refresh } = useSystems(api);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const { notification } = App.useApp();
+  const may = useMay('config.connections');
   const texts = useText();
   const { t } = texts;
+  const closed = (done: string | null) => {
+    setDialog(null);
+    if (done !== null) {
+      notification.success({ title: done, role: 'status' });
+      refresh();
+    }
+  };
   const refreshButton = <RefreshButton key="refresh" onClick={refresh} />;
 
   if (read.kind !== 'read') {
@@ -85,6 +104,17 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
         <Button key="used" icon={<ActionIcon name="whereUsed" />} onClick={() => onWhereUsed(system)}>
           {t('systems.whereUsed')}
         </Button>,
+        <Allowed key="edit" action="config.connections">
+          {system.name === null ? (
+            <Button type="primary" icon={<ActionIcon name="new" />} onClick={() => setDialog({ kind: 'create' })}>
+              {t('systems.create')}
+            </Button>
+          ) : (
+            <Button type="primary" icon={<ActionIcon name="edit" />} onClick={() => setDialog({ kind: 'edit' })}>
+              {t('systems.edit')}
+            </Button>
+          )}
+        </Allowed>,
       ]}
       content={
         <Descriptions
@@ -111,6 +141,23 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
         />
       }
     >
+      {dialog?.kind === 'create' && <NotSetDialog api={api} system={system} {...(dialog.connection ? { connection: dialog.connection } : {})} onClose={closed} />}
+      {dialog?.kind === 'edit' && (
+        <NameDialog
+          api={api}
+          list={read.list}
+          kind={dialog.connection === undefined ? 'system' : 'connection'}
+          objectKey={dialog.connection?.key ?? system.key}
+          {...(dialog.connection === undefined ? { system } : {})}
+          title={t('systems.edit.of', {
+            name:
+              dialog.connection === undefined
+                ? systemTitle(texts, system)
+                : t('systems.connection.in', { system: systemTitle(texts, system), connection: connectionName(texts, dialog.connection) }),
+          })}
+          onClose={closed}
+        />
+      )}
       <ProCard title={<h2>{t('systems.connections')}</h2>} headerBordered>
         <Table<SystemConnection>
           aria-label={t('systems.connections')}
@@ -155,7 +202,14 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
               key: 'actions',
               className: 'rail8-nowrap',
               render: (_, connection) => (
-                <RowActions actions={[{ key: 'used', icon: 'whereUsed', label: t('systems.whereUsed'), run: () => onWhereUsed(system, connection) }]} />
+                <RowActions
+                  actions={[
+                    { key: 'used', icon: 'whereUsed', label: t('systems.whereUsed'), run: () => onWhereUsed(system, connection) },
+                    connection.name === null
+                      ? { key: 'create', icon: 'new', label: t('systems.create'), may, run: () => setDialog({ kind: 'create', connection }) }
+                      : { key: 'edit', icon: 'edit', label: t('systems.edit'), may, run: () => setDialog({ kind: 'edit', connection }) },
+                  ]}
+                />
               ),
             },
           ]}

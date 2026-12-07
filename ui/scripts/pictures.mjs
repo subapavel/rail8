@@ -128,16 +128,33 @@ const studio = found('order-id-copy');
 const orders = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('orders')];
 /** Opens the endpoint `name` of the package orders. */
 const endpointOf = (name) => [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact(name)];
-/** Opens the system `name` from the row of the Systems screen that holds `text`, as a developer. */
-const systemOf = (name, text) => [
-  visit('developer'),
+/** Opens the system `name` from the row of the Systems screen that holds `text`, as a developer, or as `session` names. */
+const systemOf = (name, text, session = 'developer') => [
+  visit(session),
   menu('Systems'),
   (page) => shown(page).getByRole('table', { name: 'Systems' }).getByRole('row').filter({ hasText: text }).getByRole('button', { name, exact: true }).click(),
 ];
 /** Opens ACME's ERP. */
 const acmeErp = systemOf('ACME ERP', 'ACME-ERP-DEV');
+/** Opens ACME's ERP, as someone who may write the systems. */
+const acmeErpWriting = systemOf('ACME ERP', 'ACME-ERP-DEV', 'config');
+/** Opens Globex's ERP, which no deployed flow uses, as someone who may write the systems. */
+const globexErp = systemOf('Globex ERP', 'GLOBEX-ERP-DEV', 'config');
+/** Opens the directory, which a flow uses and the environment lacks, as someone who may write the systems. */
+const directory = systemOf('Not set in this environment', 'Staff to the directory', 'config');
+/** Opens the CRM, whose connection the environment lacks, as someone who may write the systems. */
+const crm = systemOf('CRM', 'Our customer database', 'config');
+/** Presses `action` (Edit, Create, as the language shown names it) in the corner of the shown system's page. */
+const systemAction = (action) => (page) => shown(page).getByRole('button', { name: action, exact: true }).first().click();
+/** Presses `action` in the row of the shown system's connection that holds `text`. */
+const connectionAction = (text, action) => (page) =>
+  shown(page).getByRole('table', { name: /^(Connections|Spojení)$/ }).getByRole('row').filter({ hasText: text }).getByRole('button', { name: action, exact: true }).click();
+/** Opens Partners as someone who may write the partners. */
+const partnersWriting = [visit('config'), menu('Partners')];
 /** Opens billing. */
 const billing = systemOf('Billing', 'BILLING-DEV');
+/** Opens billing, as someone who may write the systems. */
+const billingWriting = systemOf('Billing', 'BILLING-DEV', 'config');
 /** Presses Where used in the row of the shown system's connection that holds `text`. */
 const used = (text) => (page) =>
   shown(page).getByRole('table', { name: 'Connections' }).getByRole('row').filter({ hasText: text }).getByRole('button', { name: 'Where used', exact: true }).click();
@@ -288,12 +305,26 @@ const SCENES = {
   'systems-cs': [visit('developer'), menu('Systems'), speak('Čeština')],
   'systems-empty': [emptyAs('developer'), menu('Systems')],
   'systems-empty-cs': [emptyAs('developer'), menu('Systems'), speak('Čeština')],
-  partners: [visit('developer'), menu('Partners')],
   'partners-empty': [emptyAs('developer'), menu('Partners')],
   'partners-empty-cs': [emptyAs('developer'), menu('Partners'), speak('Čeština')],
-  'partners-cs': [visit('developer'), menu('Partners'), speak('Čeština')],
-  system: [...acmeErp, expand('Connections', 'REST API')],
-  'system-cs': [...acmeErp, expand('Connections', 'REST API'), speak('Čeština')],
+  partners: partnersWriting,
+  'partners-cs': [...partnersWriting, speak('Čeština')],
+  'partner-new': [...partnersWriting, press('New partner'), fill('Name', 'Umbrella Corporation'), fill('Description', 'Our new partner for spare parts.')],
+  'partner-new-cs': [...partnersWriting, speak('Čeština'), press('Nový partner'), fill('Název', 'Umbrella Corporation'), fill('Popis', 'Náš nový partner pro náhradní díly.')],
+  'partner-edit': [...partnersWriting, (page) => shown(page).getByRole('table', { name: 'Partners' }).getByRole('row').filter({ hasText: 'Initech' }).getByRole('button', { name: 'Edit', exact: true }).click()],
+  'partner-edit-cs': [...partnersWriting, speak('Čeština'), (page) => shown(page).getByRole('table', { name: 'Partneři' }).getByRole('row').filter({ hasText: 'Initech' }).getByRole('button', { name: 'Upravit', exact: true }).click()],
+  'system-edit': [...acmeErpWriting, systemAction('Edit')],
+  'system-edit-cs': [...acmeErpWriting, speak('Čeština'), systemAction('Upravit')],
+  'system-move': [...globexErp, systemAction('Edit'), list('Partner')],
+  'system-move-cs': [...globexErp, speak('Čeština'), systemAction('Upravit'), list('Partner')],
+  'system-create': [...directory, systemAction('Create'), fill('Name', 'Staff directory'), fill('Instance name', 'LDAP-DEV')],
+  'system-create-cs': [...directory, speak('Čeština'), systemAction('Vytvořit'), fill('Název', 'Adresář zaměstnanců'), fill('Název instance', 'LDAP-DEV')],
+  'connection-edit': [...billingWriting, connectionAction('Archive', 'Edit')],
+  'connection-edit-cs': [...billingWriting, speak('Čeština'), connectionAction('Archive', 'Upravit')],
+  'connection-create': [...crm, connectionAction('Missing', 'Create'), fill('Name', 'Customer API')],
+  'connection-create-cs': [...crm, speak('Čeština'), connectionAction('Chybí', 'Vytvořit'), fill('Název', 'Zákaznické API')],
+  system: [...acmeErpWriting, expand('Connections', 'REST API')],
+  'system-cs': [...acmeErpWriting, expand('Connections', 'REST API'), speak('Čeština')],
   'system-where-used': [...acmeErp, systemUsed],
   'system-where-used-cs': [...acmeErp, systemUsed, speak('Čeština')],
   'connection-where-used': [...billing, used('SFTP outbox')],
