@@ -31,7 +31,9 @@ import dev.rail8.api.text.Phrase;
 import dev.rail8.api.text.PhrasedException;
 import dev.rail8.core.record.Stamps;
 import dev.rail8.testkit.FakeRuntime;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.AfterAll;
@@ -47,6 +49,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -120,6 +124,85 @@ class NativeInputTest {
 
     static Presented nothing() {
         return new Presented.Nothing(Presented.Via.of("127.0.0.1", true));
+    }
+
+    /**
+     * A listener's stop runs on a virtual thread of its own, even where the stop was asked while the start ran and the start
+     * completed on a Vert.x event loop, where a stop that blocks would stall the loop.
+     */
+    @Test
+    void aListenersStopRunsOnAVirtualThreadWhereverItsStartCompleted() {
+        Context loop = vertx.getOrCreateContext();
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicReference<Thread> stoppedOn = new AtomicReference<>();
+        Receive.Listener part = new Receive.Listener() {
+            @Override public Future<Void> start() {
+                return loop.executeBlocking(() -> {
+                    release.await();
+                    return null;
+                });
+            }
+
+            @Override public Future<Void> stop() {
+                stoppedOn.set(Thread.currentThread());
+                return Future.succeededFuture();
+            }
+        };
+        NativeConsumer consumer = consumer(listening(), part, Map.of("topic", "orders"));
+        Future<Void> started = consumer.start();
+        Future<Void> stopped = consumer.stop();
+        release.countDown();
+
+        started.await();
+        stopped.await();
+        assertTrue(stoppedOn.get().isVirtual(), "the stop ran on " + stoppedOn.get());
+    }
+
+    /** A part in rounds stops on a virtual thread of its own, even where the drain completed on a Vert.x event loop. */
+    @Test
+    void aPartInRoundsStopsOnAVirtualThreadWhereverTheDrainCompleted() {
+        AtomicReference<Thread> stoppedOn = new AtomicReference<>();
+        Receive.Rounds part = new Receive.Rounds() {
+            @Override public void round() { }
+
+            @Override public Future<Void> stop() {
+                stoppedOn.set(Thread.currentThread());
+                return Future.succeededFuture();
+            }
+        };
+        NativeConsumer consumer = consumer(inRounds(), part, Map.of("place", "/in"));
+        consumer.start().await();
+        Promise<Void> stopped = Promise.promise();
+        vertx.getOrCreateContext().runOnContext(v -> consumer.stop().onComplete(stopped));
+
+        stopped.future().await();
+        assertTrue(stoppedOn.get().isVirtual(), "the stop ran on " + stoppedOn.get());
+    }
+
+    /**
+     * The input's stop completes only once the caller of every message handed to the flow has its answer: the answer goes to
+     * the caller's context first, then the drain counts the message out.
+     */
+    @Test
+    void theStopCompletesOnlyOnceTheCallerHasTheAnswer() {
+        Promise<Ack> flowAnswer = Promise.promise();
+        NativeConsumer consumer = consumer(listening(), (Receive.Listener) Future::succeededFuture, Map.of("topic", "orders"), e -> flowAnswer.future());
+        consumer.start().await();
+        NativeInput input = consumer.input();
+        Body body = rt.blobs().write(BlobKey.body("given", 0), Buffer.buffer("order"), 1024).await();
+        Promise<Future<Ack>> delivering = Promise.promise();
+        vertx.getOrCreateContext().runOnContext(v -> input.arrive(nothing())
+                .onSuccess(arrival -> delivering.complete(arrival.deliver(Headers.empty(), Props.empty(), Keys.empty(), body))));
+        Future<Ack> answer = delivering.future().await();
+        List<String> order = new CopyOnWriteArrayList<>();
+        answer.onComplete(a -> order.add("answered"));
+        Future<Void> stopped = input.stop();
+        stopped.onComplete(s -> order.add("stopped"));
+
+        flowAnswer.complete(new Ack.Accepted("m"));
+
+        stopped.await();
+        assertEquals(List.of("answered", "stopped"), order);
     }
 
     @Test

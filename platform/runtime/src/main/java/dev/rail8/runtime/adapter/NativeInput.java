@@ -53,9 +53,9 @@ import java.util.function.Function;
  *
  * <p>The generation is live until {@link #stop()}: from then on {@code arrive} and {@code deliver} are refused with
  * {@link Refused} {@code BUSY}, and a body stored after it is not handed to the flow: it is never made durable, and retention
- * removes it. {@link #stop()} completes once every
- * message handed to the flow has its {@link Ack}. An input that receives on one node at a time is refused as well while its
- * gate is closed ({@link #gate}): closed until the node sets it.
+ * removes it. {@link #stop()} completes once the caller of every message handed to the flow has its {@link Ack}. An input
+ * that receives on one node at a time is refused as well while its gate is closed ({@link #gate}): closed until the node
+ * sets it.
  *
  * <p>An input in {@code ROUNDS} takes an arrival only while a round is open ({@link #open}) and that round's window is open.
  * Each arrival belongs to its round, under the round's holding: its {@code deliver} is refused once the round is closed, but not
@@ -216,7 +216,8 @@ final class NativeInput implements InputScope {
     }
 
     /**
-     * Takes no new message from now on, and completes once every message handed to the flow has its {@link Ack}. Called once.
+     * Takes no new message from now on, and completes once the caller of every message handed to the flow has its {@link Ack}.
+     * Called once.
      */
     Future<Void> stop() {
         stopping = true;
@@ -390,7 +391,7 @@ final class NativeInput implements InputScope {
 
         /**
          * Hands {@code in} to the flow on a virtual thread of its own, unless the generation stopped meanwhile, and completes
-         * {@code answer} on {@code context}.
+         * {@code answer} on {@code context}; the message counts as handed to the flow until then, so the drain waits for it.
          */
         private void run(Envelope in, @Nullable Context context, Promise<Ack> answer) {
             if (!enter(round)) {
@@ -398,10 +399,7 @@ final class NativeInput implements InputScope {
                 return;
             }
             Thread.ofVirtual().name(threadName).start(() -> Future.<Ack>future(flowRun -> delivery.apply(in).onComplete(flowRun))
-                    .onComplete(done -> {
-                        leave();
-                        complete(context, answer, done);
-                    }));
+                    .onComplete(done -> complete(context, answer, done, NativeInput.this::leave)));
         }
     }
 
@@ -410,7 +408,23 @@ final class NativeInput implements InputScope {
      * It asks no thread for its context: on the flow's virtual thread that would build the thread's locals for each message.
      */
     private static void complete(@Nullable Context context, Promise<Ack> answer, AsyncResult<Ack> result) {
-        if (context == null) answer.handle(result);
-        else context.runOnContext(v -> answer.handle(result));
+        complete(context, answer, result, () -> { });
+    }
+
+    /** Completes {@code answer} with {@code result} as {@link #complete(Context, Promise, AsyncResult)} does, then runs {@code then}. */
+    private static void complete(@Nullable Context context, Promise<Ack> answer, AsyncResult<Ack> result, Runnable then) {
+        if (context == null) {
+            handOver(answer, result, then);
+        } else {
+            context.runOnContext(v -> handOver(answer, result, then));
+        }
+    }
+
+    private static void handOver(Promise<Ack> answer, AsyncResult<Ack> result, Runnable then) {
+        try {
+            answer.handle(result);
+        } finally {
+            then.run();
+        }
     }
 }
