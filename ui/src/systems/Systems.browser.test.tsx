@@ -385,12 +385,15 @@ describe('the Partners screen', () => {
   });
 });
 
-/** A person who may read the environment's configuration and write its systems, connections and partners. */
+/**
+ * An administrator of connections and partners, who reads the environment's configuration and what is deployed of its
+ * systems, never the rest of the deployment, and writes its systems, connections and partners.
+ */
 const WRITER: Me = {
   name: 'connie',
   kind: 'person',
-  roles: ['developer', 'connection-administrator', 'partner-administrator'],
-  actions: ['self.read', 'deployment.read', 'config.read', 'config.connections', 'config.partners'],
+  roles: ['connection-administrator', 'partner-administrator'],
+  actions: ['self.read', 'deployment.uses', 'config.read', 'config.connections', 'config.partners'],
   refused: {},
   via: 'session',
   firstPassword: false,
@@ -404,7 +407,7 @@ const READER: Me = {
   ...WRITER,
   name: 'dana',
   roles: ['developer'],
-  actions: ['self.read', 'deployment.read', 'config.read'],
+  actions: ['self.read', 'deployment.uses', 'config.read'],
   refused: {
     'config.connections': { code: 'not-allowed', needs: ['connection-administrator'] },
     'config.partners': { code: 'not-allowed', needs: ['partner-administrator'] },

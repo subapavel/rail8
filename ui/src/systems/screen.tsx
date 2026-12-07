@@ -28,7 +28,7 @@ export function whereUsedTab(api: SystemsApi, system: SystemEntry, connection?: 
     title: msg('systems.whereUsed.of', { name }),
     group: CONFIGURE,
     icon: <ApiOutlined aria-hidden />,
-    action: 'deployment.read',
+    action: 'deployment.uses',
     render: () => <WhereUsed api={api} systemKey={system.key} connectionKey={connection?.key} name={name} />,
   };
 }
@@ -41,7 +41,7 @@ export function systemTab(api: SystemsApi, system: SystemEntry): Screen {
     title,
     group: CONFIGURE,
     icon: <ApiOutlined aria-hidden />,
-    action: 'deployment.read',
+    action: 'deployment.uses',
     render: (open) => <SystemTab api={api} systemKey={system.key} title={title} onWhereUsed={(s, c) => open(whereUsedTab(api, s, c))} />,
   };
 }
@@ -54,7 +54,7 @@ export function partnersScreen(api: SystemsApi): Screen {
     group: CONFIGURE,
     icon: <ShopOutlined />,
     description: msg('systems.partners.description'),
-    action: 'deployment.read',
+    action: 'deployment.uses',
     render: (open) => <PartnerList api={api} onOpen={(system) => open(systemTab(api, system))} />,
   };
 }
@@ -70,7 +70,7 @@ export function systemsScreen(api: SystemsApi): Screen {
     group: CONFIGURE,
     icon: <ApiOutlined />,
     description: msg('systems.screen.description'),
-    action: 'deployment.read',
+    action: 'deployment.uses',
     render: (open) => <SystemList api={api} onOpen={(system) => open(systemTab(api, system))} />,
   };
 }

@@ -64,7 +64,7 @@ const OPERATOR: Me = {
   name: 'anna',
   kind: 'person',
   roles: ['operator'],
-  actions: ['self.read', 'self.password', 'self.logout', 'self.tokens', 'self.token-issue', 'message.read', 'message.retry', 'deployment.read'],
+  actions: ['self.read', 'self.password', 'self.logout', 'self.tokens', 'self.token-issue', 'message.read', 'message.retry', 'deployment.read', 'deployment.uses'],
   refused: {
     'module.call': { code: 'not-allowed', needs: ['developer', 'administrator'] },
     'message.body': { code: 'not-allowed', needs: ['message-bodies'] },
@@ -85,6 +85,7 @@ const NOBODY: Me = {
     ...OPERATOR.refused,
     'message.read': { code: 'not-allowed', needs: ['operator'] },
     'deployment.read': { code: 'not-allowed', needs: ['developer', 'operator'] },
+    'deployment.uses': { code: 'not-allowed', needs: ['developer', 'operator', 'connection-administrator', 'partner-administrator'] },
   },
 };
 const ADMINISTRATOR: Me = {
@@ -98,6 +99,7 @@ const ADMINISTRATOR: Me = {
   refused: {
     'message.read': { code: 'not-allowed', needs: ['operator'] },
     'deployment.read': { code: 'not-allowed', needs: ['developer', 'operator'] },
+    'deployment.uses': { code: 'not-allowed', needs: ['developer', 'operator', 'connection-administrator', 'partner-administrator'] },
     'module.call': { code: 'not-allowed', needs: ['developer'] },
   },
   emergencyKey: true,
@@ -106,7 +108,7 @@ const DEVELOPER: Me = {
   ...OPERATOR,
   name: 'dana',
   roles: ['developer'],
-  actions: ['self.read', 'self.password', 'self.logout', 'self.tokens', 'self.token-issue', 'deployment.read', 'module.call', 'package.deploy', 'secret.list'],
+  actions: ['self.read', 'self.password', 'self.logout', 'self.tokens', 'self.token-issue', 'deployment.read', 'deployment.uses', 'module.call', 'package.deploy', 'secret.list'],
   refused: {
     'message.read': { code: 'not-allowed', needs: ['operator'] },
     'secret.write': { code: 'not-allowed', needs: ['secret-administrator'] },
@@ -130,6 +132,7 @@ const SECRET_ADMINISTRATOR: Me = {
   refused: {
     'message.read': { code: 'not-allowed', needs: ['operator'] },
     'deployment.read': { code: 'not-allowed', needs: ['developer', 'operator'] },
+    'deployment.uses': { code: 'not-allowed', needs: ['developer', 'operator', 'connection-administrator', 'partner-administrator'] },
   },
 };
 const SESSIONS: Record<string, Me> = { none: NOBODY, admin: ADMINISTRATOR, developer: DEVELOPER, config: CONFIGURER, secrets: SECRET_ADMINISTRATOR };
