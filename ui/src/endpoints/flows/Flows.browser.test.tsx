@@ -827,6 +827,8 @@ steps:
       forms: { http: HTTP_FORMS, sftp: SFTP_FORMS, direct: DIRECT_FORMS },
     });
 
+    const systems = async () => [{ key: 'billing', name: 'Billing', partner: null, connections: [{ key: 'billing/sftp', name: 'Outbox', adapter: 'sftp', state: 'set' }] }];
+
     afterEach(() => {
       chooseLanguage('en');
       localStorage.removeItem('rail8.language');
@@ -834,12 +836,12 @@ steps:
 
     test("are fields of the adapter's flow form, and keys no field describes stay apart with their problem", async () => {
       const text = sftpInvoice.replace('afterSuccess: delete }', 'afterSuccess: delete, sort: name }').replace('settings: { path: /invoices }', 'settings: { path: /invoices, verb: POST }');
-      const flows = fakeFlows({ 'demo/flows/sftp-invoice.yaml': text }, { ingress });
+      const flows = fakeFlows({ 'demo/flows/sftp-invoice.yaml': text }, { ingress, systems });
       render(flows);
       await button('sftp-invoice').click();
       await expect.element(page.getByRole('heading', { name: 'Invoice file from SFTP', level: 1 })).toBeVisible();
       await button('Edit').click();
-      await canvas().getByRole('button', { name: 'Inspect billing/sftp' }).click();
+      await canvas().getByRole('button', { name: 'Inspect Billing › Outbox' }).click();
       const properties = page.getByRole('region', { name: 'Flow properties' });
       // the sender's settings, in the flow's own settings
       await expect.element(properties.getByRole('textbox', { name: 'Directory', exact: true })).toHaveValue('/inbox');
@@ -864,9 +866,9 @@ steps:
     test("show the adapter's own texts in the language of the UI", async () => {
       chooseLanguage('cs');
       const texts = vi.fn(async (scheme: string, language: string) => (scheme === 'sftp' && language === 'cs' ? { 'sftp.field.dir.label': 'Adresář' } : null));
-      render(fakeFlows({ 'demo/flows/sftp-invoice.yaml': sftpInvoice }, { ingress }), { ...fakeEndpoints(), texts });
+      render(fakeFlows({ 'demo/flows/sftp-invoice.yaml': sftpInvoice }, { ingress, systems }), { ...fakeEndpoints(), texts });
       await button('sftp-invoice').click();
-      await canvas().getByRole('button', { name: 'Prohlédnout billing/sftp' }).click();
+      await canvas().getByRole('button', { name: 'Prohlédnout Billing › Outbox' }).click();
       const properties = page.getByRole('region', { name: 'Vlastnosti toku' });
       await expect.element(properties.getByRole('textbox', { name: 'Adresář', exact: true })).toHaveValue('/inbox');
       await expect.element(properties.getByRole('textbox', { name: 'File names', exact: true })).toBeVisible();
