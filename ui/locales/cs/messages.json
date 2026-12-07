@@ -98,7 +98,6 @@
   "messages.step.failed": "Krok {step} ({name}) pokusu {attempt} selhal",
   "messages.step.failedInProcess": "Krok {step} ({name}, v procesu {process}) pokusu {attempt} selhal",
   "messages.step.inProcess": "{name} (v procesu {process})",
-  "messages.step.name": "Název kroku",
   "messages.step.process": "v procesu {process}",
   "messages.step.title": "Název",
   "messages.timeline": "Časová osa",

@@ -41,10 +41,9 @@ interface Filters {
   status: Status | '';
   keyName: string;
   keyValue: string;
-  step: string;
 }
 
-const DEFAULTS: Filters = { minutes: 60, flow: '', status: '', keyName: '', keyValue: '', step: '' };
+const DEFAULTS: Filters = { minutes: 60, flow: '', status: '', keyName: '', keyValue: '' };
 
 /** The fields of the search form whose choice reads the list at once; the others wait for Search. */
 const AT_ONCE: readonly (keyof Filters)[] = ['minutes', 'flow', 'status'];
@@ -81,7 +80,6 @@ function queryOf(filters: Filters, now: Date): ListQuery {
   if (filters.flow !== '') query.flow = filters.flow;
   if (filters.status !== '') query.status = filters.status;
   if (filters.keyName.trim() !== '') query.key = { name: filters.keyName.trim(), value: filters.keyValue };
-  if (filters.step.trim() !== '') query.step = filters.step.trim();
   return query;
 }
 
@@ -94,7 +92,7 @@ export function StatusBadge({ status }: { status: string }) {
 
 /**
  * The columns of the list and the fields of its search form, in `texts`' language: the time range, the flow, the status,
- * and the business key and step name, which only search; the flow picks from `flows` and is named by its title there,
+ * and the business key, which only searches; the flow picks from `flows` and is named by its title there,
  * `-` while they are not read, and the id opens the message.
  * They stay the same while `texts` and `flows` do, so the search form keeps its fields.
  */
@@ -158,7 +156,6 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters): ProColumns<Liste
     },
     { title: t('messages.key.name'), dataIndex: 'keyName', hideInTable: true, fieldProps: { 'aria-label': t('messages.key.name') } },
     { title: t('messages.key.value'), dataIndex: 'keyValue', hideInTable: true, fieldProps: { 'aria-label': t('messages.key.value') } },
-    { title: t('messages.step.name'), dataIndex: 'step', hideInTable: true, fieldProps: { 'aria-label': t('messages.step.name') } },
   ];
 }
 
@@ -185,7 +182,7 @@ const startOf = (initial: MessageListProps['initial']): Filters => ({ ...DEFAULT
  * The recent messages on the node, newest first, a page at a time, as a list page: a search form above a card with the
  * table, each message with its id, which opens it in a tab of its own, its start, flow, status, duration and business
  * keys. It opens on the last hour of every flow, or on `initial`'s range and status; the time range, the flow and the
- * status apply when chosen, the business key and the step name with Search, which also reads the list again up to now,
+ * status apply when chosen, the business key with Search, which also reads the list again up to now,
  * as Refresh does; Reset goes back to what it opened on. Under the card's title a strip counts the messages the list shows in each status, under the
  * whole filter but its status, each number marked "at least" when the node counted only the newest of them;
  * choosing a count narrows the list to that status, and choosing it again shows every status. In the card's corner, Open
