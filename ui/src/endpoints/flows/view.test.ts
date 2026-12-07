@@ -607,7 +607,8 @@ describe("the settings of a sender's and a receiver's adapter", () => {
     expect(moving.problems).toEqual([{ path: ['from', 'settings', 'moveTo'], message: 'is required' }]);
     expect(fieldsOf(moving, null).find((f) => f.name === 'from.settings.moveTo')).not.toHaveProperty('hidden');
 
-    const { pattern: _pattern, ...address } = DIRECT_FORMS.flow[0]!;
+    const address = { ...DIRECT_FORMS.flow[0]! };
+    delete address.pattern;
     const ruled = {
       ...DIRECT_FORMS,
       flow: [...DIRECT_FORMS.flow, { ...address, name: 'flow', label: 'Flow', required: false }],
