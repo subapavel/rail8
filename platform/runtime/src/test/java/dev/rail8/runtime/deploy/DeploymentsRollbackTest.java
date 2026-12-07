@@ -4,6 +4,7 @@ import dev.rail8.api.Ack;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Health;
+import dev.rail8.api.Refused;
 import dev.rail8.api.Runtime;
 import dev.rail8.api.Timer;
 import dev.rail8.core.dlq.InMemoryDlq;
@@ -42,8 +43,6 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static dev.rail8.runtime.deploy.DeploymentsRedeployTest.assertResult;
@@ -70,7 +69,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * P1-09d2c (D-063): a redeploy whose phase B fails. Every flow of the new version that started is stopped with the node's stop
@@ -100,7 +98,6 @@ class DeploymentsRollbackTest {
     static final Duration TICK = DeploymentsRedeployTest.TICK;
     static final Duration AUDIT_FIRST_TICK = DeploymentsRedeployTest.firstTick("shop/audit");
     static final String TICK_STUCK = "the poll tick cannot be cancelled";
-    static final Pattern FAILED_FLOWS = Pattern.compile("flows \\[([^\\]]*)\\] FAILED");
 
     @TempDir Path tmp;
     Path data;
@@ -213,13 +210,6 @@ class DeploymentsRollbackTest {
 
     static DeployedFlow failed(DeployedFlow f) {
         return new DeployedFlow(f.id(), f.title(), f.pkg(), f.packageVersion(), f.commit(), f.flowVersion(), f.delivery(), f.hash(), DeployedFlow.State.FAILED);
-    }
-
-    /** The flows the error names as FAILED ({@code "flows [<id>, <id>] FAILED"}), sorted; fails when it names none. */
-    static List<String> failedIn(String error) {
-        Matcher m = FAILED_FLOWS.matcher(error);
-        if (!m.find()) fail("the error names no 'flows [..] FAILED': " + error);
-        return Arrays.stream(m.group(1).split(",")).map(String::trim).sorted().toList();
     }
 
     /** From now on the {@code nth} build of a consumer of {@code flow} throws: that flow's consumer cannot be built again. */
@@ -362,19 +352,16 @@ class DeploymentsRollbackTest {
     /**
      * v1 (r1) runs orders (sync), audit (at-least-once, to {@code archive}) and ping (at-most-once); v2 (1.1.0, r2) changes only
      * ping, which sends to {@code archive} from then on — orders and audit run on from v1's directory with v1's stamps, ping from
-     * v2's with v2's. v3 (2.0.0, r3) changes orders and audit, removes ping and adds extra (sync). Extra's start is held while a
-     * message of v3's orders (started) and one of extra are in flight at the partner, then fails. v3's orders, which started,
-     * stops its delivery with the node's stop deadline (its message is cancelled at that deadline, not a millisecond earlier, and
-     * nothing starts again meanwhile); extra, which did not start, with a zero deadline; every v3 consumer stops and every producer
-     * v3 built closes. Only once all of that settled are orders, audit and ping rebuilt — each from the directory it ran from, with
-     * its stamps — and started. The deploy is FAILED (500): "version 2.0.0 did not start; 1.1.0 runs again", a problem naming
-     * extra and the cause. Every flow is listed as before v3 (stamps, hash, RUNNING); its messages carry the old stamps; ping sends
-     * to {@code archive} (v2's build); audit's new worker sends and polls once per tick; the package record is v2's; v3's directory
-     * is deleted, v1's and v2's are the same directories with the same files. d2c r3: each flow phase A stopped (orders, audit,
-     * ping) is listed after the 500 RUNNING with the hash and stamps it ran with before v3.
+     * v2's with v2's. v3 (2.0.0, r3) changes orders and audit, removes ping and adds extra (sync). While extra's start is held,
+     * v3's orders has started shut: a message on it is refused {@code BUSY}, and nothing reaches the partner. Extra's start then
+     * fails. The deploy is FAILED (500): "version 2.0.0 did not start; 1.1.0 runs again", a problem naming extra and the cause.
+     * Every consumer v3 built stops and every producer it built closes; nothing of v1 or v2 is built again and no kept directory is
+     * read: the ways in of orders, audit and ping open again through fresh consumers over their own deliveries, and their
+     * producers, open throughout, are the ones that send. Every flow is listed as before v3 (stamps, hash, RUNNING); the package
+     * record is v2's; v3's directory is deleted, v1's and v2's are the same directories with the same files.
      */
     @Test
-    void aFailedStartRollsBackFromTheKeptDirAnd500s() throws Exception {
+    void aFailedStartRefusesAndOpensTheOldWaysInAgainWithNothingBuiltAgain() throws Exception {
         String sha1 = hex(deploy(shop(), "r1").pkg().content());
         PackageDraft v2 = shop();
         v2.flowDoc("ping").put("steps", to("archive"));
@@ -397,38 +384,24 @@ class DeploymentsRollbackTest {
         Map<String, byte[]> pkg3 = v3.files();
         int doorsBefore = doors.doors().size();
         int producersBefore = doors.producers().size();
+        int sentBefore = doors.partner().sent().size();
         Doors.Gate extraStart = doors.holdStartOf("shop/extra");
-        int mark = mark();
 
         OnVirtualThread.Call<DeployResult> d = deploying(pkg3, "r3");
 
-        reachedWhile(d, extraStart.reached(), "phase B calls v3 extra's start");
+        reachedWhile(d, extraStart.reached(), "the install calls v3 extra's start");
         Doors.Door ordersV3 = doors.door("shop/orders");
         Doors.Door auditV3 = doors.door("shop/audit");
-        Doors.Door extraV3 = extraStart.door();
         untilWhile(d, () -> ordersV3.started() && auditV3.started(), "v3's orders and audit started while extra's start is held");
         List<Doors.Door> v3Doors = doors.doors().subList(doorsBefore, doors.doors().size());
         assertEquals(Set.of("shop/orders", "shop/audit", "shop/extra"), v3Doors.stream().map(Doors.Door::flow).collect(Collectors.toSet()), "fixture: v3's consumers");
-        List<Doors.Out> v3Producers = doors.producers().subList(producersBefore, doors.producers().size());
-        Held toOrders = heldAtPartner(ordersV3);
-        Held toExtra = heldAtPartner(extraV3);
+        List<Doors.Out> v3Producers = List.copyOf(doors.producers().subList(producersBefore, doors.producers().size()));
+        Future<Ack> shut = ordersV3.deliver(envelope("shop/orders"));
+        until(shut::isComplete, "v3's orders answers a message");
+        Refused busy = assertInstanceOf(Refused.class, shut.cause(), "v3's orders started shut: a message is refused, answered " + shut);
+        assertEquals(Refused.Reason.BUSY, busy.reason(), "busy: try again");
 
         extraStart.fail("address in use");
-
-        untilWhile(d, () -> deliveryDeadlines(STOP_DEADLINE) == 1,
-                "v3's orders started: its delivery is stopped with the node's stop deadline " + STOP_DEADLINE + ", its message still in flight: " + timer.all());
-        rt.clock().advance(STOP_DEADLINE.minusMillis(1));
-        assertFalse(toOrders.sent().answer().isComplete(), "orders' message is not cancelled a millisecond before the stop deadline");
-        assertFalse(d.isDone(), "the rollback waits for v3's orders to stop");
-        assertEquals(1, count(since(mark), "start shop/orders"), "nothing is started again while v3's orders drains: " + since(mark));
-        assertFalse(since(mark).contains("start shop/ping"), "nor ping: " + since(mark));
-        rt.clock().advance(Duration.ofMillis(1));
-        Ack atDeadline = within(toOrders.sent().answer(), "orders' message at the stop deadline");
-        assertTrue(atDeadline instanceof Ack.Nack n && n.retryable() && n.reason().contains(STOP_DEADLINE.toString()),
-                "v3's orders' message is cancelled by the node's stop deadline, retryable: " + atDeadline);
-        Ack cancelled = within(toExtra.sent().answer(), "extra's message");
-        assertTrue(cancelled instanceof Ack.Nack n && n.retryable() && n.reason().contains(Duration.ZERO.toString()),
-                "extra did not start: its delivery is stopped with a zero deadline: " + cancelled);
         DeployRefusedException refused = joinRefused(d, "v3, whose extra did not start");
 
         assertEquals(Kind.FAILED, refused.kind(), refused.error() + " " + refused.problems());
@@ -436,33 +409,17 @@ class DeploymentsRollbackTest {
                 "the error names the version that did not start and the one that runs again: " + refused.error());
         assertFalse(refused.error().contains("FAILED"), "no flow is FAILED: " + refused.error());
         assertProblem(refused, "extra", "address in use");
+        assertEquals(sentBefore, doors.partner().sent().size(), "nothing of v3 reached the partner");
 
-        List<Doors.Door> rollback = doors.doors().subList(doorsBefore + v3Doors.size(), doors.doors().size());
-        assertEquals(List.of("shop/audit", "shop/orders", "shop/ping"), rollback.stream().map(Doors.Door::flow).sorted().toList(),
-                "the changed flows and the removed one are rebuilt, the added one is not: " + doors.events());
-        for (Doors.Door r : rollback) assertTrue(r.started() && !r.stopped(), r + " runs: " + r.history());
+        List<Doors.Door> reopened = doors.doors().subList(doorsBefore + v3Doors.size(), doors.doors().size());
+        assertEquals(List.of("shop/audit", "shop/orders", "shop/ping"), reopened.stream().map(Doors.Door::flow).sorted().toList(),
+                "the closed ways in open again through fresh consumers, the added one does not: " + doors.events());
+        for (Doors.Door r : reopened) assertTrue(r.started() && !r.stopped(), r + " runs: " + r.history());
         for (Doors.Door v : v3Doors) assertTrue(v.stopped(), v + " is stopped: " + v.history());
         until(() -> v3Producers.stream().allMatch(o -> o.closes() == 1), "every producer v3 built is closed: " + v3Producers);
-        long v3Settled = 0;
-        for (Doors.Door v : v3Doors) v3Settled = Math.max(v3Settled, v.first("stopped"));
-        for (Doors.Out o : List.of(producerOf(toOrders.sent()), producerOf(toExtra.sent()))) v3Settled = Math.max(v3Settled, o.closedAt());   // the deliveries' producers: awaited
-        long rollbackStarts = rollback.stream().mapToLong(r -> r.first("start")).min().orElseThrow();
-        assertTrue(v3Settled > 0 && v3Settled < rollbackStarts,
-                "the rebuilt flows start only once every v3 flow stopped and its delivery's producers closed (seq " + v3Settled + " < " + rollbackStarts + "): "
-                        + v3Doors.stream().map(v -> v + " " + v.history()).toList());
+        assertEquals(running, doors.openProducers(), "nothing is built again: the producers that ran before v3 are open, and only they");
 
         assertEquals(flowsBefore, byId(deployments.flows()), "every flow is listed as it ran before v3: its stamps, its hash, RUNNING");
-        Map<String, DeployedFlow> afterRollback = byId(deployments.flows());
-        for (String retired : List.of("shop/orders", "shop/audit", "shop/ping")) {   // phase A stopped them: changed, changed, removed
-            DeployedFlow was = flowsBefore.get(retired);
-            DeployedFlow is = afterRollback.get(retired);
-            assertNotNull(is, retired + ", which phase A stopped, is listed after the 500: " + afterRollback.keySet());
-            assertEquals(DeployedFlow.State.RUNNING, is.state(), retired + " runs again after the 500, not FAILED: " + is);
-            assertEquals(was.hash(), is.hash(), retired + " is listed with the hash it ran with before v3: " + is);
-            assertEquals(was.packageVersion(), is.packageVersion(), retired + " is listed with the package version it ran with before v3: " + is);
-            assertEquals(was.commit(), is.commit(), retired + " is listed with the commit it ran with before v3: " + is);
-            assertEquals(was.flowVersion(), is.flowVersion(), retired + " is listed with the flow version it ran with before v3: " + is);
-        }
         assertEquals(packagesBefore, deployments.packages(), "the package record is v2's");
         assertEquals(sorted(sha1, sha2), children(shopDir()), "v3's directory is deleted, v1's and v2's stay");
         assertEquals(key1, fileKey(packageDir(sha1)), "v1's directory is the same directory");
@@ -477,19 +434,15 @@ class DeploymentsRollbackTest {
         Sent ping = send("shop/ping");
         assertInstanceOf(Ack.Accepted.class, within(ping.answer(), "ping's answer"));
         assertEquals(Map.of("flow", "shop/ping@0.0.1", "package", "shop@1.1.0", "commit", commit("r2")), versions(ping.id()), "ping runs with v2's stamps");
-        assertEquals("archive", producerOf(ping).endpoint(), "ping runs v2's build, rebuilt from v2's directory: it sends to archive");
+        assertEquals("archive", producerOf(ping).endpoint(), "ping runs v2's build: it sends to archive");
         long claimsBefore = claimsOf("shop/audit");
         Sent alo = send("shop/audit");
         assertEquals(new Ack.Accepted(alo.id()), within(alo.answer(), "audit's answer"));
-        Doors.Out auditOut = producerOf(alo);
-        assertTrue(auditOut.ordinal() > producersBefore + v3Producers.size(), "audit's rebuilt worker sends it: " + auditOut);
+        assertTrue(running.contains(producerOf(alo)), "audit's worker, which never stopped, sends it: " + producerOf(alo));
         assertEquals(Map.of("flow", "shop/audit@1.0.3", "package", "shop@1.0.0", "commit", commit("r1")), versions(alo.id()), "audit runs with v1's stamps");
         completedAndPolledAfter("shop/audit", claimsBefore);
-        assertOneClaimOnTheFirstTick("shop/audit", settledClaimsOf("shop/audit"), "one worker polls audit per tick, the rebuilt one");
-        assertRefusesRetryable(extraV3, within(extraV3.deliver(envelope("shop/extra")), "a message on v3's extra"));
-        for (Doors.Out o : running) assertEquals(1, o.closes(), "the producers running before v3 are closed once: " + o);
-        assertEquals(3, doors.openProducers().size(), "open: one producer per rebuilt flow: " + doors.producers());
-        assertTrue(doors.openProducers().stream().allMatch(o -> o.ordinal() > producersBefore + v3Producers.size()), "each built by the rollback: " + doors.producers());
+        assertOneClaimOnTheFirstTick("shop/audit", settledClaimsOf("shop/audit"), "one worker polls audit per tick, the one that ran before v3");
+        for (Doors.Out o : running) assertEquals(0, o.closes(), "the producers running before v3 stay open: " + o);
         assertNothingClosedTwice();
     }
 
@@ -528,15 +481,15 @@ class DeploymentsRollbackTest {
     // --- FAILED flows
 
     /**
-     * v2 (2.0.0) changes orders and audit and removes ping; v2's orders does not start. The rollback restarts orders, but neither
-     * audit's consumer nor ping's can be built again: audit and ping are FAILED. The deploy is FAILED (500), its
-     * error naming the version and "flows [shop/audit, shop/ping] FAILED", its problems naming each failure. audit and ping are
-     * listed as before but FAILED, orders as before; the package record is v1's and still names all three. Nothing of a FAILED
-     * flow runs: every consumer of it is stopped and refuses, none of its producers is open, audit's worker never polls; orders
-     * serves with v1's stamps; v2's directory is deleted.
+     * v2 (2.0.0) changes orders and audit and removes ping; v2's orders does not start. The refusal opens the three closed ways
+     * in again, but neither audit's consumer nor ping's can be built at its first attempt: audit and ping are RESTARTING, never
+     * FAILED. The deploy is FAILED (500), "version 2.0.0 did not start; 1.0.0 runs again", a problem line for orders' start and
+     * one for each consumer tried again. Audit's worker, which never stopped, polls throughout; orders serves with v1's stamps;
+     * the package record is v1's; v2's directory is deleted. A second later a fresh consumer of audit and of ping runs, each
+     * flow is listed as before, the health is UP, and both serve.
      */
     @Test
-    void aFailedRollbackListsFailedAnd500sNamingIt() throws Exception {
+    void aClosedWayInWhoseConsumerDoesNotBuildAgainIsRestartingAndItsWorkerPollsThroughout() throws Exception {
         String sha1 = hex(deploy(shop(), "r1").pkg().content());
         assertOneClaimOnTheFirstTick("shop/audit", settledClaimsOf("shop/audit"), "fixture: a running audit worker shows as one claim per tick");
         Map<String, DeployedFlow> before = byId(deployments.flows());
@@ -557,38 +510,42 @@ class DeploymentsRollbackTest {
         DeployRefusedException refused = joinRefused(deploying(pkg2, "r2"), "v2, whose orders does not start");
 
         assertEquals(Kind.FAILED, refused.kind(), refused.error() + " " + refused.problems());
-        assertTrue(refused.error().contains("version 2.0.0 did not start"), refused.error());
-        assertEquals(List.of("shop/audit", "shop/ping"), failedIn(refused.error()), "the error names the FAILED flows: " + refused.error());
+        assertEquals("version 2.0.0 did not start; 1.0.0 runs again", refused.error(), "no flow is FAILED");
         assertProblem(refused, "orders", "address in use");
-        assertProblem(refused, "audit", "audit cannot be built again");
-        assertProblem(refused, "ping", "ping cannot be built again");
-        assertEquals(1, pingBuilds.get(), "fixture: the rollback tried to build ping's consumer once");
-        assertEquals(2, auditBuilds.get(), "fixture: v2 built audit's consumer, the rollback tried once");
+        assertProblem(refused, "audit", "did not start again", "audit cannot be built again", "its consumer is tried again");
+        assertProblem(refused, "ping", "did not start again", "ping cannot be built again", "its consumer is tried again");
+        assertEquals(1, pingBuilds.get(), "fixture: the reopening tried to build ping's consumer once");
+        assertEquals(2, auditBuilds.get(), "fixture: v2 built audit's consumer, the reopening tried once");
 
         Map<String, DeployedFlow> after = byId(deployments.flows());
-        assertEquals(failed(before.get("shop/audit")), after.get("shop/audit"), "audit is listed under the running record, FAILED");
-        assertEquals(failed(before.get("shop/ping")), after.get("shop/ping"), "ping is listed under the running record, FAILED");
+        assertEquals(restarting(before.get("shop/audit")), after.get("shop/audit"), "audit is listed under the running record, RESTARTING");
+        assertEquals(restarting(before.get("shop/ping")), after.get("shop/ping"), "ping is listed under the running record, RESTARTING");
         assertEquals(before.get("shop/orders"), after.get("shop/orders"), "orders runs again, listed as before");
         assertEquals(3, after.size(), "nothing else is listed: " + after.keySet());
         assertEquals(packagesBefore, deployments.packages(), "the package record is v1's, naming all three flows");
         assertEquals(List.of(sha1), children(shopDir()), "v2's directory is deleted");
-
-        for (String flow : List.of("shop/audit", "shop/ping")) {
-            List<Doors.Door> of = doors.doors().stream().filter(x -> x.flow().equals(flow)).toList();
-            for (Doors.Door x : of) assertTrue(x.stopped(), "no consumer of the FAILED " + flow + " runs: " + x + " " + x.history());
-            Doors.Door last = doors.door(flow);
-            assertRefusesRetryable(last, within(last.deliver(envelope(flow)), "a message on " + flow + "'s last consumer"));
-        }
-        until(() -> doors.openProducers().size() == 1, "only the rolled-back orders keeps a producer open, its delivery's: " + doors.producers());
-        assertEquals(List.of("partner"), doors.openProducers().stream().map(Doors.Out::endpoint).toList(),
-                "orders' delivery producer; no producer of audit (archive) is open");
         long polls = claimsOf("shop/audit");
-        rt.clock().advance(AUDIT_FIRST_TICK.plus(TICK.multipliedBy(2)));   // three ticks of a worker started by the rollback (B5)
-        assertEquals(polls, claimsOf("shop/audit"), "no worker of the FAILED audit polls: " + queue.claims());
+        rt.clock().advance(TICK);
+        until(() -> claimsOf("shop/audit") > polls, "audit's worker polls while its consumer is tried again: " + queue.claims());
         Sent sync = send("shop/orders");
         assertInstanceOf(Ack.Reply.class, within(sync.answer(), "orders' answer"));
-        assertEquals(commit("r1"), versions(sync.id()).get("commit"), "orders runs v1's build again");
+        assertEquals(commit("r1"), versions(sync.id()).get("commit"), "orders runs v1's build");
+
+        rt.clock().advance(Duration.ofSeconds(1));
+
+        until(() -> live("shop/audit").size() == 1 && live("shop/ping").size() == 1 && deployments.restarting().isEmpty(),
+                "a fresh consumer of audit and of ping runs: " + doors.events());
+        assertEquals(before, byId(deployments.flows()), "every flow is listed as before");
+        assertEquals(Health.up(), deployments.health());
+        assertInstanceOf(Ack.Accepted.class, within(send(live("shop/ping").get(0)).answer(), "ping's answer"), "ping serves");
+        Sent alo = send(live("shop/audit").get(0));
+        assertEquals(new Ack.Accepted(alo.id()), within(alo.answer(), "audit's answer"), "audit serves");
+        assertEquals(commit("r1"), versions(alo.id()).get("commit"), "audit runs v1's build");
         assertNothingClosedTwice();
+    }
+
+    static DeployedFlow restarting(DeployedFlow f) {
+        return new DeployedFlow(f.id(), f.title(), f.pkg(), f.packageVersion(), f.commit(), f.flowVersion(), f.delivery(), f.hash(), DeployedFlow.State.RESTARTING);
     }
 
     /**
@@ -632,66 +589,15 @@ class DeploymentsRollbackTest {
     }
 
     /**
-     * v2 changes orders, whose start fails in v2; the rollback cannot build its consumer again: orders is FAILED. v1's archive deployed again (r3)
-     * treats it as added: only orders is built and started — nothing else is built, stopped or started — from v1's kept
-     * directory, reused; the package record carries r3 and the new time; orders runs RUNNING with r3, audit and ping as they
-     * were.
-     */
-    @Test
-    void theNextDeployStartsAFailedFlow() throws Exception {
-        Map<String, byte[]> pkg1 = shop().files();
-        String sha1 = hex(deploy(pkg1, "r1").pkg().content());
-        Object key1 = fileKey(packageDir(sha1));
-        Map<String, DeployedFlow> before = byId(deployments.flows());
-        Doors.Door auditDoor = doors.door("shop/audit");
-        Doors.Door pingDoor = doors.door("shop/ping");
-        PackageDraft v2 = changed(shop(), "orders", "v2");
-        v2.manifest().put("version", "2.0.0");
-        doors.failStartOf("shop/orders", "address in use");
-        unbuildableOnce("shop/orders", 2);   // the rollback's: v2 builds the first
-        DeployRefusedException refused = refused(v2, "r2");
-        assertEquals(List.of("shop/orders"), failedIn(refused.error()), "fixture: orders is FAILED: " + refused.error());
-        assertEquals(DeployedFlow.State.FAILED, byId(deployments.flows()).get("shop/orders").state(), "fixture");
-        assertTrue(log.contains("stop shop/orders"), "fixture: the log records a stop (v2's phase A stopped orders): " + log);
-        rt.clock().advance(Duration.ofSeconds(30));
-        int mark = mark();
-
-        DeployResult r = deploy(pkg1, "r3");
-
-        assertResult(List.of("shop/orders"), List.of(), List.of(), r);
-        assertEquals(List.of("consumer shop/orders", "start shop/orders"), consumerEvents(since(mark)), "only orders is built and started; nothing stops");
-        assertEquals(key1, fileKey(packageDir(sha1)), "v1's kept directory is reused");
-        assertEquals(List.of(sha1), children(shopDir()));
-        assertEquals(sha1, hex(r.pkg().content()));
-        assertEquals("1.0.0", r.pkg().version());
-        assertEquals(Optional.of(commit("r3")), r.pkg().commit(), "the package record carries the new commit");
-        assertEquals(rt.clock().instant(), r.pkg().deployedAt(), "and the new time");
-        assertEquals(List.of(r.pkg()), deployments.packages());
-        Map<String, DeployedFlow> after = byId(deployments.flows());
-        DeployedFlow orders = after.get("shop/orders");
-        assertEquals(DeployedFlow.State.RUNNING, orders.state(), "orders runs: " + orders);
-        assertEquals(Optional.of(commit("r3")), orders.commit(), "with the deploy's stamps: " + orders);
-        assertEquals("1.0.0", orders.packageVersion());
-        assertEquals(before.get("shop/orders").hash(), orders.hash(), "v1's build of it");
-        assertEquals(before.get("shop/audit"), after.get("shop/audit"), "audit runs on as it was");
-        assertEquals(before.get("shop/ping"), after.get("shop/ping"), "ping runs on as it was");
-        Sent sync = send("shop/orders");
-        assertInstanceOf(Ack.Reply.class, within(sync.answer(), "orders' answer"), "orders serves");
-        assertEquals(Map.of("flow", "shop/orders@2.1.0", "package", "shop@1.0.0", "commit", commit("r3")), versions(sync.id()));
-        assertTrue(auditDoor == doors.door("shop/audit") && !auditDoor.stopped(), "audit's consumer runs on, untouched");
-        assertTrue(pingDoor == doors.door("shop/ping") && !pingDoor.stopped(), "ping's consumer runs on, untouched");
-    }
-
-    /**
-     * v2 (2.0.0) changes orders and audit and removes ping; v2's orders does not start. {@code rolled back}: the rollback runs v1's
-     * three flows again. {@code FAILED}: neither audit's consumer nor ping's can be built again. Either way, the result of
-     * the failed v2 is that nothing is half-done: before close, a node has every flow either running or FAILED.
+     * v2 (2.0.0) changes orders and audit and removes ping; v2's orders does not start. {@code reopened}: v1's three ways in open
+     * again. {@code RESTARTING}: neither audit's consumer nor ping's can be built at the reopening's first attempt. Either way,
+     * nothing is half-done: before close, a node has every flow either running or tried again.
      */
     void failV2(String outcome) throws Exception {
         PackageDraft v2 = changed(changed(removed(shop(), "ping"), "orders", "v2"), "audit", "v2");
         v2.manifest().put("version", "2.0.0");
         doors.failStartOf("shop/orders", "address in use");
-        if (outcome.equals("FAILED")) {
+        if (outcome.equals("RESTARTING")) {
             doors.holdStartOf("shop/audit").release();
             AtomicInteger pingBuilds = new AtomicInteger();
             AtomicInteger auditBuilds = new AtomicInteger();
@@ -703,25 +609,28 @@ class DeploymentsRollbackTest {
         }
         DeployRefusedException refused = refused(v2, "r2");
         assertEquals(Kind.FAILED, refused.kind(), "fixture: " + refused.error() + " " + refused.problems());
-        List<String> failedFlows = deployments.flows().stream().filter(f -> f.state() == DeployedFlow.State.FAILED).map(DeployedFlow::id).toList();
-        assertEquals(outcome.equals("FAILED") ? List.of("shop/audit", "shop/ping") : List.of(), failedFlows, "fixture: " + refused.error());
+        List<String> restarting = deployments.flows().stream().filter(f -> f.state() == DeployedFlow.State.RESTARTING).map(DeployedFlow::id).toList();
+        assertEquals(outcome.equals("RESTARTING") ? List.of("shop/audit", "shop/ping") : List.of(), restarting, "fixture: " + refused.error());
     }
 
     /**
-     * After a failed v2 (rolled back, or with flows FAILED), v1's archive deployed again leaves every v1 flow running: one consumer
-     * of each started and not stopped, each serving — orders replies, ping accepts, audit accepts and its worker sends it on — and
-     * every flow listed RUNNING. The FAILED ones are added; a rolled-back one runs v1's build already and is not touched.
+     * After a failed v2 (its ways in reopened, or two of them RESTARTING), v1's archive deployed again changes nothing — every
+     * flow runs v1's build already — and, once a RESTARTING consumer's retry ran, every v1 flow runs: one consumer of each started
+     * and not stopped, each serving — orders replies, ping accepts, audit accepts and its worker sends it on — and every flow
+     * listed RUNNING.
      */
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"rolled back", "FAILED"})
-    void aRePutOfV1AfterAFailedV2RestartsItsStoppedFlows(String outcome) throws Exception {
+    @ValueSource(strings = {"reopened", "RESTARTING"})
+    void aRePutOfV1AfterAFailedV2LeavesEveryFlowRunning(String outcome) throws Exception {
         Map<String, byte[]> pkg1 = shop().files();
         deploy(pkg1, "r1");
         failV2(outcome);
 
         DeployResult r = deploy(pkg1, "r3");
+        rt.clock().advance(Duration.ofSeconds(1));   // a RESTARTING consumer's retry
+        until(() -> deployments.restarting().isEmpty(), "no consumer is tried again: " + deployments.restarting());
 
-        assertResult(outcome.equals("FAILED") ? List.of("shop/audit", "shop/ping") : List.of(), List.of(), List.of(), r);
+        assertResult(List.of(), List.of(), List.of(), r);
         for (String flow : List.of("shop/orders", "shop/audit", "shop/ping")) {
             assertEquals(1, live(flow).size(), "one consumer of " + flow + " runs: " + doors.doors().stream().filter(x -> x.flow().equals(flow)).map(x -> x + " " + x.history()).toList());
         }
@@ -737,12 +646,12 @@ class DeploymentsRollbackTest {
     }
 
     /**
-     * After a failed v2 (rolled back, or with flows FAILED), close stops every consumer the node ever built exactly once: those v2
-     * replaced (phase A), v2's own (its failure), the rollback's (close, or the rollback's own failure) — a FAILED flow has nothing
-     * left to stop. Every producer ends closed, each once.
+     * After a failed v2 (its ways in reopened, or two of them RESTARTING), close stops every consumer the node ever built exactly
+     * once: those v2's install closed, v2's own (its failure), the reopening's (close) — a RESTARTING flow whose consumer was
+     * never built has no consumer to stop. Every producer ends closed, each once.
      */
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"rolled back", "FAILED"})
+    @ValueSource(strings = {"reopened", "RESTARTING"})
     void closeAfterAFailedDeployStopsEachConsumerOnce(String outcome) throws Exception {
         deploy(shop(), "r1");
         failV2(outcome);
@@ -855,52 +764,6 @@ class DeploymentsRollbackTest {
         });
 
         for (Doors.Door x : doors.doors()) assertEquals(1, x.stops(), x + " is stopped once — the listing holds a's object and the one the rollback restarted: " + x.history());
-        until(() -> doors.openProducers().isEmpty(), "every producer is closed: " + doors.producers());
-        assertNothingClosedTwice();
-    }
-
-    /**
-     * v1 runs a and b; v2 changes b, whose start fails in v2; the rollback cannot build its consumer again: b is FAILED. v3 (3.0.0) changes a and
-     * still has b, which it adds (nothing of the FAILED b runs); v3's b starts, v3's a does not. The rollback stops v3's a and b
-     * and starts v1's a again: the 500 names b — FAILED before v3 — among the FAILED flows of the package, and the listing is the
-     * one before v3: a RUNNING under v1's record, b still FAILED under its v1 record, the package record v1's. Nothing of b runs;
-     * close then stops every consumer once.
-     */
-    @Test
-    void anEarlierFAILEDFlowStaysFAILEDThroughARefusedRollback() throws Exception {
-        deploy(syncFlows("a", "b"), "r1");
-        PackageDraft v2 = changed(syncFlows("a", "b"), "b", "v2");
-        v2.manifest().put("version", "2.0.0");
-        doors.failStartOf("shop/b", "address in use");   // v2's b
-        unbuildableOnce("shop/b", 2);                    // the rollback's b: v2 builds the first
-        DeployRefusedException first = refused(v2, "r2");
-        assertEquals(List.of("shop/b"), failedIn(first.error()), "fixture: b is FAILED: " + first.error());
-        List<DeployedFlow> flowsBefore = deployments.flows();
-        List<DeployedPackage> packagesBefore = deployments.packages();
-        PackageDraft v3 = changed(syncFlows("a", "b"), "a", "v3");
-        v3.manifest().put("version", "3.0.0");
-        Doors.Gate startOfA = doors.failStartOf("shop/a", "a's address in use");   // v3's a; v3's b starts
-
-        DeployRefusedException refused = refused(v3, "r3");
-
-        Doors.Door bV3 = doors.door("shop/b");
-        assertTrue(bV3.started() && startOfA.door() != null, "fixture: v3 started b and called a's start: " + doors.events());
-        assertEquals(Kind.FAILED, refused.kind(), refused.error() + " " + refused.problems());
-        assertEquals("version 3.0.0 did not start; 1.0.0 runs again; flows [shop/b] FAILED", refused.error(),
-                "the 500 names every FAILED flow of the package, b's from before v3 too");
-        assertEquals(flowsBefore, deployments.flows(), "the listing is the one before v3: a RUNNING under v1's record, b FAILED under its v1 record");
-        assertEquals(DeployedFlow.State.FAILED, byId(deployments.flows()).get("shop/b").state(), "b stays FAILED");
-        assertEquals(packagesBefore, deployments.packages(), "the package record is v1's");
-        assertTrue(bV3.stopped(), "v3's b is stopped: " + bV3.history());
-        assertEquals(List.of(), live("shop/b"), "nothing of b runs: " + doors.events());
-        assertEquals(1, live("shop/a").size(), "a runs again: " + doors.events());
-
-        OnVirtualThread.call(() -> {
-            deployments.close();
-            return null;
-        });
-
-        for (Doors.Door x : doors.doors()) assertEquals(1, x.stops(), x + " is stopped once: " + x.history());
         until(() -> doors.openProducers().isEmpty(), "every producer is closed: " + doors.producers());
         assertNothingClosedTwice();
     }
@@ -1036,12 +899,12 @@ class DeploymentsRollbackTest {
     /**
      * Audit's worker stop throws synchronously (its poll tick cannot be cancelled); audit is the first flow stopped. {@code close}:
      * close stops orders and ping all the same and closes their producers, then rethrows the failure. {@code phase A}: v2 changes
-     * all three; the swap stops and closes orders and ping all the same, a WARNING names audit, and v2 runs. {@code a failed start's
+     * all three; the retire stops and closes orders and ping all the same, a WARNING names audit, and v2 runs. {@code a failed start's
      * cleanup}: v2 changes audit and orders, v2's audit started and v2's orders does not start: v2's orders is stopped and its
      * producer closed all the same, and the deploy is FAILED.
      */
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"close", "phase A", "a failed start's cleanup"})
+    @ValueSource(strings = {"close", "retire", "a failed start's cleanup"})
     void oneThrowingStopDoesNotSkipTheOthers(String where) throws Exception {
         deploy(shop(), "r1");
         Doors.Door orders = doors.door("shop/orders");
@@ -1062,7 +925,7 @@ class DeploymentsRollbackTest {
                 for (Throwable t = thrown; t != null; t = t.getCause()) chain.add(String.valueOf(t.getMessage()));
                 assertTrue(chain.stream().anyMatch(m -> m.contains(TICK_STUCK)), "the failure rethrown is audit's: " + chain);
             }
-            case "phase A" -> {
+            case "retire" -> {
                 tickCancelsThrow = true;
                 OnVirtualThread.Call<DeployResult> d = deploying(changed(changed(changed(shop(), "audit", "v2"), "orders", "v2"), "ping", "v2"), "r2");
                 until(d::isDone, "the redeploy answers");
@@ -1082,7 +945,7 @@ class DeploymentsRollbackTest {
                         .filter(o -> o.endpoint().equals("partner")).toList();   // v2's build is done: orders' delivery producer, ping's spare one
                 Doors.Door ordersV2 = ordersStart.door();
                 Doors.Door auditV2 = doors.door("shop/audit");
-                untilWhile(d, () -> auditV2.started() && liveTasks(AUDIT_FIRST_TICK) == 1, "v2's audit and its worker started: " + timer.all());
+                untilWhile(d, () -> auditV2.started() && liveTasks(AUDIT_FIRST_TICK) == 2, "v2's audit and its worker started, v1's worker ticks on: " + timer.all());
                 tickCancelsThrow = true;
                 ordersStart.fail("address in use");
                 DeployRefusedException refused = joinRefused(d, "v2, whose orders does not start");
@@ -1173,10 +1036,10 @@ class DeploymentsRollbackTest {
     }
 
     /**
-     * v1 runs {@code a}; v2 changes it: v1's directory is the previous one. v3 changes it again; v3's a does not start, and the
-     * rollback cannot build v2's a's consumer again: a is FAILED. The record the rollback leaves keeps v2's previous directory, so v2's archive deployed
-     * again (the running one) adds a and still keeps v1's as the previous one — the same directory, not pruned — and v1's archive
-     * deployed next reuses it as it is.
+     * v1 runs {@code a}; v2 changes it: v1's directory is the previous one. v3 changes it again; v3's a does not start, and v2's
+     * a's consumer cannot be built at the reopening's first attempt: a is RESTARTING. The record the refusal leaves keeps v2's
+     * previous directory, so v2's archive deployed again (the running one) changes nothing and still keeps v1's as the previous
+     * one — the same directory, not pruned — and v1's archive deployed next reuses it as it is.
      */
     @Test
     void aRePutAfterAFailedDeployKeepsTheRealPreviousDir() throws Exception {
@@ -1192,14 +1055,14 @@ class DeploymentsRollbackTest {
         PackageDraft v3 = changed(syncFlows("a"), "a", "v3");
         v3.manifest().put("version", "3.0.0");
         doors.failStartOf("shop/a", "address in use");   // v3's a
-        unbuildableOnce("shop/a", 2);                    // v2's a, in the rollback: v3 builds the first
+        unbuildableOnce("shop/a", 2);                    // v2's a, at the reopening: v3 builds the first
         DeployRefusedException refused = refused(v3, "r3");
-        assertEquals(List.of("shop/a"), failedIn(refused.error()), "fixture: a is FAILED: " + refused.error());
+        assertEquals(DeployedFlow.State.RESTARTING, deployments.flows().getFirst().state(), "fixture: a is RESTARTING: " + refused.error());
         assertEquals(sorted(sha1, sha2), children(shopDir()), "fixture: v3's directory is deleted");
 
         DeployResult again = deploy(pkg2, "r4");
 
-        assertResult(List.of("shop/a"), List.of(), List.of(), again);
+        assertResult(List.of(), List.of(), List.of(), again);
         assertEquals(sha2, hex(again.pkg().content()), "fixture: the running archive again");
         assertEquals(sorted(sha1, sha2), children(shopDir()), "v1's directory stays the previous one: the failed deploy did not lose it");
         assertEquals(key1, fileKey(packageDir(sha1)), "the same directory");

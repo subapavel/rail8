@@ -495,9 +495,10 @@ class DeploymentsRedeployTest {
 
     /**
      * v2 changes {@code orders} (sync) and {@code audit} (at-least-once), not {@code ping}. Both are built before anything
-     * stops (no consumer for {@code ping}); audit's worker stops before its consumer; orders' delivery producer closes after its
-     * consumer's stop completed; every start comes after every stop of phase A settled; audit's new worker starts after its
-     * consumer; the old worker's producer is closed. {@code ping} is not touched. The new flows serve on new producers.
+     * stops (no consumer for {@code ping}); the install closes the old ways in, and every start comes after every closed consumer's
+     * stop settled; audit's new worker starts after its consumer; only then does the retire stop v1 audit's worker (its poll tick
+     * cancelled) and close orders' delivery producer, after its consumer's stop completed, and the old worker's producer.
+     * {@code ping} is not touched. The new flows serve on new producers.
      */
     @Test
     void aChangedFlowSwapsInOrder() throws Exception {
@@ -523,13 +524,15 @@ class DeploymentsRedeployTest {
         // B5: neither worker reached its first tick (the clock stands still), so each tick is the one due at audit's first tick
         Duration auditTick = firstTick("shop/audit");
         assertEquals(1, count(l, "cancel " + auditTick), "one poll tick cancelled, v1 audit's worker's: " + l);
-        inOrder(l, "cancel " + auditTick, "stop shop/audit");
         inOrder(l, "stopped shop/orders", closeOrders);
-        int lastOfA = Collections.max(List.of(at(l, "stopped shop/orders"), at(l, "stopped shop/audit"), at(l, closeOrders)));
-        int firstOfB = Math.min(at(l, "start shop/orders"), at(l, "start shop/audit"));
-        assertTrue(lastOfA < firstOfB, "phase B starts only after every stop of phase A settled, the delivery's producer close included: " + l);
+        int closed = Math.max(at(l, "stopped shop/orders"), at(l, "stopped shop/audit"));
+        int firstStart = Math.min(at(l, "start shop/orders"), at(l, "start shop/audit"));
+        assertTrue(closed < firstStart, "the install starts only after every closed way in stopped: " + l);
         assertEquals(1, count(l, "schedule " + auditTick), "one poll tick scheduled, v2 audit's worker's: " + l);
         inOrder(l, "start shop/audit", "schedule " + auditTick);
+        int lastStart = Math.max(at(l, "start shop/orders"), at(l, "schedule " + auditTick));
+        assertTrue(lastStart < at(l, "cancel " + auditTick) && lastStart < at(l, closeOrders),
+                "v1's worker and delivery stop only once v2's flows started: the retire: " + l);
         List<String> consumers = consumerEvents(l);
         assertEquals(Set.of("consumer shop/orders", "consumer shop/audit", "stop shop/orders", "stop shop/audit", "start shop/orders", "start shop/audit"),
                 Set.copyOf(consumers), "the two changed flows are rebuilt, stopped and started; ping is not touched: " + l);
@@ -556,10 +559,11 @@ class DeploymentsRedeployTest {
 
     /**
      * v1 runs {@code a} and {@code c}; v2 renames {@code a} to {@code b} on the same in endpoint (the same port: two consumers
-     * on it would share it) and changes {@code c}. A message of each is held at the partner. Phase A stops both at once: both
-     * stops are called while both messages are still held, so neither stop waits for the other to settle. Once c's message is
-     * answered c's stop settles while {@code a} still drains; neither {@code b} nor the new {@code c} starts before {@code a}'s
-     * stop settled — after a's held message was answered by v1.
+     * on it would share it) and changes {@code c}. A message of each is held at the partner. The install closes both ways in at
+     * once: both consumer stops are called while both messages are still held, so neither stop waits for the other to settle.
+     * Once c's message is answered c's consumer stop settles while {@code a} still drains; neither {@code b} nor the new {@code c}
+     * starts before {@code a}'s consumer stop settled — after a's held message was answered by v1. The old producers close later,
+     * in the retire.
      */
     @Test
     void everyStartWaitsForEveryStop() throws Exception {
@@ -579,12 +583,12 @@ class DeploymentsRedeployTest {
         OnVirtualThread.Call<DeployResult> d = deploying(v2);
 
         untilWhile(d, () -> since(mark).contains("stop shop/a") && since(mark).contains("stop shop/c"),
-                "phase A calls a's and c's stops at once, while both of their messages are still held: " + since(mark));
+                "the install calls a's and c's stops at once, while both of their messages are still held: " + since(mark));
         assertFalse(ma.answer().isComplete() || mc.answer().isComplete(), "fixture: a's and c's messages are both still held");
         heldC.countDown();
         assertInstanceOf(Ack.Reply.class, within(mc.answer(), "c's held message"), "c's message in flight is answered by v1");
-        untilWhile(d, () -> since(mark).contains("stopped shop/c") && cOut.closes() > 0,
-                "c's stop settles (its producer closed) while a still drains: " + since(mark));
+        untilWhile(d, () -> since(mark).contains("stopped shop/c"), "c's consumer stop settles while a still drains: " + since(mark));
+        assertEquals(0, cOut.closes(), "c's producer stays open until the retire: " + cOut);
         assertFalse(ma.answer().isComplete(), "fixture: a's message is still held");
         assertFalse(d.isDone(), "the deploy waits for a's stop");
         assertEquals(List.of(), since(mark).stream().filter(e -> e.startsWith("start ")).toList(), "nothing starts while a drains: " + since(mark));
@@ -594,10 +598,11 @@ class DeploymentsRedeployTest {
 
         assertResult(List.of("shop/b"), List.of("shop/c"), List.of("shop/a"), r);
         List<String> l = since(mark);
-        int aSettled = Math.max(at(l, "stopped shop/a"), at(l, "close partner #" + aOut.ordinal()));
-        assertTrue(at(l, "stopped shop/c") < at(l, "stopped shop/a"), "c's stop settled while a drained: phase A runs in parallel: " + l);
+        int aSettled = at(l, "stopped shop/a");
+        assertTrue(at(l, "stopped shop/c") < aSettled, "c's stop settled while a drained: the close runs in parallel: " + l);
         for (String start : List.of("start shop/b", "start shop/c")) {
-            assertTrue(at(l, start) > aSettled, "'" + start + "' waits until a's stop settled (its producer closed), c's own stop long done: " + l);
+            assertTrue(at(l, start) > aSettled, "'" + start + "' waits until a's consumer stop settled, c's own stop long done: " + l);
+            assertTrue(at(l, start) < at(l, "close partner #" + aOut.ordinal()), "a's producer closes in the retire, after '" + start + "': " + l);
         }
         Doors.Door b = doors.door("shop/b");
         assertEquals("/a", b.cfg().options().get("path"), "b took a's in endpoint");
@@ -961,31 +966,23 @@ class DeploymentsRedeployTest {
     }
 
     /**
-     * While audit drains, v3 runs it at-least-once again but its consumer does not start. The deploy rolls back, and the drain that
-     * phase A stopped is UNDRAINED. The next tick finds the flow's file gone from the directory the drain runs from, so the drain
-     * does not build and stays UNDRAINED. Once the file is back, the tick after starts the drain and the node is UP.
+     * While audit drains, v3 runs it at-least-once again but its consumer does not start. The refusal never stopped the drain v3
+     * brought back: audit drains on, nothing is UNDRAINED, and a tick leaves it so.
      */
     @Test
-    void aDrainThatAFailedDeployStoppedOrThatDoesNotBuildIsTriedAgainAtEveryTick() throws Exception {
-        DeployedPackage v1 = deploy(shop()).pkg();
+    void aFailedDeployNeverStopsTheDrainItBroughtBack() throws Exception {
+        deploy(shop());
         rowOfAudit("held");
         deploy("shop", withoutAudit());
         assertTrue(auditPolls(), "fixture: audit drains");
         doors.failStartOf("shop/audit", "the port is taken");
 
-        assertEquals(Kind.FAILED, refused("shop", shop().folderIn(folders)).kind(), "v3 did not start: it rolled back");
+        assertEquals(Kind.FAILED, refused("shop", shop().folderIn(folders)).kind(), "v3 did not start: it is refused");
 
-        assertTrue(deployments.health().detail().contains("UNDRAINED: flow shop/audit"), deployments.health().detail());
-        assertFalse(auditPolls(), "nothing drains audit until a tick: " + queue.claims());
-        Path file = packageDir(hex(v1.content())).resolve("flows/audit.yaml");
-        byte[] yaml = Files.readAllBytes(file);
-        Files.delete(file);
+        assertEquals(dev.rail8.api.Health.up(), deployments.health(), "nothing is UNDRAINED");
+        assertTrue(auditPolls(), "audit drains on: " + queue.claims());
         follow();
-        assertTrue(deployments.health().detail().contains("UNDRAINED: flow shop/audit"), "the drain does not build: " + deployments.health().detail());
-        assertFalse(auditPolls(), "nothing drains audit: " + queue.claims());
-        Files.write(file, yaml);
-        follow();
-        assertEquals(dev.rail8.api.Health.up(), deployments.health(), "the drain started");
+        assertEquals(dev.rail8.api.Health.up(), deployments.health(), "a tick leaves the drain as it runs");
         assertTrue(auditPolls(), "audit drains: " + queue.claims());
     }
 
@@ -1238,10 +1235,11 @@ class DeploymentsRedeployTest {
     // --- in flight during a swap
 
     /**
-     * A sync message of {@code orders} is in flight at the partner when v2 swaps it: v1's delivery stops with the node's stop
-     * deadline, a new message on v1's consumer is refused (retryable), and v2 starts only once v1's stop settled — the message
-     * answered by v1 ({@code answered}), or cancelled with a retryable Nack exactly at the deadline on the fake clock
-     * ({@code deadline}). The next message runs on v2.
+     * A sync message of {@code orders} is in flight at the partner when v2 swaps it: the install closes v1's way in — its consumer
+     * stops, waiting for the answer within the node's stop deadline — and a new message on v1's consumer is refused (retryable).
+     * {@code answered}: v1 answers it, and v2 starts only once v1's consumer stopped. {@code deadline}: at the stop deadline the
+     * close gives up waiting and v2 starts, not a millisecond before; v1's delivery goes on with the message until the retire stops
+     * it with the stop deadline, which cancels it with a retryable Nack exactly then on the fake clock. The next message runs on v2.
      */
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"answered", "deadline"})
@@ -1257,8 +1255,8 @@ class DeploymentsRedeployTest {
 
         OnVirtualThread.Call<DeployResult> d = deploying(v2);
 
-        untilWhile(d, () -> log.contains("stop shop/orders") && timer.all().stream().anyMatch(t -> t.owner().equals("Delivery") && t.delay().equals(STOP_DEADLINE) && t.live()),
-                "phase A stops v1's orders, its delivery with the node's stop deadline " + STOP_DEADLINE + ": " + timer.all());
+        untilWhile(d, () -> log.contains("stop shop/orders") && timer.all().stream().anyMatch(t -> t.owner().equals("Deployments") && t.delay().equals(STOP_DEADLINE) && t.live()),
+                "the install closes v1's orders, its consumer's stop bounded by the node's stop deadline " + STOP_DEADLINE + ": " + timer.all());
         Ack late = within(v1.deliver(envelope("shop/orders")), "a new message on v1's consumer during the swap");
         assertTrue(late instanceof Ack.Nack n && n.retryable(), "a new message in the window is refused, retryable: " + late);
         assertFalse(d.isDone(), "the swap waits for the message in flight");
@@ -1273,6 +1271,10 @@ class DeploymentsRedeployTest {
             assertFalse(d.isDone(), "the swap still waits");
             assertFalse(since(mark).contains("start shop/orders"), "v2 has not started");
             rt.clock().advance(Duration.ofMillis(1));
+            untilWhile(d, () -> since(mark).contains("start shop/orders") && timer.all().stream().anyMatch(t -> t.owner().equals("Delivery") && t.delay().equals(STOP_DEADLINE) && t.live()),
+                    "v2 starts, and the retire stops v1's delivery with the node's stop deadline: " + timer.all());
+            assertFalse(m.answer().isComplete(), "v1's delivery goes on with the message until the retire's deadline");
+            rt.clock().advance(STOP_DEADLINE);
             Ack cancelled = within(m.answer(), "the answer at the deadline");
             assertTrue(cancelled instanceof Ack.Nack n && n.retryable() && n.reason().contains(STOP_DEADLINE.toString()),
                     "cancelled at the node's stop deadline, retryable (the consumer's 503): " + cancelled);
@@ -1280,7 +1282,7 @@ class DeploymentsRedeployTest {
         DeployResult r = OnVirtualThread.join(d);
 
         assertResult(List.of(), List.of("shop/orders"), List.of(), r);
-        inOrder(since(mark), "stopped shop/orders", "start shop/orders");
+        if (outcome.equals("answered")) inOrder(since(mark), "stopped shop/orders", "start shop/orders");
         Sent next = send("shop/orders");
         assertInstanceOf(Ack.Reply.class, within(next.answer(), "the next message"));
         assertEquals("shop/orders@3.0.0", versions(next.id()).get("flow"), "the next message runs on v2");
