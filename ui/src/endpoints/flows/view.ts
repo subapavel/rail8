@@ -9,7 +9,7 @@ import { inboundAddress } from '../inbound';
 import { say, type Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
 import { connectionName, systemTitle } from '../../systemNames';
-import type { FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, StepField, StepForm } from './types';
+import type { FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, ServedSystems, StepField, StepForm } from './types';
 
 /** The most nodes drawn, rules listed on a route's node, names listed in `runsAs`, processes inside each other, and the deepest path. */
 export const MAX_NODES = 2048;
@@ -56,6 +56,15 @@ interface Entry {
   /** The process a call calls, when it names one of the flow. */
   calls?: string;
   owner: string | null;
+}
+
+/** The name people read for each connection of the node's environment, by its key: its system and its name; none while `systems` is not read. */
+export function connectionLabelsOf(texts: Texts, systems: ServedSystems | undefined): Map<string, string> {
+  return new Map(
+    (Array.isArray(systems) ? systems : []).flatMap((s) =>
+      s.connections.map((c) => [c.key, texts.t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(texts, c) })] as const),
+    ),
+  );
 }
 
 /**
@@ -268,11 +277,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const served = Array.isArray(context.steps) ? new Map(context.steps.map((s) => [s.type, s.configSchema])) : null;
   const outEndpoints = context.endpoints.filter((e) => e.direction === 'out').map((e) => e.id);
 
-  // the name people read for each connection of the node's environment, by its key: its system and its name
   const systems = context.systems;
-  const connectionLabels = new Map(
-    (Array.isArray(systems) ? systems : []).flatMap((s) => s.connections.map((c) => [c.key, t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(texts, c) })] as const)),
-  );
+  const connectionLabels = connectionLabelsOf(texts, systems);
   const connectionOf = (key: string) => connectionLabels.get(key) ?? key;
   const connectionAdapters = new Map((Array.isArray(systems) ? systems : []).flatMap((s) => s.connections.map((c) => [c.key, c.adapter] as const)));
   const title = (scheme: string) => adapterTitle(texts, scheme);

@@ -4,23 +4,27 @@ import { useText } from '../../language';
 import { RoutePicture } from '../../RoutePicture';
 import type { FlowsApi, FlowText } from './api';
 import { routeOf, type Route } from './route';
+import type { ServedSystems } from './types';
 
 type Read = { kind: 'reading' } | { kind: 'read'; route: Route | null } | { kind: 'failed' };
 
-/** Gives the flow files under a folder by their paths; rejects when they cannot be read. */
-export type FlowReads = (folder: string) => Promise<ReadonlyMap<string, FlowText>>;
+/**
+ * Gives the flow files under a folder by their paths, and the systems of the node's environment, which name the
+ * connections the flows go through; rejects when the files cannot be read.
+ */
+export type FlowReads = (folder: string) => Promise<{ files: ReadonlyMap<string, FlowText>; systems: ServedSystems }>;
 
 /**
- * Reads the flow files under a folder through `api`, one request per folder at a time: every caller that asks while a
- * request is under way shares it, and one that asks after it is answered starts a new one, so it reads the files as
- * they are then.
+ * Reads the flow files under a folder through `api`, with the systems of the node's environment, one read per folder at
+ * a time: every caller that asks while a read is under way shares it, and one that asks after it is answered starts a
+ * new one, so it reads the files and the systems as they are then.
  */
 export function sharedReads(api: FlowsApi): FlowReads {
-  const reading = new Map<string, Promise<ReadonlyMap<string, FlowText>>>();
+  const reading = new Map<string, ReturnType<FlowReads>>();
   return (folder) => {
     let shared = reading.get(folder);
     if (shared === undefined) {
-      shared = api.readUnder(folder).then((files) => new Map(files.map((file) => [file.path, file])));
+      shared = Promise.all([api.readUnder(folder), api.systems()]).then(([files, systems]) => ({ files: new Map(files.map((file) => [file.path, file])), systems }));
       reading.set(folder, shared);
       const forget = () => reading.delete(folder);
       shared.then(forget, forget);
@@ -41,9 +45,9 @@ export function FlowPreview({ reads, folder, path, name }: { reads: FlowReads; f
   useEffect(() => {
     let live = true;
     reads(folder).then(
-      (files) => {
+      ({ files, systems }) => {
         const file = files.get(path);
-        if (live) setRead(file === undefined ? { kind: 'failed' } : { kind: 'read', route: routeOf(file.text, { ...file.context, steps: undefined }, texts) });
+        if (live) setRead(file === undefined ? { kind: 'failed' } : { kind: 'read', route: routeOf(file.text, { ...file.context, steps: undefined, systems }, texts) });
       },
       () => live && setRead({ kind: 'failed' }),
     );
