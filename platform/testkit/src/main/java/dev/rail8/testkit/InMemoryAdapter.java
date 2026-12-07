@@ -58,7 +58,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * is that adapter's mock; where that description receives in rounds, a caller leaves a message at a queue ({@link #leave})
  * and each round delivers the messages waiting there, in order: one the flow accepted or answered is taken; one it refused
  * finally (a final Nack, a body above the input's limit) is set aside and never delivered again; any other stays first and
- * ends the round. {@link #delivered} and {@link #waiting} tell a test what the rounds of a queue did and what is left.
+ * ends the round. {@link #delivered} and {@link #waiting} tell a test what reached the flow on a queue and what is left.
  *
  * @since 0.5
  */
@@ -75,7 +75,8 @@ public final class InMemoryAdapter implements Receives, Sends {
 
     private final Description description;
     private final @Nullable Field<String> queueField;     // null: an input reads the queue its flow names
-    private final @Nullable Field<String> partnerField;   // null: the mock sends to no partner
+    private final @Nullable Field<String> partnerField;   // null: a connection sends to the partner its key names, or nothing
+    private final boolean byKey;                          // whether a connection without a partner field sends to its key's partner
     private final Map<String, InputScope> listening = new ConcurrentHashMap<>();
     private final Map<String, Deque<Buffer>> waiting = new ConcurrentHashMap<>();
     private final Map<String, List<String>> delivered = new ConcurrentHashMap<>();
@@ -100,12 +101,14 @@ public final class InMemoryAdapter implements Receives, Sends {
         this.description = Objects.requireNonNull(description, "description");
         this.queueField = Objects.requireNonNull(queue, "queue");
         this.partnerField = Objects.requireNonNull(partner, "partner");
+        this.byKey = false;
     }
 
-    private InMemoryAdapter(Description description) {
+    private InMemoryAdapter(Description description, boolean byKey) {
         this.description = description;
         this.queueField = null;
         this.partnerField = null;
+        this.byKey = byKey;
     }
 
     /**
@@ -121,7 +124,19 @@ public final class InMemoryAdapter implements Receives, Sends {
             throw new IllegalArgumentException("adapter '" + description.type() + "' does not receive in rounds");
         }
         if (description.send().isPresent()) throw new IllegalArgumentException("adapter '" + description.type() + "' sends: its mock needs a partner field");
-        return new InMemoryAdapter(description);
+        return new InMemoryAdapter(description, false);
+    }
+
+    /**
+     * The mock of any adapter, for a test that knows its flows and connections and not the adapter's fields: it describes
+     * itself with {@code description}, an input reads the queue its flow names ({@link InputScope#flow()},
+     * {@code <package>/<flow>}), whether it listens ({@link #send}) or receives in rounds ({@link #leave}), and a connection
+     * sends to the partner its key names ({@link ConnectionScope#key()}).
+     *
+     * @since 0.5
+     */
+    public static InMemoryAdapter byKey(Description description) {
+        return new InMemoryAdapter(Objects.requireNonNull(description, "description"), true);
     }
 
     @Override
@@ -133,7 +148,7 @@ public final class InMemoryAdapter implements Receives, Sends {
     public Receive receive(InputScope input) {
         String queue = queueField == null ? input.flow() : input.get(queueField);
         if (description.receive().map(side -> side.mode() == Mode.ROUNDS).orElse(false)) {
-            return (Receive.Rounds) () -> round(input, queue(queue), delivered.computeIfAbsent(queue, q -> new CopyOnWriteArrayList<>()));
+            return (Receive.Rounds) () -> round(input, queue(queue), ids(queue));
         }
         return new Receive.Listener() {
             @Override
@@ -153,7 +168,7 @@ public final class InMemoryAdapter implements Receives, Sends {
     /**
      * One message from a caller who presented {@code presented}: handed to the input listening on {@code queue}, which
      * completes with the flow's {@link Ack}; it fails as the arrival or the delivery failed, and when nothing listens there.
-     * {@code body} is handed over paused.
+     * {@code body} is handed over paused. Once the flow saw it, answered or not, its message id is {@link #delivered}.
      */
     public Future<Ack> send(String queue, Presented presented, Headers headers, ReadStream<Buffer> body) {
         Objects.requireNonNull(presented, "presented");
@@ -161,7 +176,23 @@ public final class InMemoryAdapter implements Receives, Sends {
         InputScope input = listening.get(queue);
         if (input == null) return Future.failedFuture(new IllegalStateException("nothing listens on queue " + queue));
         body.pause();
-        return input.arrive(presented).compose(arrival -> arrival.deliver(headers, Props.empty(), body));
+        AtomicReference<String> id = new AtomicReference<>();
+        Future<Ack> ack = input.arrive(presented).compose(arrival -> {
+            id.set(arrival.messageId());
+            return arrival.deliver(headers, Props.empty(), body);
+        });
+        return ack.andThen(answered -> {
+            if (id.get() != null && handed(ack)) ids(queue).add(id.get());
+        });
+    }
+
+    /** Whether the flow saw the message {@code ack} answers: it answered, or the input took its body before its delivery failed. */
+    private static boolean handed(Future<Ack> ack) {
+        return ack.succeeded() || !(ack.cause() instanceof BodyNotTaken || ack.cause() instanceof Refused);
+    }
+
+    private List<String> ids(String queue) {
+        return delivered.computeIfAbsent(queue, q -> new CopyOnWriteArrayList<>());
     }
 
     /**
@@ -177,8 +208,8 @@ public final class InMemoryAdapter implements Receives, Sends {
     }
 
     /**
-     * For a mock that receives in rounds: the message id of each message the rounds on {@code queue} handed to the flow, in
-     * order, taken or not; one whose body the store or the input refused before the flow saw it is not counted. Takes no lock.
+     * The message id of each message the rounds on {@code queue}, or the sends to it, handed to the flow, in order, taken or
+     * not; one whose body the store or the input refused before the flow saw it is not counted. Takes no lock.
      */
     public List<String> delivered(String queue) {
         return List.copyOf(delivered.getOrDefault(Objects.requireNonNull(queue, "queue"), List.of()));
@@ -208,8 +239,7 @@ public final class InMemoryAdapter implements Receives, Sends {
                 return arrival.deliver(Headers.empty(), Props.empty(), new ChunkedReadStream(List.of(message)));
             });
             ack.otherwiseEmpty().await();
-            boolean handed = ack.succeeded() || !(ack.cause() instanceof BodyNotTaken || ack.cause() instanceof Refused);
-            if (id.get() != null && handed) ids.add(id.get());
+            if (id.get() != null && handed(ack)) ids.add(id.get());
             if (ack.succeeded() && !(ack.result() instanceof Ack.Nack nack && nack.retryable())) continue;   // taken, or set aside
             if (ack.failed() && ack.cause() instanceof BodyNotTaken && ack.cause().getCause() instanceof BodyTooLargeException) continue;
             queue.addFirst(message);
@@ -226,9 +256,13 @@ public final class InMemoryAdapter implements Receives, Sends {
     @Override
     public Send send(ConnectionScope connection) {
         Field<String> partnerField = this.partnerField;
-        if (partnerField == null) throw new IllegalStateException("adapter '" + description.type() + "' sends nothing");
         Timer timer = connection.adapter().timer();
         boolean replies = description.send().map(side -> side.exchange() == Exchange.REQUEST_REPLY).orElse(false);
+        if (partnerField == null) {
+            if (!byKey) throw new IllegalStateException("adapter '" + description.type() + "' sends nothing");
+            InMemoryPartner partner = partner(connection.key());
+            return (out, use, message) -> new Sending(partner, timer, replies, out, message).start();
+        }
         if (description.forms().connection().has(partnerField.name())) {
             String name = connection.get(partnerField);
             return (out, use, message) -> new Sending(partner(name), timer, replies, out, message).start();
@@ -262,20 +296,24 @@ public final class InMemoryAdapter implements Receives, Sends {
                 } else if (!message.deadline().remaining().isPositive()) {   // obtained after the deadline: it never reaches the partner
                     end(Future.failedFuture(new NackException("message " + out.id() + " not sent: its deadline passed", true)));
                 } else {
-                    partner.take(out.headers(), read.result()).onComplete(answered -> answer(answered.result()));
+                    partner.take(out.headers(), read.result()).onComplete(answered -> {
+                        if (answered.succeeded()) answer(answered.result());
+                        else end(Future.failedFuture(answered.cause()));
+                    });
                 }
             });
             return outcome.future();
         }
 
         /** The partner's answer: its reply, or the message taken one way; an empty reply where the side only replies. */
-        private synchronized void answer(Optional<Buffer> reply) {
+        private synchronized void answer(Optional<InMemoryPartner.Reply> reply) {
             if (outcome.future().isComplete()) return;   // cut before the partner answered
             if (cut != null) cut.cancel();
             if (reply.isEmpty() && !replies) {
                 outcome.complete(message.sent(out.headers(), out.props(), out.keys()));
             } else {
-                message.reply(Headers.empty(), out.props(), out.keys(), new ChunkedReadStream(reply.map(List::of).orElse(List.of())))
+                Headers headers = reply.map(InMemoryPartner.Reply::headers).orElse(Headers.empty());
+                message.reply(headers, out.props(), out.keys(), new ChunkedReadStream(reply.map(r -> List.of(r.body())).orElse(List.of())))
                         .onComplete(outcome::tryComplete, outcome::tryFail);   // a cut while the reply streams in has ended the send
             }
         }

@@ -604,7 +604,7 @@ Neither needs an environment.
   values of a connection.
 - **`rail8 test`** replaces every connection by the mock of its adapter, as it replaces every endpoint today. A test of
   `schemaVersion: 2` keys `mocks` and `expect.sent` by connection key, and a call of another flow by `direct:<address>`;
-  the mock's behaviours do not change. `expect.sent.<key>.settings` checks the rendered settings of each send.
+  the mock's behaviours keep their meaning, but `files` and `messages` feed only an adapter that receives in rounds. `expect.sent.<key>.settings` checks the rendered settings of each send.
 
 ```yaml
 # examples/demo/flows/sftp-invoice.test.yaml, schemaVersion 2

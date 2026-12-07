@@ -108,6 +108,13 @@ public final class CliPlugins {
         @Override public List<Component> components(ComponentContext context) { return List.of(new AcmeComponent("http")); }
     }
 
+    /** The plugin {@code hooks}: the component {@code hook} under the HTTP prefix {@code /hook}. */
+    public static final class Hooks implements Plugin {
+        @Override public String name() { return "hooks"; }
+        @Override public String api() { return API; }
+        @Override public List<Component> components(ComponentContext context) { return List.of(new Hook("/hook")); }
+    }
+
     /** A plugin whose component declares the HTTP prefix {@code /rail8}, which the platform keeps for itself. */
     public static final class ReservedPrefix implements Plugin {
         @Override public String name() { return "reserved-prefix"; }

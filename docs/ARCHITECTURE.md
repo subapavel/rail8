@@ -872,7 +872,8 @@ start; building them opens nothing.
 - **Add, never replace.** A name, scheme, step type or language the node already has (a module's,
   a built-in step's, or another plugin's) refuses the start and names both owners, such as
   `module xslt` and `plugin acme.jar`; so does the scheme `mock`. A plugin
-  brings no mock: `rail8 test` stands the platform's mock in for its schemes.
+  brings no mock: `rail8 test` stands the testkit's in-memory adapter in for its adapters' schemes
+  and the `mock` component in for its legacy components' schemes.
 - **Acknowledgement and back-pressure** are a consumer's `Future<Ack>`: accepted, reply, or refused
   (retryable or for good). A sealed type such as `Ack` never gains a variant a plugin did not opt
   into.
@@ -1074,13 +1075,24 @@ holds the suites: one for every component (delivery, stop, acknowledgement, retr
 bodies, deadlines, message id, the settings description its endpoints pass, a fresh consumer of an
 endpoint once the last one stopped, and no break while a consumer works or stops), one for polling
 consumers (a partner out of reach breaks the consumer and the file waits for a fresh one), and one
-for blob stores. In
-`rail8 test` the `mock` component stands in for every scheme but one whose adapter receives in rounds,
-replying from fixtures with a delay, a failure or a file to poll; a deployed node refuses it. For a
-scheme whose adapter receives in rounds, `sftp` today, the testkit's in-memory adapter stands in,
-under that adapter's description with a connection form that asks nothing: the case's files wait for
-the flow, and the node runs its rounds at the flow's `from.schedule`. Moving the other schemes onto
-their adapters' mocks is planned.
+for blob stores.
+
+In `rail8 test` the testkit's in-memory adapter, the mock that passes the adapter contract suite,
+stands in for every scheme an adapter serves (`http`, `sftp`, `direct` and a plugin's adapters). It
+runs under that adapter's description with a connection form that asks nothing, so it holds no
+connection values and no target, and its receive side keeps only the places of the flow form. Its
+input reads the queue its flow names: a case's send reaches the flow as a caller who presented
+nothing would hand it over, and where the adapter receives in rounds, `sftp` today, the case's
+`files` and `messages` wait there and the node runs its rounds at the flow's `from.schedule`. A feed
+to an adapter that listens fails its case. Its connection sends to the partner the endpoint's id or
+the connection's key names, which answers as the case's mock says: after the `delay`, it fails the
+sends `fail` names, or replies with the `reply` fixture; without one it echoes, taking the message one
+way, or, where the adapter's sends are answered, replying with the request. A `reply` on a send side
+that is taken one way fails the send, as the real adapter could not reply. A call to another flow of
+the package or of a dependency runs that flow on the real `direct` component, unless the case's mocks
+name its endpoint or its key (`direct:<address>`): then the stand-in answers. For a scheme of a plugin's legacy component, the
+`mock` component stands in, replying from fixtures with a delay, a failure or a file to poll; a
+deployed node refuses it.
 
 **Planned**
 - Plugins for custom mapping code and custom services, and a plugin that replaces a shipped
