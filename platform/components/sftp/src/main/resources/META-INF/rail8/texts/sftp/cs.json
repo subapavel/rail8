@@ -33,7 +33,7 @@
   "sftp.field.moveTo.help": "Adresář, do kterého se převzatý soubor přesune.",
   "sftp.field.errorDir.label": "Adresář chyb",
   "sftp.field.errorDir.help": "Adresář, do kterého se přesune odmítnutý soubor; žádný: zůstane a znovu se nevezme.",
-  "sftp.phrase.user-beside-credentials": "vstup {input}: nastavení {setting} určují přihlašovací údaje nastavení {secret}; vynechte ho",
-  "sftp.phrase.user-required": "vstup {input}: nastavení {setting} je povinné",
-  "sftp.phrase.move-to-required": "vstup {input}: nastavení {setting} je povinné, když {field} je {value}"
+  "sftp.phrase.user-beside-credentials": "vstupní koncový bod {input}: nastavení {setting} určují přihlašovací údaje nastavení {secret}; vynechte ho",
+  "sftp.phrase.user-required": "vstupní koncový bod {input}: nastavení {setting} je povinné",
+  "sftp.phrase.move-to-required": "vstupní koncový bod {input}: nastavení {setting} je povinné, když {field} je {value}"
 }

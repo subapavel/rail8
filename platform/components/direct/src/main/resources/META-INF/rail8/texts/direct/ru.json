@@ -9,7 +9,7 @@
   "direct.phrase.deadline-passed": "срок истёк: сообщение {message} не отправлено",
   "direct.phrase.not-served": "ни один поток не обслуживает прямой адрес {address}",
   "direct.phrase.call-cut": "срок истёк: вызов прерван",
-  "direct.phrase.body-too-large": "содержимое размером {size} Б больше {max} Б, которые принимает поток {flow}",
+  "direct.phrase.body-too-large": "тело размером {size} байт больше {max} байт, которые принимает поток {flow}",
   "direct.phrase.callee-nacked": "сообщение {message} вызванного потока: {reason}",
   "direct.phrase.callee-failed": "сообщение {message} вызванного потока завершилось ошибкой: {failure}"
 }
