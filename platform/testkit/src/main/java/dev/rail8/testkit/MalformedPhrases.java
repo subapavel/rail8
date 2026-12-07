@@ -18,8 +18,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Fails a case of a contract suite in which a malformed phrase was built: one whose template, code or arguments are not
  * well formed, which a screen could only show as its bare English. It listens to the warning {@link Phrase} logs for such a
- * phrase, from before the case until after it, so an author meets the error in the suite rather than on a screen. Phrase
- * warns once per code in a JVM, so a code already warned before the case is not seen again.
+ * phrase, from before the case until after it, so an author meets the error in the suite rather than on a screen.
+ *
+ * <p>What it does not see: a code Phrase warned before the case (it warns once per code in a JVM, and stops after 1024
+ * codes); a warning that does not reach {@code java.util.logging}, under another {@code System.LoggerFinder} or a level above
+ * WARNING for Phrase's logger; and a warning logged after the case ended. Cases run at once in one JVM each see the others'
+ * warnings.
  */
 final class MalformedPhrases implements BeforeEachCallback, AfterEachCallback {
 

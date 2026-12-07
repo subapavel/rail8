@@ -65,6 +65,8 @@ class MalformedPhrasesTest {
         List<Throwable> failures = cases.failed().stream()
                 .map(e -> e.getPayload(TestExecutionResult.class).flatMap(TestExecutionResult::getThrowable).orElseThrow()).toList();
         for (Throwable failure : failures) assertTrue(said(failure, CHECK), "failed at the check: " + failure);
+        assertEquals(List.of(), List.of(java.util.logging.Logger.getLogger(Phrase.class.getName()).getHandlers()),
+                "no listener left on Phrase's logger after the cases");
     }
 
     /** {@code failure}, or one it suppressed, says {@code text}. */
