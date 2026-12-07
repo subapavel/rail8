@@ -51,9 +51,39 @@ export function duration({ intl }: Texts, nanos: number): string {
 /** The name of step 0, which records what arrived: it times nothing, so it has no wall or CPU time to show. */
 export const INGRESS = 'ingress';
 
-/** A step's name as a screen shows it: the name the flow gives it, the arrival in words of `texts`' language. */
-export function stepWords({ t }: Texts, name: string): string {
-  return name === INGRESS ? t('messages.step.arrival') : name;
+/**
+ * A recorded step's name in its parts: its own name, and the calls of the processes it ran inside, outermost first; a
+ * step of a process is recorded as `<call>/<step>`, one inside another as `<call>/<call>/<step>`.
+ */
+function stepParts(name: string): { own: string; calls: string[] } {
+  const parts = name.split('/');
+  return { own: parts.at(-1) ?? name, calls: parts.slice(0, -1) };
+}
+
+/** The processes a step ran inside, as one name, outermost first; null for a step of the flow's own steps. */
+export function processOf(name: string): string | null {
+  const { calls } = stepParts(name);
+  return calls.length === 0 ? null : calls.join(' › ');
+}
+
+/** A step's own name as a screen shows it: the name the flow or its process gives it, the arrival in words of `texts`' language. */
+export function ownStepWords({ t }: Texts, name: string): string {
+  return name === INGRESS ? t('messages.step.arrival') : stepParts(name).own;
+}
+
+/** Where a step ran, in words: "in process …", or null for a step of the flow's own steps. */
+export function processWords({ t }: Texts, name: string): string | null {
+  const process = processOf(name);
+  return process === null ? null : t('messages.step.process', { process });
+}
+
+/**
+ * A step's name as a screen shows it on one line: its own name, with the process it ran inside in brackets when it ran
+ * inside one; the arrival in words of `texts`' language.
+ */
+export function stepWords(texts: Texts, name: string): string {
+  const process = processOf(name);
+  return process === null ? ownStepWords(texts, name) : texts.t('messages.step.inProcess', { name: stepParts(name).own, process });
 }
 
 const INSTANT = /^(.+T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/;

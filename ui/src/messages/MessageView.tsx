@@ -11,7 +11,7 @@ import { ReadSpinner } from '../ReadSpinner';
 import { RoutePicture, type RouteStep } from '../RoutePicture';
 import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
-import { account, byAttempt, connectionWords, duration, flowTitled, INGRESS, latestState, mediaWords, stepWords, type Account, type Row, type WaitReason } from './progress';
+import { account, byAttempt, connectionWords, duration, flowTitled, INGRESS, latestState, mediaWords, ownStepWords, processOf, processWords, stepWords, type Account, type Row, type WaitReason } from './progress';
 import { spanWords, stepNames, StepTimeline, unrecordedWords } from './StepTimeline';
 
 export interface MessageViewProps {
@@ -137,7 +137,7 @@ export function MessageView({ api, id }: MessageViewProps) {
           <Alert
             showIcon
             type="error"
-            title={t('messages.step.failed', { step: state.failed.step, name: stepWords(texts, state.failed.name), attempt: state.attempt })}
+            title={failedWords(texts, state.failed.step, state.failed.name, state.attempt)}
             description={<FailureView error={state.failed.error} phrase={state.failed.phrase} context={phrases} />}
           />
         )}
@@ -232,10 +232,10 @@ function usePhraseContext(api: AdminApi, timeline: Timeline | null): PhraseConte
  */
 function ranSteps(texts: Texts, { attempt, rows }: Account['attempts'][number], runs: Timeline['runs']): RouteStep[] {
   return rows.flatMap((row): RouteStep[] => {
-    if (row.kind === 'step') return row.step.step === 0 ? [] : [{ name: row.step.name, failed: row.step.outcome === 'FAILED' }];
+    if (row.kind === 'step') return row.step.step === 0 ? [] : [{ name: stepWords(texts, row.step.name), failed: row.step.outcome === 'FAILED' }];
     const span = row.kind === 'unrecorded' ? row : row.then;
     if (span === undefined) return [];
-    const names = stepNames(runs, attempt, span.from, span.to);
+    const names = stepNames(texts, runs, attempt, span.from, span.to);
     if (names !== null) return names.map((name) => ({ name }));
     return [{ name: texts.t('messages.unrecorded.steps', { count: span.to - span.from + 1, from: span.from, to: span.to }) }];
   });
@@ -280,9 +280,9 @@ function StepsTable({
       key: 'name',
       onCell: across(3),
       render: (_, row) => {
-        if (row.kind === 'step') return <StepName step={row.step} connections={connections} />;
-        if (row.kind === 'wait') return spanWords(texts, row, waitLabels, row.then ? stepNames(runs, attempt, row.then.from, row.then.to) : null);
-        return <Typography.Text type="secondary">{unrecordedWords(texts, row, stepNames(runs, attempt, row.from, row.to))}</Typography.Text>;
+        if (row.kind === 'step') return <StepName step={row.step} connections={connections} through />;
+        if (row.kind === 'wait') return spanWords(texts, row, waitLabels, row.then ? stepNames(texts, runs, attempt, row.then.from, row.then.to) : null);
+        return <Typography.Text type="secondary">{unrecordedWords(texts, row, stepNames(texts, runs, attempt, row.from, row.to))}</Typography.Text>;
       },
     },
     { title: t('messages.outcome'), key: 'outcome', className: 'rail8-nowrap', onCell: across(0), render: (_, row) => row.kind === 'step' && <OutcomeLabel outcome={row.step.outcome} /> },
@@ -352,19 +352,32 @@ function StepsTable({
   );
 }
 
+/** The title of the alert of a step that failed: its number, its name, the process it ran inside if any, and the attempt. */
+function failedWords(texts: Texts, step: number, name: string, attempt: number): string {
+  const process = processOf(name);
+  return process === null
+    ? texts.t('messages.step.failed', { step, name: ownStepWords(texts, name), attempt })
+    : texts.t('messages.step.failedInProcess', { step, name: ownStepWords(texts, name), process, attempt });
+}
+
 /**
- * A step's name, and below it the connection a send went through, when it went through one, by the names `connections`
- * gives for its key.
+ * A step's own name, and below it the process it ran inside, when it ran inside one, and, when `through`, the connection
+ * a send went through, when it went through one, by the names `connections` gives for its key.
  */
-function StepName({ step, connections }: { step: StepRecord; connections: Timeline['connections'] }) {
+function StepName({ step, connections, through = false }: { step: StepRecord; connections?: Timeline['connections']; through?: boolean }) {
   const texts = useText();
-  const connection = step.versions?.connection;
-  const name = stepWords(texts, step.name);
-  if (connection === undefined) return name;
+  const connection = through ? step.versions?.connection : undefined;
+  const below = [processWords(texts, step.name), connection === undefined ? null : connectionWords(texts, connections?.[connection])].filter((line) => line !== null);
+  const name = ownStepWords(texts, step.name);
+  if (below.length === 0) return name;
   return (
     <Flex vertical>
       {name}
-      <Typography.Text type="secondary">{connectionWords(texts, connections?.[connection])}</Typography.Text>
+      {below.map((line) => (
+        <Typography.Text key={line} type="secondary">
+          {line}
+        </Typography.Text>
+      ))}
     </Flex>
   );
 }
@@ -400,7 +413,7 @@ function PayloadsTable({ api, id, steps, opened, onOpened }: PayloadsTableProps)
       columns={[
         { title: t('messages.payloads.attempt'), dataIndex: 'attempt', width: 100, align: 'right' },
         { title: t('messages.step'), dataIndex: 'step', width: 64, align: 'right' },
-        { title: t('messages.step.title'), key: 'name', render: (_, step) => stepWords(texts, step.name) },
+        { title: t('messages.step.title'), key: 'name', render: (_, step) => <StepName step={step} /> },
         {
           title: t('messages.payload'),
           key: 'size',

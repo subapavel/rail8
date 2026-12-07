@@ -9,16 +9,16 @@ import { duration, INGRESS, stepWords, type Account, type Row, type WaitReason }
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
 
 /**
- * The names of steps `from` to `to` of `attempt`, from the flow as the node runs it now; null unless that attempt ran
- * this version of the flow and the flow has each of those steps.
+ * The names of steps `from` to `to` of `attempt`, from the flow as the node runs it now, each as {@link stepWords} shows
+ * it; null unless that attempt ran this version of the flow and the flow has each of those steps.
  */
-export function stepNames(runs: Runs | null | undefined, attempt: number, from: number, to: number): string[] | null {
+export function stepNames(texts: Texts, runs: Runs | null | undefined, attempt: number, from: number, to: number): string[] | null {
   if (!runs?.attempts.includes(attempt)) return null;
   const names: string[] = [];
   for (let n = from; n <= to; n++) {
     const known = runs.steps.find((s) => s.step === n);
     if (known === undefined) return null;
-    names.push(known.name);
+    names.push(stepWords(texts, known.name));
   }
   return names;
 }
@@ -116,7 +116,7 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
       return {
         label: ingress
           ? t('messages.timeline.ingress', { step: step.step, at })
-          : t('messages.timeline.step', { step: step.step, name: step.name, outcome, at, took }),
+          : t('messages.timeline.step', { step: step.step, name: stepWords(texts, step.name), outcome, at, took }),
         name: (
           <>
             <Typography.Text type="secondary">{step.step}</Typography.Text> {stepWords(texts, step.name)}
@@ -132,7 +132,7 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
     if (row.kind === 'unrecorded') {
       // only an outline, which the class of the bar draws, over the time between the recorded steps around them
       return {
-        label: unrecordedWords(texts, row, stepNames(runs, attempt, row.from, row.to)),
+        label: unrecordedWords(texts, row, stepNames(texts, runs, attempt, row.from, row.to)),
         name: <Typography.Text type="secondary">{words}</Typography.Text>,
         tag: null,
         took: '-',
@@ -179,7 +179,7 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
             {retry && (
               <Typography.Text type="secondary">
                 {t('messages.timeline.retry', {
-                  label: spanWords(texts, retry, waits, retry.then ? stepNames(runs, attempt, retry.then.from, retry.then.to) : null),
+                  label: spanWords(texts, retry, waits, retry.then ? stepNames(texts, runs, attempt, retry.then.from, retry.then.to) : null),
                   took: duration(texts, retry.nanos),
                 })}
               </Typography.Text>
