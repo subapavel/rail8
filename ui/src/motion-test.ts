@@ -1,11 +1,11 @@
 import { expect } from 'vitest';
 import type { Locator } from 'vitest/browser';
 
-/** The classes a dialog, a menu, a select's list or a confirmation carries while it zooms or slides in: `<motion>-appear` or `<motion>-enter`, and their steps. */
+/** The classes a dialog, a menu, a select's list, a date picker's panel or a confirmation carries while it zooms or slides in: `<motion>-appear` or `<motion>-enter`, and their steps. */
 const OPENING = /-(appear|enter)(-|\s|$)/;
 
-/** The element that moves while it opens: a dialog, a dropdown's menu, a submenu of it, a select's list, or the popover a confirmation asks in. */
-const MOVING = '.ant-modal, .ant-dropdown-menu-submenu-popup, .ant-dropdown, .ant-select-dropdown, .ant-popover';
+/** The element that moves while it opens: a dialog, a dropdown's menu, a submenu of it, a select's list, a date picker's panel, or the popover a confirmation asks in. */
+const MOVING = '.ant-modal, .ant-dropdown-menu-submenu-popup, .ant-dropdown, .ant-select-dropdown, .ant-picker-dropdown, .ant-popover';
 
 /**
  * Returns once the dialog, menu, list or confirmation that is or holds `locator`'s element is visible and has finished opening. While it

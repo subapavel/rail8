@@ -439,6 +439,63 @@ describe('Messages', () => {
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
   });
 
+  test('searches an interval of dates and times in UTC, at most 31 days long, beside the fixed ranges; Reset goes back to the last hour', async () => {
+    const api = fakeApi();
+    render(api);
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    expect(page.getByPlaceholder('Start date').elements()).toHaveLength(0);
+
+    await page.getByRole('combobox', { name: 'Time range' }).click();
+    await opened(page.getByRole('option', { name: 'Interval', exact: true }));
+    await page.getByRole('option', { name: 'Interval', exact: true }).click();
+    const start = page.getByPlaceholder('Start date');
+    await expect.element(start).toBeVisible();
+    // an interval is read once both its ends are chosen; until then the list stays as it was
+    expect(api.list).toHaveBeenCalledOnce();
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+
+    await start.click();
+    await expect.element(page.getByText('At most 31 days apart; times in UTC.')).toBeVisible();
+    await start.fill('2026-11-01 06:30');
+    await userEvent.keyboard('{Enter}');
+    // with the start chosen, the end can be a day at most 30 days after it, so the interval is at most 31 days long
+    const cells = (day: string) => page.getByTitle(day).elements().map((cell) => cell.classList.contains('ant-picker-cell-disabled'));
+    expect(new Set(cells('2026-12-01'))).toEqual(new Set([false]));
+    expect(new Set(cells('2026-12-02'))).toEqual(new Set([true]));
+    const end = page.getByPlaceholder('End date');
+    await end.fill('2026-11-03 18:00');
+    await opened(page.getByRole('button', { name: 'OK' }));
+    await page.getByRole('button', { name: 'OK' }).click();
+    const interval = { from: '2026-11-01T06:30:00.000Z', to: '2026-11-03T18:00:00.000Z' };
+    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(interval));
+    expect(api.counts).toHaveBeenLastCalledWith(interval);
+
+    // Refresh reads the same interval again, which does not move with the clock
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await vi.waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
+    expect(api.list).toHaveBeenLastCalledWith(interval);
+
+    // a start more than 31 days before the end is refused, and so is an interval that ends where it starts
+    const read = () => vi.mocked(api.list).mock.calls.map(([query]) => query);
+    await start.click();
+    await start.fill('2026-10-01 06:30');
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(start).toHaveValue('2026-11-01 06:30');
+    await start.click();
+    await start.fill('2026-11-03 18:00');
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => start.element().closest('.ant-picker')?.classList.contains('ant-picker-status-error')).toBe(true);
+    expect(read()).toContainEqual(interval);
+    expect(read().every(({ from }) => from === lastHour.from || from === interval.from)).toBe(true);
+
+    await page.getByRole('button', { name: 'Reset' }).click();
+    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(lastHour));
+    await expect.element(page.getByRole('form', { name: 'Filters' }).getByText('Last hour', { exact: true })).toBeVisible();
+    await expect.element(page.getByPlaceholder('Start date')).not.toBeInTheDocument();
+  });
+
   test("counts the list's messages by status above the list, with the list's whole filter; a count narrows the list to its status", async () => {
     const api = fakeApi();
     render(api);
