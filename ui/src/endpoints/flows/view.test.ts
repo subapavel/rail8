@@ -539,7 +539,7 @@ describe('names, never paths', () => {
     expect(fieldOf(none, null, 'from.adapter')).toMatchObject({ choices: [], pick: { none: 'The node has no adapter that receives messages: add a module with one to the node first.' } });
     expect(fieldOf(none, '/steps/1', 'adapter')).toMatchObject({ choices: [], pick: { none: 'The node has no adapter that sends messages: add a module with one to the node first.' } });
     expect(fieldOf(none, '/steps/1', 'connection')).toMatchObject({ choices: [], pick: { none: 'The environment has no connection of the adapter HTTP: add one to a system first.' } });
-    expect(none.problems.map((p) => p.message)).toEqual(["the node has no adapter 'sftp'", "the node has no adapter 'http'", "the node has no adapter 'direct'"]);
+    expect(none.problems.map((p) => p.message)).toEqual(["the node has no adapter 'SFTP'", "the node has no adapter 'HTTP'", "the node has no adapter 'Direct call'"]);
   });
 });
 
