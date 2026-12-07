@@ -73,7 +73,7 @@ mappings.
 
 A row opens the package in a tab of its own, `package:<repository>`.
 
-The header shows the package's name and version, the branch, the last commit, ahead and behind, and the deployed state,
+The header shows the package by its title (its name when `package.yaml` gives none), its version and its description, the branch, the last commit, ahead and behind, and the deployed state,
 with the nodes of the pool in a pool.
 Its actions are Commit…, Deploy…, Fetch, Pull and Push. Each action is disabled, with the reason, when its route
 would refuse it.
@@ -85,7 +85,8 @@ The tab has five tabs of its own:
   except a row staged in a terminal with other content; **Discard changes…**, in the card's header, puts the ticked
   files back as they are in the last commit ("Discard").
 - **Artifacts.** One tree of the package's folders, folders first, each holding its flows, endpoints, mappings and
-  tests, and the other files they use.
+  tests, and the other files they use. `package.yaml` is no row of it, nor counted: its settings are in the header,
+  and a change of it shows on Changes as "Package settings".
   - Each row shows its kind's icon and word, its id or file name, whether it changed, and, for a file, the artifacts
     that use it. A folder whose `folder.yaml` gives a namespace shows it beside its name, and a folder the rules
     refuse (its name, a depth over four, a namespace another folder has) is marked with why.
@@ -317,7 +318,7 @@ The types:
 /** One package of the working folder, as the Packages screen lists it. */
 interface PackageRow {
   repository: string;                     // the clone's folder name: what a deploy and a pin name
-  package: { name: string; version: string } | null;
+  package: { name: string; version: string; title?: string; description?: string } | null;  // title and description as text only
   problem?: string;                       // why package.yaml could not be read
   branch: string | null;                  // null: a detached HEAD
   head: Commit | null;                    // null: no commit yet

@@ -103,13 +103,13 @@ function HistoryCard({ api, repository, state, now, onDeploy }: { api: PackagesA
 }
 
 /**
- * The tab of one package, as a detail page: its header names the package and its version, holds Refresh, the
- * package's facts as a small description list (repository, branch, last commit, upstream, and the commit the node
- * runs), what the node runs and the count of changed files at its right, and five tabs of its own. Below it, the
+ * The tab of one package, as a detail page: its header names the package by its title, else its name, with its
+ * version, holds Refresh, the package's facts as a small description list (its description, repository, branch, last
+ * commit, upstream, and the commit the node runs), what the node runs and the count of changed files at its right, and five tabs of its own. Below it, the
  * chosen tab's sections, each in a titled card: Changes lists every file that differs from the last commit, each with
  * its kind and its readable change and a tick box, and Discard changes… in its corner opens the discard dialog of the
  * ticked files (see {@link DiscardChangesDialog}); Artifacts shows the package's folders as one tree holding its flows, endpoints, mappings and tests and the
- * files they use, each opening in its editor's tab when a module owns its kind, with New folder, New flow and New mapping
+ * files they use, but not `package.yaml`, each opening in its editor's tab when a module owns its kind, with New folder, New flow and New mapping
  * writing into the chosen folder, and each folder's namespace (see {@link ArtifactTree}); `select` chooses an artifact in
  * it; History lists the commits of the
  * branch, each opening the files it changed, and each with Deploy this commit…, which is how the author goes back;
@@ -145,6 +145,8 @@ export function PackageTab({ api, repository, now, open, writable, pane: first =
   const onState = (next: PackageState | null) => (next === null ? refresh() : show(next));
   const remote = useRemote(api, repository, state, writable, onState);
   const chosen = state === null ? [] : state.changes.filter((c) => c.index !== 'differs' && picked.includes(c.path));
+  // the artifacts the Artifacts tab lists and counts: the package's settings are none, the header shows them
+  const listed = state === null ? [] : state.artifacts.filter((a) => a.kind !== 'package');
 
   const choose = (key: string) => {
     setPane(key);
@@ -193,7 +195,7 @@ export function PackageTab({ api, repository, now, open, writable, pane: first =
             )}
           </ProCard>,
         )}
-        {paneOf('artifacts', <ArtifactTree artifacts={state.artifacts} folder={repository} writable={writable} open={open} onCreated={refresh} folders={{ api, onState }} select={select} />)}
+        {paneOf('artifacts', <ArtifactTree artifacts={listed} folder={repository} writable={writable} open={open} onCreated={refresh} folders={{ api, onState }} select={select} />)}
         {paneOf('history', <HistoryCard api={api} repository={repository} state={state} now={at} onDeploy={setDeploying} />)}
         {paneOf('dependencies', <DependenciesCard api={api} repository={repository} state={state} writable={writable} onState={onState} />)}
         {paneOf('used-by', <UsedByCard usedBy={state.usedBy} now={at} />)}
@@ -204,7 +206,7 @@ export function PackageTab({ api, repository, now, open, writable, pane: first =
   return (
     <div ref={root}>
       <Page
-        title={state?.package?.name ?? repository}
+        title={state?.package?.title ?? state?.package?.name ?? repository}
         tags={state?.package ? <Tag variant="outlined">{state.package.version}</Tag> : undefined}
         extra={
           <Flex gap="small" align="center" wrap justify="flex-end">
@@ -252,7 +254,7 @@ export function PackageTab({ api, repository, now, open, writable, pane: first =
             ? undefined
             : [
                 { key: 'changes', tab: t('packages.tab.changes', { count: state.changes.length }) },
-                { key: 'artifacts', tab: t('packages.tab.artifacts', { count: state.artifacts.length }) },
+                { key: 'artifacts', tab: t('packages.tab.artifacts', { count: listed.length }) },
                 { key: 'history', tab: t('packages.history') },
                 { key: 'dependencies', tab: t('packages.tab.dependencies', { count: state.dependencies.length }) },
                 { key: 'used-by', tab: state.usedBy.node === 'answered' ? t('packages.tab.usedBy', { count: state.usedBy.consumers.length }) : t('packages.usedBy') },
