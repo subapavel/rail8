@@ -144,8 +144,9 @@ class HttpAdapterContractTest extends AdapterContract {
     }
 
     /**
-     * The far side of a connection: an HTTP server on the loopback interface that records each request and answers it 200
-     * with its {@code status}, 200 unless told otherwise, and the reply it was told to give, empty until then, and holds the requests it takes while it is told to hold.
+     * The far side of a connection: an HTTP server on the loopback interface that records each request and answers it with
+     * its {@code status}, 200 unless told otherwise, and the reply it was told to give, empty until then, and holds the
+     * requests it takes while it is told to hold.
      */
     static final class Partner implements SendPartner {
         final HttpServer server;
