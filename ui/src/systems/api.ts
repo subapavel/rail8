@@ -99,8 +99,11 @@ export interface SystemsApi {
   createPartner(partner: { name: string; description: string | null }): Promise<void>;
   /** Renames, describes, and for a system moves, the object `key` of `kind`. */
   name(kind: NamedKind, key: string, naming: Naming): Promise<void>;
-  /** Creates the system `key` that a flow uses and the environment lacks, as a draft with its name and instance name. */
-  saveSystem(key: string, draft: { expect: string; name: string; instanceName: string }): Promise<void>;
+  /**
+   * Creates the system `key` that a flow uses and the environment lacks, as a draft with its name and instance name, and
+   * under the partner of the key `partner`, when it has one.
+   */
+  saveSystem(key: string, draft: { expect: string; name: string; instanceName: string; partner?: string }): Promise<void>;
   /** Creates the connection `key` that a flow uses and the environment lacks, as a draft of its adapter with its name and no value yet. */
   saveConnection(key: string, draft: { expect: string; name: string; adapter: string }): Promise<void>;
 }
