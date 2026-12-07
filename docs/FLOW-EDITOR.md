@@ -336,7 +336,14 @@ preview and markers are local to the open editor. Preparing an input does not ex
   hidden while the node says the adapter does not receive in rounds and the flow sets no schedule, and
   for a schedule written by its times (`at`, `zone`), which is kept as the file holds it. A
   problem marks an adapter the node does not have or that does not connect that way, and a connection
-  of another adapter, once the node and the environment's connections could be read.
+  of another adapter, once the node and the environment's connections could be read. The sender's and
+  each `to`'s `settings` are the fields of the adapter's flow form for that direction, as the node
+  describes it, in the UI's language: a field shown only for some value of another is hidden until it
+  has one, and the fields and the form's rules are judged as the node judges them. The keys no field
+  describes stay in a raw editor of their own, each marked as a problem. While the node's description
+  is not known, or the adapter's flow form describes nothing, the settings are one raw editor. The UI
+  calls the platform's adapters `direct`, `http` and `sftp` by titles of its own ("Direct call",
+  "HTTP", "SFTP"), and any other adapter by its scheme.
 - **`filter`.** A node with a `next` edge down and an `ends` edge to an end node beside it.
 - **`split`.** An `each` edge into a frame around the rest of its list, titled "each part of <xpath>".
   A split inside a process also frames the rest of each list that calls that process.
