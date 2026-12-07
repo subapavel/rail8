@@ -145,6 +145,26 @@ const known: Timeline = {
   ],
 };
 
+/**
+ * Run through processes the flow calls, one inside another, as the node records their steps, `<call>/<step>`: step 1
+ * validated in the process check, step 2 ran there without a record, and step 3 failed in the process customer, which
+ * the process enrich calls.
+ */
+const inProcesses: Timeline = {
+  id: 'm-13',
+  flow: 'demo/orders',
+  attemptsStartAt: 'arrival',
+  runs: {
+    ...runsNow([1]),
+    steps: ['ingress', 'check/validate', 'check/normalize', 'enrich/customer/lookup'].map((name, n) => ({ step: n, name, recording: { level: 'ends', payload: 'keep' } })),
+  },
+  steps: [
+    step(1, 0, 'ingress', { wallNanos: 0 }),
+    step(1, 1, 'check/validate', { startedAt: '2026-11-17T10:01:00.001Z' }),
+    step(1, 3, 'enrich/customer/lookup', { startedAt: '2026-11-17T10:01:00.010Z', outcome: 'FAILED', error: 'lookup refused' }),
+  ],
+};
+
 /** m-7 as read from a node that now runs another commit of its flow, which none of its attempts ran. */
 const otherVersion: Timeline = { ...known, id: 'm-8', runs: runsNow([]) };
 
@@ -198,7 +218,7 @@ const timedOut: Timeline = {
 
 /** An admin API over the two messages above, listed newest first a page at a time; every call can be replaced in a test. */
 function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
-  const byId = new Map([failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel, timedOut].map((t) => [t.id, t]));
+  const byId = new Map([failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel, timedOut, inProcesses].map((t) => [t.id, t]));
   return {
     list: vi.fn(async (_query: ListQuery, after?: string) =>
       after === undefined
@@ -950,6 +970,35 @@ describe('Messages', () => {
     // the retry ran steps 1 and 2 without recording them, which the flow as the node runs it now names
     expect(await route('m-7', 2)).toEqual(['validate', 'map', 'send']);
     expect(await route('m-5', 1)).toEqual(['Steps 1–2 not recorded', 'send']);
+  });
+
+  test('names a step of a process the flow calls by its own name and the process, outermost first, never as call/step', async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-13');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'm-13' });
+    // one line where there is no room for two: the route, the failure, the timeline
+    const route = panel.getByRole('list', { name: 'Route of attempt 1' });
+    await expect.element(route).toBeVisible();
+    expect(route.getByRole('listitem').elements().map((e) => e.textContent)).toEqual([
+      'validate (in process check)',
+      'normalize (in process check)',
+      'lookup (in process enrich › customer) (failed)',
+    ]);
+    await expect.element(panel.getByText('Step 3 (lookup, in process enrich › customer) of attempt 1 failed')).toBeVisible();
+    const timeline = panel.getByRole('list', { name: 'Timeline of attempt 1' });
+    const validated = timeline.getByRole('listitem', { name: /^Step 1 validate \(in process check\), OK:/ });
+    await expect.element(validated).toBeVisible();
+    expect(validated.element().textContent).toContain('1 validate (in process check)');
+    await expect.element(timeline.getByRole('listitem', { name: /^Step 2 not recorded \(normalize \(in process check\)\), between step 1 and step 3:/ })).toBeVisible();
+    // two lines in the tables: the step's own name, and beneath it the process
+    for (const table of [panel.getByRole('table', { name: 'Steps of attempt 1' }), panel.getByRole('table', { name: 'Payloads' })]) {
+      await expect.element(table.getByRole('cell', { name: 'validate in process check', exact: true })).toBeVisible();
+      await expect.element(table.getByText('in process check', { exact: true })).toBeVisible();
+      await expect.element(table.getByRole('cell', { name: 'lookup in process enrich › customer', exact: true })).toBeVisible();
+    }
+    const text = panel.element().textContent ?? '';
+    for (const recorded of ['check/', 'enrich/', 'customer/']) expect(text).not.toContain(recorded);
   });
 
   test('marks Messages in the menu while a message is shown', async () => {

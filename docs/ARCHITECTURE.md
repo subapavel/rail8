@@ -1418,7 +1418,10 @@ attempts. Nothing else is said of the steps before an attempt's first recorded s
 after its parent's step. With the flow as the node runs it now, a line names its steps after the arrival and its
 recording, and which attempts ran that version when not all did; the steps not recorded by an attempt that ran it are
 named, and the recording that left them out too when they run under the flow's own. The Payloads card lists the payload after every step; a kept one opens
-in its row (its first MiB), read only then, and its size in the step's row opens it there too. When the
+in its row (its first MiB), read only then, and its size in the step's row opens it there too. A step of a process
+the flow calls, recorded as `<call>/<step>`, shows by its own name: in the tables with "in process <call>" beneath it,
+and on one line, in the route, the error above the cards and the timeline, as "<step> (in process <call>)"; the calls of
+processes run inside each other are named outermost first, as "in process enrich › customer". When the
 latest attempt failed, its error is shown above the cards and the header offers Restart
 (`POST /admin/dlq/{id}/retry`).
 
