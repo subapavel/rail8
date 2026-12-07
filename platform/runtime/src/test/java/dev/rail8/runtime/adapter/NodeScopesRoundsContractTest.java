@@ -21,6 +21,7 @@ class NodeScopesRoundsContractTest extends AdapterContract {
 
     static final Field<String> FOLDER = Field.text("folder", "Folder", "The folder each round reads.").required().in();
     static final Description POLLED = Description.of("polled", Adapter.API)
+            .title("Polled")
             .forms(new Forms(Settings.NONE, Settings.of(FOLDER), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
             .receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY))
             .build();

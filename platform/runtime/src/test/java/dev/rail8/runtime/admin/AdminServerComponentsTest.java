@@ -71,9 +71,11 @@ import static dev.rail8.runtime.admin.AdminServerDeployTest.assertJson;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * {@code GET /admin/components} lists every component the node serves, sorted by scheme, each with its HTTP prefix, the exchange
- * an adapter's receive side takes, and its forms as {@code settings} (format 2: the reach of each direction, both forms, their text keys), after the node's environment and the origin senders call its HTTP port at: 200
- * {@code {environment, httpOrigin, items:[{scheme, httpPrefix, receiveExchange, receiveMode, settings}]}}. It needs the token like every {@code /admin/*} route.
+ * {@code GET /admin/components} lists every component the node serves, sorted by scheme, each with its title and the key of its
+ * translations, its HTTP prefix, the exchange an adapter's receive side takes, and its forms as {@code settings} (format 2: the
+ * reach of each direction, both forms, their text keys), after the node's environment and the origin senders call its HTTP port
+ * at: 200 {@code {environment, httpOrigin, items:[{scheme, title, titleKey, httpPrefix, receiveExchange, receiveMode, settings}]}}.
+ * It needs the token like every {@code /admin/*} route.
  */
 class AdminServerComponentsTest {
 
@@ -212,7 +214,7 @@ class AdminServerComponentsTest {
         assertJson(200, listed, "GET /admin/components");
         JsonObject expected = new JsonObject("""
                 {"environment": "dev", "httpOrigin": null, "items": [
-                  {"scheme": "drop", "httpPrefix": null, "receiveExchange": null, "receiveMode": null, "settings": {"format": 2, "reach": {"in": "connection"},
+                  {"scheme": "drop", "title": null, "titleKey": null, "httpPrefix": null, "receiveExchange": null, "receiveMode": null, "settings": {"format": 2, "reach": {"in": "connection"},
                     "described": {"connection": true, "flow": true},
                     "tabs": [{"id": "general", "label": "General", "labelKey": "rail8.tab.general", "common": true},
                              {"id": "polling", "label": "Polling", "labelKey": "drop.tab.polling", "common": false},
@@ -237,7 +239,7 @@ class AdminServerComponentsTest {
                        "helpKey": "drop.field.moveTo.help", "tab": "polling", "required": true, "directions": ["in"],
                        "visibleWhen": {"field": "afterSuccess", "values": ["move"]}}],
                     "rules": [{"kind": "exactlyOne", "fields": ["password", "privateKey"]}]}},
-                  {"scheme": "rec", "httpPrefix": null, "receiveExchange": null, "receiveMode": null, "settings": {"format": 2, "reach": {"in": "connection", "out": "connection"},
+                  {"scheme": "rec", "title": null, "titleKey": null, "httpPrefix": null, "receiveExchange": null, "receiveMode": null, "settings": {"format": 2, "reach": {"in": "connection", "out": "connection"},
                     "described": {"connection": false, "flow": true},
                     "tabs": [{"id": "general", "label": "General", "labelKey": "rail8.tab.general", "common": true},
                              {"id": "retry", "label": "Retry", "labelKey": "rail8.tab.retry", "common": true},
@@ -248,7 +250,7 @@ class AdminServerComponentsTest {
         JsonObject rec = expected.getJsonArray("items").getJsonObject(1).getJsonObject("settings");
         JsonObject recForms = new JsonObject(Doors.FORMS.toJson(Doors.SCHEME));
         rec.put("flow", recForms.getJsonArray("flow")).put("rules", recForms.getJsonArray("rules"));
-        expected.getJsonArray("items").add(new JsonObject().put("scheme", "web").put("httpPrefix", "/web").putNull("receiveExchange").putNull("receiveMode")
+        expected.getJsonArray("items").add(new JsonObject().put("scheme", "web").putNull("title").putNull("titleKey").put("httpPrefix", "/web").putNull("receiveExchange").putNull("receiveMode")
                 .put("settings", new JsonObject(Web.FORMS.toJson("web"))));
         assertEquals(expected, listed.json(), "sorted by scheme, each with its prefix and its forms");
         assertEquals("web.field.address.label", listed.json().getJsonArray("items").getJsonObject(2).getJsonObject("settings")
@@ -265,10 +267,17 @@ class AdminServerComponentsTest {
      * never begun. A side that does not listen holds its topic as its place.
      */
     AdapterComponent receiving(String type, Mode mode, Exchange exchange) {
+        return receiving(type, mode, exchange, Optional.empty());
+    }
+
+    /** An adapter as {@link #receiving(String, Mode, Exchange)} makes, titled {@code title} when it is given. */
+    AdapterComponent receiving(String type, Mode mode, Exchange exchange, Optional<String> title) {
         Field<String> topic = Field.text("topic", "Topic", "What it hears.").in();
         ReceiveSide side = ReceiveSide.of(mode, exchange);
-        Description description = Description.of(type, Adapter.API).forms(new Forms(Settings.NONE, Settings.of(topic),
-                Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))).receive(mode == Mode.LISTENS ? side : side.place(topic)).build();
+        Description.Builder builder = Description.of(type, Adapter.API).forms(new Forms(Settings.NONE, Settings.of(topic),
+                Map.of(Direction.IN, Forms.Reach.NO_CONNECTION))).receive(mode == Mode.LISTENS ? side : side.place(topic)).phrase("cut", "the call was cut");
+        title.ifPresent(builder::title);
+        Description description = builder.build();
         Receives adapter = new Receives() {
             @Override public Description describe() { return description; }
             @Override public Receive receive(InputScope input) { return (Receive.Listener) Future::succeededFuture; }
@@ -320,6 +329,27 @@ class AdminServerComponentsTest {
         assertEquals(expected, modes);
     }
 
+    /**
+     * Each adapter is listed with its English title and the key its translations are under, {@code <type>.title}; an adapter
+     * without a title and a legacy component with null for both. Its phrases are not listed.
+     */
+    @Test
+    void eachAdapterIsListedWithItsTitleAndItsKey() throws Exception {
+        wire(Map.of(), Map.of("ftp", receiving("ftp", Mode.LISTENS, Exchange.ONE_WAY, Optional.of("FTP server")),
+                "bare", receiving("bare", Mode.LISTENS, Exchange.ONE_WAY)));
+        int port = server.start(vertx).await(10, TimeUnit.SECONDS);
+        Map<String, JsonObject> items = new TreeMap<>();
+        get(port, "Bearer " + TOKEN).json().getJsonArray("items").forEach(item -> items.put(((JsonObject) item).getString("scheme"), (JsonObject) item));
+        assertEquals("FTP server", items.get("ftp").getString("title"));
+        assertEquals("ftp.title", items.get("ftp").getString("titleKey"));
+        for (String untitled : List.of("bare", "drop", "rec", "web")) {
+            assertEquals(null, items.get(untitled).getValue("title", "absent"), untitled);
+            assertEquals(null, items.get(untitled).getValue("titleKey", "absent"), untitled);
+        }
+        assertEquals(List.of("scheme", "title", "titleKey", "httpPrefix", "receiveExchange", "receiveMode", "settings"),
+                List.copyOf(items.get("ftp").fieldNames()), "no phrases");
+    }
+
     /** An advertised origin, {@code RAIL8_HTTP_ORIGIN}, is told as set; a component's prefix does not depend on it. */
     @Test
     void theAdvertisedOriginIsTold() throws Exception {
@@ -358,15 +388,23 @@ class AdminServerComponentsTest {
         assertEquals("Allgemein", platform.json().getString("rail8.tab.general"));
     }
 
+    /** A key the component does not declare is left out of its translations alone: {@code de.json}'s other key is served. */
+    @Test
+    void aKeyNotDeclaredIsLeftOutAndTheRestServed() throws Exception {
+        int port = server.start(vertx).await(10, TimeUnit.SECONDS);
+        Answer de = get(port, "/admin/components/drop/texts/de", "Bearer " + TOKEN);
+        assertJson(200, de, "GET /admin/components/drop/texts/de");
+        assertEquals(new JsonObject().put("drop.field.host.label", "Server"), de.json());
+    }
+
     /**
-     * 404 for a language the jar lacks, for one whose file is left out (its {@code de.json} holds a key {@code drop} does not
-     * declare), and for a scheme the node has no component of; 400 for a language that is not one, a path included.
+     * 404 for a language the jar lacks and for a scheme the node has no component of; 400 for a language that is not one, a path
+     * included.
      */
     @Test
     void aMissingLanguageOrSchemeIs404AndALanguageThatIsNoneIs400() throws Exception {
         int port = server.start(vertx).await(10, TimeUnit.SECONDS);
         assertCode(404, "no-texts", get(port, "/admin/components/drop/texts/ru", "Bearer " + TOKEN), "a language the jar lacks");
-        assertCode(404, "no-texts", get(port, "/admin/components/drop/texts/de", "Bearer " + TOKEN), "a file left out");
         assertCode(404, "no-texts", get(port, "/admin/components/nobody/texts/cs", "Bearer " + TOKEN), "an unknown scheme");
         assertEquals("drop", get(port, "Bearer " + TOKEN).json().getJsonArray("items").getJsonObject(0).getString("scheme"), "drop still loads");
         assertCode(400, "bad-request", get(port, "/admin/components/drop/texts/cz_CZ", "Bearer " + TOKEN), "cz_CZ");

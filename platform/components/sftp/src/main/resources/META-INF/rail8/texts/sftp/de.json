@@ -1,4 +1,5 @@
 {
+  "sftp.title": "SFTP",
   "sftp.tab.polling": "Abruf",
   "sftp.field.host.label": "Host",
   "sftp.field.host.help": "Name oder Adresse des Servers.",

@@ -29,6 +29,7 @@ import dev.rail8.api.settings.Direction
 import dev.rail8.api.settings.Field
 import dev.rail8.api.settings.Forms
 import dev.rail8.api.settings.Settings
+import dev.rail8.api.text.Ref
 import io.vertx.core.AsyncResult
 import io.vertx.core.Future
 import io.vertx.core.MultiMap
@@ -105,16 +106,19 @@ class WebhookAdapter : Receives, Sends {
                 mapOf(Direction.IN to Forms.Reach.NO_CONNECTION, Direction.OUT to Forms.Reach.CONNECTION))
 
         /**
-         * What the adapter is: its forms, a receive side that listens on the node's HTTP port, takes a message one way or
-         * answers it with the flow's reply, and is handed what its callers present there; and a send side whose sends end
-         * one way or with a reply, limited per partner by the connection's URL.
+         * What the adapter is: its title, the name people read for it; its forms; a receive side that listens on the node's
+         * HTTP port, takes a message one way or answers it with the flow's reply, and is handed what its callers present there;
+         * a send side whose sends end one way or with a reply, limited per partner by the connection's URL; and the phrases it
+         * says, each a code and its English template, which its texts files translate under `webhook.phrase.<code>`.
          */
         @JvmField
         val DESCRIPTION: Description = Description.of(TYPE, Adapter.API)
+                .title("Webhook")
                 .forms(FORMS)
                 .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).onNodePort()
                         .presents(CredentialKind.BASIC, CredentialKind.API_KEY, CredentialKind.OAUTH2, CredentialKind.CERTIFICATE))
                 .send(SendSide.of(Exchange.BOTH).target(URL))
+                .phrase("status-from", "HTTP {status} from {connection}")
                 .build()
 
         /** Headers that describe one connection, never copied from a message to a request or a response, or back. */
@@ -272,7 +276,7 @@ class WebhookAdapter : Receives, Sends {
             }
             if (status / 100 == 2) return message.reply(headers(res.headers()), out.props(), out.keys(), res)
             val retryable = status == 429 || status / 100 == 5
-            return drain(res).compose { Future.failedFuture(NackException("HTTP $status from $name", retryable)) }
+            return drain(res).compose { Future.failedFuture(NackException(DESCRIPTION.say("status-from", "status", status, "connection", Ref.connection(name)), retryable)) }
         }
 
         /** The response body read to its end and dropped, so the connection can carry the next request. */

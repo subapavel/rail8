@@ -9,6 +9,7 @@ import dev.rail8.api.plugin.HttpIngress;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -21,12 +22,17 @@ import java.util.function.Supplier;
 /**
  * The adapters a node finds ({@link Adapter}, by {@link ServiceLoader}) and the checks they pass when they load: the
  * description answers, matches the class and was built against this node's api; a receive side this node runs; a receive
- * side on the node's HTTP port has the address field and presents what the port reads.
+ * side on the node's HTTP port has the address field and presents what the port reads. A describe that throws, or fails to
+ * link as one built on a newer contract does, refuses the start naming the adapter.
  */
 final class Adapters {
 
     /** The most adapters one jar, or one entry of the plugin directory, may name. */
     static final int MAX_PER_JAR = 256;
+    /** The most types one WARNING of a shared title names. */
+    static final int MAX_NAMED = 16;
+
+    private static final System.Logger LOG = System.getLogger(Adapters.class.getName());
 
     private Adapters() {}
 
@@ -116,6 +122,28 @@ final class Adapters {
             String other = owners.putIfAbsent(f.type(), f.where());
             if (other != null) throw new IllegalArgumentException(f.where() + ": the type " + f.type() + " is " + other + "'s already");
         }
+    }
+
+    /**
+     * Logs, once for this load, what screens cannot show well: one WARNING for each adapter of {@code found} without a title,
+     * naming its type and where it came from, and one for each title two or more of them share, naming at most
+     * {@value #MAX_NAMED} of their types and how many more there are. Neither refuses the start.
+     */
+    static void warn(List<Found> found) {
+        Map<String, List<String>> byTitle = new LinkedHashMap<>();
+        for (Found f : found) {
+            if (f.description().title().isEmpty()) {
+                LOG.log(System.Logger.Level.WARNING, f.where() + " (type " + f.type() + ") declares no title, so screens cannot name it");
+            } else {
+                byTitle.computeIfAbsent(f.description().title().get(), title -> new ArrayList<>()).add(f.type());
+            }
+        }
+        byTitle.forEach((title, types) -> {
+            if (types.size() < 2) return;
+            String more = types.size() > MAX_NAMED ? " and " + (types.size() - MAX_NAMED) + " more" : "";
+            LOG.log(System.Logger.Level.WARNING, "the adapters of types " + String.join(", ", types.subList(0, Math.min(MAX_NAMED, types.size()))) + more
+                    + " share the title '" + title + "', so screens cannot tell them apart");
+        });
     }
 
     /** {@code body} with the thread's context class loader set to {@code loader}; a throw refused, naming the adapter and the call. */

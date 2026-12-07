@@ -1,4 +1,5 @@
 {
+  "webhook.title": "Webhook",
   "webhook.field.url.label": "URL",
   "webhook.field.url.help": "Die URL, an die jede Nachricht gesendet wird, etwa https://partner.example/hook. Ohne Benutzernamen und Passwort.",
   "webhook.field.timeoutMs.label": "Zeitlimit (ms)",
@@ -6,5 +7,6 @@
   "webhook.field.address.label": "Adresse",
   "webhook.field.address.help": "Der Pfad unter dem Präfix des Adapters am HTTP-Port des Knotens, den ein Sender aufruft, etwa /orders; er muss genau übereinstimmen.",
   "webhook.field.path.label": "Pfad",
-  "webhook.field.path.help": "Der Pfad, der für die Nachrichten dieses Flows an die URL angehängt wird, etwa /orders; ohne ihn wird an die URL selbst gesendet."
+  "webhook.field.path.help": "Der Pfad, der für die Nachrichten dieses Flows an die URL angehängt wird, etwa /orders; ohne ihn wird an die URL selbst gesendet.",
+  "webhook.phrase.status-from": "HTTP {status} von {connection}"
 }

@@ -935,6 +935,11 @@ public final class Deployments {
         return components.get(scheme) instanceof AdapterComponent adapter ? adapter.description().receive().map(ReceiveSide::exchange) : Optional.empty();
     }
 
+    /** The English title of the adapter of {@code scheme}; empty for an adapter without one, a legacy component, and no component. */
+    public Optional<String> title(String scheme) {
+        return components.get(scheme) instanceof AdapterComponent adapter ? adapter.description().title() : Optional.empty();
+    }
+
     /**
      * How the receive side of the adapter of {@code scheme} takes messages, which decides whether a flow on it gives a schedule;
      * empty for a legacy component, for an adapter that does not receive, and for no component.

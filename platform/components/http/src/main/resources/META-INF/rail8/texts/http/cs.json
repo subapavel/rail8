@@ -1,4 +1,5 @@
 {
+  "http.title": "HTTP",
   "http.field.url.label": "URL",
   "http.field.url.help": "URL http nebo https, na kterou se posílají požadavky: schéma, hostitel, port a předpona cesty, například https://partner.example/api. Bez uživatelského jména a hesla.",
   "http.field.timeoutMs.label": "Časový limit (ms)",

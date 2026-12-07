@@ -1,4 +1,5 @@
 {
+  "http.title": "HTTP",
   "http.field.url.label": "URL",
   "http.field.url.help": "URL http или https, на который отправляются запросы: схема, хост, порт и префикс пути, например https://partner.example/api. Без имени пользователя и пароля.",
   "http.field.timeoutMs.label": "Тайм-аут (мс)",
