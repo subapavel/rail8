@@ -6,6 +6,8 @@ import { useText, type Texts } from '../../language';
 import { ReadSpinner } from '../../ReadSpinner';
 import { contextOf, surveyOf } from '../files/flowContext';
 import type { FlowsApi } from './api';
+import { adapterTextsOf } from './adapterForm';
+import { ENGLISH, type ComponentTexts, type TextBundle } from '../componentTexts';
 import { flowChanges, type FlowChanges, type SettingChange, type StepChange } from './changes';
 import { FlowCanvas } from './FlowCanvas';
 import { readFlow } from './flowYaml';
@@ -20,6 +22,8 @@ export interface FlowChangeProps {
   path: string;
   before: Side | null;
   after: Side | null;
+  /** The translations of the texts of the component of `scheme` into `language`: null when the node has none. */
+  componentTexts: (scheme: string, language: string) => Promise<TextBundle | null>;
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -115,11 +119,12 @@ function linesOf({ t }: Texts, changes: FlowChanges, drawnIsOlder: boolean): Lin
  * token; the removed steps are listed beside it, each with the step it followed; the list of changes is under it, and
  * choosing a line selects its step. An added flow is drawn all as added, and a deleted one as the older version's
  * picture, marked deleted. Each version is drawn in the context of its own revision. A change of comments or
- * formatting only says so, and a version that cannot be drawn shows its diagnostics.
+ * formatting only says so, and a version that cannot be drawn shows its diagnostics. Its adapters are named by their
+ * titles, translated once their texts are read through `componentTexts`.
  */
-export function FlowChange({ api, path, before, after }: FlowChangeProps) {
+export function FlowChange({ api, path, before, after, componentTexts }: FlowChangeProps) {
   const texts = useText();
-  const { t, rich } = texts;
+  const { t, rich, language } = texts;
   const changes = useMemo(() => flowChanges(before?.text ?? null, after?.text ?? null), [before, after]);
   const drawn = changes.status === 'deleted' ? before : after;
   const [context, setContext] = useState<{ side: Side; context: FlowContext } | { side: Side; failed: string } | null>(null);
@@ -138,6 +143,16 @@ export function FlowChange({ api, path, before, after }: FlowChangeProps) {
     };
   }, [api, path, drawn, shows]);
 
+  const ingress = context !== null && 'context' in context ? context.context.ingress : undefined;
+  const [translations, setTranslations] = useState<ComponentTexts>(ENGLISH);
+  useEffect(() => {
+    let current = true;
+    void adapterTextsOf(ingress, language, componentTexts).then((found) => current && setTranslations(found));
+    return () => {
+      current = false;
+    };
+  }, [ingress, language, componentTexts]);
+
   const marks = useMemo(
     () =>
       new Map(changes.status === 'deleted' ? [] : changes.steps.flatMap((s) => (s.status === 'removed' ? [] : [[pointer(s.path), s.status === 'added' ? 'added' : 'changed'] as const]))),
@@ -148,7 +163,10 @@ export function FlowChange({ api, path, before, after }: FlowChangeProps) {
     const named = read?.kind === 'flow' ? read.value.title : undefined;
     return typeof named === 'string' && named.trim() !== '' ? named : t('flows.untitled');
   }, [drawn, t]);
-  const picture = useMemo(() => (context !== null && 'context' in context && drawn !== null ? view(drawn.text, context.context, texts) : null), [context, drawn, texts]);
+  const picture = useMemo(
+    () => (context !== null && 'context' in context && drawn !== null ? view(drawn.text, { ...context.context, adapterTexts: translations }, texts) : null),
+    [context, drawn, texts, translations],
+  );
 
   if (changes.status === 'same') return <Typography.Text type="secondary">{t('endpoints.change.none')}</Typography.Text>;
   if (changes.status === 'formatting') return <Typography.Text>{t('endpoints.change.formatting')}</Typography.Text>;

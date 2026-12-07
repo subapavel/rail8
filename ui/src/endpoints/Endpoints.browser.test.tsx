@@ -87,11 +87,12 @@ const components: NodeComponents = {
   environment: 'dev',
   httpOrigin: 'http://localhost:8080',
   items: [
-    { scheme: 'drop', httpPrefix: null, settings: drop },
-    { scheme: 'raw', httpPrefix: null, settings: { format: 2, reach: { in: 'connection', out: 'connection' }, described: { connection: false, flow: false }, tabs: drop.tabs.filter((t) => t.common), connection: [], flow: [], rules: [] } },
-    { scheme: 'web', httpPrefix: '/http', settings: web },
-    { scheme: 'http', httpPrefix: '/http', settings: HTTP_FORMS },
-    { scheme: 'sftp', httpPrefix: null, settings: SFTP_FORMS },
+    { scheme: 'drop', title: 'Drop box', titleKey: 'drop.title', httpPrefix: null, settings: drop },
+    // a component that gives no title
+    { scheme: 'raw', title: null, titleKey: null, httpPrefix: null, settings: { format: 2, reach: { in: 'connection', out: 'connection' }, described: { connection: false, flow: false }, tabs: drop.tabs.filter((t) => t.common), connection: [], flow: [], rules: [] } },
+    { scheme: 'web', title: 'Web hook', titleKey: 'web.title', httpPrefix: '/http', settings: web },
+    { scheme: 'http', title: 'HTTP', titleKey: 'http.title', httpPrefix: '/http', settings: HTTP_FORMS },
+    { scheme: 'sftp', title: 'SFTP', titleKey: 'sftp.title', httpPrefix: null, settings: SFTP_FORMS },
   ],
 };
 
@@ -160,7 +161,9 @@ describe('Endpoints', () => {
     await open(fakeApi());
     const tags = page.getByRole('group', { name: 'Endpoint' });
     await expect.element(tags.getByText('Receives', { exact: true })).toBeVisible();
+    await expect.element(tags.getByText('Drop box', { exact: true })).toBeVisible();
     expect(tags.getByText('in', { exact: true }).elements()).toHaveLength(0);
+    expect(tags.getByText('drop', { exact: true }).elements()).toHaveLength(0);
     expect(text('demo/endpoints/inbox.yaml').elements()).toHaveLength(0);
     for (const name of ['General', 'Polling', 'Retry', 'Recording', 'Security']) await expect.element(settingsTab(name)).toBeVisible();
     await expect.element(field('Host')).toHaveValue('sftp');
@@ -376,8 +379,21 @@ describe('Endpoints', () => {
   test('an endpoint of a direction its component does not serve shows its settings as written, with a warning', async () => {
     const files: EndpointFile = { ...inbox, id: 'files-out', path: 'demo/endpoints/files-out.yaml', scheme: 'sftp', direction: 'out', config: { host: 'sftp' }, environments: [] };
     await open(fakeApi([files]), 'files-out');
-    await expect.element(text('The sftp adapter does not serve out endpoints.')).toBeVisible();
+    await expect.element(text("The adapter 'SFTP' does not serve out endpoints.")).toBeVisible();
     await expect.element(field('Settings')).toHaveValue('{\n  "host": "sftp"\n}');
+  });
+
+  test('names an adapter without a title, and one the node does not have, in words, never by its scheme', async () => {
+    const raw: EndpointFile = { ...inbox, id: 'raw-in', path: 'demo/endpoints/raw.yaml', scheme: 'raw', environments: [], config: { a: 1 } };
+    const mail: EndpointFile = { ...inbox, id: 'mail-in', path: 'demo/endpoints/mail.yaml', scheme: 'mail', environments: [], config: { a: 1 } };
+    await open(fakeApi([raw, mail]), 'raw-in');
+    const tags = page.getByRole('group', { name: 'Endpoint' });
+    await expect.element(tags.getByText('An adapter without a name', { exact: true })).toBeVisible();
+    await button('mail-in').click();
+    await expect.element(page.getByRole('heading', { name: 'mail-in', level: 1 })).toBeVisible();
+    await expect.element(tags.getByText('An adapter this node does not have', { exact: true })).toBeVisible();
+    await expect.element(text("The node does not have the endpoint's adapter.")).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/\b(raw|mail)\b(?!-in)/);
   });
 
   test("without the component's description the options are shown as JSON, read-only, with the reason", async () => {
@@ -490,6 +506,7 @@ const partner: EndpointFile = {
 /** The sftp adapter's Czech, short of the texts of its port, and the platform's Czech short of its retry tab. */
 const CZECH: Record<string, Record<string, string>> = {
   sftp: {
+    'sftp.title': 'Soubory přes SFTP',
     'sftp.tab.polling': 'Dotazování',
     'sftp.field.host.label': 'Hostitel',
     'sftp.field.host.help': 'Název nebo adresa serveru.',
@@ -519,6 +536,7 @@ describe("an adapter's form in Czech", () => {
     await openInCzech(fakeApi([partner], { texts }));
     for (const name of ['Obecné', 'Dotazování', 'Retry', 'Záznam', 'Zabezpečení']) await expect.element(settingsTab(name)).toBeVisible();
     await expect.element(field('Hostitel')).toHaveValue('files.example');
+    await expect.element(page.getByRole('group', { name: 'Koncový bod' }).getByText('Soubory přes SFTP', { exact: true })).toBeVisible();
     await expect.element(text('Název nebo adresa serveru.')).toBeVisible();
     await expect.element(field('Port')).toHaveAttribute('placeholder', 'Výchozí: 22');
     await expect.element(text("The server's port.")).toBeVisible();

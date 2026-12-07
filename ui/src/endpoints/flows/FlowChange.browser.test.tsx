@@ -2,7 +2,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import type { Artifact, Side } from '../../artifacts';
+import { chooseLanguage } from '../../language';
 import { Rail8Theme } from '../../theme';
+import { NAMES } from '../fake/forms';
 import type { FlowsApi } from './api';
 import { FlowChange } from './FlowChange';
 
@@ -29,7 +31,7 @@ function side(rev: string, text: string, files: Record<string, string> = {}): Si
   return { rev, text, artifacts: async () => artifacts, read: async (path) => files[path] ?? null };
 }
 
-/** The flow screen's server with no other flow on disk, and a node that serves no step types of its own. */
+/** The flow screen's server with no other flow on disk, and a node that serves no step types of its own and the platform's adapters. */
 const api: FlowsApi = {
   list: async () => ({ configured: true, editable: true, items: [], truncated: false }),
   read: async () => {
@@ -42,11 +44,14 @@ const api: FlowsApi = {
     throw new Error('read-only');
   },
   steps: async () => [],
-  ingress: async () => undefined,
+  ingress: async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, names: NAMES }),
   systems: async () => [],
 };
 
 const ENDPOINTS = { 'orders/endpoints/orders-in.yaml': endpoint('orders-in', 'in'), 'orders/endpoints/partner.yaml': endpoint('partner', 'out') };
+
+/** The Czech title of the direct adapter, the only translation the node has. */
+const czech = async (scheme: string, language: string) => (scheme === 'direct' && language === 'cs' ? { 'direct.title': 'Přímé volání' } : null);
 
 let root: Root | undefined;
 
@@ -55,13 +60,14 @@ function draw(before: Side | null, after: Side | null) {
   host.style.width = '1100px';
   document.body.append(host);
   root = createRoot(host);
-  root.render(<Rail8Theme>{() => <FlowChange api={api} path={PATH} before={before} after={after} />}</Rail8Theme>);
+  root.render(<Rail8Theme>{() => <FlowChange api={api} path={PATH} before={before} after={after} componentTexts={czech} />}</Rail8Theme>);
 }
 
 const tile = (name: string) => page.getByRole('button', { name: `Inspect ${name}`, exact: true });
 const lines = () => page.getByRole('table', { name: `Changes of ${PATH}` });
 
 afterEach(() => {
+  chooseLanguage('en');
   root?.unmount();
   root = undefined;
   document.body.innerHTML = '';
@@ -88,6 +94,15 @@ describe('the readable change of a flow', () => {
     await expect.element(lines().getByRole('row').filter({ hasText: 'shape' })).toHaveTextContent('Removedshape in steps, after normalize');
     await expect.element(lines().getByRole('row').filter({ hasText: 'tidy' })).toHaveTextContent('Movedtidy in steps');
     await expect.element(lines().getByRole('row').filter({ hasText: 'shape' }).getByRole('button')).not.toBeInTheDocument();
+  });
+
+  test("names the flow's adapters by their titles in the language shown", async () => {
+    const named = (to: string) => `schemaVersion: 2\nkind: flow\ntitle: Orders\nid: orders\nfrom: { adapter: direct, settings: { address: /orders } }\nsteps:\n  - { type: to, name: send, adapter: ${to} }\n`;
+    draw(side(COMMIT, named('sftp')), side('work', named('http')));
+    await expect.element(page.getByText('Direct call · /orders', { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText('Direct call', { exact: true })).toBeInTheDocument();
+    chooseLanguage('cs');
+    await expect.element(page.getByText('Přímé volání · /orders', { exact: true })).toBeInTheDocument();
   });
 
   test('offers no simulation markers: the picture is read-only', async () => {

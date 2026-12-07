@@ -41,11 +41,14 @@ export type ReceiveMode = 'listens' | 'connection' | 'rounds';
 
 /**
  * A component the node serves, with the path its in endpoints are served under on the node's HTTP port, if any, how it
- * receives (null for a legacy component and an adapter that does not receive; absent from a node that does not tell), and its
- * two forms.
+ * receives (null for a legacy component and an adapter that does not receive; absent from a node that does not tell), its
+ * two forms, and its title in English and that title's key among its texts (null for a component that gives no title;
+ * absent from a node that does not tell).
  */
 export interface ComponentSettings {
   scheme: string;
+  title?: string | null;
+  titleKey?: string | null;
   httpPrefix: string | null;
   receiveMode?: ReceiveMode | null;
   settings: ComponentForms;

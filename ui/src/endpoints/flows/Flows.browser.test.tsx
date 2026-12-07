@@ -8,7 +8,7 @@ import { Shell } from '../../Shell';
 import { useWorkingFiles, type WorkingFiles } from '../../workingFiles';
 import type { EndpointFile, EndpointItem, EndpointsApi } from '../api';
 import { filesScreen } from '../fake/files';
-import { DIRECT_FORMS, HTTP_FORMS, SFTP_FORMS } from '../fake/forms';
+import { DIRECT_FORMS, HTTP_FORMS, NAMES, SFTP_FORMS } from '../fake/forms';
 import { flowTab } from '../screen';
 import { FlowsError, type FlowFile, type FlowsApi } from './api';
 import { NewFlow } from './NewFlow';
@@ -764,7 +764,7 @@ describe('Editing a flow', () => {
       { key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
       { key: 'billing', name: 'billing', partner: null, connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
     ]);
-    const ingress = vi.fn(async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: { sftp: 'rounds' as const }, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] } }));
+    const ingress = vi.fn(async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: { sftp: 'rounds' as const }, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] }, names: NAMES }));
     const flows = fakeFlows({ 'demo/flows/sftp-invoice.yaml': sftpInvoice }, { systems, ingress });
     const endpoints = fakeEndpoints();
     render(flows, endpoints);
@@ -847,7 +847,7 @@ steps:
       { key: 'crm', name: 'CRM', partner: null, connections: [{ key: 'crm/api', name: 'API', adapter: 'http', state: 'mocked' }] },
       { key: 'shop', name: 'Shop', partner: null, connections: [{ key: 'shop/orders', name: 'Orders', adapter: 'http', state: 'stopped' }] },
     ]);
-    const ingress = vi.fn(async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http'], out: ['http'] } }));
+    const ingress = vi.fn(async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http'], out: ['http'] }, names: NAMES }));
     const flows = fakeFlows({ 'demo/flows/invoice.yaml': named }, { systems, ingress });
     await open(flows);
     // the connection the environment lacks is marked in words on the canvas
@@ -880,7 +880,9 @@ steps:
       httpOrigin: null,
       prefixes: {},
       modes: { sftp: 'rounds' as const },
-      adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] },
+      adapters: { in: ['http', 'mailbox', 'sftp'], out: ['direct', 'http'] },
+      // a plugin's adapter that gives no title receives too
+      names: new Map([...NAMES, ['mailbox', { title: null, titleKey: null }]]),
       forms: { http: HTTP_FORMS, sftp: SFTP_FORMS, direct: DIRECT_FORMS },
     });
 
@@ -930,6 +932,27 @@ steps:
       await expect.element(properties.getByRole('textbox', { name: 'Adresář', exact: true })).toHaveValue('/inbox');
       await expect.element(properties.getByRole('textbox', { name: 'File names', exact: true })).toBeVisible();
       expect(texts).toHaveBeenCalledWith('sftp', 'cs');
+    });
+
+    test('name each adapter by its title, sorted, one without a title last, and one the node does not have in words, never by its scheme', async () => {
+      const text = sftpInvoice.replace('adapter: sftp\n  connection: billing/sftp\n', 'adapter: mailbox\n').replace('adapter: http\n    connection: acme/erp/rest\n', 'adapter: ftp\n');
+      render(fakeFlows({ 'demo/flows/sftp-invoice.yaml': text }, { ingress, systems }));
+      await button('sftp-invoice').click();
+      await button('Edit').click();
+      await canvas().getByRole('button', { name: 'Inspect An adapter without a name' }).click();
+      const properties = page.getByRole('region', { name: 'Flow properties' });
+      const adapter = properties.getByRole('combobox', { name: 'Sender adapter', exact: true });
+      await expect.element(properties.getByTitle('An adapter without a name', { exact: true })).toBeVisible();
+      await expectOptions(adapter, ['HTTP', 'SFTP', 'An adapter without a name']);
+      await nodeOf('partner').click();
+      await expect.element(properties.getByRole('heading', { name: 'partner', level: 2 })).toBeVisible();
+      await expect.element(properties.getByText('Step partner, Receiver adapter: the node does not have this adapter')).toBeVisible();
+      await expect.element(canvas().getByText('An adapter this node does not have', { exact: true })).toBeVisible();
+      expect(document.body.textContent).not.toMatch(/mailbox|\bftp\b/);
+      chooseLanguage('cs');
+      await expect.element(canvas().getByText('Adaptér, který tento uzel nemá', { exact: true })).toBeVisible();
+      await expect.element(canvas().getByText('Adaptér bez názvu', { exact: true })).toBeVisible();
+      expect(document.body.textContent).not.toMatch(/mailbox|\bftp\b/);
     });
   });
 });

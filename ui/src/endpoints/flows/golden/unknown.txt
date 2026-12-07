@@ -1,6 +1,6 @@
 readable: true
 nodes:
-  {"runsAs":[],"runs":0,"defaultName":false,"id":"/from","kind":"from","path":["from"],"label":"http-in","detail":"http","opens":{"endpoint":"demo/endpoints/http-in.yaml"},"width":240,"height":56,"x":152,"y":0}
+  {"runsAs":[],"runs":0,"defaultName":false,"id":"/from","kind":"from","path":["from"],"label":"http-in","detail":"HTTP","opens":{"endpoint":"demo/endpoints/http-in.yaml"},"width":240,"height":56,"x":152,"y":0}
   {"runsAs":["xsd"],"runs":1,"defaultName":true,"id":"/steps/0","kind":"step","path":["steps",0],"label":"xsd","type":"xsd","form":{"path":["steps",0],"fields":["schema"]},"width":240,"height":56,"detail":"flows/invoice.xsd","x":152,"y":96}
   {"runsAs":["mapping"],"runs":1,"defaultName":true,"id":"/steps/1","kind":"step","path":["steps",1],"label":"mapping","type":"mapping","form":{"path":["steps",1],"fields":["mapping"]},"width":240,"height":56,"detail":"flows/invoice.mapping.json","x":152,"y":192}
   {"runsAs":["sign"],"runs":1,"defaultName":true,"id":"/steps/2","kind":"step","path":["steps",2],"label":"sign","type":"sign","form":{"path":["steps",2],"fields":[],"missing":"The node serves no step of the type sign."},"width":240,"height":56,"x":152,"y":288}

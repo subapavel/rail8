@@ -110,15 +110,16 @@ const listed = (kind: 'flow' | 'endpoint', { items }: { items: ({ path: string }
  * writes a flow file and opens it.
  */
 export function flowKinds(flows: FlowsApi, endpoints: EndpointsApi): ArtifactKind[] {
+  const componentTexts = (scheme: string, language: string) => endpoints.texts(scheme, language);
   function FlowFileChange(props: { path: string; before: Side | null; after: Side | null }) {
-    return <FlowChange api={flows} {...props} />;
+    return <FlowChange api={flows} componentTexts={componentTexts} {...props} />;
   }
   function EndpointFileChange(props: { path: string; before: Side | null; after: Side | null }) {
     return <EndpointChange api={endpoints} {...props} />;
   }
   const reads = sharedReads(flows);
   function FlowFilePreview(props: { folder: string; path: string; name: string }) {
-    return <FlowPreview reads={reads} {...props} />;
+    return <FlowPreview reads={reads} componentTexts={componentTexts} {...props} />;
   }
   function NewFlowFile({ open, ...props }: NewArtifactProps) {
     return <NewFlow api={flows} endpoints={endpoints} {...props} openFlow={(path, id) => open(flowTab(flows, endpoints, path, id))} />;

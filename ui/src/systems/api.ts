@@ -1,3 +1,5 @@
+import { adapterNames, type AdapterNames } from '../adapterTitles';
+import { bundleLoader, type TextBundle } from '../componentTexts';
 import { currentLanguage, msg, textsIn, type Message } from '../language';
 import { ownRefusalText, refusalOf, refusalText } from '../refusal';
 import { uiFetch } from '../session';
@@ -93,6 +95,10 @@ export class SystemsError extends Error {
 export interface SystemsApi {
   /** Every system of the environment with its connections; rejects with the node's reason when it refuses. */
   list(): Promise<SystemList>;
+  /** How each adapter the node serves names itself, by scheme; rejects when the node does not list them. */
+  adapters(): Promise<AdapterNames>;
+  /** The translations of the texts of the adapter of `scheme` into `language`; null when it has none. */
+  texts(scheme: string, language: string): Promise<TextBundle | null>;
   /** The object `key` of `kind` as a write needs it; one the environment lacks has a name of null and the etag a write that creates it states. */
   read(kind: NamedKind, key: string): Promise<NamedObject>;
   /** Creates a partner; the node makes its key from its name. */
@@ -144,7 +150,10 @@ const base = (kind: NamedKind) => `/admin/config/${kind}s`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The systems of the node's admin API, through `send`, the page's `fetch` by default. */
+/**
+ * The systems of the node's admin API, and its adapters at `/admin/components` with their texts at
+ * `/admin/components/<scheme>/texts/<language>`, each read once while the API lives, through `send`, the page's `fetch` by default.
+ */
 export function httpSystemsApi(send: typeof fetch = uiFetch): SystemsApi {
   return {
     list: async () => {
@@ -158,6 +167,18 @@ export function httpSystemsApi(send: typeof fetch = uiFetch): SystemsApi {
       }
       throw new Error(refusalText(body) ?? textsIn(currentLanguage()).t('frame.node.answered', { status: res.status }));
     },
+    adapters: async () => {
+      const res = await send('/admin/components', { headers: { accept: 'application/json' } });
+      if (!res.ok) throw new Error(textsIn(currentLanguage()).t('frame.node.answered', { status: res.status }));
+      const body = (await res.json()) as { items: { scheme: string; title?: string | null; titleKey?: string | null }[] };
+      return adapterNames(body.items);
+    },
+    texts: bundleLoader(async (url) => {
+      const res = await send(url, { headers: { accept: 'application/json' } });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(textsIn(currentLanguage()).t('frame.node.answered', { status: res.status }));
+      return res.json();
+    }),
     read: async (kind, key) => {
       const res = await send(`${base(kind)}/${key}`, { headers: { accept: 'application/json' } });
       const answer: unknown = await res.json().catch(() => undefined);

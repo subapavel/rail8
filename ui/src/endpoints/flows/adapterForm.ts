@@ -1,14 +1,23 @@
+import { adapterTranslations, titledSchemes } from '../../adapterTitles';
 import type { Texts } from '../../language';
-import { componentText, type ComponentTexts } from '../componentTexts';
+import { componentText, type ComponentTexts, type TextBundle } from '../componentTexts';
 import { exactlyOne, KNOWN_TYPES, problemText, readForm, shownFields, type ComponentForms, type SettingsRule } from '../settings';
 import { checkFields } from './steps';
-import type { FlowProblem, Path, ValueField } from './types';
+import type { FlowIngress, FlowProblem, Path, ValueField } from './types';
 
-/** The adapters of the platform that the UI calls by a title of its own; any other is called by its scheme. */
-const TITLED = new Set(['direct', 'http', 'sftp']);
-
-/** What people call the adapter of `scheme`, in `texts`' language: the title the UI gives it, else its scheme. */
-export const adapterTitle = ({ t }: Texts, scheme: string): string => (TITLED.has(scheme) ? t(`flows.adapter.${scheme}`) : scheme);
+/**
+ * The translations into `language` of the texts of each adapter of `ingress` that has a title or describes a flow form,
+ * each asked of `load`; English when `language` is, or the node was not asked. A bundle that cannot be had leaves that
+ * adapter's texts in English.
+ */
+export async function adapterTextsOf(
+  ingress: FlowIngress | undefined,
+  language: string,
+  load: (scheme: string, language: string) => Promise<TextBundle | null>,
+): Promise<ComponentTexts> {
+  const described = Object.entries(ingress?.forms ?? {}).flatMap(([scheme, forms]) => (forms.described.flow ? [scheme] : []));
+  return adapterTranslations([...new Set([...titledSchemes(ingress?.names), ...described])], language, load);
+}
 
 /** The flow form of an adapter in one direction: its fields, each named by its key in the settings, and its rules over them. */
 export interface AdapterForm {

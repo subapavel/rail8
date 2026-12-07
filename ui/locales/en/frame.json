@@ -178,5 +178,7 @@
   "frame.unsaved.save": "Save and close",
   "frame.unsaved.saveAll": "Save all and close",
   "frame.unsaved.title": "Save changes to {title}?",
-  "frame.unsaved.titleMany": "Save changes to {count, plural, one {# tab} other {# tabs}}?"
+  "frame.unsaved.titleMany": "Save changes to {count, plural, one {# tab} other {# tabs}}?",
+  "frame.adapter.missing": "An adapter this node does not have",
+  "frame.adapter.untitled": "An adapter without a name"
 }
