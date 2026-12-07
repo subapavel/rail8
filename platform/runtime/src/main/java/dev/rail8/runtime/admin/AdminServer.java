@@ -790,7 +790,7 @@ public final class AdminServer {
                 admin.get("/admin/flows", Action.DEPLOYMENT_READ, (c, who) -> flows(d));
                 admin.get("/admin/packages", Action.DEPLOYMENT_READ, (c, who) -> packages(d));
                 // a caller who may read the configuration also gets the systems and connections no use names, which its lists show it
-                admin.get("/admin/systems", Action.DEPLOYMENT_READ, (c, who) -> Json.of(200, d.systems(configuration.map(Configuration::store),
+                admin.get("/admin/systems", Action.DEPLOYMENT_USES, (c, who) -> Json.of(200, d.systems(configuration.map(Configuration::store),
                         who.may(Action.CONFIG_READ, PackageRef.ANY))));
                 admin.get("/admin/pool/packages", Action.DEPLOYMENT_READ, (c, who) -> poolPackages(d));
                 admin.get("/admin/nodes", Action.DEPLOYMENT_READ, (c, who) -> nodes(d));

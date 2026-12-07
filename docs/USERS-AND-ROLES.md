@@ -79,7 +79,8 @@ the emergency key may not. It joins this table, and the enum, when it is built.
 | `message.cancel` | `POST /admin/dlq/{id}/cancel`, `POST /admin/messages/{id}/cancel` | operator |
 | `work.release` | `POST /admin/work/{seq}/release` | operator |
 | `work.discard` | `POST /admin/work/{seq}/discard` | operator |
-| `deployment.read` | `GET /admin/packages`, `/admin/pool/packages`, `/admin/nodes`, `/admin/flows`, `/admin/flows/{flow}/cpu`, `/admin/systems`, `/admin/targets`, `/admin/components`, `/admin/components/{scheme}/texts/{language}`, `/admin/steps`, `/admin/modules` | developer, operator |
+| `deployment.read` | `GET /admin/packages`, `/admin/pool/packages`, `/admin/nodes`, `/admin/flows`, `/admin/flows/{flow}/cpu`, `/admin/targets`, `/admin/components`, `/admin/components/{scheme}/texts/{language}`, `/admin/steps`, `/admin/modules` | developer, operator |
+| `deployment.uses` | `GET /admin/systems`: the deployed systems and connections, the flows that use them, and their partners | developer, operator, connection-administrator, partner-administrator |
 | `package.deploy` | `POST /admin/deploy`, the check (`?check=true`) and the deploy alike | developer |
 | `package.undeploy` | `DELETE /admin/packages/{name}` | developer |
 | `module.call` | `GET`, `POST /admin/modules/{plugin}/{path}` | developer |
@@ -116,8 +117,9 @@ the emergency key may not. It joins this table, and the enum, when it is built.
 
 The actions that exist before step 1 are `message.read`, `message.body`, `message.retry`, `message.cancel`,
 `work.release`, `work.discard`, `deployment.read`, `package.deploy`, `package.undeploy` and `module.call`. The transition
-names them. The bridge also keeps `git.read`, which came later: a read that holds no secret, which the UI's development server
-reads with the shared token.
+names them. The bridge also keeps `git.read` and `deployment.uses`, which came later: reads that hold no secret. The UI's
+development server reads `git.read` with the shared token; `deployment.uses` took `GET /admin/systems` over from
+`deployment.read`, which the bridge kept.
 
 `POST /admin/sessions` (the login) is the only `/admin` route with no caller. `/health`, `/live` and `/ready` stay
 open, as today. There is no `secret.read`: nobody reads a secret's value back.
