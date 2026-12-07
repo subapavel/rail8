@@ -361,6 +361,11 @@ public final class FlowWorker {
         workers.deregister(flow, this);
     }
 
+    /** Whether the fence this worker claims and sends under is open now. */
+    boolean fenceOpen() {
+        return fence.getAsBoolean();
+    }
+
     /**
      * One hand-off reserved in this worker: the room of one item, taken until it is either {@linkplain #run run} with the
      * item the intake wrote leased to the node or {@linkplain #cancel cancelled}, exactly once. A reserved slot is never refused:
