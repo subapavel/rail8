@@ -1,4 +1,4 @@
-import type { SystemList, SystemsApi } from '../../src/systems/api';
+import type { NamedKind, SystemList, SystemsApi } from '../../src/systems/api';
 
 const DEMO = { name: 'demo', title: 'Demo invoices and orders' };
 const ORDERS = { name: 'orders', title: 'Orders' };
@@ -103,7 +103,24 @@ const SYSTEMS: SystemList = {
   ],
 };
 
-/** The Partners and Systems screens' node in the pictures: it answers {@link SYSTEMS}, or with `empty` no partner and no system. */
+/** The name and description of the object `key` of `kind` in {@link SYSTEMS}, null for one it lacks. */
+function named(kind: NamedKind, key: string): { name: string | null; description: string | null } | undefined {
+  if (kind === 'partner') return SYSTEMS.partners.find((p) => p.key === key);
+  if (kind === 'system') return SYSTEMS.systems.find((s) => s.key === key);
+  return SYSTEMS.systems.flatMap((s) => s.connections).find((c) => c.key === key);
+}
+
+/**
+ * The Partners and Systems screens' node in the pictures: it lists {@link SYSTEMS}, or with `empty` no partner and no system,
+ * reads its objects, and takes every write without keeping it.
+ */
 export function pictureSystems(empty = false): SystemsApi {
-  return { list: async () => (empty ? { ...SYSTEMS, partners: [], systems: [] } : SYSTEMS) };
+  return {
+    list: async () => (empty ? { ...SYSTEMS, partners: [], systems: [] } : SYSTEMS),
+    read: async (kind, key) => ({ etag: 'picture', name: named(kind, key)?.name ?? null, description: named(kind, key)?.description ?? null }),
+    createPartner: async () => undefined,
+    name: async () => undefined,
+    saveSystem: async () => undefined,
+    saveConnection: async () => undefined,
+  };
 }
