@@ -114,21 +114,22 @@ final class Quiescence {
      * Whether a virtual thread of this JVM moves on without the case's clock: it runs or waits for a carrier ({@code RUNNABLE}),
      * waits for a monitor ({@code BLOCKED}), or sleeps or parks with a time limit ({@code TIMED_WAITING}), a wait that wall time
      * ends. A virtual thread parked with no limit ({@code WAITING}), as one that awaits a future the case's timer completes,
-     * does not count; the node's own code never waits with a time limit. Read from a JSON thread dump of the JVM
-     * ({@code HotSpotDiagnosticMXBean.dumpThreads}), the one view that lists virtual threads with their states, written to a
-     * temporary file that is deleted once read: a few milliseconds each call.
+     * does not count; the node's own code waits with a time limit only on real I/O, which wall time ends. Read from a JSON
+     * thread dump of the JVM ({@code HotSpotDiagnosticMXBean.dumpThreads}), the one view that lists virtual threads with their
+     * states, written to a temporary directory only this user can read and deleted once read: a few milliseconds each call.
      *
      * @throws UncheckedIOException when the dump cannot be written or read
      */
     static boolean virtualThreadAwake() {
         try {
-            Path dump = Files.createTempFile("rail8-threads-", ".json").toAbsolutePath();
+            Path directory = Files.createTempDirectory("rail8-threads-").toAbsolutePath();
+            Path dump = directory.resolve("threads.json");   // the dump creates its file, and refuses one that exists
             try {
-                Files.delete(dump);   // the dump creates its file, and refuses one that exists
                 ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class).dumpThreads(dump.toString(), HotSpotDiagnosticMXBean.ThreadDumpFormat.JSON);
                 return awake(new JsonObject(Files.readString(dump)));
             } finally {
                 Files.deleteIfExists(dump);
+                Files.deleteIfExists(directory);
             }
         } catch (IOException failed) {
             throw new UncheckedIOException("the JVM's threads could not be read", failed);
