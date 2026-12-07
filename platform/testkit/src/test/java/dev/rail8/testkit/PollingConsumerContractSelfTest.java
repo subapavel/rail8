@@ -361,6 +361,7 @@ class PollingConsumerContractSelfTest {
         @Override protected void drop(String name, ReadStream<Buffer> bytes) { variant().drop(name, bytesOf(bytes)); }
         @Override protected Set<String> remaining() { return variant().remaining(); }
         @Override protected void tick() { advanceToNextRound(variant().clock, variant().timer); }
+        @Override protected int roundsScheduled() { return variant().timer.pending(); }
         @Override protected void partnerDown(boolean down) { variant().partnerDown = down; }
         @Override protected Duration patience() { return Duration.ofSeconds(2); }
     }
@@ -534,6 +535,7 @@ class PollingConsumerContractSelfTest {
     void aStopThatLeavesTheRoundsRunningFailsTheStoppedTheStopAndTheSuccessorCases() {
         Map<String, Throwable> f = failures(Variant.broken(v -> v.stopLeavesTheRounds = true));
         assertEquals(Set.of(STOPPED, STOP_WAITS, SUCCESSOR), f.keySet());
+        ContractRun.caughtBy(f, STOPPED, "a stopped consumer has no round scheduled");
         ContractRun.caughtBy(f, STOP_WAITS, "stop waits for the delivery in flight");
     }
 
