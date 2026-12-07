@@ -122,7 +122,8 @@ export function NameDialog({ api, list, kind, objectKey, system, title, onClose 
       }
       onClose(t(creating ? 'systems.created' : 'systems.saved', { name: named }));
     } catch (error) {
-      setRefused({ text: refusalWords(texts, list, error), ...(markedField(error) === undefined ? {} : { field: markedField(error) }) });
+      const field = markedField(error);
+      setRefused({ text: refusalWords(texts, list, error), ...(field === undefined ? {} : { field }) });
       if (error instanceof SystemsError && error.code === 'changed' && objectKey !== undefined) {
         setEtag(null);
         api.read(kind, objectKey).then(
@@ -236,7 +237,8 @@ export function NotSetDialog({ api, system, connection, onClose }: NotSetDialogP
       else await api.saveConnection(connection.key, { expect: etag, name: named, adapter: connection.adapter });
       onClose(t('systems.created', { name: named }));
     } catch (error) {
-      setRefused({ text: error instanceof Error ? error.message : String(error), ...(markedField(error) === undefined ? {} : { field: markedField(error) }) });
+      const field = markedField(error);
+      setRefused({ text: error instanceof Error ? error.message : String(error), ...(field === undefined ? {} : { field }) });
     } finally {
       setSending(false);
     }
