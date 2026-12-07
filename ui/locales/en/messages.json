@@ -96,7 +96,6 @@
   "messages.step.connectionOfPartner": "through {name} of {partner} / {system}",
   "messages.step.failed": "Step {step} ({name}) of attempt {attempt} failed",
   "messages.step.name": "Step name",
-  "messages.step.noError": "The step recorded no error message.",
   "messages.step.title": "Name",
   "messages.timeline": "Timeline",
   "messages.timeline.attempt": "Timeline of attempt {attempt}",

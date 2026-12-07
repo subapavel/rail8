@@ -1,0 +1,22 @@
+{
+  "phrase.detail": "Zaznamenaný detail",
+  "phrase.detail.note": "Tak, jak ho uzel zaznamenal, nepřeloženo.",
+  "phrase.failed": "Krok selhal.",
+  "phrase.missing.connection": "spojení, které v tomto prostředí není nastavené",
+  "phrase.missing.partner": "partner, který v tomto prostředí není nastavený",
+  "phrase.missing.system": "systém, který v tomto prostředí není nastavený",
+  "phrase.noun.choice": "volba",
+  "phrase.noun.connection": "spojení",
+  "phrase.noun.flow": "tok",
+  "phrase.noun.other": "objekt",
+  "phrase.noun.package": "balíček",
+  "phrase.noun.partner": "partner",
+  "phrase.noun.setting": "nastavení",
+  "phrase.noun.system": "systém",
+  "phrase.off": "vypnuto",
+  "phrase.on": "zapnuto",
+  "phrase.quote.note": "V uvozovkách: slova druhé strany nebo vlastního kódu, jak přišla, nepřeložená.",
+  "phrase.quoted": "„{text}“",
+  "phrase.removed": "{name} (odebráno)",
+  "phrase.system": "{partner} / {system}"
+}

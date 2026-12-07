@@ -56,6 +56,10 @@ const visit = (scene) => (page) => page.goto(`${page.url().split('?')[0]}?sessio
 const emptyAs = (scene) => (page) => page.goto(`${page.url().split('?')[0]}?session=${scene}&lists=empty`);
 /** Opens the page again over a node whose counts by status answer as `answer` (bound, ended or no-route) says. */
 const counting = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?counts=${answer}`);
+/** Opens the expander `name` of the recorded text of the failure the message's alert shows. */
+const detail = (name) => (page) => shown(page).getByRole('alert').getByRole('button', { name, exact: true }).click();
+/** Opens the page again over a node that refuses every deploy for a flow that did not start. */
+const refusing = (page) => page.goto(`${page.url().split('?')[0]}?deploy=refused`);
 /** Opens the page again with Home over a node that `answer` (empty or loading) describes. */
 const overview = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?overview=${answer}`);
 /** Types `text` into the field labelled `label`. */
@@ -184,6 +188,8 @@ const SCENES = {
   'package-used-by': [menu('Packages'), pkg('customers'), tab('Used by')],
   'package-deploy': [menu('Packages'), pkg('orders'), press('Deploy…')],
   'package-deployed': [menu('Packages'), pkg('orders'), press('Deploy…'), press('Deploy')],
+  'package-deploy-refused': [refusing, menu('Packages'), pkg('orders'), press('Deploy…'), press('Deploy')],
+  'package-deploy-refused-cs': [refusing, menu('Packages'), pkg('orders'), speak('Čeština'), press('Nasadit…'), press('Nasadit')],
   'package-commit': [menu('Packages'), pkg('orders'), press('Commit…')],
   'package-discard': [menu('Packages'), pkg('orders'), pick('order-to-idoc.xsl in flows'), pick('Test legacy in tests'), pick('order-4711.xml in fixtures'), press('Discard changes…'), fill('Type 3 to discard 3 files. They cannot be brought back.', '3')],
   'package-discard-one': [menu('Packages'), pkg('orders'), pick('Mapping order-to-idoc in mappings'), press('Discard changes…')],
@@ -278,6 +284,8 @@ const SCENES = {
   'message-de': [visit('in'), menu('Messages'), message('m-7f39'), speak('Deutsch')],
   'message-cs': [visit('in'), menu('Messages'), message('m-7f39'), speak('Čeština')],
   'message-failed-cs': [visit('in'), menu('Messages'), message('m-7f3a'), speak('Čeština')],
+  'message-failure-detail': [menu('Messages'), message('m-7f3a'), detail('Recorded detail')],
+  'message-failure-detail-cs': [menu('Messages'), message('m-7f3a'), speak('Čeština'), detail('Zaznamenaný detail')],
   'message-sparse-cs': [visit('in'), menu('Messages'), fill('Message id', 'm-7f36'), press('Open'), speak('Čeština')],
   'message-ru': [visit('in'), menu('Messages'), message('m-7f39'), speak('Русский')],
   'quick-open': [quick('order')],

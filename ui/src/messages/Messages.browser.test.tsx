@@ -7,6 +7,7 @@ import { sessionClient, type Me } from '../session';
 import { Shell } from '../Shell';
 import { AdminError, httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type Runs, type StepRecord, type Timeline } from './admin';
 import { messagesScreen } from './screen';
+import type { Phrase } from '../phrase';
 import { opened } from '../motion-test';
 
 function step(attempt: number, n: number, name: string, extra: Partial<StepRecord> = {}): StepRecord {
@@ -24,14 +25,25 @@ function step(attempt: number, n: number, name: string, extra: Partial<StepRecor
   };
 }
 
+/** The HTTP adapter's answer of 503 through the connection acme/erp/rest, as the timeline carries it. */
+const status503: Phrase = {
+  namespace: 'component',
+  scheme: 'http',
+  code: 'status-from',
+  template: 'HTTP {status} from {connection}',
+  values: { status: 503, connection: 'acme/erp/rest' },
+  refs: { connection: { kind: 'connection', key: 'acme/erp/rest' } },
+};
+
 const failedTwice: Timeline = {
   id: 'm-1',
   flow: 'demo/orders',
   flowTitle: 'Orders to the partner',
   packageTitle: 'Demo',
+  names: { 'connection:acme/erp/rest': { name: 'REST API' } },
   steps: [
     step(1, 0, 'arrival'),
-    step(1, 1, 'send', { outcome: 'FAILED', error: 'partner refused: 503', cpuNanos: 1_500 }),
+    step(1, 1, 'send', { outcome: 'FAILED', error: 'HTTP 503 from acme/erp/rest', phrase: status503, cpuNanos: 1_500 }),
     step(2, 0, 'arrival'),
     step(2, 1, 'send', { outcome: 'FAILED', error: 'partner refused: 502', body: { hash: 'sha256:21', size: 4, kept: false } }),
   ],
@@ -59,6 +71,13 @@ const throughConnection: Timeline = {
     step(1, 1, 'partner', {
       outcome: 'FAILED',
       error: "connection 'acme/erp/rest' cannot serve the send: stopped by ops at 2026-11-17T09:58:00Z",
+      phrase: {
+        namespace: 'platform',
+        code: 'cannot-serve-stopped',
+        template: "connection '{connection}' cannot serve the send: stopped by {by} at {at}",
+        values: { connection: 'acme/erp/rest', by: 'ops', at: '2026-11-17T09:58:00Z' },
+        refs: { connection: { kind: 'connection', key: 'acme/erp/rest' } },
+      },
       versions: { connection: 'acme/erp/rest' },
     }),
     step(2, 0, 'ingress'),
@@ -67,6 +86,7 @@ const throughConnection: Timeline = {
   connections: {
     'acme/erp/rest': { name: 'REST API', removed: false, system: { name: 'ACME ERP', removed: false }, partner: { name: 'ACME Corporation' } },
   },
+  names: { 'connection:acme/erp/rest': { name: 'REST API' } },
 };
 
 /** Sent through a connection of a system removed since, through one of a system of no partner, and through one the environment does not hold. */
@@ -154,9 +174,31 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 /** When the list's range ends in these tests. */
 const NOW = new Date('2026-11-19T08:00:00Z');
 
+/** A step whose time limit passed while the partner's own words were its failure, which the screen shows as they came. */
+const timedOut: Timeline = {
+  id: 'm-12',
+  flow: 'demo/orders',
+  names: {},
+  steps: [
+    step(1, 0, 'arrival'),
+    step(1, 1, 'enrich', {
+      outcome: 'FAILED',
+      error: 'its time limit of PT5S passed',
+      phrase: {
+        namespace: 'platform',
+        code: 'step-timed-out',
+        template: 'its time limit of {after} passed',
+        values: { after: 'PT5S' },
+        refs: {},
+        cause: { namespace: 'platform', code: 'failure-text', template: '{text}', values: { text: { quote: 'lookup service: no customer 42' } }, refs: {} },
+      },
+    }),
+  ],
+};
+
 /** An admin API over the two messages above, listed newest first a page at a time; every call can be replaced in a test. */
 function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
-  const byId = new Map([failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel].map((t) => [t.id, t]));
+  const byId = new Map([failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel, timedOut].map((t) => [t.id, t]));
   return {
     list: vi.fn(async (_query: ListQuery, after?: string) =>
       after === undefined
@@ -174,6 +216,7 @@ function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
     audit: vi.fn(async (id: string, after?: string) =>
       id !== 'm-1' ? { items: [], next: null } : after === undefined ? { items: audited.slice(0, 2), next: 'older' } : { items: audited.slice(2), next: null },
     ),
+    texts: vi.fn(async () => null),
     ...overrides,
   };
 }
@@ -547,7 +590,7 @@ describe('Messages', () => {
     await expect.element(page.getByRole('heading', { name: 'Attempt 2' })).toBeVisible();
     const first = page.getByRole('table', { name: 'Steps of attempt 1' });
     await expect.element(first.getByText('Nov 17, 2026, 10:01:01.000 UTC')).toBeVisible();
-    await expect.element(first.getByText('partner refused: 503')).toBeVisible();
+    await expect.element(first.getByText('HTTP 503 from REST API')).toBeVisible();
     await expect.element(first.getByText('1.5 µs')).toBeVisible();
     expect(first.getByText('2.5 ms').elements()).toHaveLength(2);
     const second = page.getByRole('table', { name: 'Steps of attempt 2' });
@@ -684,13 +727,40 @@ describe('Messages', () => {
     expect(timeline.element().textContent).not.toContain('not recorded');
   });
 
+  test('says a failure that carries no phrase as "The step failed.", with what the node recorded behind an expander, as it came', async () => {
+    render(fakeApi());
+    await page.getByRole('button', { name: 'm-1' }).click();
+    const second = page.getByRole('table', { name: 'Steps of attempt 2' });
+    await expect.element(second.getByText('The step failed.')).toBeVisible();
+    expect(second.element().textContent).not.toContain('partner refused: 502');
+    await second.getByRole('button', { name: 'Recorded detail' }).click();
+    await expect.element(second.getByText('partner refused: 502')).toBeVisible();
+    await expect.element(second.getByText('As the node recorded it, not translated.')).toBeVisible();
+    const failed = page.getByRole('alert');
+    await expect.element(failed.getByText('The step failed.')).toBeVisible();
+    expect(failed.element().textContent).not.toContain('partner refused: 502');
+    await failed.getByRole('button', { name: 'Recorded detail' }).click();
+    await expect.element(failed.getByText('partner refused: 502')).toBeVisible();
+  });
+
+  test("shows a quote within a phrase as it came, marked as another's words", async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-12');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const steps = page.getByRole('table', { name: 'Steps of attempt 1' });
+    await expect.element(steps.getByText("The step's time limit of 5 seconds passed. The step's own failure:", { exact: false })).toBeVisible();
+    await expect.element(steps.getByText('lookup service: no customer 42', { exact: true })).toBeVisible();
+    await expect.element(steps.getByText('In quotation marks: the words of the other side or of custom code, as they came, not translated.')).toBeVisible();
+  });
+
   test('names the connection a step sent through, and the reason a connection could not serve the send', async () => {
     render(fakeApi());
     await page.getByRole('textbox', { name: 'Message id' }).fill('m-4');
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     const first = page.getByRole('table', { name: 'Steps of attempt 1' });
     await expect.element(first.getByText('through REST API of ACME Corporation / ACME ERP')).toBeVisible();
-    await expect.element(first.getByText("connection 'acme/erp/rest' cannot serve the send: stopped by ops at 2026-11-17T09:58:00Z")).toBeVisible();
+    await expect.element(first.getByText('REST API cannot serve the send: ops stopped it at Nov 17, 2026, 09:58 UTC.')).toBeVisible();
+    expect(page.getByRole('tabpanel', { name: 'm-4' }).element().textContent).not.toContain('acme/erp');
     await expect.element(page.getByRole('table', { name: 'Steps of attempt 2' }).getByText('through REST API of ACME Corporation / ACME ERP')).toBeVisible();
     expect(first.getByText('through', { exact: false }).elements()).toHaveLength(1);
   });
@@ -881,6 +951,21 @@ describe('Messages', () => {
 });
 
 describe('the Messages screen in another language', () => {
+  test("shows a failure's phrase in the language chosen, an adapter's in its own texts, and no key", async () => {
+    const texts = vi.fn(async (scheme: string, language: string) => (scheme === 'http' && language === 'cs' ? { 'http.phrase.status-from': 'HTTP {status} od {connection}' } : null));
+    render(fakeApi({ texts }));
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    await page.getByRole('button', { name: 'Language: English' }).click();
+    await opened(page.getByRole('menuitem', { name: 'Čeština' }));
+    await page.getByRole('menuitem', { name: 'Čeština' }).click();
+    await page.getByRole('button', { name: 'm-1' }).click();
+
+    await expect.element(page.getByRole('table', { name: 'Kroky pokusu 1' }).getByText('HTTP 503 od REST API')).toBeVisible();
+    await expect.element(page.getByRole('table', { name: 'Kroky pokusu 2' }).getByText('Krok selhal.')).toBeVisible();
+    expect(texts).toHaveBeenCalledWith('http', 'cs');
+    expect(page.getByRole('tabpanel', { name: 'm-1' }).element().textContent).not.toContain('acme/erp');
+  });
+
   test('shows its texts, its ranges with their plurals, its counts and durations, and Ant Design in the language chosen in the header', async () => {
     render(fakeApi());
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();

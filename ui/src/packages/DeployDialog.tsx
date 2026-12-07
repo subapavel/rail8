@@ -1,6 +1,9 @@
 import { Alert, Button, Descriptions, Flex, Spin, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useText, type Texts } from '../language';
+import type { Names, Phrase } from '../phrase';
+import { PhraseView, usePhraseBundles } from '../PhraseView';
+import { textsLoader } from '../phraseTexts';
 import { ActionIcon } from '../rows';
 import { MountedModal } from '../MountedModal';
 import { PackagesError, type Commit, type DeployAnswer, type NodeDeploy, type PackagesApi, type PackageState } from './api';
@@ -18,13 +21,21 @@ export interface DeployDialogProps {
   /** Given the package's state after a check or a deploy, or null when the tab should read it again. */
   onState: (state: PackageState | null) => void;
   onClose: () => void;
+  /** Reads the adapters' texts a refusal's cause is shown with; the server's by default. */
 }
 
-/** A refusal as the dialog shows it: its status, its text and the problems the node named. */
+/** The adapters' texts of the server that serves the UI. */
+const SERVER_TEXTS = textsLoader();
+
+/**
+ * A refusal as the dialog shows it: its status, its text, the problems the node named, and the phrase of the failure that
+ * caused it with the names of what it names.
+ */
 interface Refused {
   status: number;
   error: string;
   problems?: string[];
+  cause?: { phrase: Phrase; names: Names };
 }
 
 type Shown =
@@ -38,7 +49,12 @@ type Shown =
 
 const refusedOf = (error: unknown): Refused =>
   error instanceof PackagesError
-    ? { status: error.status, error: error.message, ...(error.problems === undefined ? {} : { problems: error.problems }) }
+    ? {
+        status: error.status,
+        error: error.message,
+        ...(error.problems === undefined ? {} : { problems: error.problems }),
+        ...(error.causePhrase === null ? {} : { cause: { phrase: error.causePhrase, names: error.names } }),
+      }
     : { status: 0, error: error instanceof Error ? error.message : String(error) };
 
 /** The flows a deploy adds, swaps and removes, each list in a row of its own, or that it changes none. */
@@ -62,9 +78,10 @@ function FlowChanges({ deploy, done }: { deploy: NodeDeploy; done: boolean }) {
   );
 }
 
-/** A refusal: its text, and every problem the node named. */
+/** A refusal: its text, every problem the node named, and the failure that caused it, its adapter's texts read by `texts`. */
 function RefusalAlert({ title, refused }: { title: string; refused: Refused }) {
   const { t } = useText();
+  const bundles = usePhraseBundles([refused.cause?.phrase], SERVER_TEXTS);
   return (
     <Alert
       type="error"
@@ -73,6 +90,12 @@ function RefusalAlert({ title, refused }: { title: string; refused: Refused }) {
       description={
         <Flex vertical gap="small">
           <span>{refused.error}</span>
+          {refused.cause !== undefined && (
+            <Flex vertical>
+              <Typography.Text type="secondary">{t('packages.deploy.cause')}</Typography.Text>
+              <PhraseView phrase={refused.cause.phrase} context={{ names: refused.cause.names, ...(bundles === undefined ? {} : { bundles }) }} />
+            </Flex>
+          )}
           {refused.problems !== undefined && refused.problems.length > 0 && (
             <ul aria-label={t('packages.deploy.problems')} style={{ margin: 0 }}>
               {refused.problems.map((problem, n) => (

@@ -108,6 +108,7 @@
   "packages.deploy": "Развернуть",
   "packages.deploy.added": "Добавлены",
   "packages.deploy.adds": "Добавляет",
+  "packages.deploy.cause": "Причина:",
   "packages.deploy.check.problems": "Проверка нашла проблемы: ничего не развёрнуто",
   "packages.deploy.check.refused": "Проверка отклонена: ничего не развёрнуто",
   "packages.deploy.checkAgain": "Проверить снова",

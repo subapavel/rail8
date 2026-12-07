@@ -11,14 +11,31 @@ import { refusal } from './refused.ts';
 import type { Runner } from './runner.ts';
 import type { Timer } from './timer.ts';
 
-/** A refusal of a deploy that names the problems the node found, each through the formatter. */
+/**
+ * A refusal of a deploy that names the problems the node found, each through the formatter, and the phrase of the failure
+ * that caused it with the names of what that phrase names, each text in them through the formatter.
+ */
 export class DeployRefused extends Refusal {
   readonly problems: string[] | undefined;
+  readonly detail: { cause?: unknown; names?: unknown };
 
-  constructor(status: number, refused: Refused, problems?: string[]) {
+  constructor(status: number, refused: Refused, problems?: string[], detail: { cause?: unknown; names?: unknown } = {}) {
     super(status, refused.code, refused.error, refused.values);
     this.problems = problems;
+    this.detail = detail;
   }
+}
+
+/** How deep a cause or a names table the node gives is passed on; what lies deeper is left out. */
+const DETAIL_DEPTH = 8;
+
+/** `value`, JSON the node gave, with each string through `said` and what lies deeper than {@link DETAIL_DEPTH} left out. */
+function saidIn(value: unknown, said: (text: string) => string, depth = 0): unknown {
+  if (typeof value === 'string') return said(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (depth === DETAIL_DEPTH) return undefined;
+  if (Array.isArray(value)) return value.map((item) => saidIn(item, said, depth + 1));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, saidIn(item, said, depth + 1)]));
 }
 
 /** `body` as a deploy or its check takes it, refused with 400 as {@link deployBodyOf} refuses it. */
@@ -52,7 +69,8 @@ function answerOf(json: unknown): { deploy: NodeDeploy; replaces: string } | nul
  * gets `POST /admin/deploy` (with `?check=true` for the check) and `{repository, commit}`, with the deploy's `expect`
  * and `X-Rail8-Actor`: git's identity in the clone as {@link actorOf} writes it, which the client drops in session mode,
  * where the node names the session's user. It answers the node's deploy and what it replaces. The node's refusals are
- * passed on with its status, its error, its code and values, and its problems; one without a code is `node-refused`.
+ * passed on with its status, its error, its code and values, its problems, and the phrase of the failure that caused it
+ * (`cause`) with the names of what it names (`names`); one without a code is `node-refused`.
  * But for:
  *
  * - the session's refusal: rejected as it is, and the node did nothing;
@@ -79,6 +97,8 @@ export async function deployCommit(
   const actor = actorOf(await identityOf(git, clone));
   const host = hostOf(node.target);
   const said = (text: string) => formatted(node.redact(text));
+  // a phrase's template and values are passed on whole, with the token removed; the screen cuts what it shows
+  const redacted = (text: string) => node.redact(text);
   const lost = () => refusal(504, (body.check ? DEPLOY_REFUSALS.checkLost : DEPLOY_REFUSALS.deployLost)({ host, minutes: DEPLOY_MS / 60_000 }));
   // an answer the node began but the UI cannot read: 502 for a check, which changes nothing; for a deploy the node may
   // have deployed, so its outcome is unknown (504)
@@ -129,7 +149,11 @@ export async function deployCommit(
     const stated = answer.status === 412 && !body.check ? staleDeploy(error) : error;
     const code = isRecord(json) && typeof json.code === 'string' && json.code !== '' ? json.code : undefined;
     const refused = code === undefined ? DEPLOY_REFUSALS.nodeRefused(stated) : { code, error: stated, values: isRecord(json) ? valuesOf(json) : {} };
-    throw new DeployRefused(answer.status, refused, problems);
+    const detail = {
+      ...(isRecord(json) && isRecord(json.cause) ? { cause: saidIn(json.cause, redacted) } : {}),
+      ...(isRecord(json) && isRecord(json.names) ? { names: saidIn(json.names, redacted) } : {}),
+    };
+    throw new DeployRefused(answer.status, refused, problems, detail);
   } finally {
     cancel();
   }

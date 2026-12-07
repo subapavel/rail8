@@ -137,6 +137,34 @@ describe('the deploy dialog', () => {
     await expect.element(dialog().getByText('nothing was deployed')).not.toBeInTheDocument();
   });
 
+  test('a deploy refused for a failure the node phrased shows that failure with the names of what it names, and no key', async () => {
+    const cause = {
+      namespace: 'component',
+      scheme: 'http',
+      code: 'status-from',
+      template: 'HTTP {status} from {connection}',
+      values: { status: 503, connection: 'acme/erp/rest' },
+      refs: { connection: { kind: 'connection', key: 'acme/erp/rest' } },
+    };
+    const refused = PackagesError.of(500, {
+      error: "flow 'orders/a' did not start: HTTP 503 from acme/erp/rest",
+      code: 'flow-did-not-start',
+      values: { flow: 'orders/a' },
+      cause,
+      names: { 'connection:acme/erp/rest': { name: 'REST API' } },
+    });
+    const failing = (api: PackagesApi): PackagesApi => ({ ...api, deploy: (repository, body) => (body.check ? api.deploy(repository, body) : Promise.reject(refused)) });
+    await openOrders({ clones: [FLOWS] }, { wrap: failing });
+    await button('Deploy…').click();
+
+    await opened(dialog().getByRole('button', { name: 'Deploy', exact: true }));
+    await dialog().getByRole('button', { name: 'Deploy', exact: true }).click();
+
+    await expect.element(dialog().getByText('Cause:')).toBeVisible();
+    await expect.element(dialog().getByText('HTTP 503 from REST API', { exact: true })).toBeVisible();
+    expect(dialog().element().textContent).not.toContain('acme/erp');
+  });
+
   test('Deploy this commit… in History goes back to an earlier commit, and the package then reads Behind 1', async () => {
     await openOrders({ clones: [FLOWS], node: [{ repository: 'orders', commit: 'second' }] });
     await page.getByRole('tab', { name: 'History' }).click();

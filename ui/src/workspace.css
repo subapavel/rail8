@@ -143,6 +143,14 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.rail8-evidence {
+  margin: 0;
+  background: var(--ant-color-fill-quaternary);
+  padding: var(--ant-padding-xs) var(--ant-padding-sm);
+  font-family: var(--ant-font-family-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .rail8-filters .ant-select {
   min-width: 145px;
 }
