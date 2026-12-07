@@ -205,7 +205,9 @@ describe('Endpoints', () => {
     await expect.element(field('Move to')).toBeVisible();
     await button('Check').click();
     await expect.element(text('Check found issues')).toBeVisible();
-    await expect.element(text('Move to is required when afterSuccess is move').first()).toBeVisible();
+    const issues = page.getByRole('list', { name: 'Issues' });
+    await expect.element(issues.getByText('Move to is required when After success is Move')).toBeVisible();
+    expect(issues.element().textContent).not.toMatch(/afterSuccess|moveTo|\bmove\b/);
     await field('Move to').fill('/done');
     await button('Check').click();
     await expect.element(page.getByRole('listitem').filter({ hasText: 'colour no such setting' })).toBeVisible();
@@ -527,6 +529,16 @@ describe("an adapter's form in Czech", () => {
       ['sftp', 'cs'],
       ['rail8', 'cs'],
     ]);
+  });
+
+  test("Check names the settings and choices by the adapter's Czech labels", async () => {
+    await openInCzech(fakeApi([{ ...partner, config: { host: 'files.example', afterSuccess: 'move' } }], { texts: textsOf(CZECH) }));
+    await expect.element(field('Hostitel')).toHaveValue('files.example');
+    await button('Upravit').click();
+    await button('Zkontrolovat').click();
+    const issues = page.getByRole('list', { name: 'Nedostatky' });
+    await expect.element(issues.getByText('Move to: je povinné, když Po úspěchu má hodnotu Přesunout')).toBeVisible();
+    expect(issues.element().textContent).not.toMatch(/afterSuccess|moveTo|\bmove\b/);
   });
 
   test('a draft keeps what its controls hold when the language changes while it is edited', async () => {

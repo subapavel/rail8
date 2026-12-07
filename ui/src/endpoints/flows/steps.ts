@@ -1,5 +1,5 @@
 import { msg, say, type Label, type Message, type Texts } from '../../language';
-import { fieldProblem, type SettingsField, type SettingsRule } from '../settings';
+import { exactlyOne, fieldProblem, problemText, type SettingsField, type SettingsRule } from '../settings';
 import type { FlowProblem, Path, StepField, StepSettings, ValueField } from './types';
 
 /**
@@ -300,7 +300,7 @@ export function checkStep(texts: Texts, settings: StepSettings, values: Record<s
   const problems = checkFields(texts, settings.fields, values, at);
   for (const rule of settings.rules) {
     if (rule.kind === 'exactlyOne' && rule.fields.filter((name) => present(values[name])).length !== 1) {
-      problems.push({ path: at, message: t('endpoints.check.exactlyOne', { fields: rule.fields.map(labelOf).join(', ') }) });
+      problems.push({ path: at, message: problemText(texts, exactlyOne(rule.fields), settings.fields) });
     }
   }
   for (const { key, message } of own?.(values, labelOf) ?? []) problems.push({ path: [...at, key], message: say(texts, message) });

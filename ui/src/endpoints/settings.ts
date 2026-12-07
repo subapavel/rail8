@@ -1,4 +1,5 @@
-import { msg, type Label, type Texts } from '../language';
+import { messagesOf, msg, say, type Label, type Texts } from '../language';
+import { nameKey, phraseText, type Named, type PhraseRef } from '../phrase';
 
 /** A tab of an endpoint's settings form: the platform's common ones and the adapter's own, in the order shown. */
 export interface SettingsTab {
@@ -107,8 +108,24 @@ export interface EndpointSettings extends SettingsDescription {
 /** An endpoint's options, the endpoint file's `config`. A key whose value is null or undefined is absent. */
 export type Options = Record<string, unknown>;
 
-/** One broken rule: the option's JSON pointer within the options (`/port`), or `''` for a rule over several; never the value. */
-export interface Problem {
+/**
+ * What a problem says, as the platform's check says it: its text code, one per wording (`required`, `requiredWhen`,
+ * `choice` and the like), the values of its placeholders, and the settings and choices it names, by their keys.
+ */
+export interface Said {
+  text: string;
+  /** Each placeholder's value: a number, a text, or the keys of the settings or choices it names. */
+  values: Record<string, unknown>;
+  /** The placeholders that name a setting (`setting`, `settings`) or a choice (`choice`, `choices`, with the setting it belongs to). */
+  refs: Record<string, PhraseRef>;
+}
+
+/**
+ * One broken rule: the option's JSON pointer within the options (`/port`), or `''` for a rule over several; never the
+ * value. Its message is the words of the language asked for with each setting and choice by its key, as the node's
+ * check words it in English; a screen shows {@link problemText} instead.
+ */
+export interface Problem extends Said {
   path: string;
   /** What kind of problem it is, as the node names it: `required`, `unknown`, `pattern`, `direction` and the like. */
   code: string;
@@ -152,12 +169,41 @@ function wholeNumber(value: unknown): number | null {
   return value >= -(2 ** 63) && value < 2 ** 63 ? value : null;
 }
 
-/** Why a value is no whole number `field` takes, in `texts`' language: the bounds it lies within, when it has any. */
-function notWhole({ t }: Texts, field: SettingsField): string {
-  if (field.min !== undefined && field.max !== undefined) return t('endpoints.check.wholeFromTo', { min: String(field.min), max: String(field.max) });
-  if (field.min !== undefined) return t('endpoints.check.wholeAtLeast', { min: String(field.min) });
-  if (field.max !== undefined) return t('endpoints.check.wholeAtMost', { max: String(field.max) });
-  return t('endpoints.check.whole');
+const said = (text: string, values: Record<string, unknown> = {}, refs: Record<string, PhraseRef> = {}): Said => ({ text, values, refs });
+
+/** That exactly one of `fields` must be set, as the check says it: the fields as a list of settings. */
+export const exactlyOne = (fields: readonly string[]): Said => said('exactlyOne', { fields: [...fields] }, { fields: { kind: 'settings', keys: [...fields] } });
+
+/** `problem` found at `path`, with its message in `texts`' language: its values as they are, a list of keys joined by commas. */
+function found({ t }: Texts, path: string, code: string, problem: Said): Problem {
+  const values = Object.fromEntries(Object.entries(problem.values).map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : String(value)]));
+  return { path, code, message: t(`endpoints.check.${problem.text}`, values), ...problem };
+}
+
+/** The English words of the check, the templates of its phrases. */
+const ENGLISH = messagesOf('en');
+
+/**
+ * What `problem` says in `texts`' language, as the shared rendering of phrases shows a phrase of the check: each setting
+ * and choice it names as the form calls it among `fields`, by its label, or by its name or value when it has none; one
+ * that is not among them reads as "a setting" or "a choice".
+ */
+export function problemText(texts: Texts, problem: Said, fields: readonly Pick<SettingsField, 'name' | 'label' | 'choices' | 'choiceLabels'>[]): string {
+  const names: Record<string, Named> = {};
+  for (const field of fields) {
+    names[nameKey({ kind: 'setting' }, field.name)] = { label: field.label === undefined ? field.name : say(texts, field.label) };
+    for (const value of field.choices ?? []) names[nameKey({ kind: 'choice', field: field.name }, value)] = { choiceLabel: field.choiceLabels?.[value] ?? value };
+  }
+  const template = ENGLISH[`endpoints.check.${problem.text}`] ?? problem.text;
+  return phraseText({ namespace: 'check', code: problem.text, template, values: problem.values, refs: problem.refs }, { names, language: texts.language });
+}
+
+/** Why a value is no whole number `field` takes: the bounds it lies within, when it has any. */
+function notWhole(field: SettingsField): Said {
+  if (field.min !== undefined && field.max !== undefined) return said('wholeFromTo', { min: field.min, max: field.max });
+  if (field.min !== undefined) return said('wholeAtLeast', { min: field.min });
+  if (field.max !== undefined) return said('wholeAtMost', { max: field.max });
+  return said('whole');
 }
 
 /** Whether `text` matches `pattern` whole; true when the pattern is no JavaScript regular expression, as the node judges it. */
@@ -169,36 +215,39 @@ function matches(pattern: string, text: string): boolean {
   }
 }
 
-/** What is wrong with `value` for `field`: its code and its message in `texts`' language, or null when it fits. */
-function wrong(texts: Texts, field: SettingsField, value: unknown): { code: string; message: string } | null {
-  const { t } = texts;
+/** What is wrong with `value` for `field`: its code and what it says, or null when it fits. */
+function wrong(field: SettingsField, value: unknown): ({ code: string } & Said) | null {
   switch (field.type) {
     case 'text':
     case 'secret':
-      if (typeof value !== 'string') return { code: 'type', message: t('endpoints.check.text') };
-      if (value === '') return { code: 'type', message: t('endpoints.check.empty') };
+      if (typeof value !== 'string') return { code: 'type', ...said('text') };
+      if (value === '') return { code: 'type', ...said('empty') };
       if (field.pattern === undefined || REFERENCE.test(value)) return null;
-      return matches(field.pattern, value) ? null : { code: 'pattern', message: t('endpoints.check.pattern', { pattern: field.pattern }) };
+      return matches(field.pattern, value) ? null : { code: 'pattern', ...said('pattern', { pattern: field.pattern }) };
     case 'integer': {
       const n = wholeNumber(value);
       if (n !== null && (field.min === undefined || n >= field.min) && (field.max === undefined || n <= field.max)) return null;
-      return { code: n === null ? 'type' : field.min !== undefined && n < field.min ? 'min' : 'max', message: notWhole(texts, field) };
+      return { code: n === null ? 'type' : field.min !== undefined && n < field.min ? 'min' : 'max', ...notWhole(field) };
     }
     case 'boolean':
-      return typeof value === 'boolean' ? null : { code: 'type', message: t('endpoints.check.boolean') };
-    case 'choice':
-      return typeof value === 'string' && (field.choices ?? []).includes(value) ? null : { code: 'choice', message: t('endpoints.check.choice', { choices: (field.choices ?? []).join(', ') }) };
+      return typeof value === 'boolean' ? null : { code: 'type', ...said('boolean') };
+    case 'choice': {
+      if (typeof value === 'string' && (field.choices ?? []).includes(value)) return null;
+      const choices = [...(field.choices ?? [])];
+      return { code: 'choice', ...said('choice', { choices }, { choices: { kind: 'choices', keys: choices, field: field.name } }) };
+    }
     default:
       return null;
   }
 }
 
 /**
- * What is wrong with `value` for `field`, in `texts`' language, or null when it fits. A well-formed `secret://` reference
- * fits any text or secret.
+ * What is wrong with `value` for `field`, in `texts`' language with its choices by their labels, or null when it fits.
+ * A well-formed `secret://` reference fits any text or secret.
  */
 export function fieldProblem(texts: Texts, field: SettingsField, value: unknown): string | null {
-  return wrong(texts, field, value)?.message ?? null;
+  const problem = wrong(field, value);
+  return problem === null ? null : problemText(texts, problem, [field]);
 }
 
 /** `form` as the form takes it: each choice by its value, with its label and its label's key beside it, and each field in `group`. */
@@ -256,7 +305,6 @@ export function endpointSettings(forms: ComponentForms, direction: 'in' | 'out')
  */
 export function checkForm(texts: Texts, description: SettingsDescription, options: Options, direction: 'in' | 'out', strays = true): Problem[] {
   if (!description.described) return [];
-  const { t } = texts;
   const problems: Problem[] = [];
   const shown = shownFields(description, options);
   const byName = new Map(description.fields.map((f) => [f.name, f]));
@@ -266,13 +314,16 @@ export function checkForm(texts: Texts, description: SettingsDescription, option
     const set = options[field.name];
     const path = pointer(field.name);
     if (!serves(field, direction)) {
-      if (present(set)) problems.push({ path, code: 'direction', message: t(direction === 'in' ? 'endpoints.check.outOnly' : 'endpoints.check.inOnly') });
+      if (present(set)) problems.push(found(texts, path, 'direction', said(direction === 'in' ? 'outOnly' : 'inOnly')));
     } else if (present(set)) {
-      const problem = wrong(texts, field, set);
-      if (problem !== null) problems.push({ path, ...problem });
+      const problem = wrong(field, set);
+      if (problem !== null) problems.push(found(texts, path, problem.code, problem));
     } else if (field.required && shown.has(field.name)) {
       const by = field.visibleWhen?.field;
-      problems.push({ path, code: 'required', message: by === undefined ? t('endpoints.check.required') : t('endpoints.check.requiredWhen', { field: by, value: String(value(by)) }) });
+      const when = by === undefined ? '' : String(value(by));
+      problems.push(
+        found(texts, path, 'required', by === undefined ? said('required') : said('requiredWhen', { field: by, value: when }, { field: { kind: 'setting', key: by }, value: { kind: 'choice', key: when, field: by } })),
+      );
     }
   }
   if (strays) problems.push(...unknownKeys(texts, Object.keys(options).filter((key) => present(options[key]) && !byName.has(key) && !(direction === 'in' && NODE_KEYS.has(key)))));
@@ -281,14 +332,14 @@ export function checkForm(texts: Texts, description: SettingsDescription, option
     const first = byName.get(rule.fields[0] ?? '');
     if (first === undefined || !serves(first, direction)) continue;
     if (rule.fields.filter((name) => present(options[name])).length !== 1) {
-      problems.push({ path: '', code: 'exactlyOne', message: t('endpoints.check.exactlyOne', { fields: rule.fields.join(', ') }) });
+      problems.push(found(texts, '', 'exactlyOne', exactlyOne(rule.fields)));
     }
   }
   return problems;
 }
 
-function unknownKeys({ t }: Texts, keys: string[]): Problem[] {
-  return [...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).map((key) => ({ path: pointer(key), code: 'unknown', message: t('endpoints.check.unknown') }));
+function unknownKeys(texts: Texts, keys: string[]): Problem[] {
+  return [...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).map((key) => found(texts, pointer(key), 'unknown', said('unknown')));
 }
 
 /** The group of the form a key of an endpoint's options belongs to, as the node splits them; null for one the node sets, or one no form takes. */
@@ -305,7 +356,7 @@ export function groupOf(settings: EndpointSettings, key: string, direction: 'in'
  * nothing to draw has none.
  */
 export function checkOptions(texts: Texts, settings: EndpointSettings, options: Options, direction: 'in' | 'out'): Problem[] {
-  if (!settings.served) return [{ path: '', code: 'direction', message: texts.t('endpoints.check.direction', { direction }) }];
+  if (!settings.served) return [found(texts, '', 'direction', said('direction', { direction }))];
   if (!settings.described) return [];
   const share: Record<Group | 'reply', Options> = { connection: {}, flow: {}, reply: {} };
   const unknown: string[] = [];

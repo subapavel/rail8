@@ -13,7 +13,7 @@ import type { EndpointsApi, StoredEndpoint } from './api';
 import { ENGLISH, PLATFORM, translatedSettings, type ComponentTexts, type TextBundle } from './componentTexts';
 import { inboundAddress, optionsIn, type NodeIngress } from './inbound';
 import { sameValue } from './same-value';
-import { checkOptions, endpointSettings, shownFields, type EndpointSettings, type Group, type Options, type Problem, type SettingsField } from './settings';
+import { checkOptions, endpointSettings, problemText, shownFields, type EndpointSettings, type Group, type Options, type Problem, type SettingsField } from './settings';
 
 export interface EndpointFormProps {
   api: EndpointsApi;
@@ -234,10 +234,12 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
   const settings = described.kind === 'read' ? translatedSettings(described.settings, file.scheme, translations.language === language ? translations : ENGLISH) : null;
   const options = editing ? draft : file.config;
   const problems = settings === null ? [] : checkOptions(texts, settings, present(options), file.direction);
+  // a problem names a setting or a choice by its label as the form shows it
+  const said = (p: Problem) => problemText(texts, p, settings?.fields ?? []);
   const problemOf = new Map<string, string>();
   for (const p of problems) {
     const option = optionOf(p.path);
-    if (option !== null && !problemOf.has(option)) problemOf.set(option, p.message);
+    if (option !== null && !problemOf.has(option)) problemOf.set(option, said(p));
   }
   // a problem names its option by the field's label; a key no field describes has only its own name
   const labelOf = (option: string | null) => {
@@ -365,7 +367,7 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
               {check.length > 0 && (
                 <ul aria-label={t('endpoints.form.check.list')}>
                   {check.map((p, i) => (
-                    <li key={i}>{p.path === '' ? p.message : t('endpoints.form.check.issue', { option: labelOf(optionOf(p.path)), problem: p.message })}</li>
+                    <li key={i}>{p.path === '' ? said(p) : t('endpoints.form.check.issue', { option: labelOf(optionOf(p.path)), problem: said(p) })}</li>
                   ))}
                 </ul>
               )}

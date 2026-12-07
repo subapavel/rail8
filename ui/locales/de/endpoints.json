@@ -33,6 +33,7 @@
   "endpoints.check.pattern": "muss zu {pattern} passen",
   "endpoints.check.required": "ist erforderlich",
   "endpoints.check.requiredWhen": "ist erforderlich, wenn {field} den Wert {value} hat",
+  "endpoints.check.secretOnly": "muss ein Secret nennen: es nimmt keinen einfachen Wert",
   "endpoints.check.text": "muss Text sein",
   "endpoints.check.unknown": "keine solche Einstellung",
   "endpoints.check.whole": "muss eine ganze Zahl sein",

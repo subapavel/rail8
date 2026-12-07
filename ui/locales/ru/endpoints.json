@@ -33,6 +33,7 @@
   "endpoints.check.pattern": "должно соответствовать {pattern}",
   "endpoints.check.required": "обязательно",
   "endpoints.check.requiredWhen": "обязательно, когда {field} имеет значение {value}",
+  "endpoints.check.secretOnly": "должно ссылаться на секрет: простое значение не принимается",
   "endpoints.check.text": "должно быть текстом",
   "endpoints.check.unknown": "такой настройки нет",
   "endpoints.check.whole": "должно быть целым числом",
