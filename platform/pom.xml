@@ -345,6 +345,14 @@
             <argLine>@{argLine} -Drail8.test.fork=${surefire.forkNumber}</argLine>
             <forkCount>${rail8.test.forks}</forkCount>
             <trimStackTrace>false</trimStackTrace>
+            <!-- a test or lifecycle method still running after 10 minutes prints the stacks of every thread to the log and is
+                 interrupted, so a hang names its place and fails its test -->
+            <properties>
+              <configurationParameters>
+                junit.jupiter.execution.timeout.default = 10 m
+                junit.jupiter.execution.timeout.threaddump.enabled = true
+              </configurationParameters>
+            </properties>
           </configuration>
         </plugin>
         <plugin>
@@ -356,6 +364,14 @@
             <argLine>@{argLine} -Drail8.test.fork=${surefire.forkNumber}</argLine>
             <forkCount>${rail8.test.forks}</forkCount>
             <trimStackTrace>false</trimStackTrace>
+            <!-- a test or lifecycle method still running after 10 minutes prints the stacks of every thread to the log and is
+                 interrupted, so a hang names its place and fails its test -->
+            <properties>
+              <configurationParameters>
+                junit.jupiter.execution.timeout.default = 10 m
+                junit.jupiter.execution.timeout.threaddump.enabled = true
+              </configurationParameters>
+            </properties>
           </configuration>
         </plugin>
         <plugin>

@@ -26,6 +26,7 @@ jobs:
   mutation:
     name: mapping · mutation
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mapping
@@ -72,6 +73,7 @@ jobs:
   coverage:
     name: mapping · coverage
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     # actions: read lets the ratchet's lookup read mapping-ci's runs and their jobs
     permissions:
       contents: read
@@ -118,6 +120,7 @@ jobs:
   windows:
     name: mapping · windows
     runs-on: windows-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mapping
@@ -152,6 +155,7 @@ jobs:
   ui-e2e:
     name: ui · end-to-end
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: ui

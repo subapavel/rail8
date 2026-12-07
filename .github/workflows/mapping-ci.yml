@@ -43,6 +43,7 @@ jobs:
     # of this job was green; scripts/ratchet-baseline.sh finds it by this name, so renaming the job renames the key.
     name: mapping · backend
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
