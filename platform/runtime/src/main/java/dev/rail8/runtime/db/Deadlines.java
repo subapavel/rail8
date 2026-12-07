@@ -11,7 +11,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The bound on a call to Postgres over a connection that is not pooled, on the node's injected {@link Timer}: the client has no
- * timeout of its own for a server that went silent.
+ * timeout of its own for a server that went silent. It bounds the close of a pool and of Vert.x the same way: such a close ends
+ * only once the server has closed its side of every socket.
  *
  * @since 0.1
  */
