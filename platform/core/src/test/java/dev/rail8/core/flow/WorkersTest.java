@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static dev.rail8.core.flow.FlowWorkerHandoffTest.World;
 import static dev.rail8.core.flow.FlowWorkerHandoffTest.until;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -79,6 +80,29 @@ class WorkersTest {
         until(() -> w.queue.claims().size() == before + 1 && w.queue.claimsInFlight() == w.queue.heldClaims(),
                 () -> "the later worker's claim at its opening; claims " + w.queue.claims());
         reserved();   // the later worker, open now, holds the place
+    }
+
+    /** A worker whose timer throws when its tick is cancelled leaves the registry all the same: the place goes back to the earlier one. */
+    @Test
+    void aStopWhoseTickCancelThrowsStillGivesThePlaceBack() {
+        dev.rail8.api.Timer timer = w.rt.timer();
+        AtomicBoolean throwOnce = new AtomicBoolean(true);
+        dev.rail8.api.Timer throwing = (delay, task) -> {
+            dev.rail8.api.Timer.Cancellable armed = timer.schedule(delay, task);
+            return () -> {
+                boolean cancelled = armed.cancel();
+                if (throwOnce.getAndSet(false)) throw new IllegalStateException("the timer cannot cancel");
+                return cancelled;
+            };
+        };
+        Runtime base = w.rt.runtime();
+        Runtime runtime = new Runtime(base.clock(), throwing, base.ids(), base.blobs(), base.hasher(), base.components());
+        w.started(worker(2, new AtomicBoolean(true)));
+        FlowWorker later = w.started(worker(runtime, 1, new AtomicBoolean(true)));
+        reserved();   // the later worker's one slot
+
+        assertThrows(IllegalStateException.class, later::stop, "fixture: the cancel of its tick throws");
+        reserved();   // the earlier worker holds the place again
     }
 
     @Test

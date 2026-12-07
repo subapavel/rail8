@@ -41,6 +41,7 @@ public final class Workers {
      */
     public Optional<FlowWorker.Slot> reserve(String flow) {
         List<FlowWorker> of = started.getOrDefault(Objects.requireNonNull(flow, "flow"), List.of());
+        if (of.size() == 1) return of.getFirst().reserve();   // the one worker of the flow: its reserve reads its fence
         for (int i = of.size() - 1; i >= 0; i--) {
             FlowWorker worker = of.get(i);
             if (worker.fenceOpen()) return worker.reserve();

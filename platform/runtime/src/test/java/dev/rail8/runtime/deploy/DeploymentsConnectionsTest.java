@@ -86,6 +86,8 @@ class DeploymentsConnectionsTest {
     GitRepos repos;
     final FakeRuntime rt = FakeRuntime.create();
     final InMemoryDeploymentStore pool = new InMemoryDeploymentStore();
+    /** The node's store: {@link #pool}, whose next save a case can hold. */
+    final Ledger records = new Ledger(line -> {}, pool);
     final InMemoryEnvironment env = new InMemoryEnvironment("dev");
     final MemorySecretStores stores = new MemorySecretStores();
     final Doors doors = new Doors().describe(CONNECTION);
@@ -102,6 +104,7 @@ class DeploymentsConnectionsTest {
     @AfterEach
     void close() throws Exception {
         doors.releaseAll();
+        records.releaseAll();
         if (deployments != null) OnVirtualThread.call(() -> {
             deployments.close();
             return null;
@@ -131,7 +134,7 @@ class DeploymentsConnectionsTest {
         dlq = new InMemoryDlq();
         workers = new Workers();
         deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq, queue,
-                () -> 0L, pool, new SequentialIntake(messages, queue, workers, "node-1"), inputs,
+                () -> 0L, records, new SequentialIntake(messages, queue, workers, "node-1"), inputs,
                 new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), () -> true, workers, WorkSignals.NONE,
                 new InMemoryCache(rt.clock(), InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), 0, env, () -> 0L);
         return deployments;
@@ -770,6 +773,49 @@ class DeploymentsConnectionsTest {
         env.instanceName("acme/erp", "ACME-ERP-DEV-2");   // an activation that leaves its connection as it was restarts nothing
         rt.clock().advance(Duration.ZERO);
         assertEquals(2, doors.doors().size());
+    }
+
+    /**
+     * An activation while a deploy's record is written reaches the flow it started shut: once open, it serves on the
+     * connection's new values.
+     */
+    @Test
+    void anActivationWhileTheRecordIsWrittenReachesTheShutFlow() throws Exception {
+        node();
+        serving();
+        deploy(erp());
+        Ledger.Hold save = records.holdNextSave();
+        String commit = repos.commit(shop());
+        OnVirtualThread.Call<DeployResult> d = OnVirtualThread.start(() -> deployments.deploy("shop", commit, Deployments.ANY, TestActors.named("test")));
+        DeploymentsRedeployTest.reachedWhile(d, save.reached(), "the deploy saves its record");
+        DeploymentsOpeningTest.parked(d, "the deploy waits for its record");
+        env.connection("acme/erp/inbox", values(4, "rec://moved"));
+        save.release();
+        OnVirtualThread.join(d);
+        DeploymentsCustomCodeTest.until(() -> {
+            rt.clock().advance(Duration.ZERO);
+            return doors.doors().size() == 2 && !doors.door("shop/orders").stopped() && deployments.flows().getFirst().state() == DeployedFlow.State.RUNNING;
+        }, "the shut flow restarts on the activation: " + doors.events());
+        assertEquals("rec://moved", doors.door("shop/orders").cfg().options().get("url"), "it serves on the new values");
+    }
+
+    /**
+     * A first deploy refused because one of its flows does not start leaves nothing an activation reaches: a later change of the
+     * connection its other flow reads starts no consumer of the refused deploy again.
+     */
+    @Test
+    void aRefusedDeployLeavesNothingAnActivationRestarts() throws Exception {
+        node();
+        serving();
+        deploy(erp());
+        doors.failStartOf("shop/z", "address in use");
+        refused(withFlow(shop(), "z", "sync", "acme/erp/rest", "acme/erp/inbox"));
+        int built = doors.doors().size();
+        env.connection("acme/erp/inbox", values(3, "rec://moved"));
+        for (int i = 0; i < 20; i++) rt.clock().advance(Duration.ofSeconds(1));
+        assertEquals(built, doors.doors().size(), "no consumer of the refused deploy started again: " + doors.events());
+        assertTrue(doors.doors().stream().allMatch(Doors.Door::stopped), "every consumer it built is stopped: " + doors.events());
+        assertEquals(0, deployments.pendingFlows(), "the refused deploy left no flow for an activation to reach");
     }
 
     /**

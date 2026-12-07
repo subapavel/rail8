@@ -2300,6 +2300,7 @@ public final class Deployments {
         List<Flow> revived = new ArrayList<>();   // the drains of flows this version runs at-least-once again: they retire once it opens
         List<Flow> drains = new ArrayList<>();    // the drains of the flows this version no longer runs at-least-once, started shut
         List<Flow> opens = List.of();             // what the install opens once its record is written
+        List<Flow> pended = new ArrayList<>();    // what an activation reaches before the listing: settled however the install ends
         Opening opening = new Opening();          // the gates of the flows it brings, each shut until it opens
         Deployed next;
         DeployResult result;
@@ -2383,6 +2384,7 @@ public final class Deployments {
                 unsaved = Set.copyOf(starting.stream().filter(f -> AT_LEAST_ONCE.equals(f.flow().delivery())).map(Flow::id).toList());
             }
             pending(starting);   // from here on an activation reaches their consumers
+            pended.addAll(starting);
             List<Start> started = start(starting, restoring != null, opening);   // shut; a restore tries a consumer that did not start again
             List<Start> failed = started.stream().filter(s -> s.failure() != null).toList();
             if (!failed.isEmpty()) {
@@ -2463,6 +2465,7 @@ public final class Deployments {
             if (!toReopen.isEmpty() && !reopened.get()) cleanUp(failure, () -> again.addAll(reopen(toReopen, new ArrayList<>())));
             revived.forEach(f -> draining.put(f.id(), f));   // never stopped: they drain on
             if (!closed.isEmpty()) deployed.put(name, afterFailure(running, closed, again));   // the one write of a refused deploy
+            settled(pended);
             settled(again);
             for (Path p : written) cleanUp(failure, () -> deleteWritten(p));
             cleanUp(failure, () -> deleteIfEmpty(packageDir));   // packages/<name>/ goes with a refused first deploy; an earlier node's leftovers stay
@@ -2471,6 +2474,7 @@ public final class Deployments {
         // from here on nothing undoes the install, and nothing throws past it
         for (Flow f : opens) opened(f, opening);   // the opening, flow by flow, before the listing names any of them
         deployed.put(name, next);
+        settled(pended);
         settled(opens);
         unsaved = Set.of();
         behind.remove(name);   // what runs is what the deploy recorded, or the record a restore or a tick installed
@@ -3998,6 +4002,13 @@ public final class Deployments {
     private void pending(List<Flow> flows) {
         synchronized (activations) {
             pending.addAll(flows);
+        }
+    }
+
+    /** How many flows an activation reaches outside the listing: those an install started and has not listed or discarded yet. */
+    int pendingFlows() {
+        synchronized (activations) {
+            return pending.size();
         }
     }
 
