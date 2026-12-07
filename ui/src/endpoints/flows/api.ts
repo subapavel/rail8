@@ -33,7 +33,7 @@ export interface FlowsApi {
   save(path: string, text: string, etag: string | null): Promise<StoredFlow>;
   /** The step types of the node's modules and plugins, from its admin API, or why they could not be read. */
   steps(signal?: AbortSignal): Promise<ServedSteps>;
-  /** Where the node takes requests, from its admin API, or undefined when it could not be asked. */
+  /** Where the node takes requests and the settings its components describe, from its admin API, or undefined when it could not be asked. */
   ingress(signal?: AbortSignal): Promise<FlowIngress | undefined>;
   /** The systems of the node's environment with their connections, from its admin API, or why they could not be read. */
   systems(signal?: AbortSignal): Promise<ServedSystems>;
@@ -109,7 +109,8 @@ export function httpFlowsApi(send: typeof fetch = uiFetch): FlowsApi {
         const prefixes = Object.fromEntries(items.flatMap((c) => (c.httpPrefix === null ? [] : [[c.scheme, c.httpPrefix]])));
         const modes = Object.fromEntries(items.flatMap((c) => (c.receiveMode === undefined ? [] : [[c.scheme, c.receiveMode]])));
         const serving = (direction: 'in' | 'out') => items.filter((c) => c.settings.reach[direction] !== undefined).map((c) => c.scheme).sort();
-        return { environment, httpOrigin, prefixes, modes, adapters: { in: serving('in'), out: serving('out') } };
+        const forms = Object.fromEntries(items.map((c) => [c.scheme, c.settings]));
+        return { environment, httpOrigin, prefixes, modes, adapters: { in: serving('in'), out: serving('out') }, forms };
       } catch {
         return undefined;
       }

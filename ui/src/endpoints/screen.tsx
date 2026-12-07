@@ -70,6 +70,7 @@ export function flowTab(flows: FlowsApi, endpoints: EndpointsApi, path: string, 
         openEndpoint={(file) => open(endpointTab(endpoints, file, idOf(file)))}
         openFlow={(file) => open(flowTab(flows, endpoints, file, idOf(file)))}
         createEndpoint={(file, text) => endpoints.create(file, text)}
+        componentTexts={(scheme, language) => endpoints.texts(scheme, language)}
         guardClose={guardClose}
       />
     ),

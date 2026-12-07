@@ -125,6 +125,9 @@ function cases(text: string): [string, Op[]][] {
     list.push(["set the sender's schedule", setField([], value, 'from.schedule.every', '30s', false)]);
     list.push(["take out the sender's schedule", setField([], value, 'from.schedule.every', undefined, false)]);
     list.push(["choose the sender's connection", setField([], value, 'from.connection', 'acme/erp/files', false)]);
+    list.push(["set a setting of the last step's adapter", setField(['steps', n - 1], last, 'settings.path', '/bills', false)]);
+    list.push(["add a setting of the sender's adapter", setField([], value, 'from.settings.glob', '*.xml', false)]);
+    list.push(["take out a setting of the sender's adapter", setField([], value, 'from.settings.afterSuccess', undefined, false)]);
   }
   const route = steps.findIndex((step) => isRecord(step) && step.type === 'route');
   if (route >= 0) list.push(['add a rule to the first route', addRow(['steps', route], steps[route] as Record<string, unknown>, 'routes', { when: 'true()', set: 'other' })]);

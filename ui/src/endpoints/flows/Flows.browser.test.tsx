@@ -8,6 +8,7 @@ import { Shell } from '../../Shell';
 import { useWorkingFiles, type WorkingFiles } from '../../workingFiles';
 import type { EndpointFile, EndpointItem, EndpointsApi } from '../api';
 import { filesScreen } from '../fake/files';
+import { DIRECT_FORMS, HTTP_FORMS, SFTP_FORMS } from '../fake/forms';
 import { flowTab } from '../screen';
 import { FlowsError, type FlowFile, type FlowsApi } from './api';
 import { NewFlow } from './NewFlow';
@@ -732,7 +733,7 @@ describe('Editing a flow', () => {
     await opened(page.getByRole('menuitem', { name: /^to/ }));
     await page.getByRole('menuitem', { name: /^to/ }).click();
     await expect.element(page.getByRole('heading', { name: 'to-2', level: 2 })).toBeVisible();
-    await chooseOption(page.getByRole('combobox', { name: 'Receiver adapter', exact: true }), 'http');
+    await chooseOption(page.getByRole('combobox', { name: 'Receiver adapter', exact: true }), 'HTTP');
     await chooseOption(page.getByRole('combobox', { name: 'Receiver connection', exact: true }), 'erp (acme) › rest');
     await expect.element(page.getByText(/^\d+ problems?$/)).not.toBeInTheDocument();
     await button('Save').click();
@@ -767,8 +768,61 @@ steps:
     await expect.element(properties.getByRole('textbox', { name: 'Sender connection', exact: true })).toHaveValue('billing › sftp');
     expect(properties.element().textContent).not.toContain('billing/sftp');
     // the step that sends names its connection the same way
-    await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('title', 'partner\nerp (acme) › rest · http');
+    await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('title', 'partner\nerp (acme) › rest · HTTP');
     expect(systems).toHaveBeenCalled();
+  });
+
+  describe("the settings of a flow's adapters", () => {
+    const ingress = async () => ({
+      environment: 'dev',
+      httpOrigin: null,
+      prefixes: {},
+      modes: { sftp: 'rounds' as const },
+      adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] },
+      forms: { http: HTTP_FORMS, sftp: SFTP_FORMS, direct: DIRECT_FORMS },
+    });
+
+    afterEach(() => {
+      chooseLanguage('en');
+      localStorage.removeItem('rail8.language');
+    });
+
+    test("are fields of the adapter's flow form, and keys no field describes stay apart with their problem", async () => {
+      const flows = fakeFlows({ 'demo/flows/sftp-invoice.yaml': sftpInvoice.replace('settings: { path: /invoices }', 'settings: { path: /invoices, verb: POST }') }, { ingress });
+      render(flows);
+      await button('sftp-invoice').click();
+      await expect.element(page.getByRole('heading', { name: 'Invoice file from SFTP', level: 1 })).toBeVisible();
+      await button('Edit').click();
+      await canvas().getByRole('button', { name: 'Inspect billing/sftp' }).click();
+      const properties = page.getByRole('region', { name: 'Flow properties' });
+      // the sender's settings, in the flow's own settings
+      await expect.element(properties.getByRole('textbox', { name: 'Directory', exact: true })).toHaveValue('/inbox');
+      expect(properties.getByRole('textbox', { name: 'Move to', exact: true }).elements(), 'shown only when a file is moved').toHaveLength(0);
+      expect(properties.getByRole('textbox', { name: 'Sender settings', exact: true }).elements()).toHaveLength(0);
+      await properties.getByRole('textbox', { name: 'File names', exact: true }).fill('*.xml');
+      // a send's settings, with a key the adapter does not take
+      await nodeOf('partner').click();
+      await expect.element(properties.getByRole('heading', { name: 'partner', level: 2 })).toBeVisible();
+      await expect.element(properties.getByText("Step partner, Receiver settings: a send with the adapter 'HTTP' takes no such setting")).toBeVisible();
+      await expect.element(properties.getByRole('textbox', { name: 'Settings', exact: true })).toHaveValue('{\n  "verb": "POST"\n}');
+      await properties.getByRole('textbox', { name: 'Settings', exact: true }).fill('{}');
+      await properties.getByRole('textbox', { name: 'Path', exact: true }).fill('/bills');
+      await expect.element(page.getByText(/^\d+ problems?$/)).not.toBeInTheDocument();
+      await button('Save').click();
+      expect(lastSave(flows)).toBe(sftpInvoice.replace('afterSuccess: delete }', 'afterSuccess: delete, glob: "*.xml" }').replace('settings: { path: /invoices }', 'settings: { path: /bills }'));
+    });
+
+    test("show the adapter's own texts in the language of the UI", async () => {
+      chooseLanguage('cs');
+      const texts = vi.fn(async (scheme: string, language: string) => (scheme === 'sftp' && language === 'cs' ? { 'sftp.field.dir.label': 'Adresář' } : null));
+      render(fakeFlows({ 'demo/flows/sftp-invoice.yaml': sftpInvoice }, { ingress }), { ...fakeEndpoints(), texts });
+      await button('sftp-invoice').click();
+      await canvas().getByRole('button', { name: 'Prohlédnout billing/sftp' }).click();
+      const properties = page.getByRole('region', { name: 'Vlastnosti toku' });
+      await expect.element(properties.getByRole('textbox', { name: 'Adresář', exact: true })).toHaveValue('/inbox');
+      await expect.element(properties.getByRole('textbox', { name: 'File names', exact: true })).toBeVisible();
+      expect(texts).toHaveBeenCalledWith('sftp', 'cs');
+    });
   });
 });
 
