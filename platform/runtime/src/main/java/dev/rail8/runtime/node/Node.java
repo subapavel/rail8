@@ -500,7 +500,11 @@ public final class Node implements AutoCloseable {
                                 try {
                                     closePeers(peerReads, peerServer);   // before the journal it serves
                                 } finally {
-                                    closeStores(journal, messages, intakePool, pool, accessPool, countsPool, closeValkey, timer);
+                                    try {
+                                        closeStores(journal, messages, intakePool, pool, accessPool, countsPool, closeValkey, timer);
+                                    } catch (Throwable unclosed) {   // a pool whose close did not end among them
+                                        failure.addSuppressed(unclosed);
+                                    }
                                 }
                             }
                         }

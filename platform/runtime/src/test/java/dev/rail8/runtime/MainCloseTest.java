@@ -12,6 +12,9 @@ import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -27,7 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The stopping node's last wait, the close of its Vert.x, is bound on a timer: a Vert.x whose pool waits on a socket its server
- * never closes fails the stop at that bound, so the process can end. The test drives the fake clock.
+ * never closes fails the stop at that bound, so the process can end; after a failed start that failure is one line, and the node
+ * still answers 1. The tests drive the fake clock.
  */
 class MainCloseTest {
 
@@ -53,7 +57,32 @@ class MainCloseTest {
             assertInstanceOf(TimeoutException.class, failure, "the stop fails at the bound");
             assertEquals("closing Vert.x did not answer within PT10S", failure.getMessage());
         }
-        SilentServer.closeWithinDeadline(vertx);   // the server closed its sockets: the close it waited on ends
+        SilentServer.closeWithinDeadline(vertx);   // after the server closed its sockets: its pool's close and Vert.x's ended
+    }
+
+    @Test
+    void aVertxThatDoesNotCloseAfterAFailedStartIsOneLineAndTheNodeStillExits() throws Exception {
+        FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
+        FakeTimer timer = new FakeTimer(clock);
+        Vertx vertx = Vertx.vertx();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        try (SilentServer holding = SilentServer.holdingSessions()) {
+            Pool pool = PgBuilder.pool().connectingTo(holding.options()).with(new PoolOptions().setMaxSize(1)).using(vertx).build();
+            pool.getConnection().await(DEADLINE_SECONDS, TimeUnit.SECONDS).close().await(DEADLINE_SECONDS, TimeUnit.SECONDS);
+            Peer socket = holding.awaitConnection();
+            Plugins plugins = Plugins.fromEnv(Map.of());
+
+            OnVirtualThread.Call<Main.Started> ending =
+                    OnVirtualThread.start(() -> Main.notStarted(vertx, plugins, timer, new PrintStream(err, true, StandardCharsets.UTF_8)));
+            assertTrue(socket.closedByClient(), "the close of Vert.x ended the client's side of the pool's socket");
+            awaitPending(timer);
+            clock.advance(Main.VERTX_CLOSE);
+
+            assertEquals(1, OnVirtualThread.join(ending).code(), "the node that did not start answers 1, so its process exits");
+            assertEquals("rail8: closing after the failed start failed: closing Vert.x did not answer within PT10S" + System.lineSeparator(),
+                    err.toString(StandardCharsets.UTF_8));
+        }
+        SilentServer.closeWithinDeadline(vertx);
     }
 
     /**
