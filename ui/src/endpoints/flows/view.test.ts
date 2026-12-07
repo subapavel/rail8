@@ -621,7 +621,15 @@ describe("the settings of a sender's and a receiver's adapter", () => {
   });
 
   it('calls the platform\'s adapters by their titles, any other by its name', () => {
-    const systems = [{ key: 'acme/erp', instanceName: null, connections: [{ key: 'acme/erp/rest', adapter: 'http', state: 'set', flows: [] }, { key: 'acme/erp/mail', adapter: 'mail', state: 'set', flows: [] }] }];
+    const systems = [
+      {
+        key: 'acme/erp',
+        name: 'erp',
+        partner: { key: 'acme', name: 'acme' },
+        instanceName: null,
+        connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http', state: 'set', flows: [] }, { key: 'acme/erp/mail', name: 'mail', adapter: 'mail', state: 'set', flows: [] }],
+      },
+    ];
     const titled = { ...demo, ingress: { ...ingress, adapters: { in: ['direct', 'http', 'mail', 'sftp'], out: ['direct', 'http', 'mail'] } }, systems };
     const drawn = view(readFileSync(join(fixtures, 'named.yaml'), 'utf8'), titled, en);
     expect(fieldsOf(drawn, null).find((f) => f.name === 'from.adapter')).toMatchObject({ choiceLabels: { direct: 'Direct call', http: 'HTTP', mail: 'mail', sftp: 'SFTP' } });
