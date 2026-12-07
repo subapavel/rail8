@@ -764,7 +764,9 @@ producer calls.
   serves each at `GET /admin/components/<scheme>/texts/<language>`. The UI lays them over the
   English. A form that describes nothing (`Settings.NONE`) takes every key the other form does not.
   None of this is read on a message's path: the node reads the description and the files once, at
-  load.
+  load. The adapter contract suite requires a title, and fails a case in which the adapter fails
+  with a phrase of its own that it does not declare or declares with another template; it checks
+  the failure's outermost phrase only, as its cause may be another adapter's.
 - **An endpoint file of `schemaVersion: 1`** is one use of the forms. The node splits its config, the
   environment's overlay applied: the connection form's fields become a `Connection` whose key is the
   endpoint's id (a secret field's value a `Secret` handle, read by the adapter through
