@@ -108,12 +108,14 @@ class PgWorkSignalsSilenceIT {
                 PgWorkSignalsIT.until(() -> timer.pending() == 1, () -> "the lost connection armed its reconnect");
                 clock.advance(timer.nextDelay());   // the first reconnect: its LISTEN is held
                 held.awaitReached();
-                clock.advance(BOUND);   // the try is given up
-                PgWorkSignalsIT.until(() -> timer.pending() == 1, () -> "the given-up try armed the next reconnect");
+                clock.advance(BOUND);   // the try is given up; its connection's close waits, bound, while the relay holds its session
+                PgWorkSignalsIT.until(() -> timer.pending() == 2, () -> "the given-up try armed the next reconnect and its connection's close bound");
+                assertEquals(Duration.ofMillis(200), timer.nextDelay(), "the next reconnect comes first, at the doubled backoff");
                 clock.advance(timer.nextDelay());   // its LISTEN is not held
                 PgWorkSignalsIT.until(() -> listening() == 1, () -> "the next try listens");
                 held.releaseQuietly();   // the given-up try's LISTEN reaches the server now: a connection the client closed ends its session
                 PgWorkSignalsIT.until(() -> sessions() == 1, () -> "the given-up try's connection was closed: only the listening session is left");
+                PgWorkSignalsIT.until(() -> timer.pending() == 0, () -> "the given-up try's close ended with its session and took its bound back");
             } finally {
                 signals.close().await(DEADLINE_SECONDS, TimeUnit.SECONDS);
             }
