@@ -1,17 +1,19 @@
 import { createRoot, type Root } from 'react-dom/client';
+import { ArtifactKinds, type Artifact, type ArtifactKind } from '../artifacts';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { chooseLanguage } from '../language';
 import { opened } from '../motion-test';
 import { chooseOption } from '../select-test';
 import { SessionGate } from '../SessionGate';
+import type { Screen } from '../screens';
 import { sessionClient, type Me } from '../session';
 import { Shell } from '../Shell';
 import { SystemsError, type NamedKind, type SystemList, type SystemsApi } from './api';
 import { partnersScreen, systemsScreen } from './screen';
 
-const DEMO_PACKAGE = { name: 'demo', title: 'Demo integrations' };
-const SALES_PACKAGE = { name: 'sales', title: 'Orders' };
+const DEMO_PACKAGE = { name: 'demo', title: 'Demo integrations', repository: 'demo-repository' };
+const SALES_PACKAGE = { name: 'sales', title: 'Orders', repository: null };
 const INVOICES = { flow: { id: 'demo/invoice-sync', title: 'Invoices to the partner' }, package: DEMO_PACKAGE };
 const FILES = { flow: { id: 'demo/sftp-invoice', title: 'Invoice files' }, package: DEMO_PACKAGE };
 
@@ -99,7 +101,7 @@ const DEMO: SystemList = {
           description: null,
           adapter: 'ldap',
           state: 'missing',
-          flows: [{ flow: { id: 'sales/staff-sync', title: null }, package: { name: 'sales', title: null }, step: 'send' }],
+          flows: [{ flow: { id: 'sales/staff-sync', title: null }, package: { name: 'sales', title: null, repository: null }, step: 'send' }],
         },
       ],
     },
@@ -157,6 +159,59 @@ function render(start: 'partners' | 'systems', ...answers: (SystemList | Error)[
   root = createRoot(host);
   root.render(<Shell screens={[partnersScreen(api), systemsScreen(api)]} start={start} />);
   return reads;
+}
+
+/** The flow files of the working folder in the tests that link: the demo's repository holds Invoices to the partner, not Invoice files. */
+const WORKING_FLOWS: Artifact[] = [
+  { path: 'demo-repository/flows/invoice-sync.yaml', kind: 'flow', id: 'invoice-sync' },
+  { path: 'other-repository/flows/sftp-invoice.yaml', kind: 'flow', id: 'sftp-invoice' },
+];
+
+/**
+ * What the links of Where used open in these tests: the Packages screen, whose focus on a repository is that package's
+ * tab, and the kind flow over {@link WORKING_FLOWS}, whose tab says the step it was opened at; each tab needs `action`
+ * when one is given.
+ */
+function linkTargets(action?: string) {
+  const needs = action === undefined ? {} : { action };
+  const packages: Screen = {
+    id: 'packages',
+    title: 'Packages',
+    render: () => <p>Every package</p>,
+    focus: ({ repository }) =>
+      repository === undefined ? null : { id: `package:${repository}`, title: 'Package tab', ...needs, render: () => <p>The package in {repository}</p> },
+  };
+  const flow: ArtifactKind = {
+    kind: 'flow',
+    open: (path, step) => ({ id: `flow:${path}`, title: 'Flow tab', ...needs, render: () => <p>{`The flow in ${path}${step === undefined ? '' : ` at ${step}`}`}</p> }),
+    Change: () => null,
+    list: async () => WORKING_FLOWS,
+  };
+  return { packages, kinds: new Map([['flow', flow]]) };
+}
+
+/** A Shell with the Partners, Systems and Packages screens and the kind flow of {@link linkTargets}, over a node that lists {@link DEMO}, as `me` when given. */
+function renderLinked({ me, action }: { me?: Me; action?: string } = {}) {
+  const api: SystemsApi = { ...unwritten, list: async () => DEMO };
+  const { packages, kinds } = linkTargets(action);
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  const shell = (
+    <ArtifactKinds.Provider value={kinds}>
+      <Shell screens={[partnersScreen(api), systemsScreen(api), packages]} start="systems" />
+    </ArtifactKinds.Provider>
+  );
+  if (me === undefined) {
+    root.render(shell);
+    return;
+  }
+  const client = sessionClient({
+    send: (async () => new Response(JSON.stringify(me), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch,
+    reload: () => undefined,
+    timer: () => new Promise(() => undefined),
+  });
+  root.render(<SessionGate client={client}>{shell}</SessionGate>);
 }
 
 const heading = (name: string) => page.getByRole('heading', { level: 1, name });
@@ -269,6 +324,45 @@ describe('the Systems screen', () => {
     await expect.element(heading('Where used: Not set in this environment (1)')).toBeVisible();
     await expect.element(rowIn('Where used', 'Removed flow')).toMatchTextContent(/^-\s*Removed flow\s*Not set in this environment\s*At step send$/);
     expectNoKey();
+  });
+
+  test("links a use's package, flow and step to their tabs where the working folder holds them, and the step opens the flow at it", async () => {
+    renderLinked();
+    await openSystem('ERP', 'ACME Corporation');
+    await rowIn('Connections', 'Invoice API').getByRole('button', { name: 'Where used' }).click();
+    const invoices = rowIn('Where used', 'Invoices to the partner');
+    await expect.element(invoices).toMatchTextContent(/^Demo integrations\s*Invoices to the partner\s*At step send$/);
+    await invoices.getByRole('button', { name: 'At step send', exact: true }).click();
+    await expect.element(page.getByText('The flow in demo-repository/flows/invoice-sync.yaml at send', { exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: /^Where used/ }).click();
+    await invoices.getByRole('button', { name: 'Demo integrations', exact: true }).click();
+    await expect.element(page.getByText('The package in demo-repository', { exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: /^Where used/ }).click();
+    await invoices.getByRole('button', { name: 'Invoices to the partner', exact: true }).click();
+    await expect.element(page.getByText(/^The flow in demo-repository\/flows\/invoice-sync\.yaml/)).toBeVisible();
+    // the demo's repository holds no file of Invoice files: its package is a link, the flow and its step plain text
+    await page.getByRole('tab', { name: /^Where used/ }).click();
+    const files = rowIn('Where used', 'Invoice files');
+    await expect.element(files.getByRole('button', { name: 'Demo integrations', exact: true })).toBeVisible();
+    expect(files.getByRole('button').elements()).toHaveLength(1);
+  });
+
+  test('shows as plain text the package and flow of a use whose package was deployed with no repository', async () => {
+    renderLinked();
+    await openSystem('CRM');
+    await rowIn('Connections', 'Missing').getByRole('button', { name: 'Where used' }).click();
+    const row = rowIn('Where used', 'Customers to the CRM');
+    await expect.element(row).toMatchTextContent(/^Orders\s*Customers to the CRM\s*At step send-customer$/);
+    expect(row.getByRole('button').elements()).toHaveLength(0);
+  });
+
+  test('shows as plain text what the caller may not open', async () => {
+    renderLinked({ me: READER, action: 'deployment.read' });
+    await openSystem('ERP', 'ACME Corporation');
+    await rowIn('Connections', 'Invoice API').getByRole('button', { name: 'Where used' }).click();
+    const row = rowIn('Where used', 'Invoices to the partner');
+    await expect.element(row).toMatchTextContent(/^Demo integrations\s*Invoices to the partner\s*At step send$/);
+    expect(row.getByRole('button').elements()).toHaveLength(0);
   });
 
   test('says when no flow uses a connection', async () => {

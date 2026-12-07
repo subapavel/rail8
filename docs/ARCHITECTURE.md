@@ -1543,7 +1543,9 @@ partner and name, and searched by name, partner, instance name and description; 
 does not hold shows as not set, with the flows that use it. A system opens as a tab with its connections, each with its
 type (the adapter) and its state there (set, mocked, stopped or missing), never a value, and opens to its whole
 description. Where used, on a system or a connection, opens a table of the flows that can reach it, by title, and how:
-as the flow's sender or at a step. Partners lists each partner by name with its description and its systems. No screen
+as the flow's sender or at a step. Each use names the repository its package was deployed from, so the package, the
+flow and the use link to the package's tab, the flow's tab and the flow at that step chosen, where the working folder
+holds that package's clone and the flow's file and the caller may open them; else they are plain text. Partners lists each partner by name with its description and its systems. No screen
 shows a key. A partner administrator creates a partner on Partners, and renames and describes one. A connection
 administrator renames and describes a system or a connection on the system's tab, and moves a system to another partner,
 chosen by name, or to none, while no deployed flow uses it; otherwise the dialog names those flows by their titles. A

@@ -4,12 +4,12 @@ import { uiFetch } from '../session';
 
 /**
  * A flow that can reach a connection: the flow by its id, a handle the screen never shows, and its title, null once the
- * node runs it no more; its package by its name, also a handle, and its title, null likewise; and its step, `from` for the
- * flow's sender.
+ * node runs it no more; its package by its name, also a handle, its title, null likewise, and the repository it was
+ * deployed from, the folder of its clone in the working folder, null for none; and its step, `from` for the flow's sender.
  */
 export interface ConnectionUse {
   flow: { id: string; title: string | null };
-  package: { name: string; title: string | null };
+  package: { name: string; title: string | null; repository: string | null };
   step: string;
 }
 

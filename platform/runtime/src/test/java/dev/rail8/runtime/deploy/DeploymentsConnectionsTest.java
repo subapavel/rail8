@@ -290,14 +290,16 @@ class DeploymentsConnectionsTest {
     /**
      * The systems are those the uses name, each with only its used connections, by their names in the configuration, a used
      * connection with no row unnamed; every row of the configuration but a removed one joins them when asked, with every
-     * partner. Each connection has its state in the environment and the flows that reach it with their titles, never a value.
+     * partner. Each connection has its state in the environment and the flows that reach it with their titles and their package's
+     * repository, never a value.
      */
     @Test
     void theSystemsAreTheUsedOnesByTheirNamesAndWithEveryRowAlsoTheUnusedOnes() throws Exception {
         node();
         serving();
         deploy(withSystem(erp(), "billing", Doors.SCHEME, "inbox"));
-        deploy(shop());
+        String shopCommit = repos.commit("shop-repository", shop());
+        OnVirtualThread.call(() -> deployments.deploy("shop-repository", shopCommit, Deployments.ANY, TestActors.named("test")));
         env.connection("acme/erp/inbox", new ConnectionState.Values(Doors.SCHEME, 1, Map.of("url", "rec://inbox"),
                 Optional.of(new ConnectionState.Stop("ops", Instant.parse("2026-11-26T10:00:00Z")))));
         ConfigStore config = configured();
@@ -308,9 +310,9 @@ class DeploymentsConnectionsTest {
                  "instanceName": "ACME-ERP-DEV",
                  "connections": [
                    {"key": "acme/erp/rest", "name": "REST API", "description": null, "adapter": "rec", "state": "set",
-                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop"}, "step": "send"}]},
+                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "send"}]},
                    {"key": "acme/erp/inbox", "name": null, "description": null, "adapter": "rec", "state": "stopped",
-                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop"}, "step": "from"}]}]}
+                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "from"}]}]}
                 """);
         assertEquals(new JsonObject().put("environment", "dev")
                 .put("partners", new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").put("description", "The customer.")))

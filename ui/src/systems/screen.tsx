@@ -29,7 +29,7 @@ export function whereUsedTab(api: SystemsApi, system: SystemEntry, connection?: 
     group: CONFIGURE,
     icon: <ApiOutlined aria-hidden />,
     action: 'deployment.uses',
-    render: () => <WhereUsed api={api} systemKey={system.key} connectionKey={connection?.key} name={name} />,
+    render: (open) => <WhereUsed api={api} systemKey={system.key} connectionKey={connection?.key} name={name} open={open} />,
   };
 }
 
