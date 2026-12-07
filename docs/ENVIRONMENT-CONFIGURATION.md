@@ -127,8 +127,9 @@ segment.
   export refuses it.
 - Whether a connection is **stopped** is not part of its body. It is never drafted and never exported. An operator or
   a connection administrator stops and starts it at once. A removal clears it.
-- A connection may be set before its system is deployed: configuring before the first deploy is the normal order. The
-  save names the adapter; once a deployed system file names the connection, its adapter must be that one.
+- A connection may be set before any flow uses it: configuring before the first deploy is the normal order. The
+  save names the adapter; once a recorded use of a deployed or retiring flow names the connection, its adapter must be
+  the one the use names.
 - Later kinds join the same tables, routes, history and format, each with its own body, checks and limit: a system's
   credentials, identifiers, party profiles, API products, subscriptions, agreements and number sequences. A kind whose
   object refers to another holds the reference by key, never a copy of its values, so that it moves between
@@ -257,10 +258,11 @@ alter table nodes add column config_generation bigint, add column config_stamp b
 - A system's party is the key of a party row, held by row locks and not by a foreign key. A name, a description and a
   party change at once, in their own history row `name` (a rename or a new description) or `move` (a new party).
 - The migration inserts the one row of `config_store`: generation 0, a random stamp, mocks not allowed.
-- The same migration creates `deployment_systems` and `deployment_connection_uses` as the design of systems and
-  connections defines them, empty, and adds `deployments.config_generation`, null for every record before it. The step
-  of that design that brings systems and flows by name fills them at a deploy; until then nothing names a connection,
-  and the tests of this store write their rows themselves.
+- The same migration creates `deployment_connection_uses` as the design of systems and connections defines it, empty,
+  and adds `deployments.config_generation`, null for every record before it. The step of that design that brings
+  systems and flows by name fills them at a deploy; until then nothing names a connection, and the tests of this store
+  write their rows themselves. It also creates `deployment_systems`, which nothing reads or writes since a system is an
+  object of the environment only.
 - **The versions kept** are the activation rows of the history, each bound as the version in force was. Going back
   copies one of them whose binding verifies into a draft.
 - **Retention.** The node's retention job deletes history rows older than `RAIL8_AUDIT_MAX_AGE` (P30D to P3660D, P365D by
@@ -339,11 +341,11 @@ was approved, so the history says more than the technical account that activated
 holding U+0000, is 422 `invalid` naming `note`.
 
 A key that no row holds has an answer too: `incarnation` null, `revision` `"0"`, nothing in force, no draft, and
-`deployed`, whether a deployed system names it. Its `etag` is that answer's, so it changes when a deployment comes to
-name the key. A read of a key that no row holds and no deployed system names is 404 `not-found`, answering that object
-as a 412 does; a key that a deployed system names and no row holds reads as that object. A first save states its `etag`
-and creates the row, so a connection is configured before its system is deployed. The 404 of a write carries no
-object.
+`deployed`, whether a recorded use names it: the connection itself, or, for a system, one of its connections. Its
+`etag` is that answer's, so it changes when a deployment comes to use the key. A read of a key that no row holds and
+no use names is 404 `not-found`, answering that object as a 412 does; a key that a use names and no row holds reads as
+that object. A first save states its `etag` and creates the row, so a connection is configured before a flow uses it.
+The 404 of a write carries no object.
 
 `GET /admin/systems` of the design of systems and connections reads each connection's state from here: set, mocked,
 stopped, missing, or a draft waiting.
@@ -427,7 +429,7 @@ A read and every item of a list carry `name` and `description`, and a system `pa
    3. the object's row `for update`, inserted when absent with a new incarnation;
    4. the names' advisory locks, through the secret store's one method of uses.
 3. One evaluation of the locked row builds the object as a read shows it, with what the write decides by. Beside the
-   row it reads `config_store`, the deployed system, the uses and the object's kept versions by one statement, so they
+   row it reads `config_store`, the uses and the object's kept versions by one statement, so they
    are one state; the kinds of the secrets a draft names come from the secret store. `expect` is compared with its
    `etag`: 412 `changed`, answering that object. Then the verb's own checks (404, 409, 413, 422), each from that
    evaluation, so no check comes before the 412: not the checks of a save with their 413 for more than 128 fields or
@@ -444,8 +446,8 @@ A read and every item of a list carry `name` and `description`, and a system `pa
    write that committed is never answered with a refusal.
 
 **Save** checks the shape, of the values kept under a mock too:
-- the adapter is known to the node; it is the adapter the deployed system file names, when one does (409
-  `adapter-differs`);
+- the adapter is known to the node; it is the adapter every recorded use of the connection names, a retiring flow's
+  included (409 `adapter-differs`);
 - each value is a field of the connection form, of its field's type; a URL holds no user information;
 - a secret field holds only `secret://<name>`, and no other field holds `secret://` (422 `invalid`, naming the field,
   never echoing a value); no `rail8.` name (422 `reserved`).
@@ -471,8 +473,8 @@ connection's uses away. Under the locks, after the 412 and the 409 `no-draft`, t
 the same incarnation, draft id, draft format and stored draft text, else 412 `changed`, and the uses go back with the
 transaction. Then the reading of the locked draft answers its refusal, and the activation checks against the state of
 its own transaction:
-- **the adapter**: the adapter the deployed system definition names for the key now, in `deployment_systems`, when one
-  does (409 `adapter-differs`), so a system deployed after the save is checked;
+- **the adapter**: the adapter every recorded use of the key names now, a retiring flow's included (409
+  `adapter-differs`), so a flow deployed after the save is checked;
 - **complete**: the values pass the connection form for at least one direction its adapter connects, and every secret it
   names is set, as the secret store counts it, of a kind its field takes. Else 422 `incomplete`, one line per field and
   direction, never a value;
@@ -779,7 +781,7 @@ name: ACME
     and the trim included. With problems nothing is written and no object holds `draft`;
   - `blockers` are what would refuse a later activation without refusing the draft: a secret the target does not hold,
     holds unreadable, or holds of a kind its field does not take;
-  - `notes` are keys that no deployed system defines yet, and mocked files in an environment that does not allow mocks;
+  - `notes` are mocked files in an environment that does not allow mocks;
   - `unnamed` are the target's objects in the scope that no file names. The import leaves them alone;
   - `problems` refuse the write: the schema's and the save's refusals, two files of one kind and key, a file outside
     the scope, a field the target's adapter does not know, and a draft that waits and differs from the file
@@ -794,8 +796,8 @@ name: ACME
   import does not bring a removed party back) and `system-in-use` (an existing
   system's party changes while a deployed flow uses it). The dry run's `change` is `changed` when only labels change,
   and its `fields` list them. A relabel writes a history row `name` or `move`; a draft change writes `import` with the
-  body diff and the label diff. Writing party files needs `config.partners`; the note of keys no deployed system
-  defines is skipped for parties. Known edge: two objects that swap names in one import pass the dry run, and the write
+  body diff and the label diff. Writing party files needs `config.partners`. Known edge: two objects that swap names in
+  one import pass the dry run, and the write
   answers 409 `name-taken`.
 - A file equals a stored body when they are equal once each value at its field's default is left out. A default the
   canonical form does not take, such as the largest long, equals no value a save accepts.
@@ -1008,7 +1010,7 @@ This is a loop of activations, not a change list.
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `bad-request` | a path or a body not of the route's form, a key the parser refuses among them, naming the rule it breaks, or without `expect`; after the caller's authorisation, before any read of the store, with no audit row. A well-formed key that no row holds is 404; in an import file a refused key is a problem of that file |
-| 404 | `not-found` | a read of a key no row holds and no deployed system names, answering the object; a `fromVersion` whose history row is gone |
+| 404 | `not-found` | a read of a key no row holds and no recorded use names, answering the object; a `fromVersion` whose history row is gone |
 | 409 | `binding-fails` | going back to a kept version whose binding does not verify, or to a version more than one kept activation carries; `{kind, key, version}` |
 | 409 | `no-draft`, `nothing-to-consent` | a discard or activation without a draft; a consent with no draft, or to one that needs none |
 | 409 | `not-set` | a stop or start of a connection with nothing in force |
@@ -1016,7 +1018,7 @@ This is a loop of activations, not a change list.
 | 409 | `in-use` | a change that leaves a used connection unusable, without the digest of the uses as they are |
 | 409 | `name-in-use` | a removal of an instance name of a system in use; names the flows |
 | 409 | `mocks-refused` | an activation of a mocked body in an environment that does not allow mocks |
-| 409 | `adapter-differs` | a connection's adapter other than its deployed system definition names |
+| 409 | `adapter-differs` | a connection's adapter other than a recorded use of a deployed or retiring flow names |
 | 409 | `keys-differ` | an activation or a consent while a live node lacks the key it binds under |
 | 409 | `config-full` | beyond a limit |
 | 409 | `name-taken` | a name another object of the same kind and scope holds, by its fold; `{kind, name}` of the other object, never its key; from a create, a save that creates, a name, an import, and the save and the activation that bring a removed row back (Postgres's unique violation maps to it) |
@@ -1043,10 +1045,10 @@ That design is agreed, and this one follows it. It relies on:
   and is then parked as any failed send;
 - the connection form's format 2, with the mark `.server()` and the rule that a form only adds fields with a default
   meaning "as before", which the first step here adds;
-- `deployment_systems` and `deployment_connection_uses` with its directions and its uses through an address field, as
-  that design defines them: this store's migration creates them, and that design's step of systems and flows by name
-  fills them;
-- a system key defined by one package only, so a system has one definition and one adapter per connection;
+- `deployment_connection_uses` with its directions and its uses through an address field, as that design defines it:
+  this store's migration creates it, and that design's step of systems and flows by name fills it;
+- a system and its connections defined only here, never in a package, so a system has one definition and a connection
+  one adapter;
 - the built-in mock, and `GET /admin/systems` reading each connection's state from here.
 
 ## Steps

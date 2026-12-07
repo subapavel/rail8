@@ -39,17 +39,19 @@ import java.util.stream.Stream;
 
 /**
  * A package directory as the schemas see it: {@code package.yaml} at the root, a {@code folder.yaml} in any folder below
- * it, and every other {@code *.yaml} / {@code *.yml} — in any folder, whatever its name — an endpoint, a system, a flow or a
- * test by its {@code kind}; a YAML without a known kind is a plain file when a flow or a test names it as one, else a problem. Folder names
+ * it, and every other {@code *.yaml} / {@code *.yml} — in any folder, whatever its name — an endpoint, a flow or a test by its
+ * {@code kind}; a YAML without a known kind is a plain file when a flow or a test names it as one, else a problem. A YAML of
+ * {@code kind: system}, whatever its name, is a system file ({@link #systemFiles()}): a system is set in the environment, never in a
+ * package, and nothing of such a file is read but its kind. Folder names
  * are slugs of at most 64 characters, at most four folders deep. {@link #crossCheck()} is what no single-file schema can say: a
  * flow's endpoints exist, its stylesheets exist, a test's flow exists, the fixtures a test names exist — every file reference a
  * path from the package root that stays inside it. {@link #problems()} is everything a deploy refuses the package for before any
- * component is asked. {@link #manifest()}, {@link #endpoints()}, {@link #systems()} and {@link #flows()} hand out copies of the
- * documents as loaded, by id (a system's is its key); {@link #folders()} and {@link #artifacts()} are the package's tree.
+ * component is asked. {@link #manifest()}, {@link #endpoints()} and {@link #flows()} hand out copies of the documents as loaded, by
+ * id; {@link #folders()} and {@link #artifacts()} are the package's tree.
  *
  * <p>A flow of {@code schemaVersion: 1} names endpoint files of the package; one of {@code schemaVersion: 2} names an adapter
- * and the connections of systems by key ({@link #connections}), which the package, another deployed package or a dependency
- * defines: whether a key is defined is the deploy's to say, and {@code rail8 validate}'s. A test is of its flow's
+ * and the connections of systems by key ({@link #connections}), which the environment defines: whether a key is defined is the
+ * deploy's to say, against the environment it runs in. A test is of its flow's
  * {@code schemaVersion}: one of 1 keys its mocks by endpoint id, one of 2 by connection key, and a call of another flow by
  * {@code direct:<address>}.
  *
@@ -76,11 +78,14 @@ public final class Package {
     private static final String GIT = ".git";
     /** A dependency reference's prefix: a package name, then a colon, before the first {@code /}. */
     private static final Pattern DEPENDENCY = Pattern.compile("([a-z][a-z0-9-]{0,63}):");
-    private static final Set<Schemas> ARTIFACTS = Set.of(Schemas.ENDPOINT, Schemas.SYSTEM, Schemas.FLOW, Schemas.TEST);
+    private static final Set<Schemas> ARTIFACTS = Set.of(Schemas.ENDPOINT, Schemas.FLOW, Schemas.TEST);
+    /** The kind of a system file: a file a package may not carry. */
+    private static final String SYSTEM = "system";
     /** How a test of {@code schemaVersion: 2} keys the call of another flow: the internal adapter, a colon, the address called. */
     public static final String DIRECT = "direct";
-    /** The most systems one package defines. */
-    public static final int MAX_SYSTEMS = 1000;
+
+    /** What a system file is told: what replaces it, and that it goes. */
+    static final String SYSTEM_FILE = "a system file: a system and its connections are set in the environment, never in a package; delete this file";
 
     /** What a flow that still sets {@code onFailure} is told: the choice of what a failure does to an ordered flow is gone. */
     static final String ON_FAILURE_GONE = "onFailure is gone: an ordered flow (partitionBy) always stops behind a message that failed"
@@ -99,7 +104,7 @@ public final class Package {
     private final Read lock;   // null without a package.lock
     private final List<Locked> locked;
     private final Map<String, JsonObject> endpoints;
-    private final Map<String, JsonObject> systems;
+    private final List<String> systemFiles;
     private final Map<String, JsonObject> flows;
     private final Map<String, Path> flowFiles;
     private final List<Read> documents;
@@ -118,7 +123,7 @@ public final class Package {
         this.lock = load.lock;
         this.locked = List.copyOf(load.locked);
         this.endpoints = load.endpoints;
-        this.systems = load.systems;
+        this.systemFiles = load.systemFiles.stream().sorted().toList();
         this.flows = load.flows;
         this.flowFiles = load.flowFiles;
         this.documents = List.copyOf(load.documents);
@@ -131,10 +136,11 @@ public final class Package {
             folders.add(new Folder(path, text(d, "namespace"), text(d, "description")));
         }
         this.folders = List.copyOf(folders);
-        this.artifacts = documents.stream().filter(r -> ARTIFACTS.contains(r.schema()))   // documents are in path order already
-                .map(r -> new Artifact(r.path(), r.schema().kind(), r.schema() == Schemas.TEST ? Optional.empty()
-                        : Optional.of(r.schema() == Schemas.SYSTEM ? systemKey(r.document(), r.file()) : id(r.document(), r.file()))))
-                .toList();
+        this.artifacts = Stream.concat(
+                        documents.stream().filter(r -> ARTIFACTS.contains(r.schema()))
+                                .map(r -> new Artifact(r.path(), r.schema().kind(), r.schema() == Schemas.TEST ? Optional.empty() : Optional.of(id(r.document(), r.file())))),
+                        systemFiles.stream().map(path -> new Artifact(path, SYSTEM, Optional.empty())))
+                .sorted(Comparator.comparing(Artifact::path)).toList();
     }
 
     /**
@@ -152,7 +158,7 @@ public final class Package {
      *
      * @param path from the package root, {@code /}-separated
      * @param kind {@code endpoint}, {@code system}, {@code flow} or {@code test}
-     * @param id   the document's id, a system's key; empty for a test, which has none
+     * @param id   the document's id; empty for a test and a system file, which have none
      * @since 0.1
      */
     public record Artifact(String path, String kind, Optional<String> id) {}
@@ -208,8 +214,7 @@ public final class Package {
         final List<String> duplicates = new ArrayList<>();
         final Map<String, JsonObject> endpoints = new LinkedHashMap<>();
         final Map<String, Path> endpointFiles = new HashMap<>();
-        final Map<String, JsonObject> systems = new LinkedHashMap<>();
-        final Map<String, Path> systemFiles = new HashMap<>();
+        final List<String> systemFiles = new ArrayList<>();
         final Map<String, JsonObject> flows = new LinkedHashMap<>();
         final Map<String, Path> flowFiles = new LinkedHashMap<>();
 
@@ -274,7 +279,11 @@ public final class Package {
             }
         }
 
-        /** Each YAML by its name, then by its kind; a kind-less one, or one that does not read, is a problem unless a flow or test names it. */
+        /**
+         * Each YAML but the root's {@code package.yaml} by its kind {@code system} first, whatever its name: a system file, of which
+         * nothing else is read. Then each by its name, then by its kind; a kind-less one, or one that does not read, is a problem
+         * unless a flow or test names it.
+         */
         void classify() {
             yamls.sort(Comparator.comparing(f -> path(dir, f)));
             Map<Path, Object> kindless = new LinkedHashMap<>();             // a file → its kind value, null without one
@@ -283,22 +292,28 @@ public final class Package {
                 String path = path(dir, file);
                 String name = file.getFileName().toString();
                 boolean atRoot = path.equals(name);
-                if (name.equals(MANIFEST)) {
-                    if (!atRoot) misplaced.add(path + ": a package.yaml belongs at the package root only");
+                if (name.equals(MANIFEST) && atRoot) continue;   // read as the manifest
+                JsonObject d;
+                RuntimeException notADocument = null;
+                try {
+                    d = Documents.read(file);
+                } catch (IllegalArgumentException | UncheckedIOException why) {
+                    d = null;
+                    notADocument = why;
+                }
+                if (d != null && SYSTEM.equals(d.getValue("kind"))) {
+                    systemFiles.add(path);
+                } else if (name.equals(MANIFEST)) {
+                    misplaced.add(path + ": a package.yaml belongs at the package root only");
                 } else if (name.equals(FOLDER)) {
                     if (atRoot) misplaced.add(path + ": a folder.yaml describes the folder it lies in, never the package root");
-                    else folder(file, path);
+                    else if (d == null) throw unreadable(dir, file, notADocument);
+                    else folder(path, d);
+                } else if (d == null) {
+                    unread.put(file, notADocument);
                 } else {
-                    JsonObject d;
-                    try {
-                        d = Documents.read(file);
-                    } catch (IllegalArgumentException | UncheckedIOException notADocument) {
-                        unread.put(file, notADocument);
-                        continue;
-                    }
                     Object kind = d.getValue("kind");
                     if ("endpoint".equals(kind)) byId(file, path, d, Schemas.ENDPOINT, endpoints, endpointFiles);
-                    else if ("system".equals(kind)) system(file, path, d);
                     else if ("flow".equals(kind)) byId(file, path, d, Schemas.FLOW, flows, flowFiles);
                     else if ("test".equals(kind)) documents.add(new Read(path, file, Schemas.TEST, d));
                     else if ("package".equals(kind)) misplaced.add(path + ": kind 'package' belongs in package.yaml at the package root only");
@@ -311,7 +326,7 @@ public final class Package {
             kindless.forEach((file, kind) -> {
                 if (!named.names(file)) {
                     misplaced.add(path(dir, file) + " at '/kind': " + (kind == null ? "no kind" : "unknown kind '" + kind + "'")
-                            + ": a YAML is an endpoint, a system, a flow or a test by its kind, or a file a flow or a test names");
+                            + ": a YAML is an endpoint, a flow or a test by its kind, or a file a flow or a test names");
                 }
             });
             unread.forEach((file, why) -> {
@@ -336,9 +351,8 @@ public final class Package {
         }
 
         /** A folder.yaml: read by the folder schema, its folder's namespace and description; a namespace a second folder declares is a duplicate. */
-        private void folder(Path file, String path) {
-            JsonObject d = read(dir, file);
-            documents.add(new Read(path, file, Schemas.FOLDER, d));
+        private void folder(String path, JsonObject d) {
+            documents.add(new Read(path, dir.resolve(path), Schemas.FOLDER, d));
             folderDocs.put(path.substring(0, path.lastIndexOf('/')), d);
             if (d.getValue("namespace") instanceof String namespace) {
                 String earlier = namespaces.put(namespace, path);
@@ -353,16 +367,6 @@ public final class Package {
             byId.put(id, d);
             Path earlier = files.put(id, file);
             if (earlier != null) duplicates.add(schema.kind() + " id '" + id + "' is declared twice, in " + path(dir, earlier) + " and in " + path);
-        }
-
-        /** A system under its key; a later file of the same key replaces the earlier one, and is a duplicate; past {@link #MAX_SYSTEMS} a problem. */
-        private void system(Path file, String path, JsonObject d) {
-            documents.add(new Read(path, file, Schemas.SYSTEM, d));
-            String key = systemKey(d, file);
-            systems.put(key, d);
-            Path earlier = systemFiles.put(key, file);
-            if (earlier != null) duplicates.add("system '" + key + "' is defined twice, in " + path(dir, earlier) + " and in " + path);
-            if (systems.size() == MAX_SYSTEMS + 1) duplicates.add(path + ": a package defines at most " + MAX_SYSTEMS + " systems");
         }
 
         /**
@@ -465,12 +469,6 @@ public final class Package {
         return document.getString("id", file.getFileName().toString());
     }
 
-    /** A system's key: {@code <partner>/<name>}, or {@code <name>} without a partner; its file's name when it has no name. */
-    private static String systemKey(JsonObject system, Path file) {
-        String name = system.getValue("name") instanceof String n ? n : file.getFileName().toString();
-        return system.getValue("partner") instanceof String partner ? partner + "/" + name : name;
-    }
-
     /** A document's {@code schemaVersion}, 1 when it has none that is a number. */
     public static int schemaVersion(JsonObject document) {
         return document.getValue("schemaVersion") instanceof Number n ? n.intValue() : 1;
@@ -559,8 +557,17 @@ public final class Package {
     /** Every endpoint document by its id, in path order: copies, the caller's to change. */
     public Map<String, JsonObject> endpoints() { return copies(endpoints); }
 
-    /** Every system document by its key ({@code <partner>/<name>} or {@code <name>}), in path order: copies, the caller's to change. */
-    public Map<String, JsonObject> systems() { return copies(systems); }
+    /**
+     * The path from the package root of every system file the package carries, sorted: a YAML whose top-level {@code kind} is
+     * {@code system}, whatever its name. Nothing else of such a file is read; a package that carries one is refused where it is
+     * submitted ({@link #systemFileProblems()}).
+     */
+    public List<String> systemFiles() { return systemFiles; }
+
+    /** One problem per system file ({@link #systemFiles()}), in path order: its path, and that a system is set in the environment. */
+    public List<String> systemFileProblems() {
+        return systemFiles.stream().map(path -> path + ": " + SYSTEM_FILE).toList();
+    }
 
     /** Every flow document by its id, in path order: copies, the caller's to change. */
     public Map<String, JsonObject> flows() { return copies(flows); }
@@ -568,7 +575,7 @@ public final class Package {
     /** Every folder below the package root, sorted by path; one more than four deep is not listed (a problem says so). */
     public List<Folder> folders() { return folders; }
 
-    /** Every endpoint, system, flow and test document, sorted by path. */
+    /** Every endpoint, flow and test document and every system file, sorted by path. */
     public List<Artifact> artifacts() { return artifacts; }
 
     /**

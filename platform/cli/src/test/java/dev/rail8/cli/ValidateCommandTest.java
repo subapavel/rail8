@@ -84,11 +84,7 @@ class ValidateCommandTest {
             "  greet.yaml  flow  greet",
             "greeting/mappings/  -  -",
             "greeting/structures/  -  -",
-            "greeting/structures/greeting/  -  -",
-            "systems/  -  -",
-            "  acme-erp.yaml  system  acme/erp",
-            "  billing.yaml  system  billing",
-            "  globex-erp.yaml  system  globex/erp");
+            "greeting/structures/greeting/  -  -");
 
     /** The {@code tree} fixture: a root endpoint, folder.yaml with both fields and with a description only, a nested folder. */
     static final List<String> TREE = List.of(
@@ -349,21 +345,20 @@ class ValidateCommandTest {
     }
 
     /**
-     * Each connection key a flow of {@code schemaVersion: 2} names is checked against the system files of the package's locked
-     * dependencies, with the step's adapter: a key a dependency defines passes offline, one it defines for another adapter is a
-     * problem, and a key none defines is a note, checked at deploy; exit 0 with a note.
+     * A system file of the package is a problem, naming the file and what replaces it; exit 1. A connection key a flow of
+     * {@code schemaVersion: 2} names is the environment's, checked at deploy: no note, and a dependency's system file that gives
+     * the key another adapter is neither read nor a problem; exit 0.
      */
     @Test
-    void aConnectionKeyIsCheckedAgainstTheDependenciesSystemsAndOneNoneDefinesIsANote() throws Exception {
+    void aSystemFileOfThePackageIsAProblemAndAConnectionKeyGetsNoNote() throws Exception {
         Path deps = tmp.resolve("deps");
         Path common = DepsFixture.copy("common", deps.resolve("common"));
         Files.createDirectories(common.resolve("systems"));
         Files.writeString(common.resolve("systems/acme-erp.yaml"), "schemaVersion: 1\nkind: system\npartner: acme\nname: erp\n"
-                + "connections:\n  rest: { adapter: http }\n");
+                + "connections:\n  rest: { adapter: sftp }\n");
         DepsFixture.commit(common);
         Path invoice = DepsFixture.copy("invoice", deps.resolve("invoice"));
-        Path named = invoice.resolve("flows/named.yaml");
-        Files.writeString(named, """
+        Files.writeString(invoice.resolve("flows/named.yaml"), """
                 schemaVersion: 2
                 kind: flow
                 title: Named
@@ -377,22 +372,17 @@ class ValidateCommandTest {
                 """);
         DepsFixture.lock(invoice, common);
 
-        Ran known = run("validate", invoice.toString());
-        assertEquals(List.of(), known.problems(), known.toString());
-        assertTrue(known.outLines().stream().noneMatch(l -> l.startsWith("note: ")), known.toString());
-        assertEquals(0, known.exit(), known.toString());
+        Ran clean = run("validate", invoice.toString());
+        assertEquals(List.of(), clean.problems(), clean.toString());
+        assertTrue(clean.outLines().stream().noneMatch(l -> l.startsWith("note: ")), clean.toString());
+        assertEquals(0, clean.exit(), clean.toString());
 
-        CliRuns.rewrite(named, Map.of("connection: acme/erp/rest", "connection: globex/erp/rest"));
-        Ran unknown = run("validate", invoice.toString());
-        assertEquals(List.of(), unknown.problems(), unknown.toString());
-        assertTrue(unknown.outLines().contains("note: globex/erp/rest: not defined in this package or its dependencies; checked at deploy"), unknown.toString());
-        assertEquals(0, unknown.exit(), unknown.toString());
-
-        CliRuns.rewrite(named, Map.of("connection: globex/erp/rest", "connection: acme/erp/soap"));
-        Ran missing = run("validate", invoice.toString());
-        assertEquals(List.of("problem: flow 'named' step 'send' connection 'acme/erp/soap': the system 'acme/erp' of a dependency defines no connection 'soap'"),
-                missing.problems(), missing.toString());
-        assertEquals(1, missing.exit(), missing.toString());
+        Files.createDirectories(invoice.resolve("systems"));
+        Files.writeString(invoice.resolve("systems/acme-erp.yaml"), "schemaVersion: 1\nkind: system\npartner: acme\nname: erp\n");
+        Ran carried = run("validate", invoice.toString());
+        assertEquals(List.of("problem: systems/acme-erp.yaml: a system file: a system and its connections are set in the environment, never in a "
+                + "package; delete this file"), carried.problems(), carried.toString());
+        assertEquals(1, carried.exit(), carried.toString());
     }
 
     /**

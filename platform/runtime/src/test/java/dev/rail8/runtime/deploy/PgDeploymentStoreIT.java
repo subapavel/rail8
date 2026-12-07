@@ -85,7 +85,7 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
 
     @Override
     protected DeploymentStore emptyStore() {
-        pool.query("truncate deployments, retiring, node_packages, deployment_systems, deployment_connection_uses").execute().await();
+        pool.query("truncate deployments, retiring, node_packages, deployment_connection_uses").execute().await();
         pool.query("delete from nodes").execute().await();
         pool.query("delete from work").execute().await();
         pool.query("delete from audit where action in ('deploy', 'undeploy')").execute().await();
@@ -272,7 +272,7 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
         DeploymentStore.Snapshot before = store.read().await();
         pool.query("update config_store set generation = 1").execute().await();
         try {
-            DeploymentStore.Configuration checked = new DeploymentStore.Configuration(0, List.of(system("shop", "erp")),
+            DeploymentStore.Configuration checked = new DeploymentStore.Configuration(0,
                     List.of(use("shop", "shop/orders", "post", "erp/api", "out", java.util.Optional.empty())),
                     Map.of("erp/api", new DeploymentStore.Reached(1, false)), Map.of("erp", true));
             DeploymentStore.PoolLock lock = lock();
@@ -287,10 +287,9 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
             assertEquals(List.of("connection 'erp/api' changed while the deploy checked it: deploy again",
                     "system 'erp' changed while the deploy checked it: deploy again"), changed.problems());
             assertEquals(before, store.read().await(), "nothing written: the record and the generation as they were");
-            assertEquals(List.of(), store.systems().await(), "no system written");
             assertEquals(List.of(), store.connectionUses().await(), "no use written");
 
-            save(record("shop", "2.0.0", C_2, SHA_2, AT), new DeploymentStore.Configuration(1, List.of(), List.of(),
+            save(record("shop", "2.0.0", C_2, SHA_2, AT), new DeploymentStore.Configuration(1, List.of(),
                     Map.of("erp/api", new DeploymentStore.Reached(1, false)), Map.of()));
             long generation = pool.query("select config_generation from deployments where package = 'shop'").execute().await().iterator().next().getLong(0);
             assertEquals(1, generation, "the record carries the generation its deploy checked");

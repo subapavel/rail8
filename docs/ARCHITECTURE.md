@@ -294,7 +294,8 @@ Postgres 17 or newer: it bounds a transaction of the `inputs` table with `transa
 | `users`, `role_assignments`, `sessions`, `tokens`, `devices`, `token_ceiling`, `login_limits`, `admin_bridge` | the users of the admin API with their roles and who granted each, their sessions, named tokens and browsers' device credentials (by fingerprint), the longest a token lives, the failed logins of each name and device, and whether the shared token still works (part 10) |
 | `bodies` | old bodies stored in the database; read only, kept as a fallback |
 | `config_store`, `config_objects`, `config_history` | the configuration of the environment (`docs/ENVIRONMENT-CONFIGURATION.md`): each connection's values and each system's instance name, as a draft, the version in force bound under the secret store's key, the secret administrator's consent and a connection's stop, with the history of each object; every node reads it whole at its start, then on each notice on `rail8_config` and every 5 s, and keeps what it read as an immutable snapshot |
-| `deployment_systems`, `deployment_connection_uses` | the systems a deployment defines and the connections its flows use; empty until a deploy writes them |
+| `deployment_connection_uses` | the connections a deployment's flows use, a retiring flow's until its drain ends; empty until a deploy writes them |
+| `deployment_systems` | nothing reads or writes it: a system is an object of the environment, never of a package |
 
 Migrations run at node start (Flyway).
 
@@ -717,8 +718,9 @@ end raises the generation too, and only once no work row of the flow is left and
 of it is open.
 
 **Planned**
-- Systems and connections replace the endpoint files (#443). A package holds a system's file with
-  the names of its connections; git holds nothing else of a connection. A flow names a system and a
+- Systems and connections replace the endpoint files (#443). A system and its connections are
+  objects of the environment, and git holds nothing of them: a deploy refuses a package that still
+  holds a system file. A flow names a system and a
   connection, and a deploy refuses a flow whose connections are not set, or not complete, in the
   environment it is deployed to. Differences between environments are no longer overrides in files:
   they are entered in each environment, whose store (`docs/ENVIRONMENT-CONFIGURATION.md`) is built

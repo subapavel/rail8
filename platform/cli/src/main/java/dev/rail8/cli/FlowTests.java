@@ -95,7 +95,7 @@ import java.util.stream.Stream;
  * mocks name its endpoint), in-memory stores, and a node
  * ({@link Deployments}) of environment {@code ci} over a temporary data directory, deleted after the case, to which the
  * dependencies' closure validate resolved is deployed leaves first, then the package, each with no origin
- * ({@code Deployments.deploy(name, folder)}: no archive, no record) from a copy of its folder that the run makes once, before
+ * ({@code Deployments.deployDependency(name, folder)}, then {@code Deployments.deploy(name, folder)}: no archive, no record) from a copy of its folder that the run makes once, before
  * its first case, in a temporary directory it owns and deletes when it ends: an edit of a package folder during the run changes
  * nothing in it, and a case reads its fixtures and its mocks' files from that copy too. The case's {@code send} — the fixture's bytes and
  * its {@code headers} — is handed to the flow's input as a caller who presented nothing would hand it over
@@ -458,7 +458,7 @@ final class FlowTests {
             Deployments node = new Deployments(config, new Runtime(rt.clock(), timer, rt.ids(), rt.blobs(), rt.hasher(), components), components,
                     rt.clock(), timer, plugins.steps(), plugins.languages(), messages, dlq, queue, Meter.system(), environment());
             try {
-                for (Copy dep : dependencies) node.deploy(dep.name(), dep.dir());   // leaves first
+                for (Copy dep : dependencies) node.deployDependency(dep.name(), dep.dir());   // leaves first; a system file of one is not read
                 node.deploy(pkg.name(), copy);
                 Future<Ack> answer = send == null ? FED : door.ingest(from, new Headers(headers), Buffer.buffer(send));
                 BooleanSupplier answered = done(answer);   // the answer's monitor stays out of the sampling: read through this only

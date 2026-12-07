@@ -1,7 +1,7 @@
 # A file dropped in the SFTP inbox, the same transformation at least once: the file is deleted after the durable save (the consumer's
 # job), the invoice is sent to the domestic partner through the Postgres work queue; a partner that keeps failing parks it in the DLQ after
-# one scheduled retry of the run, 1 s later (delivery.retries). It names the connections of two systems, billing/sftp and acme/erp/rest
-# (systems/), whose values each environment holds; the flow holds only its own settings.
+# one scheduled retry of the run, 1 s later (delivery.retries). It names the connections of two systems, billing/sftp and acme/erp/rest,
+# which each environment defines with their values; the flow holds only its own settings.
 schemaVersion: 2
 kind: flow
 title: Invoice file from SFTP

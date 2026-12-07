@@ -1198,7 +1198,7 @@ public final class Deployments {
                         + lagging.stream().map(behind::get).toList() + "; try again once it does", Map.of("packages", String.join(", ", lagging)));
             }
             return install(name, Optional.of(new Origin(repository, commit.id(), by, commit.author(), expect, replaces)), folder,
-                    hex(Package.content(folder)), repos::forDeploy, repos, null, check);
+                    hex(Package.content(folder)), repos::forDeploy, repos, null, check, true);
         });
     }
 
@@ -1339,6 +1339,23 @@ public final class Deployments {
      * @throws IOException {@code folder} cannot be read or the data directory written: the caller's or the node's failure
      */
     public DeployResult deploy(String name, Path folder) throws DeployRefusedException, IOException {
+        return deploy(name, folder, true);
+    }
+
+    /**
+     * Deploys the package folder {@code folder} as {@code name} with no origin, as a dependency of the package {@code rail8 test}
+     * deploys after it: as {@link #deploy(String, Path)} does, except that the package was not submitted, so a system file it
+     * holds is neither read nor a problem. Blocking: on a virtual thread.
+     *
+     * @return the package deployed and the flows added, swapped and removed
+     * @throws DeployRefusedException as {@link #deploy(String, Path)}
+     * @throws IOException as {@link #deploy(String, Path)}
+     */
+    public DeployResult deployDependency(String name, Path folder) throws DeployRefusedException, IOException {
+        return deploy(name, folder, false);
+    }
+
+    private DeployResult deploy(String name, Path folder, boolean submitted) throws DeployRefusedException, IOException {
         Objects.requireNonNull(folder, "folder");
         if (!NAME.matcher(name).matches()) throw badName(name);
         if (config.deployed()) throw refused(Kind.FORBIDDEN, RefusalCode.DEPLOY_WITHOUT_ORIGIN, "a deploy with no origin is dev and ci only: it writes no record", Map.of());
@@ -1346,7 +1363,7 @@ public final class Deployments {
         try {
             if (closing) throw stopping();
             Path copy = copied(folder);
-            return installed(copy, () -> install(name, Optional.empty(), copy, hex(Package.content(copy)), null, null, null, false));
+            return installed(copy, () -> install(name, Optional.empty(), copy, hex(Package.content(copy)), null, null, null, false, submitted));
         } catch (DeployRefusedException refused) {
             throw scrubbed(refused);
         } finally {
@@ -1399,12 +1416,6 @@ public final class Deployments {
                 if (listed == null) throw refused(Kind.NOT_FOUND, RefusalCode.PACKAGE_NOT_DEPLOYED, "no package '" + name + "' is deployed", Map.of("package", name));
                 String version = listed.pkg().version();
                 List<Flow> running = listed.flows().stream().filter(Flow::runs).toList();
-                NamedChecks.Pooled pooled = pooled();
-                List<String> used = NamedChecks.undeployProblems(name, pooled.systems(), pooled.uses());
-                if (!used.isEmpty()) {
-                    throw new DeployRefusedException(Kind.CONFLICT, RefusalCode.IN_USE, "package '" + name + "' defines systems that flows of other packages name: "
-                            + used.size() + " problem(s)", Map.of("package", name, "count", used.size()), used);
-                }
                 if (listed.record() != null) {   // a deploy with no origin wrote none
                     // the commit point: the record is deleted before anything stops; a delete that fails changes nothing else
                     PoolLock pool = poolLock;
@@ -1584,7 +1595,7 @@ public final class Deployments {
         List<Flow> built = new ArrayList<>();
         try {
             Package pkg = load(name, dir);
-            Checked checked = check(name, pkg, dir, before, versions, null, new ArrayList<>(), Optional.empty(), false);
+            Checked checked = check(name, pkg, dir, before, versions, null, new ArrayList<>(), Optional.empty(), false, true);
             return build(name, Optional.empty(), pkg.manifest().getString("version"), "validate", pkg, dir, checked, built, null);
         } catch (DeployRefusedException refused) {
             if (refused.kind() == Kind.BUSY) throw new IOException(refused.error(), refused);   // a pool refusal lists no problem: the node's failure
@@ -1999,7 +2010,7 @@ public final class Deployments {
                 folder = null;
             }
             Package pkg = load(name, dir);
-            Checked checked = check(name, pkg, dir, List.of(), List.of(), commits, written, Optional.empty(), true);
+            Checked checked = check(name, pkg, dir, List.of(), List.of(), commits, written, Optional.empty(), true, false);
             String local = id.substring(name.length() + 1);
             FlowDefinition def = checked.flows().get(local);
             if (def == null || !AT_LEAST_ONCE.equals(def.deliveryMode())) {
@@ -2208,7 +2219,7 @@ public final class Deployments {
                             + ", its record " + row.content() + ": the node reads another RAIL8_GIT_BASE or RAIL8_GIT_PATH than the deploy did",
                             Map.of("repository", row.repository(), "commit", row.commit()));
                 }
-                install(row.name(), Optional.of(new Origin(row.repository(), row.commit(), null, null, null, null)), folder, hex(content), commits, repos, row, false);
+                install(row.name(), Optional.of(new Origin(row.repository(), row.commit(), null, null, null, null)), folder, hex(content), commits, repos, row, false, false);
                 behind.remove(row.name());
                 usesToWrite.put(row.name(), row);
                 return true;
@@ -2286,10 +2297,11 @@ public final class Deployments {
      * ({@link #restore}) it is the package's record, and the install runs in restore mode: no record is written,
      * {@code deployedAt} is the record's; over a running package a flow that does not start refuses it as it refuses a deploy, and
      * onto nothing such a flow is stopped, closed and listed {@link DeployedFlow.State#FAILED} while the others run — the
-     * package is installed all the same.
+     * package is installed all the same. {@code submitted} is false for a restore, a follow and a dependency {@code rail8 test}
+     * deploys: a system file of such a package is not a problem.
      */
     private DeployResult install(String name, Optional<Origin> origin, Path folder, String hex, Commits commits, PackageRepositories fetching,
-                                 DeploymentRecord restoring, boolean check) throws DeployRefusedException, IOException {
+                                 DeploymentRecord restoring, boolean check, boolean submitted) throws DeployRefusedException, IOException {
         Deployed listed = deployed.get(name);
         Deployed running = listed == null || listed.pkg().state() == DeployedPackage.State.FAILED ? null : listed;   // a FAILED package runs nothing
         List<Flow> before = running == null ? List.of() : running.flows();
@@ -2318,10 +2330,10 @@ public final class Deployments {
                 Files.move(folder, dir, StandardCopyOption.ATOMIC_MOVE);
             }
             Package pkg = load(name, dir);
-            // only a deploy of a commit checks the environment, against the pool's committed systems; a restore and a follow install
-            // what it checked, and a deploy of a folder (rail8 test) writes no record, so the pool names none of its dependencies' systems
+            // only a deploy of a commit checks the environment and the pool's senders; a restore and a follow install what it checked,
+            // and a deploy of a folder (rail8 test) writes no record, so it records no use
             Optional<NamedChecks.Pooled> pooled = restoring == null && origin.isPresent() ? Optional.of(pooled()) : Optional.empty();
-            Checked checked = check(name, pkg, dir, before, List.of(), commits, written, pooled, false);
+            Checked checked = check(name, pkg, dir, before, List.of(), commits, written, pooled, false, submitted);
             if (fetching != null) fetching.close();   // every pin is read: the fetches' deadline ends before a flow starts
             String version = pkg.manifest().getString("version");
             Optional<String> commit = origin.map(Origin::commit);
@@ -2699,14 +2711,17 @@ public final class Deployments {
      * listens ({@link #listeners}), and each flow which node-local addresses it serves and calls ({@link #links}): one flow per address
      * and no cycle of calls ({@link Calls#check}, against {@link #others}). {@code held} holds the versions an off-node validate
      * holds, empty otherwise; {@code commits} and {@code written} are as {@link #dependencies} takes them. For a {@code drain}, no
-     * consumer is asked where it listens or what it serves: a drain has none.
+     * consumer is asked where it listens or what it serves: a drain has none. A package {@code submitted} — deployed, checked or
+     * validated, not installed from a record — is refused for each system file it carries, and for each step's file reference that
+     * names a system file of it or of a dependency; a record's install reads no system file, its deploy decided.
      */
     private Checked check(String name, Package pkg, Path dir, List<Flow> running, List<Held> held, Commits commits, List<Path> written,
-                          Optional<NamedChecks.Pooled> pooled, boolean drain) throws DeployRefusedException, IOException {
-        List<String> problems = new ArrayList<>(pkg.problems());
+                          Optional<NamedChecks.Pooled> pooled, boolean drain, boolean submitted) throws DeployRefusedException, IOException {
+        List<String> problems = new ArrayList<>(submitted ? pkg.systemFileProblems() : List.of());
+        problems.addAll(pkg.problems());
         JsonObject manifest = pkg.manifest();
         if (!name.equals(manifest.getValue("name"))) problems.add("package.yaml names the package '" + manifest.getValue("name") + "', the deploy '" + name + "'");
-        Resolved dependencies = dependencies(name, pkg, dir, held, commits, written, problems);
+        Resolved dependencies = dependencies(name, pkg, dir, held, commits, written, submitted, problems);
         Map<String, String> schemes = new LinkedHashMap<>();
         Map<String, JsonObject> configs = new LinkedHashMap<>();
         Map<String, JsonObject> resolved = new LinkedHashMap<>();   // as the build takes them: references resolved, a secret field's checked and kept
@@ -2806,7 +2821,7 @@ public final class Deployments {
         for (Flow f : running) {
             if (AT_LEAST_ONCE.equals(f.flow().delivery()) && !stayQueued.contains(f.id()) && !unread.contains(local(f.flow()))) leaving.add(f.id());
         }
-        DeploymentStore.Configuration configuration = NamedChecks.check(name, pkg.systems(), named, components, config.secrets(), pooled, problems);
+        DeploymentStore.Configuration configuration = NamedChecks.check(name, named, components, config.secrets(), pooled, problems);
         if (!problems.isEmpty()) throw invalid(name, problems);
         return new Checked(schemes, configs, resolved, flows, Set.copyOf(leaving), Map.copyOf(listening), Map.copyOf(paths), Map.copyOf(calls),
                 dependencies, configuration);
@@ -2817,21 +2832,24 @@ public final class Deployments {
      * already is not added again). Each entry of its {@code package.lock} is resolved to a directory that holds the content the entry
      * pins ({@link #located}), and so is each entry of that version's own lock, to the closure, which holds at most
      * {@value #MAX_CLOSURE} packages; a name met again on the way is a cycle ({@code dependency cycle: a -> b -> a}). Then each
-     * step's {@code stylesheet} or {@code schema} naming a resolved direct dependency, {@code <dep>:<path>}, must be a file of it.
-     * {@code held} are the versions an off-node validate holds; {@code commits} reads the commits the pins name, null when nothing is
+     * step's {@code stylesheet} or {@code schema} naming a resolved direct dependency, {@code <dep>:<path>}, must be a file of it;
+     * for a package {@code submitted}, no such reference, nor a path from the package root, may name a system file
+     * ({@code Package.systemFiles}). {@code held} are the versions an off-node validate holds; {@code commits} reads the commits the pins name, null when nothing is
      * fetched; every directory this resolution writes that the node did not keep goes on {@code written}.
      *
      * @throws IOException a directory of the node cannot be read or written
      */
-    private Resolved dependencies(String name, Package pkg, Path dir, List<Held> held, Commits commits, List<Path> written, List<String> problems)
-            throws IOException {
+    private Resolved dependencies(String name, Package pkg, Path dir, List<Held> held, Commits commits, List<Path> written, boolean submitted,
+                                  List<String> problems) throws IOException {
         Set<String> lines = new LinkedHashSet<>();
         Map<DeploymentRecord.Pin, Path> closure = new LinkedHashMap<>();   // each pin to its directory, in the order resolved
+        Map<Path, Set<Path>> systemFiles = new HashMap<>();   // each resolved directory to its system files, absolute
         Set<DeploymentRecord.Pin> direct = new HashSet<>();
         Map<String, Path> dirs = new LinkedHashMap<>();
         Map<String, String> versions = new LinkedHashMap<>();
         List<String> path = new ArrayList<>(List.of(name));
-        resolve(pkg.lock(), path, held, commits, written, closure, direct, lines);
+        resolve(pkg.lock(), path, held, commits, written, closure, direct, systemFiles, lines);
+        systemFiles.put(dir, absolute(dir, pkg.systemFiles()));
         for (DeploymentRecord.Pin p : direct) {
             dirs.put(p.name(), closure.get(p));
             versions.put(p.name(), p.version());
@@ -2843,10 +2861,15 @@ public final class Deployments {
                 for (String key : List.of("stylesheet", "schema")) {
                     if (!(entry.getValue(key) instanceof String reference)) continue;
                     Optional<String> dep = Package.dependencyOf(reference);
-                    Path root = dep.map(dirs::get).orElse(null);   // null: a path from the package root, or a dependency not resolved
-                    if (root != null && !Files.isRegularFile(root.resolve(reference.substring(dep.get().length() + 1)).normalize())) {
-                        lines.add(dir.relativize(pkg.flowFile(id)).toString().replace(File.separatorChar, '/') + ": flow '" + id + "' "
-                                + step.label() + " " + key + " '" + reference + "' does not exist in " + dep.get() + "@" + versions.get(dep.get()));
+                    Path root = dep.isPresent() ? dirs.get(dep.get()) : dir;   // null: a dependency not resolved
+                    if (root == null) continue;
+                    Path file = root.resolve(dep.isPresent() ? reference.substring(dep.get().length() + 1) : reference).normalize();
+                    String where = dir.relativize(pkg.flowFile(id)).toString().replace(File.separatorChar, '/') + ": flow '" + id + "' "
+                            + step.label() + " " + key + " '" + reference + "'";
+                    if (dep.isPresent() && !Files.isRegularFile(file)) {
+                        lines.add(where + " does not exist in " + dep.get() + "@" + versions.get(dep.get()));
+                    } else if (submitted && systemFiles.getOrDefault(root, Set.of()).contains(file)) {
+                        lines.add(where + " is a system file: a system and its connections are set in the environment, never read from a package");
                     }
                 }
             }
@@ -2858,14 +2881,23 @@ public final class Deployments {
         return new Resolved(new Visible(Map.copyOf(dirs), Map.copyOf(versions)), List.copyOf(closure.keySet()), List.copyOf(listed));
     }
 
+    /** Each of {@code paths}, {@code /}-separated from {@code dir}, as an absolute and normalised path below it. */
+    private static Set<Path> absolute(Path dir, List<String> paths) {
+        Set<Path> absolute = new HashSet<>();
+        for (String path : paths) absolute.add(dir.resolve(path).normalize());
+        return absolute;
+    }
+
     /**
      * Resolves each of {@code entries} — the lock of the last package on {@code path} — to its directory ({@link #located}), adds its
-     * pin to {@code closure} ({@code direct} when {@code path} holds the deployed package alone), then follows that version's own lock
+     * pin to {@code closure} ({@code direct} when {@code path} holds the deployed package alone) and its directory's system files to
+     * {@code systemFiles} (read by their kind alone, never refused here), then follows that version's own lock
      * with its name on {@code path}; a name {@code path} holds already is a cycle, not followed, and a closure that would pass
      * {@value #MAX_CLOSURE} packages stops. Every problem is a line of {@code lines}.
      */
     private void resolve(List<Package.Locked> entries, List<String> path, List<Held> held, Commits commits, List<Path> written,
-                         Map<DeploymentRecord.Pin, Path> closure, Set<DeploymentRecord.Pin> direct, Set<String> lines) throws IOException {
+                         Map<DeploymentRecord.Pin, Path> closure, Set<DeploymentRecord.Pin> direct, Map<Path, Set<Path>> systemFiles, Set<String> lines)
+            throws IOException {
         for (Package.Locked entry : entries) {
             if (path.contains(entry.name())) {
                 lines.add("dependency cycle: " + String.join(" -> ", path) + " -> " + entry.name());
@@ -2886,9 +2918,10 @@ public final class Deployments {
                 continue;
             }
             closure.put(pin, at);
+            systemFiles.put(at, absolute(at, dependency.systemFiles()));
             if (path.size() == 1) direct.add(pin);
             path.add(entry.name());
-            resolve(dependency.lock(), path, held, commits, written, closure, direct, lines);
+            resolve(dependency.lock(), path, held, commits, written, closure, direct, systemFiles, lines);
             path.removeLast();
         }
     }
@@ -3917,21 +3950,19 @@ public final class Deployments {
     }
 
     /**
-     * What a deploy reads, under the pool's lock, of the pool's committed records and of the environment: the systems every
-     * record defines and the connections every deployed and retiring flow reaches, and the snapshot this node holds. Under the
-     * pool's lock they are read on the lock's own connection, never one of the work pool; a check, which holds no lock, reads the store.
+     * What a deploy reads, under the pool's lock, of the pool's committed records and of the environment: the connections every
+     * deployed and retiring flow reaches, and the snapshot this node holds. Under the pool's lock they are read on the lock's own
+     * connection, never one of the work pool; a check, which holds no lock, reads the store.
      *
      * @throws DeployRefusedException {@link Kind#BUSY} when the store does not answer within the stop deadline
      */
     private NamedChecks.Pooled pooled() throws DeployRefusedException {
         PoolLock held = poolLock;
-        Future<List<DeploymentStore.DeployedSystem>> systems = bounded(held != null ? held.systems() : records.systems(), "the read of the pool's systems");
         Future<List<DeploymentStore.ConnectionUse>> uses = bounded(held != null ? held.connectionUses() : records.connectionUses(),
                 "the read of the pool's connection uses");
-        Future.join(systems, uses).otherwiseEmpty().await();
-        Throwable failed = systems.failed() ? systems.cause() : uses.cause();
-        if (failed != null) throw refused(Kind.BUSY, RefusalCode.POOL_BUSY, "the pool's systems could not be read: " + reason(failed), Map.of());
-        return new NamedChecks.Pooled(environment.name(), environment.current(), systems.result(), uses.result());
+        uses.otherwiseEmpty().await();
+        if (uses.failed()) throw refused(Kind.BUSY, RefusalCode.POOL_BUSY, "the pool's connection uses could not be read: " + reason(uses.cause()), Map.of());
+        return new NamedChecks.Pooled(environment.name(), environment.current(), uses.result());
     }
 
     /**

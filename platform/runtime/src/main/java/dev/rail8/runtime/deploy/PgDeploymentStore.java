@@ -162,7 +162,6 @@ public final class PgDeploymentStore implements DeploymentStore {
     /** Whether the record of package $1 with content $2 still has its secret uses to write; locked for the backfill's transaction. */
     private static final String UNKNOWN = "select not secret_uses_known from deployments where package = $1 and content = $2 for update";
 
-    private static final String SYSTEMS = "select deployment, system, definition from deployment_systems order by system";
     private static final String CONNECTION_USES = "select deployment, flow, step, connection, adapter, direction, address, polled"
             + " from deployment_connection_uses order by deployment, flow, step, connection, direction";
     /** The configuration's generation, locked for share: an activation, which locks it for update, waits for the deploy's commit. */
@@ -182,8 +181,6 @@ public final class PgDeploymentStore implements DeploymentStore {
     private static final String USES_DELETE = "delete from deployment_connection_uses where deployment = $1";
     private static final String USE = "insert into deployment_connection_uses (deployment, flow, step, connection, adapter, direction, address, polled)"
             + " values ($1, $2, $3, $4, $5, $6, $7, $8)";
-    private static final String SYSTEMS_DELETE = "delete from deployment_systems where deployment = $1";
-    private static final String SYSTEM = "insert into deployment_systems (deployment, system, definition) values ($1, $2, $3)";
 
     private final Pool pool;
     private final Supplier<Future<SqlConnection>> connect;
@@ -317,21 +314,10 @@ public final class PgDeploymentStore implements DeploymentStore {
     }
 
     @Override
-    public Future<List<DeployedSystem>> systems() {
-        return pool.query(SYSTEMS).execute().map(PgDeploymentStore::systems);
-    }
-
-    @Override
     public Future<List<ConnectionUse>> connectionUses() {
         return pool.query(CONNECTION_USES).execute().map(PgDeploymentStore::uses);
     }
 
-    /** The systems of the rows of {@link #SYSTEMS}. */
-    private static List<DeployedSystem> systems(RowSet<Row> rows) {
-        List<DeployedSystem> systems = new ArrayList<>();
-        for (Row r : rows) systems.add(new DeployedSystem(r.getString("deployment"), r.getString("system"), (JsonObject) r.getValue("definition")));
-        return systems;
-    }
 
     /** The connection uses of the rows of {@link #CONNECTION_USES}. */
     private static List<ConnectionUse> uses(RowSet<Row> rows) {
@@ -494,11 +480,6 @@ public final class PgDeploymentStore implements DeploymentStore {
         }
 
         @Override
-        public Future<List<DeployedSystem>> systems() {
-            return step("the read of the systems", () -> conn.query(SYSTEMS).execute().map(PgDeploymentStore::systems));
-        }
-
-        @Override
         public Future<List<ConnectionUse>> connectionUses() {
             return step("the read of the connection uses", () -> conn.query(CONNECTION_USES).execute().map(PgDeploymentStore::uses));
         }
@@ -586,7 +567,7 @@ public final class PgDeploymentStore implements DeploymentStore {
         }
 
         /**
-         * The package's systems and connection uses replaced and its generation written, under the configuration's lock for share;
+         * The package's connection uses replaced and its generation written, under the configuration's lock for share;
          * when the configuration's generation moved since the check, each reached connection and system compared again first.
          */
         private Future<Void> configuration(SqlConnection conn, DeploymentRecord r, Configuration c) {
@@ -597,9 +578,6 @@ public final class PgDeploymentStore implements DeploymentStore {
             }).compose(same -> conn.preparedQuery(CHECKED).execute(Tuple.of(r.name(), c.generation())))
                     .compose(done -> conn.preparedQuery(USES_REVIVED).execute(Tuple.of((Object) runs)))
                     .compose(done -> conn.preparedQuery(USES_DELETE).execute(Tuple.of(r.name())))
-                    .compose(done -> conn.preparedQuery(SYSTEMS_DELETE).execute(Tuple.of(r.name())))
-                    .compose(done -> c.systems().isEmpty() ? Future.<Void>succeededFuture() : conn.preparedQuery(SYSTEM).executeBatch(c.systems().stream()
-                            .map(sys -> Tuple.of(r.name(), sys.key(), sys.definition())).toList()).mapEmpty())
                     .compose(done -> c.uses().isEmpty() ? Future.<Void>succeededFuture() : conn.preparedQuery(USE).executeBatch(c.uses().stream()
                             .map(u -> Tuple.of(r.name(), u.flow(), u.step(), u.connection(), u.adapter(), u.direction(), u.address(), u.polled().orElse(null)))
                             .toList()).mapEmpty());
@@ -631,7 +609,6 @@ public final class PgDeploymentStore implements DeploymentStore {
             String[] none = new String[0];
             return write(List.of(Map.entry(MARK, Tuple.of(name, (Object) none)), Map.entry(USES_RETIRE, Tuple.of(name, (Object) none)),
                     Map.entry(DELETE, Tuple.of(name)), Map.entry(INPUTS_GONE, Tuple.of(name)), Map.entry(USES_DELETE, Tuple.of(name)),
-                    Map.entry(SYSTEMS_DELETE, Tuple.of(name)),
                     Map.entry(AUDIT, audit(by, "undeploy", "package/" + name, detail))),
                     secrets == null ? null : conn -> replaced(conn, name, Map.of()).<Void>mapEmpty());
         }

@@ -426,35 +426,30 @@ public abstract class DeploymentStoreContract {
     }
 
     /**
-     * A save with its configuration replaces the package's systems and connection uses with its own; the uses of a flow the save
-     * retires stay under the flow's qualified id until {@code endMarks} ends its mark, and a save that runs it again takes them
-     * back; a delete removes the package's systems and keeps the uses of every flow it ran under their qualified ids.
+     * A save with its configuration replaces the package's connection uses with its own; the uses of a flow the save retires
+     * stay under the flow's qualified id until {@code endMarks} ends its mark, and a save that runs it again takes them back; a
+     * delete keeps the uses of every flow it ran under their qualified ids.
      */
     @Test
-    void aSaveWithItsConfigurationReplacesTheSystemsAndUsesAndARetiringFlowKeepsItsUses() {
-        DeploymentStore.DeployedSystem erp = system("shop", "erp");
+    void aSaveWithItsConfigurationReplacesTheUsesAndARetiringFlowKeepsItsUses() {
         DeploymentStore.ConnectionUse orders = use("shop", "shop/orders", "from", "erp/inbox", "in", Optional.of("/orders"));
         DeploymentStore.ConnectionUse audit = use("shop", "shop/audit", "post", "erp/api", "out", Optional.empty());
-        save(record("shop", "1.0.0", C_1, SHA_1, AT), configuration(List.of(erp), List.of(orders, audit)));
-        assertEquals(List.of(erp), store.systems().await(), "the package's systems are recorded");
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), configuration(List.of(orders, audit)));
         assertEquals(sorted(List.of(orders, audit)), sorted(store.connectionUses().await()), "the uses of its flows are recorded");
 
         DeploymentRecord dropped = new DeploymentRecord("shop", "2.0.0", "shop", C_2, SHA_2, AT, List.of(), List.of("shop/orders"));
-        DeploymentStore.DeployedSystem crm = system("shop", "crm");
-        save(dropped, configuration(List.of(crm), List.of(orders)));
+        save(dropped, configuration(List.of(orders)));
         DeploymentStore.ConnectionUse retiring = use("shop/audit", "shop/audit", "post", "erp/api", "out", Optional.empty());
-        assertEquals(List.of(crm), store.systems().await(), "the new version's systems replace the old ones");
         assertEquals(sorted(List.of(orders, retiring)), sorted(store.connectionUses().await()), "the retiring flow's use stays under its id");
 
-        save(record("shop", "1.0.0", C_1, SHA_1, AT), configuration(List.of(erp), List.of(orders, audit)));
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), configuration(List.of(orders, audit)));
         assertEquals(sorted(List.of(orders, audit)), sorted(store.connectionUses().await()), "a save that runs the flow again takes its uses back");
 
-        save(dropped, configuration(List.of(crm), List.of(orders)));
+        save(dropped, configuration(List.of(orders)));
         store.endMarks().await();
         assertEquals(List.of(orders), store.connectionUses().await(), "once its mark ends, the retired flow's use goes");
 
         delete("shop");
-        assertEquals(List.of(), store.systems().await(), "a delete removes the package's systems");
         assertEquals(List.of(use("shop/orders", "shop/orders", "from", "erp/inbox", "in", Optional.of("/orders"))), store.connectionUses().await(),
                 "a delete keeps the uses of each flow it ran under the flow's id");
     }
@@ -466,18 +461,17 @@ public abstract class DeploymentStoreContract {
      */
     @Test
     void aFlowRunInAnotherModeKeepsItsUsesUnderItsPackageWhileItsEarlierOnesDrain() {
-        DeploymentStore.DeployedSystem erp = system("shop", "erp");
         DeploymentStore.ConnectionUse orders = use("shop", "shop/orders", "from", "erp/inbox", "in", Optional.of("/orders"));
         DeploymentStore.ConnectionUse audit = use("shop", "shop/audit", "post", "erp/api", "out", Optional.empty());
         DeploymentStore.ConnectionUse draining = use("shop/audit", "shop/audit", "post", "erp/api", "out", Optional.empty());
-        save(record("shop", "1.0.0", C_1, SHA_1, AT), configuration(List.of(erp), List.of(orders, audit)));   // both at-least-once
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), configuration(List.of(orders, audit)));   // both at-least-once
 
         DeploymentRecord sync = new DeploymentRecord("shop", "2.0.0", "shop", C_2, SHA_2, AT, List.of(), List.of("shop/orders"));
-        save(sync, configuration(List.of(erp), List.of(orders, audit)));   // shop/audit runs sync from now on
+        save(sync, configuration(List.of(orders, audit)));   // shop/audit runs sync from now on
         assertEquals(sorted(List.of(orders, audit, draining)), sorted(store.connectionUses().await()), "the sync flow's uses and its drain's");
 
         DeploymentRecord again = new DeploymentRecord("shop", "2.0.1", "shop", C_3, SHA_3, AT, List.of(), List.of("shop/orders"));
-        save(again, configuration(List.of(erp), List.of(orders, audit)));
+        save(again, configuration(List.of(orders, audit)));
         assertEquals(sorted(List.of(orders, audit, draining)), sorted(store.connectionUses().await()),
                 "a save that does not retire the sync flow again leaves its drain's uses as they are");
 
@@ -486,33 +480,26 @@ public abstract class DeploymentStoreContract {
                 sorted(store.connectionUses().await()), "a delete keeps the drains, and the sync flow's uses go with the package");
     }
 
-    /** The pool's lock reads the systems and the connection uses the pool's records hold, as the store does. */
+    /** The pool's lock reads the connection uses the pool's records hold, as the store does. */
     @Test
-    void theLockReadsTheSystemsAndUsesTheRecordsHold() {
-        DeploymentStore.DeployedSystem erp = system("shop", "erp");
+    void theLockReadsTheUsesTheRecordsHold() {
         DeploymentStore.ConnectionUse orders = use("shop", "shop/orders", "from", "erp/inbox", "in", Optional.of("/orders"));
-        save(record("shop", "1.0.0", C_1, SHA_1, AT), configuration(List.of(erp), List.of(orders)));
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), configuration(List.of(orders)));
 
         PoolLock lock = lock();
         try {
-            assertEquals(List.of(erp), lock.systems().await(), "the lock reads the systems");
             assertEquals(List.of(orders), lock.connectionUses().await(), "the lock reads the connection uses");
         } finally {
             lock.close().await();
         }
     }
 
-    static DeploymentStore.DeployedSystem system(String deployment, String key) {
-        return new DeploymentStore.DeployedSystem(deployment, key, new JsonObject().put("name", key)
-                .put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "http"))));
-    }
-
     static DeploymentStore.ConnectionUse use(String deployment, String flow, String step, String connection, String direction, Optional<String> polled) {
         return new DeploymentStore.ConnectionUse(deployment, flow, step, connection, "http", direction, false, polled);
     }
 
-    static DeploymentStore.Configuration configuration(List<DeploymentStore.DeployedSystem> systems, List<DeploymentStore.ConnectionUse> uses) {
-        return new DeploymentStore.Configuration(0, systems, uses, Map.of(), Map.of());
+    static DeploymentStore.Configuration configuration(List<DeploymentStore.ConnectionUse> uses) {
+        return new DeploymentStore.Configuration(0, uses, Map.of(), Map.of());
     }
 
     static List<DeploymentStore.ConnectionUse> sorted(List<DeploymentStore.ConnectionUse> uses) {

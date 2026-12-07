@@ -49,8 +49,6 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
     private final List<Audited> audited = new CopyOnWriteArrayList<>();
     /** What each node wrote it runs, by node id; guarded by {@code this}. */
     private final Map<String, Listing> listings = new TreeMap<>();
-    /** The systems the records define, by key; guarded by {@code this}. */
-    private final Map<String, DeployedSystem> systems = new TreeMap<>();
     /** The connections the deployed and retiring flows reach; guarded by {@code this}. */
     private final List<ConnectionUse> uses = new ArrayList<>();
     /** The generation of the configuration each package's last deploy checked, by name; guarded by {@code this}. */
@@ -140,11 +138,6 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
     }
 
     @Override
-    public synchronized Future<List<DeployedSystem>> systems() {
-        return Future.succeededFuture(List.copyOf(systems.values()));
-    }
-
-    @Override
     public synchronized Future<List<ConnectionUse>> connectionUses() {
         return Future.succeededFuture(List.copyOf(uses));
     }
@@ -189,11 +182,6 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
         }
 
         @Override
-        public Future<List<DeployedSystem>> systems() {
-            return InMemoryDeploymentStore.this.systems();
-        }
-
-        @Override
         public Future<List<ConnectionUse>> connectionUses() {
             return InMemoryDeploymentStore.this.connectionUses();
         }
@@ -227,20 +215,14 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
 
         /**
          * Writes {@code record} as {@code name}'s row, or deletes the row when it is null, with its audit row {@code row}; with
-         * {@code configuration}, the package's systems and uses replaced with its own. A delete removes the package's systems and
-         * uses; a save without a configuration keeps them. The uses of a flow marked here stay under its qualified id. With
-         * {@code inputs} and a membership, the rows of the package's exclusive inputs written as the Postgres store writes them.
+         * {@code configuration}, the package's uses replaced with its own. A delete removes the package's uses; a save without a
+         * configuration keeps them. The uses of a flow marked here stay under its qualified id. With {@code inputs} and a membership,
+         * the rows of the package's exclusive inputs written as the Postgres store writes them.
          */
         private Future<Long> write(String name, DeploymentRecord record, Configuration configuration, List<Inputs.Placed> inputs, Audited row) {
             synchronized (InMemoryDeploymentStore.this) {
                 if (holder != this) return Future.failedFuture(new IllegalStateException("the pool's lock is no longer held"));
                 if (generation != read) return Future.failedFuture(new IllegalStateException("the pool's generation moved from " + read + " to " + generation));
-                for (DeployedSystem sys : configuration == null ? List.<DeployedSystem>of() : configuration.systems()) {
-                    DeployedSystem other = systems.get(sys.key());
-                    if (other != null && !other.deployment().equals(name)) {
-                        return Future.failedFuture(new IllegalStateException("system '" + sys.key() + "' is defined by the package '" + other.deployment() + "'"));
-                    }
-                }
                 DeploymentRecord replaced = record == null ? rows.remove(name) : rows.put(name, record);
                 List<String> runs = record == null ? List.of() : record.atLeastOnce();
                 List<String> retiring = replaced == null ? List.of() : replaced.atLeastOnce().stream().filter(flow -> !runs.contains(flow)).toList();
@@ -256,12 +238,10 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
                     }
                     uses.clear();
                     uses.addAll(kept);
-                    systems.values().removeIf(sys -> sys.deployment().equals(name));
                     checked.remove(name);
                 }
                 if (configuration != null) {
                     uses.removeIf(u -> runs.contains(u.deployment()));   // a flow run again: its uses are its package's from now on
-                    configuration.systems().forEach(sys -> systems.put(sys.key(), sys));
                     uses.addAll(configuration.uses());
                     checked.put(name, configuration.generation());
                 }

@@ -110,8 +110,8 @@ class PgDeploymentStoreSilenceIT {
         try (PgWire wire = new PgWire(pg.getHost(), pg.getMappedPort(5432))) {
             PgDeploymentStore store = storeThrough(wire, new FakeTimer(clock));
             DeploymentStore.PoolLock lock = store.lock().await(DEADLINE_SECONDS, TimeUnit.SECONDS).orElseThrow();
-            PgWire.Held held = wire.holdNext(PgWire.statementStarting("select deployment, system, definition"));
-            Future<?> read = lock.systems();
+            PgWire.Held held = wire.holdNext(PgWire.statementStarting("select deployment, flow, step, connection"));
+            Future<?> read = lock.connectionUses();
             held.awaitReached();
 
             clock.advance(BOUND);

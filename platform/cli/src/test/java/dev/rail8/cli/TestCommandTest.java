@@ -697,19 +697,10 @@ class TestCommandTest {
     }
 
     /**
-     * {@code pkg} with the system {@code shop} — its sftp connection {@code inbox}, its http connection {@code rest} — and the
-     * at-most-once flow {@code from-sftp} of {@code schemaVersion: 2} from {@code shop/inbox}, read every 10 s, to {@code shop/rest}.
+     * {@code pkg} with the at-most-once flow {@code from-sftp} of {@code schemaVersion: 2} from the sftp connection
+     * {@code shop/inbox}, read every 10 s, to the http connection {@code shop/rest}.
      */
     static Path withSftpFlow(Path pkg) throws IOException {
-        Files.createDirectories(pkg.resolve("systems"));
-        Files.writeString(pkg.resolve("systems/shop.yaml"), """
-                schemaVersion: 1
-                kind: system
-                name: shop
-                connections:
-                  inbox: { adapter: sftp }
-                  rest: { adapter: http }
-                """);
         Files.writeString(pkg.resolve("flows/from-sftp.yaml"), """
                 schemaVersion: 2
                 kind: flow
@@ -876,17 +867,18 @@ class TestCommandTest {
     }
 
     /**
-     * A flow of {@code schemaVersion: 2} sends through a connection of a system its dependency defines, from a sender without a
-     * connection: its case runs, the mock of that connection key took the send; exit 0.
+     * A flow of {@code schemaVersion: 2} sends through a connection, from a sender without one: its case runs, the mock of that
+     * connection key took the send; exit 0. A system file of its dependency, which gives the key another adapter, is not read. A
+     * system file of the package under test is a problem: no case runs; exit 1.
      */
     @Test
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    void aFlowSendsThroughASystemItsDependencyDefines() throws Exception {
+    void aFlowSendsThroughAConnectionAndOnlyASystemFileOfThePackageFailsTheRun() throws Exception {
         Path deps = tmp.resolve("deps");
         Path common = DepsFixture.copy("common", deps.resolve("common"));
         Files.createDirectories(common.resolve("systems"));
         Files.writeString(common.resolve("systems/acme-erp.yaml"), "schemaVersion: 1\nkind: system\npartner: acme\nname: erp\n"
-                + "connections:\n  rest: { adapter: http }\n");
+                + "connections:\n  rest: { adapter: sftp }\n");
         DepsFixture.commit(common);
         Path invoice = DepsFixture.copy("invoice", deps.resolve("invoice"));
         Files.writeString(invoice.resolve("flows/to-partner.yaml"), """
@@ -922,6 +914,13 @@ class TestCommandTest {
 
         assertEquals(INVOICE_PASSES, ran.outLines(), ran.toString());
         assertEquals(0, ran.exit(), ran.toString());
+
+        Files.createDirectories(invoice.resolve("systems"));
+        Files.writeString(invoice.resolve("systems/acme-erp.yaml"), "schemaVersion: 1\nkind: system\npartner: acme\nname: erp\n");
+        Ran carried = run("test", invoice.toString());
+        assertEquals(List.of("problem: systems/acme-erp.yaml: a system file: a system and its connections are set in the environment, never in a "
+                + "package; delete this file"), carried.outLines(), carried.toString());
+        assertEquals(1, carried.exit(), carried.toString());
     }
 
     /** invoice pins common 1.2.0 (the parent holds it and common 1.3.0): its case passes, common 1.2.0's XSLT and include ran. */

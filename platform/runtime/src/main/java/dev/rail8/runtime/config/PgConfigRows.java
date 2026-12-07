@@ -33,7 +33,7 @@ import java.util.function.Function;
 
 /**
  * The configuration's rows in Postgres: {@code config_store}, {@code config_objects}, {@code config_history}, read with the
- * deployed systems and their uses, the secret store's uses and audit. Each statement is awaited on the caller's virtual thread;
+ * recorded uses of connections, the secret store's uses and audit. Each statement is awaited on the caller's virtual thread;
  * every lock is waited for at most {@link #LOCK_WAIT}, past which the write is 503 {@code busy}.
  */
 final class PgConfigRows implements ConfigRows {
@@ -104,14 +104,12 @@ final class PgConfigRows implements ConfigRows {
                  order by id
                  limit greatest(0, (select count(*) from config_history where kind = $1 and key = $2) - $3))""";
     /**
-     * What one evaluation reads beside the row, by one statement so all of it is one state: the head, the deployed system
-     * {@code $3} (null when none is), the uses of the connection {@code $2} or of every connection of the system {@code $2}, none
-     * for a partner, and the
-     * object's activations of the history, newest first.
+     * What one evaluation reads beside the row, by one statement so all of it is one state: the head, the recorded uses of the
+     * connection {@code $2} or of every connection of the system {@code $2}, none for a partner, and the object's activations of
+     * the history, newest first.
      */
     private static final String INPUTS = """
             select s.generation, s.stamp, s.mocks_allowed,
-                   (select json_build_object('definition', definition) from deployment_systems where system = $3) as system,
                    (select coalesce(json_agg(json_build_object('flow', flow, 'step', step, 'connection', connection, 'adapter', adapter,
                                 'direction', direction, 'address', address)), '[]'::json)
                       from deployment_connection_uses
@@ -402,23 +400,16 @@ final class PgConfigRows implements ConfigRows {
 
         @Override
         public Inputs inputs(Ref ref) {
-            String system = switch (ref.kind()) {
-                case CONNECTION -> ref.key().substring(0, ref.key().lastIndexOf('/'));
-                case SYSTEM -> ref.key();
-                case PARTNER -> null;
-            };
-            Row r = run(INPUTS, Tuple.tuple().addString(ref.kind().id()).addString(ref.key()).addString(system)).iterator().next();
+            Row r = run(INPUTS, Tuple.of(ref.kind().id(), ref.key())).iterator().next();
             Head head = new Head(r.getLong(0), r.getLong(1), r.getBoolean(2));
-            Optional<JsonObject> definition = Optional.ofNullable(r.getJsonObject(3))
-                    .map(found -> found.getValue("definition") instanceof JsonObject d ? d : new JsonObject());
             List<Use> uses = new ArrayList<>();
-            for (Object o : r.getJsonArray(4)) {
+            for (Object o : r.getJsonArray(3)) {
                 JsonObject u = (JsonObject) o;
                 uses.add(new Use(u.getString("flow"), u.getString("step"), u.getString("connection"), u.getString("adapter"), u.getString("direction"),
                         u.getBoolean("address")));
             }
             List<History> kept = new ArrayList<>();
-            for (Object o : r.getJsonArray(5)) {
+            for (Object o : r.getJsonArray(4)) {
                 JsonObject k = (JsonObject) o;
                 History h = new History();
                 h.id = k.getLong("id");
@@ -434,7 +425,7 @@ final class PgConfigRows implements ConfigRows {
                 h.tag = hex(k.getString("tag"));
                 kept.add(h);
             }
-            return new Inputs(head, definition, uses, kept);
+            return new Inputs(head, uses, kept);
         }
 
         @Override
