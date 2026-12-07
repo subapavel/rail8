@@ -118,9 +118,22 @@ public final class Main {
             return new Started(0, Optional.of(node), Optional.of(vertx), Optional.of(plugins));
         } catch (ExecutionException | InterruptedException failed) {
             err.println("rail8: the node did not start: " + oneLine(failed));
-            close(vertx, plugins);
-            return new Started(1, Optional.empty(), Optional.empty(), Optional.empty());
+            return notStarted(vertx, plugins, new VertxTimer(vertx), err);
         }
+    }
+
+    /**
+     * After a node that did not start: ends {@code plugins}' adapters and closes {@code vertx} and {@code plugins}, each wait
+     * bound on {@code timer} ({@link #close(Vertx, Plugins, Timer)}), and answers 1. A close that failed, one of Vert.x that has
+     * not ended among them, is one more line on {@code err}, and the answer is still 1, so the process exits.
+     */
+    static Started notStarted(Vertx vertx, Plugins plugins, Timer timer, PrintStream err) {
+        try {
+            close(vertx, plugins, timer);
+        } catch (Exception unclosed) {   // a close that has not ended arrives sneakily, as a TimeoutException
+            err.println("rail8: closing after the failed start failed: " + oneLine(unclosed));
+        }
+        return new Started(1, Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     private static Started refused(IllegalArgumentException refused, PrintStream err) {
