@@ -131,7 +131,7 @@ describe('the flow’s own settings', () => {
 
   it('are judged key inside key, a required one left out at its own path', () => {
     expect(checkFields(en, FLOW_FIELDS, { title: 'A', id: 'a', version: '1.0.0', from: { endpoint: 'in' }, delivery: { mode: 'sync', timeout: '30 s' }, limits: {} }, [])).toEqual([
-      { path: ['delivery', 'timeout'], message: expect.stringContaining('must match') },
+      { path: ['delivery', 'timeout'], message: 'Write a whole number followed by ms, s, m or h, such as 30s.' },
       { path: ['limits', 'maxBodyBytes'], message: 'is required' },
     ]);
   });
@@ -177,8 +177,16 @@ describe('checkStepTab', () => {
     expect(checkStepTab(en, { type: 'xsd', name: 'ok', retryable: true, recording: { level: 'ends', payload: 'keep' } }, ['steps', 0])).toEqual([]);
   });
 
-  it('names the choices of a field without labels by their values, as the form calls them', () => {
-    expect(checkStepTab(en, { type: 'xsd', recording: { level: 'loud' } }, ['steps', 0])).toEqual([{ path: ['steps', 0, 'recording', 'level'], message: 'must be one of all, ends, errors, or off' }]);
+  it('names the choices of a field by their words, as the form calls them', () => {
+    expect(checkStepTab(en, { type: 'xsd', recording: { level: 'loud' } }, ['steps', 0])).toEqual([
+      { path: ['steps', 0, 'recording', 'level'], message: 'must be one of Every step, Arrival, last step and failures, Failures only, or Off' },
+    ]);
+  });
+
+  it('says what a name must look like in words, never by its pattern', () => {
+    expect(checkStepTab(en, { type: 'xsd', name: 'Bad Name' }, ['steps', 0])).toEqual([
+      { path: ['steps', 0, 'name'], message: 'Start with a small letter, then use only letters, digits, - and _.' },
+    ]);
   });
 });
 
@@ -254,8 +262,8 @@ describe('the labels of the fields', () => {
     ['to of schemaVersion 2', NAMED_TO.fields],
     ["the flow's own settings", FLOW_FIELDS],
     ["the flow's own settings of schemaVersion 2", NAMED_FLOW_FIELDS],
-    ['the Step tab', stepTabFields('to', 'to')],
-    ['the Step tab of a process call', stepTabFields('process', 'enrich')],
+    ['the General and Processing tabs', stepTabFields(en, 'to', 'to')],
+    ['the General tab of a process call', stepTabFields(en, 'process', 'enrich')],
     ...moduleSchemas.map(([type, configSchema]) => [`the module step ${type}`, describeSchema(configSchema, type)!.settings.fields] as const),
   ];
 
