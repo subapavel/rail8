@@ -145,9 +145,9 @@ describe('flowFiles', () => {
     await writeFile(join(root, 'other', 'flows', 'far.yaml'), partner.replace('id: partner', 'id: far'));
     const base = await serve();
     const flows = [
-      { path: 'demo/flows/caller.yaml', id: 'caller', mode: 'sync' },
-      { path: 'demo/flows/partner.yml', id: 'partner', mode: 'at-least-once', address: '/partner' },
-      { path: 'other/flows/far.yaml', id: 'far', mode: 'at-least-once' },
+      { path: 'demo/flows/caller.yaml', id: 'caller', title: 'Caller', mode: 'sync' },
+      { path: 'demo/flows/partner.yml', id: 'partner', title: 'Partner', mode: 'at-least-once', address: '/partner' },
+      { path: 'other/flows/far.yaml', id: 'far', title: 'Partner', mode: 'at-least-once' },
     ];
     const demo = await call(`${base}/files/flows?folder=demo/flows`);
     expect(demo.status).toBe(200);
