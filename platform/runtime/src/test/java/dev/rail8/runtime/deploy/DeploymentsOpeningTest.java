@@ -4,6 +4,7 @@ import dev.rail8.api.Ack;
 import dev.rail8.api.Component;
 import dev.rail8.api.Consumer;
 import dev.rail8.api.Envelope;
+import dev.rail8.api.NackException;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Health;
@@ -110,6 +111,7 @@ class DeploymentsOpeningTest {
         env.put("RAIL8_NODE_ID", NODE);
         env.put("RAIL8_DATA_DIR", tmp.resolve(data).toString());
         env.put("RAIL8_STOP_DEADLINE", STOP_DEADLINE.toString());
+        env.put("RAIL8_RETRIES_INTERVAL", "PT1S");   // a failed send is due again a second later
         env.put("RAIL8_MAX_PACKAGE_BYTES", Long.toString(2L * 1024 * 1024));
         Timer timer = (delay, task) -> {
             if (FIRST_TICKS.contains(delay) && firstTickThrows.getAndUpdate(n -> Math.max(0, n - 1)) > 0) throw new AssertionError("the first tick cannot be scheduled");
@@ -284,6 +286,39 @@ class DeploymentsOpeningTest {
         Envelope e = order("shop/q");
         assertEquals(new Ack.Accepted(e.id()), within(last("shop/q").deliver(e), "q's answer"), "q accepts once recorded");
         assertEquals(List.of("shop/q"), queue.enqueued());
+    }
+
+    /**
+     * A redeploy that changes an at-least-once flow with a row queued: while the record is written the old version's worker runs
+     * that row through the old version's producer and the candidate sends nothing; once recorded the old version's producer is
+     * closed only after the new version opened.
+     */
+    @Test
+    void aQueuedRowWhileTheRecordIsWrittenIsRunByTheOldWorkerAndTheCandidateSendsNothing() throws Exception {
+        node();
+        Map<String, String> modes = Map.of("q", "at-least-once");
+        deploy(shop("1.0.0", modes));
+        Doors.Out v1 = doors.openProducers().getFirst();
+        doors.partner().failNext(1, () -> new NackException("the partner is busy", true));
+        Envelope e = order("shop/q");
+        assertEquals(new Ack.Accepted(e.id()), within(last("shop/q").deliver(e), "q's answer"));
+        until(() -> doors.partner().failuresLeft() == 0 && !queue.deferredAt().isEmpty(), "v1's first send fails and its row waits for its retry");
+
+        Ledger.Hold save = records.holdNextSave();
+        OnVirtualThread.Call<DeployResult> d = deploying(DeploymentsRedeployTest.changed(shop("1.0.1", modes), "q", "v2"));
+        reachedWhile(d, save.reached(), "the redeploy saves its record");
+        parked(d, "the redeploy waits for its record");
+        Doors.Out v2 = doors.producers().getLast();
+        assertTrue(v2 != v1, "fixture: the candidate built its producer");
+        walkUntil(() -> v1.sentIds().size() == 2, "v1's worker runs the queued row again while the record is written: " + doors.producers());
+        assertEquals(List.of(e.id(), e.id()), v1.sentIds(), "both sends of the row went through v1's producer");
+        assertEquals(List.of(), v2.sentIds(), "the candidate sent nothing");
+        assertEquals(0, v1.closes(), "v1's producer is open while the record is written");
+
+        save.release();
+        OnVirtualThread.join(d);
+        until(() -> v1.closes() == 1, "v1 is retired once the new version opened, its producer closed");
+        assertEquals(0, v2.closes(), "the new version's producer serves");
     }
 
     @Test
