@@ -71,17 +71,17 @@ export function useSystems(api: SystemsApi): {
 
 /**
  * How the screen names an adapter by its scheme: by its title in the language shown, as {@link adapterTitle} words it,
- * once `api` has told the node's adapters; nothing before. A node that does not tell them has none of the adapters.
+ * once `api` has told the node's adapters; nothing before, and nothing when the node does not tell them.
  */
 export function useAdapterTitle(api: SystemsApi): (scheme: string) => string {
   const texts = useText();
-  const [names, setNames] = useState<AdapterNames | null>(null);
+  const [names, setNames] = useState<AdapterNames>();
   const [translations, setTranslations] = useState<ComponentTexts>(ENGLISH);
   useEffect(() => {
     let current = true;
     api.adapters().then(
       (found) => current && setNames(found),
-      () => current && setNames(new Map()),
+      () => undefined,
     );
     return () => {
       current = false;
@@ -89,13 +89,13 @@ export function useAdapterTitle(api: SystemsApi): (scheme: string) => string {
   }, [api]);
   useEffect(() => {
     let current = true;
-    if (names !== null) void adapterTranslations(titledSchemes(names), texts.language, api.texts).then((found) => current && setTranslations(found));
+    if (names !== undefined) void adapterTranslations(titledSchemes(names), texts.language, api.texts).then((found) => current && setTranslations(found));
     return () => {
       current = false;
     };
   }, [api, names, texts.language]);
   const shown = translations.language === texts.language ? translations : ENGLISH;
-  return (scheme) => (names === null ? '' : adapterTitle(texts, names, shown, scheme));
+  return (scheme) => adapterTitle(texts, names, shown, scheme);
 }
 
 /** What a page shows while `read` is not read: what it reads, or why it could not, with Try again; null once it is read. */

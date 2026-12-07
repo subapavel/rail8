@@ -37,9 +37,13 @@ describe('adapterTitle', () => {
     expect(adapterTitle(en, names, ENGLISH, 'legacy')).toBe('An adapter without a name');
     expect(adapterTitle(en, names, ENGLISH, 'older')).toBe('An adapter without a name');
     expect(adapterTitle(en, names, ENGLISH, 'mail')).toBe('An adapter this node does not have');
-    expect(adapterTitle(en, undefined, ENGLISH, 'direct')).toBe('An adapter this node does not have');
     expect(adapterTitle(cs, names, czech, 'legacy')).toBe('Adaptér bez názvu');
     expect(adapterTitle(cs, names, czech, 'mail')).toBe('Adaptér, který tento uzel nemá');
+  });
+
+  it('names no adapter while the adapters of the node are not known', () => {
+    expect(adapterTitle(en, undefined, ENGLISH, 'direct')).toBe('');
+    expect(adapterTitle(cs, undefined, czech, 'mail')).toBe('');
   });
 });
 

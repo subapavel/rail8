@@ -401,6 +401,8 @@ describe('Endpoints', () => {
   test("without the component's description the options are shown as JSON, read-only, with the reason", async () => {
     await open(fakeApi([inbox], { components: vi.fn(async () => Promise.reject(new EndpointsError(502, 'the node does not answer'))) }));
     await expect.element(text("The node's components could not be read: the node does not answer")).toBeVisible();
+    // the adapter is not named at all: not by its scheme, and not as one the node does not have
+    await expect.element(page.getByRole('group', { name: 'Endpoint' })).toMatchTextContent(/^Receives$/);
     await expect.element(field('Settings')).toHaveAttribute('readonly');
     expect(button('Edit').elements()).toHaveLength(0);
   });

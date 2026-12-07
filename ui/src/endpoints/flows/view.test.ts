@@ -466,7 +466,7 @@ describe('where messages arrive', () => {
 
   it("shows the adapter's title alone without the node's prefixes, for a scheme with no prefix, or without an address", () => {
     expect(from({ endpoints: [httpIn] })).toBe('HTTP');
-    expect(from({ endpoints: [httpIn], ingress: undefined })).toBe('An adapter this node does not have');
+    expect(from({ endpoints: [httpIn], ingress: undefined })).toBe('');
     expect(from({ endpoints: [httpIn], ingress: { ...ingress, prefixes: {} } })).toBe('HTTP');
     expect(from({ endpoints: [{ ...httpIn, address: undefined }], ingress })).toBe('HTTP');
   });
