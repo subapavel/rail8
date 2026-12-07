@@ -58,6 +58,7 @@ import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.config.ConfigStore;
+import dev.rail8.runtime.config.ObjectNames;
 import dev.rail8.runtime.config.ConnectionState;
 import dev.rail8.runtime.config.Environment;
 import dev.rail8.runtime.config.Ref;
@@ -2333,7 +2334,7 @@ public final class Deployments {
             if (!failed.isEmpty()) {
                 if (restoring == null && running == null) {   // a first deploy: the cleanup stops them all
                     throw refused(Kind.FAILED, RefusalCode.FLOW_DID_NOT_START, problem(failed.getFirst(), "did not start"),
-                            Map.of("flow", failed.getFirst().flow().id())).with(cause(failed.getFirst().failure()));
+                            Map.of("flow", failed.getFirst().flow().id())).with(cause(failed.getFirst().failure(), now, deployedPackage));
                 }
                 if (restoring == null) throw rollBack(Kind.FAILED, RefusalCode.ROLLED_BACK_UNSTARTED, version, "did not start", List.of(), running, retiring, started, packageDir, built, again);
                 unstarted(name, failed, now);   // a restore: those are listed FAILED, the others run
@@ -4255,9 +4256,10 @@ public final class Deployments {
 
     /**
      * The {@code cause} of a refusal {@code failure} caused, when it holds a phrase: scrubbed ({@link #scrubber}), its quotes
-     * dropped, and the {@code names} of its references; empty otherwise.
+     * dropped, and the {@code names} of its references, each flow and package by its title, those of {@code deploying} and
+     * {@code pkg} included ({@link ObjectNames}); empty otherwise. The objects of the configuration are left to the answer to name.
      */
-    private JsonObject cause(Throwable failure) {
+    private JsonObject cause(Throwable failure, List<Flow> deploying, DeployedPackage pkg) {
         Phrase phrase;
         try {
             phrase = failure instanceof Phrased phrased ? phrased.phrase() : null;
@@ -4271,7 +4273,19 @@ public final class Deployments {
         if (cause.isEmpty()) return new JsonObject();   // malformed once scrubbed
         JsonObject detail = new JsonObject().put("cause", cause);
         JsonObject names = PhraseWire.names(detail, forms);
-        return names.isEmpty() ? detail : detail.put("names", names);
+        if (names.isEmpty()) return detail;
+        ObjectNames.fill(names, null, new ObjectNames.Titles(() -> {
+            Map<String, String> titles = new HashMap<>();
+            flows().forEach(f -> titles.put(f.id(), f.title()));
+            deploying.forEach(f -> titles.put(f.id(), f.listed().title()));
+            return titles;
+        }, () -> {
+            Map<String, Optional<String>> titles = new HashMap<>();
+            packages().forEach(p -> titles.put(p.name(), p.title()));
+            titles.put(pkg.name(), pkg.title());
+            return titles;
+        }));
+        return detail.put("names", names);
     }
 
     private static String reason(Throwable failure) {

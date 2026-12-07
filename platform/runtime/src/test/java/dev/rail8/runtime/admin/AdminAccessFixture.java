@@ -90,6 +90,8 @@ abstract class AdminAccessFixture {
     final MemoryAccess.Store store = new MemoryAccess.Store();
     final InMemoryMessageStore messages = new InMemoryMessageStore();
     final InMemoryWorkQueue rows = new InMemoryWorkQueue(rt.clock());
+    /** The failed messages the key's server lists. */
+    final InMemoryDlq dlq = new InMemoryDlq();
     final AtomicBoolean auditFails = new AtomicBoolean();
     final AtomicBoolean revokeFails = new AtomicBoolean();
     final List<Long> viewsAtOpen = new CopyOnWriteArrayList<>();
@@ -99,6 +101,10 @@ abstract class AdminAccessFixture {
     /** The database {@link #secrets} reads, where a test starts the stores of other nodes. */
     final MemorySecretStores secretDb = new MemorySecretStores();
     Deployments deployments;
+    /** The doors of the flows {@link #deployments} starts, whose starts a test can fail. */
+    Doors doors;
+    /** The repositories {@link #deployments} deploys from, where a test commits a package. */
+    GitRepos repos;
     /** The database of the configuration's stores. */
     final MemoryConfigStores configs = new MemoryConfigStores();
     /** The configuration store of node {@code node-1}, as its environment reads it. */
@@ -133,9 +139,9 @@ abstract class AdminAccessFixture {
         env.put("RAIL8_ENV", "dev");
         env.put("RAIL8_NODE_ID", "node-1");
         env.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
-        GitRepos repos = new GitRepos(tmp.resolve("repos"));
+        repos = new GitRepos(tmp.resolve("repos"));
         env.put("RAIL8_GIT_BASE", repos.base().toString());
-        Doors doors = new Doors();
+        doors = new Doors();
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
         NodeConfig config = NodeConfig.from(env);
         secrets = secretDb.start("node-1", Map.of(StoreKey.VARIABLE, STORE_KEY), rt.clock(), rt.timer());
@@ -173,7 +179,7 @@ abstract class AdminAccessFixture {
             if (m.getName().equals("open")) viewsAtOpen.add(views());
         });
         AdminServer.Modules modules = new AdminServer.Modules(List.of(), Map.of("demo", List.of(ping("GET"), ping("POST"))), rt.clock());
-        AdminServer server = new AdminServer(config, messages, new InMemoryDlq(), blobs,
+        AdminServer server = new AdminServer(config, messages, dlq, blobs,
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.of(deployments), Optional.of(rows), Optional.of(new InMemoryFailedMessages(rows)),
                 Optional.empty(), Optional.empty(), new Workers(), WorkSignals.NONE, modules, access);
         ConfigStore routed = around(ConfigStore.class, configStore, m -> {
