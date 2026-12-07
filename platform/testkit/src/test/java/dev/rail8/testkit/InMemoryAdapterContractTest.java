@@ -58,7 +58,7 @@ class InMemoryAdapterContractTest {
     class MockingAnotherAdapter extends AdapterContract {
         static final Field<String> PATH = Field.text("path", "Path", "Where the input's callers reach it.").required().in();
         static final Field<String> HOST = Field.text("host", "Host", "The host the connection sends to.").required().out().server();
-        static final Description OTHER = Description.of("other", Adapter.API)
+        static final Description OTHER = Description.of("other", Adapter.API).title("Other")
                 .forms(new Forms(Settings.of(HOST), Settings.of(PATH),
                         Map.of(Direction.IN, Forms.Reach.NO_CONNECTION, Direction.OUT, Forms.Reach.CONNECTION)))
                 .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).presents(CredentialKind.API_KEY))
@@ -83,7 +83,7 @@ class InMemoryAdapterContractTest {
     @Nested
     class MockingAnAdapterInRounds extends AdapterContract {
         static final Field<String> FOLDER = Field.text("folder", "Folder", "The folder each round reads.").required().in();
-        static final Description POLLED = Description.of("polled", Adapter.API)
+        static final Description POLLED = Description.of("polled", Adapter.API).title("Polled")
                 .forms(new Forms(Settings.NONE, Settings.of(FOLDER), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
                 .receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY))
                 .build();

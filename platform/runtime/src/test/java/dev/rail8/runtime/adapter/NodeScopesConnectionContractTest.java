@@ -20,7 +20,7 @@ import java.util.Map;
  */
 class NodeScopesConnectionContractTest extends NodeScopesContractTest {
 
-    static final Description CONNECTED = Description.of("connected", Adapter.API)
+    static final Description CONNECTED = Description.of("connected", Adapter.API).title("Connected")
             .forms(new Forms(Settings.NONE, Settings.of(InMemoryAdapter.QUEUE), Map.of(Direction.IN, Forms.Reach.NO_CONNECTION)))
             .receive(ReceiveSide.of(Mode.CONNECTION, Exchange.BOTH).presents(CredentialKind.BASIC, CredentialKind.CERTIFICATE).place(InMemoryAdapter.QUEUE))
             .build();
