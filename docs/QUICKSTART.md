@@ -357,7 +357,7 @@ curl -X POST --data-binary @examples/demo/fixtures/sample-order.json -H 'Content
 
 The reply is the partner's echo of what it was sent: `{"orderId":42,"customer":"Acme Corp","total":50}`. In the UI's
 **Messages** the order is the top row of the flow `demo/order-partner`, the flow it called, and the row below it is the
-order of `demo/order-jq`. Choose the flow `demo/order-jq`, or type the step name `pick` and Search, and open the message:
+order of `demo/order-jq`. Choose the flow `demo/order-jq` and open the message:
 its timeline lists the steps `ingress`, `pick` and `partner`, and the payload `pick` recorded is that JSON. The same
 through the admin API: `curl -H "$auth" 'localhost:8081/admin/messages?flow=demo/order-jq&step=pick'` gives its `<id>`.
 

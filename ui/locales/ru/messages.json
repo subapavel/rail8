@@ -98,7 +98,6 @@
   "messages.step.failed": "Сбой шага {step} ({name}) в попытке {attempt}",
   "messages.step.failedInProcess": "Сбой шага {step} ({name}, в процессе {process}) в попытке {attempt}",
   "messages.step.inProcess": "{name} (в процессе {process})",
-  "messages.step.name": "Имя шага",
   "messages.step.process": "в процессе {process}",
   "messages.step.title": "Имя",
   "messages.timeline": "Временная шкала",
