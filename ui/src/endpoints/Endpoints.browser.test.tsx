@@ -383,17 +383,19 @@ describe('Endpoints', () => {
     await expect.element(field('Settings')).toHaveValue('{\n  "host": "sftp"\n}');
   });
 
-  test('names an adapter without a title, and one the node does not have, in words, never by its scheme', async () => {
+  test('names an adapter without a title in words, never by its scheme', async () => {
     const raw: EndpointFile = { ...inbox, id: 'raw-in', path: 'demo/endpoints/raw.yaml', scheme: 'raw', environments: [], config: { a: 1 } };
+    await open(fakeApi([raw]), 'raw-in');
+    await expect.element(page.getByRole('group', { name: 'Endpoint' }).getByText('An adapter without a name', { exact: true })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/\braw\b(?!-in)/);
+  });
+
+  test('names an adapter the node does not have in words, never by its scheme', async () => {
     const mail: EndpointFile = { ...inbox, id: 'mail-in', path: 'demo/endpoints/mail.yaml', scheme: 'mail', environments: [], config: { a: 1 } };
-    await open(fakeApi([raw, mail]), 'raw-in');
-    const tags = page.getByRole('group', { name: 'Endpoint' });
-    await expect.element(tags.getByText('An adapter without a name', { exact: true })).toBeVisible();
-    await button('mail-in').click();
-    await expect.element(page.getByRole('heading', { name: 'mail-in', level: 1 })).toBeVisible();
-    await expect.element(tags.getByText('An adapter this node does not have', { exact: true })).toBeVisible();
+    await open(fakeApi([mail]), 'mail-in');
+    await expect.element(page.getByRole('group', { name: 'Endpoint' }).getByText('An adapter this node does not have', { exact: true })).toBeVisible();
     await expect.element(text("The node does not have the endpoint's adapter.")).toBeVisible();
-    expect(document.body.textContent).not.toMatch(/\b(raw|mail)\b(?!-in)/);
+    expect(document.body.textContent).not.toMatch(/\bmail\b(?!-in)/);
   });
 
   test("without the component's description the options are shown as JSON, read-only, with the reason", async () => {
