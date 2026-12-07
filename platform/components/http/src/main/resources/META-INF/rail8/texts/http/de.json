@@ -9,5 +9,15 @@
   "http.field.address.label": "Adresse",
   "http.field.address.help": "Der Pfad unter dem Präfix des Adapters am HTTP-Port des Knotens, den ein Sender aufruft, etwa /orders; er muss genau übereinstimmen.",
   "http.field.path.label": "Pfad",
-  "http.field.path.help": "Der Pfad, an den ein Versand geht, angehängt an den Pfad der URL der Verbindung, etwa /orders. Keiner: die URL, wie sie ist."
+  "http.field.path.help": "Der Pfad, an den ein Versand geht, angehängt an den Pfad der URL der Verbindung, etwa /orders. Keiner: die URL, wie sie ist.",
+  "http.phrase.deadline-passed": "Frist abgelaufen: Nachricht {message} nicht an {connection} gesendet",
+  "http.phrase.path-form": "Verbindung {connection}, Flow {flow}, Schritt {step}: die Einstellung {setting} muss ein Pfad ab / sein, ohne Query oder Fragment",
+  "http.phrase.url-without-host": "Verbindung {connection}, Flow {flow}, Schritt {step}: die Einstellung {setting} nimmt keinen Pfad: sie lässt sich nicht als URI mit Host lesen",
+  "http.phrase.url-not-http": "Verbindung {connection}, Flow {flow}, Schritt {step}: die Einstellung {setting} ist keine http(s)-URL",
+  "http.phrase.path-unparsable": "Verbindung {connection}, Flow {flow}, Schritt {step}: die Einstellung {setting} lässt sich an die URL angehängt nicht lesen: {path}",
+  "http.phrase.path-leaves-url": "Verbindung {connection}, Flow {flow}, Schritt {step}: die Einstellung {setting} verlässt den Pfad der URL: {path}",
+  "http.phrase.request-timed-out": "die HTTP-Anfrage an {connection} hat das Zeitlimit überschritten",
+  "http.phrase.request-cut": "Frist abgelaufen: die HTTP-Anfrage an {connection} wurde abgebrochen",
+  "http.phrase.status": "HTTP {status}",
+  "http.phrase.status-from": "HTTP {status} von {connection}"
 }
