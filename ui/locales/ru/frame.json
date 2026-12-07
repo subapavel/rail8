@@ -178,5 +178,7 @@
   "frame.unsaved.save": "Сохранить и закрыть",
   "frame.unsaved.saveAll": "Сохранить все и закрыть",
   "frame.unsaved.title": "Сохранить изменения в {title}?",
-  "frame.unsaved.titleMany": "Сохранить изменения в {count, plural, one {# вкладке} few {# вкладках} many {# вкладках} other {# вкладки}}?"
+  "frame.unsaved.titleMany": "Сохранить изменения в {count, plural, one {# вкладке} few {# вкладках} many {# вкладках} other {# вкладки}}?",
+  "frame.adapter.missing": "Адаптер, которого нет у этого узла",
+  "frame.adapter.untitled": "Адаптер без названия"
 }

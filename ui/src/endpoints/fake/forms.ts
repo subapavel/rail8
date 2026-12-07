@@ -1,3 +1,4 @@
+import { adapterNames } from '../../adapterTitles';
 import type { ComponentForms } from '../settings';
 
 // The settings of the http, sftp and direct adapters as the node describes them at GET /admin/components, for the
@@ -316,3 +317,10 @@ export const DIRECT_FORMS: ComponentForms = {
   ],
   rules: [],
 };
+
+/** How the http, sftp and direct adapters name themselves at GET /admin/components, by scheme. */
+export const NAMES = adapterNames([
+  { scheme: 'direct', title: 'Direct call', titleKey: 'direct.title' },
+  { scheme: 'http', title: 'HTTP', titleKey: 'http.title' },
+  { scheme: 'sftp', title: 'SFTP', titleKey: 'sftp.title' },
+]);

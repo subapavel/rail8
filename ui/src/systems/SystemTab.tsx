@@ -7,13 +7,13 @@ import { Page } from '../Page';
 import { Allowed, useMay } from '../SessionGate';
 import type { SystemConnection, SystemEntry, SystemsApi } from './api';
 import { NameDialog, NotSetDialog } from './NameDialog';
-import { connectionName, NotRead, RefreshButton, State, systemTitle, useSystems, usedBy } from './parts';
+import { connectionName, NotRead, RefreshButton, State, systemTitle, useAdapterTitle, useSystems, usedBy } from './parts';
 
 /** The dialog open on the tab: the system's or a connection's Edit, or the Create of one the environment lacks. */
 type Dialog = { kind: 'edit'; connection?: SystemConnection } | { kind: 'create'; connection?: SystemConnection };
 
-/** What a connection's row opens to: its type, its state in the environment and its whole description. */
-function ConnectionFacts({ connection }: { connection: SystemConnection }) {
+/** What a connection's row opens to: its type, the title of its adapter `adapter`, its state in the environment and its whole description. */
+function ConnectionFacts({ connection, adapter }: { connection: SystemConnection; adapter: string }) {
   const texts = useText();
   const { t } = texts;
   return (
@@ -24,7 +24,7 @@ function ConnectionFacts({ connection }: { connection: SystemConnection }) {
         name: connectionName(texts, connection),
       })}
       items={[
-        { key: 'type', label: t('systems.type'), children: connection.adapter },
+        { key: 'type', label: t('systems.type'), children: adapter },
         {
           key: 'state',
           label: t('systems.state'),
@@ -54,7 +54,7 @@ export interface SystemTabProps {
 /**
  * The tab of one system, as a detail page: its name with its partner as the heading, the environment beside it, Refresh
  * and Where used in its corner, and its partner, instance name and description as its facts. Below, one card with its
- * connections, one row each, with its name, its type, its state in the environment and its description, and Where used;
+ * connections, one row each, with its name, its type by the title of its adapter, its state in the environment and its description, and Where used;
  * a row opens to the connection's facts. A connection a flow uses that the environment does not hold says so in place of
  * its name, and names those flows in place of its description. Never a value and never a key. A system the environment no
  * longer holds says so. A connection administrator renames and describes the system with Edit in the corner, and moves it
@@ -64,6 +64,7 @@ export interface SystemTabProps {
  */
 export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps) {
   const { read, refresh } = useSystems(api);
+  const adapterTitle = useAdapterTitle(api);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const { notification } = App.useApp();
   const may = useMay('config.connections');
@@ -170,7 +171,7 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
             emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('systems.connections.none')} />,
           }}
           expandable={{
-            expandedRowRender: (connection) => <ConnectionFacts connection={connection} />,
+            expandedRowRender: (connection) => <ConnectionFacts connection={connection} adapter={adapterTitle(connection.adapter)} />,
           }}
           columns={[
             {
@@ -181,7 +182,7 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
             {
               title: t('systems.type'),
               key: 'type',
-              render: (_, connection) => connection.adapter,
+              render: (_, connection) => adapterTitle(connection.adapter),
             },
             {
               title: t('systems.state'),

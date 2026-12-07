@@ -5,6 +5,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { DiscardDialog } from '../DiscardDialog';
 import { msg, say, useText, type Label, type Message } from '../language';
 import { ReadSpinner } from '../ReadSpinner';
+import { adapterNames, adapterTitle, type AdapterNames } from '../adapterTitles';
 import type { UnsavedChanges } from '../screens';
 import { useWorkingFile } from '../workingFiles';
 import { FieldControl } from './FieldControl';
@@ -66,8 +67,8 @@ const GROUPS: { group: Group; title: string }[] = [
 ];
 
 /**
- * An endpoint's settings form, drawn from its component's two forms: the endpoint's id, its scheme and whether it
- * receives or sends; the environments that override options; then the description's tabs, each with the fields it holds
+ * An endpoint's settings form, drawn from its component's two forms: the endpoint's id, its adapter by its title and
+ * whether it receives or sends; the environments that override options; then the description's tabs, each with the fields it holds
  * that serve the endpoint's direction and are shown, in two titled groups, the connection's and the flow's, each shown
  * when it has a field, and the problems the check finds in them. In a language other than English the tabs, labels,
  * help texts and choices show the component's own translations and the platform's, asked of `api` once the scheme is
@@ -101,6 +102,7 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
   const tabsId = useId();
   const { language } = texts;
   const [translations, setTranslations] = useState<ComponentTexts>(ENGLISH);
+  const [names, setNames] = useState<AdapterNames>();
 
   const startFrom = (next: StoredEndpoint) => {
     setStored(next);
@@ -134,11 +136,12 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
       (components) => {
         if (!current) return;
         const found = components.items.find((c) => c.scheme === scheme);
+        setNames(adapterNames(components.items));
         const ingress = { environment: components.environment, httpOrigin: components.httpOrigin };
         setDescribed(
           found
             ? { kind: 'read', settings: endpointSettings(found.settings, direction), httpPrefix: found.httpPrefix, ingress }
-            : { kind: 'missing', why: msg('endpoints.form.noComponent', { scheme }) },
+            : { kind: 'missing', why: msg('endpoints.form.noComponent') },
         );
       },
       (error: unknown) => current && setDescribed({ kind: 'missing', why: msg('endpoints.form.componentsUnread', { reason: error instanceof Error ? error.message : String(error) }) }),
@@ -231,7 +234,9 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
   // the translations of another language than the one shown are not shown, while those of this one are asked for; the
   // form waits for them unless it is being edited, so a draft keeps the controls that hold it
   const translating = language !== 'en' && translations.language !== language;
-  const settings = described.kind === 'read' ? translatedSettings(described.settings, file.scheme, translations.language === language ? translations : ENGLISH) : null;
+  const shownTexts = translations.language === language ? translations : ENGLISH;
+  const settings = described.kind === 'read' ? translatedSettings(described.settings, file.scheme, shownTexts) : null;
+  const adapter = adapterTitle(texts, names, shownTexts, file.scheme);
   const options = editing ? draft : file.config;
   const problems = settings === null ? [] : checkOptions(texts, settings, present(options), file.direction);
   // a problem names a setting or a choice by its label as the form shows it
@@ -298,7 +303,7 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
           {file.id}
         </Typography.Title>
         <Flex align="center" role="group" aria-label={t('endpoints.list.endpoint')} gap="small">
-          <Tag color="blue">{file.scheme}</Tag>
+          <Tag color="blue">{adapter}</Tag>
           <Tag>{t(file.direction === 'in' ? 'endpoints.direction.in' : 'endpoints.direction.out')}</Tag>
           {!file.editable && <Tag>{t('endpoints.readOnly')}</Tag>}
         </Flex>
@@ -338,7 +343,7 @@ export function EndpointForm({ api, path, guardClose }: EndpointFormProps) {
           }
         />
       )}
-      {!served && <Alert type="warning" showIcon title={t('endpoints.form.notServed', { scheme: file.scheme, direction: file.direction })} />}
+      {!served && <Alert type="warning" showIcon title={t('endpoints.form.notServed', { adapter, direction: file.direction })} />}
       {file.environments.length > 0 && (
         <Alert
           type="info"

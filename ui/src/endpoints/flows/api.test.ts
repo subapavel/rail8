@@ -96,12 +96,12 @@ describe('httpFlowsApi', () => {
     expect(await httpFlowsApi(async () => Promise.reject(new Error('refused'))).steps()).toEqual({ missing: 'the server does not answer: Error: refused' });
   });
 
-  it("gives where the node takes requests, the prefix of each scheme that has one, how each adapter receives, the adapters that receive and send with the settings each describes, or nothing when it cannot be asked", async () => {
+  it("gives where the node takes requests, the prefix of each scheme that has one, how each adapter receives, the adapters that receive and send with how each names itself and the settings each describes, or nothing when it cannot be asked", async () => {
     const settings = { format: 2, reach: { in: 'connection', out: 'connection' }, described: { connection: false, flow: false }, tabs: [], connection: [], flow: [], rules: [] };
     const items = [
-      { scheme: 'http', httpPrefix: '/http', receiveMode: 'listens', settings },
-      { scheme: 'sftp', httpPrefix: null, receiveMode: 'rounds', settings },
-      { scheme: 'legacy', httpPrefix: null, receiveMode: null, settings: { ...settings, reach: { out: 'none' } } },
+      { scheme: 'http', title: 'HTTP', titleKey: 'http.title', httpPrefix: '/http', receiveMode: 'listens', settings },
+      { scheme: 'sftp', title: 'SFTP', titleKey: 'sftp.title', httpPrefix: null, receiveMode: 'rounds', settings },
+      { scheme: 'legacy', title: null, titleKey: null, httpPrefix: null, receiveMode: null, settings: { ...settings, reach: { out: 'none' } } },
       { scheme: 'older', httpPrefix: null, settings: { ...settings, reach: { in: 'none' } } },
     ];
     const send = vi.fn(async () => answer(200, { environment: 'dev', httpOrigin: 'http://localhost:8080', items }));
@@ -111,6 +111,12 @@ describe('httpFlowsApi', () => {
       prefixes: { http: '/http' },
       modes: { http: 'listens', sftp: 'rounds', legacy: null },
       adapters: { in: ['http', 'older', 'sftp'], out: ['http', 'legacy', 'sftp'] },
+      names: new Map([
+        ['http', { title: 'HTTP', titleKey: 'http.title' }],
+        ['sftp', { title: 'SFTP', titleKey: 'sftp.title' }],
+        ['legacy', { title: null, titleKey: null }],
+        ['older', { title: null, titleKey: null }],
+      ]),
       forms: { http: settings, sftp: settings, legacy: items[2]!.settings, older: items[3]!.settings },
     });
     expect(send).toHaveBeenCalledWith('/admin/components', expect.anything());

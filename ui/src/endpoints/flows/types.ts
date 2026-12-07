@@ -2,6 +2,7 @@ import type { FlowContext as ServedContext } from '../files/flowFiles';
 import type { ReceiveMode } from '../api';
 import type { NodeIngress } from '../inbound';
 import type { ComponentTexts } from '../componentTexts';
+import type { AdapterNames } from '../../adapterTitles';
 import type { ComponentForms, SettingsDescription, SettingsField } from '../settings';
 
 /** Where a value stands in the file: `['steps', 2, 'xpath']`. */
@@ -46,13 +47,14 @@ export type FlowContext = Omit<ServedContext, 'partial'> & {
 /**
  * Where the node takes requests: its environment, its advertised origin, and the HTTP prefix of each scheme that has one;
  * how each component the node names takes messages, null for one that does not tell (it does not receive in rounds); and
- * the components that receive (`in`) and that send (`out`), each sorted by scheme, and the settings each component
- * describes, by scheme, when the node was asked for them.
+ * the components that receive (`in`) and that send (`out`), each sorted by scheme, how each component names itself and
+ * the settings each describes, by scheme, when the node was asked for them.
  */
 export interface FlowIngress extends NodeIngress {
   prefixes: Record<string, string>;
   modes: Record<string, ReceiveMode | null>;
   adapters?: { in: string[]; out: string[] };
+  names?: AdapterNames;
   forms?: Record<string, ComponentForms>;
 }
 

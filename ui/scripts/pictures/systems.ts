@@ -1,3 +1,4 @@
+import { adapterNames } from '../../src/adapterTitles';
 import type { NamedKind, SystemList, SystemsApi } from '../../src/systems/api';
 
 // the demo was deployed from a repository the working folder does not hold; the orders package's clone holds Invoice out
@@ -113,11 +114,17 @@ function named(kind: NamedKind, key: string): { name: string | null; description
 
 /**
  * The Partners and Systems screens' node in the pictures: it lists {@link SYSTEMS}, or with `empty` no partner and no system,
- * reads its objects, and takes every write without keeping it.
+ * reads its objects, names its adapters HTTP and SFTP in every language, and takes every write without keeping it.
  */
 export function pictureSystems(empty = false): SystemsApi {
   return {
     list: async () => (empty ? { ...SYSTEMS, partners: [], systems: [] } : SYSTEMS),
+    adapters: async () =>
+      adapterNames([
+        { scheme: 'http', title: 'HTTP', titleKey: 'http.title' },
+        { scheme: 'sftp', title: 'SFTP', titleKey: 'sftp.title' },
+      ]),
+    texts: async () => null,
     read: async (kind, key) => ({ etag: 'picture', name: named(kind, key)?.name ?? null, description: named(kind, key)?.description ?? null }),
     createPartner: async () => undefined,
     name: async () => undefined,

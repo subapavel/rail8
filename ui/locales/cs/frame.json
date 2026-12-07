@@ -178,5 +178,7 @@
   "frame.unsaved.save": "Uložit a zavřít",
   "frame.unsaved.saveAll": "Uložit vše a zavřít",
   "frame.unsaved.title": "Uložit změny v {title}?",
-  "frame.unsaved.titleMany": "Uložit změny {count, plural, one {v # kartě} few {ve # kartách} many {v # karty} other {v # kartách}}?"
+  "frame.unsaved.titleMany": "Uložit změny {count, plural, one {v # kartě} few {ve # kartách} many {v # karty} other {v # kartách}}?",
+  "frame.adapter.missing": "Adaptér, který tento uzel nemá",
+  "frame.adapter.untitled": "Adaptér bez názvu"
 }

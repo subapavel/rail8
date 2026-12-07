@@ -9,6 +9,7 @@ import { SessionGate } from '../SessionGate';
 import type { Screen } from '../screens';
 import { sessionClient, type Me } from '../session';
 import { Shell } from '../Shell';
+import { adapterNames } from '../adapterTitles';
 import { SystemsError, type NamedKind, type SystemList, type SystemsApi } from './api';
 import { partnersScreen, systemsScreen } from './screen';
 
@@ -59,7 +60,7 @@ const DEMO: SystemList = {
       partner: null,
       instanceName: 'BILLING-DEV',
       connections: [
-        { key: 'billing/archive', name: 'Archive', description: null, adapter: 'sftp', state: 'stopped', flows: [] },
+        { key: 'billing/archive', name: 'Archive', description: null, adapter: 'drop', state: 'stopped', flows: [] },
         { key: 'billing/sftp', name: 'Outbox', description: null, adapter: 'sftp', state: 'set', flows: [{ ...FILES, step: 'from' }] },
       ],
     },
@@ -108,16 +109,26 @@ const DEMO: SystemList = {
   ],
 };
 
-/** Every key and id `list` holds: of its partners, systems, connections, flows and packages. */
+/** Every key, id and scheme `list` holds: of its partners, systems, connections and their adapters, flows and packages. */
 const keysOf = (list: SystemList): string[] => [
   ...list.partners.map((p) => p.key),
   ...list.systems.flatMap((s) => [
     s.key,
-    ...s.connections.flatMap((c) => [c.key, ...c.flows.flatMap((use) => [use.flow.id, use.package.name])]),
+    ...s.connections.flatMap((c) => [c.key, c.adapter, ...c.flows.flatMap((use) => [use.flow.id, use.package.name])]),
   ]),
 ];
 
-/** Fails when the page's text holds any key or id of {@link DEMO}. */
+/**
+ * The adapters of the node: HTTP and SFTP by their titles, and one without a title, the Archive's; the node does not have
+ * the adapter of the directory's connection. Only SFTP's title has a Czech translation.
+ */
+const ADAPTERS = adapterNames([
+  { scheme: 'drop', title: null, titleKey: null },
+  { scheme: 'http', title: 'HTTP', titleKey: 'http.title' },
+  { scheme: 'sftp', title: 'SFTP', titleKey: 'sftp.title' },
+]);
+
+/** Fails when the page's text holds any key, id or scheme of {@link DEMO}. */
 function expectNoKey() {
   const text = document.body.textContent ?? '';
   expect(keysOf(DEMO).filter((key) => text.includes(key))).toEqual([]);
@@ -125,6 +136,8 @@ function expectNoKey() {
 
 /** A node the read-only tests never write to. */
 const unwritten: Omit<SystemsApi, 'list'> = {
+  adapters: async () => ADAPTERS,
+  texts: async (scheme, language) => (scheme === 'sftp' && language === 'cs' ? { 'sftp.title': 'Soubory přes SFTP' } : null),
   read: () => Promise.reject(new Error('no read')),
   createPartner: () => Promise.reject(new Error('no write')),
   name: () => Promise.reject(new Error('no write')),
@@ -250,7 +263,9 @@ describe('the Systems screen', () => {
       .toMatchTextContent(/^-\s*Not set in this environment\s*Not set\s*1\s*Used by Removed flow \(At step send\)$/);
     await rowIn('Systems', 'Not set in this environment').getByRole('button', { name: 'Not set in this environment' }).click();
     await expect.element(heading('Not set in this environment')).toBeVisible();
-    await expect.element(rowIn('Connections', 'ldap')).toMatchTextContent(/^Not set in this environment\s*ldap\s*Missing\s*Used by Removed flow \(At step send\)\s*Where used\s*Create$/);
+    await expect
+      .element(rowIn('Connections', 'Missing'))
+      .toMatchTextContent(/^Not set in this environment\s*An adapter this node does not have\s*Missing\s*Used by Removed flow \(At step send\)\s*Where used\s*Create$/);
     expectNoKey();
   });
 
@@ -271,19 +286,19 @@ describe('the Systems screen', () => {
     await expect.element(page.getByText('Nothing matches “people-dir”')).toBeVisible();
   });
 
-  test('opens a system as a tab with its facts and its connections, each with its type and state, and no flow', async () => {
+  test('opens a system as a tab with its facts and its connections, each with its type by its title and state, and no flow', async () => {
     render('systems', DEMO);
     await openSystem('Billing');
     await expect.element(heading('Billing')).toBeVisible();
     await expect.element(page.getByText('BILLING-DEV', { exact: true }).last()).toBeVisible();
-    await expect.element(rowIn('Connections', 'Archive')).toMatchTextContent(/^Archive\s*sftp\s*Stopped\s*-\s*Where used\s*Edit$/);
-    await expect.element(rowIn('Connections', 'Outbox')).toMatchTextContent(/^Outbox\s*sftp\s*Set\s*-\s*Where used\s*Edit$/);
+    await expect.element(rowIn('Connections', 'Archive')).toMatchTextContent(/^Archive\s*An adapter without a name\s*Stopped\s*-\s*Where used\s*Edit$/);
+    await expect.element(rowIn('Connections', 'Outbox')).toMatchTextContent(/^Outbox\s*SFTP\s*Set\s*-\s*Where used\s*Edit$/);
     await page.getByRole('tab', { name: 'Systems' }).click();
     await openSystem('ERP', 'ACME Corporation');
     await expect.element(heading('ERP (ACME Corporation)')).toBeVisible();
     await expect.element(page.getByText('ACME Corporation', { exact: true }).last()).toBeVisible();
     await expect.element(page.getByText('ERP of the domestic partner', { exact: true }).last()).toBeVisible();
-    await expect.element(rowIn('Connections', 'Invoice API')).toMatchTextContent(/^Invoice API\s*http\s*Set\s*Its invoices\s*Where used\s*Edit$/);
+    await expect.element(rowIn('Connections', 'Invoice API')).toMatchTextContent(/^Invoice API\s*HTTP\s*Set\s*Its invoices\s*Where used\s*Edit$/);
     expectNoKey();
   });
 
@@ -291,10 +306,10 @@ describe('the Systems screen', () => {
     render('systems', DEMO);
     await openSystem('CRM');
     const row = rowIn('Connections', 'Missing');
-    await expect.element(row).toMatchTextContent(/^Not set in this environment\s*http\s*Missing\s*Used by Customers to the CRM \(At step send-customer\)\s*Where used\s*Create$/);
+    await expect.element(row).toMatchTextContent(/^Not set in this environment\s*HTTP\s*Missing\s*Used by Customers to the CRM \(At step send-customer\)\s*Where used\s*Create$/);
     await row.getByRole('button', { name: /expand/i }).click();
     const facts = page.getByLabelText('Details of Not set in this environment');
-    await expect.element(facts).toMatchTextContent(/^Type\s*http\s*State in this environment\s*Missing\s*Description\s*-$/);
+    await expect.element(facts).toMatchTextContent(/^Type\s*HTTP\s*State in this environment\s*Missing\s*Description\s*-$/);
     await expect.element(page.getByText('Not set', { exact: true }).last()).toBeVisible();
     expectNoKey();
   });
@@ -437,6 +452,8 @@ describe('the Systems screen', () => {
     await expect.element(rowIn('Systémy', 'Toto prostředí ho nemá')).toMatchTextContent(/Používají ho: Odebraný tok \(V kroku send\)$/);
     await rowIn('Systémy', 'BILLING-DEV').getByRole('button', { name: 'Billing', exact: true }).click();
     await expect.element(page.getByRole('heading', { level: 2, name: 'Spojení' })).toBeVisible();
+    await expect.element(rowIn('Spojení', 'Outbox')).toMatchTextContent(/^Outbox\s*Soubory přes SFTP\s*/);
+    await expect.element(rowIn('Spojení', 'Archive')).toMatchTextContent(/^Archive\s*Adaptér bez názvu\s*/);
     await page.getByRole('button', { name: 'Kde se používá', exact: true }).first().click();
     await expect.element(rowIn('Kde se používá', 'Invoice files')).toMatchTextContent(/Jako odesílatel toku$/);
   });
@@ -453,7 +470,7 @@ describe('the Partners screen', () => {
     expectNoKey();
     await rowIn('Partners', 'Globex').getByRole('button', { name: 'ERP' }).click();
     await expect.element(heading('ERP (Globex)')).toBeVisible();
-    await expect.element(rowIn('Connections', 'Invoice API')).toMatchTextContent(/^Invoice API\s*http\s*Mocked/);
+    await expect.element(rowIn('Connections', 'Invoice API')).toMatchTextContent(/^Invoice API\s*HTTP\s*Mocked/);
   });
 
   test('narrows the partners as a search is typed, by name, description and system, never by key', async () => {
@@ -531,6 +548,8 @@ function renderWriting(start: 'partners' | 'systems', { me = WRITER, after = DEM
         ? DEMO.systems.find((s) => s.key === key)
         : DEMO.systems.flatMap((s) => s.connections).find((c) => c.key === key);
   const api: SystemsApi = {
+    adapters: unwritten.adapters,
+    texts: unwritten.texts,
     list: async () => (writes.length === 0 ? DEMO : after),
     read: async (kind, key) => {
       const found = named(kind, key);

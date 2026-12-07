@@ -1,5 +1,6 @@
 import type { Texts } from '../../language';
-import { adapterTitle } from './adapterForm';
+import { adapterTitle } from '../../adapterTitles';
+import { ENGLISH } from '../componentTexts';
 import { readFlow } from './flowYaml';
 import type { FlowContext } from './types';
 import { connectionLabel, connectionsOf, view } from './view';
@@ -25,6 +26,7 @@ export function routeOf(text: string, context: FlowContext, texts: Texts): Route
   if (!drawn.readable || read.kind !== 'flow') return null;
   const named = read.value.schemaVersion === 2;
   const connections = connectionsOf(texts, context.systems);
+  const adapterTexts = context.adapterTexts?.language === texts.language ? context.adapterTexts : ENGLISH;
   /**
    * The name of an end: its endpoint in schemaVersion 1; in schemaVersion 2 its connection by its system and its name
    * (else that the environment lacks it, or that it is not read), else, for a receiver, the title of the flow
@@ -36,7 +38,7 @@ export function routeOf(text: string, context: FlowContext, texts: Texts): Route
     const address = receives && end.adapter === 'direct' && isRecord(end.settings) ? end.settings.address : undefined;
     const called = address === undefined ? undefined : context.flows.find((f) => f.address === address);
     if (called !== undefined) return called.title ?? texts.t('flows.untitled');
-    return typeof end.adapter === 'string' ? adapterTitle(texts, end.adapter) : undefined;
+    return typeof end.adapter === 'string' ? adapterTitle(texts, context.ingress?.names, adapterTexts, end.adapter) : undefined;
   };
   const sender = isRecord(read.value.from) ? nameOf(read.value.from, false) : undefined;
   // the main line's steps stand at ['steps', i]; a process's at ['processes', name, 'steps', i]

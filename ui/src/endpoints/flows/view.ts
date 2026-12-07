@@ -3,7 +3,8 @@ import { matching } from './edit';
 import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
 import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
-import { adapterForm, adapterTitle, checkSettings, settingsFields } from './adapterForm';
+import { adapterForm, checkSettings, settingsFields } from './adapterForm';
+import { adapterTitle, byTitle } from '../../adapterTitles';
 import { ENGLISH } from '../componentTexts';
 import { inboundAddress } from '../inbound';
 import { say, type Texts } from '../../language';
@@ -309,8 +310,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const systems = context.systems;
   const connections = connectionsOf(texts, systems);
   const connectionOf = (key: string) => connectionLabel(texts, connections, systems, key);
-  const title = (scheme: string) => adapterTitle(texts, scheme);
   const adapterTexts = context.adapterTexts?.language === texts.language ? context.adapterTexts : ENGLISH;
+  const title = (scheme: string) => adapterTitle(texts, context.ingress?.names, adapterTexts, scheme);
 
   /**
    * The problems of the sender (`in`) or a receiver (`out`) of schemaVersion 2 whose keys are `values`, at `at`: an adapter
@@ -325,7 +326,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     const wrong = problems.some((p) => pointer(p.path) === pointer([...at, 'adapter']));
     if (served !== undefined && !wrong && !served[direction].includes(adapter)) {
       const known = served.in.includes(adapter) || served.out.includes(adapter);
-      problems.push({ path: [...at, 'adapter'], message: t(known ? `flows.view.adapter.not.${direction}` : 'flows.view.adapter.unknown', { adapter: title(adapter) }) });
+      problems.push({ path: [...at, 'adapter'], message: known ? t(`flows.view.adapter.not.${direction}`, { adapter: title(adapter) }) : t('flows.view.adapter.unknown') });
     }
     const of = typeof values.connection === 'string' ? connections.get(values.connection)?.adapter : undefined;
     if (of !== undefined && of !== adapter) {
@@ -360,7 +361,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     const key = field.name.split('.').at(-1);
     if (field.type === 'list' || field.type === 'map' || (key !== 'adapter' && key !== 'connection')) return field;
     if (key === 'adapter') {
-      const served = context.ingress?.adapters?.[direction];
+      const served = context.ingress?.adapters?.[direction]?.toSorted(byTitle(texts, context.ingress?.names, adapterTexts));
       const none = served === undefined ? t('flows.pick.adapter.unread') : served.length === 0 ? t(`flows.pick.adapter.${direction}.none`) : undefined;
       return { ...field, type: 'choice', choices: served ?? [], choiceLabels: Object.fromEntries((served ?? []).map((s) => [s, title(s)])), pick: none === undefined ? {} : { none } };
     }
@@ -543,7 +544,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
             kind: 'destination',
             path: at,
             label: String(target),
-            ...(endpoint === undefined ? {} : { detail: call.detail ?? endpoint.scheme, opens: { endpoint: endpoint.path } }),
+            ...(endpoint === undefined ? {} : { detail: call.detail ?? title(endpoint.scheme), opens: { endpoint: endpoint.path } }),
             ...(parent === undefined ? {} : { parent }),
             ...SIZE.destination,
           });
@@ -579,7 +580,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         const call = typeof value.endpoint === 'string' ? calledFlow(value.endpoint, path) : { detail: undefined, flow: undefined };
         const n = node({
           ...base,
-          ...(typeof value.endpoint === 'string' ? { detail: cut(`${value.endpoint}${endpoint === undefined ? '' : ` · ${call.detail ?? endpoint.scheme}`}`) } : {}),
+          ...(typeof value.endpoint === 'string' ? { detail: cut(`${value.endpoint}${endpoint === undefined ? '' : ` · ${call.detail ?? title(endpoint.scheme)}`}`) } : {}),
           ...(endpoint === undefined ? {} : { opens: { endpoint: endpoint.path } }),
         });
         blocks.push(call.flow === undefined ? { kind: 'node', node: n } : { kind: 'beside', main: n, side: calls(n, call.flow, path, parent) });
@@ -659,16 +660,20 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
 
   const from = isRecord(flow.from) ? flow.from : {};
   const inbound = named ? undefined : referTo(from.endpoint, ['from', 'endpoint'], 'in');
-  /** Where messages arrive: a `direct` address, or a preview of the URL senders call, built from the working folder. */
+  /**
+   * Where messages arrive: the endpoint's adapter by its title, with a `direct` address, or a preview of the URL senders
+   * call, built from the working folder.
+   */
   const arrival = (endpoint: FlowContext['endpoints'][number]): string => {
-    if (endpoint.scheme === 'direct') return endpoint.address === undefined ? 'direct' : `direct · ${endpoint.address}`;
+    const adapter = title(endpoint.scheme);
+    if (endpoint.scheme === 'direct') return endpoint.address === undefined ? adapter : `${adapter} · ${endpoint.address}`;
     const ingress = context.ingress;
     const prefix = ingress?.prefixes[endpoint.scheme];
-    if (ingress === undefined || prefix === undefined) return endpoint.scheme;
+    if (ingress === undefined || prefix === undefined) return adapter;
     const overlay = endpoint.addressIn ?? {};
     const address = Object.hasOwn(overlay, ingress.environment) ? overlay[ingress.environment] : endpoint.address;
     const url = inboundAddress(prefix, address, ingress.httpOrigin);
-    return url === null ? endpoint.scheme : t('flows.view.preview', { scheme: endpoint.scheme, url });
+    return url === null ? adapter : t('flows.view.preview', { adapter, url });
   };
   const fromNode = node({
     id: pointer(['from']),
