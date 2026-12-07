@@ -1718,8 +1718,8 @@ public final class AdminServer {
     private static final String MOCKS_SHAPE = "the body is {\"expect\": true | false, \"allowed\": true | false, \"confirm\"?: \"<digest>\"}";
     private static final String CONNECTION_SAVE_SHAPE = "the body is {\"expect\", \"adapter\", \"values\": {…}, \"mock\"?: {\"reply\","
             + " \"delay\"?, \"fail\"?}, \"name\"?}, {\"expect\", \"removed\": true} or {\"expect\", \"fromVersion\": <version>}";
-    private static final String SYSTEM_SAVE_SHAPE = "the body is {\"expect\", \"instanceName\", \"name\"?}, {\"expect\", \"removed\": true} or"
-            + " {\"expect\", \"fromVersion\": <version>}";
+    private static final String SYSTEM_SAVE_SHAPE = "the body is {\"expect\", \"instanceName\", \"name\"?, \"partner\"?: \"<key>\"},"
+            + " {\"expect\", \"removed\": true} or {\"expect\", \"fromVersion\": <version>}";
     private static final String NAME_SHAPE = "the body is {\"expect\", \"name\"?, \"description\"?: \"<text>\" | null, \"partner\"?: \"<key>\" | null},"
             + " partner for a system only";
     private static final String PARTNER_CREATE_SHAPE = "the body is {\"name\", \"description\"?}";
@@ -1941,19 +1941,22 @@ public final class AdminServer {
 
     /**
      * A save: of a connection its values, mock or removal, or a copy of a version; of a system its instance name, removal or copy.
-     * A save of values or of an instance name that creates the object's row states its name.
+     * A save of values or of an instance name that creates the object's row states its name; one that creates a system's row
+     * may state its partner too.
      */
     private static Change save(RoutingContext ctx, Ref.Kind kind) {
         boolean connection = kind == Ref.Kind.CONNECTION;
         String shape = connection ? CONNECTION_SAVE_SHAPE : SYSTEM_SAVE_SHAPE;
         JsonObject o = object(ctx, shape, Set.of("expect"), connection ? Set.of("adapter", "values", "mock", "removed", "fromVersion", "name")
-                : Set.of("instanceName", "removed", "fromVersion", "name"));
+                : Set.of("instanceName", "removed", "fromVersion", "name", "partner"));
         Optional<String> name = optionalText(o, "name", shape);
+        Optional<String> partner = optionalText(o, "partner", shape);
         String expect = text(o, "expect", shape);
         Set<String> given = new java.util.TreeSet<>(o.fieldNames());
         given.remove("expect");
-        if (name.isPresent() && (given.contains("removed") || given.contains("fromVersion"))) throw new Refused(shape);
+        if ((name.isPresent() || partner.isPresent()) && (given.contains("removed") || given.contains("fromVersion"))) throw new Refused(shape);
         given.remove("name");
+        given.remove("partner");
         if (given.equals(Set.of("removed"))) {
             if (!Boolean.TRUE.equals(o.getValue("removed"))) throw new Refused(shape);
             return new Change.Remove(expect);
@@ -1964,7 +1967,7 @@ public final class AdminServer {
         }
         if (!connection) {
             if (!given.equals(Set.of("instanceName"))) throw new Refused(shape);
-            return new Change.SaveSystem(expect, text(o, "instanceName", shape), name);
+            return new Change.SaveSystem(expect, text(o, "instanceName", shape), name, partner);
         }
         if (!given.equals(Set.of("adapter", "values")) && !given.equals(Set.of("adapter", "values", "mock"))) throw new Refused(shape);
         if (!(o.getValue("values") instanceof JsonObject values)) throw new Refused(shape);
