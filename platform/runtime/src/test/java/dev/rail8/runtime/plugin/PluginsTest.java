@@ -41,6 +41,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -751,6 +756,25 @@ class PluginsTest {
         try (Plugins plugins = load()) {
             assertEquals("adapter " + PluginFixtures.AcmeAdapter.class.getName() + " of b.jar: the type acme is plugin acme's scheme already",
                     assertThrows(IllegalStateException.class, () -> plugins.components(context())).getMessage());
+        }
+    }
+
+    /** Loading warns once about each adapter without a title, as a screen could not name it. */
+    @Test
+    void loadingWarnsOfAnAdapterWithoutATitle() throws IOException {
+        jar("a.jar", List.of(), List.of(PluginFixtures.Hook.class));
+        List<String> warned = new CopyOnWriteArrayList<>();
+        Logger logger = Logger.getLogger(Adapters.class.getName());
+        Handler capture = new Handler() {
+            @Override public void publish(LogRecord r) { if (r.getLevel() == Level.WARNING) warned.add(r.getMessage()); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        logger.addHandler(capture);
+        try (Plugins plugins = load()) {
+            assertEquals(1, warned.stream().filter(w -> w.contains("(type hook) declares no title")).count(), warned.toString());
+        } finally {
+            logger.removeHandler(capture);
         }
     }
 
