@@ -10,7 +10,6 @@ import dev.rail8.api.Runtime;
 import dev.rail8.api.StepResources;
 import dev.rail8.api.Timer;
 import dev.rail8.api.adapter.Description;
-import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.settings.Forms;
@@ -34,7 +33,6 @@ import dev.rail8.schemas.Documents;
 import dev.rail8.schemas.Package;
 import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeRuntime;
-import dev.rail8.testkit.InMemoryAdapter;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
@@ -83,29 +81,30 @@ import java.util.stream.Stream;
  * {@code xpath} that does not compile; any problem is printed as validate prints it and no case runs (exit 1).
  *
  * <p>Then every {@code kind: test} document in path order, its cases in order, one at a time, each on a world of its own: a
- * fresh fake runtime (clock, timer, ids, blobs), one {@link MockComponent} per scheme, a plugin's included, bound to the document's
- * {@code mocks} — a case's entry for an endpoint or a connection replaces the document's whole; a test of a flow of
- * {@code schemaVersion: 2} keys them by connection key, and its node's environment serves every connection a flow names
- * through the mock of its adapter —, except for a scheme whose adapter receives in rounds: there the
- * {@linkplain InMemoryAdapter#byFlow in-memory mock} under the adapter's description, its connection form describing nothing,
- * stands in as the adapter, and the node runs its rounds on the flow's schedule; the {@code files} or {@code messages} of the
- * case's from connection wait at the case's flow, in name order, and a round takes them oldest first: one the flow accepted or
- * answered is gone, one it refused finally (a final Nack, a body above its limit) is set aside, any other stays and ends the
- * round. Then the real {@code direct} component (the direct
- * module's, built over the case's runtime and the run's one Vert.x) in front of
- * the {@code direct} mock ({@link Calls}: a call to a flow of the package or of a dependency runs that flow, unless the case's
+ * fresh fake runtime (clock, timer, ids, blobs), one stand-in per scheme, bound to the document's {@code mocks} — a case's entry
+ * for an endpoint or a connection replaces the document's whole; a test of a flow of {@code schemaVersion: 2} keys them by
+ * connection key, and its node's environment serves every connection a flow names through the stand-in of its adapter. For
+ * an adapter, a plugin's included, the stand-in is its mock, the in-memory adapter under its description ({@link AdapterMock}):
+ * a partner answers per the entry of its endpoint or connection, and where the adapter receives in rounds the node runs them
+ * on the flow's schedule: the {@code files} or {@code messages} of the case's from connection wait at the case's flow, in
+ * name order, and a round takes them oldest first: one the flow accepted or answered is gone, one it refused finally (a final
+ * Nack, a body above its limit) is set aside, any other stays and ends the round; on an adapter that listens they are refused
+ * ({@code feed refused}). For a legacy plugin component, the stand-in is a {@link MockComponent}. Then the real {@code direct}
+ * component (the direct module's, built over the case's runtime and the run's one Vert.x) in front of the {@code direct}
+ * adapter's stand-in ({@link Calls}: a call to a flow of the package or of a dependency runs that flow, unless the case's
  * mocks name its endpoint), in-memory stores, and a node
  * ({@link Deployments}) of environment {@code ci} over a temporary data directory, deleted after the case, to which the
  * dependencies' closure validate resolved is deployed leaves first, then the package, each with no origin
  * ({@code Deployments.deploy(name, folder)}: no archive, no record) from a copy of its folder that the run makes once, before
  * its first case, in a temporary directory it owns and deletes when it ends: an edit of a package folder during the run changes
  * nothing in it, and a case reads its fixtures and its mocks' files from that copy too. The case's {@code send} — the fixture's bytes and
- * its {@code headers} — is {@link MockComponent#ingest ingested} on the flow's from endpoint, or, on a real {@code direct} one,
- * {@linkplain Calls#ingest sent through a direct producer} as a caller at depth 0 would; on a flow whose adapter receives in
- * rounds it waits after the files as one more message, its headers dropped, with no answer; a case without one is fed by that
- * endpoint's mock, whose {@code files} or {@code messages} its consumer polls from its start (the package's cross-check refuses
- * a case that neither sends nor is fed). The case settles on virtual time ({@link VirtualTime}: settled = the answer
- * complete — a fed case has none —, no file of the from endpoint {@linkplain MockComponent#undelivered undelivered}, no
+ * its {@code headers} — is handed to the flow's input as a caller who presented nothing would hand it over
+ * ({@link AdapterMock#ingest}), or, on a real {@code direct} endpoint, {@linkplain Calls#ingest sent through a direct producer}
+ * as a caller at depth 0 would, or {@link MockComponent#ingest ingested} by a legacy mock; on a flow whose adapter receives in
+ * rounds it waits after the files as one more message, its headers dropped, with no answer; a case without one is fed by the
+ * {@code files} or {@code messages} of its from connection, or by those a legacy mock's consumer polls from its start (the
+ * package's cross-check refuses a case that neither sends nor is fed). The case settles on virtual time ({@link VirtualTime}:
+ * settled = the answer complete — a fed case has none —, no file of the from endpoint undelivered, no
  * work-queue row that can still run, of any flow the case's message reached, and no delivery of the node still
  * {@linkplain Deployments#inFlight in flight} — an at-most-once run waiting on a timer, a retry's backoff say, answered Accepted
  * at once and left no row —, on a quiet world: a stopped key's rows wait for an operator, who never comes in a test) and its {@code expect} is evaluated ({@link Expectations}; {@code steps} and {@code keys}
@@ -114,8 +113,8 @@ import java.util.stream.Stream;
  *
  * <p>The report, on stdout: {@code PASS|FAIL <flow>: <case> (flow time <d>)} per case, after a FAIL what failed, each on an
  * indented line — the failed keys ({@link Expectations}), or {@code did not settle: <what>}, {@code send refused: <why>} (the
- * message never reached the flow), {@code deploy refused: <why>} or {@code feed refused: <why>} (the feed of a connection in
- * rounds, whose glob does not parse) — and last {@code N cases: P passed, F failed}. Nothing on it
+ * message never reached the flow), {@code deploy refused: <why>} or {@code feed refused: <why>} (a feed whose glob does not
+ * parse, or of an adapter that receives no rounds) — and last {@code N cases: P passed, F failed}. Nothing on it
  * depends on wall time: the same package prints the same bytes on every run. Exit 0 when every case passed; 1 on a failed
  * case, a problem, or a package without a test document.
  */
@@ -151,15 +150,13 @@ final class FlowTests {
     private List<Copy> dependencies;
     private Vertx vertx;
     /**
-     * The forms of each adapter of the run, by scheme, with a connection form that describes nothing, as the mock's: the mocks of
-     * a test of {@code schemaVersion: 2} take them, so each use reaches a connection, and its settings are checked, as on a node.
+     * The forms of each legacy plugin component of the run, by scheme, with a connection form that describes nothing, as the
+     * mock's: the mocks of a test of {@code schemaVersion: 2} take them, so each use reaches a connection, and its settings are
+     * checked, as on a node.
      */
     private Map<String, Forms> forms;
-    /**
-     * By scheme, the description of each adapter of the run that receives in rounds, with a connection form that describes
-     * nothing: each case runs its {@linkplain InMemoryAdapter#byFlow in-memory mock} under it in the adapter's place.
-     */
-    private Map<String, Description> rounds;
+    /** By scheme, the description of each adapter of the run: each case runs its {@link AdapterMock} in the adapter's place. */
+    private Map<String, Description> described;
     /** The adapter of each connection a flow of {@code schemaVersion: 2} of the package or of a dependency names, by key. */
     private final Map<String, String> adapters;
 
@@ -226,9 +223,10 @@ final class FlowTests {
         try {
             FakeRuntime rt = FakeRuntime.create();
             List<Component> built = plugins.components(new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE));   // never started
-            forms = built.stream().collect(Collectors.toMap(Component::scheme, c -> new Forms(Settings.NONE, c.forms().flow(), c.forms().reach())));
-            rounds = built.stream().filter(c -> c instanceof AdapterComponent a && a.receiveMode().orElse(null) == Mode.ROUNDS)
-                    .collect(Collectors.toMap(Component::scheme, c -> withoutConnection(((AdapterComponent) c).description())));
+            forms = built.stream().filter(c -> !(c instanceof AdapterComponent))
+                    .collect(Collectors.toMap(Component::scheme, c -> new Forms(Settings.NONE, c.forms().flow(), c.forms().reach())));
+            described = built.stream().filter(AdapterComponent.class::isInstance)
+                    .collect(Collectors.toMap(Component::scheme, c -> ((AdapterComponent) c).description()));
             for (Doc doc : docs) {
                 for (JsonObject c : doc.cases()) {
                     Verdict verdict = play(doc, c);
@@ -243,14 +241,6 @@ final class FlowTests {
         }
         out.println(cases + " cases: " + passed + " passed, " + (cases - passed) + " failed");
         return passed == cases ? 0 : 1;
-    }
-
-    /** {@code d} with a connection form that describes nothing, as a mock's: no connection values, no secrets. */
-    private static Description withoutConnection(Description d) {
-        Description.Builder mock = Description.of(d.type(), d.api()).forms(new Forms(Settings.NONE, d.forms().flow(), d.forms().reach()));
-        d.receive().ifPresent(mock::receive);
-        d.send().ifPresent(mock::send);
-        return mock.build();
     }
 
     /** The adapter of each connection the flows of {@code schemaVersion: 2} of {@code pkg} and of {@code closure} name, by key. */
@@ -411,13 +401,13 @@ final class FlowTests {
         String scheme = sender(doc.flow());
         String flow = pkg.name() + "/" + doc.flow();
         Map<String, MockComponent> mocks = new TreeMap<>();
-        Map<String, InMemoryAdapter> inRounds = new TreeMap<>();
+        Map<String, AdapterMock> standIns = new TreeMap<>();
         Map<String, Component> components = new LinkedHashMap<>();
         for (String s : schemes) {
-            if (rounds.containsKey(s)) {
-                InMemoryAdapter mock = InMemoryAdapter.byFlow(rounds.get(s));
-                inRounds.put(s, mock);
-                components.put(s, AdapterComponent.begun(mock, new ComponentContext(vertx, rt.blobs(), rt.ids(), timer, rt.clock(), HttpIngress.NONE)));
+            if (described.containsKey(s)) {
+                AdapterMock standIn = new AdapterMock(described.get(s), new ComponentContext(vertx, rt.blobs(), rt.ids(), timer, rt.clock(), HttpIngress.NONE));
+                standIns.put(s, standIn);
+                components.put(s, standIn.component());
                 continue;
             }
             MockComponent mock = doc.byConnection() && forms.containsKey(s) ? new MockComponent(s, rt.blobs(), timer, rt.ids(), forms.get(s))
@@ -429,20 +419,27 @@ final class FlowTests {
         c.getJsonObject("mocks", new JsonObject()).forEach(entry -> behaviours.put(entry.getKey(), entry.getValue()));   // whole entries
         for (String endpoint : behaviours.fieldNames()) {
             Behaviour behaviour = Behaviour.from(behaviours.getJsonObject(endpoint).getMap(), copy);
-            InMemoryAdapter polled = inRounds.get(scheme(endpoint));
-            if (polled == null) mocks.get(scheme(endpoint)).bind(endpoint, behaviour);
-            else if (endpoint.equals(from)) {   // another flow's connection: nothing waits for it
-                try {
-                    feed(polled, flow, behaviour.files());
-                } catch (PatternSyntaxException malformed) {
-                    return Verdict.failed(Duration.ZERO, "feed refused: flow '" + doc.flow() + "': " + Cli.oneLine(malformed.getMessage()));
-                }
+            AdapterMock standIn = standIns.get(scheme(endpoint));
+            if (standIn == null) {
+                mocks.get(scheme(endpoint)).bind(endpoint, behaviour);
+                continue;
+            }
+            standIn.bind(endpoint, behaviour);
+            if (!endpoint.equals(from) || behaviour.files().isEmpty()) continue;   // another flow's connection: nothing waits for it
+            if (!standIn.rounds()) {
+                return Verdict.failed(Duration.ZERO, "feed refused: flow '" + doc.flow() + "': adapter '" + scheme
+                        + "' receives no rounds, and files or messages feed only an adapter that does");
+            }
+            try {
+                feed(standIn, flow, behaviour.files());
+            } catch (PatternSyntaxException malformed) {
+                return Verdict.failed(Duration.ZERO, "feed refused: flow '" + doc.flow() + "': " + Cli.oneLine(malformed.getMessage()));
             }
         }
-        Calls calls = mocks.containsKey(DIRECT) ? new Calls(direct(rt, timer), doc.byConnection(), mocks.get(DIRECT),
+        Calls calls = standIns.containsKey(DIRECT) ? new Calls(direct(rt, timer), doc.byConnection(), standIns.get(DIRECT),
                 behaviours.fieldNames().stream().filter(endpoint -> scheme(endpoint).equals(DIRECT)).collect(Collectors.toSet()), rt.blobs(), rt.ids()) : null;
         Door door = calls != null && scheme.equals(DIRECT) ? calls
-                : inRounds.containsKey(scheme) ? Door.of(inRounds.get(scheme), flow) : Door.of(mocks.get(scheme));
+                : standIns.containsKey(scheme) ? Door.of(standIns.get(scheme), flow) : Door.of(mocks.get(scheme));
         String sends = c.getString("send");
         byte[] send = sends == null ? null : Files.readAllBytes(copy.resolve(sends));
         Map<String, String> headers = new LinkedHashMap<>();
@@ -453,7 +450,7 @@ final class FlowTests {
         InMemoryDlq dlq = new InMemoryDlq();
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock(), dlq);   // a keyed message parks where an unkeyed one does
         if (calls != null) components.put(DIRECT, calls);
-        IntSupplier sent = () -> sends(mocks.values(), calls).size();
+        IntSupplier sent = () -> sends(mocks.values(), standIns.values(), calls).size();
         Path data = Files.createTempDirectory("rail8-test-");
         try {
             NodeConfig config = NodeConfig.from(Map.of("RAIL8_ENV", ENV, "RAIL8_NODE_ID", NODE_ID, "RAIL8_DATA_DIR", data.toString()))
@@ -476,9 +473,8 @@ final class FlowTests {
                 if (answer.failed() && taken.isEmpty()) return Verdict.failed(outcome.flowTime(), "send refused: " + Cli.oneLine(answer.cause().getMessage()));
                 Optional<String> first = taken.stream().findFirst();   // none: a feed whose glob matched no file
                 Expectations.Observed observed = new Expectations.Observed(first, answer.result(), answer.cause(), messages, dlq.size(),
-                        sends(mocks.values(), calls), endpoint -> calls != null && scheme(endpoint).equals(DIRECT) ? calls.sentTo(endpoint)
-                        : mocks.get(scheme(endpoint)).sentTo(endpoint), endpoint -> calls != null && scheme(endpoint).equals(DIRECT) ? List.of()
-                        : mocks.get(scheme(endpoint)).callsTo(endpoint).stream().map(Call::settings).toList(), xpaths);
+                        sends(mocks.values(), standIns.values(), calls), endpoint -> sentTo(endpoint, mocks, standIns, calls),
+                        endpoint -> settingsTo(endpoint, mocks, standIns, calls), xpaths);
                 List<String> failed = Expectations.failed(c.getJsonObject("expect"), observed);
                 return new Verdict(failed.isEmpty(), outcome.flowTime(), failed);
             } catch (DeployRefusedException refused) {
@@ -499,7 +495,7 @@ final class FlowTests {
      * store's size or a Vert.x future's {@code isComplete()} would: a thread blocked on one would leave its carrier unseen. The
      * remaining files are read without one: the inbox's current immutable list through a volatile field, found by a
      * {@code ConcurrentHashMap} get ({@link MockComponent#remaining}), or the size of a concurrent queue
-     * ({@link InMemoryAdapter#waiting}).
+     * ({@link AdapterMock#waiting}).
      */
     static Supplier<List<Object>> world(Watched watched, FakeClock clock, Door door, String from, IntSupplier sends, BooleanSupplier done) {
         AtomicLong moves = new AtomicLong();
@@ -508,17 +504,36 @@ final class FlowTests {
                 sends.getAsInt(), done.getAsBoolean());
     }
 
-    /** Every send of the case: each mock's, in each mock's order, then the real calls between flows ({@code calls}, if any). */
-    private static List<Envelope> sends(Collection<MockComponent> mocks, Calls calls) {
+    /**
+     * Every send of the case: each legacy mock's, then each adapter's stand-in's, each in its order, then the real calls between
+     * flows ({@code calls}, if any).
+     */
+    private static List<Envelope> sends(Collection<MockComponent> mocks, Collection<AdapterMock> standIns, Calls calls) {
         Stream<Envelope> called = calls == null ? Stream.empty() : calls.sent().stream();
-        return Stream.concat(mocks.stream().flatMap(m -> m.sent().stream()), called).toList();
+        Stream<Envelope> mocked = Stream.concat(mocks.stream().flatMap(m -> m.sent().stream()), standIns.stream().flatMap(m -> m.sent().stream()));
+        return Stream.concat(mocked, called).toList();
+    }
+
+    /** The sends on {@code endpoint}, an endpoint's id or a connection's key: its calls', its stand-in's or its mock's. */
+    private List<Envelope> sentTo(String endpoint, Map<String, MockComponent> mocks, Map<String, AdapterMock> standIns, Calls calls) {
+        String scheme = scheme(endpoint);
+        if (calls != null && scheme.equals(DIRECT)) return calls.sentTo(endpoint);
+        return standIns.containsKey(scheme) ? standIns.get(scheme).sentTo(endpoint) : mocks.get(scheme).sentTo(endpoint);
+    }
+
+    /** The settings of each send on {@code endpoint}, in the order of {@link #sentTo}; none recorded for the calls between flows. */
+    private List<Map<String, Object>> settingsTo(String endpoint, Map<String, MockComponent> mocks, Map<String, AdapterMock> standIns, Calls calls) {
+        String scheme = scheme(endpoint);
+        if (calls != null && scheme.equals(DIRECT)) return List.of();
+        if (standIns.containsKey(scheme)) return standIns.get(scheme).settingsTo(endpoint);
+        return mocks.get(scheme).callsTo(endpoint).stream().map(Call::settings).toList();
     }
 
     /**
-     * Drops the fixtures {@code glob} matches at {@code queue} of {@code mock}, in name order: the regular files of its directory
-     * whose name matches its last segment.
+     * Leaves the fixtures {@code glob} matches for the rounds of the flow {@code flow} on {@code standIn}, in name order: the
+     * regular files of its directory whose name matches its last segment.
      */
-    private static void feed(InMemoryAdapter mock, String queue, Optional<Path> glob) throws IOException {
+    private static void feed(AdapterMock standIn, String flow, Optional<Path> glob) throws IOException {
         if (glob.isEmpty()) return;
         Path dir = glob.get().getParent();
         PathMatcher matcher = dir.getFileSystem().getPathMatcher("glob:" + glob.get().getFileName());
@@ -526,12 +541,12 @@ final class FlowTests {
         try (Stream<Path> listed = Files.list(dir)) {
             fixtures = listed.filter(p -> Files.isRegularFile(p) && matcher.matches(p.getFileName())).sorted().toList();
         }
-        for (Path fixture : fixtures) mock.leave(queue, Buffer.buffer(Files.readAllBytes(fixture)));
+        for (Path fixture : fixtures) standIn.leave(flow, Buffer.buffer(Files.readAllBytes(fixture)));
     }
 
     /**
-     * Where a case's message comes in, on its from endpoint: the endpoint's mock ({@link #of}), a real {@code direct} endpoint
-     * ({@link Calls}), or the mock of an adapter that receives in rounds. Each read takes no lock.
+     * Where a case's message comes in, on its from endpoint: the endpoint's legacy mock ({@link #of}), a real {@code direct}
+     * endpoint ({@link Calls}), or an adapter's stand-in. Each read takes no lock.
      */
     interface Door {
         /** Hands the case's send to the consumer on {@code endpoint}; its answer. */
@@ -560,22 +575,19 @@ final class FlowTests {
         }
 
         /**
-         * The from connection of the flow {@code queue} names, on {@code mock}, an adapter that receives in rounds: a send waits
-         * there as one more message, its headers dropped, and has no answer; a message set aside is no longer to be delivered.
+         * The sender of the flow {@code flow} on {@code standIn}: a send is handed to the flow's input as a caller's, or, where
+         * the adapter receives in rounds, waits there as one more message, its headers dropped, and has no answer; a message
+         * set aside is no longer to be delivered.
          */
-        static Door of(InMemoryAdapter mock, String queue) {
+        static Door of(AdapterMock standIn, String flow) {
             return new Door() {
-                @Override
-                public Future<Ack> ingest(String endpoint, Headers headers, Buffer bytes) {
-                    mock.leave(queue, bytes);
-                    return FED;
-                }
+                @Override public Future<Ack> ingest(String endpoint, Headers headers, Buffer bytes) { return standIn.ingest(flow, headers, bytes); }
 
-                @Override public List<String> delivered(String endpoint) { return mock.delivered(queue); }
+                @Override public List<String> delivered(String endpoint) { return standIn.delivered(flow); }
 
-                @Override public int undelivered(String endpoint) { return mock.waiting(queue); }
+                @Override public int undelivered(String endpoint) { return standIn.waiting(flow); }
 
-                @Override public int remaining(String endpoint) { return mock.waiting(queue); }
+                @Override public int remaining(String endpoint) { return standIn.waiting(flow); }
             };
         }
     }

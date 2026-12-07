@@ -43,6 +43,9 @@ public final class StepUse implements Use {
 
     @Override public String step() { return step; }
 
+    /** The flow form's settings serving out, as the step's call holds them: the adapter's defaults filled in. */
+    public Map<String, Object> settings() { return settings; }
+
     @Override
     public <T> T get(Field<T> field) {
         if (!field.alwaysSet()) throw new IllegalStateException("field '" + field.name() + "' may be unset: read it with find");
