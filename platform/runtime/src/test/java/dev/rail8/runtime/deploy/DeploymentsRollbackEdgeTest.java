@@ -573,9 +573,9 @@ class DeploymentsRollbackEdgeTest {
             assertNotSame(rOut, aOut, "fixture: a and r each own their producer of the partner: " + doors.producers());
             deadlineSchedulesThrow.set(true);
 
-            int tasks = timer.all().size();
             OnVirtualThread.Call<DeployResult> d = deploying(version(changed(syncFlows("a", "u"), "a", "v2"), "2.0.0"), "r2");
-            untilWhile(d, () -> timer.all().subList(tasks, timer.all().size()).stream().anyMatch(t -> t.live() && t.owner().equals("Deployments") && t.delay().equals(STOP_DEADLINE)),
+            // the close stops both ways in, each bounded by the stop deadline, and waits: a's stop drains its message in flight
+            untilWhile(d, () -> aV1.stopped() && rV1.stopped() && d.thread().getState() == Thread.State.WAITING,
                     "the install closes v1's a's way in, which waits for its message in flight within the stop deadline: " + timer.all());
             rt.clock().advance(STOP_DEADLINE);
             ended(d, "the deploy of v2, whose stop of v1's a throws in its retire");

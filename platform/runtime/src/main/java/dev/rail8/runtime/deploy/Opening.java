@@ -10,7 +10,6 @@ import io.vertx.core.Future;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -26,7 +25,12 @@ final class Opening {
     /** What a shut entry answers: no room at the moment, try again in a second. */
     private static final Duration RETRY = Duration.ofSeconds(1);
 
-    private final Set<String> open = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, Gate> gates = new ConcurrentHashMap<>();
+
+    /** One flow's gate: shut until {@link #open}, then open for good. An entry and a fence hold it and read its one field. */
+    private static final class Gate {
+        volatile boolean open;
+    }
 
     /** Every gate shut. */
     Opening() {
@@ -39,7 +43,8 @@ final class Opening {
     Entry entry(String flow, Function<Envelope, Future<Ack>> delivery) {
         Objects.requireNonNull(flow, "flow");
         Objects.requireNonNull(delivery, "delivery");
-        return Entry.of(presented -> open.contains(flow)
+        Gate gate = gate(flow);
+        return Entry.of(presented -> gate.open
                 ? Future.succeededFuture(Entries.once(flow, delivery))
                 : Future.failedFuture(new Refused(Refused.Reason.BUSY, Optional.of(RETRY))));
     }
@@ -51,17 +56,22 @@ final class Opening {
     BooleanSupplier fence(String flow, BooleanSupplier node) {
         Objects.requireNonNull(flow, "flow");
         Objects.requireNonNull(node, "node");
-        if (node instanceof Fence timed) return (Fence) () -> open.contains(flow) ? timed.openNanos() : 0L;
-        return () -> open.contains(flow) && node.getAsBoolean();
+        Gate gate = gate(flow);
+        if (node instanceof Fence timed) return (Fence) () -> gate.open ? timed.openNanos() : 0L;
+        return () -> gate.open && node.getAsBoolean();
     }
 
     /** Whether {@code flow} is open; a consumer whose intake waits for the opening reads it. */
     boolean isOpen(String flow) {
-        return open.contains(flow);
+        return gate(flow).open;
     }
 
     /** Opens {@code flow}: once, never throws. */
     void open(String flow) {
-        open.add(flow);
+        gate(flow).open = true;
+    }
+
+    private Gate gate(String flow) {
+        return gates.computeIfAbsent(flow, f -> new Gate());
     }
 }

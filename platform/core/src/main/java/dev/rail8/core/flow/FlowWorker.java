@@ -346,19 +346,22 @@ public final class FlowWorker {
      * stays one of its flow's holders until it holds nothing: no claim in flight, no item running, no slot reserved.
      */
     public void stop() {
-        synchronized (lock) {
-            stopped = true;
-            if (tick != null) tick.cancel();
-            if (leaseEnd != null) leaseEnd.cancel();
-            leaseEnd = null;
-            laterEnd = null;
-            if (retryWake != null) retryWake.cancel();
-            retryWake = null;
-            retryWakeAt = null;
-            dues.clear();   // the rows wait in the queue for whichever worker claims them at their due
-            letGoWhenDone();
+        try {
+            synchronized (lock) {
+                stopped = true;
+                if (tick != null) tick.cancel();
+                if (leaseEnd != null) leaseEnd.cancel();
+                leaseEnd = null;
+                laterEnd = null;
+                if (retryWake != null) retryWake.cancel();
+                retryWake = null;
+                retryWakeAt = null;
+                dues.clear();   // the rows wait in the queue for whichever worker claims them at their due
+                letGoWhenDone();
+            }
+        } finally {
+            workers.deregister(flow, this);   // even when a cancel threw: a stopped worker never keeps the place
         }
-        workers.deregister(flow, this);
     }
 
     /** Whether the fence this worker claims and sends under is open now. */

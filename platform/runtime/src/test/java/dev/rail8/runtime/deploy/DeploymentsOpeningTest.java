@@ -279,13 +279,15 @@ class DeploymentsOpeningTest {
         assertEquals(Set.of(), deployments.unrecorded(), "an install from git admits nothing from the node's memory");
         busy(last("shop/q"), "q while its record is written");
         assertEquals(List.of(), queue.enqueued(), "no row");
+        queue.enqueue("m-waiting", "shop/q", 1, null).await();   // a row the flow's worker is to claim
         rt.clock().advance(Duration.ofSeconds(30));   // many a poll of a worker, within the record's wait
         assertEquals(List.of(), queue.claims(), "its worker claims nothing while shut");
         save.release();
         OnVirtualThread.join(d);
+        until(() -> queue.claimedIds().contains("m-waiting"), "the opening wakes the worker: the row is claimed with no advance of the clock");
         Envelope e = order("shop/q");
         assertEquals(new Ack.Accepted(e.id()), within(last("shop/q").deliver(e), "q's answer"), "q accepts once recorded");
-        assertEquals(List.of("shop/q"), queue.enqueued());
+        assertEquals(List.of("shop/q", "shop/q"), queue.enqueued());
     }
 
     /**
@@ -482,6 +484,7 @@ class DeploymentsOpeningTest {
         assertEquals(DeployedFlow.State.RUNNING, state("shop/orders"));
         Doors.Door audit = last("shop/audit");
         assertTrue(audit.stopped(), "the FAILED flow's consumer was stopped: " + audit.history());
+        assertEquals(0, deployments.pendingFlows(), "the FAILED flow is left to no activation");
         busy(audit, "the FAILED flow's consumer never opened");
         assertEquals(List.of(), queue.enqueued(), "no row");
 
@@ -624,6 +627,7 @@ class DeploymentsOpeningTest {
         Envelope e = order("shop/audit");
         assertEquals(new Ack.Accepted(e.id()), within(live("shop/audit").getFirst().deliver(e), "audit's answer"), "the old version serves");
         assertTrue(deployments.health().detail().contains("BEHIND: package shop runs version 1.0.0"), "behind: " + deployments.health());
+        assertEquals(0, deployments.pendingFlows(), "the follow that could not start left nothing for an activation to reach");
         follow();
         assertEquals("2.0.0", deployments.packages().getFirst().version(), "the next tick follows the record");
     }
