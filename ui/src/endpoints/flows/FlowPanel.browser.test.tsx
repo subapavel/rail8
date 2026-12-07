@@ -104,7 +104,7 @@ describe('a field that names an adapter or a connection, while the flow is edite
     await chooseOption(connection, 'billing › archive');
     const ops = change.mock.lastCall![0] as Op[];
     expect(ops).toEqual([expect.objectContaining({ path: ['from', 'connection'], value: 'billing/archive' })]);
-    await expectOptions(combobox('Sender adapter'), ['http', 'sftp']);
+    await expectOptions(combobox('Sender adapter'), ['HTTP', 'SFTP']);
   });
 
   test('names a connection of another adapter than the one set, which it does not offer, by its system and name', async () => {
@@ -127,7 +127,7 @@ describe('a field that names an adapter or a connection, while the flow is edite
   test('of an adapter with no connection says so', async () => {
     panel({ systems: systems.filter((s) => s.key !== 'billing') }, named.replace('connection: billing/sftp', 'settings: {}'));
     await expect.element(combobox('Sender connection')).toBeDisabled();
-    await expect.element(page.getByText('The environment has no connection of the adapter sftp: add one to a system first.')).toBeVisible();
+    await expect.element(page.getByText('The environment has no connection of the adapter SFTP: add one to a system first.')).toBeVisible();
   });
 });
 
