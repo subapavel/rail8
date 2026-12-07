@@ -28,6 +28,7 @@ import dev.rail8.runtime.blob.TieredBlobStore;
 import dev.rail8.runtime.cache.ValkeyCache;
 import dev.rail8.runtime.config.ConfigObjects;
 import dev.rail8.runtime.config.StoredEnvironment;
+import dev.rail8.runtime.db.Deadlines;
 import dev.rail8.runtime.db.Migrations;
 import dev.rail8.runtime.deploy.Deployments;
 import dev.rail8.runtime.deploy.PgDeploymentStore;
@@ -71,6 +72,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -498,7 +500,7 @@ public final class Node implements AutoCloseable {
                                 try {
                                     closePeers(peerReads, peerServer);   // before the journal it serves
                                 } finally {
-                                    closeStores(journal, messages, intakePool, pool, accessPool, countsPool, closeValkey);
+                                    closeStores(journal, messages, intakePool, pool, accessPool, countsPool, closeValkey, timer);
                                 }
                             }
                         }
@@ -508,6 +510,12 @@ public final class Node implements AutoCloseable {
             throw failure;
         }
     }
+
+    /**
+     * The longest the stop waits for one of the node's pools to close. A pool's close ends once the server has closed its side of
+     * every socket of the pool; one that has not by then fails the stop with what did not close, and the next pools still close.
+     */
+    static final Duration POOL_CLOSE = Duration.ofSeconds(10);
 
     /**
      * The connections of the access pool: the admin API's door reads a session, the key or the bridge marker on each request,
@@ -703,7 +711,7 @@ public final class Node implements AutoCloseable {
                                         try {
                                             closePeers(peerReads, peerServer);   // after the flows that read, before the journal it serves
                                         } finally {
-                                            closeStores(journal, messages, intake, pool, access, counts, closeValkey);
+                                            closeStores(journal, messages, intake, pool, access, counts, closeValkey, timer);
                                         }
                                     }
                                 }
@@ -719,44 +727,54 @@ public final class Node implements AutoCloseable {
      * Closes the journal (none yet: nothing to close; a failed close is thrown unchecked once the rest is closed, unless a later
      * close throws too: that one is thrown, as between the others), then
      * flushes and closes the store (none yet: nothing to flush), then closes the intake pool, then the work pool, then the access
-     * pool, then the counts' pool, then the Valkey client (none: nothing) — each even when the one before failed.
+     * pool, then the counts' pool, each waiting at most {@link #POOL_CLOSE} on {@code timer}, then the Valkey client (none:
+     * nothing) — each even when the one before failed.
      */
-    private static void closeStores(Journal journal, PgMessageStore messages, Pool intake, Pool pool, Pool access, Pool counts, Runnable closeValkey) {
+    private static void closeStores(Journal journal, PgMessageStore messages, Pool intake, Pool pool, Pool access, Pool counts, Runnable closeValkey, Timer timer) {
         try {
             if (journal != null) journal.close();
         } catch (IOException e) {
             throw new UncheckedIOException("the journal did not close", e);
         } finally {
-            closeStores(messages, intake, pool, access, counts, closeValkey);
+            closeStores(messages, intake, pool, access, counts, closeValkey, timer);
         }
     }
 
-    private static void closeStores(PgMessageStore messages, Pool intake, Pool pool, Pool access, Pool counts, Runnable closeValkey) {
+    private static void closeStores(PgMessageStore messages, Pool intake, Pool pool, Pool access, Pool counts, Runnable closeValkey, Timer timer) {
         try {
             if (messages != null) messages.close();
         } finally {
             try {
-                intake.close().await();
+                close(intake, "the intake pool", timer);
             } finally {
-                closePools(pool, access, counts, closeValkey);
+                closePools(pool, access, counts, closeValkey, timer);
             }
         }
     }
 
-    private static void closePools(Pool pool, Pool access, Pool counts, Runnable closeValkey) {
+    /**
+     * Closes the work pool, then the access pool, then the counts' pool, each waiting at most {@link #POOL_CLOSE} on {@code timer},
+     * then the Valkey client — each even when the one before failed; a failure is thrown once the rest is closed.
+     */
+    static void closePools(Pool pool, Pool access, Pool counts, Runnable closeValkey, Timer timer) {
         try {
-            pool.close().await();
+            close(pool, "the work pool", timer);
         } finally {
             try {
-                access.close().await();
+                close(access, "the access pool", timer);
             } finally {
                 try {
-                    counts.close().await();
+                    close(counts, "the counts' pool", timer);
                 } finally {
                     closeValkey.run();
                 }
             }
         }
+    }
+
+    /** Closes {@code pool}, named {@code name}, waiting at most {@link #POOL_CLOSE} on {@code timer}; a close that has not ended by then is thrown. */
+    private static void close(Pool pool, String name, Timer timer) {
+        Deadlines.within(timer, POOL_CLOSE, pool.close(), "closing " + name, () -> { }).await();
     }
 
     private static void refuseMocks(String env, List<Component> components) {
