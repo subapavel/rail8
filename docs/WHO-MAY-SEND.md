@@ -582,7 +582,7 @@ Both are objects of the configuration of an environment, written by the party ad
 - A product names flows by key. A flow that is not deployed is skipped, and when it is deployed again the product holds
   it again; the deploy's answer names the products that hold it. The flow file must still say `subscribers`.
 - An API product's application is a system: the same object that has credentials. A customer with two applications has
-  two systems under its partner.
+  two systems under its party.
 - A system is defined in a package, as for every system. A new customer of an API is a commit and a deploy of its
   system file, then its credential and its subscription in the environment.
 - An environment holds at most 1,000 API products and 20,000 subscriptions.
