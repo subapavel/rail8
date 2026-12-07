@@ -103,9 +103,9 @@ function HistoryCard({ api, repository, state, now, onDeploy }: { api: PackagesA
 }
 
 /**
- * The tab of one package, as a detail page: its header names the package by its title, else its name, with its
- * version, holds Refresh, the package's facts as a small description list (its description, repository, branch, last
- * commit, upstream, and the commit the node runs), what the node runs and the count of changed files at its right, and five tabs of its own. Below it, the
+ * The tab of one package, as a detail page: its header names the package and its version, holds Refresh, the
+ * package's facts as a small description list (its description, repository, branch, last commit, upstream, and the
+ * commit the node runs), what the node runs and the count of changed files at its right, and five tabs of its own. Below it, the
  * chosen tab's sections, each in a titled card: Changes lists every file that differs from the last commit, each with
  * its kind and its readable change and a tick box, and Discard changes… in its corner opens the discard dialog of the
  * ticked files (see {@link DiscardChangesDialog}); Artifacts shows the package's folders as one tree holding its flows, endpoints, mappings and tests and the
@@ -206,7 +206,7 @@ export function PackageTab({ api, repository, now, open, writable, pane: first =
   return (
     <div ref={root}>
       <Page
-        title={state?.package?.title ?? state?.package?.name ?? repository}
+        title={state?.package?.name ?? repository}
         tags={state?.package ? <Tag variant="outlined">{state.package.version}</Tag> : undefined}
         extra={
           <Flex gap="small" align="center" wrap justify="flex-end">

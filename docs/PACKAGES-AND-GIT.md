@@ -73,7 +73,7 @@ mappings.
 
 A row opens the package in a tab of its own, `package:<repository>`.
 
-The header shows the package by its title (its name when `package.yaml` gives none), its version and its description, the branch, the last commit, ahead and behind, and the deployed state,
+The header shows the package's name, its version and its description, the branch, the last commit, ahead and behind, and the deployed state,
 with the nodes of the pool in a pool.
 Its actions are Commit…, Deploy…, Fetch, Pull and Push. Each action is disabled, with the reason, when its route
 would refuse it.
@@ -318,7 +318,7 @@ The types:
 /** One package of the working folder, as the Packages screen lists it. */
 interface PackageRow {
   repository: string;                     // the clone's folder name: what a deploy and a pin name
-  package: { name: string; version: string; title?: string; description?: string } | null;  // title and description as text only
+  package: { name: string; version: string; description?: string } | null;  // the description as text only
   problem?: string;                       // why package.yaml could not be read
   branch: string | null;                  // null: a detached HEAD
   head: Commit | null;                    // null: no commit yet

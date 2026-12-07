@@ -354,7 +354,7 @@ describe('the tab of a package', () => {
     await expect.poll(() => tree.getByRole('row').elements().slice(1).map((row) => row.querySelector('td')?.textContent)).toEqual(['first.txt']);
   });
 
-  test("names the package in its header by its title, with its version, and its description among its facts", async () => {
+  test("names the package in its header, with its version, and its description among its facts", async () => {
     const { state } = fakeStateOf({
       clones: [{ folder: 'orders', manifest: 'schemaVersion: 1\nkind: package\ntitle: Order intake\nname: orders\nversion: 1.2.0\ndescription: Orders from the shop to the ERP.\n' }],
     });
@@ -364,7 +364,7 @@ describe('the tab of a package', () => {
     root.render(<Shell screens={[packagesScreen(fakePackagesApi(state, fakeLock()), () => NOW)]} start="packages" />);
     await page.getByRole('table', { name: 'Packages' }).getByRole('button', { name: 'orders', exact: true }).click();
 
-    await expect.element(page.getByRole('heading', { level: 1, name: 'Order intake' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { level: 1, name: 'orders' })).toBeVisible();
     const tab = page.getByLabelText('orders', { exact: true });
     await expect.element(tab.getByText('1.2.0', { exact: true })).toBeVisible();
     await expect.element(tab.getByText('Orders from the shop to the ERP.', { exact: true })).toBeVisible();
