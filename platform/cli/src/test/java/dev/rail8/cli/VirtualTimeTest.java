@@ -35,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>{@code new VirtualTime(FakeClock clock, FakeTimer timer, Quiescence quiescence, Duration wallGuard)} — the case's start
  *       is where {@code clock} stands when it is made; {@code timer} is the fake timer {@code clock} drives (its
  *       {@code nextDelay()} / {@code pending()}); the runner passes 60 s;</li>
+ *   <li>{@code new VirtualTime(FakeClock clock, FakeTimer timer, Quiescence quiescence, BooleanSupplier moving, Duration wallGuard)}
+ *       — the same, with the clock held where it stands while {@code moving}, asked before each advance, answers true;</li>
  *   <li>{@code VirtualTime.Outcome settle(BooleanSupplier settled)} — drives the clock on a platform thread named
  *       {@code rail8-clock} and returns when the case settled ({@code settled} true on a quiet sample) or did not; the caller
  *       waits;</li>
@@ -237,6 +239,44 @@ class VirtualTimeTest {
 
         assertFalse(outcome.settled(), outcome.toString());
         assertFalse(outcome.reason().isBlank(), outcome.toString());
+        assertEquals(Duration.ZERO, outcome.flowTime(), outcome.toString());
+        assertFalse(fired.get());
+        assertEquals(T0, clock.instant());
+    }
+
+    /**
+     * While the world moves on without the clock (a step waiting on wall time), the clock stands where it is, however often the
+     * driver finds the world quiet and the case not settled; once it stops moving, the clock goes to the due task.
+     */
+    @Test
+    void holdsTheClockWhileTheWorldMovesOnWithoutIt() {
+        AtomicBoolean fired = new AtomicBoolean();
+        timer.schedule(Duration.ofSeconds(1), () -> fired.set(true));
+        List<Instant> asked = new CopyOnWriteArrayList<>();
+        VirtualTime time = new VirtualTime(clock, timer, idle(), () -> {
+            asked.add(clock.instant());
+            return asked.size() <= 3;
+        }, GUARD);
+
+        VirtualTime.Outcome outcome = time.settle(fired::get);
+
+        assertTrue(outcome.settled(), outcome.toString());
+        assertEquals(Duration.ofSeconds(1), outcome.flowTime(), outcome.toString());
+        assertEquals(List.of(T0, T0, T0, T0), asked, "asked before the one advance, the clock held while it moved");
+    }
+
+    /** A world that never stops moving on without the clock: the wall guard ends the case, which says so; the clock never moved. */
+    @Test
+    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theWallGuardEndsACaseThatNeverStopsMovingWithoutItsClock() {
+        AtomicBoolean fired = new AtomicBoolean();
+        timer.schedule(Duration.ofSeconds(1), () -> fired.set(true));
+        VirtualTime time = new VirtualTime(clock, timer, idle(), () -> true, Duration.ofMillis(200));
+
+        VirtualTime.Outcome outcome = time.settle(fired::get);
+
+        assertFalse(outcome.settled(), outcome.toString());
+        assertTrue(outcome.reason().startsWith("the case still moved on without its clock after 200 ms of wall time"), outcome.toString());
         assertEquals(Duration.ZERO, outcome.flowTime(), outcome.toString());
         assertFalse(fired.get());
         assertEquals(T0, clock.instant());

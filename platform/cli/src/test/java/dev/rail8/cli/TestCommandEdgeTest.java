@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * What {@code rail8 test} does at the edges of its cases: {@code retries} per message and step (two {@code to} steps to one
  * endpoint are no retry), {@code sent} with a value check and no send (fails: was no send), an {@code xpath} that does not
  * compile (a problem), a deploy refused inside a case, a feed to an adapter that listens, {@code error} against a final Nack
- * and an Accepted answer, {@code sent} xpath over a body that is no XML.
+ * and an Accepted answer, {@code sent} xpath over a body that is no XML, a message still running in wall time after its answer.
  */
 class TestCommandEdgeTest {
 
@@ -203,6 +203,64 @@ class TestCommandEdgeTest {
         assertTrue(lines.get(2).startsWith("PASS forward: ordered (flow time "), ran.toString());
         assertEquals("3 cases: 2 passed, 1 failed", lines.get(3), ran.toString());
         assertEquals(1, ran.exit(), ran.toString());
+    }
+
+    /**
+     * An at-most-once flow answers its sender at once and runs on: its first step takes a second of wall time, a wait the case's
+     * clock does not end, then it sends to the partner. The case's clock stays where it is while that message runs, so the case
+     * settles once the send is made, at flow time 0, with no other timer in play.
+     */
+    @Test
+    @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aMessageThatRunsInWallTimeAfterItsAnswerHoldsTheClockUntilItsSend(@TempDir Path plugins) throws IOException {
+        PluginJars.write(plugins.resolve("acme.jar"), "1.0", List.of(CliPlugins.Acme.class.getName()), CliPlugins.classes());
+        PluginJars.write(plugins.resolve("slow.jar"), "1.0", List.of(CliPlugins.Slow.class.getName()), CliPlugins.classes());
+        Path pkg = CliRuns.copy(PluginsCommandTest.PACKAGE, tmp.resolve("plugin"));
+        Files.writeString(pkg.resolve("endpoints/in-slow.yaml"), """
+                schemaVersion: 1
+                kind: endpoint
+                id: in-slow
+                scheme: http
+                direction: in
+                config:
+                  address: /slow
+                """);
+        Files.writeString(pkg.resolve("flows/slow.yaml"), """
+                schemaVersion: 1
+                kind: flow
+                title: Slow
+                id: slow
+                version: 0.1.0
+                description: Send the order to the partner after a step that takes a second of wall time.
+                from:
+                  endpoint: in-slow
+                delivery:
+                  mode: at-most-once
+                limits:
+                  maxBodyBytes: 1048576
+                  maxInFlight: 16
+                  maxInFlightBytes: 16777216
+                steps:
+                  - type: slow
+                    name: slow
+                  - type: to
+                    name: partner
+                    endpoint: partner
+                """);
+        Files.writeString(pkg.resolve("flows/slow.test.yaml"), """
+                schemaVersion: 1
+                kind: test
+                flow: slow
+                cases:
+                  - name: sent after a slow step
+                    send: fixtures/order.xml
+                    expect: { sent: { partner: { count: 1 } } }
+                """);
+
+        Ran ran = run("test", pkg.toString(), "--plugins", plugins.toString());
+
+        assertTrue(ran.outLines().contains("PASS slow: sent after a slow step (flow time 0ms)"), ran.toString());
+        assertEquals(0, ran.exit(), ran.toString());
     }
 
     /**
