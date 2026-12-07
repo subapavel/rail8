@@ -25,7 +25,7 @@ import java.util.Map;
 
 /**
  * The in-memory adapter passes the contract suite over the testkit's scopes, presenting two kinds and presenting none, on
- * both its sides, and so does it as the mock of another adapter.
+ * both its sides, and so does it as the mock of another adapter, keyed by that adapter's fields or by flow and connection.
  */
 class InMemoryAdapterContractTest {
 
@@ -93,5 +93,35 @@ class InMemoryAdapterContractTest {
         @Override protected Map<String, Object> values() { return Map.of(FOLDER.name(), "/inbox"); }
 
         @Override protected void leave(Receives adapter, String body) { ((InMemoryAdapter) adapter).leave("/inbox", Buffer.buffer(body)); }
+    }
+
+    /**
+     * The in-memory adapter as the mock of another adapter keyed by flow and connection, which a test that knows neither its
+     * fields uses: an input on the queue its flow names, a connection sending to the partner its key names.
+     */
+    @Nested
+    class MockingAnotherAdapterByKey extends AdapterContract {
+        @Override protected InMemoryAdapter adapter() { return InMemoryAdapter.byKey(MockingAnotherAdapter.OTHER); }
+
+        @Override protected Map<String, Object> values() { return Map.of(MockingAnotherAdapter.PATH.name(), "/orders"); }
+
+        @Override protected Map<String, Object> connectionValues() { return Map.of(MockingAnotherAdapter.HOST.name(), "billing.example"); }
+
+        @Override protected SendPartner partner(Sends adapter) { return ((InMemoryAdapter) adapter).partner(CONNECTION); }
+
+        @Override
+        protected Future<Ack> send(Receives adapter, ReceiveRun started, Presented presented, ReadStream<Buffer> body) {
+            return ((InMemoryAdapter) adapter).send(FLOW, presented, Headers.empty(), body);
+        }
+    }
+
+    /** The in-memory adapter as the mock of an adapter that receives in rounds, keyed by flow: each round delivers what waits at its flow. */
+    @Nested
+    class MockingAnAdapterInRoundsByKey extends AdapterContract {
+        @Override protected InMemoryAdapter adapter() { return InMemoryAdapter.byKey(MockingAnAdapterInRounds.POLLED); }
+
+        @Override protected Map<String, Object> values() { return Map.of(MockingAnAdapterInRounds.FOLDER.name(), "/inbox"); }
+
+        @Override protected void leave(Receives adapter, String body) { ((InMemoryAdapter) adapter).leave(FLOW, Buffer.buffer(body)); }
     }
 }

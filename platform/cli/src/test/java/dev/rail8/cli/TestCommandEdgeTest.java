@@ -1,6 +1,8 @@
 package dev.rail8.cli;
 
 import dev.rail8.cli.CliRuns.Ran;
+import dev.rail8.cli.fixture.CliPlugins;
+import dev.rail8.testkit.PluginJars;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,10 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * P2-03b1 fix: what {@code rail8 test} does where the packet's cases left a branch open — {@code retries} per message and
- * step (two {@code to} steps to one endpoint are no retry), {@code sent} with a value check and no send (fails: was no send, [A]),
- * an {@code xpath} that does not compile (a problem), a deploy refused inside a case, {@code error} against a final Nack and an
- * Accepted answer, {@code sent} xpath over a body that is no XML.
+ * What {@code rail8 test} does at the edges of its cases: {@code retries} per message and step (two {@code to} steps to one
+ * endpoint are no retry), {@code sent} with a value check and no send (fails: was no send), an {@code xpath} that does not
+ * compile (a problem), a deploy refused inside a case, a feed to an adapter that listens, {@code error} against a final Nack
+ * and an Accepted answer, {@code sent} xpath over a body that is no XML.
  */
 class TestCommandEdgeTest {
 
@@ -156,14 +158,60 @@ class TestCommandEdgeTest {
     }
 
     /**
-     * A case whose node refuses the deploy — its http door's {@code files} glob is no glob ({@code *.{xml}: an unclosed group) over
-     * a folder that exists, so the mock consumer's start throws while no check before the deploy reads the glob (the package's
-     * cross-check refuses only a missing folder) — fails with the refusal's reason; the case after it, on a world of its own,
-     * still runs and passes.
+     * A case whose node refuses the deploy — the {@code files} glob of its door, served by a plugin's component and so by the
+     * platform's mock, is no glob ({@code *.{xml}: an unclosed group) over a folder that exists, so the mock consumer's start
+     * throws while no check before the deploy reads the glob (the package's cross-check refuses only a missing folder) — fails
+     * with the refusal's reason; the case after it, on a world of its own, still runs and passes.
      */
     @Test
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    void aDeployRefusedInsideACaseFailsTheCaseWithItsReason() throws IOException {
+    void aDeployRefusedInsideACaseFailsTheCaseWithItsReason(@TempDir Path plugins) throws IOException {
+        PluginJars.write(plugins.resolve("acme.jar"), "1.0", List.of(CliPlugins.Acme.class.getName()), CliPlugins.classes());
+        PluginJars.write(plugins.resolve("hooks.jar"), "1.0", List.of(CliPlugins.Hooks.class.getName()), CliPlugins.classes());
+        Path pkg = CliRuns.copy(PluginsCommandTest.PACKAGE, tmp.resolve("plugin"));
+        Files.writeString(pkg.resolve("endpoints/in-forward.yaml"), """
+                schemaVersion: 1
+                kind: endpoint
+                id: in-forward
+                scheme: hook
+                direction: in
+                config:
+                  address: /hook/forward
+                """);
+        Files.writeString(pkg.resolve("flows/forward.test.yaml"), """
+                schemaVersion: 1
+                kind: test
+                flow: forward
+                cases:
+                  - name: malformed glob
+                    mocks:
+                      in-forward: { files: "fixtures/*.{xml" }
+                    expect: { sent: { partner: { count: 1 } } }
+                  - name: ordered
+                    send: fixtures/order.xml
+                    expect: { sent: { partner: { count: 1 } } }
+                """);
+        assertTrue(Files.isDirectory(pkg.resolve("fixtures")), "fixture: the glob's folder exists");
+
+        Ran ran = run("test", pkg.toString(), "--plugins", plugins.toString());
+
+        List<String> lines = ran.outLines().stream().filter(l -> !l.startsWith("PASS dropped")).toList();
+        assertEquals(4, lines.size(), ran.toString());
+        assertEquals("FAIL forward: malformed glob (flow time 0ms)", lines.get(0), ran.toString());
+        assertTrue(lines.get(1).startsWith("  deploy refused: "), ran.toString());
+        assertTrue(lines.get(1).contains("forward") && lines.get(1).contains("*.{xml"), "the reason names the flow and the glob: " + ran);
+        assertTrue(lines.get(2).startsWith("PASS forward: ordered (flow time "), ran.toString());
+        assertEquals("3 cases: 2 passed, 1 failed", lines.get(3), ran.toString());
+        assertEquals(1, ran.exit(), ran.toString());
+    }
+
+    /**
+     * A case that feeds {@code files} to a door whose adapter listens — the http door, whose stand-in takes a case's send and
+     * no file — fails before the run with the reason, naming the flow and the adapter; the case after it still runs and passes.
+     */
+    @Test
+    @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aFeedToAnAdapterThatListensFailsTheCase() throws IOException {
         Path pkg = flowtestWith(tmp, Map.of("sync-order.test.yaml", """
                 schemaVersion: 1
                 kind: test
@@ -171,26 +219,22 @@ class TestCommandEdgeTest {
                 mocks:
                   partner: { reply: fixtures/ack.xml }
                 cases:
-                  - name: malformed glob
-                    send: fixtures/order.xml
+                  - name: fed
                     mocks:
-                      in-sync: { files: "fixtures/*.{xml" }
+                      in-sync: { files: "fixtures/*.xml" }
                     expect: { sent: { partner: { count: 1 } } }
                   - name: ordered
                     send: fixtures/order.xml
                     expect: { sent: { partner: { count: 1 } } }
                 """));
-        assertTrue(Files.isDirectory(pkg.resolve("fixtures")), "fixture: the glob's folder exists");
 
         Ran ran = run("test", pkg.toString());
 
-        List<String> lines = ran.outLines();
-        assertEquals(4, lines.size(), ran.toString());
-        assertEquals("FAIL sync-order: malformed glob (flow time 0ms)", lines.get(0), ran.toString());
-        assertTrue(lines.get(1).startsWith("  deploy refused: "), ran.toString());
-        assertTrue(lines.get(1).contains("sync-order") && lines.get(1).contains("*.{xml"), "the reason names the flow and the glob: " + ran);
-        assertTrue(lines.get(2).startsWith("PASS sync-order: ordered (flow time "), ran.toString());
-        assertEquals("2 cases: 1 passed, 1 failed", lines.get(3), ran.toString());
+        assertEquals(List.of(
+                "FAIL sync-order: fed (flow time 0ms)",
+                "  feed refused: flow 'sync-order': adapter 'http' receives no rounds, and files or messages feed only an adapter that does",
+                "PASS sync-order: ordered (flow time 0ms)",
+                "2 cases: 1 passed, 1 failed"), ran.outLines(), ran.toString());
         assertEquals(1, ran.exit(), ran.toString());
     }
 
