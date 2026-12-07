@@ -485,14 +485,15 @@ export function Shell({ screens, start, find }: ShellProps) {
  */
 function Frame(props: ProLayoutProps) {
   const { token } = theme.useToken();
-  const look = lookTheme(LOOK, useRail8Mode() === 'dark').frame;
+  const { frame: look, shell } = lookTheme(LOOK, useRail8Mode() === 'dark');
   return (
     <ProLayout
       {...props}
+      {...(shell === undefined ? {} : { siderWidth: shell.siderWidth })}
       token={{
         ...(look.bgLayout === undefined ? {} : { bgLayout: look.bgLayout }),
         sider: look.sider,
-        header: { ...look.header, heightLayoutHeader: token.sizeXXL },
+        header: { ...look.header, heightLayoutHeader: shell?.headerHeight ?? token.sizeXXL },
         pageContainer: {
           paddingBlockPageContainerContent: token.paddingXL,
           paddingInlinePageContainerContent: token.paddingLG,

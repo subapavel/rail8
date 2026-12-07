@@ -28,7 +28,7 @@ body {
   min-width: 0;
 }
 .rail8-frame .ant-pro-layout-content {
-  height: calc(100dvh - var(--ant-size-xxl));
+  height: calc(100dvh - var(--rail8-header-height, var(--ant-size-xxl)));
   min-height: 0;
   padding: 0;
 }
@@ -286,4 +286,15 @@ body {
 /* the look's font for headings, where it has one: the page's title and the cards' titles */
 .rail8-app :is(.ant-page-header-heading-title, .ant-card-head-title, .ant-pro-card-title, .ant-pro-table-list-toolbar-title) {
   font-family: var(--rail8-heading-font, inherit);
+}
+/* Like Colony: the side menu and the header are surfaces parted from the page by a line, and every card is raised by
+   the look's soft shadow over its thin line */
+.rail8-app[data-look='colony'] .ant-pro-layout .ant-pro-sider {
+  border-inline-end: var(--ant-line-width) solid var(--ant-color-border);
+}
+.rail8-app[data-look='colony'] .ant-pro-layout .ant-layout-header.ant-pro-layout-header {
+  border-block-end: var(--ant-line-width) solid var(--ant-color-border);
+}
+.rail8-app[data-look='colony'] .rail8-panel .ant-card {
+  box-shadow: var(--rail8-card-shadow);
 }

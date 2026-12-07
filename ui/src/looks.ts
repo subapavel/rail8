@@ -1,4 +1,5 @@
 import type { ThemeConfig } from 'antd';
+import '@fontsource-variable/inter';
 import '@fontsource-variable/onest';
 import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/nunito-sans';
@@ -10,7 +11,7 @@ import '@fontsource/ibm-plex-mono/500.css';
 import { BRAND_BLUE, BRAND_BLUE_DARK } from './brand';
 
 /** The looks the exploration compares: today's, and three new ones made of tokens and fonts alone. */
-export type Look = 'today' | 'crisp' | 'warm' | 'dense';
+export type Look = 'today' | 'colony' | 'crisp' | 'warm' | 'dense';
 
 /** The look this build shows, chosen by `VITE_RAIL8_LOOK` when the UI is built; today's when it is not set. */
 export const LOOK: Look = (import.meta.env.VITE_RAIL8_LOOK as Look | undefined) ?? 'today';
@@ -19,7 +20,16 @@ export const LOOK: Look = (import.meta.env.VITE_RAIL8_LOOK as Look | undefined) 
 export type FrameTokens = { bgLayout?: string; sider?: Record<string, string>; header?: Record<string, string> };
 
 /** What a look sets in one mode: Ant Design's tokens, its components' tokens, the frame's tokens and the headings' font. */
-export type LookTheme = { token: ThemeConfig['token']; components: ThemeConfig['components']; frame: FrameTokens; headingFont?: string };
+export type LookTheme = {
+  token: ThemeConfig['token'];
+  components: ThemeConfig['components'];
+  frame: FrameTokens;
+  headingFont?: string;
+  /** Whether the look keeps the compact size; it does unless it says false. */
+  compact?: boolean;
+  /** The frame's own sizes and the cards' shadow, where the look changes them. */
+  shell?: { siderWidth: number; headerHeight: number; cardShadow: string };
+};
 
 /** Status colours whose text passes WCAG AA on their own tag background, for the cool looks. */
 const STATES = {
@@ -181,8 +191,65 @@ function dense(dark: boolean): LookTheme {
   };
 }
 
+/**
+ * Like Colony: Colony's surfaces, lines, text colours, radii, shadow and sizes, from its tokens: a light grey page with
+ * white raised cards that carry a soft shadow, a white side menu and header parted by lines, Inter, the default (not
+ * compact) density, and tables with a sunken header.
+ */
+function colony(dark: boolean): LookTheme {
+  const c = dark
+    ? { bg: '#14161b', surface: '#1b1e25', raised: '#21252d', sunken: '#171a20', border: '#2c313b', text: '#e9ecf2', secondary: '#b3bac6', tertiary: '#8f97a6', muted: '#6b7382', selected: '#1a2a40' }
+    : { bg: '#f7f8fa', surface: '#ffffff', raised: '#ffffff', sunken: '#f1f3f6', border: '#e3e6ec', text: '#1c2230', secondary: '#545c6b', tertiary: '#687080', muted: '#8a92a1', selected: '#e8f1fc' };
+  const shadow = dark
+    ? '0 1px 2px rgb(0 0 0 / 30%), 0 6px 16px -8px rgb(0 0 0 / 55%)'
+    : '0 1px 2px rgb(28 34 48 / 5%), 0 6px 16px -8px rgb(28 34 48 / 14%)';
+  const blue = dark ? BRAND_BLUE_DARK : BRAND_BLUE;
+  return {
+    compact: false,
+    token: {
+      fontFamily: '"Inter Variable", Inter, "Segoe UI", sans-serif',
+      fontFamilyCode: FONTS.crisp.code,
+      fontSize: 14,
+      fontWeightStrong: 600,
+      borderRadiusXS: 4,
+      borderRadiusSM: 4,
+      borderRadius: 6,
+      borderRadiusLG: 10,
+      colorText: c.text,
+      colorTextHeading: c.text,
+      colorTextSecondary: c.secondary,
+      colorTextLabel: c.secondary,
+      colorTextTertiary: c.tertiary,
+      colorTextDescription: c.tertiary,
+      colorTextQuaternary: c.muted,
+      colorTextPlaceholder: c.muted,
+      colorBgLayout: c.bg,
+      colorBgContainer: c.surface,
+      colorBgElevated: c.raised,
+      colorFillAlter: c.sunken,
+      colorBorder: c.border,
+      colorBorderSecondary: c.border,
+      colorSplit: c.border,
+      ...STATES[dark ? 'dark' : 'light'],
+      boxShadowTertiary: shadow,
+    },
+    components: {
+      Card: { headerFontSize: 15 },
+      Table: { headerBg: c.sunken, headerColor: c.secondary, headerSplitColor: 'transparent', borderColor: c.border, rowHoverBg: c.sunken },
+      Tabs: { itemSelectedColor: blue, inkBarColor: blue },
+    },
+    frame: {
+      bgLayout: c.bg,
+      header: { colorBgHeader: c.surface },
+      sider: { colorMenuBackground: c.surface, colorBgMenuItemSelected: c.selected, colorTextMenuSelected: blue, colorTextMenu: c.secondary, colorTextMenuTitle: c.tertiary, colorMenuItemDivider: c.border, colorBgMenuItemHover: c.sunken },
+    },
+    shell: { siderWidth: 232, headerHeight: 60, cardShadow: shadow },
+  };
+}
+
 /** The tokens of `look` in the dark or the light mode; today's look sets none. */
 export function lookTheme(look: Look, dark: boolean): LookTheme {
+  if (look === 'colony') return colony(dark);
   if (look === 'crisp') return crisp(dark);
   if (look === 'warm') return warm(dark);
   if (look === 'dense') return dense(dark);

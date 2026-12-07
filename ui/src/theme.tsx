@@ -74,14 +74,14 @@ export function Rail8Theme({ children }: { children: (dark: boolean, toggle: () 
       locale={ANT_LOCALES[language]}
       componentSize="middle"
       theme={{
-        algorithm: [dark ? theme.darkAlgorithm : theme.defaultAlgorithm, theme.compactAlgorithm],
+        algorithm: [dark ? theme.darkAlgorithm : theme.defaultAlgorithm, ...(look.compact === false ? [] : [theme.compactAlgorithm])],
         cssVar: { key: 'rail8' },
         token: { ...TOKEN, ...SEEDS[mode].token, ...look.token },
         components: {
           ...look.components,
           Typography: { titleMarginTop: 0, ...look.components?.Typography },
           Layout: { headerHeight: 52 },
-          Table: { cellPaddingBlockSM: ROW_PADDING, ...look.components?.Table },
+          Table: { ...(look.compact === false ? {} : { cellPaddingBlockSM: ROW_PADDING }), ...look.components?.Table },
           ...SEEDS[mode].components,
         },
       }}
@@ -89,7 +89,16 @@ export function Rail8Theme({ children }: { children: (dark: boolean, toggle: () 
       // away instead, and when that motion does not end, its "loading" stays in the name of a button that is done.
       button={{ loadingIcon: <LoadingOutlined /> }}
     >
-      <App className="rail8-app" style={{ colorScheme: mode, ['--rail8-heading-font' as string]: look.headingFont }}>
+      <App
+        className="rail8-app"
+        data-look={LOOK}
+        style={{
+          colorScheme: mode,
+          ['--rail8-heading-font' as string]: look.headingFont,
+          ['--rail8-header-height' as string]: look.shell && `${look.shell.headerHeight}px`,
+          ['--rail8-card-shadow' as string]: look.shell?.cardShadow,
+        }}
+      >
         <ModeContext.Provider value={mode}>{children(dark, toggle)}</ModeContext.Provider>
       </App>
     </ConfigProvider>
