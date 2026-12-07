@@ -1,13 +1,13 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusCircleOutlined } from '@ant-design/icons';
-import { Alert, Button, Flex, Form, Input, Select, Table, Tabs, Tooltip, Typography } from 'antd';
+import { Alert, Button, Flex, Form, Input, Select, Table, Tabs, Typography } from 'antd';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { say, useText, type Texts } from '../../language';
-import { ActionIcon } from '../../rows';
-import { FieldControl } from '../FieldControl';
+import { ActionIcon, RowActions, type RowAction } from '../../rows';
+import { FieldControl, helpTip } from '../FieldControl';
 import { RawOptions } from '../RawOptions';
 import type { Op } from './edit';
 import { addEntry, addRow, moveRow, removeRow, renameEntry, setField, setKeys } from './ops';
-import { FLOW_PARTS, STEP_KEYS, stepTabFields } from './steps';
+import { FLOW_PARTS, STEP_KEYS, stepKind, stepTabFields } from './steps';
 import type { FlowNode, FlowProblem, Path, StepField, StepForm, ValueField } from './types';
 import { pointer } from './view';
 
@@ -133,9 +133,14 @@ function ListTable({
   const items = Array.isArray(values[field.name]) ? (values[field.name] as unknown[]) : [];
   const step = at.slice(0, -1);
   const label = labelOf(texts, field);
+  // a row moves up but the first, down but the last, and is removed but the only one
+  const actions = (i: number): RowAction[] => [
+    ...(i > 0 ? [{ key: 'up', icon: 'up' as const, label: t('flows.panel.up'), rare: true, run: () => void edit?.change(moveRow(at, i, i - 1)) }] : []),
+    ...(i < items.length - 1 ? [{ key: 'down', icon: 'down' as const, label: t('flows.panel.down'), rare: true, run: () => void edit?.change(moveRow(at, i, i + 1)) }] : []),
+    ...(items.length > 1 ? [{ key: 'remove', icon: 'delete' as const, label: t('flows.panel.row.remove'), danger: true, run: () => void edit?.change(removeRow(at, i)) }] : []),
+  ];
   return (
-    <Form.Item label={label}>
-      <Typography.Text type="secondary">{say(texts, field.help)}</Typography.Text>
+    <Form.Item label={label} tooltip={helpTip(texts, label, say(texts, field.help))}>
       <Table
         aria-label={label}
         size="small"
@@ -166,40 +171,7 @@ function ListTable({
                 {
                   title: t('flows.panel.rowActions'),
                   key: 'actions',
-                  render: (_: unknown, { key: i }: { key: number }) => (
-                    <Flex gap="small" wrap>
-                      <Tooltip title={t('flows.panel.row.up', { row: i + 1 })}>
-                        <Button
-                          type="text"
-                          size="small"
-                          aria-label={t('flows.panel.row.up', { row: i + 1 })}
-                          icon={<ArrowUpOutlined aria-hidden />}
-                          disabled={i === 0}
-                          onClick={() => edit.change(moveRow(at, i, i - 1))}
-                        />
-                      </Tooltip>
-                      <Tooltip title={t('flows.panel.row.down', { row: i + 1 })}>
-                        <Button
-                          type="text"
-                          size="small"
-                          aria-label={t('flows.panel.row.down', { row: i + 1 })}
-                          icon={<ArrowDownOutlined aria-hidden />}
-                          disabled={i === items.length - 1}
-                          onClick={() => edit.change(moveRow(at, i, i + 1))}
-                        />
-                      </Tooltip>
-                      <Tooltip title={t('flows.panel.row.remove', { row: i + 1 })}>
-                        <Button
-                          type="text"
-                          size="small"
-                          aria-label={t('flows.panel.row.remove', { row: i + 1 })}
-                          icon={<DeleteOutlined aria-hidden />}
-                          disabled={items.length === 1}
-                          onClick={() => edit.change(removeRow(at, i))}
-                        />
-                      </Tooltip>
-                    </Flex>
-                  ),
+                  render: (_: unknown, { key: i }: { key: number }) => <RowActions actions={actions(i)} />,
                 },
               ]),
         ]}
@@ -280,8 +252,7 @@ function MapTable({
   const keys = entries.map(([k]) => k);
   const label = labelOf(texts, field);
   return (
-    <Form.Item label={label}>
-      <Typography.Text type="secondary">{say(texts, field.help)}</Typography.Text>
+    <Form.Item label={label} tooltip={helpTip(texts, label, say(texts, field.help))}>
       <Table
         aria-label={label}
         size="small"
@@ -314,17 +285,15 @@ function MapTable({
                 {
                   title: t('flows.panel.rowActions'),
                   key: 'actions',
+                  // an entry is removed but the only one
                   render: (_: unknown, row: { name: string }) => (
-                    <Tooltip title={t('flows.panel.entry.remove', { name: row.name })}>
-                      <Button
-                        type="text"
-                        size="small"
-                        aria-label={t('flows.panel.entry.remove', { name: row.name })}
-                        icon={<DeleteOutlined aria-hidden />}
-                        disabled={entries.length === 1}
-                        onClick={() => edit.change(removeRow(at, row.name))}
-                      />
-                    </Tooltip>
+                    <RowActions
+                      actions={
+                        entries.length > 1
+                          ? [{ key: 'remove', icon: 'delete', label: t('flows.panel.row.remove'), danger: true, run: () => void edit.change(removeRow(at, row.name)) }]
+                          : []
+                      }
+                    />
                   ),
                 },
               ]),
@@ -359,9 +328,9 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
       htmlFor={id}
       required={field.required}
       validateStatus={status}
+      tooltip={helpTip(texts, label, say(texts, field.help))}
       help={
         <div id={`${id}-help`}>
-          <div>{say(texts, field.help)}</div>
           {pick.none !== undefined && <div>{pick.none}</div>}
           {problem !== undefined && <div>{problem}</div>}
         </div>
@@ -416,8 +385,8 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
         const value = f.name.split('.').reduce<unknown>((v, k) => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[k] : undefined), values);
         if ((f.type === 'list' || f.type === 'map') && (value === undefined || value === null)) {
           return (
-            <Form.Item key={f.name} label={labelOf(texts, f)}>
-              <Typography.Text type="secondary">{t('flows.panel.notSet', { help: say(texts, f.help) })}</Typography.Text>
+            <Form.Item key={f.name} label={labelOf(texts, f)} tooltip={helpTip(texts, labelOf(texts, f), say(texts, f.help))}>
+              <Typography.Text type="secondary">{t('endpoints.field.notSet')}</Typography.Text>
               {edit !== undefined && (
                 <Button
                   type="link"
@@ -458,6 +427,7 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
             onInvalid={(bad) => edit?.invalid(key, bad)}
             {...(problem === undefined ? {} : { problem: problem.message })}
             {...(f.pick?.none === undefined ? {} : { note: f.pick.none })}
+            plain={f.pick === undefined || 'select'}
           />
         );
       })}
@@ -468,10 +438,15 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
 /** The name a step has when it is given none: the process a call calls, else its type. */
 const defaultNameOf = (values: Record<string, unknown>) => String(values.type === 'process' && typeof values.process === 'string' ? values.process : values.type);
 
-/** A step's form: its own settings, and the "Step" tab of the platform's keys. A rename, while it is edited, warns. */
-function StepTabs({ node, form, problems, edit }: { node: FlowNode; form: StepForm; problems: FlowProblem[]; edit?: PanelEdit }) {
-  const { t } = useText();
-  const [tab, setTab] = useState('settings');
+/**
+ * A step's form in tabs: General, its name, the same for every kind of step; then the tabs of its kind, named `kind`,
+ * its settings on the first and each tab of its form that holds a field on one of its own; then Processing, what every
+ * step but a process call shares. It opens on the first tab of its kind. A rename, while it is edited, warns.
+ */
+function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: StepForm; kind: string; problems: FlowProblem[]; edit?: PanelEdit }) {
+  const texts = useText();
+  const { t } = texts;
+  const [tab, setTab] = useState('own');
   const [named] = useState(node.label);
   const own = Object.fromEntries(Object.entries(form.values).filter(([k]) => !STEP_KEYS.has(k)));
   const described = new Set(form.settings.fields.map((f) => f.name));
@@ -481,6 +456,12 @@ function StepTabs({ node, form, problems, edit }: { node: FlowNode; form: StepFo
   const hidden = form.settings.fields.filter((f) => f.type !== 'list' && f.type !== 'map' && f.hidden === true).map(pathOf);
   const held = new Set(form.settings.fields.filter((f) => f.type === 'list' || f.type === 'map' || f.hidden !== true).map((f) => pointer(pathOf(f))));
   const unheld = problems.filter((p) => hidden.some((h) => h.every((s, i) => p.path[i] === s)) && !held.has(pointer(p.path)));
+  const [name, ...processing] = stepTabFields(texts, String(form.values.type), defaultNameOf(form.values));
+  // the tabs of the form beyond its first, each with the fields on it; a field on the first or on no tab of the form is on the kind's
+  const others = form.settings.tabs.slice(1).filter((one) => form.settings.fields.some((f) => f.tab === one.id && (f.type === 'list' || f.type === 'map' || f.hidden !== true)));
+  const onOther = new Set(others.map((one) => one.id));
+  const fieldsOn = (id: string | null) => form.settings.fields.filter((f) => (id === null ? !onOther.has(f.tab) : f.tab === id));
+  const editing = edit === undefined ? {} : { edit };
   return (
     <Tabs
       activeKey={tab}
@@ -488,14 +469,22 @@ function StepTabs({ node, form, problems, edit }: { node: FlowNode; form: StepFo
       aria-label={t('flows.panel.tabs')}
       items={[
         {
-          key: 'settings',
-          label: t('endpoints.raw.label'),
+          key: 'general',
+          label: t('flows.panel.general'),
+          children: (
+            <Flex vertical gap="middle">
+              {edit !== undefined && node.label !== named && <Alert type="warning" showIcon title={t('flows.panel.renamed', { name: named })} />}
+              <Fields fields={[name!]} values={form.values} at={form.path} problems={problems} {...editing} />
+            </Flex>
+          ),
+        },
+        {
+          key: 'own',
+          label: kind,
           children: (
             <Flex vertical gap="middle">
               {form.missing !== undefined && <Alert type="info" showIcon title={form.missing} />}
-              {form.settings.described && (
-                <Fields fields={form.settings.fields} values={form.values} at={form.path} problems={problems} {...(edit === undefined ? {} : { edit })} />
-              )}
+              {form.settings.described && <Fields fields={fieldsOn(null)} values={form.values} at={form.path} problems={problems} {...editing} />}
               {(!form.settings.described || Object.keys(undescribed).length > 0) && (
                 <RawOptions
                   key={`${node.id}-${edit?.generation ?? 0}`}
@@ -505,29 +494,25 @@ function StepTabs({ node, form, problems, edit }: { node: FlowNode; form: StepFo
                   onInvalid={(bad) => edit?.invalid(`${pointer(form.path)}#raw`, bad)}
                 />
               )}
-              {form.strays !== undefined && <Strays key={`${node.id}-strays-${edit?.generation ?? 0}`} strays={form.strays} {...(edit === undefined ? {} : { edit })} />}
+              {form.strays !== undefined && <Strays key={`${node.id}-strays-${edit?.generation ?? 0}`} strays={form.strays} {...editing} />}
               <Problems problems={unheld} />
             </Flex>
           ),
         },
-        {
-          key: 'step',
-          label: t('flows.panel.stepTab'),
-          children: (
-            <Flex vertical gap="middle">
-              {edit !== undefined && node.label !== named && (
-                <Alert type="warning" showIcon title={t('flows.panel.renamed', { name: named })} />
-              )}
-              <Fields
-                fields={stepTabFields(String(form.values.type), defaultNameOf(form.values))}
-                values={form.values}
-                at={form.path}
-                problems={problems}
-                {...(edit === undefined ? {} : { edit })}
-              />
-            </Flex>
-          ),
-        },
+        ...others.map((one) => ({
+          key: `tab-${one.id}`,
+          label: one.label,
+          children: <Fields fields={fieldsOn(one.id)} values={form.values} at={form.path} problems={problems} {...editing} />,
+        })),
+        ...(processing.length === 0
+          ? []
+          : [
+              {
+                key: 'processing',
+                label: t('flows.panel.processing'),
+                children: <Fields fields={processing} values={form.values} at={form.path} problems={problems} {...editing} />,
+              },
+            ]),
       ]}
     />
   );
@@ -636,7 +621,7 @@ export interface FlowPanelProps {
 }
 
 /**
- * What the properties below the canvas show of the selection: a step's form with its "Step" tab, an endpoint in its
+ * What the properties below the canvas show of the selection: a step's name and kind, and its form in tabs, an endpoint in its
  * component's form, a link to a flow called, a process's lane, or, when nothing is selected or the arrival is, the flow's
  * own settings. While the flow is edited, a step that is not locked can be moved within its list or to another, and
  * deleted, and its fields changed; a process renamed, deleted while no step calls it, and added; and the flow's own
@@ -651,7 +636,8 @@ export function FlowPanel({ place, ...props }: FlowPanelProps) {
 }
 
 function Panel({ title, settings, node, calls, laneCalls, problems, endpointForm, openEndpoint, openFlow, edit }: Omit<FlowPanelProps, 'place'>) {
-  const { t } = useText();
+  const texts = useText();
+  const { t } = texts;
   const own = edit === undefined ? {} : { edit };
   if (node === null) {
     return (
@@ -666,8 +652,9 @@ function Panel({ title, settings, node, calls, laneCalls, problems, endpointForm
   const opens = node.opens;
   const flowLink = calls?.opens !== undefined && 'flow' in calls.opens ? calls.opens.flow : opens !== undefined && 'flow' in opens ? opens.flow : undefined;
   const editable = edit !== undefined && node.kind === 'step' && node.locked === undefined ? edit : undefined;
-  // what the node is, in words: the sender, a receiver of a choice, or a step by its type; a process says it in its heading
-  const kind = node.kind === 'from' ? t('flows.canvas.sender') : node.kind === 'destination' ? t('flows.canvas.receiver') : node.type;
+  // what the node is, in words: the sender, a receiver of a choice, or a step by its kind; a process says it in its heading
+  const kind =
+    node.kind === 'from' ? t('flows.canvas.sender') : node.kind === 'destination' ? t('flows.canvas.receiver') : node.type === undefined ? undefined : stepKind(texts, node.type, node.adapter);
   return (
     <Flex vertical gap="middle">
       <div>
@@ -708,7 +695,9 @@ function Panel({ title, settings, node, calls, laneCalls, problems, endpointForm
       {node.locked !== undefined && <Alert type="info" showIcon title={node.locked} />}
       {node.kind === 'lane' && node.runs === 0 && <Typography.Text>{t('flows.panel.uncalled')}</Typography.Text>}
       {node.form === undefined && mine.length > 0 && <Problems problems={mine} />}
-      {node.form !== undefined && <StepTabs key={node.id} node={node} form={node.form} problems={mine} {...(editable === undefined ? {} : { edit: editable })} />}
+      {node.form !== undefined && (
+        <StepTabs key={node.id} node={node} form={node.form} kind={kind ?? ''} problems={mine} {...(editable === undefined ? {} : { edit: editable })} />
+      )}
       {node.form !== undefined && mine.some((p) => p.path.length <= at.length) && <Problems problems={mine.filter((p) => p.path.length <= at.length)} />}
       {flowLink !== undefined && (
         <div>

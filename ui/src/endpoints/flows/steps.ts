@@ -15,13 +15,15 @@ export interface StepType {
   check?: (values: Record<string, unknown>, labelOf: (name: string) => string) => { key: string; message: Message }[];
 }
 
-/** The keys of a step that are the platform's, on the "Step" tab: never the step's own settings. */
+/** The keys of a step that are the platform's, on its General and Processing tabs: never the step's own settings. */
 export const STEP_KEYS = new Set(['type', 'name', 'retryable', 'recording']);
 
 /** A key or prop name, as the flow schema writes it: never one that starts with `rail8.`. */
 export const KEY_NAME = '(?!rail8\\.)[A-Za-z][A-Za-z0-9_.-]*';
 /** A step's name, as the flow schema writes it. */
 export const STEP_NAME = '[a-z][a-zA-Z0-9_-]*';
+/** A key or prop name's pattern, and what it says in words. */
+const keyName = { pattern: KEY_NAME, patternText: msg('flows.check.keyName') };
 
 type Extra = Partial<Omit<ValueField, 'name' | 'type'>>;
 
@@ -43,7 +45,7 @@ export const BUILT_IN: Readonly<Record<string, StepType>> = {
   to: {
     fields: [
       field('endpoint', msg('flows.field.to.endpoint'), 'choice', msg('flows.help.to.endpoint'), { choices: [], reference: 'endpoint' }),
-      field('byProp', msg('flows.field.to.byProp'), 'text', msg('flows.help.to.byProp'), { pattern: KEY_NAME }),
+      field('byProp', msg('flows.field.to.byProp'), 'text', msg('flows.help.to.byProp'), keyName),
       {
         ...field('endpoints', msg('flows.field.to.endpoints'), 'text', msg('flows.help.to.endpoints')),
         type: 'map',
@@ -59,7 +61,7 @@ export const BUILT_IN: Readonly<Record<string, StepType>> = {
   },
   route: {
     fields: [
-      field('prop', msg('flows.field.route.prop'), 'text', msg('flows.help.route.prop'), { required: true, pattern: KEY_NAME }),
+      field('prop', msg('flows.field.route.prop'), 'text', msg('flows.help.route.prop'), { required: true, ...keyName }),
       language,
       {
         ...field('routes', msg('flows.field.route.routes'), 'text', msg('flows.help.route.routes'), { required: true }),
@@ -79,7 +81,7 @@ export const BUILT_IN: Readonly<Record<string, StepType>> = {
   },
   extractKey: {
     fields: [
-      field('key', msg('flows.field.extractKey.key'), 'text', msg('flows.help.extractKey.key'), { required: true, pattern: KEY_NAME }),
+      field('key', msg('flows.field.extractKey.key'), 'text', msg('flows.help.extractKey.key'), { required: true, ...keyName }),
       field('xpath', msg('flows.field.extractKey.xpath'), 'text', msg('flows.help.extractKey.xpath'), { required: true }),
       language,
     ],
@@ -110,14 +112,14 @@ export const CONNECTION_KEY = '(?!(rail8|subscribers|by-agreement)/)[a-z][a-z0-9
  */
 export const NAMED_TO: StepType = {
   fields: [
-    field('adapter', msg('flows.field.to.adapter'), 'text', msg('flows.help.to.adapter'), { required: true, pattern: ADAPTER }),
-    field('connection', msg('flows.field.to.connection'), 'text', msg('flows.help.to.connection'), { pattern: CONNECTION_KEY }),
+    field('adapter', msg('flows.field.to.adapter'), 'text', msg('flows.help.to.adapter'), { required: true, pattern: ADAPTER, patternText: msg('flows.check.adapter') }),
+    field('connection', msg('flows.field.to.connection'), 'text', msg('flows.help.to.connection'), { pattern: CONNECTION_KEY, patternText: msg('flows.check.connection') }),
     field('settings', msg('flows.field.to.settings'), 'raw', msg('flows.help.to.settings')),
     field('maxReplyBytes', msg('flows.field.to.maxReplyBytes'), 'integer', msg('flows.help.to.maxReplyBytes'), { min: 1 }),
   ],
 };
 
-const duration = { pattern: '\\d+(ms|s|m|h)' };
+const duration = { pattern: '\\d+(ms|s|m|h)', patternText: msg('flows.check.duration') };
 
 /**
  * The flow's own settings, every top-level key of a flow file but `schemaVersion`, `kind`, `steps` and `processes`, a
@@ -126,8 +128,8 @@ const duration = { pattern: '\\d+(ms|s|m|h)' };
  */
 export const FLOW_FIELDS: StepField[] = [
   field('title', msg('flows.field.flow.title'), 'text', msg('flows.help.flow.title'), { required: true }),
-  field('id', msg('flows.field.flow.id'), 'text', msg('flows.help.flow.id'), { required: true, pattern: '[a-z][a-z0-9-]*', hidden: true }),
-  field('version', msg('flows.field.flow.version'), 'text', msg('flows.help.flow.version'), { required: true, pattern: '\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?' }),
+  field('id', msg('flows.field.flow.id'), 'text', msg('flows.help.flow.id'), { required: true, pattern: '[a-z][a-z0-9-]*', patternText: msg('flows.check.flowId'), hidden: true }),
+  field('version', msg('flows.field.flow.version'), 'text', msg('flows.help.flow.version'), { required: true, pattern: '\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?', patternText: msg('flows.check.version') }),
   field('description', msg('flows.field.flow.description'), 'text', msg('flows.help.flow.description')),
   field('from.endpoint', msg('flows.field.flow.fromEndpoint'), 'choice', msg('flows.help.flow.from'), { required: true, choices: [], reference: 'endpoint' }),
   field('delivery.mode', msg('flows.field.flow.deliveryMode'), 'choice', msg('flows.help.flow.deliveryMode'), { required: true, choices: ['sync', 'at-least-once', 'at-most-once'] }),
@@ -140,7 +142,7 @@ export const FLOW_FIELDS: StepField[] = [
   field('limits.maxBodyBytes', msg('flows.field.flow.maxBodyBytes'), 'integer', msg('flows.help.flow.maxBodyBytes'), { required: true, min: 1 }),
   field('limits.maxInFlight', msg('flows.field.flow.maxInFlight'), 'integer', msg('flows.help.flow.maxInFlight'), { min: 1 }),
   field('limits.maxInFlightBytes', msg('flows.field.flow.maxInFlightBytes'), 'integer', msg('flows.help.flow.maxInFlightBytes'), { min: 1 }),
-  field('partitionBy', msg('flows.field.flow.partitionBy'), 'text', msg('flows.help.flow.partitionBy'), { pattern: KEY_NAME }),
+  field('partitionBy', msg('flows.field.flow.partitionBy'), 'text', msg('flows.help.flow.partitionBy'), keyName),
   field('forwardHeaders', msg('flows.field.flow.forwardHeaders'), 'raw', msg('flows.help.flow.forwardHeaders')),
   field('retry', msg('flows.field.flow.retry'), 'raw', msg('flows.help.flow.retry')),
 ];
@@ -152,8 +154,8 @@ export const FLOW_FIELDS: StepField[] = [
 export const NAMED_FLOW_FIELDS: StepField[] = FLOW_FIELDS.flatMap((f) =>
   f.name === 'from.endpoint'
     ? [
-        field('from.adapter', msg('flows.field.flow.fromAdapter'), 'text', msg('flows.help.flow.fromAdapter'), { required: true, pattern: ADAPTER }),
-        field('from.connection', msg('flows.field.flow.fromConnection'), 'text', msg('flows.help.flow.fromConnection'), { pattern: CONNECTION_KEY }),
+        field('from.adapter', msg('flows.field.flow.fromAdapter'), 'text', msg('flows.help.flow.fromAdapter'), { required: true, pattern: ADAPTER, patternText: msg('flows.check.adapter') }),
+        field('from.connection', msg('flows.field.flow.fromConnection'), 'text', msg('flows.help.flow.fromConnection'), { pattern: CONNECTION_KEY, patternText: msg('flows.check.connection') }),
         field('from.settings', msg('flows.field.flow.fromSettings'), 'raw', msg('flows.help.flow.fromSettings')),
         field('from.schedule.every', msg('flows.field.flow.fromScheduleEvery'), 'text', msg('flows.help.flow.fromScheduleEvery'), duration),
       ]
@@ -172,16 +174,47 @@ export const GROUPS: ReadonlyMap<string, Message> = new Map([
 /** The top-level keys of a flow file that are not among its own settings. */
 export const FLOW_PARTS = new Set(['schemaVersion', 'kind', 'steps', 'processes']);
 
-/** The fields of the "Step" tab: a process call takes only the name. */
-export function stepTabFields(type: string | undefined, defaultName: string): StepField[] {
-  const name = field('name', msg('flows.field.step.name'), 'text', msg('flows.help.step.name', { name: defaultName }), { pattern: STEP_NAME });
+/**
+ * The fields of the platform's keys of a step, in `texts`' language: its name, on the General tab, then what the
+ * Processing tab holds, each choice in words; a process call takes only the name.
+ */
+export function stepTabFields(texts: Texts, type: string | undefined, defaultName: string): StepField[] {
+  const { t } = texts;
+  const name = field('name', msg('flows.field.step.name'), 'text', msg('flows.help.step.name', { name: defaultName }), { pattern: STEP_NAME, patternText: msg('flows.check.stepName') });
   if (type === 'process') return [name];
+  const asTheFlow = t('flows.field.step.asTheFlow');
+  const words = (key: string, choices: string[]) => Object.fromEntries(choices.map((c) => [c, t(`${key}.${c}`)]));
+  const levels = ['all', 'ends', 'errors', 'off'];
+  const payloads = ['keep', 'metadata-only'];
   return [
     name,
-    field('retryable', msg('flows.field.step.retryable'), 'boolean', msg('flows.help.step.retryable')),
-    field('recording.level', msg('flows.field.step.recordingLevel'), 'choice', msg('flows.help.step.recordingLevel'), { choices: ['all', 'ends', 'errors', 'off'] }),
-    field('recording.payload', msg('flows.field.step.recordingPayload'), 'choice', msg('flows.help.step.recordingPayload'), { choices: ['keep', 'metadata-only'] }),
+    field('retryable', msg('flows.field.step.retryable'), 'boolean', msg('flows.help.step.retryable'), {
+      unset: t('flows.field.step.retryable.unset'),
+      choiceLabels: words('flows.field.step.retryable', ['true', 'false']),
+    }),
+    field('recording.level', msg('flows.field.step.recordingLevel'), 'choice', msg('flows.help.step.recordingLevel'), {
+      choices: levels,
+      unset: asTheFlow,
+      choiceLabels: words('flows.field.step.recordingLevel', levels),
+    }),
+    field('recording.payload', msg('flows.field.step.recordingPayload'), 'choice', msg('flows.help.step.recordingPayload'), {
+      choices: payloads,
+      unset: asTheFlow,
+      choiceLabels: words('flows.field.step.recordingPayload', payloads),
+    }),
   ];
+}
+
+/** The kinds of step whose name the UI's texts hold, by type. */
+const KINDS = new Set(['route', 'filter', 'extractKey', 'validate', 'split', 'process', 'jq', 'mapping', 'xsd', 'xslt']);
+
+/**
+ * What kind of step a step of `type` is, in `texts`' language: a send names the adapter it sends with, by the name
+ * people call it, when it sends with one; a type the UI has no words for, such as a plugin's, is its type.
+ */
+export function stepKind(texts: Texts, type: string, adapter?: string): string {
+  if (type === 'to') return adapter === undefined ? texts.t('flows.kind.to') : texts.t('flows.kind.send', { adapter });
+  return KINDS.has(type) ? texts.t(`flows.kind.${type}`) : type;
 }
 
 /** A settings description of `fields` and `rules`, on one tab. */
@@ -264,6 +297,9 @@ function judge(texts: Texts, field: StepField, value: unknown, at: Path): FlowPr
     });
   }
   if ('emptyAllowed' in field && field.emptyAllowed === true && value === '') return [];
+  if ('patternText' in field && field.patternText !== undefined && field.pattern !== undefined && typeof value === 'string' && value !== '' && !new RegExp(`^(?:${field.pattern})$`).test(value)) {
+    return [{ path: at, message: say(texts, field.patternText) }];
+  }
   // what a reference names is judged against the flow and its context, which knows when the working folder was read in part
   if ('reference' in field && field.reference !== undefined) return typeof value === 'string' ? [] : [{ path: at, message: t('endpoints.check.text') }];
   const problem = fieldProblem(texts, field as SettingsField, value);
@@ -287,7 +323,7 @@ export function checkFields(texts: Texts, fields: readonly StepField[], values: 
 
 /**
  * What is wrong with the step `values` at `at` for its description, in `texts`' language: its fields, then the rules,
- * then its type's own check, then, when `closed`, each key that no field describes. The keys of the "Step" tab are
+ * then its type's own check, then, when `closed`, each key that no field describes. The platform's keys of a step are
  * judged by {@link checkStepTab}.
  */
 export function checkStep(texts: Texts, settings: StepSettings, values: Record<string, unknown>, at: Path, closed: boolean, own?: StepType['check']): FlowProblem[] {
@@ -314,14 +350,14 @@ export function checkStep(texts: Texts, settings: StepSettings, values: Record<s
 }
 
 /**
- * What is wrong with the keys of the "Step" tab of the step `values` at `at`, in `texts`' language; a process call's are
- * judged by the rules of calls.
+ * What is wrong with the platform's keys of the step `values` at `at`, in `texts`' language; a process call's are judged
+ * by the rules of calls.
  */
 export function checkStepTab(texts: Texts, values: Record<string, unknown>, at: Path): FlowProblem[] {
   if (values.type === 'process') {
-    return present(values.name) ? judge(texts, stepTabFields('process', '')[0]!, values.name, [...at, 'name']) : [];
+    return present(values.name) ? judge(texts, stepTabFields(texts, 'process', '')[0]!, values.name, [...at, 'name']) : [];
   }
-  const [name, retryable, level, payload] = stepTabFields(undefined, '');
+  const [name, retryable, level, payload] = stepTabFields(texts, undefined, '');
   const problems = checkFields(texts, [name!, retryable!], values, at);
   const recording = values.recording;
   if (present(recording)) {
