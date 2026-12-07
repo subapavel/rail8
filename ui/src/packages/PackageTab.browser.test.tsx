@@ -334,12 +334,40 @@ describe('the tab of a package', () => {
       'ordersFlow-Modified-',
       'orders.xslOtherFlow orders in orders--',
       'first.txtOther---',
-      'Package settingsPackage---',
     ]);
     await expect.element(tree.getByRole('button', { name: 'in', exact: true })).not.toBeInTheDocument();
 
     await tree.getByRole('button', { name: 'orders', exact: true }).click();
     await expect.element(page.getByText('The flow editor of orders/flows/orders.yaml')).toBeVisible();
+  });
+
+  test("leaves the package's settings out of the artifacts and their counts, and names a change of them in words", async () => {
+    await openOrders({ clones: [{ folder: 'orders', files: { 'flows/orders.yaml': FLOW }, edits: { 'package.yaml': 'name: orders\nversion: 1.1.0\n' } }] });
+    await expect.element(changeRow('Package settings')).toBeVisible();
+    expect(changes().element().textContent).not.toContain('package.yaml');
+
+    await page.getByRole('tab', { name: 'Artifacts (2)' }).click();
+    const tree = page.getByRole('table', { name: 'Artifacts' });
+    await expect.element(tree.getByRole('button', { name: 'orders', exact: true })).toBeVisible();
+    expect(tree.element().textContent).not.toContain('Package settings');
+    await page.getByRole('radiogroup', { name: 'Kinds shown' }).getByText('Other 1').click();
+    await expect.poll(() => tree.getByRole('row').elements().slice(1).map((row) => row.querySelector('td')?.textContent)).toEqual(['first.txt']);
+  });
+
+  test("names the package in its header by its title, with its version, and its description among its facts", async () => {
+    const { state } = fakeStateOf({
+      clones: [{ folder: 'orders', manifest: 'schemaVersion: 1\nkind: package\ntitle: Order intake\nname: orders\nversion: 1.2.0\ndescription: Orders from the shop to the ERP.\n' }],
+    });
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    root.render(<Shell screens={[packagesScreen(fakePackagesApi(state, fakeLock()), () => NOW)]} start="packages" />);
+    await page.getByRole('table', { name: 'Packages' }).getByRole('button', { name: 'orders', exact: true }).click();
+
+    await expect.element(page.getByRole('heading', { level: 1, name: 'Order intake' })).toBeVisible();
+    const tab = page.getByLabelText('orders', { exact: true });
+    await expect.element(tab.getByText('1.2.0', { exact: true })).toBeVisible();
+    await expect.element(tab.getByText('Orders from the shop to the ERP.', { exact: true })).toBeVisible();
   });
 
   test('lists the history with the commit the node runs, opens the files a commit changed, and pages to older commits', async () => {

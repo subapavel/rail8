@@ -239,11 +239,14 @@ export function UpstreamFact({ state, at }: { state: PackageRow; at: Date }) {
 }
 
 /**
- * The facts of a package, as the items of a description list labelled in `texts`' language; what the node runs without
- * its status, which the page shows apart, and what each node of its pool runs.
+ * The facts of a package, as the items of a description list labelled in `texts`' language: its description, on a row
+ * of its own, when `package.yaml` gives one; what the node runs without its status, which the page shows apart, and
+ * what each node of its pool runs.
  */
 export function factsOf({ t }: Texts, state: PackageState, at: Date): NonNullable<DescriptionsProps['items']> {
+  const description = state.package?.description;
   return [
+    ...(description === undefined ? [] : [{ key: 'description', label: t('packages.description'), span: 'filled' as const, children: description }]),
     { key: 'repository', label: t('packages.repository'), children: state.repository },
     { key: 'branch', label: t('packages.branch'), children: <BranchFact state={state} /> },
     { key: 'head', label: t('packages.lastCommit'), children: <CommitFact state={state} at={at} /> },
