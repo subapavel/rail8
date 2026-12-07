@@ -122,6 +122,14 @@ class NativeInputTest {
         return (NativeConsumer) component.consumer(new Inbound("pkg/in", Optional.empty(), values, 1024), flow);
     }
 
+    /** A listening input whose install has not opened its flow while {@code opened} answers false. */
+    NativeInput shut(Function<Envelope, Future<Ack>> flow, java.util.function.BooleanSupplier opened) {
+        Description description = listening();
+        AdapterComponent component = new AdapterComponent(adapter(description, (Receive.Listener) Future::succeededFuture), description,
+                new dev.rail8.api.plugin.ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), dev.rail8.api.plugin.HttpIngress.NONE));
+        return ((NativeConsumer) component.consumer(new Inbound("pkg/in", Optional.empty(), Map.of("topic", "orders"), 1024), flow, opened)).input();
+    }
+
     static Presented nothing() {
         return new Presented.Nothing(Presented.Via.of("127.0.0.1", true));
     }
@@ -557,5 +565,55 @@ class NativeInputTest {
             }
         }
         return missing;
+    }
+
+    /**
+     * An input an install builds before it opens its flow is shut: an arrival is refused {@code BUSY}, as while stopping, and
+     * nothing reaches the flow. Once the opening answers true the next arrival is admitted, with nothing pushed into the input,
+     * and the opening is not asked again.
+     */
+    @Test
+    void aShutInputRefusesBusyUntilItsOpeningAnswersTrueThenAdmitsWithoutAskingAgain() {
+        java.util.concurrent.atomic.AtomicBoolean open = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        NativeInput input = shut(flow, () -> {
+            asked.incrementAndGet();
+            return open.get();
+        });
+
+        Refused refused = assertInstanceOf(Refused.class, input.arrive(nothing()).cause(), "shut: refused");
+        assertEquals(Refused.Reason.BUSY, refused.reason());
+        assertEquals(1, asked.get(), "a shut input asks its opening");
+
+        open.set(true);
+        assertTrue(input.arrive(nothing()).succeeded(), "open: admitted");
+        int then = asked.get();
+        assertTrue(input.arrive(nothing()).succeeded());
+        assertEquals(then, asked.get(), "once open, the opening is not read again");
+        assertEquals(List.of(), got, "nothing was delivered");
+    }
+
+    /** A stop of a shut input never opens it: once stopped, an opening that answers true admits nothing. */
+    @Test
+    void aStopOfAShutInputNeverOpensIt() {
+        java.util.concurrent.atomic.AtomicBoolean open = new java.util.concurrent.atomic.AtomicBoolean();
+        NativeInput input = shut(flow, open::get);
+
+        Future<Void> stopped = input.stop();
+        open.set(true);
+
+        assertTrue(stopped.succeeded(), "nothing in flight: the stop completes at once");
+        assertInstanceOf(Refused.class, input.arrive(nothing()).cause(), "stopped stays refused");
+    }
+
+    /** A break while shut is reported: the node restarts a listener that breaks before its flow opened. */
+    @Test
+    void aBreakWhileShutReachesBroken() {
+        NativeInput input = shut(flow, () -> false);
+
+        input.broken(new IllegalStateException("socket lost"));
+
+        assertTrue(input.breaks().failed(), "the break is reported");
+        assertEquals("socket lost", input.breaks().cause().getMessage());
     }
 }

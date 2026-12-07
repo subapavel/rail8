@@ -57,6 +57,10 @@ import java.util.function.Function;
  * that receives on one node at a time is refused as well while its gate is closed ({@link #gate}): closed until the node
  * sets it.
  *
+ * <p>An input of a flow an install brings is born shut: until the install opens the flow, {@code arrive} and {@code deliver} are
+ * refused {@code BUSY} as while stopping, and nothing reaches the flow. A shut input asks its opening at each arrival and turns
+ * open for good once it answers true; an open one reads only its state, as it reads whether it stops. A stop ends either.
+ *
  * <p>An input in {@code ROUNDS} takes an arrival only while a round is open ({@link #open}) and that round's window is open.
  * Each arrival belongs to its round, under the round's holding: its {@code deliver} is refused once the round is closed, but not
  * when only the window closed, and the round's close waits for every delivery that passed, its body still streaming included.
@@ -65,6 +69,11 @@ final class NativeInput implements InputScope {
 
     /** The refusal while the input does not take messages: it carries no stack trace, so one serves every call. */
     static final Refused BUSY = new Refused(Refused.Reason.BUSY, Optional.of(Duration.ofSeconds(1)));
+
+    private static final int OPEN = 0;
+    private static final int SHUT = 1;
+    private static final int STOPPING = 2;
+    private static final AtomicIntegerFieldUpdater<NativeInput> STATE = AtomicIntegerFieldUpdater.newUpdater(NativeInput.class, "state");
 
     private final AdapterScope adapter;
     private final String key;
@@ -80,7 +89,10 @@ final class NativeInput implements InputScope {
     private final Promise<Void> broken = Promise.promise();
     private final AtomicInteger inFlight = new AtomicInteger();
     private final Promise<Void> drained = Promise.promise();
-    private volatile boolean stopping;
+    /** Whether the generation takes messages: {@link #OPEN}, {@link #SHUT} until its flow opens, or {@link #STOPPING} for good. */
+    private volatile int state;
+    /** Whether the install opened the flow; asked only while the input is shut. */
+    private final BooleanSupplier opened;
     /** Whether a new message of an exclusive input may enter, besides the generation being live: closed until the node sets it. */
     private volatile BooleanSupplier gate;
     /** Whether the input receives on one node at a time; one that does not never asks its gate. */
@@ -97,9 +109,10 @@ final class NativeInput implements InputScope {
      * @param delivery the flow's delivery: the envelope of one message to its {@link Ack}
      * @param mode     the side's mode: an input that does not listen takes messages only while its {@link #gate} is open, and
      *                 one in rounds only within a round
+     * @param opened   whether the flow is open: the input is shut, taking nothing, until it answers true
      */
     NativeInput(AdapterScope adapter, String key, String flow, long maxBodyBytes, Map<String, Object> values, Set<CredentialKind> kinds,
-                   Function<Envelope, Future<Ack>> delivery, BlobStore blobs, IdGenerator ids, Mode mode) {
+                   Function<Envelope, Future<Ack>> delivery, BlobStore blobs, IdGenerator ids, Mode mode, BooleanSupplier opened) {
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.key = Objects.requireNonNull(key, "key");
         this.flow = Objects.requireNonNull(flow, "flow");
@@ -113,6 +126,8 @@ final class NativeInput implements InputScope {
         this.exclusive = Objects.requireNonNull(mode, "mode") != Mode.LISTENS;
         this.rounds = mode == Mode.ROUNDS;
         this.gate = () -> false;
+        this.opened = Objects.requireNonNull(opened, "opened");
+        this.state = SHUT;
         this.threadName = "rail8-in-" + flow;
     }
 
@@ -145,7 +160,7 @@ final class NativeInput implements InputScope {
     @Override
     public void broken(Throwable cause) {
         Objects.requireNonNull(cause, "cause");
-        if (!stopping) broken.tryFail(cause);
+        if (state != STOPPING) broken.tryFail(cause);
     }
 
     /** Fails once the part reported a break; never succeeds. */
@@ -175,9 +190,20 @@ final class NativeInput implements InputScope {
         return round;
     }
 
-    /** Whether a new message may enter now: the generation is live and the gate is open. */
+    /** Whether a new message may enter now: the generation is live and open, and the gate is open. */
     private boolean takes() {
-        return !stopping && (!exclusive || gate.getAsBoolean());
+        return live() && (!exclusive || gate.getAsBoolean());
+    }
+
+    /**
+     * Whether the generation is live and open: one read of its state while open; while shut, its opening is asked, and once it
+     * answers true the input turns open for good, unless a stop came first.
+     */
+    private boolean live() {
+        int now = state;
+        if (now == OPEN) return true;
+        if (now == STOPPING || !opened.getAsBoolean()) return false;
+        return STATE.compareAndSet(this, SHUT, OPEN) || state == OPEN;
     }
 
     /**
@@ -220,7 +246,7 @@ final class NativeInput implements InputScope {
      * Called once.
      */
     Future<Void> stop() {
-        stopping = true;
+        state = STOPPING;
         if (inFlight.get() == 0) drained.tryComplete();
         return drained.future();
     }
@@ -234,7 +260,7 @@ final class NativeInput implements InputScope {
     }
 
     private void leave() {
-        if (inFlight.decrementAndGet() == 0 && stopping) drained.tryComplete();
+        if (inFlight.decrementAndGet() == 0 && state == STOPPING) drained.tryComplete();
     }
 
     /**
@@ -269,7 +295,7 @@ final class NativeInput implements InputScope {
 
         /** Whether the generation is live and the gate is open. */
         boolean live() {
-            return !stopping && gate.getAsBoolean();
+            return NativeInput.this.live() && gate.getAsBoolean();
         }
 
         /** Counts a delivery that may go on; false, counting nothing, when it may not. */
