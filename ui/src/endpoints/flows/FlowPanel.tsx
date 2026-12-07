@@ -463,8 +463,13 @@ function StepTabs({ node, form, problems, edit }: { node: FlowNode; form: StepFo
   const [tab, setTab] = useState('settings');
   const [named] = useState(node.label);
   const own = Object.fromEntries(Object.entries(form.values).filter(([k]) => !STEP_KEYS.has(k)));
-  const described = new Set(form.settings.fields.map((f) => f.name));
+  const described = new Set(form.settings.fields.map((f) => f.name.split('.')[0]!));
   const undescribed = Object.fromEntries(Object.entries(own).filter(([k]) => !described.has(k)));
+  // the problems in the place of a hidden field that no field shown holds, such as a key of the adapter's settings that no field describes
+  const pathOf = (f: StepField) => [...form.path, ...f.name.split('.')];
+  const hidden = form.settings.fields.filter((f) => f.type !== 'list' && f.type !== 'map' && f.hidden === true).map(pathOf);
+  const held = new Set(form.settings.fields.filter((f) => f.type === 'list' || f.type === 'map' || f.hidden !== true).map((f) => pointer(pathOf(f))));
+  const unheld = problems.filter((p) => hidden.some((h) => h.every((s, i) => p.path[i] === s)) && !held.has(pointer(p.path)));
   return (
     <Tabs
       activeKey={tab}
@@ -489,6 +494,8 @@ function StepTabs({ node, form, problems, edit }: { node: FlowNode; form: StepFo
                   onInvalid={(bad) => edit?.invalid(`${pointer(form.path)}#raw`, bad)}
                 />
               )}
+              {form.strays !== undefined && <Strays key={`${node.id}-strays-${edit?.generation ?? 0}`} strays={form.strays} {...(edit === undefined ? {} : { edit })} />}
+              <Problems problems={unheld} />
             </Flex>
           ),
         },
@@ -515,6 +522,19 @@ function StepTabs({ node, form, problems, edit }: { node: FlowNode; form: StepFo
   );
 }
 
+/** The keys of an adapter's settings that no field of its form describes, in a raw editor; editable with `edit`. */
+function Strays({ strays, edit }: { strays: NonNullable<StepForm['strays']>; edit?: PanelEdit }) {
+  const key = `${pointer(strays.path)}#raw`;
+  return (
+    <RawOptions
+      options={strays.values}
+      readOnly={edit === undefined}
+      onChange={(next) => edit?.change(setKeys(strays.path, strays.values, next), key)}
+      onInvalid={(bad) => edit?.invalid(key, bad)}
+    />
+  );
+}
+
 /**
  * The flow's own settings as a form, its keys that no field describes in a raw editor, and the problems of the flow that
  * no field shows. With `edit` they are editable, and a process can be added.
@@ -528,6 +548,7 @@ function FlowSettings({ form, problems, edit }: { form: StepForm; problems: Flow
   return (
     <Flex vertical gap="middle">
       <Fields fields={form.settings.fields} values={form.values} at={[]} problems={problems} {...(edit === undefined ? {} : { edit })} />
+      {form.strays !== undefined && <Strays key={`flow-strays-${edit?.generation ?? 0}`} strays={form.strays} {...(edit === undefined ? {} : { edit })} />}
       {Object.keys(undescribed).length > 0 && (
         <RawOptions
           key={`flow-${edit?.generation ?? 0}`}

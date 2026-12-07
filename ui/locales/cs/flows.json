@@ -1,4 +1,7 @@
 {
+  "flows.adapter.direct": "Přímé volání",
+  "flows.adapter.http": "HTTP",
+  "flows.adapter.sftp": "SFTP",
   "flows.add": "Přidat krok",
   "flows.add.after": "Za krokem {name}",
   "flows.add.builtIn": "Vestavěné",
@@ -387,6 +390,8 @@
   "flows.view.secondDocument": "soubor obsahuje druhý dokument, který uzel nečte",
   "flows.view.servedTwice": "přímou adresu {address} obsluhují {flows}: žádný tok se nepropojí",
   "flows.view.sets": "nastavuje {prop}",
+  "flows.view.setting.unknown.in": "odesílatel s adaptérem „{adapter}“ takové nastavení nemá",
+  "flows.view.setting.unknown.out": "odeslání adaptérem „{adapter}“ takové nastavení nemá",
   "flows.view.stepList": "musí být seznam aspoň jednoho kroku",
   "flows.view.stepMapping": "krok je mapování s textovým typem",
   "flows.view.stepNumber": "krok {number}",

@@ -1,4 +1,7 @@
 {
+  "flows.adapter.direct": "Direct call",
+  "flows.adapter.http": "HTTP",
+  "flows.adapter.sftp": "SFTP",
   "flows.add": "Add step",
   "flows.add.after": "After the step {name}",
   "flows.add.builtIn": "Built in",
@@ -387,6 +390,8 @@
   "flows.view.secondDocument": "the file holds a second document, which the node does not read",
   "flows.view.servedTwice": "the direct address {address} is served by {flows}: no flow is linked",
   "flows.view.sets": "sets {prop}",
+  "flows.view.setting.unknown.in": "a sender with the adapter ''{adapter}'' takes no such setting",
+  "flows.view.setting.unknown.out": "a send with the adapter ''{adapter}'' takes no such setting",
   "flows.view.stepList": "must be a list of at least one step",
   "flows.view.stepMapping": "a step is a mapping with a text type",
   "flows.view.stepNumber": "step {number}",

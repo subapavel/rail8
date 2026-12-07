@@ -1,0 +1,86 @@
+import { say, type Texts } from '../../language';
+import { componentText, type ComponentTexts } from '../componentTexts';
+import { KNOWN_TYPES, readForm, shownFields, type ComponentForms, type SettingsRule } from '../settings';
+import { checkFields } from './steps';
+import type { FlowProblem, Path, ValueField } from './types';
+
+/** The adapters of the platform that the UI calls by a title of its own; any other is called by its scheme. */
+const TITLED = new Set(['direct', 'http', 'sftp']);
+
+/** What people call the adapter of `scheme`, in `texts`' language: the title the UI gives it, else its scheme. */
+export const adapterTitle = ({ t }: Texts, scheme: string): string => (TITLED.has(scheme) ? t(`flows.adapter.${scheme}`) : scheme);
+
+/** The flow form of an adapter in one direction: its fields, each named by its key in the settings, and its rules over them. */
+export interface AdapterForm {
+  fields: ValueField[];
+  rules: SettingsRule[];
+}
+
+/**
+ * The flow form of the adapter of `scheme` for a sender (`in`) or a send (`out`), as its `forms` describe it: the fields
+ * that serve that direction, with their labels, help and choices in `texts`' language, a field of a type the form draws
+ * no control for as a raw one; and the rules whose first field is one of them. Undefined when the forms are not known,
+ * the adapter does not serve the direction, or its flow form describes nothing.
+ */
+export function adapterForm(forms: ComponentForms | undefined, scheme: string, direction: 'in' | 'out', texts: ComponentTexts): AdapterForm | undefined {
+  if (forms === undefined || forms.reach[direction] === undefined || !forms.described.flow) return undefined;
+  const read = readForm({ described: true, tabs: forms.tabs, fields: forms.flow, rules: [] });
+  const text = (key: string | undefined, english: string) => componentText(texts, scheme, key, english);
+  const fields = read.fields
+    .filter((f) => f.directions.includes(direction))
+    .map((f): ValueField => {
+      const { group: _group, ...field } = f;
+      return {
+        ...field,
+        type: KNOWN_TYPES.has(f.type) ? (f.type as ValueField['type']) : 'raw',
+        label: text(f.labelKey, typeof f.label === 'string' ? f.label : f.name),
+        help: text(f.helpKey, typeof f.help === 'string' ? f.help : ''),
+        ...(f.choiceLabels === undefined
+          ? {}
+          : { choiceLabels: Object.fromEntries(Object.entries(f.choiceLabels).map(([value, label]) => [value, text(f.choiceKeys?.[value], label)])) }),
+      };
+    });
+  const names = new Set(fields.map((f) => f.name));
+  return { fields, rules: forms.rules.filter((r) => names.has(r.fields[0] ?? '')) };
+}
+
+/**
+ * The fields of `form` for the adapter's settings `values`, each named below `prefix` (`settings.path`); a field shown
+ * only while another has one of some values is hidden while it has none of them.
+ */
+export function settingsFields(form: AdapterForm, prefix: string, values: Record<string, unknown>): ValueField[] {
+  const shown = shownFields({ format: 2, described: true, tabs: [], fields: form.fields, rules: [] }, values);
+  return form.fields.map((f) => ({ ...f, name: `${prefix}.${f.name}`, ...(shown.has(f.name) ? {} : { hidden: true as const }) }));
+}
+
+const present = (value: unknown) => value !== null && value !== undefined;
+
+/**
+ * What is wrong with the adapter's settings `values` at `at` for `form`, in `texts`' language, and the keys no field of
+ * it describes: each field shown, then each such key, which a sender (`in`) or a send (`out`) with the adapter called
+ * `adapter` does not take, then the rules.
+ */
+export function checkSettings(
+  texts: Texts,
+  form: AdapterForm,
+  values: Record<string, unknown>,
+  at: Path,
+  adapter: string,
+  direction: 'in' | 'out',
+): { problems: FlowProblem[]; strays: Record<string, unknown> } {
+  const shown = shownFields({ format: 2, described: true, tabs: [], fields: form.fields, rules: [] }, values);
+  const problems = checkFields(texts, form.fields.filter((f) => shown.has(f.name)), values, at);
+  const names = new Set(form.fields.map((f) => f.name));
+  const strays = Object.fromEntries(Object.entries(values).filter(([key]) => !names.has(key)));
+  for (const key of Object.keys(strays)) problems.push({ path: [...at, key], message: texts.t(`flows.view.setting.unknown.${direction}`, { adapter }) });
+  const labelOf = (name: string) => {
+    const label = form.fields.find((f) => f.name === name)?.label;
+    return label === undefined ? name : say(texts, label);
+  };
+  for (const rule of form.rules) {
+    if (rule.kind === 'exactlyOne' && rule.fields.filter((name) => present(values[name])).length !== 1) {
+      problems.push({ path: at, message: texts.t('endpoints.check.exactlyOne', { fields: rule.fields.map(labelOf).join(', ') }) });
+    }
+  }
+  return { problems, strays };
+}

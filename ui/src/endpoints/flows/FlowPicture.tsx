@@ -3,6 +3,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { Alert, App, Button, Collapse, Flex, Form, Input, Menu, Modal, Select, Spin, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { DiscardDialog } from '../../DiscardDialog';
+import type { ComponentTexts, TextBundle } from '../componentTexts';
 import { useText } from '../../language';
 import { ReadSpinner } from '../../ReadSpinner';
 import type { UnsavedChanges } from '../../screens';
@@ -36,6 +37,8 @@ export interface FlowPictureProps {
   openFlow: (path: string) => void;
   /** Creates the endpoint file at this path with this text, and fails when it exists. */
   createEndpoint: (path: string, text: string) => Promise<unknown>;
+  /** The translations of the texts of the component of `scheme` into `language`: null when the node has none. */
+  componentTexts: (scheme: string, language: string) => Promise<TextBundle | null>;
   /** Given what saves the flow while it has unsaved changes, so that its tab can save them before it closes, and null when it has none. */
   guardClose?: (changes: UnsavedChanges | null) => void;
 }
@@ -70,13 +73,14 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  * version it read; a file changed on disk since opens a dialog. Cancel with unsaved changes asks first; while there
  * are some, `guardClose` is given the flow's save, and the page asks before it unloads.
  */
-export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, createEndpoint, guardClose }: FlowPictureProps) {
+export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, createEndpoint, componentTexts, guardClose }: FlowPictureProps) {
   const texts = useText();
-  const { t, rich } = texts;
+  const { t, rich, language } = texts;
   const [result, setResult] = useState<Result>({ kind: 'reading' });
   const [steps, setSteps] = useState<ServedSteps>();
   const [ingress, setIngress] = useState<FlowIngress>();
   const [systems, setSystems] = useState<ServedSystems>();
+  const [adapterTexts, setAdapterTexts] = useState<ComponentTexts>();
   const [asked, setAsked] = useState(0);
   // the read that ended last: while a later one is under way, Edit waits, so a working copy always starts from the text it saves over
   const [readFor, setReadFor] = useState(-1);
@@ -136,14 +140,29 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
     return () => controller.abort();
   }, [api, path, asked]);
 
+  // the translations of the texts of each adapter that describes a flow form, in a language other than English
+  useEffect(() => {
+    const schemes = Object.entries(ingress?.forms ?? {}).flatMap(([scheme, forms]) => (forms.described.flow ? [scheme] : []));
+    if (language === 'en' || schemes.length === 0) return undefined;
+    let current = true;
+    // a bundle that cannot be had leaves its texts in English
+    void Promise.all(schemes.map((scheme) => componentTexts(scheme, language).catch(() => null))).then((found) => {
+      if (!current) return;
+      setAdapterTexts({ language, bundles: new Map(schemes.flatMap((scheme, i) => (found[i] === null || found[i] === undefined ? [] : [[scheme, found[i]]]))) });
+    });
+    return () => {
+      current = false;
+    };
+  }, [componentTexts, ingress, language]);
+
   const stored = result.kind === 'read' ? result.stored : null;
   const text = work?.text ?? stored?.file.text ?? '';
   const drawn = useMemo(() => {
     if (result.kind !== 'read') return null;
     const read = readFlow(text);
-    const context = { ...result.stored.file.context, steps, ingress, systems };
+    const context = { ...result.stored.file.context, steps, ingress, systems, ...(adapterTexts === undefined ? {} : { adapterTexts }) };
     return { view: view(text, context, texts), value: read.kind === 'flow' ? read.value : {} };
-  }, [result, text, steps, ingress, systems, texts]);
+  }, [result, text, steps, ingress, systems, adapterTexts, texts]);
   const searchable = useMemo(() => {
     if (!drawn?.view.readable) return [];
     return canvasGraph(drawn.view, false, false).nodes.flatMap((item) =>

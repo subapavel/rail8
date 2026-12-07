@@ -105,3 +105,21 @@ unchanged
 @@ line 9
 -  connection: billing/sftp
 +  connection: acme/erp/files
+
+=== set a setting of the last step's adapter
+{"op":"add","path":["steps",2,"settings","path"],"value":"/bills"}
+@@ line 28
+-    settings: { address: /orders/partner }
++    settings: { address: /orders/partner, path: /bills }
+
+=== add a setting of the sender's adapter
+{"op":"add","path":["from","settings","glob"],"value":"*.xml"}
+@@ line 10
+-  settings: { dir: /inbox, afterSuccess: delete }
++  settings: { dir: /inbox, afterSuccess: delete, glob: "*.xml" }
+
+=== take out a setting of the sender's adapter
+{"op":"remove","path":["from","settings","afterSuccess"]}
+@@ line 10
+-  settings: { dir: /inbox, afterSuccess: delete }
++  settings: { dir: /inbox }

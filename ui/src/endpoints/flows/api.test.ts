@@ -82,7 +82,7 @@ describe('httpFlowsApi', () => {
     expect(await httpFlowsApi(async () => Promise.reject(new Error('refused'))).steps()).toEqual({ missing: 'the server does not answer: Error: refused' });
   });
 
-  it("gives where the node takes requests, the prefix of each scheme that has one, how each adapter receives, the adapters that receive and send, or nothing when it cannot be asked", async () => {
+  it("gives where the node takes requests, the prefix of each scheme that has one, how each adapter receives, the adapters that receive and send with the settings each describes, or nothing when it cannot be asked", async () => {
     const settings = { format: 2, reach: { in: 'connection', out: 'connection' }, described: { connection: false, flow: false }, tabs: [], connection: [], flow: [], rules: [] };
     const items = [
       { scheme: 'http', httpPrefix: '/http', receiveMode: 'listens', settings },
@@ -97,6 +97,7 @@ describe('httpFlowsApi', () => {
       prefixes: { http: '/http' },
       modes: { http: 'listens', sftp: 'rounds', legacy: null },
       adapters: { in: ['http', 'older', 'sftp'], out: ['http', 'legacy', 'sftp'] },
+      forms: { http: settings, sftp: settings, legacy: items[2]!.settings, older: items[3]!.settings },
     });
     expect(send).toHaveBeenCalledWith('/admin/components', expect.anything());
     expect(await httpFlowsApi(async () => answer(502, { error: 'down' })).ingress()).toBeUndefined();

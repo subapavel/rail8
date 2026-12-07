@@ -10,6 +10,7 @@ import { BUILT_IN, type StepType } from './steps';
 import type { FlowContext, FlowView, Path, StepField } from './types';
 import { MAX_NODES, pointer, problemPlace, view } from './view';
 import { textsIn } from '../../language';
+import { DIRECT_FORMS, HTTP_FORMS, SFTP_FORMS } from '../fake/forms';
 
 const en = textsIn('en');
 
@@ -209,11 +210,11 @@ describe('view of a file it cannot draw', () => {
     expect(drawn.problems).toEqual([]);
     expect(drawn.readOnly).toBeUndefined();
     const at = (id: string) => drawn.nodes.find((n) => n.id === id);
-    expect(at('/from')).toMatchObject({ label: 'billing/sftp', detail: 'sftp' });
+    expect(at('/from')).toMatchObject({ label: 'billing/sftp', detail: 'SFTP' });
     expect(at('/from')).not.toHaveProperty('opens');
-    expect(at('/steps/1')).toMatchObject({ label: 'partner', detail: 'acme/erp/rest · http' });
+    expect(at('/steps/1')).toMatchObject({ label: 'partner', detail: 'acme/erp/rest · HTTP' });
     expect(at('/steps/1')!.form!.settings.fields.map((f) => f.name)).toEqual(['adapter', 'connection', 'settings', 'maxReplyBytes']);
-    expect(at('/steps/2')).toMatchObject({ label: 'order', detail: 'direct · /orders/partner' });
+    expect(at('/steps/2')).toMatchObject({ label: 'order', detail: 'Direct call · /orders/partner' });
     expect(at('/steps/2#calls')).toMatchObject({ kind: 'flow', label: 'Order to partner', opens: { flow: 'demo/flows/order-partner.yaml' } });
     const flowFields = drawn.settings!.settings.fields.map((f) => f.name);
     expect(flowFields).toEqual(expect.arrayContaining(['from.adapter', 'from.connection', 'from.settings', 'from.schedule.every']));
@@ -225,7 +226,7 @@ describe('view of a file it cannot draw', () => {
       `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;
     const direct = view(flow('{ adapter: direct, settings: { address: /orders } }', '{ type: to, adapter: http, connection: acme/erp/rest }'), demo, en);
     expect(direct.problems).toEqual([]);
-    expect(direct.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'direct', detail: 'direct · /orders' });
+    expect(direct.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'Direct call', detail: 'Direct call · /orders' });
     const wrong = view(flow('{ connection: Billing }', '{ type: to, connection: acme/erp/rest }'), demo, en);
     expect(wrong.problems.map((p) => pointer(p.path))).toEqual(['/from/adapter', '/from/connection', '/steps/0/adapter']);
   });
@@ -277,11 +278,11 @@ describe('view of a file it cannot draw', () => {
     const problems = (from: string, to: string, context: FlowContext = { ...demo, ingress, systems }) => view(flow(from, to), context, en).problems;
     expect(problems('{ adapter: sftp, connection: billing/sftp }', '{ type: to, adapter: http, connection: acme/erp/rest }')).toEqual([]);
     expect(problems('{ adapter: http, connection: billing/sftp }', '{ type: to, adapter: sftp, connection: acme/erp/rest }')).toEqual([
-      { path: ['from', 'connection'], message: "the connection Billing › Invoice drop is one of the adapter 'sftp', not of 'http'" },
-      { path: ['steps', 0, 'connection'], message: "the connection erp (acme) › rest is one of the adapter 'http', not of 'sftp'" },
+      { path: ['from', 'connection'], message: "the connection Billing › Invoice drop is one of the adapter 'SFTP', not of 'HTTP'" },
+      { path: ['steps', 0, 'connection'], message: "the connection erp (acme) › rest is one of the adapter 'HTTP', not of 'SFTP'" },
     ]);
     expect(problems('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: ftp }')).toEqual([
-      { path: ['from', 'adapter'], message: "the adapter 'direct' does not receive messages: it cannot be the sender" },
+      { path: ['from', 'adapter'], message: "the adapter 'Direct call' does not receive messages: it cannot be the sender" },
       { path: ['steps', 0, 'adapter'], message: "the node has no adapter 'ftp'" },
     ]);
     expect(problems('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: ftp }', { ...demo, systems }), 'without the node').toEqual([]);
@@ -517,11 +518,11 @@ describe('names, never paths', () => {
   it('labels the sender and each receiver of schemaVersion 2 by the name of its connection, by its key while the connections are unread or do not hold it', () => {
     const at = (drawn: FlowView, id: string) => drawn.nodes.find((n) => n.id === id);
     const drawn = view(named, { ...demo, ingress, systems }, en);
-    expect(at(drawn, '/from')).toMatchObject({ label: 'Billing › Invoice drop', detail: 'sftp' });
-    expect(at(drawn, '/steps/1')).toMatchObject({ label: 'partner', detail: 'erp (acme) › rest · http', connection: 'erp (acme) › rest' });
+    expect(at(drawn, '/from')).toMatchObject({ label: 'Billing › Invoice drop', detail: 'SFTP' });
+    expect(at(drawn, '/steps/1')).toMatchObject({ label: 'partner', detail: 'erp (acme) › rest · HTTP', connection: 'erp (acme) › rest' });
     const unread = view(named, { ...demo, ingress }, en);
     expect(at(unread, '/from')).toMatchObject({ label: 'billing/sftp' });
-    expect(at(unread, '/steps/1')).toMatchObject({ detail: 'acme/erp/rest · http', connection: 'acme/erp/rest' });
+    expect(at(unread, '/steps/1')).toMatchObject({ detail: 'acme/erp/rest · HTTP', connection: 'acme/erp/rest' });
     const elsewhere = view(named, { ...demo, ingress, systems: systems.filter((s) => s.key !== 'billing') }, en);
     expect(at(elsewhere, '/from')).toMatchObject({ label: 'billing/sftp' });
     expect(at(elsewhere, '/steps/1')).toMatchObject({ connection: 'erp (acme) › rest' });
@@ -537,7 +538,100 @@ describe('names, never paths', () => {
     const none = view(named, { ...demo, ingress: { ...ingress, adapters: { in: [], out: [] } }, systems: [] }, en);
     expect(fieldOf(none, null, 'from.adapter')).toMatchObject({ choices: [], pick: { none: 'The node has no adapter that receives messages: add a module with one to the node first.' } });
     expect(fieldOf(none, '/steps/1', 'adapter')).toMatchObject({ choices: [], pick: { none: 'The node has no adapter that sends messages: add a module with one to the node first.' } });
-    expect(fieldOf(none, '/steps/1', 'connection')).toMatchObject({ choices: [], pick: { none: 'The environment has no connection of the adapter http: add one to a system first.' } });
+    expect(fieldOf(none, '/steps/1', 'connection')).toMatchObject({ choices: [], pick: { none: 'The environment has no connection of the adapter HTTP: add one to a system first.' } });
     expect(none.problems.map((p) => p.message)).toEqual(["the node has no adapter 'sftp'", "the node has no adapter 'http'", "the node has no adapter 'direct'"]);
+  });
+});
+
+describe("the settings of a sender's and a receiver's adapter", () => {
+  const forms = { http: HTTP_FORMS, sftp: SFTP_FORMS, direct: DIRECT_FORMS };
+  const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['direct', 'http', 'sftp'], out: ['direct', 'http'] }, forms };
+  const context: FlowContext = { ...demo, ingress };
+  const flow = (from: string, to: string) =>
+    `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;
+  const fieldsOf = (drawn: FlowView, id: string | null) => (id === null ? drawn.settings! : drawn.nodes.find((n) => n.id === id)!.form!).settings.fields;
+  const shownOf = (drawn: FlowView, id: string | null) => fieldsOf(drawn, id).filter((f) => !('hidden' in f && f.hidden === true)).map((f) => f.name);
+
+  it("puts the fields of the adapter's flow form, of its direction, in place of the raw settings, with no problem in the demo", () => {
+    const drawn = view(readFileSync(join(repo, 'examples', 'demo', 'flows', 'sftp-invoice.yaml'), 'utf8'), context, en);
+    expect(drawn.problems).toEqual([]);
+    const sender = shownOf(drawn, null).filter((name) => name.startsWith('from.'));
+    expect(sender).toEqual(['from.adapter', 'from.connection', 'from.settings.dir', 'from.settings.glob', 'from.settings.maxFilesPerPoll', 'from.settings.minAgeMs', 'from.settings.afterSuccess', 'from.settings.errorDir', 'from.schedule.every']);
+    expect(fieldsOf(drawn, null).find((f) => f.name === 'from.settings.dir')).toMatchObject({ type: 'text', label: 'Directory', help: 'The directory polled; none: the login directory.' });
+    expect(fieldsOf(drawn, null).find((f) => f.name === 'from.settings.afterSuccess')).toMatchObject({ type: 'choice', choiceLabels: { delete: 'Delete', move: 'Move' } });
+    // a field shown only for some value of another is hidden while that one has none of them
+    expect(fieldsOf(drawn, null).find((f) => f.name === 'from.settings.moveTo')).toMatchObject({ hidden: true });
+    expect(shownOf(drawn, '/steps/3')).toEqual(['adapter', 'connection', 'settings.path', 'maxReplyBytes']);
+    expect(drawn.nodes.find((n) => n.id === '/steps/3')!.form).not.toHaveProperty('strays');
+  });
+
+  it("shows the adapter's texts in the UI's language, in English where they have none", () => {
+    const cs = textsIn('cs');
+    const adapterTexts = { language: 'cs', bundles: new Map([['sftp', { 'sftp.field.dir.label': 'Adresář', 'sftp.field.afterSuccess.choice.delete': 'Smazat' }]]) };
+    const text = flow('{ adapter: sftp, connection: billing/sftp }', '{ type: to, adapter: http, connection: acme/erp/rest }');
+    const field = (drawn: FlowView, name: string) => fieldsOf(drawn, null).find((f) => f.name === name);
+    const translated = view(text, { ...context, adapterTexts }, cs);
+    expect(field(translated, 'from.settings.dir')).toMatchObject({ label: 'Adresář', help: 'The directory polled; none: the login directory.' });
+    expect(field(translated, 'from.settings.afterSuccess')).toMatchObject({ choiceLabels: { delete: 'Smazat', move: 'Move' } });
+    expect(field(view(text, { ...context, adapterTexts }, en), 'from.settings.dir'), 'texts of another language than the one shown').toMatchObject({ label: 'Directory' });
+  });
+
+  it('keeps the raw settings while the forms are unread, for an adapter the node does not describe, or one whose flow form describes nothing', () => {
+    const text = flow('{ adapter: sftp, connection: billing/sftp, settings: { dir: /inbox } }', '{ type: to, adapter: http, connection: acme/erp/rest, settings: { path: /x } }');
+    const raw = (drawn: FlowView) => [shownOf(drawn, null).filter((n) => n.startsWith('from.settings')), shownOf(drawn, '/steps/0').filter((n) => n.startsWith('settings'))];
+    expect(raw(view(text, demo, en)), 'without the node').toEqual([['from.settings'], ['settings']]);
+    expect(raw(view(text, { ...demo, ingress: { ...ingress, forms: { sftp: SFTP_FORMS } } }, en)), 'an adapter the node does not describe').toEqual([['from.settings.dir', 'from.settings.glob', 'from.settings.maxFilesPerPoll', 'from.settings.minAgeMs', 'from.settings.afterSuccess', 'from.settings.errorDir'], ['settings']]);
+    const undescribed = { ...HTTP_FORMS, described: { connection: true, flow: false }, flow: [] };
+    expect(raw(view(text, { ...demo, ingress: { ...ingress, forms: { ...forms, http: undescribed } } }, en))[1], 'a flow form that describes nothing').toEqual(['settings']);
+    expect(raw(view(flow('{ adapter: sftp, settings: inbox }', '{ type: to, adapter: http }'), context, en))[0], 'settings that are no mapping').toEqual(['from.settings']);
+    expect(view(text, demo, en).problems).toEqual([]);
+  });
+
+  it('keeps the keys no field describes apart, each with its problem, and judges the fields and the rules of the form', () => {
+    const drawn = view(flow('{ adapter: http, settings: { adress: /orders } }', '{ type: to, adapter: http, connection: acme/erp/rest, settings: { path: orders, address: /x } }'), context, en);
+    expect(drawn.problems).toEqual([
+      { path: ['from', 'settings', 'address'], message: 'is required' },
+      { path: ['from', 'settings', 'adress'], message: "a sender with the adapter 'HTTP' takes no such setting" },
+      { path: ['steps', 0, 'settings', 'path'], message: 'must match /.*' },
+      { path: ['steps', 0, 'settings', 'address'], message: "a send with the adapter 'HTTP' takes no such setting" },
+    ]);
+    expect(drawn.settings!.strays).toEqual({ path: ['from', 'settings'], values: { adress: '/orders' } });
+    expect(drawn.nodes.find((n) => n.id === '/steps/0')!.form!.strays).toEqual({ path: ['steps', 0, 'settings'], values: { address: '/x' } });
+    expect(problemPlace(drawn, ['from', 'settings', 'adress'], en)).toBe('Flow, Sender settings');
+
+    const sftp = (settings: string) => view(flow(`{ adapter: sftp, connection: billing/sftp, settings: ${settings} }`, '{ type: to, adapter: http, connection: acme/erp/rest }'), context, en);
+    expect(sftp('{ maxFilesPerPoll: many, afterSuccess: keep }').problems.map((p) => pointer(p.path))).toEqual(['/from/settings/maxFilesPerPoll', '/from/settings/afterSuccess']);
+    const moving = sftp('{ afterSuccess: move }');
+    expect(moving.problems).toEqual([{ path: ['from', 'settings', 'moveTo'], message: 'is required' }]);
+    expect(fieldsOf(moving, null).find((f) => f.name === 'from.settings.moveTo')).not.toHaveProperty('hidden');
+
+    const { pattern: _pattern, ...address } = DIRECT_FORMS.flow[0]!;
+    const ruled = {
+      ...DIRECT_FORMS,
+      flow: [...DIRECT_FORMS.flow, { ...address, name: 'flow', label: 'Flow', required: false }],
+      rules: [{ kind: 'exactlyOne', fields: ['address', 'flow'] }],
+    };
+    const both = view(flow('{ adapter: http, settings: { address: /in } }', '{ type: to, adapter: direct, settings: { address: /orders/partner, flow: order-partner } }'), { ...demo, ingress: { ...ingress, forms: { ...forms, direct: ruled } } }, en);
+    expect(both.problems).toEqual([{ path: ['steps', 0, 'settings'], message: 'set exactly one of Address, Flow' }]);
+  });
+
+  it('calls the platform\'s adapters by their titles, any other by its name', () => {
+    const systems = [{ key: 'acme/erp', instanceName: null, connections: [{ key: 'acme/erp/rest', adapter: 'http', state: 'set', flows: [] }, { key: 'acme/erp/mail', adapter: 'mail', state: 'set', flows: [] }] }];
+    const titled = { ...demo, ingress: { ...ingress, adapters: { in: ['direct', 'http', 'mail', 'sftp'], out: ['direct', 'http', 'mail'] } }, systems };
+    const drawn = view(readFileSync(join(fixtures, 'named.yaml'), 'utf8'), titled, en);
+    expect(fieldsOf(drawn, null).find((f) => f.name === 'from.adapter')).toMatchObject({ choiceLabels: { direct: 'Direct call', http: 'HTTP', mail: 'mail', sftp: 'SFTP' } });
+    expect(drawn.nodes.find((n) => n.id === '/from')).toMatchObject({ detail: 'SFTP' });
+    expect(drawn.nodes.find((n) => n.id === '/steps/1')).toMatchObject({ detail: 'erp (acme) › rest · HTTP' });
+    expect(drawn.nodes.find((n) => n.id === '/steps/2')).toMatchObject({ detail: 'Direct call · /orders/partner' });
+    const sender = view(flow('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: http, connection: acme/erp/mail }'), { ...titled, ingress: { ...titled.ingress, adapters: { in: ['http'], out: ['direct', 'http'] } } }, en);
+    expect(sender.problems.map((p) => p.message)).toEqual([
+      "the adapter 'Direct call' does not receive messages: it cannot be the sender",
+      "the connection erp (acme) › mail is one of the adapter 'mail', not of 'HTTP'",
+    ]);
+    expect(sender.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'Direct call', detail: 'Direct call · /x' });
+    const none = view(flow('{ adapter: sftp }', '{ type: to, adapter: http }'), { ...titled, systems: [] }, en);
+    expect(fieldsOf(none, '/steps/0').find((f) => f.name === 'connection')).toMatchObject({ pick: { none: 'The environment has no connection of the adapter HTTP: add one to a system first.' } });
+    const rounds = view(flow('{ adapter: sftp, connection: billing/sftp }', '{ type: to, adapter: http }'), { ...titled, ingress: { ...titled.ingress, modes: { sftp: 'rounds' } } }, en);
+    expect(rounds.problems.map((p) => p.message)).toContain("the adapter 'SFTP' receives in rounds: give the sender a schedule");
   });
 });

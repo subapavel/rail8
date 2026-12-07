@@ -3,6 +3,8 @@ import { matching } from './edit';
 import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
 import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
+import { adapterForm, adapterTitle, checkSettings, settingsFields } from './adapterForm';
+import { ENGLISH } from '../componentTexts';
 import { inboundAddress } from '../inbound';
 import { say, type Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
@@ -273,6 +275,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   );
   const connectionOf = (key: string) => connectionLabels.get(key) ?? key;
   const connectionAdapters = new Map((Array.isArray(systems) ? systems : []).flatMap((s) => s.connections.map((c) => [c.key, c.adapter] as const)));
+  const title = (scheme: string) => adapterTitle(texts, scheme);
+  const adapterTexts = context.adapterTexts?.language === texts.language ? context.adapterTexts : ENGLISH;
 
   /**
    * The problems of the sender (`in`) or a receiver (`out`) of schemaVersion 2 whose keys are `values`, at `at`: an adapter
@@ -287,12 +291,31 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     const wrong = problems.some((p) => pointer(p.path) === pointer([...at, 'adapter']));
     if (served !== undefined && !wrong && !served[direction].includes(adapter)) {
       const known = served.in.includes(adapter) || served.out.includes(adapter);
-      problems.push({ path: [...at, 'adapter'], message: t(known ? `flows.view.adapter.not.${direction}` : 'flows.view.adapter.unknown', { adapter }) });
+      problems.push({ path: [...at, 'adapter'], message: known ? t(`flows.view.adapter.not.${direction}`, { adapter: title(adapter) }) : t('flows.view.adapter.unknown', { adapter }) });
     }
     const of = typeof values.connection === 'string' ? connectionAdapters.get(values.connection) : undefined;
     if (of !== undefined && of !== adapter) {
-      problems.push({ path: [...at, 'connection'], message: t('flows.view.connection.adapter', { connection: connectionOf(values.connection as string), of, adapter }) });
+      problems.push({ path: [...at, 'connection'], message: t('flows.view.connection.adapter', { connection: connectionOf(values.connection as string), of: title(of), adapter: title(adapter) }) });
     }
+  };
+
+  /**
+   * The fields of the settings of the sender (`in`) or a receiver (`out`) of schemaVersion 2 whose keys are `values`, at
+   * `at`, in place of their raw field `raw`: the fields of its adapter's flow form, below the raw one, which is kept
+   * hidden, with their problems and the keys no field describes. The raw field alone while the node's description of
+   * that form is not known, or the settings are no mapping.
+   */
+  const adapterSettings = (values: Record<string, unknown>, at: Path, direction: 'in' | 'out', raw: StepField): { fields: StepField[]; strays?: StepForm['strays'] } => {
+    const scheme = values.adapter;
+    const own = values.settings ?? {};
+    if (typeof scheme !== 'string' || !isRecord(own)) return { fields: [raw] };
+    const form = adapterForm(context.ingress?.forms?.[scheme], scheme, direction, adapterTexts);
+    if (form === undefined) return { fields: [raw] };
+    const path = [...at, 'settings'];
+    const checked = checkSettings(texts, form, own, path, title(scheme), direction);
+    problems.push(...checked.problems);
+    const fields = [{ ...raw, hidden: true } as StepField, ...settingsFields(form, raw.name, own)];
+    return Object.keys(checked.strays).length === 0 ? { fields } : { fields, strays: { path, values: checked.strays } };
   };
 
   /**
@@ -305,14 +328,14 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     if (key === 'adapter') {
       const served = context.ingress?.adapters?.[direction];
       const none = served === undefined ? t('flows.pick.adapter.unread') : served.length === 0 ? t(`flows.pick.adapter.${direction}.none`) : undefined;
-      return { ...field, type: 'choice', choices: served ?? [], pick: none === undefined ? {} : { none } };
+      return { ...field, type: 'choice', choices: served ?? [], choiceLabels: Object.fromEntries((served ?? []).map((s) => [s, title(s)])), pick: none === undefined ? {} : { none } };
     }
     if (systems === undefined) return { ...field, type: 'choice', choices: [], pick: { loading: true } };
     if (!Array.isArray(systems)) return { ...field, type: 'choice', choices: [], pick: { none: t('flows.pick.connection.unread', { reason: systems.missing }) } };
     const choices = systems
       .flatMap((s) => s.connections.filter((c) => typeof adapter !== 'string' || c.adapter === adapter).map((c) => ({ key: c.key, label: connectionLabels.get(c.key)! })))
       .sort((a, b) => a.label.localeCompare(b.label));
-    const none = choices.length > 0 ? undefined : typeof adapter === 'string' ? t('flows.pick.connection.noneOf', { adapter }) : t('flows.pick.connection.none');
+    const none = choices.length > 0 ? undefined : typeof adapter === 'string' ? t('flows.pick.connection.noneOf', { adapter: title(adapter) }) : t('flows.pick.connection.none');
     return { ...field, type: 'choice', choices: choices.map((c) => c.key), choiceLabels: Object.fromEntries(connectionLabels), pick: none === undefined ? {} : { none } };
   };
 
@@ -327,14 +350,17 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const scheduled = sender.schedule !== undefined;
   const byTimes = isRecord(sender.schedule) && sender.schedule.every === undefined;
   const hideEvery = (mode !== undefined && mode !== 'rounds' && !scheduled) || byTimes;
-  const ownFields = named ? flowFields.map((f) => (f.name === 'from.schedule.every' && hideEvery ? { ...f, hidden: true as const } : picked(f, 'in', adapter))) : flowFields;
-  const settings: StepForm = { path: [], settings: settingsOf(ownFields), values: flow };
   const found = new Set(problems.map((p) => pointer(p.path)));
   problems.push(...checkFields(texts, flowFields, flow, []).filter((p) => !found.has(pointer(p.path))));
   const titleProblem = typeof flow.title === 'string' && flow.title !== '' ? titleRule(flow.title) : null;
   if (titleProblem !== null && !found.has(pointer(['title']))) problems.push({ path: ['title'], message: t(`flows.view.title.${titleProblem}`, { max: MAX_TITLE }) });
-  if (mode === 'rounds' && !scheduled) problems.push({ path: ['from', 'schedule', 'every'], message: t('flows.view.schedule.required', { adapter }) });
-  if (mode !== undefined && mode !== 'rounds' && scheduled) problems.push({ path: ['from', 'schedule'], message: t('flows.view.schedule.refused', { adapter }) });
+  if (mode === 'rounds' && !scheduled) problems.push({ path: ['from', 'schedule', 'every'], message: t('flows.view.schedule.required', { adapter: title(adapter!) }) });
+  if (mode !== undefined && mode !== 'rounds' && scheduled) problems.push({ path: ['from', 'schedule'], message: t('flows.view.schedule.refused', { adapter: title(adapter!) }) });
+  const senderSettings = named ? adapterSettings(sender, ['from'], 'in', flowFields.find((f) => f.name === 'from.settings')!) : undefined;
+  const ownFields = named
+    ? flowFields.flatMap((f) => (f.name === 'from.settings' ? senderSettings!.fields : [f.name === 'from.schedule.every' && hideEvery ? { ...f, hidden: true as const } : picked(f, 'in', adapter)]))
+    : flowFields;
+  const settings: StepForm = { path: [], settings: settingsOf(ownFields), values: flow, ...(senderSettings?.strays === undefined ? {} : { strays: senderSettings.strays }) };
   if (named) checkNamed(sender, ['from'], 'in');
   const endpointOf = (id: unknown) => (typeof id === 'string' ? context.endpoints.find((e) => e.id === id) : undefined);
 
@@ -378,7 +404,9 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       problems.push(...checkStep(texts, settings, values, entry.path, false, builtIn.check));
       if (builtIn === NAMED_TO) {
         checkNamed(values, entry.path, 'out');
-        return { path: entry.path, settings: { ...settings, fields: settings.fields.map((f) => picked(f, 'out', values.adapter)) }, values };
+        const own = adapterSettings(values, entry.path, 'out', settings.fields.find((f) => f.name === 'settings')!);
+        const fields = settings.fields.flatMap((f) => (f.name === 'settings' ? own.fields : [picked(f, 'out', values.adapter)]));
+        return { path: entry.path, settings: { ...settings, fields }, values, ...(own.strays === undefined ? {} : { strays: own.strays }) };
       }
       return { path: entry.path, settings, values };
     }
@@ -492,8 +520,14 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         const address = value.adapter === 'direct' && typeof settings.address === 'string' ? settings.address : undefined;
         const call = address === undefined ? { flow: undefined } : servedFlow(address, path);
         const connection = typeof value.connection === 'string' ? connectionOf(value.connection) : undefined;
-        const detail = connection !== undefined ? `${connection} · ${String(value.adapter ?? '?')}` : address === undefined ? value.adapter : `direct · ${address}`;
-        const n = node({ ...base, ...(typeof detail === 'string' ? { detail: cut(detail) } : {}), ...(connection === undefined ? {} : { connection }) });
+        const adapterName = typeof value.adapter === 'string' ? title(value.adapter) : undefined;
+        const detail = connection !== undefined ? `${connection} · ${adapterName ?? '?'}` : address === undefined ? adapterName : `${title('direct')} · ${address}`;
+        const n = node({
+          ...base,
+          ...(typeof detail === 'string' ? { detail: cut(detail) } : {}),
+          ...(connection === undefined ? {} : { connection }),
+          ...(adapterName === undefined ? {} : { adapter: adapterName }),
+        });
         blocks.push(call.flow === undefined ? { kind: 'node', node: n } : { kind: 'beside', main: n, side: calls(n, call.flow, path, parent) });
         into = [{ from: n.id, kind: 'next' }];
         continue;
@@ -599,8 +633,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     id: pointer(['from']),
     kind: 'from',
     path: ['from'],
-    label: named ? fromLabel(from, connectionOf) ?? t('flows.view.noSender') : typeof from.endpoint === 'string' ? from.endpoint : t('flows.view.noFrom'),
-    ...(named ? fromDetail(from) : inbound === undefined ? {} : { detail: arrival(inbound), opens: { endpoint: inbound.path } }),
+    label: named ? fromLabel(from, connectionOf, title) ?? t('flows.view.noSender') : typeof from.endpoint === 'string' ? from.endpoint : t('flows.view.noFrom'),
+    ...(named ? fromDetail(from, title) : inbound === undefined ? {} : { detail: arrival(inbound), opens: { endpoint: inbound.path } }),
     ...SIZE.from,
   });
   const main = lists.find((l) => l.owner === null && l.path.length === 1);
@@ -658,17 +692,23 @@ function fieldAt(fields: StepField[], rest: Path, texts: Texts): string | undefi
   return keys.length === 0 ? undefined : keys.join('.');
 }
 
-/** The label of a sender of schemaVersion 2: the connection it polls, by the name `connectionOf` gives it, else its adapter. */
-function fromLabel(from: Record<string, unknown>, connectionOf: (key: string) => string): string | undefined {
+/**
+ * The label of a sender of schemaVersion 2: the connection it polls, by the name `connectionOf` gives it, else its
+ * adapter, by the name `title` gives it.
+ */
+function fromLabel(from: Record<string, unknown>, connectionOf: (key: string) => string, title: (scheme: string) => string): string | undefined {
   if (typeof from.connection === 'string') return connectionOf(from.connection);
-  return typeof from.adapter === 'string' ? from.adapter : undefined;
+  return typeof from.adapter === 'string' ? title(from.adapter) : undefined;
 }
 
-/** The detail of a sender of schemaVersion 2: its adapter beside its connection, or the address a sender without one serves. */
-function fromDetail(from: Record<string, unknown>): { detail?: string } {
+/**
+ * The detail of a sender of schemaVersion 2: its adapter, by the name `title` gives it, beside its connection, or the
+ * address a sender without one serves.
+ */
+function fromDetail(from: Record<string, unknown>, title: (scheme: string) => string): { detail?: string } {
   const address = isRecord(from.settings) && typeof from.settings.address === 'string' ? from.settings.address : undefined;
-  if (typeof from.connection === 'string') return typeof from.adapter === 'string' ? { detail: from.adapter } : {};
-  if (typeof from.adapter === 'string' && address !== undefined) return { detail: cut(`${from.adapter} · ${address}`) };
+  if (typeof from.connection === 'string') return typeof from.adapter === 'string' ? { detail: title(from.adapter) } : {};
+  if (typeof from.adapter === 'string' && address !== undefined) return { detail: cut(`${title(from.adapter)} · ${address}`) };
   return {};
 }
 
