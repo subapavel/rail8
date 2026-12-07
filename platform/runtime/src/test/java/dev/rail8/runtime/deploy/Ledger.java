@@ -1,16 +1,23 @@
 package dev.rail8.runtime.deploy;
 
+import dev.rail8.api.Secret;
 import dev.rail8.core.audit.Actor;
+import dev.rail8.core.node.Inputs;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import io.vertx.core.Promise;
+import org.jspecify.annotations.Nullable;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * A {@link DeploymentStore} at the SPI boundary of {@code Deployments} (P1-09c3a test fixture): an {@link InMemoryDeploymentStore}
@@ -26,7 +33,7 @@ import java.util.function.Consumer;
  */
 final class Ledger implements DeploymentStore {
 
-    private final InMemoryDeploymentStore rows = new InMemoryDeploymentStore();
+    private final InMemoryDeploymentStore rows;
     private final List<DeploymentRecord> saves = new CopyOnWriteArrayList<>();
     private final List<Hold> holds = new CopyOnWriteArrayList<>();
     private final Consumer<String> trace;
@@ -41,7 +48,13 @@ final class Ledger implements DeploymentStore {
     private volatile boolean failNextListing;
 
     Ledger(Consumer<String> trace) {
+        this(trace, new InMemoryDeploymentStore());
+    }
+
+    /** A ledger over {@code rows}: a pool's store, whose systems, uses and rows of exclusive inputs its saves write as well. */
+    Ledger(Consumer<String> trace, InMemoryDeploymentStore rows) {
         this.trace = Objects.requireNonNull(trace, "trace");
+        this.rows = Objects.requireNonNull(rows, "rows");
     }
 
     /** A save held at its call until {@link #release} or {@link #fail}; {@link #reached} counts down at the call. */
@@ -183,6 +196,21 @@ final class Ledger implements DeploymentStore {
     }
 
     @Override
+    public Future<List<DeployedSystem>> systems() {
+        return rows.systems();
+    }
+
+    @Override
+    public Future<List<ConnectionUse>> connectionUses() {
+        return rows.connectionUses();
+    }
+
+    @Override
+    public Future<Boolean> ensureInput(String name, String content, Inputs.Placed input) {
+        return rows.ensureInput(name, content, input);
+    }
+
+    @Override
     public Future<Optional<PoolLock>> lock() {
         return rows.lock().map(held -> held.map(Traced::new));
     }
@@ -230,7 +258,33 @@ final class Ledger implements DeploymentStore {
         }
 
         @Override
+        public Future<List<DeployedSystem>> systems() {
+            return lock.systems();
+        }
+
+        @Override
+        public Future<List<ConnectionUse>> connectionUses() {
+            return lock.connectionUses();
+        }
+
+        @Override
+        public Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place) {
+            return lock.barrier(flow, revision, place);
+        }
+
+        @Override
         public Future<Long> save(DeploymentRecord record, Actor by, JsonObject detail) {
+            return saved(record, () -> lock.save(record, by, detail));
+        }
+
+        @Override
+        public Future<Long> save(DeploymentRecord record, Map<String, Map<String, Set<Secret.Kind>>> uses, Configuration configuration,
+                                 List<Inputs.Placed> inputs, Actor by, JsonObject detail) {
+            return saved(record, () -> lock.save(record, uses, configuration, inputs, by, detail));
+        }
+
+        /** {@code write}, the save of {@code record}, recorded, traced, and failed or held as told. */
+        private Future<Long> saved(DeploymentRecord record, Supplier<Future<Long>> write) {
             saves.add(record);
             trace.accept("save " + record.name() + " " + record.version());
             Throwable failure = failNext;
@@ -240,9 +294,9 @@ final class Ledger implements DeploymentStore {
             loseNextSave = false;
             Hold held = holdNext;
             holdNext = null;
-            if (held == null) return answered(lock.save(record, by, detail), lost);
+            if (held == null) return answered(write.get(), lost);
             held.reached.countDown();
-            return answered(held.gate.future().compose(v -> lock.save(record, by, detail)), lost);
+            return answered(held.gate.future().compose(v -> write.get()), lost);
         }
 
         @Override
