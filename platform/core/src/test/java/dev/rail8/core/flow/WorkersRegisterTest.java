@@ -41,10 +41,10 @@ class WorkersRegisterTest {
 
     /** The registry's map of started workers by flow, read to see what a stop left in it. */
     @SuppressWarnings("unchecked")
-    Map<String, FlowWorker> registry() throws ReflectiveOperationException {
+    Map<String, List<FlowWorker>> registry() throws ReflectiveOperationException {
         var field = Workers.class.getDeclaredField("started");
         field.setAccessible(true);
-        return (Map<String, FlowWorker>) field.get(w.workers);
+        return (Map<String, List<FlowWorker>>) field.get(w.workers);
     }
 
     static void blocked(Thread t, String what) {
@@ -57,7 +57,7 @@ class WorkersRegisterTest {
      */
     @Test
     void aStopOverlappingTheStartWaitsForTheRegistrationAndRemovesIt() throws Exception {
-        Map<String, FlowWorker> registry = registry();
+        Map<String, List<FlowWorker>> registry = registry();
         FlowWorker worker = worker(w.rt.runtime());
         int before = w.rt.timer().pending();
         CountDownLatch held = new CountDownLatch(1);
