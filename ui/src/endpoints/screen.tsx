@@ -57,6 +57,7 @@ export function flowTab(flows: FlowsApi, endpoints: EndpointsApi, path: string, 
   const guardClose = (next: UnsavedChanges | null) => {
     guard = next;
   };
+  const componentTexts = (scheme: string, language: string) => endpoints.texts(scheme, language);
   return {
     id: `flow:${path}`,
     title: id,
@@ -70,7 +71,7 @@ export function flowTab(flows: FlowsApi, endpoints: EndpointsApi, path: string, 
         openEndpoint={(file) => open(endpointTab(endpoints, file, idOf(file)))}
         openFlow={(file) => open(flowTab(flows, endpoints, file, idOf(file)))}
         createEndpoint={(file, text) => endpoints.create(file, text)}
-        componentTexts={(scheme, language) => endpoints.texts(scheme, language)}
+        componentTexts={componentTexts}
         guardClose={guardClose}
       />
     ),
