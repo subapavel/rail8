@@ -1,5 +1,5 @@
-import { currentLanguage, textsIn } from '../language';
-import { refusalText } from '../refusal';
+import { currentLanguage, msg, textsIn, type Message } from '../language';
+import { ownRefusalText, refusalOf, refusalText } from '../refusal';
 import { uiFetch } from '../session';
 
 /**
@@ -55,11 +55,91 @@ export interface SystemList {
   systems: SystemEntry[];
 }
 
-/** What the Systems screen asks of the node. */
+/** A kind of object of the environment's configuration that has a name. */
+export type NamedKind = 'partner' | 'system' | 'connection';
+
+/** An object of the configuration as a write needs it: its etag, which a write states as `expect`, and its name and description, null for one the environment lacks. */
+export interface NamedObject {
+  etag: string;
+  name: string | null;
+  description: string | null;
+}
+
+/**
+ * A change of an object's name and description, and of a system's partner by its key, null for none; a change without
+ * `partner` leaves it as it is.
+ */
+export interface Naming {
+  expect: string;
+  name: string;
+  description: string | null;
+  partner?: string | null;
+}
+
+/** A refusal of the node: its HTTP status, its code, its body, and its text in the UI's words, which name no key. */
+export class SystemsError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | undefined,
+    message: string,
+    readonly body: unknown,
+  ) {
+    super(message);
+    this.name = 'SystemsError';
+  }
+}
+
+/** What the Systems and Partners screens ask of the node. Every write rejects with a {@link SystemsError} when the node refuses it. */
 export interface SystemsApi {
   /** Every system of the environment with its connections; rejects with the node's reason when it refuses. */
   list(): Promise<SystemList>;
+  /** The object `key` of `kind` as a write needs it; one the environment lacks has a name of null and the etag a write that creates it states. */
+  read(kind: NamedKind, key: string): Promise<NamedObject>;
+  /** Creates a partner; the node makes its key from its name. */
+  createPartner(partner: { name: string; description: string | null }): Promise<void>;
+  /** Renames, describes, and for a system moves, the object `key` of `kind`. */
+  name(kind: NamedKind, key: string, naming: Naming): Promise<void>;
+  /** Creates the system `key` that a flow uses and the environment lacks, as a draft with its name and instance name. */
+  saveSystem(key: string, draft: { expect: string; name: string; instanceName: string }): Promise<void>;
+  /** Creates the connection `key` that a flow uses and the environment lacks, as a draft of its adapter with its name and no value yet. */
+  saveConnection(key: string, draft: { expect: string; name: string; adapter: string }): Promise<void>;
 }
+
+/**
+ * The UI's words for the refusals of the configuration's writes, by code, where the shared words would name a key or
+ * another kind of object; the screens word `system-in-use` themselves, with the flows' titles.
+ */
+const WORDS: Readonly<Record<string, Message>> = {
+  changed: msg('systems.refusal.changed'),
+  invalid: msg('systems.refusal.invalid'),
+  'not-found': msg('systems.refusal.notFound'),
+};
+
+/** The UI's words for the refusal `body` of status `status`: never the node's English, which names keys. */
+function refusalWords(status: number, body: unknown): string {
+  const texts = textsIn(currentLanguage());
+  const code = refusalOf(body).code;
+  return (
+    ownRefusalText(body, WORDS) ?? (code === undefined ? texts.t('frame.node.answered', { status }) : texts.t('systems.refusal.other', { code }))
+  );
+}
+
+/** What a POST of `body` to `path` answers; rejects with a {@link SystemsError} when the node refuses. */
+async function post(send: typeof fetch, path: string, body: unknown): Promise<unknown> {
+  const res = await send(path, {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const answer = await res.json().catch(() => undefined);
+  if (!res.ok) throw new SystemsError(res.status, refusalOf(answer).code, refusalWords(res.status, answer), answer);
+  return answer;
+}
+
+/** The route of the objects of `kind`. */
+const base = (kind: NamedKind) => `/admin/config/${kind}s`;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The systems of the node's admin API, through `send`, the page's `fetch` by default. */
 export function httpSystemsApi(send: typeof fetch = uiFetch): SystemsApi {
@@ -74,6 +154,29 @@ export function httpSystemsApi(send: typeof fetch = uiFetch): SystemsApi {
         // no JSON
       }
       throw new Error(refusalText(body) ?? textsIn(currentLanguage()).t('frame.node.answered', { status: res.status }));
+    },
+    read: async (kind, key) => {
+      const res = await send(`${base(kind)}/${key}`, { headers: { accept: 'application/json' } });
+      const answer: unknown = await res.json().catch(() => undefined);
+      const object = res.ok ? answer : res.status === 404 && isRecord(answer) ? answer.object : undefined;
+      if (!isRecord(object) || typeof object.etag !== 'string') throw new SystemsError(res.status, refusalOf(answer).code, refusalWords(res.status, answer), answer);
+      return {
+        etag: object.etag,
+        name: typeof object.name === 'string' ? object.name : null,
+        description: typeof object.description === 'string' ? object.description : null,
+      };
+    },
+    createPartner: async (partner) => {
+      await post(send, `${base('partner')}/-/create`, partner);
+    },
+    name: async (kind, key, naming) => {
+      await post(send, `${base(kind)}/${key}/-/name`, naming);
+    },
+    saveSystem: async (key, draft) => {
+      await post(send, `${base('system')}/${key}/-/save`, draft);
+    },
+    saveConnection: async (key, draft) => {
+      await post(send, `${base('connection')}/${key}/-/save`, { ...draft, values: {} });
     },
   };
 }
