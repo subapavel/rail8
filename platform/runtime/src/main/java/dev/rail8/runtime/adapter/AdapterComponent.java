@@ -42,6 +42,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -145,9 +146,17 @@ public final class AdapterComponent implements Component {
      */
     @Override
     public Consumer consumer(Inbound in, Function<Envelope, Future<Ack>> handler) {
+        return consumer(in, handler, () -> true);
+    }
+
+    /**
+     * {@link #consumer(Inbound, Function)} for a flow an install brings: its input is shut, refusing every arrival
+     * {@code BUSY}, until {@code opened} answers true, which it asks only while shut ({@link NativeInput}).
+     */
+    public Consumer consumer(Inbound in, Function<Envelope, Future<Ack>> handler, BooleanSupplier opened) {
         ReceiveSide side = receive();
         NativeInput input = new NativeInput(scope, in.flow() + "/from", in.flow(), in.maxBodyBytes(), values(in), side.presentedKinds(), handler,
-                LateBlobStore.resolved(blobs), ids, side.mode());
+                LateBlobStore.resolved(blobs), ids, side.mode(), opened);
         return new NativeConsumer(description.type(), (Receives) adapter, input);
     }
 
