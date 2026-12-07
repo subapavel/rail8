@@ -6,6 +6,7 @@ import dev.rail8.testkit.FakeTimer;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.pgclient.PgBuilder;
+import io.vertx.pgclient.PgConnectOptions;
 import io.vertx.pgclient.PgConnection;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
@@ -14,6 +15,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
@@ -78,12 +82,20 @@ class PgConnectTest {
     @Test
     void anAttemptTheServerRefusesFails() throws Exception {
         FakeClock clock = FakeClock.at(Instant.parse("2030-01-01T00:00:00Z"));
-        SilentServer server = SilentServer.start();
-        var options = server.options();
-        server.close();
-        Future<PgConnection> opening = PgConnect.open(vertx, options, new FakeTimer(clock), BOUND);
-        Throwable failure = assertThrows(Exception.class, () -> opening.await(DEADLINE_SECONDS, TimeUnit.SECONDS));
-        assertFalse(failure instanceof TimeoutException, "the refusal is the failure, not the bound: " + failure);
+        // A socket bound to the port and not listening keeps the port taken while the kernel refuses every connection to it. A
+        // closed listener's port would be free, and a listener of another process could take it and accept the attempt.
+        try (Socket taken = new Socket()) {
+            taken.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+            PgConnectOptions options = new PgConnectOptions()
+                    .setHost(taken.getLocalAddress().getHostAddress())
+                    .setPort(taken.getLocalPort())
+                    .setDatabase("refused")
+                    .setUser("refused")
+                    .setPassword("refused");
+            Future<PgConnection> opening = PgConnect.open(vertx, options, new FakeTimer(clock), BOUND);
+            Throwable failure = assertThrows(Exception.class, () -> opening.await(DEADLINE_SECONDS, TimeUnit.SECONDS));
+            assertFalse(failure instanceof TimeoutException, "the refusal is the failure, not the bound: " + failure);
+        }
     }
 
     @Test
