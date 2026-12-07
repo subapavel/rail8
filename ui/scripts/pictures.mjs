@@ -58,6 +58,8 @@ const emptyAs = (scene) => (page) => page.goto(`${page.url().split('?')[0]}?sess
 const counting = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?counts=${answer}`);
 /** Opens the expander `name` of the recorded text of the failure the message's alert shows. */
 const detail = (name) => (page) => shown(page).getByRole('alert').getByRole('button', { name, exact: true }).click();
+/** Opens the page again over a working folder whose invoice files and invoice-out flow have settings that are not finished. */
+const unfinished = (page) => page.goto(`${page.url().split('?')[0]}?settings=unfinished`);
 /** Opens the page again over a node that refuses every deploy for a flow that did not start. */
 const refusing = (page) => page.goto(`${page.url().split('?')[0]}?deploy=refused`);
 /** Opens the page again with Home over a node that `answer` (empty or loading) describes. */
@@ -258,6 +260,8 @@ const SCENES = {
   'endpoint-http-out-cs': [...endpointOf('erp-out'), speak('Čeština')],
   'endpoint-sftp-in-cs': [...endpointOf('invoice-files'), speak('Čeština')],
   'endpoint-sftp-in-polling-cs': [...endpointOf('invoice-files'), tab('Polling'), speak('Čeština')],
+  'endpoint-problems': [unfinished, ...endpointOf('invoice-files'), tab('Polling')],
+  'endpoint-problems-cs': [unfinished, ...endpointOf('invoice-files'), tab('Polling'), speak('Čeština')],
   flow: orders,
   'flow-named': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out')],
   'flow-named-problems': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Show the problems')],
@@ -269,6 +273,10 @@ const SCENES = {
     (page) => page.getByRole('textbox', { name: 'Rounds every', exact: true }).scrollIntoViewIfNeeded()],
   'flow-named-edit-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Upravit'), press('Prohlédnout Billing › SFTP outbox'), press('Maximalizovat vlastnosti'),
     (page) => page.getByRole('textbox', { name: 'Kola každých', exact: true }).scrollIntoViewIfNeeded()],
+  'flow-sender-problems': [unfinished, menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Inspect Billing › SFTP outbox'), press('Maximize properties'),
+    (page) => page.getByText('must be one of', { exact: false }).first().scrollIntoViewIfNeeded()],
+  'flow-sender-problems-cs': [unfinished, menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Prohlédnout Billing › SFTP outbox'), press('Maximalizovat vlastnosti'),
+    (page) => page.getByText('musí být jedna z hodnot', { exact: false }).first().scrollIntoViewIfNeeded()],
   'flow-adapter-send': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Inspect partner'), press('Maximize properties')],
   'flow-adapter-send-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Upravit'), press('Prohlédnout partner'), press('Maximalizovat vlastnosti')],
   'flow-connections': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Inspect partner'),
