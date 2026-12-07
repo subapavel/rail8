@@ -18,8 +18,51 @@ describe('the context of a flow of schemaVersion 2', () => {
         { path: 'demo/flows/orders.yaml', id: 'orders', mode: 'sync', address: '/orders' },
         { path: 'demo/flows/inbox.yaml', id: 'inbox', mode: 'sync' },
       ],
+      packageSystems: [{ key: 'billing', connections: [{ key: 'billing/sftp', adapter: 'sftp' }] }],
       partial: false,
     });
+  });
+});
+
+describe("the systems of a flow's package", () => {
+  const system = (body: string) => `schemaVersion: 1\nkind: system\n${body}`;
+  it('gives the systems the files of its own package define, with their keys, connections, adapters and descriptions, and none of another package', () => {
+    const survey = surveyOf([
+      { path: 'demo/package.yaml', text: 'schemaVersion: 1\nkind: package\nname: demo\nversion: 0.1.0\n' },
+      { path: 'demo/flows/orders.yaml', text: flow('orders', '{ adapter: direct, settings: { address: /orders } }') },
+      {
+        path: 'demo/systems/acme-erp.yaml',
+        text: system('partner: acme\nname: erp\ndescription: The ERP.\nconnections:\n  rest: { adapter: http, description: Its API. }\n  files: { adapter: sftp }\n'),
+      },
+      { path: 'demo/other/billing.yml', text: system('name: billing\n') },
+      { path: 'other/package.yaml', text: 'schemaVersion: 1\nkind: package\nname: other\nversion: 0.1.0\n' },
+      { path: 'other/systems/shop.yaml', text: system('name: shop\nconnections:\n  rest: { adapter: http }\n') },
+    ]);
+    const context = contextOf(survey, 'demo/flows/orders.yaml', false);
+    expect(context.packageSystems).toEqual([
+      {
+        key: 'acme/erp',
+        description: 'The ERP.',
+        connections: [
+          { key: 'acme/erp/rest', adapter: 'http', description: 'Its API.' },
+          { key: 'acme/erp/files', adapter: 'sftp' },
+        ],
+      },
+      { key: 'billing', connections: [] },
+    ]);
+    expect(context.partial).toBe(false);
+  });
+
+  it('counts a system file that cannot be read as a file of the package not read, and leaves it out', () => {
+    const survey = surveyOf([
+      { path: 'demo/package.yaml', text: 'schemaVersion: 1\nkind: package\nname: demo\nversion: 0.1.0\n' },
+      { path: 'demo/flows/orders.yaml', text: flow('orders', '{ adapter: direct, settings: { address: /orders } }') },
+      { path: 'demo/systems/broken.yaml', text: system('name: [unclosed\n') },
+      { path: 'demo/systems/nameless.yaml', text: system('connections: {}\n') },
+    ]);
+    const context = contextOf(survey, 'demo/flows/orders.yaml', false);
+    expect(context.packageSystems).toEqual([]);
+    expect(context.partial).toBe(true);
   });
 });
 

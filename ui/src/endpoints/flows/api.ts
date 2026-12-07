@@ -99,8 +99,8 @@ export function httpFlowsApi(send: typeof fetch = uiFetch): FlowsApi {
     },
     async readUnder(folder) {
       const { flows, packages } = (await (await call(`/files/flows?folder=${encodeURIComponent(folder)}`)).json()) as FlowsUnder;
-      return packages.flatMap(({ endpoints, partial, files }) => {
-        const context = { endpoints, flows, partial };
+      return packages.flatMap(({ endpoints, packageSystems, partial, files }) => {
+        const context = { endpoints, flows, packageSystems, partial };
         return files.map((file) => ({ ...file, context }));
       });
     },

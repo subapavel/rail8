@@ -58,6 +58,7 @@ const context: FlowFile['context'] = {
     { path: 'demo/flows/order.yaml', id: 'order', title: 'Order intake', mode: 'at-least-once', address: '/orders' },
     { path: 'demo/flows/payment.yaml', id: 'payment', title: 'Payment run', mode: 'sync', address: '/payments' },
   ],
+  packageSystems: [],
   partial: false,
 };
 
@@ -771,6 +772,54 @@ steps:
     // the step that sends names its connection the same way
     await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('title', 'partner\nerp (acme) › rest · HTTP');
     expect(systems).toHaveBeenCalled();
+  });
+
+  test("a step that sends picks its connection among the node's and those of the flow's package, each named with where it comes from and its state", async () => {
+    const named = `schemaVersion: 2
+kind: flow
+title: Invoice
+id: invoice
+version: 0.2.0
+from: { adapter: http }
+delivery: { mode: at-least-once }
+limits: { maxBodyBytes: 1048576 }
+steps:
+  - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
+`;
+    const systems = vi.fn(async () => [
+      { key: 'acme/erp', name: 'ERP', partner: { key: 'acme', name: 'ACME' }, connections: [{ key: 'acme/erp/rest', name: 'Invoices', adapter: 'http', state: 'set' }] },
+      { key: 'crm', name: 'CRM', partner: null, connections: [{ key: 'crm/api', name: 'API', adapter: 'http', state: 'mocked' }] },
+    ]);
+    const ingress = vi.fn(async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http'], out: ['http'] } }));
+    const flows = fakeFlows({ 'demo/flows/invoice.yaml': named }, { systems, ingress });
+    const read = flows.read;
+    const packageSystems = [
+      { key: 'acme/erp', description: 'The ERP.', connections: [{ key: 'acme/erp/rest', adapter: 'http', description: 'Its API.' }] },
+      { key: 'shop', description: 'Our web shop', connections: [{ key: 'shop/orders', adapter: 'http', description: 'Its order API' }] },
+    ];
+    flows.read = vi.fn(async (path: string) => {
+      const stored = await read(path);
+      return { ...stored, file: { ...stored.file, context: { ...stored.file.context, packageSystems } } };
+    });
+    await open(flows);
+    await button('Edit').click();
+    await canvas().getByRole('button', { name: 'Inspect partner' }).click();
+    const connection = page.getByRole('combobox', { name: 'Receiver connection', exact: true });
+    await connection.click();
+    const list = page.getByRole('listbox');
+    await opened(list.getByRole('option', { name: 'Our web shop › Its order API', exact: true }));
+    const option = (name: string) => list.getByRole('option', { name, exact: true });
+    await expect.element(option('Our web shop › Its order API')).toHaveAccessibleDescription('This package · Not set in this environment');
+    await expect.element(option('Our web shop › Its order API').getByText('This package · Not set in this environment', { exact: true })).toBeVisible();
+    await expect.element(option('ERP (ACME) › Invoices')).toHaveAccessibleDescription('This package · Set in this environment');
+    await expect.element(option('CRM › API')).toHaveAccessibleDescription('Known to the node · Mocked in this environment');
+    expect(list.getByRole('option').elements()).toHaveLength(3);
+    expect(document.body.textContent).not.toMatch(/shop\/orders|crm\/api|acme\/erp\/rest/);
+    await list.getByRole('option', { name: 'Our web shop › Its order API', exact: true }).click();
+    await expect.element(page.getByRole('region', { name: 'Flow properties' }).getByTitle('Our web shop › Its order API', { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/^\d+ problems?$/)).not.toBeInTheDocument();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(named.replace('connection: acme/erp/rest', 'connection: shop/orders'));
   });
 
   describe("the settings of a flow's adapters", () => {

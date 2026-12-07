@@ -1,3 +1,4 @@
+import { parse } from 'yaml';
 import { readFlow, saysFlow } from '../flows/flowYaml.ts';
 import { EndpointFileError, readEndpoint } from './endpointYaml.ts';
 
@@ -11,12 +12,49 @@ export type FlowItem = { path: string; id: string } | { path: string; problem: s
  * `flows` are every flow of the working folder, with the `title` people choose it by when it has one; `address` the one
  * their inbound `direct` endpoint serves, or their `direct` sender of schemaVersion 2. `partial` is
  * true when the walk stopped at its limit or a file of the package could not be read, so that what is not found may still
- * exist.
+ * exist. `packageSystems` are the systems the files of the flow's package define (`kind: system`), in the order of their
+ * paths, each by its key with its description and its connections, each by its key with its adapter and description.
  */
 export interface FlowContext {
   endpoints: { id: string; path: string; scheme: string; direction: 'in' | 'out'; address?: string; overlaid?: true; addressIn?: Record<string, unknown> }[];
   flows: { path: string; id: string; title?: string; mode?: 'sync' | 'at-least-once' | 'at-most-once'; address?: string }[];
+  packageSystems: PackageSystem[];
   partial: boolean;
+}
+
+/** A system a file of a package defines: its key, `<name>` or `<partner>/<name>`, its description, and its connections. */
+export interface PackageSystem {
+  key: string;
+  description?: string;
+  connections: { key: string; adapter: string; description?: string }[];
+}
+
+/** Whether `text` says, on a line of its own, that it is a system file. */
+const saysSystem = (text: string) => /^kind:\s*["']?system["']?\s*(#.*)?$/m.test(text);
+
+/**
+ * The system `text` defines, as {@link PackageSystem}: null when it is no system file, undefined when it says it is one
+ * but cannot be read, or names no name, or a connection without an adapter.
+ */
+function readSystem(text: string): PackageSystem | null | undefined {
+  if (!saysSystem(text)) return null;
+  let value: unknown;
+  try {
+    value = parse(text, { prettyErrors: false, logLevel: 'error' });
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(value) || value.kind !== 'system') return null;
+  if (typeof value.name !== 'string' || (value.partner !== undefined && typeof value.partner !== 'string')) return undefined;
+  const key = value.partner === undefined ? value.name : `${value.partner}/${value.name}`;
+  const own = value.connections ?? {};
+  if (!isRecord(own)) return undefined;
+  const connections: PackageSystem['connections'] = [];
+  for (const [name, connection] of Object.entries(own)) {
+    if (!isRecord(connection) || typeof connection.adapter !== 'string') return undefined;
+    connections.push({ key: `${key}/${name}`, adapter: connection.adapter, ...(typeof connection.description === 'string' ? { description: connection.description } : {}) });
+  }
+  return { key, ...(typeof value.description === 'string' ? { description: value.description } : {}), connections };
 }
 
 const MODES = new Set(['sync', 'at-least-once', 'at-most-once']);
@@ -31,6 +69,7 @@ export interface Survey {
   /** Each flow: the endpoint it takes from, or the direct address a sender of schemaVersion 2 serves. */
   flows: { item: FlowItem; title?: string; from?: string; serves?: string; mode?: string; pkg: string }[];
   endpoints: { entry: FlowContext['endpoints'][number]; pkg: string }[];
+  systems: { system: PackageSystem; pkg: string }[];
   unreadable: Set<string>;
   /** The package folder of `path`: the nearest folder above it that holds `package.yaml`, else ''. */
   packageOf(path: string): string;
@@ -46,6 +85,7 @@ export function surveyOf(files: readonly { path: string; text: string }[]): Surv
   };
   const flows: Survey['flows'] = [];
   const endpoints: Survey['endpoints'] = [];
+  const systems: Survey['systems'] = [];
   const unreadable = new Set<string>();
   for (const { path, text } of files) {
     const pkg = packageOf(path);
@@ -64,6 +104,12 @@ export function surveyOf(files: readonly { path: string; text: string }[]): Surv
       if (saysFlow(text)) flows.push({ item: { path, problem: read.message }, pkg });
       continue;
     }
+    const system = readSystem(text);
+    if (system === undefined) unreadable.add(pkg);
+    if (system !== null) {
+      if (system !== undefined) systems.push({ system, pkg });
+      continue;
+    }
     try {
       const doc = readEndpoint(text);
       if (doc === null) continue;
@@ -76,15 +122,15 @@ export function surveyOf(files: readonly { path: string; text: string }[]): Surv
       unreadable.add(pkg);
     }
   }
-  return { flows, endpoints, unreadable, packageOf };
+  return { flows, endpoints, systems, unreadable, packageOf };
 }
 
 /**
- * The context of the flow at `path` in `survey`: the endpoints of its package, and every flow of the survey with the
- * address its inbound `direct` endpoint serves. `truncated` says the files were not all read.
+ * The context of the flow at `path` in `survey`: the endpoints and systems of its package, and every flow of the survey
+ * with the address its inbound `direct` endpoint serves. `truncated` says the files were not all read.
  */
 export function contextOf(survey: Survey, path: string, truncated: boolean): FlowContext {
-  const { flows, endpoints, unreadable, packageOf } = survey;
+  const { flows, endpoints, systems, unreadable, packageOf } = survey;
   const pkg = packageOf(path);
   const served = (f: Survey['flows'][number]) =>
     endpoints.find((e) => e.pkg === f.pkg && e.entry.id === f.from && e.entry.scheme === 'direct' && e.entry.direction === 'in')?.entry;
@@ -104,6 +150,7 @@ export function contextOf(survey: Survey, path: string, truncated: boolean): Flo
         },
       ];
     }),
+    packageSystems: systems.filter((s) => s.pkg === pkg).map((s) => s.system),
     partial: truncated || unreadable.has(pkg),
   };
 }

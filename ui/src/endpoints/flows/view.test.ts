@@ -267,6 +267,46 @@ describe('view of a file it cannot draw', () => {
     expect(every("{ adapter: tick, schedule: { at: ['06:00'], zone: Europe/Prague } }", demo), 'a schedule by its times, without the node').toMatchObject({ hidden: true });
   });
 
+  it("offers the connections of the node and of the flow's package by name, each with where it comes from and its state in this environment", () => {
+    const flow = `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: http }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, name: a, adapter: http, connection: acme/erp/rest }\n  - { type: to, name: b, adapter: sftp, connection: billing/sftp }\n`;
+    const systems = [
+      { key: 'acme/erp', name: 'ERP', partner: { key: 'acme', name: 'ACME' }, connections: [{ key: 'acme/erp/rest', name: 'Invoices', adapter: 'http', state: 'set' }] },
+      { key: 'shop', name: 'Shop', partner: null, connections: [{ key: 'shop/rest', name: 'Orders', adapter: 'http', state: 'stopped' }] },
+      { key: 'billing', name: 'Billing', partner: null, connections: [{ key: 'billing/sftp', name: 'Outbox', adapter: 'ftp', state: 'mocked' }] },
+    ];
+    const packageSystems = [
+      { key: 'acme/erp', description: 'The ERP.', connections: [{ key: 'acme/erp/rest', adapter: 'http', description: 'Its API.' }] },
+      { key: 'globex/erp', description: 'The foreign ERP.', connections: [{ key: 'globex/erp/rest', adapter: 'http', description: 'Its invoice API.' }, { key: 'globex/erp/files', adapter: 'sftp' }] },
+      { key: 'billing', connections: [{ key: 'billing/sftp', adapter: 'sftp' }] },
+    ];
+    const drawn = view(flow, { ...demo, systems, packageSystems }, en);
+    const field = (id: string) => drawn.nodes.find((n) => n.id === id)!.form!.settings.fields.find((f) => f.name === 'connection') as StepField & { choices: string[]; choiceLabels: Record<string, string>; choiceNotes: Record<string, string> };
+    const http = field('/steps/0');
+    expect(http.choices.map((c) => http.choiceLabels[c])).toEqual(['ERP (ACME) › Invoices', 'Shop › Orders', 'The foreign ERP. › Its invoice API.']);
+    expect(http.choices.map((c) => http.choiceNotes[c])).toEqual([
+      'This package · Set in this environment',
+      'Known to the node · Stopped in this environment',
+      'This package · Not set in this environment',
+    ]);
+    // the package's adapter counts for a connection it defines: the deploy checks the flow against it
+    const sftp = field('/steps/1');
+    expect(sftp.choices.map((c) => sftp.choiceLabels[c])).toEqual(['Billing › Outbox', 'The foreign ERP. › Not set in this environment']);
+    expect(sftp.choices.map((c) => sftp.choiceNotes[c])).toEqual(['This package · Mocked in this environment', 'This package · Not set in this environment']);
+    expect(drawn.problems).toEqual([]);
+    expect(drawn.nodes.find((n) => n.id === '/steps/1')).toMatchObject({ detail: 'Billing › Outbox · SFTP' });
+    // while the node's connections are read, and once they could not be, the package's are offered with no state
+    const reading = view(flow, { ...demo, packageSystems }, en).nodes.find((n) => n.id === '/steps/0')!.form!.settings.fields.find((f) => f.name === 'connection') as StepField & { choices: string[]; choiceNotes: Record<string, string>; pick: object };
+    expect(reading.choices).toEqual(['acme/erp/rest', 'globex/erp/rest']);
+    expect(reading.choiceNotes['globex/erp/rest']).toBe('This package');
+    expect(reading.pick).toEqual({ loading: true });
+    const unread = view(flow, { ...demo, systems: { missing: 'no node' }, packageSystems }, en).nodes.find((n) => n.id === '/steps/0')!.form!.settings.fields.find((f) => f.name === 'connection') as StepField & { choices: string[]; pick: object };
+    expect(unread.choices).toEqual(['acme/erp/rest', 'globex/erp/rest']);
+    expect(unread.pick).toEqual({ none: 'The connections could not be read: no node' });
+    expect(view(flow.replace('connection: billing/sftp', 'connection: globex/erp/rest'), { ...demo, systems, packageSystems }, en).problems).toEqual([
+      { path: ['steps', 1, 'connection'], message: "the connection The foreign ERP. › Its invoice API. is one of the adapter 'HTTP', not of 'SFTP'" },
+    ]);
+  });
+
   it('finds a connection of another adapter, and an adapter that does not connect in the way the flow uses it', () => {
     const flow = (from: string, to: string) =>
       `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;

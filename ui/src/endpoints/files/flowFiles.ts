@@ -49,12 +49,12 @@ export interface FlowFile {
 
 /**
  * What `GET /files/flows?folder=<folder>` answers: every flow of the working folder as each flow file's context holds
- * them, and each package that holds flow files under the folder with its endpoints, whether it is partial, and the
- * text of each of those files.
+ * them, and each package that holds flow files under the folder with its endpoints, its systems, whether it is partial,
+ * and the text of each of those files.
  */
 export interface FlowsUnder {
   flows: FlowContext['flows'];
-  packages: { endpoints: FlowContext['endpoints']; partial: boolean; files: { path: string; text: string }[] }[];
+  packages: { endpoints: FlowContext['endpoints']; packageSystems: FlowContext['packageSystems']; partial: boolean; files: { path: string; text: string }[] }[];
 }
 
 const PREFIX = '/files/flows';
@@ -116,8 +116,8 @@ export function flowFiles(options: FlowFilesOptions) {
       if (!item.path.startsWith(prefix)) continue;
       let held = packages.get(pkg);
       if (held === undefined) {
-        const { endpoints, partial } = contextOf(found, item.path, truncated);
-        held = { endpoints, partial, files: [] };
+        const { endpoints, packageSystems, partial } = contextOf(found, item.path, truncated);
+        held = { endpoints, packageSystems, partial, files: [] };
         packages.set(pkg, held);
       }
       held.files.push({ path: item.path, text: texts.get(item.path) ?? '' });

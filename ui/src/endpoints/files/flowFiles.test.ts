@@ -118,6 +118,8 @@ describe('flowFiles', () => {
   });
 
   it('answers a flow file with its text, its ETag and its context', async () => {
+    await mkdir(join(root, 'demo', 'systems'));
+    await writeFile(join(root, 'demo', 'systems', 'billing.yaml'), 'schemaVersion: 1\nkind: system\nname: billing\nconnections:\n  sftp: { adapter: sftp, description: Its outbox. }\n');
     const answer = await call(`${await serve()}/files/flows/demo/flows/caller.yaml`);
     expect(answer.status).toBe(200);
     expect(answer.etag).toBe(etagOf(caller));
@@ -136,13 +138,16 @@ describe('flowFiles', () => {
           { path: 'demo/flows/caller.yaml', id: 'caller', title: 'Caller', mode: 'sync' },
           { path: 'demo/flows/partner.yml', id: 'partner', title: 'Partner', mode: 'at-least-once', address: '/partner' },
         ],
+        packageSystems: [{ key: 'billing', connections: [{ key: 'billing/sftp', adapter: 'sftp', description: 'Its outbox.' }] }],
         partial: true,
       },
     });
   });
 
-  it('answers the flow files under a folder from one walk: each text in its package with its endpoints, and every flow of the working folder', async () => {
+  it('answers the flow files under a folder from one walk: each text in its package with its endpoints and systems, and every flow of the working folder', async () => {
     await writeFile(join(root, 'other', 'flows', 'far.yaml'), partner.replace('id: partner', 'id: far'));
+    await mkdir(join(root, 'demo', 'systems'));
+    await writeFile(join(root, 'demo', 'systems', 'billing.yaml'), 'schemaVersion: 1\nkind: system\nname: billing\nconnections:\n  sftp: { adapter: sftp }\n');
     const base = await serve();
     const flows = [
       { path: 'demo/flows/caller.yaml', id: 'caller', title: 'Caller', mode: 'sync' },
@@ -161,6 +166,7 @@ describe('flowFiles', () => {
             { id: 'partner-in', path: 'demo/endpoints/partner-in.yaml', scheme: 'direct', direction: 'in', address: '/partner' },
             { id: 'partner-out', path: 'demo/endpoints/partner-out.yaml', scheme: 'direct', direction: 'out', address: '/far', overlaid: true, addressIn: { prod: '/farther' } },
           ],
+          packageSystems: [{ key: 'billing', connections: [{ key: 'billing/sftp', adapter: 'sftp' }] }],
           partial: true,
           files: [
             { path: 'demo/flows/broken.yaml', text: 'kind: flow\nid: [unclosed\n' },
@@ -177,6 +183,7 @@ describe('flowFiles', () => {
       packages: [
         {
           endpoints: [{ id: 'elsewhere', path: 'other/endpoints/elsewhere.yaml', scheme: 'http', direction: 'out' }],
+          packageSystems: [],
           partial: false,
           files: [{ path: 'other/flows/far.yaml', text: partner.replace('id: partner', 'id: far') }],
         },

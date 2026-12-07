@@ -24,7 +24,7 @@ export function routeOf(text: string, context: FlowContext, texts: Texts): Route
   const read = readFlow(text);
   if (!drawn.readable || read.kind !== 'flow') return null;
   const named = read.value.schemaVersion === 2;
-  const connections = connectionLabelsOf(texts, context.systems);
+  const connections = connectionLabelsOf(texts, context.systems, context.packageSystems);
   /**
    * The name of an end: its endpoint in schemaVersion 1; in schemaVersion 2 its connection by its system and its name
    * (by its key while the systems are not read or hold no such connection), else, for a receiver, the title of the flow

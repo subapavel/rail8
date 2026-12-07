@@ -108,6 +108,11 @@ const context: FlowFile['context'] = {
     { path: 'orders/flows/invoices.yaml', id: 'invoices', title: 'Invoices', mode: 'at-least-once' },
     { path: 'orders/billing/invoices/invoice-out.yaml', id: 'invoice-out', title: 'Invoice out', mode: 'at-least-once' },
   ],
+  // the systems of the orders package: ACME's ERP, which the environment names, and the web shop, which it does not hold yet
+  packageSystems: [
+    { key: 'acme/erp', description: "The domestic partner's ERP.", connections: [{ key: 'acme/erp/rest', adapter: 'http', description: 'Its invoice API.' }] },
+    { key: 'shop', description: 'Our web shop', connections: [{ key: 'shop/orders', adapter: 'http', description: 'Its order API' }] },
+  ],
   partial: false,
 };
 

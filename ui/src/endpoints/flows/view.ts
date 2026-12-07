@@ -8,8 +8,8 @@ import { ENGLISH } from '../componentTexts';
 import { inboundAddress } from '../inbound';
 import { say, type Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
-import { connectionName, systemTitle } from '../../systemNames';
-import type { FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, ServedSystems, StepField, StepForm } from './types';
+import { systemTitle } from '../../systemNames';
+import type { FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, PackageSystem, Path, ServedSystems, StepField, StepForm } from './types';
 
 /** The most nodes drawn, rules listed on a route's node, names listed in `runsAs`, processes inside each other, and the deepest path. */
 export const MAX_NODES = 2048;
@@ -58,13 +58,57 @@ interface Entry {
   owner: string | null;
 }
 
-/** The name people read for each connection of the node's environment, by its key: its system and its name; none while `systems` is not read. */
-export function connectionLabelsOf(texts: Texts, systems: ServedSystems | undefined): Map<string, string> {
-  return new Map(
-    (Array.isArray(systems) ? systems : []).flatMap((s) =>
-      s.connections.map((c) => [c.key, texts.t('systems.connection.in', { system: systemTitle(texts, s), connection: connectionName(texts, c) })] as const),
-    ),
-  );
+/**
+ * A connection a flow can name: its key, which the file holds and the screen never shows; its adapter; the name people
+ * read, its system's and its own; and, in words, where it comes from and its state in the node's environment.
+ */
+export interface KnownConnection {
+  key: string;
+  adapter: string;
+  label: string;
+  note: string;
+}
+
+/**
+ * The connections a flow can name, by key: those of the node's environment, `systems`, none while it is not read, and
+ * those the systems of the flow's package define, `packageSystems`. A part of a name the environment lacks is the
+ * description of the package's file, else that the environment holds none; a connection the package defines has the
+ * adapter its file gives it, as the deploy judges a flow by it.
+ */
+export function connectionsOf(texts: Texts, systems: ServedSystems | undefined, packageSystems: readonly PackageSystem[] = []): Map<string, KnownConnection> {
+  const { t } = texts;
+  const served = Array.isArray(systems) ? systems : [];
+  const servedSystems = new Map(served.map((s) => [s.key, s]));
+  const servedConnections = new Map(served.flatMap((s) => s.connections.map((c) => [c.key, { ...c, system: s.key }] as const)));
+  const ownSystems = new Map(packageSystems.map((s) => [s.key, s]));
+  const ownConnections = new Map(packageSystems.flatMap((s) => s.connections.map((c) => [c.key, { ...c, system: s.key }] as const)));
+  const known = new Map<string, KnownConnection>();
+  for (const key of new Set([...servedConnections.keys(), ...ownConnections.keys()])) {
+    const node = servedConnections.get(key);
+    const own = ownConnections.get(key);
+    const systemKey = own?.system ?? node!.system;
+    const nodeSystem = servedSystems.get(systemKey);
+    const system =
+      nodeSystem !== undefined && nodeSystem.name !== null ? systemTitle(texts, nodeSystem) : (ownSystems.get(systemKey)?.description ?? t('systems.notSet'));
+    const connection = node?.name ?? own?.description ?? t('systems.notSet');
+    const source = t(own === undefined ? 'flows.pick.connection.fromNode' : 'flows.pick.connection.fromPackage');
+    const state = !Array.isArray(systems) ? undefined : node === undefined ? 'missing' : node.state;
+    known.set(key, {
+      key,
+      adapter: own?.adapter ?? node!.adapter,
+      label: t('systems.connection.in', { system, connection }),
+      note: state !== undefined && STATES.has(state) ? t('flows.pick.connection.note', { source, state: t(`flows.pick.connection.state.${state}`) }) : source,
+    });
+  }
+  return known;
+}
+
+/** The states of a connection in the node's environment that the editor words. */
+const STATES = new Set(['set', 'mocked', 'stopped', 'missing']);
+
+/** The name people read for each connection {@link connectionsOf} gives, by its key. */
+export function connectionLabelsOf(texts: Texts, systems: ServedSystems | undefined, packageSystems?: readonly PackageSystem[]): Map<string, string> {
+  return new Map([...connectionsOf(texts, systems, packageSystems)].map(([key, c]) => [key, c.label]));
 }
 
 /**
@@ -278,9 +322,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const outEndpoints = context.endpoints.filter((e) => e.direction === 'out').map((e) => e.id);
 
   const systems = context.systems;
-  const connectionLabels = connectionLabelsOf(texts, systems);
-  const connectionOf = (key: string) => connectionLabels.get(key) ?? key;
-  const connectionAdapters = new Map((Array.isArray(systems) ? systems : []).flatMap((s) => s.connections.map((c) => [c.key, c.adapter] as const)));
+  const connections = connectionsOf(texts, systems, context.packageSystems);
+  const connectionOf = (key: string) => connections.get(key)?.label ?? key;
   const title = (scheme: string) => adapterTitle(texts, scheme);
   const adapterTexts = context.adapterTexts?.language === texts.language ? context.adapterTexts : ENGLISH;
 
@@ -299,7 +342,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const known = served.in.includes(adapter) || served.out.includes(adapter);
       problems.push({ path: [...at, 'adapter'], message: t(known ? `flows.view.adapter.not.${direction}` : 'flows.view.adapter.unknown', { adapter: title(adapter) }) });
     }
-    const of = typeof values.connection === 'string' ? connectionAdapters.get(values.connection) : undefined;
+    const of = typeof values.connection === 'string' ? connections.get(values.connection)?.adapter : undefined;
     if (of !== undefined && of !== adapter) {
       problems.push({ path: [...at, 'connection'], message: t('flows.view.connection.adapter', { connection: connectionOf(values.connection as string), of: title(of), adapter: title(adapter) }) });
     }
@@ -336,13 +379,17 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const none = served === undefined ? t('flows.pick.adapter.unread') : served.length === 0 ? t(`flows.pick.adapter.${direction}.none`) : undefined;
       return { ...field, type: 'choice', choices: served ?? [], choiceLabels: Object.fromEntries((served ?? []).map((s) => [s, title(s)])), pick: none === undefined ? {} : { none } };
     }
-    if (systems === undefined) return { ...field, type: 'choice', choices: [], pick: { loading: true } };
-    if (!Array.isArray(systems)) return { ...field, type: 'choice', choices: [], pick: { none: t('flows.pick.connection.unread', { reason: systems.missing }) } };
-    const choices = systems
-      .flatMap((s) => s.connections.filter((c) => typeof adapter !== 'string' || c.adapter === adapter).map((c) => ({ key: c.key, label: connectionLabels.get(c.key)! })))
-      .sort((a, b) => a.label.localeCompare(b.label));
+    const choices = [...connections.values()].filter((c) => typeof adapter !== 'string' || c.adapter === adapter).sort((a, b) => a.label.localeCompare(b.label));
+    const labelled = {
+      type: 'choice' as const,
+      choices: choices.map((c) => c.key),
+      choiceLabels: Object.fromEntries([...connections.values()].map((c) => [c.key, c.label])),
+      choiceNotes: Object.fromEntries(choices.map((c) => [c.key, c.note])),
+    };
+    if (systems === undefined) return { ...field, ...labelled, pick: { loading: true } };
+    if (!Array.isArray(systems)) return { ...field, ...labelled, pick: { none: t('flows.pick.connection.unread', { reason: systems.missing }) } };
     const none = choices.length > 0 ? undefined : typeof adapter === 'string' ? t('flows.pick.connection.noneOf', { adapter: title(adapter) }) : t('flows.pick.connection.none');
-    return { ...field, type: 'choice', choices: choices.map((c) => c.key), choiceLabels: Object.fromEntries(connectionLabels), pick: none === undefined ? {} : { none } };
+    return { ...field, ...labelled, pick: none === undefined ? {} : { none } };
   };
 
   // the flow's own settings, checked as a form checks them, but a value whose YAML is a problem already

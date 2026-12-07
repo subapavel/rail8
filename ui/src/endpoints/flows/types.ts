@@ -1,4 +1,5 @@
 import type { FlowContext as ServedContext } from '../files/flowFiles';
+import type { PackageSystem } from '../files/flowContext';
 import type { ReceiveMode } from '../api';
 import type { NodeIngress } from '../inbound';
 import type { ComponentTexts } from '../componentTexts';
@@ -10,16 +11,19 @@ export type Path = readonly (string | number)[];
 /** The step types the node serves from its modules and plugins, or why they could not be read. */
 export type ServedSteps = { type: string; configSchema: unknown }[] | { missing: string };
 
+export type { PackageSystem };
+
 /**
  * A system of the node's environment as `GET /admin/systems` lists it, as far as a flow names it: its key, its name and
- * its partner's, and its connections, each with its key, its name and the adapter it is of. A name is null for an object
- * the environment does not hold.
+ * its partner's, and its connections, each with its key, its name, the adapter it is of and, when the node tells it, its
+ * state in the environment (`set`, `mocked`, `stopped` or `missing`). A name is null for an object the environment does
+ * not hold.
  */
 export interface ServedSystem {
   key: string;
   name: string | null;
   partner: { key: string; name: string } | null;
-  connections: { key: string; name: string | null; adapter: string }[];
+  connections: { key: string; name: string | null; adapter: string; state?: string }[];
 }
 
 /** The systems of the node's environment with their connections, or why they could not be read. */
@@ -30,12 +34,14 @@ export type ServedSystems = ServedSystem[] | { missing: string };
  * `systems`). The endpoints are those of the flow's package; `address` is an endpoint's own, `overlaid` says an environment
  * changes it, and `addressIn` what each such environment sets it to. The flows are those of the working folder, `address`
  * the one their inbound `direct` endpoint serves. `partial` says the working folder was not read whole, so that what is
- * not found may still exist. `ingress`, when the node could be asked, is where the node takes requests; `systems`, once
+ * not found may still exist. `packageSystems` are the systems the files of the flow's package define, none when the
+ * server did not give them. `ingress`, when the node could be asked, is where the node takes requests; `systems`, once
  * asked for, the systems whose connections a flow of schemaVersion 2 names; `adapterTexts`, once asked for, the
  * translations of the adapters' texts into the UI's language.
  */
-export type FlowContext = Omit<ServedContext, 'partial'> & {
+export type FlowContext = Omit<ServedContext, 'partial' | 'packageSystems'> & {
   partial?: boolean;
+  packageSystems?: PackageSystem[];
   steps: ServedSteps | undefined;
   ingress?: FlowIngress;
   systems?: ServedSystems;
@@ -67,7 +73,8 @@ export type StepField =
 /**
  * A field that holds one value: an endpoint's kinds of field, or `raw` for a value of any shape. `hidden` marks a field
  * that is checked but never shown or changed in the form. `pick` marks a choice of an object by its name, searchable:
- * `none` says why there is none to choose, and `loading` that the objects are still being read.
+ * `none` says why there is none to choose, and `loading` that the objects are still being read. `choiceNotes` holds, by
+ * value, a line shown under a choice's label in the list.
  */
 export type ValueField = Omit<SettingsField, 'type'> & {
   type: 'text' | 'secret' | 'integer' | 'boolean' | 'choice' | 'raw';
@@ -75,6 +82,7 @@ export type ValueField = Omit<SettingsField, 'type'> & {
   reference?: 'endpoint' | 'process';
   hidden?: true;
   pick?: { none?: string; loading?: true };
+  choiceNotes?: Record<string, string>;
 };
 
 /** A step's settings description: an endpoint's, whose fields may also be lists and maps. */

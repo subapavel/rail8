@@ -31,6 +31,7 @@ const titles = (name: string) => page.getByRole('list', { name }).getByRole('lis
 const context: FlowFile['context'] = {
   endpoints: [{ id: 'order-call', path: 'demo/endpoints/order-call.yaml', scheme: 'direct', direction: 'out', address: '/orders' }],
   flows: [{ path: 'demo/flows/order.yaml', id: 'order', mode: 'at-least-once', address: '/orders' }],
+  packageSystems: [],
   partial: false,
 };
 
