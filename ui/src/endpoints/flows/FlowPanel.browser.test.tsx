@@ -4,6 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { textsIn } from '../../language';
 import { chooseOption, expectOptions } from '../../select-test';
 import { Rail8Theme } from '../../theme';
+import { NAMES } from '../fake/forms';
 import type { Op } from './edit';
 import { FlowPanel, type PanelEdit } from './FlowPanel';
 import type { FlowContext, ServedSystem } from './types';
@@ -89,7 +90,7 @@ const combobox = (name: string) => page.getByRole('combobox', { name, exact: tru
 
 describe('a field that names an adapter or a connection, while the flow is edited', () => {
   test('is a select searched by name, showing the connection by its system and name, never its key', async () => {
-    const change = panel({ systems, ingress: { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } } });
+    const change = panel({ systems, ingress: { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } } });
     const connection = combobox('Sender connection');
     await expect.element(connection).toBeEnabled();
     expect(host!.textContent).toContain('billing › sftp');
@@ -108,7 +109,7 @@ describe('a field that names an adapter or a connection, while the flow is edite
   });
 
   test('names a connection of another adapter than the one set, which it does not offer, by its system and name', async () => {
-    const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } };
+    const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } };
     panel({ systems, ingress }, named.replace('adapter: sftp, connection: billing/sftp', 'adapter: http, connection: billing/sftp'));
     await expect.element(combobox('Sender connection')).toBeEnabled();
     expect(host!.textContent).toContain('billing › sftp');
@@ -116,7 +117,7 @@ describe('a field that names an adapter or a connection, while the flow is edite
   });
 
   test('is disabled with none to choose, and its help says what to create first', async () => {
-    const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: [], out: [] } };
+    const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: [], out: [] } };
     panel({ systems: [], ingress }, named.replace('from: { adapter: sftp, connection: billing/sftp }', 'from: {}'));
     await expect.element(combobox('Sender adapter')).toBeDisabled();
     await expect.element(page.getByText('The node has no adapter that receives messages: add a module with one to the node first.')).toBeVisible();
@@ -125,7 +126,8 @@ describe('a field that names an adapter or a connection, while the flow is edite
   });
 
   test('of an adapter with no connection says so', async () => {
-    panel({ systems: systems.filter((s) => s.key !== 'billing') }, named.replace('connection: billing/sftp', 'settings: {}'));
+    const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } };
+    panel({ systems: systems.filter((s) => s.key !== 'billing'), ingress }, named.replace('connection: billing/sftp', 'settings: {}'));
     await expect.element(combobox('Sender connection')).toBeDisabled();
     await expect.element(page.getByText('The environment has no connection of the adapter SFTP: add one to a system first.')).toBeVisible();
   });

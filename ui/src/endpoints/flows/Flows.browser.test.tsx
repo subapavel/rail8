@@ -816,7 +816,8 @@ steps:
       { key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
       { key: 'billing', name: 'billing', partner: null, connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
     ]);
-    await open(fakeFlows({ 'demo/flows/invoice.yaml': named }, { systems }));
+    const ingress = vi.fn(async () => ({ names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {} }));
+    await open(fakeFlows({ 'demo/flows/invoice.yaml': named }, { systems, ingress }));
     await expect.element(nodeOf('billing › sftp')).toBeVisible();
     await expect.element(nodeOf('erp (acme) › rest')).toBeVisible();
     expect(canvas().element().textContent).not.toMatch(/billing\/sftp|acme\/erp\/rest/);
@@ -946,11 +947,13 @@ steps:
       await expectOptions(adapter, ['HTTP', 'SFTP', 'An adapter without a name']);
       await nodeOf('partner').click();
       await expect.element(properties.getByRole('heading', { name: 'partner', level: 2 })).toBeVisible();
-      await expect.element(properties.getByText('Step partner, Receiver adapter: the node does not have this adapter')).toBeVisible();
-      await expect.element(canvas().getByText('An adapter this node does not have', { exact: true })).toBeVisible();
+      await expect.element(properties.getByText('the node does not have this adapter', { exact: true })).toBeVisible();
+      await expect.element(properties.getByText(/An adapter this node does not have/)).toBeVisible();
       expect(document.body.textContent).not.toMatch(/mailbox|\bftp\b/);
       chooseLanguage('cs');
-      await expect.element(canvas().getByText('Adaptér, který tento uzel nemá', { exact: true })).toBeVisible();
+      const vlastnosti = page.getByRole('region', { name: 'Vlastnosti toku' });
+      await expect.element(vlastnosti.getByText('uzel tento adaptér nemá', { exact: true })).toBeVisible();
+      await expect.element(vlastnosti.getByText(/Adaptér, který tento uzel nemá/)).toBeVisible();
       await expect.element(canvas().getByText('Adaptér bez názvu', { exact: true })).toBeVisible();
       expect(document.body.textContent).not.toMatch(/mailbox|\bftp\b/);
     });
@@ -1255,8 +1258,8 @@ steps:
   });
 
   test("shows where messages arrive: a preview of the URL senders call, from the node's origin and prefix", async () => {
-    await open(fakeFlows(undefined, { ingress: vi.fn(async () => ({ environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: {} })) }));
-    await expect.element(canvas().getByText('http · preview · http://localhost:8080/http/in', { exact: true })).toBeVisible();
+    await open(fakeFlows(undefined, { ingress: vi.fn(async () => ({ names: NAMES, environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: {} })) }));
+    await expect.element(canvas().getByText('HTTP · preview · http://localhost:8080/http/in', { exact: true })).toBeVisible();
   });
 
   test('opens a simulation preview for the steps between marked connections and keeps the range in its flow tab', async () => {
