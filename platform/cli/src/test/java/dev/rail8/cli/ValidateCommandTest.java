@@ -347,7 +347,8 @@ class ValidateCommandTest {
     /**
      * A system file of the package is a problem, naming the file and what replaces it; exit 1. A connection key a flow of
      * {@code schemaVersion: 2} names is the environment's, checked at deploy: no note, and a dependency's system file that gives
-     * the key another adapter is neither read nor a problem; exit 0.
+     * the key another adapter is neither read nor a problem; exit 0. The system file's problem stands when the dependency cannot be
+     * resolved and the dry build does not run.
      */
     @Test
     void aSystemFileOfThePackageIsAProblemAndAConnectionKeyGetsNoNote() throws Exception {
@@ -383,6 +384,11 @@ class ValidateCommandTest {
         assertEquals(List.of("problem: systems/acme-erp.yaml: a system file: a system and its connections are set in the environment, never in a "
                 + "package; delete this file"), carried.problems(), carried.toString());
         assertEquals(1, carried.exit(), carried.toString());
+
+        Files.createDirectories(tmp.resolve("no-deps"));   // its dependency unresolved, the dry build does not run
+        Ran unbuilt = run("validate", invoice.toString(), "--deps", tmp.resolve("no-deps").toString());
+        assertEquals(carried.problems().getFirst(), unbuilt.problems().getFirst(), unbuilt.toString());
+        assertEquals(1, unbuilt.exit(), unbuilt.toString());
     }
 
     /**
