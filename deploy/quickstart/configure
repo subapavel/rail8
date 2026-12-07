@@ -1,6 +1,7 @@
 #!/bin/sh
 # configure: puts the quickstart's environment in force on the node: the connections and the instance names of the demo's
-# systems, one file each in deploy/quickstart/config (connection/<key>.yaml, system/<key>.yaml). In order, through bin/rail8:
+# systems, one file each in deploy/quickstart/config (connection/<key>.yaml, system/<key>.yaml), or those of the folder given,
+# such as one rail8 migrate wrote. In order, through bin/rail8:
 #   1. `rail8 config import <folder> --check`: the dry run, whose answer names each object's change and the expect;
 #   2. `rail8 config import <folder> --expect <expect>`: a draft of each object whose file differs from what is in force;
 #   3. `rail8 config activate <kind> <key> --expect <etag>` of each object not in force, which puts its draft in force.
@@ -10,13 +11,13 @@
 # connection-administrator --role secret-administrator` gives its technical account both; elsewhere an administrator gives
 # them to an account on purpose.
 #
-#   deploy/quickstart/configure
+#   deploy/quickstart/configure [<folder>]
 #
 # Needs the command line built (bin/rail8) and jq. Exits 1 when a step fails, naming it, 2 without RAIL8_TOKEN.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-config="$root/deploy/quickstart/config"
+config="${1:-$root/deploy/quickstart/config}"
 rail8="$root/bin/rail8"
 
 fail() { echo "configure: $1" >&2; exit "${2:-1}"; }

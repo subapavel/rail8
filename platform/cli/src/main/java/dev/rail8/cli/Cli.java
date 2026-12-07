@@ -22,7 +22,7 @@ import java.util.ServiceConfigurationError;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * The {@code rail8} command line: {@code validate}, {@code test}, {@code lock}, {@code deploy}, {@code user add}, {@code bootstrap},
+ * The {@code rail8} command line: {@code validate}, {@code test}, {@code lock}, {@code migrate}, {@code deploy}, {@code user add}, {@code bootstrap},
  * {@code key new}, {@code new-adapter} and {@code help},
  * and {@code rail8 <name>}, the command a module of its class path brings ({@link dev.rail8.api.plugin.Command}).
  * Exit codes: 0 done, 1 the package has problems, a flow test failed, or the node refused or could not be reached, 2 a usage
@@ -53,6 +53,16 @@ public final class Cli {
                   --deps, else of the package folder's parent, whose package.yaml loads (the package's own excluded),
                   matched by name and version; each must be the root of a git working tree whose files are its HEAD's;
                   validate and test read each pinned commit from the same folders; print one line per entry
+              migrate <dir> --config <dir> [--systems <file>] [--plugins <dir>]
+                  move the package in <dir> from endpoint files to systems and connections: rewrite in place each flow
+                  of schemaVersion 1 and its tests at schemaVersion 2, keeping every comment (a flow whose send step
+                  chooses its receiver by a prop is kept as it is, and named); write into the folder of --config, which
+                  must not exist or be empty, the configuration's import files: base/ for the endpoints' config, and a
+                  folder for each environment an endpoint's override names, the override laid over it; in each, a system
+                  and its connection for each endpoint a flow sends through or polls, named after the endpoint, its
+                  instance name left to enter; secrets stay secret:// references; the YAML map of --systems gives an
+                  endpoint's system its key and name (endpoint: { key: acme/erp, name: ACME ERP }); deletes nothing;
+                  a problem writes nothing; the adapters are a node's and the plugins', as for validate
               deploy <repository> <commit|ref> (--expect <commit|none|any> | --check [--expect <state>]) [--admin <url>]
                   ask the node at <url>/admin/deploy to deploy that commit of the package repository <repository>, which
                   it reads under its RAIL8_GIT_BASE (a ref such as HEAD or main in dev and ci only), over the state
@@ -162,6 +172,11 @@ public final class Cli {
                     yield withPlugins(modules, options, env, plugins -> FlowTests.run(options, plugins, out));
                 }
                 case "lock" -> Lock.run(options("lock", args, Set.of("--deps")), out);
+                case "migrate" -> {
+                    Options options = options("migrate", args, Set.of("--config", "--systems", "--plugins"));
+                    Path config = Migrate.config(options);
+                    yield withPlugins(modules, options, env, plugins -> Migrate.run(options, config, plugins, out));
+                }
                 case "new-adapter" -> {
                     Options options = parse("new-adapter", args, Set.of("--scheme", "--package", "--language"));
                     if (options.dir() == null) throw new Usage("new-adapter: the adapter directory is missing");

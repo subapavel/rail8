@@ -30,6 +30,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -179,7 +181,12 @@ class DeployCommandIT {
      * are set and their systems have instance names.
      */
     static void configured(Map<String, String> env, String url) {
-        String folder = CliRuns.REPO.resolve("deploy/quickstart/config").toString();
+        configured(env, url, CliRuns.REPO.resolve("deploy/quickstart/config"));
+    }
+
+    /** The configuration's import files of {@code dir} put in force on the node at {@code url}, as {@link #configured(Map, String)} does. */
+    static void configured(Map<String, String> env, String url, Path dir) {
+        String folder = dir.toString();
         Ran check = run(env, "config", "import", folder, "--check", "--admin", url);
         assertEquals(0, check.exit(), "fixture: the dry run of the quickstart's environment: " + check);
         Ran imported = run(env, "config", "import", folder, "--expect", new JsonObject(check.out().trim()).getString("expect"), "--admin", url);
@@ -198,11 +205,16 @@ class DeployCommandIT {
      * secret-administrator, whose token puts it in force ({@link #configured(Map, String)}).
      */
     void configured() throws Exception {
+        configured(CliRuns.REPO.resolve("deploy/quickstart/config"));
+    }
+
+    /** The import files of {@code dir} put in force through an account made as {@link #configured()} makes it. */
+    void configured(Path dir) throws Exception {
         Path tokenFile = work.resolve("configure.token");
         Ran made = run(Map.of("RAIL8_ADMIN_TOKEN", TOKEN, "RAIL8_ADMIN", adminUrl()), "bootstrap", "--admin", "owner", "--deploy-account", "configure",
                 "--token-file", tokenFile.toString(), "--role", "connection-administrator", "--role", "secret-administrator");
         assertEquals(0, made.exit(), "fixture: the account that configures: " + made);
-        configured(Map.of("RAIL8_TOKEN", Files.readString(tokenFile)), adminUrl());
+        configured(Map.of("RAIL8_TOKEN", Files.readString(tokenFile)), adminUrl(), dir);
     }
 
     /** {@code dir} copied into the repository {@code name} under {@link #repos} and committed; answers the commit's id. */
@@ -242,6 +254,34 @@ class DeployCommandIT {
         assertEquals(commit, item.getString("commit"), item.encode());
         assertEquals(filesOf(DEMO), item.getJsonArray("files").stream().collect(Collectors.toSet()),
                 "the commit held every file at its package-relative path, package.yaml at the root, nothing else");
+    }
+
+    /**
+     * The demo as it was before it had systems, moved by {@code rail8 migrate}: once each system's instance name is entered as
+     * its file asks, the import files of its base folder are what the import takes and activates, on a node that holds no other
+     * configuration, and the moved package deploys against them.
+     */
+    @Test
+    void theDemoBeforeSystemsMigratedDeploysOnItsImportFiles() throws Exception {
+        Path pkg = CliRuns.copy(MigrateCommandTest.BEFORE, work.resolve("before-systems"));
+        Path config = work.resolve("config");
+        Ran migrated = run("migrate", pkg.toString(), "--config", config.toString());
+        assertEquals(0, migrated.exit(), migrated.toString());
+        try (Stream<Path> systems = Files.walk(config.resolve("base/system"))) {
+            for (Path file : systems.filter(Files::isRegularFile).toList()) {
+                String instance = file.getFileName().toString().replace(".yaml", "").toUpperCase(Locale.ROOT) + "-DEV";
+                Files.writeString(file, Files.readString(file).replaceFirst("(?m)^# instanceName: .*$", "instanceName: " + instance));
+            }
+        }
+        String commit = committed(pkg, "demo");
+        configured(config.resolve("base"));
+
+        Ran ran = run(Map.of("RAIL8_ADMIN_TOKEN", TOKEN), "deploy", "demo", commit, "--expect", "none", "--admin", adminUrl());
+
+        assertEquals(0, ran.exit(), ran.toString());
+        for (String flow : List.of("invoice-sync", "invoice-async", "order-jq", "order-partner", "sftp-invoice", "greet")) {
+            assertTrue(ran.out().contains("\"demo/" + flow + "\""), "the node's answer names " + flow + ": " + ran);
+        }
     }
 
     @Test
