@@ -1,6 +1,6 @@
 {
   "refusal.account-changed": "Das Konto hat sich während der Passwortprüfung geändert. Versuchen Sie es erneut.",
-  "refusal.adapter-differs": "Die Verbindung {key} verwendet einen anderen Adapter, als ihr bereitgestelltes System nennt.",
+  "refusal.adapter-differs": "Die Verbindung {key} verwendet einen anderen Adapter, als die Flows brauchen, die sie nutzen.",
   "refusal.audit-unavailable": "Die Audit-Zeile konnte nicht geschrieben werden, daher wurde nichts geändert. Versuchen Sie es erneut.",
   "refusal.bad-login": "Eine Anmeldung braucht einen Namen und ein Passwort.",
   "refusal.bad-path": "Der Pfad ist nicht korrekt kodiert.",

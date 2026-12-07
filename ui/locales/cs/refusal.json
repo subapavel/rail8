@@ -1,6 +1,6 @@
 {
   "refusal.account-changed": "Účet se během kontroly hesla změnil. Zkuste to znovu.",
-  "refusal.adapter-differs": "Připojení {key} používá jiný adaptér, než jaký uvádí jeho nasazený systém.",
+  "refusal.adapter-differs": "Připojení {key} používá jiný adaptér, než jaký potřebují toky, které ho používají.",
   "refusal.audit-unavailable": "Záznam auditu se nepodařilo zapsat, takže se nic nezměnilo. Zkuste to znovu.",
   "refusal.bad-login": "Přihlášení vyžaduje jméno a heslo.",
   "refusal.bad-path": "Cesta není správně zakódovaná.",

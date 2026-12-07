@@ -33,7 +33,7 @@ public interface ConfigStore {
      * The object as the screen shows it.
      *
      * @throws ConfigRefusal 404 {@code not-found}, answering the object as it is (a key no row holds, with its {@code etag}),
-     *                       when no row holds the key and no deployed system names it
+     *                       when no row holds the key and no recorded use names it (the connection, or one of the system's connections)
      */
     ObjectView read(Ref ref);
 
