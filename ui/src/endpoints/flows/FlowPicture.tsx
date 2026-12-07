@@ -31,6 +31,8 @@ export interface FlowPictureProps {
   api: FlowsApi;
   /** The flow file's path in the working folder. */
   path: string;
+  /** The step chosen once the flow is first drawn, by the name its runs have, `from` for the sender; none when absent. */
+  step?: string;
   /** Shows the endpoint file at this path in the component's form, read-only. */
   endpointForm: (path: string) => ReactNode;
   openEndpoint: (path: string) => void;
@@ -61,9 +63,9 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  * A flow file as a picture, with properties of the flow or the selected node below the canvas.
  * A file that cannot be drawn shows the problems that prevented the diagram from loading.
  *
- * It opens read-only; Edit, when the file may be edited and the flow is drawn, then Undo, Cancel, Check and Save. While
- * it is edited, the button on an edge adds a step there, or a call of another flow. The properties panel moves the step chosen
- * within its list or to another, deletes it and changes its fields, renames and deletes the process of the lane chosen,
+ * It opens read-only, with `step` chosen and its properties shown when one is given; Edit, when the file may be edited
+ * and the flow is drawn, then Undo, Cancel, Check and Save. While it is edited, the button on an edge adds a step there,
+ * or a call of another flow. The properties panel moves the step chosen within its list or to another, deletes it and changes its fields, renames and deletes the process of the lane chosen,
  * adds a process and changes the flow's own settings; and the canvas, while it has the focus, takes Delete, the up and
  * down arrows and Ctrl+Z (Cmd+Z). A call of a flow whose address no `direct` out endpoint of the package names creates
  * that endpoint file first, as a save of its own that Cancel leaves in place.
@@ -73,7 +75,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  * version it read; a file changed on disk since opens a dialog. Cancel with unsaved changes asks first; while there
  * are some, `guardClose` is given the flow's save, and the page asks before it unloads.
  */
-export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, createEndpoint, componentTexts, guardClose }: FlowPictureProps) {
+export function FlowPicture({ api, path, step: first, endpointForm, openEndpoint, openFlow, createEndpoint, componentTexts, guardClose }: FlowPictureProps) {
   const texts = useText();
   const { t, rich, language } = texts;
   const [result, setResult] = useState<Result>({ kind: 'reading' });
@@ -87,6 +89,8 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
   const [selected, setSelected] = useState<Path | null>(null);
   const [searchTarget, setSearchTarget] = useState<{ id: string; sequence: number }>();
   const [inspector, setInspector] = useState<InspectorView>('minimized');
+  // the step still to be chosen once the flow is first drawn
+  const [opening, setOpening] = useState(first);
   const [work, setWork] = useState<Work | null>(null);
   const [layoutRevision, setLayoutRevision] = useState(0);
   const [range, setRange] = useState<SimulationRange | null>(null);
@@ -169,6 +173,17 @@ export function FlowPicture({ api, path, endpointForm, openEndpoint, openFlow, c
       item.original && item.original.kind !== 'end' && item.original.kind !== 'group' ? [{ value: item.id, label: item.label, path: item.original.path }] : [],
     );
   }, [drawn]);
+
+  if (opening !== undefined && drawn !== null) {
+    setOpening(undefined);
+    const at = drawn.view.nodes.find((n) => (opening === 'from' ? n.kind === 'from' : n.kind === 'step' && (n.runsAs.includes(opening) || n.label === opening)));
+    const chosen = at === undefined ? undefined : searchable.find((option) => pointer(option.path) === pointer(at.path));
+    if (chosen !== undefined) {
+      setSelected(chosen.path);
+      setInspector((mode) => (mode === 'minimized' ? 'split' : mode));
+      setSearchTarget({ id: chosen.value, sequence: 1 });
+    }
+  }
 
   const unsaved = work !== null && stored !== null && work.text !== stored.file.text;
 

@@ -2,6 +2,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { chooseLanguage } from '../language';
+import type { Screen } from '../screens';
 import { Shell } from '../Shell';
 import { fakeStateOf, type Seed } from './contract/seed';
 import { PackagesError, type PackagesApi } from './api';
@@ -281,6 +282,33 @@ describe('Get a package', () => {
     open({ readOnly: true, clones: [{ folder: 'billing' }] });
 
     await expect.element(getButton()).toBeDisabled();
+  });
+});
+
+describe('the focus on a repository', () => {
+  /** A Shell whose start screen opens the tab that the Packages screen gives for the focus on the clone `orders`. */
+  function openFocused(seed: Seed) {
+    const screen = packagesScreen(fakePackagesApi(fakeStateOf(seed).state), () => NOW);
+    const start: Screen = { id: 'start', title: 'Start', render: (open) => <button type="button" onClick={() => open(screen.focus!({ repository: 'orders' })!)}>Open orders</button> };
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    root.render(<Shell screens={[start, screen]} start="start" />);
+  }
+
+  test("is the package's tab, which takes writes as the working folder's server does", async () => {
+    openFocused({ clones: [{ folder: 'orders', edits: { 'a.txt': 'a\n' } }] });
+    await page.getByRole('button', { name: 'Open orders' }).click();
+    await expect.element(page.getByRole('button', { name: 'Commit…' })).toBeEnabled();
+    root?.unmount();
+    document.body.innerHTML = '';
+    openFocused({ readOnly: true, clones: [{ folder: 'orders', edits: { 'a.txt': 'a\n' } }] });
+    await page.getByRole('button', { name: 'Open orders' }).click();
+    await expect.element(page.getByRole('button', { name: 'Commit…' })).toHaveAccessibleDescription('The server shows the working folder read-only (RAIL8_READ_ONLY is true).');
+  });
+
+  test('is none without a repository', () => {
+    expect(packagesScreen(fakePackagesApi(fakeStateOf({}).state)).focus!({})).toBeNull();
   });
 });
 

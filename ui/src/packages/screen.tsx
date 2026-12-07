@@ -1,7 +1,9 @@
 import { BranchesOutlined, FolderOutlined } from '@ant-design/icons';
+import { useEffect, useState } from 'react';
 import type { ArtifactKind } from '../artifacts';
 import type { Found, Screen } from '../screens';
-import { msg, type Message } from '../language';
+import { msg, useText, type Message } from '../language';
+import { ReadSpinner } from '../ReadSpinner';
 import type { Kind, PackagesApi } from './api';
 import { artifactName } from './data';
 import { FolderTab, listedArtifacts } from './FolderTab';
@@ -41,8 +43,30 @@ export function folderTab(folder: string, writable: boolean): Screen {
 }
 
 /**
+ * The tab of the package whose clone is the folder `repository`, as {@link packageTab} draws it once the list of the
+ * working folder says whether the server takes writes; it takes none when that list cannot be read.
+ */
+function ListedPackageTab({ api, repository, now, open }: { api: PackagesApi; repository: string; now: () => Date; open: (screen: Screen) => void }) {
+  const { t } = useText();
+  const [writable, setWritable] = useState<boolean | null>(null);
+  useEffect(() => {
+    let current = true;
+    api.list().then(
+      (list) => current && setWritable(list.writable),
+      () => current && setWritable(false),
+    );
+    return () => {
+      current = false;
+    };
+  }, [api]);
+  if (writable === null) return <ReadSpinner label={t('frame.tab.opening', { title: repository })} />;
+  return <PackageTab api={api} repository={repository} now={now} open={open} writable={writable} />;
+}
+
+/**
  * The Packages screen over `api`: every package of the working folder, with its clone's state and what the node runs
- * of it, each opening in a tab of its own; `now` tells the ages.
+ * of it, each opening in a tab of its own; `now` tells the ages. It takes the focus `repository`, the clone's folder,
+ * as the package's tab.
  */
 export function packagesScreen(api: PackagesApi, now: () => Date = clock): Screen {
   return {
@@ -54,6 +78,13 @@ export function packagesScreen(api: PackagesApi, now: () => Date = clock): Scree
     render: (open) => (
       <PackageList api={api} now={now} onOpen={(repository, writable) => open(packageTab(api, repository, writable, now))} />
     ),
+    focus: ({ repository }) =>
+      repository === undefined
+        ? null
+        : {
+            ...packageTab(api, repository, false, now),
+            render: (open) => <ListedPackageTab api={api} repository={repository} now={now} open={open} />,
+          },
   };
 }
 

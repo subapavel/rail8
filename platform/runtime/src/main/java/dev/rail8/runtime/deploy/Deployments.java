@@ -3067,8 +3067,8 @@ public final class Deployments {
      * no row), and its instance name from this node's snapshot. A connection carries its name and description (null when the
      * store holds no row), its adapter (the one its uses name, else its row's), its state in this node's environment
      * ({@code set}, {@code mocked}, {@code stopped} or {@code missing}, never a value) and the flows that can reach it, each
-     * {@code {flow: {id, title}, package: {name, title}, step}} ({@code from} for the sender), a title null for a flow or package
-     * not deployed here. {@code partners} are the listed systems' partners, with {@code everyRow} every partner whose removal is
+     * {@code {flow: {id, title}, package: {name, title, repository}, step}} ({@code from} for the sender), a title null for a flow
+     * or package not deployed here, a repository null for a package not deployed here or deployed with no repository. {@code partners} are the listed systems' partners, with {@code everyRow} every partner whose removal is
      * not in force, each with its description. Partners are sorted by name; systems by their partner's name, those of no partner
      * last, then by name; connections by name; names by their fold, a null name last, a key settling a tie. The names of what
      * the uses name are one batched read of {@code store}; with {@code everyRow} its lists are paged after it. Blocking: on a
@@ -3083,14 +3083,19 @@ public final class Deployments {
         Map<String, String> flowTitles = new HashMap<>();   // by flow id
         flows().forEach(f -> flowTitles.put(f.id(), f.title()));
         Map<String, String> packageTitles = new HashMap<>();   // by package name
-        packages().forEach(p -> p.title().ifPresent(title -> packageTitles.put(p.name(), title)));
+        Map<String, String> repositories = new HashMap<>();   // by package name
+        packages().forEach(p -> {
+            p.title().ifPresent(title -> packageTitles.put(p.name(), title));
+            p.repository().ifPresent(repository -> repositories.put(p.name(), repository));
+        });
         Map<String, JsonArray> reaching = new HashMap<>();   // by connection key: the flows that can reach it
         Map<String, String> usedAdapters = new HashMap<>();   // by connection key
         read.result().stream().sorted(Comparator.comparing(DeploymentStore.ConnectionUse::flow).thenComparing(DeploymentStore.ConnectionUse::step))
                 .filter(u -> u.connection().lastIndexOf('/') > 0).forEach(u -> {
                     reaching.computeIfAbsent(u.connection(), k -> new JsonArray()).add(new JsonObject()
                             .put("flow", new JsonObject().put("id", u.flow()).put("title", flowTitles.get(u.flow())))
-                            .put("package", new JsonObject().put("name", u.deployment()).put("title", packageTitles.get(u.deployment())))
+                            .put("package", new JsonObject().put("name", u.deployment()).put("title", packageTitles.get(u.deployment()))
+                                    .put("repository", repositories.get(u.deployment())))
                             .put("step", u.step()));
                     usedAdapters.putIfAbsent(u.connection(), u.adapter());
                 });

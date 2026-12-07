@@ -55,8 +55,11 @@ export interface NewArtifactProps {
 /** What a module of the UI draws of the kind of artifact it owns, for the tab of a package and for Quick open. */
 export interface ArtifactKind {
   kind: 'flow' | 'endpoint' | 'mapping';
-  /** The editor's tab of the file at `path`, relative to the working folder. */
-  open(path: string): Screen;
+  /**
+   * The editor's tab of the file at `path`, relative to the working folder; for a flow, `step` names the step it opens
+   * with chosen, as the node names it, `from` for its sender.
+   */
+  open(path: string, step?: string): Screen;
   /** The readable change between two versions of the file at `path`; a side is null when the file has no version there. */
   Change: ComponentType<{ path: string; before: Side | null; after: Side | null }>;
   /**
