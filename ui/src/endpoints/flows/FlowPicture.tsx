@@ -33,6 +33,8 @@ export interface FlowPictureProps {
   path: string;
   /** The step chosen once the flow is first drawn, by the name its runs have, `from` for the sender; none when absent. */
   step?: string;
+  /** Given what chooses a step as `step` names one, kept in what is being edited, while the picture is shown, and null after. */
+  chooser?: (choose: ((step: string) => void) | null) => void;
   /** Shows the endpoint file at this path in the component's form, read-only. */
   endpointForm: (path: string) => ReactNode;
   openEndpoint: (path: string) => void;
@@ -63,7 +65,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  * A flow file as a picture, with properties of the flow or the selected node below the canvas.
  * A file that cannot be drawn shows the problems that prevented the diagram from loading.
  *
- * It opens read-only, with `step` chosen and its properties shown when one is given; Edit, when the file may be edited
+ * It opens read-only, with `step` chosen and its properties shown when one is given, and chooses the step `chooser`'s
+ * function is given later; Edit, when the file may be edited
  * and the flow is drawn, then Undo, Cancel, Check and Save. While it is edited, the button on an edge adds a step there,
  * or a call of another flow. The properties panel moves the step chosen within its list or to another, deletes it and changes its fields, renames and deletes the process of the lane chosen,
  * adds a process and changes the flow's own settings; and the canvas, while it has the focus, takes Delete, the up and
@@ -75,7 +78,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  * version it read; a file changed on disk since opens a dialog. Cancel with unsaved changes asks first; while there
  * are some, `guardClose` is given the flow's save, and the page asks before it unloads.
  */
-export function FlowPicture({ api, path, step: first, endpointForm, openEndpoint, openFlow, createEndpoint, componentTexts, guardClose }: FlowPictureProps) {
+export function FlowPicture({ api, path, step: first, chooser, endpointForm, openEndpoint, openFlow, createEndpoint, componentTexts, guardClose }: FlowPictureProps) {
   const texts = useText();
   const { t, rich, language } = texts;
   const [result, setResult] = useState<Result>({ kind: 'reading' });
@@ -89,8 +92,12 @@ export function FlowPicture({ api, path, step: first, endpointForm, openEndpoint
   const [selected, setSelected] = useState<Path | null>(null);
   const [searchTarget, setSearchTarget] = useState<{ id: string; sequence: number }>();
   const [inspector, setInspector] = useState<InspectorView>('minimized');
-  // the step still to be chosen once the flow is first drawn
+  // the step still to be chosen once the flow is drawn
   const [opening, setOpening] = useState(first);
+  useEffect(() => {
+    chooser?.(setOpening);
+    return () => chooser?.(null);
+  }, [chooser]);
   const [work, setWork] = useState<Work | null>(null);
   const [layoutRevision, setLayoutRevision] = useState(0);
   const [range, setRange] = useState<SimulationRange | null>(null);
@@ -181,7 +188,7 @@ export function FlowPicture({ api, path, step: first, endpointForm, openEndpoint
     if (chosen !== undefined) {
       setSelected(chosen.path);
       setInspector((mode) => (mode === 'minimized' ? 'split' : mode));
-      setSearchTarget({ id: chosen.value, sequence: 1 });
+      setSearchTarget((previous) => ({ id: chosen.value, sequence: (previous?.sequence ?? 0) + 1 }));
     }
   }
 
