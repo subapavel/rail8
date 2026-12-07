@@ -3,6 +3,7 @@ package dev.rail8.runtime.deploy;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.core.flow.EndpointUse;
 import dev.rail8.api.Ack;
+import dev.rail8.api.Refused;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Health;
@@ -827,13 +828,13 @@ class DeploymentsTest {
     // --- start
 
     /**
-     * The package's fourth consumer start fails (whichever flow it is); the three before it started, one of them a sync flow with
-     * a message in flight at the partner. The refusal is a 500 naming the flow; every flow of the package stops — deliveries with a
-     * zero deadline (the message in flight is cancelled at once, the clock never moves), workers, consumers — its directory is
-     * deleted and its name is free again; another package's flow keeps running.
+     * The package's fourth consumer start fails (whichever flow it is); the three before it started shut: a message on a sync one
+     * of them is refused {@code busy} and reaches nothing. The refusal is a 500 naming the flow, answered without the clock
+     * moving; every flow of the package stops — deliveries, workers, consumers — its directory is deleted and its name is free
+     * again; another package's flow keeps running.
      */
     @Test
-    void aFailedStartStopsThePackagesFlowsAnd500s() throws Exception {
+    void aFailedStartTookNothingStopsThePackagesFlowsAnd500s() throws Exception {
         deploy(flows("store", Map.of("orders", "sync")));
         Set<String> otherListed = rows(deployments.flows());
         Map<String, String> modes = new LinkedHashMap<>();
@@ -850,25 +851,22 @@ class DeploymentsTest {
         List<Doors.Door> started = shopDoors.stream().filter(Doors.Door::started).toList();
         assertEquals(3, started.size(), "fixture: three consumers of the package started before the fourth start: " + doors.events());
         Doors.Door sync = started.stream().filter(d -> d.flow().equals("shop/orders") || d.flow().equals("shop/refunds")).findFirst().orElseThrow();
-        hold();
-        Envelope inFlight = envelope(sync.flow());
-        Future<Ack> inFlightAnswer = sync.deliver(inFlight);
-        doors.partner().awaitSent(1);
+        Future<Ack> shut = sync.deliver(envelope(sync.flow()));
+        until(shut::isComplete, "a shut flow answers at once");
+        assertTrue(shut.cause() instanceof Refused r && r.reason() == Refused.Reason.BUSY, "the sync flow started shut: busy, answered " + shut);
 
         fourth.fail("address in use");
-        DeployRefusedException refused = joinRefused(deploying, "the failed start answers without the clock moving (its deliveries stop with a zero deadline)");
+        DeployRefusedException refused = joinRefused(deploying, "the failed start answers without the clock moving");
 
         assertEquals(Kind.FAILED, refused.kind(), refused.error());
         assertTrue(refused.error().startsWith("flow '" + fourth.door().flow() + "' did not start: "), "names the flow by its qualified id: " + refused.error());
         assertTrue(refused.error().contains("address in use"), "and the cause: " + refused.error());
-        Ack cancelled = within(inFlightAnswer, "the answer to the message in flight");
-        Ack.Nack nack = assertInstanceOf(Ack.Nack.class, cancelled, "the message in flight is cancelled, not drained: " + cancelled);
-        assertTrue(nack.retryable(), "its sender may try again: " + nack);
-        assertTrue(nack.reason().contains(Duration.ZERO.toString()), "cancelled by a stop with a zero deadline: " + nack.reason());
+        assertEquals(List.of(), doors.partner().sent(), "nothing reached the partner");
         for (Doors.Door d : shopDoors) assertTrue(d.stopped(), d + " was stopped: " + doors.events());
         for (Doors.Door d : started) {
-            Ack a = within(d.deliver(envelope(d.flow())), d + "'s answer after the failed start");
-            assertTrue(a instanceof Ack.Nack n && n.retryable(), d + "'s delivery was stopped: it refuses a new message, was " + a);
+            Future<Ack> after = d.deliver(envelope(d.flow()));
+            until(after::isComplete, d + "'s answer after the failed start");
+            assertTrue(after.cause() instanceof Refused r && r.reason() == Refused.Reason.BUSY, d + " never opened: it refuses a new message busy, answered " + after);
         }
         int claims = queue.claims().size();
         rt.clock().advance(Duration.ofHours(1));
