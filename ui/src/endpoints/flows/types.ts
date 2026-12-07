@@ -12,14 +12,15 @@ export type ServedSteps = { type: string; configSchema: unknown }[] | { missing:
 
 /**
  * A system of the node's environment as `GET /admin/systems` lists it, as far as a flow names it: its key, its name and
- * its partner's, and its connections, each with its key, its name and the adapter it is of. A name is null for an object
- * the environment does not hold.
+ * its partner's, and its connections, each with its key, its name, the adapter it is of and, when the node tells it, its
+ * state in the environment (`set`, `mocked`, `stopped` or `missing`). A name is null for an object the environment does
+ * not hold.
  */
 export interface ServedSystem {
   key: string;
   name: string | null;
   partner: { key: string; name: string } | null;
-  connections: { key: string; name: string | null; adapter: string }[];
+  connections: { key: string; name: string | null; adapter: string; state?: string }[];
 }
 
 /** The systems of the node's environment with their connections, or why they could not be read. */
@@ -67,7 +68,8 @@ export type StepField =
 /**
  * A field that holds one value: an endpoint's kinds of field, or `raw` for a value of any shape. `hidden` marks a field
  * that is checked but never shown or changed in the form. `pick` marks a choice of an object by its name, searchable:
- * `none` says why there is none to choose, and `loading` that the objects are still being read.
+ * `none` says why there is none to choose, and `loading` that the objects are still being read. `choiceNotes` holds, by
+ * value, a line shown under a choice's label in the list.
  */
 export type ValueField = Omit<SettingsField, 'type'> & {
   type: 'text' | 'secret' | 'integer' | 'boolean' | 'choice' | 'raw';
@@ -75,6 +77,7 @@ export type ValueField = Omit<SettingsField, 'type'> & {
   reference?: 'endpoint' | 'process';
   hidden?: true;
   pick?: { none?: string; loading?: true };
+  choiceNotes?: Record<string, string>;
 };
 
 /** A step's settings description: an endpoint's, whose fields may also be lists and maps. */
@@ -116,8 +119,8 @@ export interface FlowNode {
   defaultName: boolean;
   detail?: string;
   /**
-   * The connection a receiver of schemaVersion 2 names, as people read it: its system and its name, else, while
-   * the connections are unread or do not hold it, its key as written.
+   * The connection a receiver of schemaVersion 2 names, as people read it: its system and its name, else that the
+   * environment lacks it, or, while the connections are not read, that it is not read.
    */
   connection?: string;
   /** The adapter a receiver of schemaVersion 2 sends with, by the name people call it. */

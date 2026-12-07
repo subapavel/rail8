@@ -103,8 +103,8 @@ steps:
 `, { endpoints: [], flows: [{ path: 'demo/flows/orders.yaml', id: 'orders', title: 'Order intake', mode: 'sync', address: '/orders' }], steps: [] }, en);
     const graph = canvasGraph(picture, false, false);
     const receivers = graph.nodes.filter(n => n.role === 'receiver').map(n => ({ label: n.label, detail: n.detail }));
-    expect(receivers).toEqual([{ label: 'acme/erp/rest', detail: 'HTTP' }, { label: 'Order intake', detail: '/orders' }]);
-    expect(graph.nodes.find(n => n.role === 'sender')).toMatchObject({ label: 'billing/sftp', detail: 'SFTP' });
+    expect(receivers).toEqual([{ label: 'A connection not read', detail: 'HTTP' }, { label: 'Order intake', detail: '/orders' }]);
+    expect(graph.nodes.find(n => n.role === 'sender')).toMatchObject({ label: 'A connection not read', detail: 'SFTP' });
   });
 
   it('draws a receiver by the name of its connection once the connections are read', () => {
