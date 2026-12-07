@@ -40,7 +40,7 @@ export function canvasStructure(view: FlowView, revision: number): string {
 }
 
 /**
- * What the node `n` sends to, when it sends: an endpoint by its id, a connection by its name with its adapter, or the
+ * What the node `n` sends to, when it sends: an endpoint by its id, a connection by its name with its adapter's, or the
  * address a `direct` send of a flow of schemaVersion 2 calls.
  */
 function receiverOf(n: FlowNode): { name: string; detail: string } | undefined {
@@ -48,11 +48,11 @@ function receiverOf(n: FlowNode): { name: string; detail: string } | undefined {
   const values = n.type === 'to' ? n.form?.values : undefined;
   if (values === undefined) return undefined;
   if (typeof values.endpoint === 'string') return { name: values.endpoint, detail: '' };
-  const adapter = typeof values.adapter === 'string' ? values.adapter : '';
+  const adapter = n.adapter ?? '';
   if (typeof values.connection === 'string') return { name: n.connection ?? values.connection, detail: adapter };
   const settings = values.settings;
   const address = typeof settings === 'object' && settings !== null && !Array.isArray(settings) ? (settings as Record<string, unknown>).address : undefined;
-  return adapter === 'direct' && typeof address === 'string' ? { name: address, detail: adapter } : undefined;
+  return values.adapter === 'direct' && typeof address === 'string' ? { name: address, detail: adapter } : undefined;
 }
 
 /** Canvas coordinates are absolute. Only the final React Flow nodes use parent-relative coordinates. */

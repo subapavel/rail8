@@ -1,4 +1,7 @@
 {
+  "flows.adapter.direct": "Direktaufruf",
+  "flows.adapter.http": "HTTP",
+  "flows.adapter.sftp": "SFTP",
   "flows.add": "Schritt hinzufügen",
   "flows.add.after": "Nach dem Schritt {name}",
   "flows.add.builtIn": "Eingebaut",
@@ -387,6 +390,8 @@
   "flows.view.secondDocument": "die Datei enthält ein zweites Dokument, das der Knoten nicht liest",
   "flows.view.servedTwice": "die direkte Adresse {address} wird von {flows} bedient: Kein Flow wird verknüpft",
   "flows.view.sets": "setzt {prop}",
+  "flows.view.setting.unknown.in": "ein Absender mit dem Adapter „{adapter}“ kennt keine solche Einstellung",
+  "flows.view.setting.unknown.out": "ein Senden mit dem Adapter „{adapter}“ kennt keine solche Einstellung",
   "flows.view.stepList": "muss eine Liste aus mindestens einem Schritt sein",
   "flows.view.stepMapping": "ein Schritt ist ein Mapping mit einem Text-Typ",
   "flows.view.stepNumber": "Schritt {number}",
