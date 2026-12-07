@@ -21,10 +21,11 @@ export function adapterNames(items: readonly { scheme: string; title?: string | 
 /**
  * What people call the adapter of `scheme` in `texts`' language: its title as its texts in `translations` translate it,
  * else its English title, also for a translation that is blank. An adapter of `names` without a title, and a scheme
- * `names` lacks or that is called while `names` are not known, read as fixed words. Never the scheme.
+ * `names` lacks, read as fixed words; while `names` are not known, nothing, the empty string. Never the scheme.
  */
 export function adapterTitle(texts: Texts, names: AdapterNames | undefined, translations: ComponentTexts, scheme: string): string {
-  const named = names?.get(scheme);
+  if (names === undefined) return '';
+  const named = names.get(scheme);
   if (named === undefined) return texts.t('frame.adapter.missing');
   if (named.title === null) return texts.t('frame.adapter.untitled');
   const shown = componentText(translations, scheme, named.titleKey ?? undefined, named.title);
