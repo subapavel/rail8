@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * One build (one generation) of an adapter's receive part for one input, run as one of the node's consumers, so the node
@@ -17,9 +18,9 @@ import java.util.function.BooleanSupplier;
  * <p>{@link #start()} builds the part on a virtual thread of its own ({@link Receives#receive}) and starts a {@code Listener};
  * a part in rounds opens nothing, and the node's driver runs its rounds ({@link #open}). A throw of either, a part of the wrong
  * kind for the side's mode or a failed start fails it. {@link #broken()} fails with the first break the part reports through
- * its input. {@link #stop()} refuses new messages at once, then, once the start settled, calls the part's stop once, and
- * completes when that stop and the {@code Ack} of every message handed to the flow have both completed; a part in rounds is
- * stopped only after those {@code Ack}s.
+ * its input. {@link #stop()} refuses new messages at once, then, once the start settled, calls the part's stop once, on a
+ * virtual thread of its own, and completes when that stop has completed and the caller of every message handed to the flow
+ * has its {@code Ack}; a part in rounds is stopped only after those {@code Ack}s.
  */
 @SuppressWarnings("deprecation")   // the node's consumer, which the node's lifecycle runs
 final class NativeConsumer implements dev.rail8.api.Consumer, InputGate, RoundsInput {
@@ -70,10 +71,20 @@ final class NativeConsumer implements dev.rail8.api.Consumer, InputGate, RoundsI
     public Future<Void> stop() {
         Future<Void> drained = input.stop();
         return started.future().transform(settled -> switch (part) {
-            case Receive.Listener listener -> Future.join(drained, Future.<Void>future(done -> listener.stop().onComplete(done))).mapEmpty();
-            case Receive.Rounds rounds -> drained.transform(acked -> Future.<Void>future(done -> rounds.stop().onComplete(done)));
+            case Receive.Listener listener -> Future.join(drained, onItsOwnThread(listener::stop)).mapEmpty();
+            case Receive.Rounds rounds -> drained.transform(acked -> onItsOwnThread(rounds::stop));
             case null -> drained;
         });
+    }
+
+    /**
+     * Runs the part's {@code stop} on a virtual thread of its own, wherever the start or the drain completed: a stop may block,
+     * and on a Vert.x event loop that would stall the loop. A throw fails the stop.
+     */
+    private Future<Void> onItsOwnThread(Supplier<Future<Void>> stop) {
+        Promise<Void> stopped = Promise.promise();
+        Thread.ofVirtual().name("rail8-receive-stop-" + input.flow()).start(() -> Future.<Void>future(done -> stop.get().onComplete(done)).onComplete(stopped));
+        return stopped.future();
     }
 
     @Override
