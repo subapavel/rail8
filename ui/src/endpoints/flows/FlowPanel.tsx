@@ -463,7 +463,7 @@ function StepTabs({ node, form, problems, edit }: { node: FlowNode; form: StepFo
   const [tab, setTab] = useState('settings');
   const [named] = useState(node.label);
   const own = Object.fromEntries(Object.entries(form.values).filter(([k]) => !STEP_KEYS.has(k)));
-  const described = new Set(form.settings.fields.map((f) => f.name.split('.')[0]!));
+  const described = new Set(form.settings.fields.map((f) => f.name));
   const undescribed = Object.fromEntries(Object.entries(own).filter(([k]) => !described.has(k)));
   // the problems in the place of a hidden field that no field shown holds, such as a key of the adapter's settings that no field describes
   const pathOf = (f: StepField) => [...form.path, ...f.name.split('.')];
