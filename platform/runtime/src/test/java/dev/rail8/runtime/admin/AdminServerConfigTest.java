@@ -509,14 +509,16 @@ class AdminServerConfigTest extends AdminAccessFixture {
     }
 
     @Test
-    void theAdministratorsOfConnectionsAndPartnersReadTheSystemsAndNothingElseThatIsDeployed() {
+    void theAdministratorsOfConnectionsAndPartnersReadTheSystemsAndTheAdaptersAndNothingElseThatIsDeployed() {
         String partners = changed("partners", person(root, "partners", "partner-administrator"));
         String operator = changed("ops", person(root, "ops", "operator"));
         List<String> elsewhere = List.of("/admin/packages", "/admin/pool/packages", "/admin/nodes", "/admin/flows", "/admin/flows/orders/cpu",
-                "/admin/targets", "/admin/components", "/admin/components/web/texts/en", "/admin/steps", "/admin/modules");
+                "/admin/targets", "/admin/steps", "/admin/modules");
         JsonObject systems = ok(developer, "GET", "/admin/systems", null);
+        JsonObject adapters = ok(developer, "GET", "/admin/components", null);
         for (String reader : List.of(connections, partners)) {
             assertEquals(systems, ok(reader, "GET", "/admin/systems", null), "the same answer as a developer's");
+            assertEquals(adapters, ok(reader, "GET", "/admin/components", null), "the same adapters as a developer's");
             for (String path : elsewhere) refused(403, "not-allowed", reader, "GET", path, null);
             refused(403, "not-allowed", reader, "POST", "/admin/deploy", new JsonObject());
         }
