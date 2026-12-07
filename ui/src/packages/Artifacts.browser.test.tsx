@@ -132,10 +132,9 @@ describe('the artifacts of a package', () => {
     render(NESTED);
     await openArtifacts('orders');
     await expect.element(page.getByRole('heading', { level: 2, name: 'Artifacts' })).toBeVisible();
-    await expect.poll(names).toEqual(['billing', '  inbound', '    invoice', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt', 'Package settings']);
+    await expect.poll(names).toEqual(['billing', '  inbound', '    invoice', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt']);
     expect(tree().element().textContent).not.toContain('urn:acme:billing');
     await expect.element(row('invoice')).toMatchTextContent(/Flow/);
-    await expect.element(tree().getByRole('row').filter({ hasText: 'Package settings' })).toMatchTextContent(/^Package settingsPackage/);
     await expect.element(tree().getByRole('row').filter({ hasText: 'orders-test' })).toMatchTextContent(/Test/);
     expect(page.getByRole('heading', { level: 2, name: 'Flows' }).elements()).toHaveLength(0);
   });
@@ -165,8 +164,8 @@ describe('the artifacts of a package', () => {
     const kinds = page.getByRole('radiogroup', { name: 'Kinds shown' });
     await kinds.getByText('Flows 2').click();
     await expect.poll(names).toEqual(['billing', '  inbound', '    invoice', 'flows', '  orders']);
-    await kinds.getByText('Other 2').click();
-    await expect.poll(names).toEqual(['first.txt', 'Package settings']);
+    await kinds.getByText('Other 1').click();
+    await expect.poll(names).toEqual(['first.txt']);
     await kinds.getByText('All').click();
 
     const filter = page.getByRole('searchbox', { name: 'Filter by name' });
@@ -184,15 +183,15 @@ describe('the artifacts of a package', () => {
     render(NESTED);
     await openArtifacts('orders');
     await row('billing').getByRole('button', { name: /expand|collapse/i }).click();
-    await expect.poll(names).toEqual(['billing', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt', 'Package settings']);
+    await expect.poll(names).toEqual(['billing', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt']);
     await page.getByRole('tab', { name: /^Changes/ }).click();
     await page.getByRole('tab', { name: /^Artifacts \(\d+\)$/ }).click();
-    await expect.poll(names).toEqual(['billing', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt', 'Package settings']);
+    await expect.poll(names).toEqual(['billing', 'endpoints', '  in', 'flows', '  orders', 'tests', '  orders-test', 'first.txt']);
 
     await button('Collapse all').click();
-    await expect.poll(names).toEqual(['billing', 'endpoints', 'flows', 'tests', 'first.txt', 'Package settings']);
+    await expect.poll(names).toEqual(['billing', 'endpoints', 'flows', 'tests', 'first.txt']);
     await button('Expand all').click();
-    await expect.poll(names).toHaveLength(11);
+    await expect.poll(names).toHaveLength(10);
   });
 
   test('New folder… makes a folder with its namespace in the chosen folder, which the tree then shows chosen and open', async () => {
