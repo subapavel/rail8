@@ -23,6 +23,8 @@ import dev.rail8.core.node.Inputs;
 import dev.rail8.core.queue.InMemoryWorkQueue;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.node.NodeConfig;
+import dev.rail8.runtime.secret.MemorySecretStores;
+import dev.rail8.runtime.secret.SecretStore;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
@@ -177,6 +179,8 @@ class DeploymentsHeldInputTest {
         /** The saves the intake completed. */
         final java.util.concurrent.atomic.AtomicInteger saved = new java.util.concurrent.atomic.AtomicInteger();
         final Deployments deployments;
+        /** The node's secret store, holding {@value #TOKEN_NAME} as {@code t-1}. */
+        final SecretStore secrets;
         volatile boolean closed;
 
         Node(String id, Clock wall) {
@@ -184,14 +188,18 @@ class DeploymentsHeldInputTest {
         }
 
         /** A node whose deploy records are {@code records}, which other nodes may share. */
-        Node(String id, Clock wall, InMemoryDeploymentStore records) {
+        Node(String id, Clock wall, DeploymentStore records) {
             this.id = id;
             this.doors = polled.inner;
             long epoch = membership.join(id, NODE_LEASE).result();
             if (repos == null) repos = new GitRepos(tmp.resolve("repos"));
             Map<String, String> env = repos.env(Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", id, "RAIL8_DATA_DIR", tmp.resolve("data-" + id).toString(),
-                    "RAIL8_BLOB_DURABLE_MAX", "4096", "RAIL8_STOP_DEADLINE", START_BOUND.toString()));
+                    "RAIL8_BLOB_DURABLE_MAX", "4096", "RAIL8_STOP_DEADLINE", START_BOUND.toString(), "RAIL8_SECRETS_KEY",
+                    DeploymentsSecretStoreTest.KEY.get("RAIL8_SECRETS_KEY")));
+            secrets = new MemorySecretStores().start(id, env, rt.clock(), rt.timer());
+            MemorySecretStores.createValue(secrets, TOKEN_NAME, "t-1");
             NodeConfig config = NodeConfig.from(env);
+            config = config.withSecrets(config.secrets().withStore(secrets));
             Map<String, Component> components = Map.of(Doors.SCHEME, partner, "poll", polled);
             Runtime runtime = new Runtime(wall, rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), components);
             InMemoryMessageStore messages = new InMemoryMessageStore();
@@ -261,6 +269,20 @@ class DeploymentsHeldInputTest {
                 .endpoint(PLACE, "poll", "in", new JsonObject().put("path", "/" + PLACE))
                 .endpoint("partner", "out", new JsonObject().put("url", "rec://partner"))
                 .flow(flow, version, "at-least-once", PLACE, 4096, PackageDraft.toPartner())));
+    }
+
+    static final String TOKEN_NAME = "drop-token";
+
+    /**
+     * The commit of {@code shop} at {@code version}: the at-least-once flow {@code orders}, at version 1.0.0 whatever the
+     * package's, from the polled endpoint {@value #PLACE}, whose {@code token} is the secret {@value #TOKEN_NAME}, to the partner.
+     */
+    String tokened(String version) {
+        if (repos == null) repos = new GitRepos(tmp.resolve("repos"));
+        return commits.computeIfAbsent(version + " tokened", k -> repos.commit(PackageDraft.of("shop", version)
+                .endpoint(PLACE, "poll", "in", new JsonObject().put("path", "/" + PLACE).put("token", "secret://" + TOKEN_NAME))
+                .endpoint("partner", "out", new JsonObject().put("url", "rec://partner"))
+                .flow("orders", "1.0.0", "at-least-once", PLACE, 4096, PackageDraft.toPartner())));
     }
 
     /** The commit of {@code shop} at {@code version}: the flow {@code flow} from the {@value Doors#SCHEME} endpoint {@code hook}, which listens, to the partner. */
@@ -560,5 +582,47 @@ class DeploymentsHeldInputTest {
         redeploy.join();
         onlyOneRunsAgain(a, b, "shop/sort");
         assertTrue(old.stopped());
+    }
+
+    /** The doors of {@code flow} on {@code n} built with the token value {@code token} whose start was called: each a poller that listed the place. */
+    static List<Doors.Door> polling(Node n, String flow, String token) {
+        return n.built(flow).stream().filter(d -> token.equals(d.cfg().options().get("token"))).toList();
+    }
+
+    /**
+     * In a pool, an at-least-once flow that polls, redeployed with its hash unchanged and only its endpoint's secret value
+     * changed: the row of its input names the candidate's revision already, so the pool's start barrier is clear for it; the
+     * candidate is granted nothing while its record is written all the same, and nothing once the save is refused; the old
+     * version's fresh generation is granted the place again.
+     */
+    @Test
+    void aPollerWhoseValueAloneChangedIsGrantedNothingBeforeItsRecordAndNothingOnceTheSaveIsRefused() throws Exception {
+        Ledger records = new Ledger(line -> {}, new InMemoryDeploymentStore(membership));
+        Node a = new Node("a", rt.clock(), records);
+        a.deploy(tokened("1.0.0"));
+        Doors.Door v1 = runs(a, "shop/orders", a);
+        assertEquals("t-1", v1.cfg().options().get("token"), "fixture: v1 polls with the first value");
+        String hash = a.deployments.flows().getFirst().hash();
+        MemorySecretStores.overwriteValue(a.secrets, TOKEN_NAME, "t-2");
+        Ledger.Hold save = records.holdNextSave();
+        String commit = tokened("1.0.1");
+        OnVirtualThread.Call<DeployResult> d = OnVirtualThread.start(() -> a.deployments.deploy("shop", commit, Deployments.ANY, TestActors.named("test")));
+        DeploymentsRedeployTest.reachedWhile(d, save.reached(), "the redeploy saves its record");
+        DeploymentsOpeningTest.parked(d, "the redeploy waits for its record");
+        assertTrue(v1.stopped(), "v1's poller is closed: its place is released");
+        for (int i = 0; i < 4; i++) {
+            tick(a);
+            assertEquals(List.of(), polling(a, "shop/orders", "t-2"), "no poller of the candidate lists the place while its record is written: " + a.inputs.ticks);
+        }
+        save.fail("connection reset by peer");
+        DeploymentsTest.joinRefused(d, "the save is refused");
+        tickUntil(() -> polling(a, "shop/orders", "t-1").size() == 2, a);
+        assertEquals(2, polling(a, "shop/orders", "t-1").size(), "the old version's fresh generation is granted the place again: " + a.inputs.ticks);
+        assertEquals(List.of(), polling(a, "shop/orders", "t-2"), "no poller of the refused version ever listed the place");
+
+        a.deploy(commit);
+        assertEquals(hash, a.deployments.flows().getFirst().hash(), "fixture: the value is not in the hash");
+        tickUntil(() -> polling(a, "shop/orders", "t-2").size() == 1, a);
+        assertEquals(1, polling(a, "shop/orders", "t-2").size(), "once recorded, the new version is granted the place");
     }
 }

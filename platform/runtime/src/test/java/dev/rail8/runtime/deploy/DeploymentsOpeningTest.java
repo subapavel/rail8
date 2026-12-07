@@ -38,9 +38,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static dev.rail8.runtime.deploy.DeploymentsRedeployTest.FIRST_TICKS;
 import static dev.rail8.runtime.deploy.DeploymentsRedeployTest.changed;
@@ -455,7 +460,23 @@ class DeploymentsOpeningTest {
     @Test
     void aVersionWithoutAFailedFlowRemovesItWithNothingToStop() throws Exception {
         restoredWithAuditFailed(doors, auditAndOrders("1.0.0"));
-        deploy(shop("1.0.1", Map.of("orders", "sync")));
+        List<LogRecord> warned = new CopyOnWriteArrayList<>();
+        Logger rail8 = Logger.getLogger("dev.rail8");
+        Handler capture = new Handler() {
+            @Override public void publish(LogRecord r) {
+                if (r.getLevel() == Level.WARNING) warned.add(r);
+            }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        rail8.addHandler(capture);
+        try {
+            deploy(shop("1.0.1", Map.of("orders", "sync")));
+        } finally {
+            rail8.removeHandler(capture);
+        }
+        assertEquals(List.of(), warned.stream().flatMap(r -> DeploymentsProducersTest.texts(r).stream()).filter(t -> t.contains("shop/audit")).toList(),
+                "nothing of the FAILED flow is stopped: no stop of it fails");
         assertEquals(List.of("shop/orders"), deployments.flows().stream().map(DeployedFlow::id).toList());
         assertEquals(DeployedFlow.State.RUNNING, state("shop/orders"));
         assertEquals(Health.up(), deployments.health(), "nothing is listed FAILED any more");
