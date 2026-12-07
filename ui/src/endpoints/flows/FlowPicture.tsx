@@ -21,6 +21,7 @@ import type { SimulationRange } from './simulationRange';
 import { BUILT_IN, NAMED_TO } from './steps';
 import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps, ServedSystems } from './types';
 import { pointer, problemPlace, view } from './view';
+import { adapterTextsOf } from './adapterForm';
 import { TabBreadcrumb } from '../../Page';
 import './flow-editor.css';
 
@@ -151,16 +152,10 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
     return () => controller.abort();
   }, [api, path, asked]);
 
-  // the translations of the texts of each adapter that describes a flow form, in a language other than English
+  // the translations of the texts of each adapter that has a title or describes a flow form, in a language other than English
   useEffect(() => {
-    const schemes = Object.entries(ingress?.forms ?? {}).flatMap(([scheme, forms]) => (forms.described.flow ? [scheme] : []));
-    if (language === 'en' || schemes.length === 0) return undefined;
     let current = true;
-    // a bundle that cannot be had leaves its texts in English
-    void Promise.all(schemes.map((scheme) => componentTexts(scheme, language).catch(() => null))).then((found) => {
-      if (!current) return;
-      setAdapterTexts({ language, bundles: new Map(schemes.flatMap((scheme, i) => (found[i] === null || found[i] === undefined ? [] : [[scheme, found[i]]]))) });
-    });
+    void adapterTextsOf(ingress, language, componentTexts).then((found) => current && found.language !== 'en' && setAdapterTexts(found));
     return () => {
       current = false;
     };

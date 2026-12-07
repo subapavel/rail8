@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canvasGraph, FLOW_FRAME } from './canvasGraph';
 import { view } from './view';
 import { textsIn } from '../../language';
+import { NAMES } from '../fake/forms';
 
 const en = textsIn('en');
 
@@ -91,6 +92,7 @@ steps:
 });
 
 describe('the flow canvas graph of a flow of schemaVersion 2', () => {
+  const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, names: NAMES };
   it('draws each receiver by its connection and adapter, and a direct call by the flow it calls', () => {
     const picture = view(`schemaVersion: 2
 kind: flow
@@ -100,7 +102,7 @@ from: { adapter: sftp, connection: billing/sftp }
 steps:
   - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
   - { type: to, name: order, adapter: direct, settings: { address: /orders } }
-`, { endpoints: [], flows: [{ path: 'demo/flows/orders.yaml', id: 'orders', title: 'Order intake', mode: 'sync', address: '/orders' }], steps: [] }, en);
+`, { endpoints: [], flows: [{ path: 'demo/flows/orders.yaml', id: 'orders', title: 'Order intake', mode: 'sync', address: '/orders' }], steps: [], ingress }, en);
     const graph = canvasGraph(picture, false, false);
     const receivers = graph.nodes.filter(n => n.role === 'receiver').map(n => ({ label: n.label, detail: n.detail }));
     expect(receivers).toEqual([{ label: 'A connection not read', detail: 'HTTP' }, { label: 'Order intake', detail: '/orders' }]);
@@ -116,7 +118,7 @@ id: invoices
 from: { adapter: http, settings: { address: /in } }
 steps:
   - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
-`, { endpoints: [], flows: [], steps: [], systems }, en);
+`, { endpoints: [], flows: [], steps: [], systems, ingress }, en);
     const receivers = canvasGraph(picture, false, false).nodes.filter(n => n.role === 'receiver').map(n => ({ label: n.label, detail: n.detail }));
     expect(receivers).toEqual([{ label: 'erp (acme) › rest', detail: 'HTTP' }]);
   });

@@ -35,6 +35,36 @@ describe('the systems of the admin API', () => {
   });
 });
 
+describe('the adapters of the admin API', () => {
+  it('reads how each adapter names itself from GET /admin/components, and its texts once a language', async () => {
+    const calls: string[] = [];
+    const send = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url === '/admin/components')
+        return json(200, { environment: 'dev', items: [{ scheme: 'sftp', title: 'SFTP', titleKey: 'sftp.title' }, { scheme: 'drop', title: null, titleKey: null }] });
+      if (url === '/admin/components/sftp/texts/cs') return json(200, { 'sftp.title': 'Soubory přes SFTP', other: 1 });
+      return json(404, { error: 'no texts', code: 'no-texts' });
+    }) as typeof fetch;
+    const api = httpSystemsApi(send);
+    expect(await api.adapters()).toEqual(
+      new Map([
+        ['sftp', { title: 'SFTP', titleKey: 'sftp.title' }],
+        ['drop', { title: null, titleKey: null }],
+      ]),
+    );
+    expect(await api.texts('sftp', 'cs')).toEqual({ 'sftp.title': 'Soubory přes SFTP' });
+    expect(await api.texts('sftp', 'cs')).toEqual({ 'sftp.title': 'Soubory přes SFTP' });
+    expect(await api.texts('sftp', 'de')).toBeNull();
+    expect(calls).toEqual(['/admin/components', '/admin/components/sftp/texts/cs', '/admin/components/sftp/texts/de']);
+  });
+
+  it('rejects when the node does not list its adapters', async () => {
+    const refused = (async () => json(403, { error: 'not allowed', code: 'not-allowed' })) as typeof fetch;
+    await expect(httpSystemsApi(refused).adapters()).rejects.toThrow();
+  });
+});
+
 describe('the writes of the systems, partners and connections', () => {
   /** A node that records each call and answers `answer`. */
   function node(answer: Response) {

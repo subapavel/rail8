@@ -762,7 +762,10 @@ producer calls.
   under `rail8`; the node reads them as it builds its components, leaves out a bad file with a
   WARNING, leaves out alone a key its component does not declare, with one WARNING per file, and
   serves each at `GET /admin/components/<scheme>/texts/<language>`. The UI lays them over the
-  English. A form that describes nothing (`Settings.NONE`) takes every key the other form does not.
+  English. It names every adapter by its title, in English at once and translated once its texts
+  are read, and never by its scheme: an adapter without a title reads "An adapter without a name"
+  and sorts last, and a scheme the node does not serve reads "An adapter this node does not have".
+  A form that describes nothing (`Settings.NONE`) takes every key the other form does not.
   None of this is read on a message's path: the node reads the description and the files once, at
   load. The adapter contract suite requires a title, and fails a case in which the adapter fails
   with a phrase of its own that it does not declare or declares with another template; it checks

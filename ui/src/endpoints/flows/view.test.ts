@@ -10,7 +10,7 @@ import { BUILT_IN, type StepType } from './steps';
 import type { FlowContext, FlowView, Path, StepField } from './types';
 import { MAX_NODES, pointer, problemPlace, view } from './view';
 import { textsIn } from '../../language';
-import { DIRECT_FORMS, HTTP_FORMS, SFTP_FORMS } from '../fake/forms';
+import { DIRECT_FORMS, HTTP_FORMS, NAMES, SFTP_FORMS } from '../fake/forms';
 
 const en = textsIn('en');
 
@@ -25,7 +25,10 @@ const moduleSteps: FlowContext['steps'] = [
   { type: 'xslt', configSchema: { type: 'object', required: ['stylesheet'], properties: { stylesheet: { type: 'string', minLength: 1 } } } },
 ];
 
-/** The demo package's endpoints and flows, as the development server gives them for a flow of the demo. */
+/** Where the node takes requests, as far as it names the platform's adapters. */
+const NAMING = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, names: NAMES };
+
+/** The demo package's endpoints and flows, as the development server gives them for a flow of the demo, and the platform's adapters' names. */
 const demo: FlowContext = {
   endpoints: [
     { id: 'http-in', path: 'demo/endpoints/http-in.yaml', scheme: 'http', direction: 'in' },
@@ -39,6 +42,7 @@ const demo: FlowContext = {
   ],
   partial: false,
   steps: moduleSteps,
+  ingress: NAMING,
 };
 
 /** The view as a golden file holds it: each node on one line, so that a change shows where it is. */
@@ -55,6 +59,8 @@ const golden = (v: FlowView) =>
   ].join('\n');
 
 describe('view of the flows under examples', () => {
+  // the webhook plugin's adapter names itself too
+  const EXAMPLE_NAMES = new Map([...NAMES, ['webhook', { title: 'Webhook', titleKey: 'webhook.title' }]]);
   let server: Server;
   let base: string;
 
@@ -91,7 +97,7 @@ describe('view of the flows under examples', () => {
     ]);
     for (const item of items) {
       const file = (await get(`${base}/${item.path}`)) as FlowFile;
-      const drawn = view(file.text, { ...file.context, steps: moduleSteps }, en);
+      const drawn = view(file.text, { ...file.context, steps: moduleSteps, ingress: { ...NAMING, names: EXAMPLE_NAMES } }, en);
       expect(drawn.problems, item.path).toEqual([]);
       await expect(golden(drawn)).toMatchFileSnapshot(join('golden', `${item.path.split('/').at(-1)!.replace(/\.ya?ml$/, '')}.txt`));
     }
@@ -234,13 +240,14 @@ describe('view of a file it cannot draw', () => {
   it("requires a sender's schedule exactly when the node says its adapter receives in rounds", () => {
     const flow = (from: string) =>
       `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: http, connection: acme/erp/rest }\n`;
-    const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', feed: 'connection', http: 'listens', legacy: null } as const };
+    const names = new Map([...NAMES, ['tick', { title: 'Tick', titleKey: 'tick.title' }], ['feed', { title: null, titleKey: null }]]);
+    const ingress = { names, environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', feed: 'connection', http: 'listens', legacy: null } as const };
     const problems = (from: string, context: FlowContext = { ...demo, ingress }) => view(flow(from), context, en).problems;
-    expect(problems('{ adapter: tick, connection: acme/erp/inbox }')).toEqual([{ path: ['from', 'schedule', 'every'], message: "the adapter 'tick' receives in rounds: give the sender a schedule" }]);
+    expect(problems('{ adapter: tick, connection: acme/erp/inbox }')).toEqual([{ path: ['from', 'schedule', 'every'], message: "the adapter 'Tick' receives in rounds: give the sender a schedule" }]);
     expect(problems('{ adapter: tick, connection: acme/erp/inbox, schedule: { every: soon } }').map((p) => pointer(p.path))).toEqual(['/from/schedule/every']);
     expect(problems('{ adapter: tick, connection: acme/erp/inbox, schedule: { every: 30s } }')).toEqual([]);
     expect(problems('{ adapter: feed, connection: acme/erp/inbox, schedule: { every: 30s } }')).toEqual([
-      { path: ['from', 'schedule'], message: "the adapter 'feed' does not receive in rounds: only a sender whose adapter does takes a schedule" },
+      { path: ['from', 'schedule'], message: "the adapter 'An adapter without a name' does not receive in rounds: only a sender whose adapter does takes a schedule" },
     ]);
     expect(problems('{ adapter: http, schedule: { every: 30s } }').map((p) => pointer(p.path))).toEqual(['/from/schedule']);
     expect(problems('{ adapter: feed, connection: acme/erp/inbox }')).toEqual([]);
@@ -254,7 +261,7 @@ describe('view of a file it cannot draw', () => {
   it("shows the sender's schedule unless the node says its adapter does not receive in rounds and the flow sets none", () => {
     const flow = (from: string) =>
       `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: http, connection: acme/erp/rest }\n`;
-    const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', http: 'listens' } as const };
+    const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', http: 'listens' } as const };
     const every = (from: string, context: FlowContext = { ...demo, ingress }) => view(flow(from), context, en).settings!.settings.fields.find((f) => f.name === 'from.schedule.every');
     expect(every('{ adapter: tick }')).toMatchObject({ type: 'text', label: { id: 'flows.field.flow.fromScheduleEvery' } });
     expect(every('{ adapter: tick }')).not.toHaveProperty('hidden');
@@ -307,7 +314,7 @@ describe('view of a file it cannot draw', () => {
   it('finds a connection of another adapter, and an adapter that does not connect in the way the flow uses it', () => {
     const flow = (from: string, to: string) =>
       `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;
-    const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['direct', 'http', 'sftp'] } };
+    const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['direct', 'http', 'sftp'] } };
     const systems = [
       { key: 'billing', name: 'Billing', partner: null, instanceName: null, connections: [{ key: 'billing/sftp', name: 'Invoice drop', adapter: 'sftp', state: 'set', flows: [] }] },
       { key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, instanceName: null, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http', state: 'set', flows: [] }] },
@@ -320,19 +327,20 @@ describe('view of a file it cannot draw', () => {
     ]);
     expect(problems('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: ftp }')).toEqual([
       { path: ['from', 'adapter'], message: "the adapter 'Direct call' does not receive messages: it cannot be the sender" },
-      { path: ['steps', 0, 'adapter'], message: "the node has no adapter 'ftp'" },
+      { path: ['steps', 0, 'adapter'], message: 'the node does not have this adapter' },
     ]);
     expect(problems('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: ftp }', { ...demo, systems }), 'without the node').toEqual([]);
     expect(problems('{ adapter: Sftp }', '{ type: to, adapter: FTP }').map((p) => pointer(p.path)), 'an adapter that is no adapter name has that one problem').toEqual(['/from/adapter', '/steps/0/adapter']);
     expect(problems('{ adapter: http, connection: billing/sftp }', '{ type: to, adapter: sftp, connection: acme/erp/rest }', { ...demo, ingress }), 'while the connections are unread').toEqual([]);
     expect(problems('{ adapter: http, connection: elsewhere/x }', '{ type: to, adapter: http }'), 'a connection the environment does not hold').toEqual([]);
-    const outOnly = { ...demo, ingress: { ...ingress, adapters: { in: ['http'], out: ['http', 'mail'] } }, systems };
+    const names = new Map([...NAMES, ['mail', { title: 'Mail', titleKey: 'mail.title' }]]);
+    const outOnly = { ...demo, ingress: { ...ingress, adapters: { in: ['http'], out: ['http', 'mail'] }, names }, systems };
     expect(problems('{ adapter: mail }', '{ type: to, adapter: http, connection: acme/erp/rest }', outOnly)).toEqual([
-      { path: ['from', 'adapter'], message: "the adapter 'mail' does not receive messages: it cannot be the sender" },
+      { path: ['from', 'adapter'], message: "the adapter 'Mail' does not receive messages: it cannot be the sender" },
     ]);
-    const inOnly = { ...demo, ingress: { ...ingress, adapters: { in: ['http', 'mail'], out: ['http'] } }, systems };
+    const inOnly = { ...demo, ingress: { ...ingress, adapters: { in: ['http', 'mail'], out: ['http'] }, names }, systems };
     expect(problems('{ adapter: http }', '{ type: to, adapter: mail }', inOnly)).toEqual([
-      { path: ['steps', 0, 'adapter'], message: "the adapter 'mail' does not send messages: a step cannot send with it" },
+      { path: ['steps', 0, 'adapter'], message: "the adapter 'Mail' does not send messages: a step cannot send with it" },
     ]);
   });
 
@@ -439,27 +447,28 @@ steps:
 describe('where messages arrive', () => {
   const flow = 'schemaVersion: 1\nkind: flow\ntitle: X\nid: invoice\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nsteps:\n  - type: log\n';
   const httpIn = { id: 'http-in', path: 'demo/endpoints/http-in.yaml', scheme: 'http', direction: 'in' as const, address: '/in' };
-  const ingress = { environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: {} };
+  const ingress = { names: NAMES, environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: {} };
   const from = (context: Partial<FlowContext>) => view(flow, { ...demo, ...context }, en).nodes.find((n) => n.kind === 'from')?.detail;
 
   it("shows a preview of the URL senders call, the node's origin, prefix and the endpoint's address", () => {
-    expect(from({ endpoints: [httpIn], ingress })).toBe('http · preview · http://localhost:8080/http/in');
+    expect(from({ endpoints: [httpIn], ingress })).toBe('HTTP · preview · http://localhost:8080/http/in');
   });
 
   it('shows the path alone when the node names no origin', () => {
-    expect(from({ endpoints: [httpIn], ingress: { ...ingress, httpOrigin: null } })).toBe('http · preview · /http/in');
+    expect(from({ endpoints: [httpIn], ingress: { ...ingress, httpOrigin: null } })).toBe('HTTP · preview · /http/in');
   });
 
   it("takes the address the node's environment sets, and the endpoint's own in an environment that sets none", () => {
     const overlaid = { ...httpIn, overlaid: true as const, addressIn: { prod: '/orders' } };
-    expect(from({ endpoints: [overlaid], ingress: { ...ingress, environment: 'prod' } })).toBe('http · preview · http://localhost:8080/http/orders');
-    expect(from({ endpoints: [overlaid], ingress })).toBe('http · preview · http://localhost:8080/http/in');
+    expect(from({ endpoints: [overlaid], ingress: { ...ingress, environment: 'prod' } })).toBe('HTTP · preview · http://localhost:8080/http/orders');
+    expect(from({ endpoints: [overlaid], ingress })).toBe('HTTP · preview · http://localhost:8080/http/in');
   });
 
-  it('shows the scheme alone without the node, for a scheme with no prefix, or without an address', () => {
-    expect(from({ endpoints: [httpIn] })).toBe('http');
-    expect(from({ endpoints: [httpIn], ingress: { ...ingress, prefixes: {} } })).toBe('http');
-    expect(from({ endpoints: [{ ...httpIn, address: undefined }], ingress })).toBe('http');
+  it("shows the adapter's title alone without the node's prefixes, for a scheme with no prefix, or without an address", () => {
+    expect(from({ endpoints: [httpIn] })).toBe('HTTP');
+    expect(from({ endpoints: [httpIn], ingress: undefined })).toBe('An adapter this node does not have');
+    expect(from({ endpoints: [httpIn], ingress: { ...ingress, prefixes: {} } })).toBe('HTTP');
+    expect(from({ endpoints: [{ ...httpIn, address: undefined }], ingress })).toBe('HTTP');
   });
 });
 
@@ -521,7 +530,7 @@ describe('names, never paths', () => {
     expect(drawn.problems).toEqual([{ path: ['id'], message: expect.stringContaining('must match') }]);
   });
 
-  const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] } };
+  const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] } };
   const systems = [
     { key: 'billing', name: 'Billing', partner: null, instanceName: null, connections: [{ key: 'billing/sftp', name: 'Invoice drop', adapter: 'sftp', state: 'set', flows: [] }] },
     {
@@ -578,13 +587,13 @@ describe('names, never paths', () => {
     expect(fieldOf(none, null, 'from.adapter')).toMatchObject({ choices: [], pick: { none: 'The node has no adapter that receives messages: add a module with one to the node first.' } });
     expect(fieldOf(none, '/steps/1', 'adapter')).toMatchObject({ choices: [], pick: { none: 'The node has no adapter that sends messages: add a module with one to the node first.' } });
     expect(fieldOf(none, '/steps/1', 'connection')).toMatchObject({ choices: [], pick: { none: 'The environment has no connection of the adapter HTTP: add one to a system first.' } });
-    expect(none.problems.map((p) => p.message)).toEqual(["the node has no adapter 'SFTP'", "the node has no adapter 'HTTP'", "the node has no adapter 'Direct call'"]);
+    expect(none.problems.map((p) => p.message)).toEqual(Array(3).fill('the node does not have this adapter'));
   });
 });
 
 describe("the settings of a sender's and a receiver's adapter", () => {
   const forms = { http: HTTP_FORMS, sftp: SFTP_FORMS, direct: DIRECT_FORMS };
-  const ingress = { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['direct', 'http', 'sftp'], out: ['direct', 'http'] }, forms };
+  const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['direct', 'http', 'sftp'], out: ['direct', 'http'] }, forms };
   const context: FlowContext = { ...demo, ingress };
   const flow = (from: string, to: string) =>
     `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;
@@ -657,7 +666,7 @@ describe("the settings of a sender's and a receiver's adapter", () => {
     expect(rules('{ type: to, adapter: direct }')).toContainEqual({ path: ['steps', 0, 'settings'], message: 'set exactly one of Address or Flow' });
   });
 
-  it('calls the platform\'s adapters by their titles, any other by its name', () => {
+  it('calls each adapter by its title, sorted, one without a title and one the node does not have by fixed words, never by its scheme', () => {
     const systems = [
       {
         key: 'acme/erp',
@@ -667,21 +676,32 @@ describe("the settings of a sender's and a receiver's adapter", () => {
         connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http', state: 'set', flows: [] }, { key: 'acme/erp/mail', name: 'mail', adapter: 'mail', state: 'set', flows: [] }],
       },
     ];
-    const titled = { ...demo, ingress: { ...ingress, adapters: { in: ['direct', 'http', 'mail', 'sftp'], out: ['direct', 'http', 'mail'] } }, systems };
+    const names = new Map([...NAMES, ['mail', { title: null, titleKey: null }]]);
+    const titled = { ...demo, ingress: { ...ingress, adapters: { in: ['direct', 'http', 'mail', 'sftp'], out: ['direct', 'http', 'mail'] }, names }, systems };
     const drawn = view(readFileSync(join(fixtures, 'named.yaml'), 'utf8'), titled, en);
-    expect(fieldsOf(drawn, null).find((f) => f.name === 'from.adapter')).toMatchObject({ choiceLabels: { direct: 'Direct call', http: 'HTTP', mail: 'mail', sftp: 'SFTP' } });
+    expect(fieldsOf(drawn, null).find((f) => f.name === 'from.adapter')).toMatchObject({
+      choices: ['direct', 'http', 'sftp', 'mail'],
+      choiceLabels: { direct: 'Direct call', http: 'HTTP', mail: 'An adapter without a name', sftp: 'SFTP' },
+    });
     expect(drawn.nodes.find((n) => n.id === '/from')).toMatchObject({ detail: 'SFTP' });
     expect(drawn.nodes.find((n) => n.id === '/steps/1')).toMatchObject({ detail: 'erp (acme) › rest · HTTP' });
     expect(drawn.nodes.find((n) => n.id === '/steps/2')).toMatchObject({ detail: 'Direct call · /orders/partner' });
     const sender = view(flow('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: http, connection: acme/erp/mail }'), { ...titled, ingress: { ...titled.ingress, adapters: { in: ['http'], out: ['direct', 'http'] } } }, en);
     expect(sender.problems.map((p) => p.message)).toEqual([
       "the adapter 'Direct call' does not receive messages: it cannot be the sender",
-      "the connection erp (acme) › mail is one of the adapter 'mail', not of 'HTTP'",
+      "the connection erp (acme) › mail is one of the adapter 'An adapter without a name', not of 'HTTP'",
     ]);
     expect(sender.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'Direct call', detail: 'Direct call · /x' });
     const none = view(flow('{ adapter: sftp }', '{ type: to, adapter: http }'), { ...titled, systems: [] }, en);
     expect(fieldsOf(none, '/steps/0').find((f) => f.name === 'connection')).toMatchObject({ pick: { none: 'The environment has no connection of the adapter HTTP: add one to a system first.' } });
     const rounds = view(flow('{ adapter: sftp, connection: billing/sftp }', '{ type: to, adapter: http }'), { ...titled, ingress: { ...titled.ingress, modes: { sftp: 'rounds' } } }, en);
     expect(rounds.problems.map((p) => p.message)).toContain("the adapter 'SFTP' receives in rounds: give the sender a schedule");
+    const lacking = view(flow('{ adapter: mail }', '{ type: to, adapter: ftp }'), titled, en);
+    expect(lacking.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'An adapter without a name' });
+    expect(lacking.nodes.find((n) => n.id === '/steps/0')).toMatchObject({ detail: 'An adapter this node does not have' });
+    expect(JSON.stringify(lacking.nodes.map(({ label, detail }) => ({ label, detail })))).not.toMatch(/mail|ftp/);
+    const czech = { language: 'cs', bundles: new Map([['direct', { 'direct.title': 'Přímé volání' }]]) };
+    const translated = view(flow('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: sftp }'), { ...titled, adapterTexts: czech }, textsIn('cs'));
+    expect(translated.nodes.map((n) => n.detail)).toEqual(['Přímé volání · /x', 'SFTP', undefined]);
   });
 });

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { textsIn } from '../../language';
+import { NAMES } from '../fake/forms';
 import { routeOf } from './route';
 
 const en = textsIn('en');
-const context = { endpoints: [], flows: [], steps: undefined };
+const context = { endpoints: [], flows: [], steps: undefined, ingress: { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, names: NAMES } };
 
 describe('the route of a flow', () => {
   it('names its sender, its steps in the main line, and every receiver once', () => {
@@ -63,6 +64,16 @@ describe('the route of a flow', () => {
     const text = ['schemaVersion: 2', 'kind: flow', 'id: check', 'from: { adapter: direct, settings: { address: /check } }', 'steps:', '  - { type: jq, name: pick, filter: . }', ''].join('\n');
     const served = { ...context, flows: [{ path: 'demo/flows/check.yaml', id: 'check', title: 'Check', mode: 'sync' as const, address: '/check' }] };
     expect(routeOf(text, served, en)).toEqual({ from: ['Direct call'], steps: ['pick'], to: [] });
+  });
+
+  it('names an adapter by its translated title, one without a title and one the node does not have by fixed words, never by its scheme', () => {
+    const text = ['schemaVersion: 2', 'kind: flow', 'id: odd', 'from: { adapter: direct }', 'steps:', '  - { type: to, adapter: mail }', '  - { type: to, adapter: ftp }', ''].join('\n');
+    const names = new Map([...NAMES, ['mail', { title: null, titleKey: null }]]);
+    const served = { ...context, ingress: { ...context.ingress, names } };
+    expect(routeOf(text, served, en)).toEqual({ from: ['Direct call'], steps: ['to', 'to'], to: ['An adapter without a name', 'An adapter this node does not have'] });
+    const czech = { language: 'cs', bundles: new Map([['direct', { 'direct.title': 'Přímé volání' }]]) };
+    expect(routeOf(text, { ...served, adapterTexts: czech }, textsIn('cs'))?.from).toEqual(['Přímé volání']);
+    expect(routeOf(text, { ...served, ingress: undefined }, en)).toEqual({ from: ['An adapter this node does not have'], steps: ['to', 'to'], to: ['An adapter this node does not have'] });
   });
 
   it('leaves out an end the flow does not name', () => {

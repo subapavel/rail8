@@ -178,5 +178,7 @@
   "frame.unsaved.save": "Speichern und schließen",
   "frame.unsaved.saveAll": "Alle speichern und schließen",
   "frame.unsaved.title": "Änderungen an {title} speichern?",
-  "frame.unsaved.titleMany": "Änderungen in {count, plural, one {# Tab} other {# Tabs}} speichern?"
+  "frame.unsaved.titleMany": "Änderungen in {count, plural, one {# Tab} other {# Tabs}} speichern?",
+  "frame.adapter.missing": "Ein Adapter, den dieser Knoten nicht hat",
+  "frame.adapter.untitled": "Ein Adapter ohne Namen"
 }

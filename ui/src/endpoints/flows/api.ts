@@ -1,6 +1,7 @@
 import { currentLanguage, textsIn } from '../../language';
 import type { FlowFile, FlowItem, FlowsUnder } from '../files/flowFiles';
 import type { NodeComponents } from '../api';
+import { adapterNames } from '../../adapterTitles';
 import type { FlowIngress, ServedSteps, ServedSystem, ServedSystems } from './types';
 import { refusalText } from '../../refusal';
 import { uiFetch } from '../../session';
@@ -122,7 +123,7 @@ export function httpFlowsApi(send: typeof fetch = uiFetch): FlowsApi {
         const modes = Object.fromEntries(items.flatMap((c) => (c.receiveMode === undefined ? [] : [[c.scheme, c.receiveMode]])));
         const serving = (direction: 'in' | 'out') => items.filter((c) => c.settings.reach[direction] !== undefined).map((c) => c.scheme).sort();
         const forms = Object.fromEntries(items.map((c) => [c.scheme, c.settings]));
-        return { environment, httpOrigin, prefixes, modes, adapters: { in: serving('in'), out: serving('out') }, forms };
+        return { environment, httpOrigin, prefixes, modes, adapters: { in: serving('in'), out: serving('out') }, names: adapterNames(items), forms };
       } catch {
         return undefined;
       }
