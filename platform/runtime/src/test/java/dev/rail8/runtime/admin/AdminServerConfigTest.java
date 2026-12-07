@@ -1,10 +1,16 @@
 package dev.rail8.runtime.admin;
 
+import dev.rail8.api.Fault;
 import dev.rail8.api.Hash;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Keys;
+import dev.rail8.api.NackException;
 import dev.rail8.api.Props;
+import dev.rail8.api.text.Phrase;
+import dev.rail8.api.text.PhrasedException;
+import dev.rail8.core.record.Phrases;
 import dev.rail8.core.record.Snapshot;
+import dev.rail8.core.record.Stamps;
 import dev.rail8.runtime.config.Actor;
 import dev.rail8.runtime.config.Answers;
 import dev.rail8.runtime.config.Change;
@@ -131,6 +137,74 @@ class AdminServerConfigTest extends AdminAccessFixture {
                 .put("crm/api", new JsonObject().putNull("name").put("removed", false).putNull("system").putNull("partner")),
                 timeline.getJsonObject("connections"), "a connection no row holds has no name");
         assertEquals(List.of("labels"), configCalls, "one read names every connection of the message");
+    }
+
+    @Test
+    void aMessagesPhrasesNameTheirObjectsInTheSameOneReadAsItsConnections() {
+        String partners = changed("partners", person(root, "partners", "partner-administrator"));
+        created(partners, "/admin/config/partners/-/create", new JsonObject().put("name", "ACME Corporation"));
+        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("partner", "acme-corporation").put("instanceName", "ERP"));
+        created(connections, "/admin/config/connections/-/create", new JsonObject().put("system", "erp").put("name", "REST API").put("adapter", "web")
+                .put("values", PLAIN));
+        messages.record(sent("m-1", 1, "erp/rest-api")).await();
+        Snapshot failed = sent("m-1", 2, "erp/rest-api");
+        Map<String, Object> phrase = Phrases.recorded(Stamps.stamp(new NackException(Phrase.of("refused", "{connection} and {other} refused in {system} for {flow}",
+                "connection", dev.rail8.api.text.Ref.connection("erp/rest-api"), "other", dev.rail8.api.text.Ref.connection("crm/api"),
+                "system", dev.rail8.api.text.Ref.system("erp"), "flow", dev.rail8.api.text.Ref.flow("shop/orders")), false), "web"));
+        messages.record(new Snapshot(failed.messageId(), failed.flow(), failed.step(), failed.attempt(), failed.stepName(), Snapshot.Outcome.FAILED,
+                Optional.of("refused"), failed.startedAt(), failed.wallNanos(), failed.cpuNanos(), failed.headers(), failed.props(), failed.keys(), failed.bodyHash(),
+                failed.bodySize(), failed.bodyKey(), failed.versions(), failed.log(), phrase)).await();
+        String operator = changed("ops", person(root, "ops", "operator"));
+        configCalls.clear();
+
+        JsonObject timeline = ok(operator, "GET", "/admin/messages/m-1", null);
+        assertEquals(new JsonObject()
+                .put("connection:erp/rest-api", new JsonObject().put("name", "REST API"))
+                .put("connection:crm/api", new JsonObject().putNull("name").put("state", "missing"))
+                .put("system:erp", new JsonObject().put("name", "ERP").put("partner", "ACME Corporation"))
+                .put("flow:shop/orders", new JsonObject().putNull("name").put("state", "removed")),
+                timeline.getJsonObject("names"), "each object by its name, one not set here missing, a flow not deployed removed");
+        assertEquals("REST API", timeline.getJsonObject("connections").getJsonObject("erp/rest-api").getString("name"));
+        assertEquals(List.of("labels"), configCalls, "one read names the phrases' objects and the message's connections");
+    }
+
+    @Test
+    void aDeployThatDidNotStartNamesTheObjectsOfItsCauseInOneRead() {
+        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("instanceName", "ERP"));
+        created(connections, "/admin/config/connections/-/create", new JsonObject().put("system", "erp").put("name", "REST API").put("adapter", "web")
+                .put("values", PLAIN));
+        doors.failStartOf("shop/orders", new PhrasedException(Phrase.of("refused", "{connection} and {other} refused",
+                "connection", dev.rail8.api.text.Ref.connection("erp/rest-api"), "other", dev.rail8.api.text.Ref.connection("crm/api")), Fault.Kind.DOWNSTREAM));
+        String commit = repos.commit(AdminServerDeployTest.shop());
+        configCalls.clear();
+
+        Answer refused = call(developer, "POST", "/admin/deploy", new JsonObject().put("repository", "shop").put("commit", commit).put("expect", "any"));
+
+        assertEquals(500, refused.status(), refused.body());
+        JsonObject names = refused.json().getJsonObject("names");
+        assertEquals(new JsonObject().put("name", "REST API"), names.getJsonObject("connection:erp/rest-api"), names.encode());
+        assertEquals(new JsonObject().putNull("name").put("state", "missing"), names.getJsonObject("connection:crm/api"), names.encode());
+        assertEquals(List.of("labels"), configCalls, "one read names the cause's connections");
+    }
+
+    @Test
+    void aPageOfFailedMessagesNamesTheObjectsOfItsPhrasesInOneRead() {
+        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("instanceName", "ERP"));
+        created(connections, "/admin/config/connections/-/create", new JsonObject().put("system", "erp").put("name", "REST API").put("adapter", "web")
+                .put("values", PLAIN));
+        Map<String, Object> phrase = Phrases.recorded(Stamps.stamp(new NackException(Phrase.of("refused", "{connection} refused",
+                "connection", dev.rail8.api.text.Ref.connection("erp/rest-api")), false), "web"));
+        for (int i = 0; i < 2; i++) {
+            Instant at = Instant.parse("2026-01-01T00:00:00Z").plusSeconds(i);
+            dlq.park(new dev.rail8.core.dlq.Parked("d-" + i, "shop/orders", 1, "send", "refused", at, Headers.empty(), Props.empty(), Keys.empty(),
+                    new Hash("sha256-64", 9), 3, dev.rail8.api.BlobKey.body("d-" + i, 1), Map.of(), Optional.empty(), phrase)).await();
+        }
+        String operator = changed("ops", person(root, "ops", "operator"));
+        configCalls.clear();
+
+        JsonObject page = ok(operator, "GET", "/admin/dlq", null);
+        assertEquals(new JsonObject().put("connection:erp/rest-api", new JsonObject().put("name", "REST API")), page.getJsonObject("names"), page.encode());
+        assertEquals(List.of("labels"), configCalls, "one read for the page, not one per item");
     }
 
     /**

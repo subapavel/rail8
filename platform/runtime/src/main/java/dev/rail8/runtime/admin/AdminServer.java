@@ -52,6 +52,7 @@ import dev.rail8.runtime.deploy.UndeployResult;
 import dev.rail8.runtime.config.Change;
 import dev.rail8.runtime.config.ConfigRefusal;
 import dev.rail8.runtime.config.ConfigStore;
+import dev.rail8.runtime.config.ObjectNames;
 import dev.rail8.runtime.config.Ref;
 import dev.rail8.runtime.secret.SecretRefused;
 import dev.rail8.runtime.secret.SecretStore;
@@ -785,7 +786,7 @@ public final class AdminServer {
             admin.get("/admin/messages/:id/steps/:n/body", Action.MESSAGE_BODY, AdminServer.this::body);
             admin.get("/admin/dlq", Action.MESSAGE_READ, (c, who) -> dlq(c));
             deployments.ifPresent(d -> {
-                admin.post("/admin/deploy", Action.PACKAGE_DEPLOY, DEPLOY_BODY_MAX, (c, who) -> AdminServer.deploy(c, who, d));
+                admin.post("/admin/deploy", Action.PACKAGE_DEPLOY, DEPLOY_BODY_MAX, (c, who) -> deployPackage(c, who, d));
                 admin.delete("/admin/packages/:name", Action.PACKAGE_UNDEPLOY, (c, who) -> undeployed(c, who, d));
                 admin.get("/admin/flows", Action.DEPLOYMENT_READ, (c, who) -> flows(d));
                 admin.get("/admin/packages", Action.DEPLOYMENT_READ, (c, who) -> packages(d));
@@ -1230,16 +1231,16 @@ public final class AdminServer {
                 .flatMap(DeployedPackage::title).orElse(null);
         return Json.of(200, new JsonObject().put("id", id).put("flow", flow).put("flowTitle", running.map(r -> r.flow().title()).orElse(null))
                 .put("packageTitle", packageTitle).put("steps", steps).put("runs", running.map(r -> runs(r, timeline)).orElse(null))
-                .put("attemptsStartAt", child ? "split" : "arrival").put("names", names).put("connections", connections(timeline)));
+                .put("attemptsStartAt", child ? "split" : "arrival").put("names", names).put("connections", connections(timeline, names)));
     }
 
     /**
      * The connections the steps of {@code timeline} sent through, by key, each as {@code {name, removed, system: {name, removed} |
      * null, partner: {name} | null}}: its name, its system's and the system's partner's, read in one call of the configuration's
-     * labels; a removed object keeps its last name. The name is null, and so are the system and the partner, for a connection no
-     * row holds. Empty when the node serves no configuration.
+     * labels with the objects of {@code names}, which it fills in ({@link ObjectNames}); a removed object keeps its last name. The
+     * name is null, and so are the system and the partner, for a connection no row holds. Empty when the node serves no configuration.
      */
-    private JsonObject connections(List<Snapshot> timeline) {
+    private JsonObject connections(List<Snapshot> timeline, JsonObject names) {
         Map<String, Ref> keys = new TreeMap<>();   // by connection key: its system
         for (Snapshot s : timeline) {
             String key = s.versions().get("connection");
@@ -1251,10 +1252,14 @@ public final class AdminServer {
             }
         }
         JsonObject named = new JsonObject();
-        if (keys.isEmpty() || configuration.isEmpty()) return named;
+        if (configuration.isEmpty()) {
+            ObjectNames.fill(names, null, titles());
+            return named;
+        }
         Set<Ref> refs = new HashSet<>(keys.values());
         keys.keySet().forEach(key -> refs.add(Ref.connection(key)));
-        Map<Ref, ConfigStore.Label> labels = configuration.get().store().labels(refs);
+        Map<Ref, ConfigStore.Label> labels = ObjectNames.read(names, refs, configuration.get().store()::labels);
+        ObjectNames.fill(names, labels, titles());
         keys.forEach((key, system) -> {
             Optional<ConfigStore.Label> c = Optional.ofNullable(labels.get(Ref.connection(key)));
             Optional<ConfigStore.Label> sys = c.flatMap(l -> Optional.ofNullable(labels.get(system)));
@@ -1448,7 +1453,21 @@ public final class AdminServer {
         Function<String, @Nullable Forms> forms = forms();
         JsonObject names = new JsonObject();
         JsonObject page = page(refusable(() -> dlq.list(after(ctx), limit(ctx)).await()), p -> parked(p, forms, names));
+        ObjectNames.name(names, labels(), titles());
         return Json.of(200, page.put("names", names));
+    }
+
+    /** The labels of the configuration's objects, read in one call; null when this node serves no configuration. */
+    private @Nullable Function<Set<Ref>, Map<Ref, ConfigStore.Label>> labels() {
+        return configuration.<Function<Set<Ref>, Map<Ref, ConfigStore.Label>>>map(c -> c.store()::labels).orElse(null);
+    }
+
+    /** The titles of the flows and the packages this node runs, which a {@code names} table names them by. */
+    private ObjectNames.Titles titles() {
+        return new ObjectNames.Titles(
+                () -> deployments.map(d -> d.flows().stream().collect(Collectors.toMap(DeployedFlow::id, DeployedFlow::title, (a, b) -> a))).orElse(Map.of()),
+                () -> deployments.map(d -> d.packages().stream().collect(Collectors.toMap(DeployedPackage::name, DeployedPackage::title, (a, b) -> a)))
+                        .orElse(Map.of()));
     }
 
     /** The forms of each adapter the node knows, by its scheme, as they are now. */
@@ -2464,7 +2483,7 @@ public final class AdminServer {
      * with {@code ?check=true} its check, which compares nothing without one; the body and the {@code check} parameter are refused
      * (400) before the deploy is asked.
      */
-    private static Reply deploy(RoutingContext ctx, Caller who, Deployments deployments) throws IOException {
+    private Reply deployPackage(RoutingContext ctx, Caller who, Deployments deployments) throws IOException {
         Actor by = who.acting(Action.PACKAGE_DEPLOY, PackageRef.ANY, remote(ctx));
         String check = Objects.requireNonNullElse(ctx.request().getParam("check"), "false");
         if (!check.equals("true") && !check.equals("false")) throw new Refused("check is true or false, was '" + check + "'");
@@ -2495,7 +2514,7 @@ public final class AdminServer {
                     .put("added", new JsonArray(r.added())).put("swapped", new JsonArray(r.swapped())).put("removed", new JsonArray(r.removed()))
                     .put("replaces", r.replaces().orElse(null)).put("paused", new JsonArray(r.paused())));
         } catch (DeployRefusedException refused) {
-            return refusal(refused);
+            return refusal(named(refused));
         }
     }
 
@@ -2598,6 +2617,13 @@ public final class AdminServer {
         } catch (DeployRefusedException refused) {
             return refusal(refused);
         }
+    }
+
+    /** {@code refused} with the objects of its {@code names} named ({@link ObjectNames}), the configuration's read in one call. */
+    private DeployRefusedException named(DeployRefusedException refused) {
+        if (!(refused.detail().getValue("names") instanceof JsonObject names)) return refused;
+        ObjectNames.name(names, labels(), titles());
+        return refused.with(new JsonObject().put("names", names));
     }
 
     /**
