@@ -64,6 +64,17 @@ const unfinished = (page) => page.goto(`${page.url().split('?')[0]}?settings=unf
 const refusing = (page) => page.goto(`${page.url().split('?')[0]}?deploy=refused`);
 /** Opens the page again with Home over a node that `answer` (empty or loading) describes. */
 const overview = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?overview=${answer}`);
+/**
+ * Chooses the interval in the Messages search form's select `range`, in its language as `words` names its texts, and types
+ * `start` as the interval's start, which leaves the panel open on its end.
+ */
+const interval = (start, words = { range: 'Time range', option: 'Interval', from: 'Start date' }) => async (page) => {
+  await shown(page).getByRole('combobox', { name: words.range, exact: true }).click();
+  await page.getByRole('listbox').getByRole('option', { name: words.option, exact: true }).click();
+  await shown(page).getByPlaceholder(words.from, { exact: true }).click();
+  await shown(page).getByPlaceholder(words.from, { exact: true }).fill(start);
+  await page.keyboard.press('Enter');
+};
 /** Types `text` into the field labelled `label`. */
 const fill = (label, text) => (page) => page.getByLabel(label, { exact: true }).fill(text);
 /** Rests the pointer on what `locate` finds, where the picture is taken, so its hover shows. */
@@ -216,6 +227,8 @@ const SCENES = {
   messages: [menu('Messages')],
   'messages-failed': [menu('Messages'), press('Failed 1')],
   'messages-key': [menu('Messages'), fill('Key name', 'order'), fill('Key value', 'A-6'), press('Search')],
+  'messages-interval': [menu('Messages'), interval('2026-11-01 06:30')],
+  'messages-interval-cs': [menu('Messages'), speak('Čeština'), interval('2026-11-01 06:30', { range: 'Časový rozsah', option: 'Interval', from: 'Od' })],
   'messages-bound': [counting('bound'), menu('Messages')],
   'messages-counts-ended': [counting('ended'), menu('Messages')],
   'messages-no-route': [counting('no-route'), menu('Messages')],

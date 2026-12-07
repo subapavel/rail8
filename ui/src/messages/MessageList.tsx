@@ -1,5 +1,6 @@
 import { ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
-import { Alert, Badge, Button, Empty, Flex, Form, Input, Space, Typography } from 'antd';
+import { Alert, Badge, Button, DatePicker, Empty, Flex, Form, Input, Space, Typography } from 'antd';
+import type { Dayjs } from 'dayjs';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { instant, msg, say, useText, type Message, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
@@ -26,6 +27,12 @@ export const RANGES = [
   { label: msg('messages.range.days', { count: 7 }), minutes: 7 * 24 * 60 },
 ] as const;
 
+/** The choice of the time range that is an interval of its own, between two times chosen in the interval's field. */
+const INTERVAL = 'interval';
+
+/** The most days an interval may span, as the admin API allows. */
+const MAX_DAYS = 31;
+
 /** Each status with its word and its dot of the status vocabulary. */
 const STATUSES: { value: Status; label: Message; badge: 'success' | 'error' | 'processing' | 'default' }[] = [
   { value: 'completed', label: msg('messages.status.completed'), badge: 'success' },
@@ -36,7 +43,10 @@ const STATUSES: { value: Status; label: Message; badge: 'success' | 'error' | 'p
 
 /** What the filters are set to; an empty text is no filter. */
 interface Filters {
-  minutes: number;
+  /** The minutes of a range that ends now, or an interval of its own. */
+  minutes: number | typeof INTERVAL;
+  /** The ends of the interval as picked, dates and times read in UTC, once it is chosen. */
+  interval?: [Dayjs, Dayjs];
   flow: string;
   status: Status | '';
   keyName: string;
@@ -47,7 +57,7 @@ interface Filters {
 const DEFAULTS: Filters = { minutes: 60, flow: '', status: '', keyName: '', keyValue: '', step: '' };
 
 /** The fields of the search form whose choice reads the list at once; the others wait for Search. */
-const AT_ONCE: readonly (keyof Filters)[] = ['minutes', 'flow', 'status'];
+const AT_ONCE: readonly (keyof Filters)[] = ['minutes', 'interval', 'flow', 'status'];
 
 /** The deployed flows the flow filter picks from: being read, read, or refused. */
 type Flows = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'loaded'; flows: FlowTitle[] };
@@ -72,12 +82,21 @@ const BROWSER_CLOCK = () => new Date();
 
 const reason = (failed: unknown) => (failed instanceof Error ? failed.message : String(failed));
 
-/** The query the filters name, over the range that ends at `now`. */
-function queryOf(filters: Filters, now: Date): ListQuery {
-  const query: ListQuery = {
-    from: new Date(now.getTime() - filters.minutes * 60_000).toISOString(),
-    to: now.toISOString(),
-  };
+/** The instant a picked date and time names, read as a time of day in UTC to the minute. */
+const utc = (time: Dayjs) => new Date(Date.UTC(time.year(), time.month(), time.date(), time.hour(), time.minute()));
+
+/** The start and end of an interval's `ends`; null when they are not chosen or the interval ends where it starts. */
+function intervalOf(ends: [Dayjs, Dayjs] | undefined): { from: Date; to: Date } | null {
+  if (ends === undefined) return null;
+  const [from, to] = [utc(ends[0]), utc(ends[1])];
+  return from < to ? { from, to } : null;
+}
+
+/** The query the filters name, over the range that ends at `now` or over the interval; null when the interval is none. */
+function queryOf(filters: Filters, now: Date): ListQuery | null {
+  const range = filters.minutes === INTERVAL ? intervalOf(filters.interval) : { from: new Date(now.getTime() - filters.minutes * 60_000), to: now };
+  if (range === null) return null;
+  const query: ListQuery = { from: range.from.toISOString(), to: range.to.toISOString() };
   if (filters.flow !== '') query.flow = filters.flow;
   if (filters.status !== '') query.status = filters.status;
   if (filters.keyName.trim() !== '') query.key = { name: filters.keyName.trim(), value: filters.keyValue };
@@ -93,12 +112,13 @@ export function StatusBadge({ status }: { status: string }) {
 }
 
 /**
- * The columns of the list and the fields of its search form, in `texts`' language: the time range, the flow, the status,
- * and the business key and step name, which only search; the flow picks from `flows` and is named by its title there,
- * `-` while they are not read, and the id opens the message.
- * They stay the same while `texts` and `flows` do, so the search form keeps its fields.
+ * The columns of the list and the fields of its search form, in `texts`' language: the time range, the interval when
+ * `interval` says the range is one, the flow, the status, and the business key and step name, which only search; the flow picks from `flows`
+ * and is named by its title there, `-` while they are not read, and the id opens the message. The interval's dates and
+ * times are in UTC, as the list shows its times; it is shorter than `MAX_DAYS` days, which its panel says.
+ * They stay the same while `texts`, `flows` and `interval` do, so the search form keeps its fields.
  */
-function columnsIn(texts: Texts, flows: Flows, start: Filters): ProColumns<Listed, 'text'>[] {
+function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean): ProColumns<Listed, 'text'>[] {
   const { t } = texts;
   // each field carries its name itself: the colon the form draws after a label would be part of it
   const select = { allowClear: false, virtual: false };
@@ -109,7 +129,30 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters): ProColumns<Liste
       hideInTable: true,
       valueType: 'select',
       initialValue: start.minutes,
-      fieldProps: { ...select, 'aria-label': t('messages.range'), options: RANGES.map(({ minutes, label }) => ({ value: minutes, label: say(texts, label) })) },
+      fieldProps: {
+        ...select,
+        'aria-label': t('messages.range'),
+        options: [...RANGES.map(({ minutes, label }) => ({ value: minutes, label: say(texts, label) })), { value: INTERVAL, label: t('messages.range.interval') }],
+      },
+    },
+    {
+      title: t('messages.range.interval'),
+      dataIndex: 'interval',
+      hideInTable: true,
+      search: interval,
+      dependencies: ['interval'],
+      formItemRender: (_, __, form) => (
+        <DatePicker.RangePicker
+          // an interval that ends where it starts is no interval
+          status={form.getFieldValue('interval') !== undefined && intervalOf(form.getFieldValue('interval')) === null ? 'error' : undefined}
+          showTime={{ format: 'HH:mm' }}
+          format="YYYY-MM-DD HH:mm"
+          suffix="UTC"
+          // a day `MAX_DAYS` or more days from the other end is disabled, so an interval is always shorter than `MAX_DAYS` days
+          disabledDate={(day, { from }) => from !== undefined && Math.abs(day.startOf('day').diff(from.startOf('day'), 'day')) >= MAX_DAYS}
+          renderExtraFooter={() => <Typography.Text type="secondary">{t('messages.range.bound', { days: MAX_DAYS })}</Typography.Text>}
+        />
+      ),
     },
     {
       title: t('messages.id'),
@@ -185,8 +228,9 @@ const startOf = (initial: MessageListProps['initial']): Filters => ({ ...DEFAULT
  * The recent messages on the node, newest first, a page at a time, as a list page: a search form above a card with the
  * table, each message with its id, which opens it in a tab of its own, its start, flow, status, duration and business
  * keys. It opens on the last hour of every flow, or on `initial`'s range and status; the time range, the flow and the
- * status apply when chosen, the business key and the step name with Search, which also reads the list again up to now,
- * as Refresh does; Reset goes back to what it opened on. Under the card's title a strip counts the messages the list shows in each status, under the
+ * status apply when chosen, an interval once both its ends are, the business key and the step name with Search, which
+ * also reads the list again up to now, as Refresh does, while an interval stays as chosen; Reset goes back to what it
+ * opened on. Under the card's title a strip counts the messages the list shows in each status, under the
  * whole filter but its status, each number marked "at least" when the node counted only the newest of them;
  * choosing a count narrows the list to that status, and choosing it again shows every status. In the card's corner, Open
  * opens the message whose id is typed beside it.
@@ -199,22 +243,22 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: Messa
   const [result, setResult] = useState<Result>({ kind: 'loading' });
   const [counted, setCounted] = useState<Counted>({ kind: 'loading' });
   const [id, setId] = useState('');
+  // whether the time range chosen in the form is an interval, which shows the interval's field
+  const [intervalChosen, setIntervalChosen] = useState(false);
   const form = useRef<ProFormInstance>(undefined);
   const texts = useText();
   const { t } = texts;
   // only the answers to the latest read of the list and of the counts are shown
   const latest = useRef(0);
   const latestCounts = useRef(0);
-  const columns = useMemo(() => columnsIn(texts, flows, start), [texts, flows, start]);
+  const columns = useMemo(() => columnsIn(texts, flows, start, intervalChosen), [texts, flows, start, intervalChosen]);
 
-  // reads the first page of what `chosen` names and its counts by status, and shows them, unless a later read began
-  // meanwhile; an answer without `since` shows no numbers, and a node without the counts' address says so in this
-  // screen's words
+  // reads the first page of `query` and its counts by status, and shows them, unless a later read began meanwhile; an
+  // answer without `since` shows no numbers, and a node without the counts' address says so in this screen's words
   const read = useCallback(
-    (chosen: Filters) => {
+    (query: ListQuery) => {
       const asked = ++latest.current;
       const askedCounts = ++latestCounts.current;
-      const query = queryOf(chosen, now());
       api.counts(query).then(
         (counts) => {
           if (askedCounts !== latestCounts.current) return;
@@ -235,12 +279,13 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: Messa
         },
       );
     },
-    [api, now],
+    [api],
   );
 
   useEffect(() => {
-    read(start);
-  }, [read, start]);
+    const query = queryOf(start, now());
+    if (query !== null) read(query);
+  }, [read, start, now]);
 
   useEffect(() => {
     api.flows().then(
@@ -249,11 +294,14 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: Messa
     );
   }, [api]);
 
+  // an interval not chosen in full, or that ends where it starts, reads nothing, and the list stays as it was
   const readAgain = (chosen: Filters) => {
+    const query = queryOf(chosen, now());
+    if (query === null) return;
     setFilters(chosen);
     setResult({ kind: 'loading' });
     setCounted({ kind: 'loading' });
-    read(chosen);
+    read(query);
   };
 
   // a count sets the form's status and searches with the whole form, as choosing the status there does
@@ -335,12 +383,18 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: Messa
             form={{
               'aria-label': t('messages.filters'),
               onValuesChange: (changed: Partial<Filters>) => {
+                if ('minutes' in changed) setIntervalChosen(changed.minutes === INTERVAL);
                 if (AT_ONCE.some((name) => name in changed)) form.current?.submit();
               },
             }}
             search={{ labelWidth: 'auto', defaultCollapsed: false, searchText: t('messages.search') }}
+            // the interval's ends reach the filters as picked, not as text
+            dateFormatter={false}
             onSubmit={(values) => readAgain(filtersOf(values))}
-            onReset={() => readAgain(start)}
+            onReset={() => {
+              setIntervalChosen(false);
+              readAgain(start);
+            }}
             tableViewRender={(_, table) => {
               if (result.kind === 'loading') return <ReadSpinner label={t('messages.reading')} />;
               if (result.kind === 'failed')
