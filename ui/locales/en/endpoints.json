@@ -33,6 +33,7 @@
   "endpoints.check.pattern": "must match {pattern}",
   "endpoints.check.required": "is required",
   "endpoints.check.requiredWhen": "is required when {field} is {value}",
+  "endpoints.check.secretOnly": "must name a secret: it takes no plain value",
   "endpoints.check.text": "must be text",
   "endpoints.check.unknown": "no such setting",
   "endpoints.check.whole": "must be a whole number",

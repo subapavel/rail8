@@ -143,7 +143,7 @@ describe('checkStep', () => {
 
   it('asks for exactly one of endpoint and byProp, and for endpoints with byProp', () => {
     expect(checkStep(en, settings, { type: 'to', endpoint: 'a' }, ['steps', 0], false, to.check)).toEqual([]);
-    expect(checkStep(en, settings, { type: 'to' }, ['steps', 0], false, to.check)).toEqual([{ path: ['steps', 0], message: 'set exactly one of Endpoint, Chosen by prop' }]);
+    expect(checkStep(en, settings, { type: 'to' }, ['steps', 0], false, to.check)).toEqual([{ path: ['steps', 0], message: 'set exactly one of Endpoint or Chosen by prop' }]);
     expect(checkStep(en, settings, { type: 'to', byProp: 'P' }, ['steps', 0], false, to.check)).toEqual([{ path: ['steps', 0, 'endpoints'], message: 'is required when Chosen by prop is set' }]);
   });
 
@@ -175,6 +175,10 @@ describe('checkStepTab', () => {
       { path: ['steps', 0, 'recording', 'extra'], message: 'no such setting' },
     ]);
     expect(checkStepTab(en, { type: 'xsd', name: 'ok', retryable: true, recording: { level: 'ends', payload: 'keep' } }, ['steps', 0])).toEqual([]);
+  });
+
+  it('names the choices of a field without labels by their values, as the form calls them', () => {
+    expect(checkStepTab(en, { type: 'xsd', recording: { level: 'loud' } }, ['steps', 0])).toEqual([{ path: ['steps', 0, 'recording', 'level'], message: 'must be one of all, ends, errors, or off' }]);
   });
 });
 

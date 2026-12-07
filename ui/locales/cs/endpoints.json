@@ -33,6 +33,7 @@
   "endpoints.check.pattern": "musí odpovídat {pattern}",
   "endpoints.check.required": "je povinné",
   "endpoints.check.requiredWhen": "je povinné, když {field} má hodnotu {value}",
+  "endpoints.check.secretOnly": "musí odkazovat na tajemství: prostou hodnotu nebere",
   "endpoints.check.text": "musí být text",
   "endpoints.check.unknown": "takové nastavení neexistuje",
   "endpoints.check.whole": "musí být celé číslo",

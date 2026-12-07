@@ -1,6 +1,6 @@
-import { say, type Texts } from '../../language';
+import type { Texts } from '../../language';
 import { componentText, type ComponentTexts } from '../componentTexts';
-import { KNOWN_TYPES, readForm, shownFields, type ComponentForms, type SettingsRule } from '../settings';
+import { exactlyOne, KNOWN_TYPES, problemText, readForm, shownFields, type ComponentForms, type SettingsRule } from '../settings';
 import { checkFields } from './steps';
 import type { FlowProblem, Path, ValueField } from './types';
 
@@ -72,13 +72,9 @@ export function checkSettings(
   const names = new Set(form.fields.map((f) => f.name));
   const strays = Object.fromEntries(Object.entries(values).filter(([key]) => !names.has(key)));
   for (const key of Object.keys(strays)) problems.push({ path: [...at, key], message: texts.t(`flows.view.setting.unknown.${direction}`, { adapter }) });
-  const labelOf = (name: string) => {
-    const label = form.fields.find((f) => f.name === name)?.label;
-    return label === undefined ? name : say(texts, label);
-  };
   for (const rule of form.rules) {
     if (rule.kind === 'exactlyOne' && rule.fields.filter((name) => present(values[name])).length !== 1) {
-      problems.push({ path: at, message: texts.t('endpoints.check.exactlyOne', { fields: rule.fields.map(labelOf).join(', ') }) });
+      problems.push({ path: at, message: problemText(texts, exactlyOne(rule.fields), form.fields) });
     }
   }
   return { problems, strays };
