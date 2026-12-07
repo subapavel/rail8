@@ -1,6 +1,8 @@
 package dev.rail8.runtime;
 
+import dev.rail8.api.Timer;
 import dev.rail8.api.plugin.AdminService;
+import dev.rail8.runtime.db.Deadlines;
 import dev.rail8.runtime.node.Node;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.plugin.Plugins;
@@ -29,6 +31,8 @@ public final class Main {
     private static final System.Logger LOG = System.getLogger(Main.class.getName());
     /** The longest a stopping node waits for its adapters' end before it closes Vert.x. */
     public static final Duration ADAPTERS_END = Duration.ofSeconds(10);
+    /** The longest a stopping node waits for its Vert.x to close. */
+    static final Duration VERTX_CLOSE = Duration.ofSeconds(10);
 
     private Main() {}
 
@@ -126,7 +130,8 @@ public final class Main {
 
     /**
      * Closes {@code node}, then ends {@code plugins}' adapters while {@code vertx} still runs, waiting at most
-     * {@link #ADAPTERS_END} for them, then closes {@code vertx}, then the plugins' class loaders, once nothing of theirs runs;
+     * {@link #ADAPTERS_END} for them, then closes {@code vertx}, waiting at most {@link #VERTX_CLOSE} for it, then the plugins'
+     * class loaders, once nothing of theirs runs;
      * each step also when the one before failed, and the node's failure reaches the caller. Call it on a virtual thread.
      */
     static Runnable stopper(Node node, Vertx vertx, Plugins plugins) {
@@ -141,11 +146,21 @@ public final class Main {
 
     /** Ends {@code plugins}' adapters, waiting at most {@link #ADAPTERS_END}, then closes {@code vertx}, then {@code plugins}. */
     private static void close(Vertx vertx, Plugins plugins) {
+        close(vertx, plugins, new VertxTimer(vertx));
+    }
+
+    /**
+     * Ends {@code plugins}' adapters, waiting at most {@link #ADAPTERS_END} on {@code timer}, then closes {@code vertx}, waiting at
+     * most {@link #VERTX_CLOSE} on {@code timer}, then {@code plugins}; each step also when the one before failed. A close of
+     * {@code vertx} that has not ended by then is thrown: one of its clients still waits on a socket its server never closed. A
+     * timer of {@code vertx} itself still fires then, as its event loops end only once its close has.
+     */
+    static void close(Vertx vertx, Plugins plugins, Timer timer) {
         try {
-            plugins.end(new VertxTimer(vertx), ADAPTERS_END).await();
+            plugins.end(timer, ADAPTERS_END).await();
         } finally {
             try {
-                vertx.close().await();
+                Deadlines.within(timer, VERTX_CLOSE, vertx.close(), "closing Vert.x", () -> { }).await();
             } finally {
                 plugins.close();
             }

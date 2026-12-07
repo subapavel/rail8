@@ -22,7 +22,9 @@ import java.util.concurrent.TimeUnit;
  * handle to close the socket of an attempt that is still in its handshake, so the connection is opened through a pool of one that
  * only this connection uses: closing that pool closes the socket, whatever the server did or did not answer. Closing the connection
  * closes that pool at once, so a transaction still open on it — whose ROLLBACK the client would otherwise send and wait for first —
- * holds up nothing: the server ends it with the session.
+ * holds up nothing: the server ends it with the session. The client's close ends only once the server has closed its side of the
+ * socket, so the close is bound on the same timer as the attempt: a server that never closes its side fails the close at that
+ * bound, and the socket stays open until the server or the process ends it.
  *
  * @since 0.1
  */
@@ -34,7 +36,8 @@ public final class PgConnect {
     /**
      * A connection to {@code options}, or a {@link java.util.concurrent.TimeoutException} when it is not open {@code bound} after
      * this call, or the connect's own failure. A failed or abandoned attempt has closed its socket. Closing the connection closes
-     * its socket too.
+     * its socket too; that close fails with a {@link java.util.concurrent.TimeoutException} when the server has not closed its side
+     * {@code bound} after it.
      *
      * @param vertx the node's Vert.x
      * @param options the server, the credentials and the session's pins
@@ -69,21 +72,22 @@ public final class PgConnect {
 
     /** As {@link #open(Vertx, PgConnectOptions, Timer, Duration)} on {@code pool}, which this connection alone uses and closes. */
     static Future<PgConnection> open(Pool pool, Timer timer, Duration bound) {
-        Future<PgConnection> opened = pool.getConnection().map(conn -> closingItsPool(pool, PgConnection.cast(conn)));
+        Future<PgConnection> opened = pool.getConnection().map(conn -> closingItsPool(pool, PgConnection.cast(conn), timer, bound));
         return Deadlines.within(timer, bound, opened, "opening the connection", () -> { }).onFailure(failed -> pool.close());
     }
 
     /**
-     * {@code conn}, a connection of {@code pool}, whose pool is closed when it closes, by itself or by the server; every other call
-     * is {@code conn}'s, and the close handler a caller sets runs after the pool is closed.
+     * {@code conn}, a connection of {@code pool}, whose pool is closed when it closes, by itself or by the server; its own close
+     * waits at most {@code bound} on {@code timer} for the pool's; every other call is {@code conn}'s, and the close handler a caller
+     * sets runs after the pool is closed.
      */
-    private static PgConnection closingItsPool(Pool pool, PgConnection conn) {
+    private static PgConnection closingItsPool(Pool pool, PgConnection conn, Timer timer, Duration bound) {
         conn.closeHandler(gone -> pool.close());
         return (PgConnection) Proxy.newProxyInstance(PgConnection.class.getClassLoader(), new Class<?>[] {PgConnection.class}, (proxy, method, args) -> {
             try {
                 if (method.getName().equals("close") && method.getParameterCount() == 0) {   // the socket at once: no wait for a ROLLBACK
                     conn.close();
-                    return pool.close();
+                    return Deadlines.within(timer, bound, pool.close(), "closing the connection", () -> { });
                 }
                 if (method.getName().equals("closeHandler") && method.getParameterCount() == 1) {
                     @SuppressWarnings("unchecked") Handler<Void> handler = (Handler<Void>) args[0];

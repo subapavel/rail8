@@ -1,7 +1,9 @@
 package dev.rail8.runtime.db;
 
+import io.vertx.core.Vertx;
 import io.vertx.pgclient.PgConnectOptions;
 
+import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,8 +23,8 @@ import java.util.concurrent.TimeoutException;
 /**
  * A loopback TCP server that accepts a connection and says nothing, as a host that took the connection and then froze does; or,
  * with {@link #acceptingLogin()}, one that answers the startup message with an accepted login and then says nothing but to close
- * the socket when the client terminates its session, as Postgres does. It drops what the client sends and tells whether the client
- * closed its socket.
+ * the socket when the client terminates its session, as Postgres does; or, with {@link #holdingSessions()}, one that answers the
+ * login the same way and never ends a session. It drops what the client sends and tells whether the client closed its socket.
  */
 public final class SilentServer implements AutoCloseable {
 
@@ -58,23 +60,45 @@ public final class SilentServer implements AutoCloseable {
 
     private final ServerSocket server;
     private final boolean login;
+    private final boolean endsSessions;
     private final BlockingQueue<Peer> accepted = new LinkedBlockingQueue<>();
     private final List<Socket> sockets = new CopyOnWriteArrayList<>();
 
-    private SilentServer(boolean login) throws IOException {
+    private SilentServer(boolean login, boolean endsSessions) throws IOException {
         this.login = login;
+        this.endsSessions = endsSessions;
         this.server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         Thread.ofVirtual().start(this::accept);
     }
 
     /** A server that never answers. */
     public static SilentServer start() throws IOException {
-        return new SilentServer(false);
+        return new SilentServer(false, false);
     }
 
     /** A server that answers the startup message with an accepted login and a ready-for-query, and nothing after. */
     public static SilentServer acceptingLogin() throws IOException {
-        return new SilentServer(true);
+        return new SilentServer(true, true);
+    }
+
+    /**
+     * A server that accepts the login as {@link #acceptingLogin()} does and then never ends the session: a terminate leaves the
+     * socket open, as a host that froze after the login does, until {@link #close()}.
+     */
+    public static SilentServer holdingSessions() throws IOException {
+        return new SilentServer(true, false);
+    }
+
+    /**
+     * Closes {@code vertx} and waits at most {@link #DEADLINE_SECONDS} for it, for a test class's teardown: a close that has not
+     * ended by then fails with what it waited on, instead of holding the test run.
+     */
+    public static void closeWithinDeadline(Vertx vertx) throws InterruptedException {
+        try {
+            vertx.close().await(DEADLINE_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException open) {
+            throw new AssertionError("Vert.x did not close within " + DEADLINE_SECONDS + " s: a client of it still waits on a socket to close", open);
+        }
     }
 
     /** Options to connect to this server as a Postgres user would. */
@@ -99,18 +123,28 @@ public final class SilentServer implements AutoCloseable {
                 sockets.add(socket);
                 Peer peer = new Peer(socket);
                 Thread.ofVirtual().start(() -> serve(peer));
-                accepted.add(peer);
             }
         } catch (IOException closed) {
             // the server was closed
         }
     }
 
-    /** Reads what the client sends until it closes its socket; in login mode answers the startup message and ends the session on a terminate. */
+    /**
+     * Hands the connection to {@link #awaitConnection()} once its first byte came, then reads what the client sends until it closes
+     * its socket; in login mode answers the startup message and, when the server ends sessions, ends the session on a terminate.
+     */
     private void serve(Peer peer) {
+        boolean handed = false;
         try {
-            InputStream raw = peer.socket.getInputStream();
-            if (login) {
+            InputStream raw = new BufferedInputStream(peer.socket.getInputStream());
+            raw.mark(1);
+            int first = raw.read();
+            raw.reset();
+            accepted.add(peer);
+            handed = true;
+            if (first == -1) {
+                // the client closed its socket without a byte
+            } else if (login) {
                 DataInputStream in = new DataInputStream(raw);
                 in.readNBytes(in.readInt() - 4);
                 peer.socket.getOutputStream().write(LOGIN_OK);
@@ -119,7 +153,7 @@ public final class SilentServer implements AutoCloseable {
                 while ((type = in.read()) != -1) {
                     int length = in.readInt();
                     in.readNBytes(length - 4);
-                    if (type == 'X') {
+                    if (type == 'X' && endsSessions) {
                         peer.socket.close();
                         break;
                     }
@@ -131,11 +165,15 @@ public final class SilentServer implements AutoCloseable {
             }
         } catch (IOException reset) {
             // the client's side is gone
+            if (!handed) accepted.add(peer);
         }
         peer.closed.complete(null);
     }
 
-    /** The next connection the client made, in the order they came. */
+    /**
+     * The next connection the client made, in the order they came, once the client sent its first byte on it. By then the client
+     * has taken the connection as made, so closing the client from here on closes this connection as one of its own.
+     */
     public Peer awaitConnection() throws InterruptedException {
         Peer peer = accepted.poll(DEADLINE_SECONDS, TimeUnit.SECONDS);
         if (peer == null) throw new AssertionError("no connection within " + DEADLINE_SECONDS + " s");
