@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * The cases every polling consumer passes, real or mock: a component that fetches files from a place the partner
  * drops them — sftp, and the mock standing in for it — rather than being sent to. A component's test extends this class and
  * supplies the component, the inbound its consumer is built for, a way to drop a file where the consumer polls, the names still there,
- * and a way to fire the consumer's next round through the fake timer.
+ * a way to fire the consumer's next round through the fake timer, and how many rounds that timer holds.
  *
  * <p>The rules every case pins: a round takes the files oldest first, one at a time; each delivery calls the handler on a
  * virtual thread of its own and the round waits for the answer. An {@link Ack.Accepted} or an {@link Ack.Reply}
@@ -52,8 +52,9 @@ import static org.junit.jupiter.api.Assertions.fail;
  * failed answer, a handler that throws or answers null keep the file and end the round: the next round delivers it again.
  * A final Nack keeps the file (the inbound names no error directory) but never delivers it again to the same consumer.
  * {@link Consumer#stop()} takes no new file, waits for the answer in flight and for its removal; a stopped consumer
- * delivers nothing. A round that cannot reach the partner breaks the consumer ({@link Consumer#broken()}) and keeps the
- * files for a fresh consumer of the inbound, which delivers them once the partner is back; a stop is not a break.
+ * has no round scheduled and delivers nothing. A round that cannot reach the partner breaks the consumer
+ * ({@link Consumer#broken()}) and keeps the files for a fresh consumer of the inbound, which delivers them once the partner
+ * is back; a stop is not a break.
  * A consumer's successor, started once it stopped, delivers what it left and never a file it acknowledged. Health is up
  * only while a consumer runs. The forms are the same on every call, serve the in direction and are labelled, with their
  * text keys, every English text an ICU message and each translation the component's jar carries holding only declared keys
@@ -97,6 +98,12 @@ public abstract class PollingConsumerContract {
      * consumer's own. The rounds are the consumer's only use of the timer.
      */
     protected abstract void tick();
+
+    /**
+     * How many rounds are scheduled on the fake timer and not yet fired, over every consumer the case built: what the
+     * timer holds pending ({@link FakeTimer#pending()}), the rounds being the consumers' only use of it.
+     */
+    protected abstract int roundsScheduled();
 
     /**
      * Takes the place the consumer of {@link #inbound()} polls out of reach ({@code true}) or brings it back ({@code false}):
@@ -616,6 +623,7 @@ public abstract class PollingConsumerContract {
         Consumer stopped = component.consumer(inbound(), stoppedOne.answering(ACCEPT));
         stopped.start().await();
         stopped.stop().await();   // before its first round
+        assertEquals(0, roundsScheduled(), "a stopped consumer has no round scheduled: its stop cancelled the one its start scheduled");
         drop("late.txt", text("late"));
         Seen running = new Seen();
         Consumer consumer = component.consumer(inbound(), running.answering(e -> Future.succeededFuture(new Ack.Nack("keep it there", true))));

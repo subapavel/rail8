@@ -57,5 +57,7 @@ class MockPollingContractTest extends PollingConsumerContract {
 
     @Override protected void tick() { advanceToNextRound(rt.clock(), rt.timer()); }
 
+    @Override protected int roundsScheduled() { return rt.timer().pending(); }
+
     @Override protected void partnerDown(boolean down) { sftp.partnerDown(ENDPOINT, down); }
 }
