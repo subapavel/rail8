@@ -368,15 +368,16 @@ public final class ConfigObjects implements ConfigStore {
         return switch (change) {
             case Change.Save s -> {
                 connectionOnly(ref, "a save of values");
-                yield draft(actor, ref, s.expect(), e -> connectionBody(s.adapter(), s.values(), s.mock()), "save", s.name());
+                yield draft(actor, ref, s.expect(), e -> connectionBody(s.adapter(), s.values(), s.mock()), "save", s.name(), Optional.empty());
             }
             case Change.SaveSystem s -> {
                 if (ref.kind() != Ref.Kind.SYSTEM) throw badRequest("an instance name is a system's");
-                yield draft(actor, ref, s.expect(), e -> systemBody(s.instanceName()), "save", s.name());
+                Optional<Ref> partner = Objects.requireNonNull(s.partner(), "partner").map(ConfigObjects::partnerRef);
+                yield draft(actor, ref, s.expect(), e -> systemBody(s.instanceName()), "save", s.name(), partner);
             }
             case Change.Remove r -> ref.kind() == Ref.Kind.PARTNER ? removePartner(actor, ref, r.expect())
-                    : draft(actor, ref, r.expect(), e -> null, "save", Optional.empty());
-            case Change.GoBack g -> draft(actor, ref, g.expect(), e -> goneBackTo(ref, e, g.fromVersion()), "save", Optional.empty());
+                    : draft(actor, ref, r.expect(), e -> null, "save", Optional.empty(), Optional.empty());
+            case Change.GoBack g -> draft(actor, ref, g.expect(), e -> goneBackTo(ref, e, g.fromVersion()), "save", Optional.empty(), Optional.empty());
             case Change.Name n -> name(actor, ref, n);
             case Change.Discard d -> discard(actor, ref, d.expect());
             case Change.Consent c -> consent(actor, ref, c);
@@ -390,12 +391,14 @@ public final class ConfigObjects implements ConfigStore {
     /**
      * A draft of {@code ref}: the body {@code checked} gives from the evaluation of the locked row once its {@code etag} is
      * {@code expect}, or a removal when it gives null. A save that creates a row counts the rows under {@code config_store}'s
-     * lock and states the row's {@code name}, which no other save states; a save of a body over a removed row checks that its
+     * lock and states the row's {@code name}, which no other save states, and a system's {@code partner}, when it has one: no
+     * move, so a deployed flow that uses the system does not hold it; a save of a body over a removed row checks that its
      * name is free and a system's partner is there; a save equal to a version in force that verifies drops the draft; one over
      * a draft keeps its id, and its consent while what it sends is unchanged; one over a refused draft writes its draft with a
      * new id and drops the consent.
      */
-    private ObjectView draft(Actor actor, Ref ref, String expect, Function<Evaluation, JsonObject> checked, String change, Optional<String> name) {
+    private ObjectView draft(Actor actor, Ref ref, String expect, Function<Evaluation, JsonObject> checked, String change, Optional<String> name,
+            Optional<Ref> partner) {
         requireExpect(expect);
         Instant now = now();
         return rows.write(tx -> {
@@ -422,10 +425,13 @@ public final class ConfigObjects implements ConfigStore {
                 r = new ConfigRows.ObjectRow();
                 r.ref = ref;
                 r.name = checkedName(name.orElseThrow(() -> invalid("name", "a save that creates an object states its name")));
+                partner.ifPresent(p -> livePartner(tx, p));
+                r.partner = partner.map(Ref::key).orElse(null);
                 refuseTaken(tx, r);
                 r.incarnation = draw(tx, drawn);
             } else {
                 if (name.isPresent()) throw invalid("name", "only a save that creates an object states its name: rename it instead");
+                if (partner.isPresent()) throw invalid("partner", "only a save that creates a system states its partner: move it instead");
                 r = row.get().copy();
                 if (r.removed() && body != null) comesBack(tx, r);
             }

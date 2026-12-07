@@ -43,13 +43,18 @@ public sealed interface Change {
 
     /**
      * A draft of a system's instance name, 1 to 128 printable characters. A save that creates the system's row states its
-     * {@code name}, and only such a save does.
+     * {@code name}, and only such a save does; it may also state the key of its {@code partner}, which is no move.
      */
-    record SaveSystem(String expect, String instanceName, Optional<String> name) implements Change {
+    record SaveSystem(String expect, String instanceName, Optional<String> name, Optional<String> partner) implements Change {
 
-        /** A save that states no name. */
+        /** A save that states no name and no partner. */
         public SaveSystem(String expect, String instanceName) {
-            this(expect, instanceName, Optional.empty());
+            this(expect, instanceName, Optional.empty(), Optional.empty());
+        }
+
+        /** A save that states no partner. */
+        public SaveSystem(String expect, String instanceName, Optional<String> name) {
+            this(expect, instanceName, name, Optional.empty());
         }
     }
 

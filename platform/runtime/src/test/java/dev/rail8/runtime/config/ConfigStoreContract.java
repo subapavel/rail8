@@ -4055,6 +4055,32 @@ abstract class ConfigStoreContract {
     }
 
     @Test
+    void aSaveThatCreatesASystemMayStateItsPartnerWhileAFlowUsesItAndNoOtherSaveDoes() {
+        Node a = node("a");
+        Ref acme = partner(a, "ACME");
+        Ref initech = partner(a, "Initech");
+        removeInForce(a, initech);
+        Ref people = Ref.system("people");
+        use("staff/sync", "in", "people/ldap", "ldap", "in", true);
+        for (Ref nowhere : List.of(Ref.partner("nobody"), initech)) {
+            ConfigRefusal r = refused(() -> a.store.write(CONNECTIONS, people, new Change.SaveSystem(etag(a, people), "PEOPLE",
+                    Optional.of("People"), Optional.of(nowhere.key()))));
+            assertEquals("422 invalid partner", r.status() + " " + r.code() + " " + r.values().getString("field"), nowhere.key());
+        }
+        ConfigStore.ObjectView created = write(a, CONNECTIONS, people, new Change.SaveSystem(etag(a, people), "PEOPLE", Optional.of("People"),
+                Optional.of(acme.key())));
+        assertEquals(new JsonObject().put("key", acme.key()).put("name", "ACME"), created.json().getJsonObject("partner"),
+                "a partner stated at the creation is no move: the flow that uses the system does not hold it");
+        refused(409, "name-taken", () -> a.store.write(CONNECTIONS, Ref.system("staff"), new Change.SaveSystem(etag(a, Ref.system("staff")), "STAFF",
+                Optional.of("people"), Optional.of(acme.key()))));
+        ConfigRefusal later = refused(() -> a.store.write(CONNECTIONS, people, new Change.SaveSystem(created.etag(), "PEOPLE", Optional.empty(),
+                Optional.of(acme.key()))));
+        assertEquals("422 invalid partner", later.status() + " " + later.code() + " " + later.values().getString("field"), later.getMessage());
+        ConfigRefusal moved = refused(() -> a.store.write(CONNECTIONS, people, move(created.etag(), Optional.empty())));
+        assertEquals("409 system-in-use", moved.status() + " " + moved.code(), "a later change of the partner is a move");
+    }
+
+    @Test
     void aPartnerIsRemovedOnlyWhileNoSystemNamesItAndARemovedSystemFreesItsName() {
         Node a = node("a");
         Ref acme = partner(a, "ACME");
