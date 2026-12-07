@@ -1,4 +1,7 @@
 {
+  "flows.adapter.direct": "Прямой вызов",
+  "flows.adapter.http": "HTTP",
+  "flows.adapter.sftp": "SFTP",
   "flows.add": "Добавить шаг",
   "flows.add.after": "После шага {name}",
   "flows.add.builtIn": "Встроенные",
@@ -387,6 +390,8 @@
   "flows.view.secondDocument": "файл содержит второй документ, который узел не читает",
   "flows.view.servedTwice": "прямой адрес {address} обслуживают {flows}: поток не связывается",
   "flows.view.sets": "задаёт {prop}",
+  "flows.view.setting.unknown.in": "у отправителя с адаптером «{adapter}» нет такой настройки",
+  "flows.view.setting.unknown.out": "у отправки адаптером «{adapter}» нет такой настройки",
   "flows.view.stepList": "должно быть списком хотя бы из одного шага",
   "flows.view.stepMapping": "шаг — это маппинг с текстовым типом",
   "flows.view.stepNumber": "шаг {number}",

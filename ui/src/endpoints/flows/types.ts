@@ -1,7 +1,8 @@
 import type { FlowContext as ServedContext } from '../files/flowFiles';
 import type { ReceiveMode } from '../api';
 import type { NodeIngress } from '../inbound';
-import type { SettingsDescription, SettingsField } from '../settings';
+import type { ComponentTexts } from '../componentTexts';
+import type { ComponentForms, SettingsDescription, SettingsField } from '../settings';
 
 /** Where a value stands in the file: `['steps', 2, 'xpath']`. */
 export type Path = readonly (string | number)[];
@@ -30,19 +31,28 @@ export type ServedSystems = ServedSystem[] | { missing: string };
  * changes it, and `addressIn` what each such environment sets it to. The flows are those of the working folder, `address`
  * the one their inbound `direct` endpoint serves. `partial` says the working folder was not read whole, so that what is
  * not found may still exist. `ingress`, when the node could be asked, is where the node takes requests; `systems`, once
- * asked for, the systems whose connections a flow of schemaVersion 2 names.
+ * asked for, the systems whose connections a flow of schemaVersion 2 names; `adapterTexts`, once asked for, the
+ * translations of the adapters' texts into the UI's language.
  */
-export type FlowContext = Omit<ServedContext, 'partial'> & { partial?: boolean; steps: ServedSteps | undefined; ingress?: FlowIngress; systems?: ServedSystems };
+export type FlowContext = Omit<ServedContext, 'partial'> & {
+  partial?: boolean;
+  steps: ServedSteps | undefined;
+  ingress?: FlowIngress;
+  systems?: ServedSystems;
+  adapterTexts?: ComponentTexts;
+};
 
 /**
  * Where the node takes requests: its environment, its advertised origin, and the HTTP prefix of each scheme that has one;
  * how each component the node names takes messages, null for one that does not tell (it does not receive in rounds); and
- * the components that receive (`in`) and that send (`out`), each sorted by scheme, when the node was asked for them.
+ * the components that receive (`in`) and that send (`out`), each sorted by scheme, and the settings each component
+ * describes, by scheme, when the node was asked for them.
  */
 export interface FlowIngress extends NodeIngress {
   prefixes: Record<string, string>;
   modes: Record<string, ReceiveMode | null>;
   adapters?: { in: string[]; out: string[] };
+  forms?: Record<string, ComponentForms>;
 }
 
 /**
@@ -79,6 +89,8 @@ export interface StepForm {
   values: Record<string, unknown>;
   /** Why the step has no description of its own, and is shown in a raw editor. */
   missing?: string;
+  /** The keys of the adapter's settings at `path` that no field of its form describes, shown in a raw editor of their own. */
+  strays?: { path: Path; values: Record<string, unknown> };
 }
 
 /** One finding in the flow: where it is and what is wrong; a warning is something that may still be right. */
@@ -108,6 +120,8 @@ export interface FlowNode {
    * the connections are unread or do not hold it, its key as written.
    */
   connection?: string;
+  /** The adapter a receiver of schemaVersion 2 sends with, by the name people call it. */
+  adapter?: string;
   /** A route's rules, at most 8. */
   rows?: string[];
   /** A file of the working folder the node links to. */
