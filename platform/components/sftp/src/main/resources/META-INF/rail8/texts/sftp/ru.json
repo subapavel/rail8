@@ -32,5 +32,8 @@
   "sftp.field.moveTo.label": "Переместить в",
   "sftp.field.moveTo.help": "Каталог, в который перемещается принятый файл.",
   "sftp.field.errorDir.label": "Каталог ошибок",
-  "sftp.field.errorDir.help": "Каталог, в который перемещается отклонённый файл; не задан: файл остаётся и больше не берётся."
+  "sftp.field.errorDir.help": "Каталог, в который перемещается отклонённый файл; не задан: файл остаётся и больше не берётся.",
+  "sftp.phrase.user-beside-credentials": "вход {input}: настройку {setting} задают учётные данные настройки {secret}; не указывайте её",
+  "sftp.phrase.user-required": "вход {input}: настройка {setting} обязательна",
+  "sftp.phrase.move-to-required": "вход {input}: настройка {setting} обязательна, когда {field} — {value}"
 }

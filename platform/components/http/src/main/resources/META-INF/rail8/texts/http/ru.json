@@ -9,5 +9,15 @@
   "http.field.address.label": "Адрес",
   "http.field.address.help": "Путь под префиксом адаптера на HTTP-порту узла, который вызывает Sender, например /orders; должен совпадать точно.",
   "http.field.path.label": "Путь",
-  "http.field.path.help": "Путь, по которому идёт отправка, добавленный к пути URL подключения, например /orders. Нет: URL как есть."
+  "http.field.path.help": "Путь, по которому идёт отправка, добавленный к пути URL подключения, например /orders. Нет: URL как есть.",
+  "http.phrase.deadline-passed": "срок истёк: сообщение {message} не отправлено в {connection}",
+  "http.phrase.path-form": "подключение {connection}, поток {flow}, шаг {step}: настройка {setting} должна быть путём от /, без запроса и фрагмента",
+  "http.phrase.url-without-host": "подключение {connection}, поток {flow}, шаг {step}: настройка {setting} не принимает путь: её не удаётся разобрать как URI с хостом",
+  "http.phrase.url-not-http": "подключение {connection}, поток {flow}, шаг {step}: настройка {setting} не является URL http(s)",
+  "http.phrase.path-unparsable": "подключение {connection}, поток {flow}, шаг {step}: настройка {setting} не разбирается после присоединения к URL: {path}",
+  "http.phrase.path-leaves-url": "подключение {connection}, поток {flow}, шаг {step}: настройка {setting} выходит за пределы пути URL: {path}",
+  "http.phrase.request-timed-out": "истекло время HTTP-запроса к {connection}",
+  "http.phrase.request-cut": "срок истёк: HTTP-запрос к {connection} прерван",
+  "http.phrase.status": "HTTP {status}",
+  "http.phrase.status-from": "HTTP {status} от {connection}"
 }

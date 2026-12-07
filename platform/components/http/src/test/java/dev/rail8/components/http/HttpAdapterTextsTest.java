@@ -2,16 +2,25 @@ package dev.rail8.components.http;
 
 import dev.rail8.api.text.Phrase;
 import dev.rail8.api.text.Ref;
+import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * The http adapter's own texts: its title, and every phrase it says with its English as it has always been, the status
- * phrases of {@link HttpStatusException} among them, which it makes with the declared template.
+ * phrases of {@link HttpStatusException} among them, which it makes with the declared template, and each phrase translated
+ * into Czech, German and Russian.
  */
 class HttpAdapterTextsTest {
 
@@ -39,5 +48,22 @@ class HttpAdapterTextsTest {
         Phrase bare = new HttpStatusException(404, "").phrase();
         assertEquals(HttpAdapter.DESCRIPTION.say("status", "status", 404), bare);
         assertEquals("HTTP 404", bare.english());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"cs", "de", "ru"})
+    void everyPhraseItSaysIsTranslated(String language) throws IOException {
+        String file = "/META-INF/rail8/texts/http/" + language + ".json";
+        JsonObject texts;
+        try (InputStream in = HttpAdapter.class.getResourceAsStream(file)) {
+            assertNotNull(in, file);
+            texts = new JsonObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        List<String> untranslated = HttpAdapter.DESCRIPTION.phrases().keySet().stream()
+                .map(code -> "http.phrase." + code)
+                .filter(key -> texts.getString(key, "").isBlank())
+                .sorted()
+                .toList();
+        assertEquals(List.of(), untranslated, file);
     }
 }

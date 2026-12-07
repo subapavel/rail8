@@ -1,13 +1,21 @@
 package dev.rail8.components.direct;
 
+import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-/** The direct adapter's own texts: its title, and every phrase it says with its English as it has always been. */
+/** The direct adapter's own texts: its title, every phrase it says with its English as it has always been, and each phrase translated into Czech, German and Russian. */
 class DirectAdapterTextsTest {
 
     @Test
@@ -24,5 +32,22 @@ class DirectAdapterTextsTest {
                 Map.entry("body-too-large", "a body of {size} bytes is above the {max} the flow {flow} takes"),
                 Map.entry("callee-nacked", "message {message} of the called flow: {reason}"),
                 Map.entry("callee-failed", "message {message} of the called flow failed: {failure}")), DirectAdapter.DESCRIPTION.phrases());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"cs", "de", "ru"})
+    void everyPhraseItSaysIsTranslated(String language) throws IOException {
+        String file = "/META-INF/rail8/texts/direct/" + language + ".json";
+        JsonObject texts;
+        try (InputStream in = DirectAdapter.class.getResourceAsStream(file)) {
+            assertNotNull(in, file);
+            texts = new JsonObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        List<String> untranslated = DirectAdapter.DESCRIPTION.phrases().keySet().stream()
+                .map(code -> "direct.phrase." + code)
+                .filter(key -> texts.getString(key, "").isBlank())
+                .sorted()
+                .toList();
+        assertEquals(List.of(), untranslated, file);
     }
 }
