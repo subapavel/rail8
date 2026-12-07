@@ -517,6 +517,7 @@ describe('naming on the Partners screen', () => {
     await dialog().getByLabelText('Name', { exact: true }).fill('globex');
     await inDialog('Create').click();
     await expect.element(dialog().getByText('The name Globex is taken.')).toBeVisible();
+    expect(dialog().getByLabelText('Name', { exact: true }).element().closest('.ant-form-item')?.classList.contains('ant-form-item-has-error')).toBe(true);
     expect(writes).toHaveLength(1);
     expectNoKey();
   });
