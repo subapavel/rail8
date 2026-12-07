@@ -45,8 +45,8 @@ const STATUSES: { value: Status; label: Message; badge: 'success' | 'error' | 'p
 interface Filters {
   /** The minutes of a range that ends now, or an interval of its own. */
   minutes: number | typeof INTERVAL;
-  /** The ends of the interval as picked, dates and times read in UTC, once it is chosen. */
-  interval?: [Dayjs, Dayjs];
+  /** The ends of the interval as picked, dates and times read in UTC, once it is chosen; null once it is cleared. */
+  interval?: [Dayjs, Dayjs] | null;
   flow: string;
   status: Status | '';
   keyName: string;
@@ -86,8 +86,8 @@ const reason = (failed: unknown) => (failed instanceof Error ? failed.message : 
 const utc = (time: Dayjs) => new Date(Date.UTC(time.year(), time.month(), time.date(), time.hour(), time.minute()));
 
 /** The start and end of an interval's `ends`; null when they are not chosen or the interval ends where it starts. */
-function intervalOf(ends: [Dayjs, Dayjs] | undefined): { from: Date; to: Date } | null {
-  if (ends === undefined) return null;
+function intervalOf(ends: [Dayjs, Dayjs] | null | undefined): { from: Date; to: Date } | null {
+  if (ends == null) return null;
   const [from, to] = [utc(ends[0]), utc(ends[1])];
   return from < to ? { from, to } : null;
 }
@@ -144,7 +144,7 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
       formItemRender: (_, __, form) => (
         <DatePicker.RangePicker
           // an interval that ends where it starts is no interval
-          status={form.getFieldValue('interval') !== undefined && intervalOf(form.getFieldValue('interval')) === null ? 'error' : undefined}
+          status={form.getFieldValue('interval') != null && intervalOf(form.getFieldValue('interval')) === null ? 'error' : undefined}
           showTime={{ format: 'HH:mm' }}
           format="YYYY-MM-DD HH:mm"
           suffix="UTC"

@@ -467,9 +467,22 @@ describe('Messages', () => {
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(interval));
     expect(api.counts).toHaveBeenLastCalledWith(interval);
 
+    // a cleared interval reads nothing, and the list stays as it was
+    await start.hover();
+    await page.getByRole('button', { name: 'Clear' }).click();
+    await expect.element(start).toHaveValue('');
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    expect(api.list).toHaveBeenCalledTimes(2);
+    await start.fill('2026-11-01 06:30');
+    await userEvent.keyboard('{Enter}');
+    await end.fill('2026-11-03 18:00');
+    await userEvent.keyboard('{Enter}');
+    await vi.waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
+    expect(api.list).toHaveBeenLastCalledWith(interval);
+
     // Refresh reads the same interval again, which does not move with the clock
     await page.getByRole('button', { name: 'Refresh' }).click();
-    await vi.waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(api.list).toHaveBeenCalledTimes(4));
     expect(api.list).toHaveBeenLastCalledWith(interval);
 
     // a start more than 31 days before the end is refused, and so is an interval that ends where it starts
