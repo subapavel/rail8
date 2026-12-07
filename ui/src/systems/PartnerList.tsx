@@ -21,7 +21,7 @@ interface PartnerRow {
  * beside the heading, which counts the partners shown; one card with a table of the environment's partners in the node's
  * order, one row each, with its name, its description and its systems, each a link that opens the system's tab. A search
  * by the partner's name and description and its systems' names narrows the rows as it is typed; a key is never shown and
- * never searched. A system of no partner is listed on Systems only. A partner administrator creates a partner with New
+ * never searched. A system of no partner is listed on Systems only. A party administrator creates a party with New
  * partner, from its name and description, and renames and describes one with its row's Edit; for anyone else both are
  * disabled, saying which role they need.
  */

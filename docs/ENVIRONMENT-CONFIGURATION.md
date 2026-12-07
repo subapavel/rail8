@@ -268,7 +268,7 @@ alter table nodes add column config_generation bigint, add column config_stamp b
   1,000 history rows deletes its oldest rows that are not among those 100, so saves, stops and starts never push out
   the versions kept. The version in force and the draft are in `config_objects` and are never deleted by retention, so
   an object can always be read and changed. A version whose history row is gone cannot be brought back.
-- Retention never deletes a row of a connection, a system or a partner. A removed object whose removal is older than
+- Retention never deletes a row of a connection, a system or a party. A removed object whose removal is older than
   `RAIL8_AUDIT_MAX_AGE` loses its history, its 100 newest activations included, and keeps its row: its key names that
   one object for good, a create never gives it again, its last name stays readable, and it counts against the limits
   for good. A row that holds only a name, such as a system never activated, is kept too.
@@ -366,7 +366,7 @@ writes one history row, `name`, or `move` when the party changes, with a diff of
 party names), and one audit row `config.name` with detail `changed` (the fields) and `name`. A change that changes
 nothing writes nothing. A consent already given stays valid.
 
-**Remove a partner.** 404 `not-found` for an unknown or already removed party; 409 `partner-in-use`, with detail
+**Remove a party.** 404 `not-found` for an unknown or already removed party; 409 `partner-in-use`, with detail
 `systems` (their names), while a system that is not removed names it. Else it is an activation of a removal, under
 `config_store` `for update`.
 
@@ -795,7 +795,7 @@ name: ACME
   system's party changes while a deployed flow uses it). The dry run's `change` is `changed` when only labels change,
   and its `fields` list them. A relabel writes a history row `name` or `move`; a draft change writes `import` with the
   body diff and the label diff. Writing party files needs `config.partners`; the note of keys no deployed system
-  defines is skipped for partners. Known edge: two objects that swap names in one import pass the dry run, and the write
+  defines is skipped for parties. Known edge: two objects that swap names in one import pass the dry run, and the write
   answers 409 `name-taken`.
 - A file equals a stored body when they are equal once each value at its field's default is left out. A default the
   canonical form does not take, such as the largest long, equals no value a save accepts.

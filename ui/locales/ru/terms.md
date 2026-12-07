@@ -27,6 +27,7 @@ and does not inflect them; the sentence around them is built so that it needs no
 - Configure
 - Monitor
 - Connection administrator
+- Party administrator
 - Message sender
 - Administrator
 - Developer
