@@ -32,6 +32,7 @@ import dev.rail8.api.settings.Settings;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,6 +61,33 @@ public final class CliPlugins {
         @Override public String api() { return API; }
         @Override public List<Component> components(ComponentContext context) { return List.of(new AcmeComponent()); }
         @Override public List<StepFactory> steps() { return List.of(new Drop()); }
+    }
+
+    /** The plugin {@code slow}: the step {@code slow}, which takes a second of wall time. */
+    public static final class Slow implements Plugin {
+        @Override public String name() { return "slow"; }
+        @Override public String api() { return API; }
+        @Override public List<StepFactory> steps() { return List.of(new SlowStep()); }
+    }
+
+    /**
+     * The step {@code slow}: it sleeps a second of wall time on its message's thread, as a step that waits on something other
+     * than the platform's clock does, then hands its envelope to the rest.
+     */
+    public record SlowStep() implements StepFactory {
+        @Override public String type() { return "slow"; }
+        @Override public String configSchema() { return "{\"type\": \"object\"}"; }
+        @Override public Stage create(StepConfig step, StepResources resources) {
+            return (e, rest) -> {
+                try {
+                    Thread.sleep(Duration.ofSeconds(1));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("interrupted while slow", interrupted);
+                }
+                return rest.apply(e);
+            };
+        }
     }
 
     /** The system property {@link RunningEnd}'s {@code end()} sets to what it found its Vert.x doing. */

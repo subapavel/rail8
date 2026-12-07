@@ -13,9 +13,12 @@ import java.util.function.BooleanSupplier;
  * A case's virtual time. A platform thread of its own, {@code rail8-clock} — a tool thread, not a node executor
  * — is the only one that advances the case's {@link FakeClock}, so the timer's tasks run on it: it waits until the world
  * is {@linkplain Quiescence#quiet() quiet}, then stops when the case has settled; else, at the {@link #HORIZON} of flow time, it
- * stops unsettled; else, with nothing scheduled, nothing can ever happen and it stops unsettled at once; else it advances the
- * clock to the timer's next due task (a zero advance runs the tasks due now), never past the horizon, and waits again. A wall
- * guard bounds the whole wait: a world that never turns quiet ends unsettled. The thread spins, it never sleeps.
+ * stops unsettled; else, while the world still moves on without the clock — a thread of the case that runs or waits on wall
+ * time, such as a step that waits on something other than the case's clock — it waits again, the clock where it stands;
+ * else, with nothing scheduled, nothing can ever happen and it stops unsettled at once; else it advances the clock to the
+ * timer's next due task (a zero advance runs the tasks due now), never past the horizon, and waits again. A wall guard bounds
+ * the whole wait: a world that never turns quiet, or never stops moving on without the clock, ends unsettled. The thread
+ * spins, it never sleeps.
  */
 final class VirtualTime {
 
@@ -34,6 +37,7 @@ final class VirtualTime {
     private final FakeClock clock;
     private final FakeTimer timer;
     private final Quiescence quiescence;
+    private final BooleanSupplier moving;
     private final Duration wallGuard;
     private final Instant start;
 
@@ -43,9 +47,18 @@ final class VirtualTime {
      * @param wallGuard how long, in wall time, the whole wait may take
      */
     VirtualTime(FakeClock clock, FakeTimer timer, Quiescence quiescence, Duration wallGuard) {
+        this(clock, timer, quiescence, () -> false, wallGuard);
+    }
+
+    /**
+     * @param moving whether the world moves on without the clock now: asked on quiet samples of a case not settled, before
+     *               each advance; while it answers true, the clock stays where it stands
+     */
+    VirtualTime(FakeClock clock, FakeTimer timer, Quiescence quiescence, BooleanSupplier moving, Duration wallGuard) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.timer = Objects.requireNonNull(timer, "timer");
         this.quiescence = Objects.requireNonNull(quiescence, "quiescence");
+        this.moving = Objects.requireNonNull(moving, "moving");
         this.wallGuard = Objects.requireNonNull(wallGuard, "wallGuard");
         this.start = clock.instant();
     }
@@ -60,13 +73,23 @@ final class VirtualTime {
 
     private Outcome drive(BooleanSupplier settled) {
         long deadline = System.nanoTime() + wallGuard.toNanos();
+        boolean held = false;   // whether the last quiet sample found the world moving on without the clock
         while (true) {
-            if (System.nanoTime() - deadline > 0) return unsettled("no quiet moment within " + wallGuard.toMillis() + " ms of wall time");
+            if (System.nanoTime() - deadline > 0) {
+                return unsettled(held ? "the case still moved on without its clock after " + wallGuard.toMillis()
+                        + " ms of wall time: a thread of it ran or waited on something else than the case's clock"
+                        : "no quiet moment within " + wallGuard.toMillis() + " ms of wall time");
+            }
             if (!quiescence.quiet()) {
                 Thread.onSpinWait();
                 continue;
             }
             if (settled.getAsBoolean()) return new Outcome(true, flowTime(), "");
+            held = moving.getAsBoolean();
+            if (held) {
+                Thread.onSpinWait();
+                continue;
+            }
             Duration flowTime = flowTime();
             if (flowTime.compareTo(HORIZON) >= 0) return unsettled("flow time reached the horizon");
             if (timer.pending() == 0) return unsettled("nothing is scheduled");

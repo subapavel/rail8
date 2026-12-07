@@ -107,7 +107,8 @@ import java.util.stream.Stream;
  * settled = the answer complete — a fed case has none —, no file of the from endpoint undelivered, no
  * work-queue row that can still run, of any flow the case's message reached, and no delivery of the node still
  * {@linkplain Deployments#inFlight in flight} — an at-most-once run waiting on a timer, a retry's backoff say, answered Accepted
- * at once and left no row —, on a quiet world: a stopped key's rows wait for an operator, who never comes in a test) and its {@code expect} is evaluated ({@link Expectations}; {@code steps} and {@code keys}
+ * at once and left no row —, on a quiet world, whose clock stays where it stands while a thread of the case still runs or waits
+ * on wall time ({@link Quiescence#virtualThreadAwake}), a slow step's say: a stopped key's rows wait for an operator, who never comes in a test) and its {@code expect} is evaluated ({@link Expectations}; {@code steps} and {@code keys}
  * read the first message the from endpoint delivered, whose id is all the runner keeps of it; {@code sent}, {@code retries} and {@code dlq} count every flow's sends and
  * rows, a real call between flows a send too); then the node is closed, on virtual time too.
  *
@@ -463,7 +464,7 @@ final class FlowTests {
                 Future<Ack> answer = send == null ? FED : door.ingest(from, new Headers(headers), Buffer.buffer(send));
                 BooleanSupplier answered = done(answer);   // the answer's monitor stays out of the sampling: read through this only
                 VirtualTime.Outcome outcome = new VirtualTime(rt.clock(), rt.timer(),
-                        Quiescence.ofJvm(watched::inside, STEADY, world(watched, rt.clock(), door, from, sent, answered)), WALL_GUARD)
+                        Quiescence.ofJvm(watched::inside, STEADY, world(watched, rt.clock(), door, from, sent, answered)), Quiescence::virtualThreadAwake, WALL_GUARD)
                         .settle(() -> answered.getAsBoolean() && door.undelivered(from) == 0 && queue.moving() == 0 && node.inFlight() == 0);
                 if (!outcome.settled()) {
                     return Verdict.failed(outcome.flowTime(), "did not settle: " + outcome.reason() + " (answer complete: " + answered.getAsBoolean()

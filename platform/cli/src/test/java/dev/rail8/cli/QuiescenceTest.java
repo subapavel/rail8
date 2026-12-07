@@ -1,6 +1,8 @@
 package dev.rail8.cli;
 
 import io.vertx.core.Promise;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -11,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
@@ -333,5 +336,49 @@ class QuiescenceTest {
 
         busy.set(0);
         until(quiescence::quiet, "quiet once nothing is busy (the probe is not always false)");
+    }
+
+    /**
+     * A virtual thread parked with a time limit, as one in {@code Thread.sleep} is, moves on without the case's clock: awake,
+     * read from the JVM's thread dump.
+     */
+    @Test
+    void aVirtualThreadParkedWithATimeLimitIsAwake() throws InterruptedException {
+        AtomicBoolean done = new AtomicBoolean();
+        Thread timed = Thread.ofVirtual().name("timed").start(() -> {
+            while (!done.get()) LockSupport.parkNanos(Duration.ofMinutes(1).toNanos());
+        });
+        try {
+            until(() -> timed.getState() == Thread.State.TIMED_WAITING, "the virtual thread parks with a time limit");
+
+            assertTrue(Quiescence.virtualThreadAwake());
+        } finally {
+            done.set(true);
+            LockSupport.unpark(timed);
+            timed.join();
+        }
+    }
+
+    /**
+     * A thread dump is awake when it lists a virtual thread that runs, waits for a monitor or waits with a time limit; virtual
+     * threads parked with no limit and platform threads, whatever their state, are not.
+     */
+    @Test
+    void aDumpIsAwakeOnAVirtualThreadThatIsNotParkedWithoutALimit() {
+        assertFalse(Quiescence.awake(dump(thread(false, "RUNNABLE"), thread(true, "WAITING"))));
+        assertFalse(Quiescence.awake(new JsonObject()), "no dump read: nothing awake");
+        for (String state : List.of("RUNNABLE", "BLOCKED", "TIMED_WAITING")) {
+            assertTrue(Quiescence.awake(dump(thread(true, "WAITING"), thread(true, state))), state);
+        }
+    }
+
+    /** A dump of one thread container holding {@code threads}, in the JDK's JSON thread dump format. */
+    static JsonObject dump(JsonObject... threads) {
+        return new JsonObject().put("threadDump", new JsonObject().put("threadContainers", new JsonArray()
+                .add(new JsonObject().put("container", "<root>").put("threads", new JsonArray(List.of((Object[]) threads))))));
+    }
+
+    static JsonObject thread(boolean virtual, String state) {
+        return new JsonObject().put("tid", "1").put("virtual", virtual).put("name", "").put("state", state).put("stack", new JsonArray());
     }
 }
