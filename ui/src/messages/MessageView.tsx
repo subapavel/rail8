@@ -11,7 +11,7 @@ import { ReadSpinner } from '../ReadSpinner';
 import { RoutePicture, type RouteStep } from '../RoutePicture';
 import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
-import { account, byAttempt, connectionWords, duration, flowTitled, INGRESS, latestState, mediaWords, type Account, type Row, type WaitReason } from './progress';
+import { account, byAttempt, connectionWords, duration, flowTitled, INGRESS, latestState, mediaWords, stepWords, type Account, type Row, type WaitReason } from './progress';
 import { spanWords, stepNames, StepTimeline, unrecordedWords } from './StepTimeline';
 
 export interface MessageViewProps {
@@ -137,7 +137,7 @@ export function MessageView({ api, id }: MessageViewProps) {
           <Alert
             showIcon
             type="error"
-            title={t('messages.step.failed', { step: state.failed.step, name: state.failed.name, attempt: state.attempt })}
+            title={t('messages.step.failed', { step: state.failed.step, name: stepWords(texts, state.failed.name), attempt: state.attempt })}
             description={<FailureView error={state.failed.error} phrase={state.failed.phrase} context={phrases} />}
           />
         )}
@@ -359,10 +359,11 @@ function StepsTable({
 function StepName({ step, connections }: { step: StepRecord; connections: Timeline['connections'] }) {
   const texts = useText();
   const connection = step.versions?.connection;
-  if (connection === undefined) return step.name;
+  const name = stepWords(texts, step.name);
+  if (connection === undefined) return name;
   return (
     <Flex vertical>
-      {step.name}
+      {name}
       <Typography.Text type="secondary">{connectionWords(texts, connections?.[connection])}</Typography.Text>
     </Flex>
   );
@@ -399,7 +400,7 @@ function PayloadsTable({ api, id, steps, opened, onOpened }: PayloadsTableProps)
       columns={[
         { title: t('messages.payloads.attempt'), dataIndex: 'attempt', width: 100, align: 'right' },
         { title: t('messages.step'), dataIndex: 'step', width: 64, align: 'right' },
-        { title: t('messages.step.title'), dataIndex: 'name' },
+        { title: t('messages.step.title'), key: 'name', render: (_, step) => stepWords(texts, step.name) },
         {
           title: t('messages.payload'),
           key: 'size',
@@ -436,7 +437,7 @@ function PayloadView({ api, id, step }: { api: AdminApi; id: string; step: StepR
   }, [api, id, step]);
 
   return (
-    <section aria-label={t('messages.payload.title', { step: step.step, name: step.name, attempt: step.attempt })}>
+    <section aria-label={t('messages.payload.title', { step: step.step, name: stepWords(texts, step.name), attempt: step.attempt })}>
       {load.kind === 'loading' && <ReadSpinner label={t('messages.payload.loading')} />}
       {load.kind === 'failed' && <Alert showIcon type="error" title={t('messages.payload.unread')} description={load.message} />}
       {load.kind === 'loaded' && (

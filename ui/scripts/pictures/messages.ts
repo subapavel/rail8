@@ -27,7 +27,7 @@ const ordersNow = (level: Recording['level'], attempts: number[]): Runs => ({
   packageVersion: '2.4.0',
   commit: '9c4e1d07a2b35f6e8d1c0b9a7f6e5d4c3b2a1908',
   recording: { level, payload: 'keep' },
-  steps: ['ingress', 'orders/validate', 'orders/map', 'orders/send'].map((name, n) => ({ step: n, name, recording: { level: n === 0 ? 'all' : level, payload: 'keep' } })),
+  steps: ['ingress', 'validate', 'map', 'send'].map((name, n) => ({ step: n, name, recording: { level: n === 0 ? 'all' : level, payload: 'keep' } })),
   attempts,
 });
 
@@ -62,12 +62,12 @@ const orders: Timeline = {
   names: { 'connection:acme/erp/rest': { name: 'REST API' } },
   steps: [
     step(0, 'ingress', '2026-11-23T09:50:00Z', 'OK', null, undefined, { wallNanos: 0 }),
-    step(1, 'orders/validate', '2026-11-23T09:50:00.004Z', 'OK', null, undefined, { wallNanos: 3_100_000 }),
-    step(2, 'orders/map', '2026-11-23T09:50:00.0075Z', 'OK', null, undefined, { wallNanos: 6_400_000 }),
-    step(3, 'orders/send', '2026-11-23T09:50:00.0142Z', 'FAILED', STOPPED, 'acme/erp/rest', { wallNanos: 1_200_000, phrase: stopped }),
-    step(1, 'orders/validate', '2026-11-23T09:52:40.003Z', 'OK', null, undefined, { attempt: 2, wallNanos: 2_900_000 }),
-    step(2, 'orders/map', '2026-11-23T09:52:40.0062Z', 'OK', null, undefined, { attempt: 2, wallNanos: 5_800_000 }),
-    step(3, 'orders/send', '2026-11-23T09:52:40.0123Z', 'FAILED', REFUSED, 'acme/erp/rest', { attempt: 2, wallNanos: 1_100_000 }),
+    step(1, 'validate', '2026-11-23T09:50:00.004Z', 'OK', null, undefined, { wallNanos: 3_100_000 }),
+    step(2, 'map', '2026-11-23T09:50:00.0075Z', 'OK', null, undefined, { wallNanos: 6_400_000 }),
+    step(3, 'send', '2026-11-23T09:50:00.0142Z', 'FAILED', STOPPED, 'acme/erp/rest', { wallNanos: 1_200_000, phrase: stopped }),
+    step(1, 'validate', '2026-11-23T09:52:40.003Z', 'OK', null, undefined, { attempt: 2, wallNanos: 2_900_000 }),
+    step(2, 'map', '2026-11-23T09:52:40.0062Z', 'OK', null, undefined, { attempt: 2, wallNanos: 5_800_000 }),
+    step(3, 'send', '2026-11-23T09:52:40.0123Z', 'FAILED', REFUSED, 'acme/erp/rest', { attempt: 2, wallNanos: 1_100_000 }),
   ],
 };
 
@@ -80,9 +80,9 @@ const delivered: Timeline = {
   attemptsStartAt: 'arrival',
   steps: [
     step(0, 'ingress', '2026-11-23T09:42:10Z', 'OK', null, undefined, { wallNanos: 0 }),
-    step(1, 'orders/validate', '2026-11-23T09:42:10.0042Z', 'OK', null, undefined, { wallNanos: 3_000_000 }),
-    step(2, 'orders/map', '2026-11-23T09:42:10.0075Z', 'OK', null, undefined, { wallNanos: 6_100_000 }),
-    step(3, 'orders/send', '2026-11-23T09:42:10.0141Z', 'OK', null, 'acme/erp/rest', { wallNanos: 38_400_000 }),
+    step(1, 'validate', '2026-11-23T09:42:10.0042Z', 'OK', null, undefined, { wallNanos: 3_000_000 }),
+    step(2, 'map', '2026-11-23T09:42:10.0075Z', 'OK', null, undefined, { wallNanos: 6_100_000 }),
+    step(3, 'send', '2026-11-23T09:42:10.0141Z', 'OK', null, 'acme/erp/rest', { wallNanos: 38_400_000 }),
   ],
 };
 
@@ -95,7 +95,7 @@ const sparse: Timeline = {
   attemptsStartAt: 'arrival',
   steps: [
     step(0, 'ingress', '2026-11-23T09:12:31Z', 'OK', null, undefined, { wallNanos: 0 }),
-    step(3, 'orders/send', '2026-11-23T09:12:31.0139Z', 'OK', null, 'acme/erp/rest', { wallNanos: 36_700_000 }),
+    step(3, 'send', '2026-11-23T09:12:31.0139Z', 'OK', null, 'acme/erp/rest', { wallNanos: 36_700_000 }),
   ],
 };
 

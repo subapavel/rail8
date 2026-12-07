@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { say, useText, type Message, type Texts } from '../language';
 import { StateTag } from '../rows';
 import type { Outcome, Recording, Runs } from './admin';
-import { duration, INGRESS, type Account, type Row, type WaitReason } from './progress';
+import { duration, INGRESS, stepWords, type Account, type Row, type WaitReason } from './progress';
 
 /** The points of the axis, as parts of the message's duration. */
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
@@ -115,11 +115,11 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
       const took = duration(texts, step.wallNanos);
       return {
         label: ingress
-          ? t('messages.timeline.ingress', { step: step.step, name: step.name, at })
+          ? t('messages.timeline.ingress', { step: step.step, at })
           : t('messages.timeline.step', { step: step.step, name: step.name, outcome, at, took }),
         name: (
           <>
-            <Typography.Text type="secondary">{step.step}</Typography.Text> {step.name}
+            <Typography.Text type="secondary">{step.step}</Typography.Text> {stepWords(texts, step.name)}
           </>
         ),
         tag: step.outcome === 'OK' ? null : <StateTag status={step.outcome === 'FAILED' ? 'error' : 'default'} text={outcome} />,
@@ -157,7 +157,7 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
           </Typography.Text>
           {own.length > 0 && (
             <Typography.Text type="secondary">
-              {t('messages.runs.own', { count: own.length, list: texts.intl.formatList(own.map((s) => `${s.step} ${s.name}`)) })}
+              {t('messages.runs.own', { count: own.length, list: texts.intl.formatList(own.map((s) => `${s.step} ${stepWords(texts, s.name)}`)) })}
             </Typography.Text>
           )}
           {runs.commit !== null && ran.length < accounted.attempts.length && (

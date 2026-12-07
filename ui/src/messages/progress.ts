@@ -51,6 +51,11 @@ export function duration({ intl }: Texts, nanos: number): string {
 /** The name of step 0, which records what arrived: it times nothing, so it has no wall or CPU time to show. */
 export const INGRESS = 'ingress';
 
+/** A step's name as a screen shows it: the name the flow gives it, the arrival in words of `texts`' language. */
+export function stepWords({ t }: Texts, name: string): string {
+  return name === INGRESS ? t('messages.step.arrival') : name;
+}
+
 const INSTANT = /^(.+T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/;
 
 function instant(iso: string): { millis: number; nanos: number } {
