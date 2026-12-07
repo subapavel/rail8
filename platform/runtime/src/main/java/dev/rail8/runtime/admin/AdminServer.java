@@ -185,7 +185,8 @@ import org.jspecify.annotations.Nullable;
  * {@code GET /admin/systems} lists the systems and connections the pool's recorded uses name, and to a caller who may also read
  * the configuration every other one the configuration holds: 200 {@code {environment, partners:[{key, name, description}],
  * systems:[{key, name, description, partner:{key, name}|null, instanceName, connections:[{key, name, description, adapter, state,
- * flows:[{flow:{id, title}, package:{name, title}, step}]}]}]}}, a name null for an object the configuration does not hold,
+ * flows:[{flow:{id, title}, package:{name, title, repository}, step}]}]}]}}, a name null for an object the configuration does not hold,
+ * a package's repository the one it was deployed from, null for a deploy with no repository,
  * {@code state} the connection's in this node's environment: {@code set}, {@code mocked}, {@code stopped} or {@code missing},
  * never a value; partners those of the systems listed, or every one for that caller; sorted as {@code Deployments.systems}
  * says.

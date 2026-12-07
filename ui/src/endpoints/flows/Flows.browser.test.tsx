@@ -324,6 +324,31 @@ describe('Flows', () => {
     await expect.element(page.getByRole('heading', { name: 'Order', level: 1 })).toBeVisible();
   });
 
+  test('opens at the step it is given, chosen with its properties shown, and at its sender for from', async () => {
+    const flows = fakeFlows();
+    const at = (step: string, path = 'demo/flows/invoice.yaml', id = 'invoice') => flowTab(flows, fakeEndpoints(), path, id, step);
+    const start: Screen = {
+      id: 'start',
+      title: 'Start',
+      render: (open) => (
+        <>
+          <button type="button" onClick={() => open(at('partner'))}>At partner</button>
+          <button type="button" onClick={() => open(at('from', 'demo/flows/order.yaml', 'order'))}>At the sender of order</button>
+        </>
+      ),
+    };
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    root.render(<Shell screens={[start]} start="start" />);
+    await button('At partner').click();
+    await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(page.getByRole('heading', { name: 'partner', level: 2 })).toBeVisible();
+    await page.getByRole('tab', { name: 'Start', exact: true }).click();
+    await button('At the sender of order').click();
+    await expect.element(canvas().getByRole('button', { name: 'Inspect order-in' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('finds the receiver of an unconditional delivery by its endpoint name', async () => {
     render(fakeFlows());
     await button('order').click();

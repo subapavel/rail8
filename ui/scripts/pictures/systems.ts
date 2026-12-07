@@ -1,9 +1,10 @@
 import type { NamedKind, SystemList, SystemsApi } from '../../src/systems/api';
 
-const DEMO = { name: 'demo', title: 'Demo invoices and orders' };
-const ORDERS = { name: 'orders', title: 'Orders' };
+// the demo was deployed from a repository the working folder does not hold; the orders package's clone holds Invoice out
+const DEMO = { name: 'demo', title: 'Demo invoices and orders', repository: 'demo-invoices' };
+const ORDERS = { name: 'orders', title: 'Orders', repository: 'orders' };
 const INVOICE = { flow: { id: 'demo/invoice-sync', title: 'Invoice to the partner' }, package: DEMO };
-const FILE = { flow: { id: 'demo/sftp-invoice', title: 'Invoice file from SFTP' }, package: DEMO };
+const FILE = { flow: { id: 'orders/invoice-out', title: 'Invoice out' }, package: ORDERS };
 
 /**
  * The systems of the pictures' environment `dev`, as the node lists them, by partner name and name: the demo's three,
