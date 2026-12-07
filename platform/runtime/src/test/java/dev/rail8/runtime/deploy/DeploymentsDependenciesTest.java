@@ -435,6 +435,26 @@ class DeploymentsDependenciesTest {
         assertEquals(Optional.empty(), node.listed("invoice"));
     }
 
+    /**
+     * A step whose stylesheet names a system file of a dependency is refused, a line naming the flow and the file, with no absolute
+     * path; the dependency that merely holds the system file stays usable: a stylesheet of it maps.
+     */
+    @Test
+    void aBuildResourceNamingASystemFileOfADependencyIsRefusedAndTheDependencyStaysUsable() throws Exception {
+        Node node = new Node("node-1");
+        Committed common = committed(common("1.2.0", "UBL 1.2.0").file("systems/acme-erp.yaml", "schemaVersion: 1\nkind: system\nname: erp\n"));
+
+        DeployRefusedException refused = node.refused(user("invoice", "1.0.0", "common:systems/acme-erp.yaml", common.draft()));
+
+        assertTrue(refused.problems().stream().anyMatch(l -> l.startsWith("flows/to-ubl.yaml: flow 'to-ubl' ")
+                && l.endsWith("stylesheet 'common:systems/acme-erp.yaml' is a system file: a system and its connections are set in the environment, "
+                        + "never read from a package")), refused.problems().toString());
+        assertEquals(Optional.empty(), node.listed("invoice"));
+
+        node.deploy(invoice("1.0.0", common.draft()));
+        assertEquals("UBL 1.2.0", node.reply(FLOW), "common's stylesheet maps: its system file is not read");
+    }
+
     /** A stylesheet missing from common 1.2.0, named by a step of a local process: 422 naming the process and its step. */
     @Test
     void aMissingDependencyFileNamedInsideAProcessIs422NamingTheProcessStep() throws Exception {

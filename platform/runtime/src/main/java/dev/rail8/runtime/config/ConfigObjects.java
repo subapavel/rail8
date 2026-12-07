@@ -1389,9 +1389,6 @@ public final class ConfigObjects implements ConfigStore {
                         + " its author or a connection administrator discards it first").put("savedBy", r.draftBy));
             }
             checked.add(n);
-            if (!e.deployed() && n.ref.kind() != Ref.Kind.PARTNER) {
-                notes.add(values(n.ref).put("code", "not-deployed").put("text", "no deployed system defines " + n.ref + " yet"));
-            }
             boolean mocked = n.body.containsKey("mock");
             if (mocked && !head.mocksAllowed()) {
                 notes.add(values(n.ref).put("code", "mocks-not-allowed").put("text", n.ref + " is mocked, and the environment does not allow mocks"));
@@ -1999,12 +1996,16 @@ public final class ConfigObjects implements ConfigStore {
                 + " is not known to the node", new JsonObject().put("field", "adapter").put("adapter", name)));
     }
 
-    /** Refuses with 409 {@code adapter-differs} when the deployed system of the connection, in {@code e}, names another adapter for it. */
+    /**
+     * Refuses with 409 {@code adapter-differs} when a recorded use of the connection, in {@code e}, names another adapter for it: a
+     * deployed flow's, or a retiring flow's until its drain ends.
+     */
     private static void adapterDiffers(Evaluation e, Ref ref, String adapter) {
-        Optional<String> deployed = e.deployedAdapter();
-        if (deployed.isPresent() && !deployed.get().equals(adapter)) {
-            throw new ConfigRefusal(409, RefusalCode.ADAPTER_DIFFERS, ref + " takes the adapter " + adapter + ", but its deployed system names "
-                    + deployed.get(), values(ref).put("adapter", adapter).put("deployed", deployed.get()));
+        for (ConfigRows.Use u : e.uses()) {
+            if (u.adapter().equals(adapter)) continue;
+            String step = u.step().equals("from") ? "from" : "step '" + u.step() + "'";
+            throw new ConfigRefusal(409, RefusalCode.ADAPTER_DIFFERS, ref + " takes the adapter " + adapter + ", but the flow " + u.flow() + " "
+                    + step + " uses it with the adapter " + u.adapter(), values(ref).put("adapter", adapter).put("deployed", u.adapter()));
         }
     }
 
@@ -2226,10 +2227,10 @@ public final class ConfigObjects implements ConfigStore {
      * One evaluation of an object: its answer, and the values a write decides with, all from one state of the database.
      *
      * @param view            the answer
-     * @param deployed        whether the deployment names the key
-     * @param deployedAdapter the adapter the deployed definition of a connection's system names for it, when one does
-     * @param uses            the deployed flows' uses of the connection, or of every connection of the system, in the order of
-     *                        {@code USE_ORDER}
+     * @param deployed        whether a recorded use names the key: the connection, or one of the system's connections
+     * @param deployedAdapter the adapter the recorded uses of a connection name, the first in {@code USE_ORDER}; empty when none does
+     * @param uses            the recorded uses of the connection, or of every connection of the system, deployed and retiring
+     *                        flows' alike, in the order of {@code USE_ORDER}
      * @param kept            the object's activation rows of the history, newest first
      * @param inForceVerifies whether the version in force is bound and its tag verifies
      * @param needed          the pairs a connection's draft needs consent for, with their digest; empty when it needs none
@@ -2252,18 +2253,19 @@ public final class ConfigObjects implements ConfigStore {
      * the consent it needs; for a refused draft only its refusal, and none of its values; the stop; the secrets the values name;
      * whether each live node of {@code nodes} holds the version in force; the deployed uses with their digest; and the adapter's
      * connection form. Never a secret's value. What it says of a draft is computed for the draft's own adapter; {@code adapter}
-     * and {@code form} are those of the version in force, else of a draft that is not refused, else of the deployed system. Every member is a function of the stored state and the adapters the node holds:
-     * besides the row, it reads the head, the deployment and the kept versions by one call of {@link ConfigRows.Tx#inputs}, and
+     * and {@code form} are those of the version in force, else of a draft that is not refused, else of the recorded uses. Every
+     * member is a function of the stored state and the adapters the node holds: besides the row, it reads the head, the recorded
+     * uses and the kept versions by one call of {@link ConfigRows.Tx#inputs}, and
      * the kinds of the secrets the draft names from the secret store.
      */
     private Evaluation evaluate(ConfigRows.Tx tx, Ref ref, Optional<ConfigRows.ObjectRow> row, List<NodeReport> nodes) {
         ConfigRows.Inputs in = tx.inputs(ref);
         Overview overview = new Overview(in.head().generation(), in.head().stamp(), in.head().mocksAllowed(), nodes);
         boolean connection = ref.kind() == Ref.Kind.CONNECTION;
-        Optional<String> deployedAdapter = connection ? deployedAdapter(ref, in.system()) : Optional.empty();
-        boolean deployed = connection ? deployedAdapter.isPresent() : in.system().isPresent();
         List<ConfigRows.Use> uses = new ArrayList<>(in.uses());
         uses.sort(USE_ORDER);
+        boolean deployed = !uses.isEmpty();
+        Optional<String> deployedAdapter = connection ? uses.stream().map(ConfigRows.Use::adapter).findFirst() : Optional.empty();
         boolean inForceVerifies = row.map(this::verifies).orElse(false);
         Optional<Needed> needed = Optional.empty();
         boolean consentGiven = false;
@@ -2338,15 +2340,6 @@ public final class ConfigObjects implements ConfigStore {
         return new Evaluation(view, deployed, deployedAdapter, List.copyOf(uses), in.kept(), inForceVerifies, needed, consentGiven, lines, reading);
     }
 
-    /** The adapter the deployed definition {@code system} names for the connection {@code ref}, when one does. */
-    private static Optional<String> deployedAdapter(Ref ref, Optional<JsonObject> system) {
-        String name = ref.key().substring(ref.key().lastIndexOf('/') + 1);
-        if (system.isEmpty() || !(system.get().getValue("connections") instanceof JsonObject connections)
-                || !(connections.getValue(name) instanceof JsonObject connection)) {
-            return Optional.empty();
-        }
-        return Optional.ofNullable(connection.getString("adapter"));
-    }
 
     /**
      * The version in force as the screen shows it: a connection's adapter, values and mock, or a system's instance name, with

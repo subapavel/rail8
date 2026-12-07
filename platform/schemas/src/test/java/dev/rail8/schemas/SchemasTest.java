@@ -42,8 +42,8 @@ class SchemasTest {
         assertEquals(Schemas.PACKAGE, Schemas.forKind("package"));
         assertEquals(Schemas.ENDPOINT, Schemas.forKind("endpoint"));
         assertEquals(Schemas.TEST, Schemas.forKind("test"));
-        assertEquals(Schemas.SYSTEM, Schemas.forKind("system"));
         assertThrows(IllegalArgumentException.class, () -> Schemas.forKind("partner"));
+        assertThrows(IllegalArgumentException.class, () -> Schemas.forKind("system"), "a system is set in the environment, never in a package file");
     }
 
     @Test

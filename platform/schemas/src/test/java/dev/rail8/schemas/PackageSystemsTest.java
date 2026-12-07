@@ -7,15 +7,15 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import static dev.rail8.schemas.PackageTest.PACKAGE;
 import static dev.rail8.schemas.PackageTest.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A package's systems and its flows and tests of {@code schemaVersion: 2}: a system file found by its kind under its key,
+ * A package's system files and its flows and tests of {@code schemaVersion: 2}: a system file recognised by its kind alone,
  * and what a package says of a flow or a test that names connections, before any node or environment is asked.
  */
 class PackageSystemsTest {
@@ -49,23 +49,38 @@ class PackageSystemsTest {
             "[ { type: to, name: partner, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } } ]");
 
     @Test
-    void aSystemFileIsFoundByItsKindUnderItsKey(@TempDir Path dir) throws IOException {
+    void aSystemFileIsRecognisedByItsKindWhateverItsNameAndNothingElseOfItIsRead(@TempDir Path dir) throws IOException {
         write(dir, "package.yaml", PACKAGE);
         write(dir, "systems/acme-erp.yaml", ERP);
+        write(dir, "systems/erp-again.yaml", ERP);   // the same key twice: no longer a duplicate, its key is not read
         write(dir, "anywhere/billing.yaml", BILLING);
+        write(dir, "subdir/folder.yaml", "kind: system\nname: Not A Key\nhost: x\n");   // no schema check: only its kind is read
         Package pkg = Package.load(dir);
-        assertEquals(List.of(), pkg.problems());
-        assertEquals(Set.of("acme/erp", "billing"), pkg.systems().keySet());
-        assertEquals("http", pkg.systems().get("acme/erp").getJsonObject("connections").getJsonObject("rest").getString("adapter"));
-        assertTrue(pkg.artifacts().contains(new Package.Artifact("systems/acme-erp.yaml", "system", Optional.of("acme/erp"))), pkg.artifacts().toString());
+        List<String> files = List.of("anywhere/billing.yaml", "subdir/folder.yaml", "systems/acme-erp.yaml", "systems/erp-again.yaml");
+        assertEquals(files, pkg.systemFiles());
+        assertEquals(List.of(), pkg.problems(), "a system file is no problem of the package's own: it is refused where it is submitted");
+        assertEquals(files.stream().map(f -> f + ": " + Package.SYSTEM_FILE).toList(), pkg.systemFileProblems());
+        assertEquals(files.stream().map(f -> new Package.Artifact(f, "system", Optional.empty())).toList(), pkg.artifacts(),
+                "a system file keeps its entry in the tree, with no id");
+        assertEquals(List.of(new Package.Folder("anywhere", Optional.empty(), Optional.empty()), new Package.Folder("subdir", Optional.empty(), Optional.empty()),
+                new Package.Folder("systems", Optional.empty(), Optional.empty())), pkg.folders());
     }
 
     @Test
-    void aSystemKeyTwoFilesDefineIsADuplicate(@TempDir Path dir) throws IOException {
+    void aYamlThatDoesNotParseIsNoSystemFile(@TempDir Path dir) throws IOException {
         write(dir, "package.yaml", PACKAGE);
-        write(dir, "systems/acme-erp.yaml", ERP);
-        write(dir, "systems/erp-again.yaml", ERP);
-        assertEquals(List.of("system 'acme/erp' is defined twice, in systems/acme-erp.yaml and in systems/erp-again.yaml"), Package.load(dir).problems());
+        write(dir, "systems/broken.yaml", "kind: system\nname: [\n");
+        IllegalArgumentException unread = assertThrows(IllegalArgumentException.class, () -> Package.load(dir));
+        assertTrue(unread.getMessage().startsWith("systems/broken.yaml: not valid YAML"), unread.getMessage());
+    }
+
+    @Test
+    void aPackageWithoutASystemFileHasNoSystemFileProblem(@TempDir Path dir) throws IOException {
+        write(dir, "package.yaml", PACKAGE);
+        write(dir, "flows/invoices.yaml", SFTP_FLOW);
+        Package pkg = Package.load(dir);
+        assertEquals(List.of(), pkg.systemFiles());
+        assertEquals(List.of(), pkg.systemFileProblems());
     }
 
     @Test
@@ -73,7 +88,7 @@ class PackageSystemsTest {
         write(dir, "package.yaml", PACKAGE);
         write(dir, "flows/invoices.yaml", SFTP_FLOW);
         Package pkg = Package.load(dir);
-        assertEquals(List.of(), pkg.problems(), "a key no file of the package defines is the deploy's to check, against what is deployed");
+        assertEquals(List.of(), pkg.problems(), "a key is the deploy's to check, against the environment");
         assertEquals(List.of("billing/sftp", "acme/erp/rest"), Package.connections(pkg.flows().get("invoices")));
     }
 

@@ -43,13 +43,6 @@ class MemoryConfigStoreTest extends ConfigStoreContract {
     }
 
     @Override
-    void deploySystem(String system, JsonObject definition) {
-        synchronized (db) {
-            db.systems.put(system, definition.copy());
-        }
-    }
-
-    @Override
     void use(String flow, String step, String connection, String adapter, String direction, boolean address) {
         synchronized (db) {
             db.uses.add(new ConfigRows.Use(flow, step, connection, adapter, direction, address));

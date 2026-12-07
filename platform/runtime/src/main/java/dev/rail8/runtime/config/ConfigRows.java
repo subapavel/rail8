@@ -167,14 +167,12 @@ interface ConfigRows {
      * What one evaluation of an object reads beside its row, all of one state of the database.
      *
      * @param head   the one row of {@code config_store}
-     * @param system the deployed definition of the object's system (a connection's own system, or the system itself) when one
-     *               is deployed; an empty object when its stored definition is not a JSON object
-     * @param uses   the deployed flows' uses of the connection, or of every connection of the system, in no order of their own;
-     *               none for a partner
+     * @param uses   the recorded uses of the connection, or of every connection of the system, deployed and retiring flows'
+     *               alike, in no order of their own; none for a partner
      * @param kept   the object's activation rows of the history, newest first, each with its id, version, format, body,
      *               incarnation, activation, key id, tag and generation; its other members are not read
      */
-    record Inputs(Head head, Optional<JsonObject> system, List<Use> uses, List<History> kept) {
+    record Inputs(Head head, List<Use> uses, List<History> kept) {
         public Inputs {
             uses = List.copyOf(uses);
             kept = List.copyOf(kept);

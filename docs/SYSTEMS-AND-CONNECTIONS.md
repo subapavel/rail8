@@ -1,8 +1,8 @@
 # Systems and connections
 
 This document is the agreed design of how a flow names what it talks to:
-- the **system** as a file of a package, with its **connections** by name, and how its key stays unique in an
-  installation;
+- the **system** as an object of the environment, with its **connections** by name, and what refuses a package that
+  still carries a system file;
 - the new shape of a flow's **sender** and **receiver**, the three ways a send step picks its connection, and the
   expressions in the settings in the flow;
 - the adapter's contract in `rail8-api`: two forms where it had one, text keys for every label, the place for the
@@ -48,17 +48,17 @@ Rail8 supports moving from SAP PO and SAP Integration Suite and is a copy of nei
 
 ## The model
 
-- A **system** is an application Rail8 sends to or receives from. It is a file of a package and is defined once in an
-  installation. Its **key** is its name, or its party and name: `eshop`, `acme/edi`.
+- A **system** is an application Rail8 sends to or receives from. It is an object of the environment, never a file of a
+  package. Its **key** is its name, or its party and name: `eshop`, `acme/edi`.
 - A **connection** is how Rail8 reaches a system with one adapter. Its key is the system's key and its own name:
   `eshop/rest`, `acme/edi/as2`. A connection is shared by every flow that names it.
 - An adapter's settings split in two. The **connection** says where and as whom: address, how to log in, certificates,
   proxy, time limits. The **settings in the flow** say what this flow does there: path, method, folder, file name.
-- Git holds the system's party and name, a description, and for each connection its name, its adapter type and a
-  description. Nothing else of a connection is in git: no address, no login, no default.
-- Each environment holds every connection's values (or the switch to a built-in mock), and each system's **instance
-  name**, outside git. A flow is the same file in every environment. Storing and activating these is the configuration
-  of an environment, a design of its own; this one fixes only what it must hold and what the node asks of it.
+- Git holds nothing of a system or a connection: a flow names a connection by its key and the adapter it needs.
+- Each environment holds every system with its **instance name**, and every connection with its adapter and its values
+  (or the switch to a built-in mock), outside git. A flow is the same file in every environment. Storing and activating
+  these is the configuration of an environment, a design of its own; this one fixes only what it must hold and what the
+  node asks of it.
 - A flow's **sender** names the adapter type and the settings in the flow, and leaves a place for who may send. An HTTP
   sender has no connection: nobody is called. A polling sender (SFTP) has one: the system Rail8 fetches from.
 - A flow's **receiver** is a send step that names the adapter type, picks its connection by name, computed, or by
@@ -80,62 +80,34 @@ The last two are words of a flow's `senders`, which takes a system key in the sa
   party without a new key; a key is never renamed in place.
 - One parser of keys, in `rail8-core`, serves the node and the command line.
 
-## The system file
+## A system is defined in the environment
 
-A system is a file of `kind: system`, found by its kind anywhere in a package like every other file. The convention is
-`systems/<name>.yaml`, or `systems/<partner>-<name>.yaml`. One system a file.
+A system is the object `system` of the environment's configuration, and a connection the object `connection`, with the
+kinds, keys and bodies of the configuration of an environment. A system is **defined** in an environment while its
+object has a version in force, which carries its instance name; a connection while its own object has one. No package
+file defines either.
 
-```json
-{ "$id": "urn:rail8:schema:system:1", "type": "object", "additionalProperties": false,
-  "required": ["schemaVersion", "kind", "name"],
-  "properties": {
-    "schemaVersion": { "const": 1 }, "kind": { "const": "system" },
-    "partner": { "$ref": "#/$defs/first", "description": "The partner the system belongs to; absent for a system without one." },
-    "name": { "$ref": "#/$defs/segment" },
-    "description": { "type": "string", "maxLength": 1000 },
-    "connections": { "type": "object", "maxProperties": 64, "propertyNames": { "$ref": "#/$defs/segment" },
-      "additionalProperties": { "type": "object", "required": ["adapter"], "additionalProperties": false,
-        "properties": { "adapter": { "type": "string", "pattern": "^[a-z][a-z0-9+.-]{0,31}$" },
-                        "description": { "type": "string", "maxLength": 1000 } } } } },
-  "if": { "not": { "required": ["partner"] } }, "then": { "properties": { "name": { "$ref": "#/$defs/first" } } },
-  "$defs": { "segment": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
-             "first": { "$ref": "#/$defs/segment", "not": { "enum": ["rail8", "subscribers", "by-agreement"] } } } }
-```
-
-```yaml
-# examples/demo/systems/acme-erp.yaml: the domestic partner's ERP, called by the invoice flows
-schemaVersion: 1
-kind: system
-partner: acme
-name: erp
-description: The domestic partner's ERP, which takes our invoices.
-connections:
-  rest: { adapter: http, description: Its invoice API. }
-```
-
-- `connections` may be empty: a system that only calls Rail8 over HTTP has none, and is still named as an allowed sender.
 - A connection's adapter must declare that it connects in some direction: one that never does (`direct`, the test
   adapter `mock`) is refused.
 - A party is only the first segment of a key here. What a party is beyond that (its profile, its identifiers, its
   agreements) belongs to the configuration of an environment and to party communication.
-- **Defined once.** A system key is defined by one file in one deployed package of the installation. A deploy that would
-  define a key another deployed package defines is refused, naming both packages, and so is one whose definition is the
-  same. So one package holds each system, and whose system it is needs no mark.
-- A deploy that drops a system or one of its connections, or changes a connection's adapter, while a deployed flow of
-  any package still names it, is refused, naming those flows. An undeploy of a package is refused likewise.
-- **Moving a system to another package** goes through a temporary key, in six deploys:
-  1. the new package defines the system under a temporary key, such as `acme/erp-moving`, and the instance name and the
-     connections' values of that key are entered in each environment;
-  2. the flows that name the system are changed to name the temporary key, and deployed;
-  3. the old package drops the system;
-  4. the new package defines it again under its own key;
-  5. the flows are changed back to that key, and deployed;
-  6. the new package drops the temporary key, and its values are removed in each environment.
+- A connection is **in use** while a recorded use of a deployed flow names it, and a retiring at-least-once flow keeps
+  its uses until its drain ends. A system is in use while one of its connections is.
+- While in use, a system's removal is refused (409 `name-in-use`), and so is a connection's save or activation with
+  another adapter than a use names (409 `adapter-differs`). A connection's removal while in use asks the configuration's
+  one confirmation.
 
-  It costs two changes of every flow that names the system, and the instance name and the connections' values of the
-  temporary key entered in every environment. A system kept in a package of its own rarely moves. Open, and not part of
-  this design: a deploy of several packages in one transaction would move a system in one step, but it is a new
-  contract.
+**A system file is refused.** A system file is a YAML file under a package's root whose top-level `kind` is `system`,
+whatever its name. Nothing of it is read but its `kind`.
+- A deploy of a package that holds one is refused, and so is its check: one problem of the 422 for each such file,
+  naming its path and saying that a system and its connections are set in the environment and the file is to be
+  deleted. A rollback to a commit that still holds one is refused the same way, so the first deploy after the change is
+  the commit that deletes them.
+- `rail8 validate` and `rail8 test` report the same problem for the package they are given, and fail.
+- A system file of a pinned dependency is neither read nor a problem of the package that pins it. A build resource that
+  names a path classified as a system file, in the package or in a dependency, is refused at the build.
+- Installing a record, at a start, a follow or a drain, never looks at a system file: the deploy that wrote the record
+  has decided.
 
 ## The flow's sender and receiver
 
@@ -189,7 +161,7 @@ Each branch refuses the keys of the others, so a stray `by` beside `connection` 
 - **By agreement**: `agreement` is reserved and refused until party communication designs it.
 - **No connection**: the last branch, only for the platform's internal adapters (`direct`).
 - A sender or a send step names a connection exactly when its adapter declares that it connects in that direction. The
-  named connection's adapter in its system file must be the step's `adapter`.
+  named connection's adapter in the environment must be the step's `adapter`.
 - `settings` are the settings in the flow, checked against the adapter's flow form for the direction. A sender's are
   literal; a send step's may hold expressions in the fields the adapter marks.
 - One adapter per send step. Receivers reached through different adapters are different send steps, or flows of their
@@ -302,7 +274,7 @@ A whole address taken from the message goes only through a connection that allow
 package dev.rail8.api;
 
 public interface Component {
-    String scheme();                     // the adapter type, as a flow and a system file name it: "http"
+    String scheme();                     // the adapter type, as a flow and a connection name it: "http"
     Forms forms();                       // replaces settings() and configSchema(); every adapter describes its forms
     Consumer consumer(Inbound in, Function<Envelope, Future<Ack>> handler);
     Producer producer(Outbound out);
@@ -485,16 +457,13 @@ and activates by hand, lives in the tests of `rail8-runtime`; the published test
 ### At a deploy
 
 Under the pool's deploy lock, with the checks of today, every problem a line of one 422 with its code and values. The
-checks run against the pool as it would be after this deploy: the package's earlier system files and uses are replaced
-by the candidate's first, so a package that drops its last flow of a connection together with the connection is not
-refused. What the other packages define is read from the committed records of the pool, `deployment_systems` below,
-never from what this node installed, so a package that failed to install here still counts.
+checks run against the pool as it would be after this deploy: the package's earlier uses are replaced by the
+candidate's first. What the other packages use is read from the committed records of the pool, never from what this
+node installed, so a package that failed to install here still counts.
 
-1. **Systems**: each file against its schema; the key rules above; every adapter known to the node and declaring a
-   connection for some direction; a drop or a change of a used system or connection, as above.
+1. **System files**: each one of the package is a problem, as above.
 2. **Flows**: the sender and every send step: the adapter known and serving that direction; the connection named
-   exactly when the adapter connects in that direction; every key in `connection` and `connections` defined by this
-   deploy or a deployed package, with the step's adapter; the settings checked against the flow form for the direction;
+   exactly when the adapter connects in that direction; the settings checked against the flow form for the direction;
    templates compiled, only in the fields that take them; no two senders on one connection and polled place; internal
    addresses and cycles as today.
 3. **The environment**, in the state the configuration holds when the deploy runs: every connection a flow can reach is
@@ -503,21 +472,19 @@ never from what this node installed, so a package that failed to install here st
    an instance name; a step that uses an address field has allowed hosts. Each line names the flow, the step, the
    connection key, the field and the environment, never a value.
 4. **The record**: in the transaction that writes the deployment's record, the deploy writes the generation it checked
-   against (`deployments.config_generation`), the table `deployment_systems` (deployment, system key, its definition:
-   party, name, connections and their adapters) with every system the package defines, and the table
-   `deployment_connection_uses` (deployment, flow, step, connection key, adapter, direction, whether through an address
+   against (`deployments.config_generation`) and the table `deployment_connection_uses` (deployment, flow, step,
+   connection key, adapter, direction, whether through an address
    field, and a sender's polled place) with every connection a flow can reach, each choice of a computed step included.
    In that transaction it checks the used connections again, under the lock on the environment that every activation
    takes, as the secret store does for secrets. A check that fails there rolls the deploy back as a failed save of the
    record does today, and the earlier rows stay. The flows that phase B started before the save read the snapshot at
    each send, so a send through a connection removed meanwhile fails, as below.
-5. **The hash** of a flow covers its file and the files it reads, as today. No system file and no value of the environment
+5. **The hash** of a flow covers its file and the files it reads, as today. No value of the environment
    is in it, so a connection's change restarts no flow and needs no new lock.
 
 Only the node that deploys checks the environment. A node that installs a record, at a follow or at its start, does not
 check it again: a problem there shows as below. At its start a node reads the environment before it restores its
-packages, and before it installs any package it reads `deployment_systems` of every record, so a flow finds the systems
-of another package whatever order the packages install in, and whatever state each one is in. A restore checks the
+packages, so a flow finds its systems in the environment whatever order the packages install in. A restore checks the
 secrets the flows themselves name, as the secret store says; a missing secret of a connection is a connection that is
 not set.
 
@@ -567,7 +534,6 @@ use, so a new value reaches the adapter at its next login, session or handshake,
 
 ### When a connection or a system is removed
 
-- **From git**: refused while a deployed flow names it, as above.
 - **From the environment**: the configuration of an environment asks one confirmation before any change that leaves a
   connection that `deployment_connection_uses` names unusable, its removal among them. Once confirmed, every send
   through it fails, as above, and is retried. A polling sender whose connection is missing, stopped, of another adapter
@@ -578,30 +544,20 @@ use, so a new value reaches the adapter at its next login, session or handshake,
 - **An instance name**: the configuration refuses to remove the instance name of a system whose connections are used,
   with no confirmation. It can be changed.
 
-## A system of another package
+## A system that several packages use
 
-A flow names a connection by its key against what is deployed in the installation. It needs no dependency on the package
-that defines the system, and nothing about it goes into `package.lock`: a connection holds nothing in git that could be
-pinned to a commit, and its values change in the environment without a new lock or a new deploy of the flows that use it.
-
-- The package that defines a system deploys it, flows or none: a package of systems alone is a package like any other.
-  It must be deployed before a flow that names its connections; that deploy is refused otherwise, naming the key.
-- Two packages whose flows each name the other's systems cannot be deployed one before the other. Their systems go to a
-  package of their own, deployed first.
-- A system file inside a dependency is not deployed by the package that depends on it. `rail8 validate` reads it to
-  check offline; the deploy reads only what is deployed.
-- A team may keep systems beside its flows, in one package for all of them, or in a package per system; a system moves
-  between them through a temporary key, as above.
+A flow names a connection by its key against the environment. It needs no dependency on another package, and nothing
+about the connection goes into `package.lock`: a connection holds nothing in git that could be pinned to a commit, and
+its values change in the environment without a new lock or a new deploy of the flows that use it. The flows of any
+number of packages may name one system's connections, deployed and undeployed in any order.
 
 ## `rail8 validate` and `rail8 test`
 
 Neither needs an environment.
 
 - **`rail8 validate`** checks the schemas, the keys, each use's adapter against the node's adapters and the plugins the
-  package names, the settings against each flow form, the templates, and each named connection key against the system
-  files of the package and of its locked dependencies, with the step's adapter. A key it finds in neither is a note, not
-  a problem: "acme/erp/rest: not defined in this package or its dependencies; checked at deploy". It never reads the
-  values of a connection.
+  package names, the settings against each flow form and the templates, and reports each system file of the package as
+  a problem. It never reads a connection: the deploy checks each key against the environment.
 - **`rail8 test`** replaces every connection by the mock of its adapter, as it replaces every endpoint today. A test of
   `schemaVersion: 2` keys `mocks` and `expect.sent` by connection key, and a call of another flow by `direct:<address>`;
   the mock's behaviours keep their meaning, but `files` and `messages` feed only an adapter that receives in rounds. `expect.sent.<key>.settings` checks the rendered settings of each send.
@@ -724,10 +680,10 @@ The node reads both shapes while the steps land, and the last step removes the o
   one shape cannot name what belongs to the other.
 - From the step of the flow editor on, a deploy of a package that holds an endpoint file or a flow of `schemaVersion: 1`
   warns, naming each file and what replaces it.
-- `rail8 migrate` moves a package of one's own: it writes, beside the old files, a system file for each endpoint a flow
-  sends through or polls, flows and tests of `schemaVersion: 2`, and, outside the package, a folder of the
-  configuration's import files for each environment the endpoints' overrides name: a connection's file with the split
-  the node already makes of an endpoint's `config`; the instance names are entered in each environment. That folder is
+- `rail8 migrate` moves a package of one's own: it writes, beside the old files, flows and tests of `schemaVersion: 2`,
+  and, outside the package, a folder of the configuration's import files for each environment the endpoints' overrides
+  name: a system's file and a connection's file for each endpoint a flow sends through or polls, the connection's with
+  the split the node already makes of an endpoint's `config`; the instance names are entered in each environment. That folder is
   imported and activated in an environment before the migrated package is deployed there, since the deploy checks the
   environment. A system is named after its endpoint's id unless a map given to the command names its key. Secrets stay
   `secret://` references. It deletes nothing; its author reviews the result and commits it.
@@ -735,7 +691,7 @@ The node reads both shapes while the steps land, and the last step removes the o
   `endpoint.schema.json`, flows of `schemaVersion: 1` and the endpoint form. A package that still holds them is refused,
   naming the file and what replaces it.
 
-`examples/demo` gets `systems/acme-erp.yaml`, `systems/globex-erp.yaml` and `systems/billing.yaml`; its flows and tests
+`examples/demo` holds no system: `deploy/quickstart/config/` sets its three systems and their connections. Its flows and tests
 move to `schemaVersion: 2` as above; its endpoint files go once the flow editor writes the new shape. The quickstart gets
 `deploy/quickstart/config/` and `deploy/quickstart/configure`, above.
 
@@ -780,8 +736,8 @@ This design relies on it for:
   an activation takes for update and the deploy for share), so a deploy's check and an activation never cross;
 - deciding which environments allow mocks;
 - the generation that `deployments.config_generation` holds. That design's store is built before this design's second
-  step: its migration creates the column, `deployment_systems` and `deployment_connection_uses`, empty, and this
-  design's second step fills them at a deploy.
+  step: its migration creates the column and `deployment_connection_uses`, empty, and this design's second step fills
+  them at a deploy.
 
 This design gives it the system and connection keys, `GET /admin/systems` (every system and connection a recorded use
 names, by name, with their adapters, the flows that can reach each, and each one's state in this environment: set,
@@ -839,7 +795,7 @@ endpoint's do today. A flow's own `secret://` references in its steps' options d
 | --- | --- |
 | A key's segment | 64 characters |
 | Connections of a system | 64 |
-| Systems of a package; of an installation | 1,000; 4,096 |
+| Systems of an installation | 4,096, as the configuration of an environment holds |
 | Choices of a send step's `connections` | 64 |
 | Settings of a sender or a step | 128 |
 | A template | 1,024 characters, 16 placeholders; 4,096 characters rendered |
@@ -853,10 +809,9 @@ endpoint's do today. A flow's own `secret://` references in its steps' options d
 
 - Keys: the segment rule, `rail8`, `subscribers` and `by-agreement` first and elsewhere, the first-segment rule across
   packages, 2 and 3 segments read apart.
-- System files: schema; an adapter without a connection form refused; a key another deployed package defines refused
-  naming both, with the same definition too; a drop, an adapter change and an undeploy of a used system refused naming
-  the flows; a move between packages through a temporary key, in its six deploys; two packages naming each other's
-  systems.
+- System files: one of the package refused at the deploy, its check, a rollback, `rail8 validate` and `rail8 test`, a
+  line each, whatever its name; one of a dependency neither read nor a problem; a build resource naming one refused;
+  a record installed without looking at one. Two packages naming one system, deployed and undeployed in either order.
 - Flows: each branch of `to`, and each with a stray key of another; `byProp` in a flow of `schemaVersion: 2`; a
   connection named where the adapter has none, and missing where it has one; an adapter in a direction it does not
   serve; a key of another adapter; settings against the flow form; a `${` in a literal field; a template that does not
@@ -875,8 +830,7 @@ endpoint's do today. A flow's own `secret://` references in its steps' options d
   field and environment and never a value; the record names the generation; `deployment_connection_uses` holds every
   connection a computed step can reach; an activation between the check and the record; a package that drops a flow and
   its connection together.
-- Install: a flows package installed before its systems package; a systems package that failed to install on this node;
-  a follower that does not check the environment again; a retiring flow's uses kept until its drain ends.
+- Install: a follower that does not check the environment again; a retiring flow's uses kept until its drain ends.
 - Activation: a retry waiting in the queue goes out with the new values; only a changed connection's producer is built
   again; old producers close once their sends settle; two activations in quick succession during a slow send, on the
   fake timer; a version set back; a polling sender restarts with the new values, never polls twice at once, and on two
@@ -892,7 +846,7 @@ endpoint's do today. A flow's own `secret://` references in its steps' options d
 - The quickstart's configuration: `deploy/quickstart/configure` run twice activates once, and the demo's flows deploy
   against it.
 - `rail8 migrate` on the demo as it was before the second step: its result deploys and its tests pass.
-- `rail8 validate` offline with a key from a dependency, and the note for an unknown one; `rail8 test` with keyed mocks
+- `rail8 validate` offline with a key it cannot check, and no note for it; `rail8 test` with keyed mocks
   and `expect.sent.<key>.settings`.
 - The contract suite on every shipped adapter, the template and a fake adapter that breaks each rule of `Forms`.
 
@@ -944,8 +898,8 @@ contract suite's checks of them. It changes no file of the demo, the quickstart 
    keep their partner-down retry counts). The quickstart's `invoice-sync`, which its reader edits, stays on the old
    shape until the editor writes the new one. No change to the database.
 4. **The flow editor on the new model.** The sender and the send step with the adapter, the connection picked from the
-   systems of the workspace and the deployed ones, the flow form; New flow and Call a flow write the new shape; New system
-   writes a system file. The editor keeps comments, line ends and its compare on save in a package of both shapes.
+   environment's systems, the flow form; New flow and Call a flow write the new shape. The editor keeps comments, line
+   ends and its compare on save in a package of both shapes.
    Changes `examples/demo` (`invoice-sync`, `order-jq` and `order-partner` on the new shape, with the call from
    `order-jq` through `direct` to `order-partner` run for real; its endpoint files gone), the template's package with
    the configuration's files for its party on port 18091, `rail8 new-adapter` and `bin/run-adapter`, which imports
@@ -954,7 +908,7 @@ contract suite's checks of them. It changes no file of the demo, the quickstart 
    header and `docs/ADAPTERS.md` name the two roles, given on purpose elsewhere), the quickstart check of `ci/check`
    (which creates `endpoints/call-audit.yaml` and looks for `partner-domestic` in invoice-sync's file), and the
    quickstart's text. From this step a deploy warns of each file of the old shape. No change to the database.
-5. **The Systems screen under Configure.** Every system with the package that defines it, its connections, their
+5. **The Systems screen under Configure.** Every system, its connections, their
    adapters, the flows that use each and whether it is set, mocked, stopped or missing in the environment, and the
    instance names; editing the values comes with the configuration's own screen, and until then the quickstart's text
    says how to change a file of `deploy/quickstart/config/` and run its script again, or use `rail8 config`. Takes

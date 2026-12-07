@@ -185,21 +185,18 @@ class DeploymentsRoundsTest {
         vertx.close().await();
     }
 
-    /** The package {@code shop}: the system {@code acme/erp} and the flow {@code orders} from its {@code inbox} every 30 s to its {@code rest}. */
+    /** The package {@code shop}: the flow {@code orders} from {@code acme/erp/inbox} every 30 s to {@code acme/erp/rest}. */
     PackageDraft shop() {
         return shop("1.0.0");
     }
 
     PackageDraft shop(String version) {
-        JsonObject system = new JsonObject().put("schemaVersion", 1).put("kind", "system").put("partner", "acme").put("name", "erp")
-                .put("connections", new JsonObject().put("inbox", new JsonObject().put("adapter", "tick"))
-                        .put("rest", new JsonObject().put("adapter", Doors.SCHEME)));
         JsonObject flow = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("title", "Orders").put("id", "orders").put("version", "1.0.0")
                 .put("from", new JsonObject().put("adapter", "tick").put("connection", "acme/erp/inbox").put("schedule", new JsonObject().put("every", "30s")))
                 .put("delivery", new JsonObject().put("mode", "at-most-once")).put("limits", new JsonObject().put("maxBodyBytes", 4096))
                 .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)
                         .put("connection", "acme/erp/rest").put("settings", new JsonObject().put("level", "high"))));
-        return PackageDraft.of("shop", version).file("systems/acme-erp.yaml", system.encodePrettily()).file("flows/orders.yaml", flow.encodePrettily());
+        return PackageDraft.of("shop", version).file("flows/orders.yaml", flow.encodePrettily());
     }
 
     /** Moves the fake clock by {@code step} until {@code done}, at most ten steps, each given a moment to settle. */

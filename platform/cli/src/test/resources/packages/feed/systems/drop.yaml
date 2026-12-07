@@ -1,8 +1,0 @@
-# The partner's SFTP server, whose two folders the flows read: inbox for from-drop, keyed for keyed-drop.
-schemaVersion: 1
-kind: system
-name: drop
-description: The partner's SFTP server, which drops each order as a file.
-connections:
-  inbox: { adapter: sftp, description: "The folder from-drop reads." }
-  keyed: { adapter: sftp, description: "The folder keyed-drop reads." }

@@ -26,13 +26,12 @@ import java.util.function.Function;
  */
 final class MemoryConfigRows implements ConfigRows {
 
-    /** The database: the tables of the configuration, the deployed systems and uses, the connections' uses of secrets, the audit. */
+    /** The database: the tables of the configuration, the recorded uses of connections, the connections' uses of secrets, the audit. */
     static final class Db {
         Head head = new Head(0, 1, false);
         TreeMap<Ref, ObjectRow> objects = new TreeMap<>(Comparator.comparing(Ref::kind).thenComparing(Ref::key));
         List<History> history = new ArrayList<>();
         long nextId = 1;
-        Map<String, JsonObject> systems = new HashMap<>();
         List<Use> uses = new ArrayList<>();
         Map<String, Map<String, Set<Secret.Kind>>> secretUses = new TreeMap<>();
         List<JsonObject> audit = new ArrayList<>();
@@ -58,7 +57,6 @@ final class MemoryConfigRows implements ConfigRows {
             objects.forEach((k, v) -> d.objects.put(k, v.copy()));
             for (History h : history) d.history.add(copyOf(h));
             d.nextId = nextId;
-            d.systems = new HashMap<>(systems);
             d.uses = new ArrayList<>(uses);
             d.secretUses = new TreeMap<>(secretUses);
             d.audit = new ArrayList<>(audit);
@@ -76,7 +74,6 @@ final class MemoryConfigRows implements ConfigRows {
             objects = d.objects;
             history = d.history;
             nextId = d.nextId;
-            systems = d.systems;
             uses = d.uses;
             secretUses = d.secretUses;
             audit = d.audit;
@@ -286,12 +283,12 @@ final class MemoryConfigRows implements ConfigRows {
         }
 
         @Override public Inputs inputs(Ref ref) {
-            if (ref.kind() == Ref.Kind.PARTNER) return new Inputs(d.head, Optional.empty(), List.of(), activations(ref));
+            if (ref.kind() == Ref.Kind.PARTNER) return new Inputs(d.head, List.of(), activations(ref));
             boolean connection = ref.kind() == Ref.Kind.CONNECTION;
             String system = connection ? ref.key().substring(0, ref.key().lastIndexOf('/')) : ref.key();
             List<Use> uses = d.uses.stream().filter(u -> connection ? u.connection().equals(ref.key())
                     : u.connection().startsWith(system + "/") && u.connection().indexOf('/', system.length() + 1) < 0).toList();
-            return new Inputs(d.head, Optional.ofNullable(d.systems.get(system)).map(JsonObject::copy), uses, activations(ref));
+            return new Inputs(d.head, uses, activations(ref));
         }
 
         @Override public List<Use> uses(String connectionKey) {

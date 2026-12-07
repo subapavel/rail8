@@ -51,7 +51,7 @@ final class Ledger implements DeploymentStore {
         this(trace, new InMemoryDeploymentStore());
     }
 
-    /** A ledger over {@code rows}: a pool's store, whose systems, uses and rows of exclusive inputs its saves write as well. */
+    /** A ledger over {@code rows}: a pool's store, whose uses and rows of exclusive inputs its saves write as well. */
     Ledger(Consumer<String> trace, InMemoryDeploymentStore rows) {
         this.trace = Objects.requireNonNull(trace, "trace");
         this.rows = Objects.requireNonNull(rows, "rows");
@@ -196,11 +196,6 @@ final class Ledger implements DeploymentStore {
     }
 
     @Override
-    public Future<List<DeployedSystem>> systems() {
-        return rows.systems();
-    }
-
-    @Override
     public Future<List<ConnectionUse>> connectionUses() {
         return rows.connectionUses();
     }
@@ -255,11 +250,6 @@ final class Ledger implements DeploymentStore {
         @Override
         public Snapshot snapshot() {
             return lock.snapshot();
-        }
-
-        @Override
-        public Future<List<DeployedSystem>> systems() {
-            return lock.systems();
         }
 
         @Override

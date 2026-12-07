@@ -120,21 +120,18 @@ class DeploymentsSftpOpeningTest {
     }
 
     /**
-     * {@code drop} at {@code version}: the system {@code acme/drop} and the flow {@code feed}, at most {@code maxBodyBytes} a
-     * message, from its sftp connection {@code inbox}, read every second in {@code /inbox}, a refused file moved to {@code /error},
-     * to its {@code rest}.
+     * {@code drop} at {@code version}: the flow {@code feed}, at most {@code maxBodyBytes} a message, from the sftp connection
+     * {@code acme/drop/inbox}, read every second in {@code /inbox}, a refused file moved to {@code /error}, to
+     * {@code acme/drop/rest}.
      */
     static PackageDraft drop(String version, int maxBodyBytes) {
-        JsonObject system = new JsonObject().put("schemaVersion", 1).put("kind", "system").put("partner", "acme").put("name", "drop")
-                .put("connections", new JsonObject().put("inbox", new JsonObject().put("adapter", "sftp"))
-                        .put("rest", new JsonObject().put("adapter", Doors.SCHEME)));
         JsonObject flow = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("title", "Feed").put("id", "feed").put("version", version)
                 .put("from", new JsonObject().put("adapter", "sftp").put("connection", "acme/drop/inbox")
                         .put("settings", new JsonObject().put("dir", "/inbox").put("errorDir", "/error")).put("schedule", new JsonObject().put("every", "1s")))
                 .put("delivery", new JsonObject().put("mode", "at-most-once")).put("limits", new JsonObject().put("maxBodyBytes", maxBodyBytes))
                 .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)
                         .put("connection", "acme/drop/rest").put("settings", new JsonObject().put("level", "high"))));
-        return PackageDraft.of("drop", version).file("systems/acme-drop.yaml", system.encodePrettily()).file("flows/feed.yaml", flow.encodePrettily());
+        return PackageDraft.of("drop", version).file("flows/feed.yaml", flow.encodePrettily());
     }
 
     /**

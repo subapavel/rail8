@@ -74,9 +74,6 @@ abstract class ConfigStoreContract {
     abstract ConfigObjects configStore(SecretStore secrets, Function<String, Optional<ConfigObjects.Adapter>> adapters, Clock clock,
                                        RandomGenerator random, Consumer<String> warn, ConfigFiles files);
 
-    /** Records the deployed definition of system {@code system}, as a deploy writes it, in place of the one before. */
-    abstract void deploySystem(String system, JsonObject definition);
-
     /** Records a deployed flow's use of a connection, as a deploy writes it. */
     abstract void use(String flow, String step, String connection, String adapter, String direction, boolean address);
 
@@ -623,20 +620,22 @@ abstract class ConfigStoreContract {
     // ------------------------------------------------------------------------------------------------- reads
 
     @Test
-    void aKeyNoRowHoldsIsNotFoundWithTheEtagOfNoRowAndADeployedNameIsAnEmptyObject() {
+    void aKeyNoRowHoldsIsNotFoundWithTheEtagOfNoRowAndAUsedKeyIsAnEmptyObject() {
         Node a = node("a");
         ConfigRefusal r = refused(() -> a.store.read(API));
         assertEquals(404, r.status());
         assertEquals("not-found", r.code());
         String none = r.object().orElseThrow().etag();
         assertNotNull(none);
-        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "web"))));
+        use("orders/send", "partner", API.key(), "web", "out", false);
         ConfigStore.ObjectView view = read(a, API);
-        assertNotEquals(none, view.etag(), "the answer says the key is deployed, so its etag is another");
-        assertEquals("web", view.json().getString("deployedAdapter"));
+        assertNotEquals(none, view.etag(), "the answer says a flow uses the key, so its etag is another");
+        assertEquals("web", view.json().getString("deployedAdapter"), "the adapter the use names");
         assertEquals(0, view.json().getInteger("version"));
         assertNull(view.json().getValue("inForce"));
-        assertEquals(0, read(a, ACME).json().getInteger("version"), "a deployed system is an empty object");
+        assertEquals(0, read(a, ACME).json().getInteger("version"), "a system one of whose connections is used is an empty object");
+        assertEquals(404, refused(() -> a.store.read(Ref.connection("acme/other"))).status(), "a sibling no use names is not found");
+        assertEquals(404, refused(() -> a.store.read(Ref.system("globex"))).status(), "a system no use names is not found");
     }
 
     @Test
@@ -975,7 +974,6 @@ abstract class ConfigStoreContract {
     void whatTheAnswerShowsChangedAloneMakesTheTokenStaleForEveryVerb(Stale change) {
         Node a = node("a");
         partnerSecrets(a);
-        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "web"))));
         save(a, API, PARTNER);
         activate(a, BOTH, API);
         inForce(a, API, PLAIN);
@@ -991,7 +989,7 @@ abstract class ConfigStoreContract {
             case KEPT_TAG -> clearTag(API, 1);
             case KEPT_ROW -> removeVersion(API, 1);
             case USES -> use("orders/send", "partner", API.key(), "web", "out", true);
-            case ADAPTER -> deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "sftp"))));
+            case ADAPTER -> use("billing/pull", "files", API.key(), "sftp", "out", false);
             case FORMAT -> draftFormat(API, 3);
             case REFUSED -> storeDraft(API, text(body(with(WAITING, "token", "partner.token"))));
         }
@@ -1052,7 +1050,7 @@ abstract class ConfigStoreContract {
         assertEquals("not-found", r.code());
         ConfigStore.ObjectView none = r.object().orElseThrow();
         assertEquals(false, none.json().getBoolean("deployed"));
-        deploySystem("acme", new JsonObject().put("connections", new JsonObject()));
+        use("orders/send", "partner", API.key(), "web", "out", false);
         ConfigStore.ObjectView deployed = read(a, ACME);
         assertEquals(true, deployed.json().getBoolean("deployed"));
         assertNotEquals(none.etag(), deployed.etag());
@@ -1162,7 +1160,7 @@ abstract class ConfigStoreContract {
     void whatTheAnswerSaysOfADraftIsForTheDraftsOwnAdapter() {
         Node a = node("a");
         inForce(a, API, PLAIN);
-        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "sftp"))));
+        use("billing/pull", "files", API.key(), "sftp", "out", false);
         ConfigStore.ObjectView saved = save(a, API, "sftp", values("host", "files.example", "password", "secret://files.pw"));
         assertEquals("web", saved.json().getString("adapter"), "the adapter at the top is the one in force");
         JsonObject draft = saved.json().getJsonObject("draft");
@@ -2164,11 +2162,14 @@ abstract class ConfigStoreContract {
     }
 
     @Test
-    void anAdapterOtherThanTheDeployedSystemNamesIsRefusedAtTheSaveAndAtTheActivation() {
+    void anAdapterOtherThanARecordedUseNamesIsRefusedAtTheSaveAndAtTheActivation() {
         Node a = node("a");
         save(a, API, PLAIN);
-        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "sftp"))));
-        refused(409, "adapter-differs", () -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty())));
+        use("billing/pull", "files", API.key(), "sftp", "out", false);
+        ConfigRefusal activation = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty())));
+        assertEquals("409 adapter-differs", activation.status() + " " + activation.code(), activation.getMessage());
+        assertTrue(activation.getMessage().endsWith("but the flow billing/pull step 'files' uses it with the adapter sftp"), activation.getMessage());
+        assertEquals("sftp", activation.values().getString("deployed"), "the adapter the use names");
         refused(409, "adapter-differs", () -> a.store.write(CONNECTIONS, API, new Change.Save(etag(a, API), "web", with(PLAIN, "path", "/v2"),
                 Optional.empty())));
         save(a, API, "sftp", values("host", "files.example"));
@@ -2510,7 +2511,6 @@ abstract class ConfigStoreContract {
     @Test
     void aDryRunListsCreatedChangedAndUnchangedObjectsWithTheirFieldsNotesAndUnnamedRows() {
         Node a = node("a");
-        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "web"))));
         inForce(a, API, PLAIN);
         Ref same = Ref.connection("acme/same");
         inForce(a, same, PLAIN);
@@ -2537,7 +2537,7 @@ abstract class ConfigStoreContract {
         assertEquals("created", object(plan, ACME).getString("change"));
         assertEquals(List.of(), keys(plan.getJsonArray("blockers")));
         List<String> notes = plan.getJsonArray("notes").stream().map(o -> ((JsonObject) o).getString("key") + " " + ((JsonObject) o).getString("code")).toList();
-        assertEquals(List.of("acme/mocked not-deployed", "acme/mocked mocks-not-allowed", "acme/new not-deployed", "acme/same not-deployed"), notes);
+        assertEquals(List.of("acme/mocked mocks-not-allowed"), notes, "no note says a key is not deployed: a system and its connections are the environment's");
         assertEquals(List.of("connection/acme/other"), keys(plan.getJsonArray("unnamed")), "a row outside the scope is not unnamed");
         assertTrue(plan.getString("expect").matches("[0-9a-f]{64}"), plan.getString("expect"));
         assertEquals(plan.getString("expect"), dryRun(a, acme, files.reversed()).getString("expect"), "the order of the files is no change");
@@ -3447,7 +3447,7 @@ abstract class ConfigStoreContract {
 
         setBack(prepared);
         Node b = node("b", Map.of("web", SFTP, "sftp", SFTP, "tls", TLS));
-        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "tls"))));
+        use("orders/send", "partner", f.ref().key(), "tls", "out", false);
         Object deployed = snapshot();
         refusedAsItWas(b, f.ref(), 422, "invalid", () -> b.store.write(BOTH, f.ref(), new Change.GoBack(etag(b, f.ref()), 1)));
         refusedAsItWas(a, f.ref(), 409, "adapter-differs", () -> a.store.write(BOTH, f.ref(), new Change.GoBack(etag(a, f.ref()), 1)));
