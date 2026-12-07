@@ -134,18 +134,16 @@ class DeploymentsHttpOpeningTest {
     }
 
     /**
-     * {@code shop} at {@code version}: the system {@code acme/shop} and the flow {@code orders} in {@code mode}, at most
-     * {@code maxBodyBytes} a message, from requests at {@code /http/orders}, to its {@code rest}.
+     * {@code shop} at {@code version}: the flow {@code orders} in {@code mode}, at most {@code maxBodyBytes} a message, from
+     * requests at {@code /http/orders}, to {@code acme/shop/rest}.
      */
     static PackageDraft shop(String version, String mode, int maxBodyBytes) {
-        JsonObject system = new JsonObject().put("schemaVersion", 1).put("kind", "system").put("partner", "acme").put("name", "shop")
-                .put("connections", new JsonObject().put("rest", new JsonObject().put("adapter", Doors.SCHEME)));
         JsonObject flow = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("title", "Orders").put("id", "orders").put("version", version)
                 .put("from", new JsonObject().put("adapter", "http").put("settings", new JsonObject().put("address", "/orders")))
                 .put("delivery", new JsonObject().put("mode", mode)).put("limits", new JsonObject().put("maxBodyBytes", maxBodyBytes))
                 .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)
                         .put("connection", "acme/shop/rest").put("settings", new JsonObject().put("level", "high"))));
-        return PackageDraft.of("shop", version).file("systems/acme-shop.yaml", system.encodePrettily()).file("flows/orders.yaml", flow.encodePrettily());
+        return PackageDraft.of("shop", version).file("flows/orders.yaml", flow.encodePrettily());
     }
 
     record Answer(int status, String retryAfter, String body) {}

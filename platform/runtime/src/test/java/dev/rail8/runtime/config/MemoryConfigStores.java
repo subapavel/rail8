@@ -24,13 +24,6 @@ public final class MemoryConfigStores {
                 clock, new Random(7), text -> { });
     }
 
-    /** A deployed system definition {@code definition} of the system {@code system}, as the deploy records it. */
-    public void deploySystem(String system, JsonObject definition) {
-        synchronized (db) {
-            db.systems.put(system, definition.copy());
-        }
-    }
-
     /** The audit rows the stores wrote, oldest first. */
     public java.util.List<JsonObject> audit() {
         synchronized (db) {

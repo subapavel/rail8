@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -16,10 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The demo's systems (examples/demo/systems) and the quickstart's environment (deploy/quickstart/config): every connection a
- * demo flow of schemaVersion 2 names is defined by a system of the demo with the adapter of its use, and the quickstart's
- * environment holds a file for each connection and each system of the demo, at its path, valid against its schema, with the
- * same adapter, every secret a reference.
+ * The demo's systems and the quickstart's environment (deploy/quickstart/config): the demo carries no system file, every
+ * connection a demo flow of schemaVersion 2 names is set in the quickstart's environment with the adapter of its use, and the
+ * environment holds a file for each connection and each system, at its path, valid against its schema, every secret a reference.
  */
 class DemoSystemsTest {
 
@@ -27,26 +27,26 @@ class DemoSystemsTest {
     static final Path CONFIG = Path.of("..", "..", "deploy", "quickstart", "config");
 
     @Test
-    void theDemoDefinesItsThreeSystemsAndTheirConnections() throws IOException {
-        assertEquals(Map.of("acme/erp/rest", "http", "globex/erp/rest", "http", "billing/sftp", "sftp"), definedConnections(Package.load(DEMO)));
+    void theDemoCarriesNoSystemFile() throws IOException {
+        assertEquals(List.of(), Package.load(DEMO).systemFiles(), "a system is set in the environment");
     }
 
     @Test
-    void everyConnectionADemoFlowNamesIsDefinedWithTheAdapterOfItsUse() throws IOException {
+    void everyConnectionADemoFlowNamesIsSetInTheQuickstartsEnvironmentWithTheAdapterOfItsUse() throws IOException {
         Package pkg = Package.load(DEMO);
-        Map<String, String> defined = definedConnections(pkg);
+        Environment environment = environment();
         Set<String> named = new TreeSet<>();
         for (Map.Entry<String, JsonObject> flow : pkg.flows().entrySet()) {
             JsonObject doc = flow.getValue();
             if (Package.schemaVersion(doc) != 2) continue;
             JsonObject from = doc.getJsonObject("from");
             if (from.getValue("connection") instanceof String key) {
-                assertEquals(from.getString("adapter"), defined.get(key), flow.getKey() + " from: " + key);
+                assertEquals(from.getString("adapter"), environment.connections().get(key), flow.getKey() + " from: " + key);
                 named.add(key);
             }
             for (Package.WrittenStep step : Package.writtenSteps(doc)) {
                 if (step.entry().getValue("connection") instanceof String key) {
-                    assertEquals(step.entry().getString("adapter"), defined.get(key), flow.getKey() + " " + step.label() + ": " + key);
+                    assertEquals(step.entry().getString("adapter"), environment.connections().get(key), flow.getKey() + " " + step.label() + ": " + key);
                     named.add(key);
                 }
             }
@@ -55,8 +55,17 @@ class DemoSystemsTest {
     }
 
     @Test
-    void theQuickstartsEnvironmentSetsEveryConnectionAndNamesEverySystemOfTheDemo() throws IOException {
-        Package pkg = Package.load(DEMO);
+    void theQuickstartsEnvironmentSetsTheDemosThreeSystemsAndTheirConnections() throws IOException {
+        Environment environment = environment();
+        assertEquals(Map.of("acme/erp/rest", "http", "globex/erp/rest", "http", "billing/sftp", "sftp"), environment.connections());
+        assertEquals(Map.of("acme/erp", "ACME-ERP-DEV", "globex/erp", "GLOBEX-ERP-DEV", "billing", "BILLING-DEV"), environment.instanceNames());
+    }
+
+    /** The quickstart's environment: each connection's adapter by key, and each system's instance name by key. */
+    private record Environment(Map<String, String> connections, Map<String, String> instanceNames) {}
+
+    /** Reads the quickstart's environment, each file checked against its schema, its path and its secrets. */
+    private static Environment environment() throws IOException {
         Map<String, String> connections = new TreeMap<>();
         Map<String, String> instanceNames = new TreeMap<>();
         try (Stream<Path> files = Files.walk(CONFIG)) {
@@ -79,18 +88,6 @@ class DemoSystemsTest {
                 }
             }
         }
-        assertEquals(definedConnections(pkg), connections, "a file per connection of the demo's systems, with its adapter");
-        assertEquals(Map.of("acme/erp", "ACME-ERP-DEV", "globex/erp", "GLOBEX-ERP-DEV", "billing", "BILLING-DEV"), instanceNames);
-        assertEquals(pkg.systems().keySet(), instanceNames.keySet(), "an instance name for each system of the demo");
-    }
-
-    /** Each connection key the systems of {@code pkg} define, with its adapter. */
-    private static Map<String, String> definedConnections(Package pkg) {
-        Map<String, String> defined = new TreeMap<>();
-        pkg.systems().forEach((system, doc) -> {
-            JsonObject connections = doc.getJsonObject("connections", new JsonObject());
-            for (String name : connections.fieldNames()) defined.put(system + "/" + name, connections.getJsonObject(name).getString("adapter"));
-        });
-        return defined;
+        return new Environment(connections, instanceNames);
     }
 }

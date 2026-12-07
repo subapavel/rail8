@@ -34,7 +34,6 @@ import dev.rail8.runtime.config.MemoryConfigStores;
 import dev.rail8.runtime.config.Ref;
 import dev.rail8.runtime.config.InMemoryEnvironment;
 import dev.rail8.runtime.deploy.DeploymentStore.ConnectionUse;
-import dev.rail8.runtime.deploy.DeploymentStore.DeployedSystem;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.runtime.refusal.RefusalCode;
@@ -72,9 +71,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A deploy of system files and of flows of {@code schemaVersion: 2}: the checks against the pool's systems as they would be after
- * it and against the environment, the record it writes, an undeploy of a system still named, the sends and the sender through
- * the environment's values, and a sender started again when its connection changes.
+ * A deploy of flows of {@code schemaVersion: 2}: the checks against the environment, which defines every system and connection,
+ * the refusal of a package that carries a system file, the record it writes, the sends and the sender through the environment's
+ * values, and a sender started again when its connection changes.
  */
 class DeploymentsConnectionsTest {
 
@@ -151,19 +150,17 @@ class DeploymentsConnectionsTest {
                 TestActors.named("test"))));
     }
 
-    DeployRefusedException undeployRefused(String name) {
-        return assertThrows(DeployRefusedException.class, () -> OnVirtualThread.call(() -> deployments.undeploy(name, TestActors.named("test"))));
+    /** {@code p} with a system file at {@code path}: a YAML whose {@code kind} is {@code system}, which no package carries. */
+    static PackageDraft withSystemFile(PackageDraft p, String path) {
+        return p.file(path, "schemaVersion: 1\nkind: system\nname: erp\nconnections:\n  rest:\n    adapter: rec\n");
     }
 
-    /** The system {@code acme/erp} with the connections {@code connections}, each of {@code adapter}, in {@code systems/acme-erp.yaml}. */
-    static PackageDraft withSystem(PackageDraft p, String key, String adapter, String... connections) {
-        JsonObject named = new JsonObject();
-        for (String c : connections) named.put(c, new JsonObject().put("adapter", adapter));
-        JsonObject doc = new JsonObject().put("schemaVersion", 1).put("kind", "system").put("connections", named);
-        int slash = key.indexOf('/');
-        if (slash < 0) doc.put("name", key);
-        else doc.put("partner", key.substring(0, slash)).put("name", key.substring(slash + 1));
-        return p.file("systems/" + key.replace('/', '-') + ".yaml", doc.encodePrettily());
+    /** What the line that refuses a system file says after its path. */
+    static final String SYSTEM_FILE_LINE = "a system file: a system and its connections are set in the environment, never in a package; delete this file";
+
+    /** The line that refuses the system file at {@code path}. */
+    static String systemFile(String path) {
+        return path + ": " + SYSTEM_FILE_LINE;
     }
 
     /** A flow {@code id} of {@code schemaVersion: 2}: from {@code from}, delivery {@code mode}, one send step to {@code to}. */
@@ -181,9 +178,9 @@ class DeploymentsConnectionsTest {
         return p.file("flows/" + id + ".yaml", doc.encodePrettily());
     }
 
-    /** The package {@code erp}: the system {@code acme/erp}, its connections {@code inbox} and {@code rest}. */
+    /** The package {@code erp} with no flow, which {@link #withFlow} fills. */
     static PackageDraft erp() {
-        return withSystem(PackageDraft.of("erp", "1.0.0"), "acme/erp", Doors.SCHEME, "inbox", "rest");
+        return PackageDraft.of("erp", "1.0.0");
     }
 
     /** The package {@code shop}: the flow {@code orders}, from {@code acme/erp/inbox} to {@code acme/erp/rest}. */
@@ -210,19 +207,15 @@ class DeploymentsConnectionsTest {
     }
 
     /**
-     * A deploy writes, with its record, the systems its package defines, every connection its flows reach and the generation it
-     * checked; its sender and its send step get the environment's values.
+     * A deploy writes, with its record, every connection its flows reach and the generation it checked; its sender and its send
+     * step get the environment's values.
      */
     @Test
-    void aDeployRecordsItsSystemsItsUsesAndTheGenerationAndItsFlowGetsTheValues() throws Exception {
+    void aDeployRecordsItsUsesAndTheGenerationAndItsFlowGetsTheValues() throws Exception {
         node();
         serving();
         deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
 
-        List<DeployedSystem> systems = within(pool.systems(), "systems");
-        assertEquals(List.of("acme/erp"), systems.stream().map(DeployedSystem::key).toList());
-        assertEquals("erp", systems.getFirst().deployment());
-        assertEquals(Optional.of(Doors.SCHEME), systems.getFirst().adapter("rest"));
         assertEquals(List.of(new ConnectionUse("erp", "erp/orders", "from", "acme/erp/inbox", Doors.SCHEME, "in", false, Optional.empty()),
                 new ConnectionUse("erp", "erp/orders", "send", "acme/erp/rest", Doors.SCHEME, "out", false, Optional.empty())),
                 within(pool.connectionUses(), "uses"));
@@ -291,16 +284,19 @@ class DeploymentsConnectionsTest {
     }
 
     /**
-     * The systems are those the uses name, each with only its used connections, by their names in the configuration, a used
-     * connection with no row unnamed; every row of the configuration but a removed one joins them when asked, with every
-     * partner. Each connection has its state in the environment and the flows that reach it with their titles and their package's
-     * repository, never a value.
+     * The systems are those the uses name, no system file defining any, each with only its used connections, by their names in
+     * the configuration, a used connection with no row unnamed; every row of the configuration but a removed one joins them when
+     * asked, with every partner. Each connection has its state in the environment, {@code missing} where it sets none, and the
+     * flows of every package that reach it with their titles and their package's repository, never a value; no entry names a
+     * package of its own.
      */
     @Test
     void theSystemsAreTheUsedOnesByTheirNamesAndWithEveryRowAlsoTheUnusedOnes() throws Exception {
         node();
         serving();
-        deploy(withSystem(erp(), "billing", Doors.SCHEME, "inbox"));
+        env.connection("acme/erp/files", values(3, "rec://files"));
+        deploy(withFlow(erp(), "invoices", "sync", "acme/erp/inbox", "acme/erp/files"));
+        env.remove("acme/erp/files");
         String shopCommit = repos.commit("shop-repository", shop());
         OnVirtualThread.call(() -> deployments.deploy("shop-repository", shopCommit, Deployments.ANY, TestActors.named("test")));
         env.connection("acme/erp/inbox", new ConnectionState.Values(Doors.SCHEME, 1, Map.of("url", "rec://inbox"),
@@ -314,8 +310,11 @@ class DeploymentsConnectionsTest {
                  "connections": [
                    {"key": "acme/erp/rest", "name": "REST API", "description": null, "adapter": "rec", "state": "set",
                     "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "send"}]},
+                   {"key": "acme/erp/files", "name": null, "description": null, "adapter": "rec", "state": "missing",
+                    "flows": [{"flow": {"id": "erp/invoices", "title": "Flow invoices"}, "package": {"name": "erp", "title": "Package erp", "repository": "erp"}, "step": "send"}]},
                    {"key": "acme/erp/inbox", "name": null, "description": null, "adapter": "rec", "state": "stopped",
-                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "from"}]}]}
+                    "flows": [{"flow": {"id": "erp/invoices", "title": "Flow invoices"}, "package": {"name": "erp", "title": "Package erp", "repository": "erp"}, "step": "from"},
+                              {"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "from"}]}]}
                 """);
         assertEquals(new JsonObject().put("environment", "dev")
                 .put("partners", new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").put("description", "The customer.")))
@@ -342,8 +341,7 @@ class DeploymentsConnectionsTest {
     @Test
     void eachConnectionTheEnvironmentCannotServeIsALineOfTheRefusal() throws Exception {
         node();
-        PackageDraft p = withSystem(erp(), "globex/erp", Doors.SCHEME, "rest");
-        p = withFlow(p, "orders", "sync", "acme/erp/inbox", "acme/erp/rest");
+        PackageDraft p = withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest");
         p = withFlow(p, "invoices", "sync", "acme/erp/inbox", "globex/erp/rest");
         env.connection("acme/erp/inbox", new ConnectionState.Values(Doors.SCHEME, 1, Map.of("url", "rec://inbox"),
                         Optional.of(new ConnectionState.Stop("ops", Instant.parse("2026-11-26T10:00:00Z")))))
@@ -360,63 +358,79 @@ class DeploymentsConnectionsTest {
                 "flow 'invoices' step 'send' system 'globex/erp' has no instance name in the environment 'dev'",
                 "flow 'orders' step 'send' connection 'acme/erp/rest' in the environment 'dev': incomplete for the out direction: url (required)"),
                 refused.problems().stream().sorted().toList());
-        assertEquals(List.of(), within(pool.systems(), "systems"), "a refused deploy writes nothing");
-    }
-
-    /** A connection key no deployed package and not this one defines, and one whose system names another adapter, are refused. */
-    @Test
-    void aKeyNoPackageDefinesAndAnotherAdapterAreRefused() throws Exception {
-        node();
-        serving();
-        PackageDraft p = withSystem(PackageDraft.of("shop", "1.0.0"), "acme/erp", "web", "inbox");
-        p = withFlow(p, "orders", "sync", "acme/erp/inbox", "globex/erp/rest");
-
-        DeployRefusedException refused = refused(p);
-        assertTrue(refused.problems().contains("system 'acme/erp' connection 'inbox': no adapter 'web' on this node"), refused.problems().toString());
-        assertTrue(refused.problems().contains("flow 'orders' from connection 'acme/erp/inbox': its system file names the adapter 'web', the step 'rec'"),
-                refused.problems().toString());
-        assertTrue(refused.problems().contains("flow 'orders' step 'send' connection 'globex/erp/rest': no deployed package and not this one defines "
-                + "it: deploy the package of its system first"), refused.problems().toString());
+        assertEquals(List.of(), within(pool.connectionUses(), "uses"), "a refused deploy writes nothing");
     }
 
     /**
-     * A system is defined by one deployed package: another package's flows name it without a dependency; while they do, its package
-     * neither drops a connection they name nor goes, and no other package defines it again.
+     * A package that carries system files is refused, one line for each naming the file and what replaces it, whatever the
+     * file's name and folder; a validate of it answers the same lines. Nothing is recorded and nothing runs.
      */
     @Test
-    void aSystemOfAnotherPackageIsNamedAndKeptWhileItsConnectionsAreUsed() throws Exception {
+    void aPackageWithSystemFilesIsRefusedALineForEachAndNothingIsRecorded() throws Exception {
         node();
         serving();
-        deploy(erp());
-        deploy(shop());
-        assertEquals(DeployedFlow.State.RUNNING, deployments.flows().getFirst().state());
+        PackageDraft p = withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest");
+        p = withSystemFile(withSystemFile(p, "systems/acme-erp.yaml"), "billing/folder.yaml");
+        List<String> lines = List.of(systemFile("billing/folder.yaml"), systemFile("systems/acme-erp.yaml"));
 
-        DeployRefusedException dropped = refused(withSystem(PackageDraft.of("erp", "1.0.1"), "acme/erp", Doors.SCHEME, "inbox"));
-        assertEquals(List.of("system 'acme/erp' drops its connection 'rest' while the flow 'shop/orders' step 'send' names it"), dropped.problems());
+        DeployRefusedException refused = refused(p);
+        assertEquals(RefusalCode.PACKAGE_INVALID, refused.code());
+        assertEquals(lines, refused.problems());
+        Path dir = p.folderIn(tmp.resolve("checkout"));
+        assertEquals(lines, OnVirtualThread.call(() -> deployments.validate("erp", dir)), "a validate finds the same");
 
-        DeployRefusedException again = refused(withSystem(PackageDraft.of("crm", "1.0.0"), "acme/erp", Doors.SCHEME, "inbox", "rest"));
-        assertEquals(List.of("system 'acme/erp' is defined by the package 'erp': a system key is defined by one deployed package, and this package "
-                + "'crm' defines it too"), again.problems());
-
-        DeployRefusedException undeploy = undeployRefused("erp");
-        assertEquals(RefusalCode.IN_USE, undeploy.code());
-        assertEquals(List.of("system 'acme/erp' of the package 'erp' cannot go while the flow 'shop/orders' from names it",
-                "system 'acme/erp' of the package 'erp' cannot go while the flow 'shop/orders' step 'send' names it"), undeploy.problems());
-
-        OnVirtualThread.call(() -> deployments.undeploy("shop", TestActors.named("test")));
-        OnVirtualThread.call(() -> deployments.undeploy("erp", TestActors.named("test")));
-        assertEquals(List.of(), within(pool.systems(), "systems"), "an undeploy takes its systems");
+        assertEquals(List.of(), deployments.packages(), "nothing deployed");
+        assertEquals(List.of(), deployments.flows(), "nothing runs");
+        assertEquals(List.of(), within(pool.connectionUses(), "uses"), "nothing recorded");
+        assertEquals(Optional.empty(), pool.configGeneration("erp"), "no generation recorded");
     }
 
-    /** The checks run against the pool as the deploy leaves it: a package drops a flow and the connection it named together. */
+    /** A rollback is a deploy of an earlier commit: one whose package holds a system file is refused, and the version running stays. */
     @Test
-    void aPackageDropsAFlowAndItsConnectionTogether() throws Exception {
+    void aRollbackToACommitThatHoldsASystemFileIsRefused() throws Exception {
+        node();
+        serving();
+        String earlier = repos.commit(withSystemFile(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"), "systems/acme-erp.yaml"));
+        deploy(withFlow(PackageDraft.of("erp", "1.0.1"), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
+
+        DeployRefusedException refused = assertThrows(DeployRefusedException.class, () -> OnVirtualThread.call(() -> deployments.deploy("erp", earlier,
+                Deployments.ANY, TestActors.named("test"))));
+        assertEquals(List.of(systemFile("systems/acme-erp.yaml")), refused.problems());
+        assertEquals(List.of("erp 1.0.1"), deployments.packages().stream().map(p -> p.name() + " " + p.version()).toList(), "the version running stays");
+    }
+
+    /**
+     * A clean package deploys over the systems and connections the environment sets; two packages whose flows name one system
+     * both deploy, and either undeploys while the other's flows still name it.
+     */
+    @Test
+    void twoPackagesNamingOneSystemDeployAndEitherUndeploysFirst() throws Exception {
         node();
         serving();
         deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
-        deploy(withSystem(PackageDraft.of("erp", "1.0.1"), "acme/erp", Doors.SCHEME, "inbox"));
+        deploy(withFlow(PackageDraft.of("shop", "1.0.0"), "invoices", "sync", "acme/erp/inbox", "acme/erp/rest"));
+        assertEquals(List.of("erp/orders RUNNING", "shop/invoices RUNNING"),
+                deployments.flows().stream().map(f -> f.id() + " " + f.state()).sorted().toList());
+
+        OnVirtualThread.call(() -> deployments.undeploy("erp", TestActors.named("test")));
+        assertEquals(List.of("shop/invoices"), deployments.flows().stream().map(DeployedFlow::id).toList());
+        assertEquals(List.of("shop"), within(pool.connectionUses(), "uses").stream().map(ConnectionUse::deployment).distinct().toList());
+
+        deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
+        OnVirtualThread.call(() -> deployments.undeploy("shop", TestActors.named("test")));
+        assertEquals(List.of("erp/orders"), deployments.flows().stream().map(DeployedFlow::id).toList());
+        OnVirtualThread.call(() -> deployments.undeploy("erp", TestActors.named("test")));
+        assertEquals(List.of(), within(pool.connectionUses(), "uses"), "the undeploys take their uses");
+    }
+
+    /** A package that drops a flow drops the uses of its connections with it. */
+    @Test
+    void aPackageDropsAFlowAndItsUsesTogether() throws Exception {
+        node();
+        serving();
+        deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
+        deploy(PackageDraft.of("erp", "1.0.1"));
         assertEquals(List.of(), within(pool.connectionUses(), "uses"));
-        assertEquals(Optional.empty(), within(pool.systems(), "systems").getFirst().adapter("rest"));
     }
 
     /** {@link Doors} as a polling adapter: a sender polls its connection at the place its {@code address} names, {@code *} without one. */
@@ -478,28 +492,18 @@ class DeploymentsConnectionsTest {
         assertEquals(List.of(), within(pool.connectionUses(), "uses"), "no use recorded");
     }
 
-    /** A first segment of a system key is a partner or a system without a partner across the installation, never both. */
+    /** A flow that retires keeps the uses of its connections, under its own id, until its drain ends. */
     @Test
-    void aFirstSegmentIsAPartnerOrASystemNeverBoth() throws Exception {
-        node();
-        serving();
-        deploy(erp());
-        DeployRefusedException refused = refused(withSystem(PackageDraft.of("acme", "1.0.0"), "acme", Doors.SCHEME, "inbox"));
-        assertEquals(List.of("system 'acme': it is the party of the system 'acme/erp' too: a first segment is a party or a system, never both"),
-                refused.problems());
-    }
-
-    /** A flow that retires keeps its connections until its drain ends: its own package drops none of them meanwhile. */
-    @Test
-    void aRetiringFlowKeepsTheConnectionsItNames() throws Exception {
+    void aRetiringFlowKeepsTheUsesOfItsConnections() throws Exception {
         node();
         serving();
         deploy(withFlow(erp(), "orders", "at-least-once", "acme/erp/inbox", "acme/erp/rest"));
-        deploy(withSystem(PackageDraft.of("erp", "1.0.1"), "acme/erp", Doors.SCHEME, "inbox", "rest"));   // the flow retires
+        deploy(PackageDraft.of("erp", "1.0.1"));   // the flow retires
         assertEquals(List.of("erp/orders"), within(pool.read(), "the pool").marked(), "fixture: the flow is marked");
 
-        DeployRefusedException refused = refused(withSystem(PackageDraft.of("erp", "1.0.2"), "acme/erp", Doors.SCHEME, "inbox"));
-        assertEquals(List.of("system 'acme/erp' drops its connection 'rest' while the flow 'erp/orders' step 'send' names it"), refused.problems());
+        assertEquals(List.of("erp/orders erp/orders from acme/erp/inbox", "erp/orders erp/orders send acme/erp/rest"),
+                within(pool.connectionUses(), "uses").stream().map(u -> u.deployment() + " " + u.flow() + " " + u.step() + " " + u.connection())
+                        .sorted().toList());
     }
 
     /**
@@ -513,7 +517,7 @@ class DeploymentsConnectionsTest {
         serving();
         PackageDraft orders = withFlow(erp(), "orders", "at-least-once", "acme/erp/inbox", "acme/erp/rest");
         deploy(orders);
-        deploy(withSystem(PackageDraft.of("erp", "1.0.1"), "acme/erp", Doors.SCHEME, "inbox", "rest"));   // the flow retires
+        deploy(PackageDraft.of("erp", "1.0.1"));   // the flow retires
         assertEquals(List.of("erp/orders"), within(pool.read(), "the pool").marked(), "fixture: the flow is marked");
         deploy(orders);
 
@@ -686,8 +690,8 @@ class DeploymentsConnectionsTest {
     }
 
     /**
-     * A restore installs what the deploy checked, the systems and connections of the pool and of the environment unchecked: a
-     * connection the environment no longer sets fails the sends through it, not the node's start.
+     * A restore installs what the deploy checked, the connections of the environment unchecked: a connection the environment no
+     * longer sets fails the sends through it, not the node's start.
      */
     @Test
     void aRestoreInstallsWhatTheDeployCheckedWhateverTheEnvironmentHoldsNow() throws Exception {
@@ -732,7 +736,6 @@ class DeploymentsConnectionsTest {
         adapter = new Polling(doors);
         node();
         serving();
-        deploy(withSystem(PackageDraft.of("acme", "1.0.0"), "acme/erp", Doors.SCHEME, "inbox", "rest"));
         deploy(withFlow(PackageDraft.of("erp", "1.0.0"), "orders", "at-least-once", "acme/erp/inbox", "acme/erp/rest"));
         PackageDraft renamed = withFlow(PackageDraft.of("erp", "1.0.1"), "orders2", "at-least-once", "acme/erp/inbox", "acme/erp/rest");
         deploy(renamed);   // orders2 takes the place orders polled

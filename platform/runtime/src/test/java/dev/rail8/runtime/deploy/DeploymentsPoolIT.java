@@ -825,6 +825,85 @@ class DeploymentsPoolIT {
         assertEquals(Health.up(), restarted.deployments.health());
     }
 
+    /** A system file: a YAML whose {@code kind} is {@code system}, here giving the connection {@code acme/erp/rest} the adapter {@code web}. */
+    static final String SYSTEM_FILE = "schemaVersion: 1\nkind: system\npartner: acme\nname: erp\nconnections:\n  rest:\n    adapter: web\n";
+
+    /**
+     * {@code shop} at {@code version}, pinning {@code lib}: the at-least-once flow {@code keep} from {@code keep-in} to the partner,
+     * and in its root the system files {@code systems} name.
+     */
+    static PackageDraft keeping(String version, PackageDraft lib, String... systems) {
+        PackageDraft p = pkg("shop", version).endpoint("keep-in", "in", new JsonObject().put("path", "/keep"))
+                .flow("keep", "1.0.0", "at-least-once", "keep-in", 1024, PackageDraft.toPartner());
+        for (String path : systems) p.file(path, SYSTEM_FILE);
+        return p.dependingOn(lib);
+    }
+
+    /** Writes {@code record} through the pool's lock, as a deploy writes it, outside any node. */
+    static void recorded(DeploymentRecord record) throws Exception {
+        DeploymentStore store = new PgDeploymentStore(pool, () -> PgConnection.connect(vertx, connect).map(c -> c));
+        OnVirtualThread.call(() -> {
+            DeploymentStore.PoolLock lock = store.lock().await().orElseThrow(() -> new IllegalStateException("the pool's lock is held"));
+            try {
+                return lock.save(record, TestActors.named("test"), new JsonObject()).await();
+            } finally {
+                lock.close().await();
+            }
+        });
+    }
+
+    /**
+     * One root, which holds system files (one of them {@code subdir/folder.yaml}) and pins a dependency that holds a system file of
+     * its own. Submitted, its deploy is refused, one line per file of the root and none for the dependency's. Written as a record,
+     * it is installed without a look at a system file: a node follows it, a node starting restores it, and once its at-least-once
+     * flow retires with a message queued, a node starting cold drains that message from the mark. The clean root with the same
+     * dependency deploys and validates.
+     */
+    @Test
+    void aRootWithSystemFilesIsRefusedAsASubmissionAndInstalledAsARecord() throws Exception {
+        PackageDraft lib = PackageDraft.of("lib", "1.0.0").file("systems/acme-erp.yaml", SYSTEM_FILE);
+        String libCommit = repos.commit(lib);
+        PackageDraft rooted = keeping("1.0.1", lib, "systems/acme-erp.yaml", "subdir/folder.yaml");
+        String rootedCommit = repos.commit(rooted);
+        PackageDraft clean = keeping("1.0.0", lib);
+        Peer a = new Peer("node-a").restored();
+
+        DeployRefusedException refused = joinRefused(a.deploying("shop", rootedCommit), "the root with system files");
+        assertEquals(List.of("subdir/folder.yaml: " + DeploymentsConnectionsTest.SYSTEM_FILE_LINE, "systems/acme-erp.yaml: "
+                + DeploymentsConnectionsTest.SYSTEM_FILE_LINE), refused.problems());
+        assertEquals(List.of(), a.listed(), "nothing deployed");
+
+        a.deploy("shop", repos.commit(clean));
+        assertEquals(List.of("shop@1.0.0 RUNNING"), a.listed(), "the clean root with the same dependency deploys");
+        Path checkout = clean.folderIn(tmp.resolve("checkout"));
+        assertEquals(List.of(), OnVirtualThread.call(() -> a.deployments.validate("shop", checkout)), "and validates");
+
+        recorded(new DeploymentRecord("shop", "1.0.1", "shop", rootedCommit, rooted.content(), rt.clock().instant(),
+                List.of(new DeploymentRecord.Pin("lib", "1.0.0", lib.content(), "lib", libCommit)), List.of("shop/keep")));
+        a.follow();
+        assertEquals(List.of("shop@1.0.1 RUNNING"), a.listed(), "a follow installs the record");
+        Peer b = new Peer("node-b").restored();
+        assertEquals(List.of("shop@1.0.1 RUNNING"), b.listed(), "a start restores it");
+
+        a.claims.blind = true;
+        b.claims.blind = true;
+        until(() -> a.claims.settled() && b.claims.settled(), "every claim issued before the nodes went blind has its answer");
+        Envelope queued = a.accept("shop/keep");
+        a.undeploy("shop");
+        a.close();
+        b.close();
+        assertEquals(1L, rows("shop/keep"), "fixture: the message waits in the work queue");
+        assertEquals(List.of("shop/keep"), marks(), "fixture: the pool marks the flow");
+        deleteTree(tmp.resolve("node-a").resolve("git"));
+        deleteTree(tmp.resolve("node-a").resolve("packages"));
+
+        Peer restarted = new Peer("node-a").restored();
+        restarted.doors.partner().awaitSent(1);
+        assertEquals(List.of(queued.id()), restarted.doors.partner().sent().stream().map(Envelope::id).toList(), "the cold drain runs the message");
+        until(() -> rows("shop/keep") == 0, "the message completes");
+        assertEquals(Health.up(), restarted.deployments.health());
+    }
+
     // --- what each node runs
 
     /**

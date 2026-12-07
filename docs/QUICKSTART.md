@@ -48,8 +48,8 @@ days, then an administrator issues `deploy` a new one in **Users** (New token…
 is new each time you start the node, and the password and the token are made by the node. `bootstrap` makes the two
 accounts once: a second run is refused (`the name owner is taken`).
 
-The demo's systems are in `examples/demo/systems/`: the parties' ERPs `acme/erp` and `globex/erp`, and our `billing`, each
-with its connections. A flow of `schemaVersion: 2`, such as `sftp-invoice`, names a connection by its key, such as
+The demo's systems are set in the environment, never in a package: the parties' ERPs `acme/erp` and `globex/erp`, and our
+`billing`, each with its connections. A flow of `schemaVersion: 2`, such as `sftp-invoice`, names a connection by its key, such as
 `acme/erp/rest`, and the environment the node runs in holds where that connection is and how it logs in. The deploy
 refuses a flow whose connection the environment does not set, so `deploy/quickstart/configure` sets the quickstart's first:
 it imports `deploy/quickstart/config/`, a file per connection and per system (the parties at the echo,
@@ -216,16 +216,27 @@ An installation from before the demo's systems runs its demo with endpoints alon
 deployed packages stay; these commands, run once at the repository root after the morning's ones, give the account
 `deploy` the two roles the environment's script needs, put the quickstart's environment in force and deploy the demo
 with its systems. First, in the UI logged in as `owner`, open **Users**, choose Roles… on `deploy` and give it
-`connection-administrator` and `secret-administrator`. Then copy the demo's five new and changed files into your working
-copy, which the quickstart copied once, and commit them there:
+`connection-administrator` and `secret-administrator`. Then copy the demo's two changed files into your working copy,
+which the quickstart copied once, and commit them there:
 
 ```sh
 deployed=$(git -C ~/rail8-workspace/demo rev-parse HEAD)   # the commit the node runs
-mkdir -p ~/rail8-workspace/demo/systems
-cp examples/demo/systems/acme-erp.yaml examples/demo/systems/globex-erp.yaml examples/demo/systems/billing.yaml ~/rail8-workspace/demo/systems/
 cp examples/demo/flows/sftp-invoice.yaml examples/demo/flows/sftp-invoice.test.yaml ~/rail8-workspace/demo/flows/
 git -C ~/rail8-workspace/demo add -A && git -C ~/rail8-workspace/demo commit -qm 'The demo names its systems'
 deploy/quickstart/configure                                   # the connections and instance names of the demo's systems
+bin/rail8 deploy demo HEAD --expect "$deployed"
+```
+
+### Systems out of the demo's folder, once
+
+A working copy of the demo made while the demo still held a folder `systems/` holds it still, and a deploy refuses a
+package that holds a system file: the systems and their connections are set in the environment, as above. If
+`~/rail8-workspace/demo/systems` exists, delete it, commit and deploy, once, at the repository root:
+
+```sh
+deployed=$(git -C ~/rail8-workspace/demo rev-parse HEAD)   # the commit the node runs
+rm -rf ~/rail8-workspace/demo/systems
+git -C ~/rail8-workspace/demo add -A && git -C ~/rail8-workspace/demo commit -qm 'The systems are set in the environment'
 bin/rail8 deploy demo HEAD --expect "$deployed"
 ```
 

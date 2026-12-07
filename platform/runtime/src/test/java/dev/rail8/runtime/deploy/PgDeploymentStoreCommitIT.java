@@ -159,7 +159,7 @@ class PgDeploymentStoreCommitIT {
 
     @BeforeEach
     void empty() {
-        pool.query("truncate deployments, retiring, node_packages, deployment_systems, deployment_connection_uses").execute().await();
+        pool.query("truncate deployments, retiring, node_packages, deployment_connection_uses").execute().await();
         pool.query("delete from audit where action in ('deploy', 'undeploy')").execute().await();
     }
 

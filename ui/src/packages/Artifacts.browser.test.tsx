@@ -279,17 +279,16 @@ describe('the artifacts of a package', () => {
 });
 
 describe('the artifacts of the demo package', () => {
-  test('are every file of it in its folder: the files of its systems, the structures its mapping reads, and a file that nothing names', async () => {
-    expect(Object.keys(DEMO_FILES)).toContain('systems/acme-erp.yaml');
+  test('are every file of it in its folder: the structures its mapping reads and a file that nothing names, and no system file', async () => {
+    expect(Object.keys(DEMO_FILES).filter((path) => path.startsWith('systems/'))).toEqual([]);
     render(DEMO);
     await openArtifacts('demo');
-    await expect.poll(names).toEqual(expect.arrayContaining(['systems', '  acme-erp.yaml', '  billing.yaml', '  globex-erp.yaml']));
+    await expect.poll(names).toEqual(expect.arrayContaining(['  structures', '  notes.md']));
     const shown = names();
-    expect(shown.slice(shown.indexOf('systems'), shown.indexOf('systems') + 4)).toEqual(['systems', '  acme-erp.yaml', '  billing.yaml', '  globex-erp.yaml']);
+    expect(shown).not.toContain('systems');
     const structures = shown.indexOf('  structures');
     expect(shown.slice(structures, structures + 4)).toEqual(['  structures', '    greeting', '      greeting.xsd', '      person.schema.json']);
     const line = (name: string) => tree().getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
-    await expect.element(line('acme-erp.yaml')).toMatchTextContent(/^acme-erp\.yamlOther-/);
     await expect.element(line('person.schema.json')).toMatchTextContent(/^person\.schema\.jsonOtherMapping greeting in demo--$/);
     expect(line('person.schema.json').element().textContent).not.toContain('greeting.mapping.json');
     await expect.element(line('notes.md')).toMatchTextContent(/^notes\.mdOther-/);

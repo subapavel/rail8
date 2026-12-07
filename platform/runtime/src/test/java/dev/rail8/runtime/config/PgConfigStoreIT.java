@@ -2,6 +2,10 @@ package dev.rail8.runtime.config;
 
 import dev.rail8.core.key.Keys;
 import dev.rail8.runtime.db.Migrations;
+import dev.rail8.runtime.deploy.DeploymentRecord;
+import dev.rail8.runtime.deploy.DeploymentStore;
+import dev.rail8.runtime.deploy.PgDeploymentStore;
+import dev.rail8.runtime.deploy.TestActors;
 import dev.rail8.runtime.secret.MemorySecretStores;
 import dev.rail8.runtime.secret.SecretStore;
 import dev.rail8.runtime.secret.StoreKey;
@@ -9,11 +13,13 @@ import dev.rail8.runtime.store.Retention;
 import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeTimer;
 import dev.rail8.testkit.SharedPostgres;
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.json.JsonObject;
 import io.vertx.pgclient.PgBuilder;
 import io.vertx.pgclient.PgConnectOptions;
+import io.vertx.pgclient.PgConnection;
 import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
@@ -46,6 +52,7 @@ import java.util.random.RandomGenerator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,6 +67,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
     static final SharedPostgres pg = SharedPostgres.database();
     static Vertx vertx;
     static Pool pool;
+    static PgConnectOptions connect;
 
     final List<String> snapshots = new ArrayList<>();
     /** What each store a test starts from now on reads its rows through. */
@@ -69,7 +77,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
     static void start() {
         pg.start();
         vertx = Vertx.vertx();
-        PgConnectOptions connect = new PgConnectOptions().setHost(pg.getHost()).setPort(pg.getMappedPort(5432)).setDatabase(pg.getDatabaseName())
+        connect = new PgConnectOptions().setHost(pg.getHost()).setPort(pg.getMappedPort(5432)).setDatabase(pg.getDatabaseName())
                 .setUser(pg.getUsername()).setPassword(pg.getPassword());
         pool = PgBuilder.pool().connectingTo(connect).with(new PoolOptions().setMaxSize(8)).using(vertx).build();
         Migrations.migrate(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
@@ -84,7 +92,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
 
     @BeforeEach
     void empty() {
-        sql("truncate config_objects, config_history, deployment_systems, deployment_connection_uses, secrets, secret_uses, audit, deployments cascade");
+        sql("truncate config_objects, config_history, deployment_connection_uses, secrets, secret_uses, audit, deployments, retiring, work cascade");
         sql("delete from nodes");
         sql("update secret_store set generation = 0, stamp = 1");
         sql("update config_store set generation = 0, stamp = 1, mocks_allowed = false");
@@ -115,11 +123,6 @@ class PgConfigStoreIT extends ConfigStoreContract {
     ConfigObjects configStore(SecretStore secrets, Function<String, Optional<ConfigObjects.Adapter>> adapters, Clock clock, RandomGenerator random,
                               Consumer<String> warn, ConfigFiles files) {
         return new ConfigObjects(rowsOf.apply(new PgConfigRows(pool, secrets, PgConfigRows.LOCK_WAIT)), secrets, adapters, clock, random, warn, files);
-    }
-
-    @Override
-    void deploySystem(String system, JsonObject definition) {
-        sql("insert into deployment_systems values ('pkg', $1, $2) on conflict (system) do update set definition = excluded.definition", system, definition);
     }
 
     @Override
@@ -483,13 +486,10 @@ class PgConfigStoreIT extends ConfigStoreContract {
     void anEvaluationReadsTheDeploymentAsOneStateWhileAnotherTransactionCommitsANewOne() {
         AtomicBoolean armed = new AtomicBoolean();
         rowsOf = rows -> afterADeploymentRead(rows, armed, () -> pool.withTransaction(c -> c.preparedQuery(
-                        "update deployment_systems set definition = $1 where system = 'acme'")
-                .execute(Tuple.of(new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "sftp")))))
-                .compose(updated -> c.preparedQuery("delete from deployment_connection_uses where connection = $1").execute(Tuple.of(API.key())))
+                        "delete from deployment_connection_uses where connection = $1").execute(Tuple.of(API.key()))
                 .compose(deleted -> c.preparedQuery("insert into deployment_connection_uses (deployment, flow, step, connection, adapter, direction,"
                         + " address) values ('pkg', 'billing/pull', 'files', $1, 'sftp', 'out', false)").execute(Tuple.of(API.key())))).await());
         Node a = node("a");
-        deploySystem("acme", new JsonObject().put("connections", new JsonObject().put("api", new JsonObject().put("adapter", "web"))));
         use("orders/send", "partner", API.key(), "web", "out", true);
         save(a, API, PLAIN);
         String etag = etag(a, API);
@@ -738,6 +738,146 @@ class PgConfigStoreIT extends ConfigStoreContract {
                 }
                 assertEquals(parses ? null : "23514", state, "the " + kind.id() + " key '" + key + "'");
             }
+        }
+    }
+
+    // --- the record of uses beside the deploy pool's store
+
+    /** The deploy pool's store over this test's database. */
+    static DeploymentStore deploys() {
+        return new PgDeploymentStore(pool, () -> PgConnection.connect(vertx, connect).map(c -> c));
+    }
+
+    /** The version of the connection {@code ref} in force, as its row holds it. */
+    static long activation(Ref ref) {
+        return sql("select activation from config_objects where kind = 'connection' and key = $1", ref.key()).getFirst().getLong(0);
+    }
+
+    /** The configuration's generation. */
+    static long configGeneration() {
+        return sql("select generation from config_store").getFirst().getLong(0);
+    }
+
+    /** A use of {@code ref} by the flow {@code shop/orders}, its send step, with {@code adapter}. */
+    static DeploymentStore.ConnectionUse send(Ref ref, String adapter) {
+        return new DeploymentStore.ConnectionUse("shop", "shop/orders", "send", ref.key(), adapter, "out", false, Optional.empty());
+    }
+
+    /** Saves the record of {@code shop} with {@code configuration} through the pool's lock, as a deploy saves it; its failure, or null. */
+    static Throwable recorded(String version, DeploymentStore.Configuration configuration) {
+        DeploymentStore.PoolLock lock = deploys().lock().await().orElseThrow(() -> new IllegalStateException("the pool's lock is held"));
+        try {
+            lock.connectionUses().await();   // the deploy's check reads the uses under the lock
+            DeploymentRecord record = new DeploymentRecord("shop", version, "shop", "1".repeat(40), "sha256:" + "1".repeat(64),
+                    Instant.parse("2026-12-01T10:00:00Z"), List.of(), List.of());
+            return lock.save(record, Map.of(), configuration, TestActors.named("test"), new JsonObject())
+                    .transform(done -> Future.<Throwable>succeededFuture(done.cause())).await();
+        } finally {
+            lock.close().await();
+        }
+    }
+
+    /** The uses the record holds, each as {@code <deployment> <flow> <connection> <adapter>}. */
+    static List<String> uses() {
+        return sql("select deployment, flow, connection, adapter from deployment_connection_uses order by deployment, flow, connection").stream()
+                .map(r -> r.getString(0) + " " + r.getString(1) + " " + r.getString(2) + " " + r.getString(3)).toList();
+    }
+
+    /**
+     * Only a retiring flow's use names a connection: an activation with another adapter is refused while a work row of the flow
+     * keeps its mark, across a tick that ends no mark; once the work is done, the next tick ends the mark and the use, and the
+     * activation passes with a current etag.
+     */
+    @Test
+    void aRetiringFlowsUseRefusesAnotherAdapterUntilATickEndsItsMark() {
+        Node a = node("a");
+        save(a, API, PLAIN);
+        sql("insert into deployment_connection_uses (deployment, flow, step, connection, adapter, direction, address)"
+                + " values ('billing/pull', 'billing/pull', 'from', $1, 'sftp', 'in', false)", API.key());
+        sql("insert into retiring (flow, package, version, repository, commit, content, dependencies, deployed_at, marked_at) values ('billing/pull',"
+                + " 'billing', '1.0.0', 'billing', $1, $2, '[]'::jsonb, now(), now())", "1".repeat(40), "sha256:" + "1".repeat(64));
+        sql("insert into work (id, flow, step) values ('m-1', 'billing/pull', 1)");
+
+        ConfigRefusal refused = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty())));
+        assertEquals("409 adapter-differs", refused.status() + " " + refused.code(), refused.getMessage());
+        assertTrue(refused.getMessage().endsWith("but the flow billing/pull from uses it with the adapter sftp"), refused.getMessage());
+
+        deploys().endMarks().await();
+        assertEquals(List.of("billing/pull"), sql("select flow from retiring").stream().map(r -> r.getString(0)).toList(), "the work row keeps the mark");
+        assertEquals(List.of("billing/pull billing/pull acme/api sftp"), uses(), "and the use");
+        refused(409, "adapter-differs", () -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty())));
+
+        sql("delete from work where flow = 'billing/pull'");
+        deploys().endMarks().await();
+        assertEquals(List.of(), sql("select flow from retiring"), "the tick after the work is done ends the mark");
+        assertEquals(List.of(), uses(), "and the use");
+        assertEquals("web", activate(a, API).json().getJsonObject("inForce").getString("adapter"));
+    }
+
+    /**
+     * The activation of a staged adapter races the deploy's record of the connection's first use. Record first: the use moves the
+     * object's etag, so the activation with the etag read before it answers 412 {@code changed} and the adapter in force stays;
+     * a retry with the etag it returned answers 409 {@code adapter-differs}. Activation first: the record's save finds the
+     * connection changed since its check and writes nothing.
+     */
+    @Test
+    void anActivationRacingTheRecordOfAUseIsRefusedWhicheverCommitsFirst() {
+        Node a = node("a");
+        inForce(a, API, PLAIN);
+        long checkedAt = configGeneration();
+        long version = activation(API);
+        save(a, API, "sftp", values("host", "files.example"));
+        String staged = etag(a, API);
+
+        assertNull(recorded("1.0.0", new DeploymentStore.Configuration(checkedAt, List.of(send(API, "web")),
+                Map.of(API.key(), new DeploymentStore.Reached(version, false)), Map.of())), "the record commits first");
+        ConfigRefusal changed = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(staged, Optional.empty(), Optional.empty())));
+        assertEquals("412 changed", changed.status() + " " + changed.code(), changed.getMessage());
+        assertEquals("web", read(a, API).json().getJsonObject("inForce").getString("adapter"), "the adapter in force stays");
+        String current = changed.object().orElseThrow().etag();
+        refused(409, "adapter-differs", () -> a.store.write(CONNECTIONS, API, new Change.Activate(current, Optional.empty(), Optional.empty())));
+
+        Ref feed = Ref.connection("acme/feed");
+        inForce(a, feed, PLAIN);
+        long feedCheckedAt = configGeneration();
+        long feedVersion = activation(feed);
+        inForce(a, feed, with(PLAIN, "inbox", "/v2"));   // the activation commits first
+        DeploymentStore.ConfigurationChanged refusal = assertInstanceOf(DeploymentStore.ConfigurationChanged.class, recorded("1.0.1",
+                new DeploymentStore.Configuration(feedCheckedAt, List.of(send(API, "web"), send(feed, "web")),
+                        Map.of(API.key(), new DeploymentStore.Reached(version, false), feed.key(), new DeploymentStore.Reached(feedVersion, false)), Map.of())));
+        assertEquals(List.of("connection 'acme/feed' changed while the deploy checked it: deploy again"), refusal.problems());
+        assertEquals(List.of("shop shop/orders acme/api web"), uses(), "nothing of the refused record is written");
+    }
+
+    /**
+     * Nothing reads or writes the table of systems a deploy once wrote: with it gone from under the runtime, a deploy's record
+     * with its check, the reads of the uses, a read of a used key with no row and of a key nothing uses, an activation and an
+     * undeploy all pass.
+     */
+    @Test
+    void nothingReadsOrWritesTheTableOfDeployedSystems() {
+        Node a = node("a");
+        sql("alter table deployment_systems rename to deployment_systems_gone");
+        try {
+            inForce(a, API, PLAIN);
+            assertNull(recorded("1.0.0", new DeploymentStore.Configuration(configGeneration(), List.of(send(API, "web"), send(Ref.connection("acme/feed"), "web")),
+                    Map.of(API.key(), new DeploymentStore.Reached(activation(API), false)), Map.of())), "a deploy's record with its check");
+            assertEquals(2, deploys().connectionUses().await().size(), "the uses a listing of systems reads");
+
+            assertEquals("web", read(a, Ref.connection("acme/feed")).json().getString("deployedAdapter"), "a used key with no row reads");
+            assertEquals(404, refused(() -> a.store.read(Ref.connection("acme/other"))).status(), "a key nothing uses is not found");
+            save(a, API, with(PLAIN, "inbox", "/v2"));
+            activate(a, API);
+
+            DeploymentStore.PoolLock lock = deploys().lock().await().orElseThrow();
+            try {
+                lock.delete("shop", TestActors.named("test"), new JsonObject()).await();
+            } finally {
+                lock.close().await();
+            }
+            assertEquals(List.of(), uses(), "the undeploy takes its uses");
+        } finally {
+            sql("alter table deployment_systems_gone rename to deployment_systems");
         }
     }
 }

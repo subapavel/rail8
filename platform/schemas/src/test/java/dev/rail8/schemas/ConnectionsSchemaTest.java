@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The shapes that name systems' connections: a system file, a flow of {@code schemaVersion: 2} with its sender and its send
+ * The shapes that name systems' connections: a flow of {@code schemaVersion: 2} with its sender and its send
  * steps, and a test of {@code schemaVersion: 2} keyed by connection key.
  */
 class ConnectionsSchemaTest {
@@ -105,29 +105,6 @@ class ConnectionsSchemaTest {
         String flow = V2.formatted("{ adapter: http }", "{ type: process, process: send }") + "processes:\n  send: { steps: [ %s ] }\n";
         assertTrue(Schemas.FLOW.validate(Documents.yaml(flow.formatted("{ type: to, adapter: http, connection: acme/erp/rest }"))).valid());
         assertFalse(Schemas.FLOW.validate(Documents.yaml(flow.formatted("{ type: to, endpoint: partner }"))).valid());
-    }
-
-    @Test
-    void aSystemNamesItsPartnerItsNameAndItsConnections() {
-        assertTrue(system("partner: acme\nname: erp\ndescription: Its ERP.\nconnections:\n  rest: { adapter: http, description: Its API. }\n").valid());
-        assertTrue(system("name: eshop\n").valid());
-        assertTrue(system("name: eshop\nconnections: {}\n").valid());
-        assertTrue(system("partner: acme\nname: rail8\n").valid(), "a reserved word starts no key, it may end one");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "name: rail8\n", "name: subscribers\n", "name: by-agreement\n", "partner: rail8\nname: erp\n",
-            "name: Eshop\n", "name: e/shop\n", "partner: acme\n", "name: eshop\nconnections: { rest: { } }\n",
-            "name: eshop\nconnections: { rest: { adapter: http, url: http://x } }\n", "name: eshop\nconnections: { Rest: { adapter: http } }\n",
-            "name: eshop\nhost: x\n"
-    })
-    void aSystemFileRefusesWhatItDoesNotTake(String body) {
-        assertFalse(system(body).valid(), body);
-    }
-
-    static Schemas.Report system(String body) {
-        return Schemas.SYSTEM.validate(Documents.yaml("schemaVersion: 1\nkind: system\n" + body));
     }
 
     @Test
