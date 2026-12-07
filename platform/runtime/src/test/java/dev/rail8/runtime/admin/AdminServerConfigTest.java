@@ -435,6 +435,21 @@ class AdminServerConfigTest extends AdminAccessFixture {
     }
 
     @Test
+    void aSaveThatCreatesASystemMayStateItsPartnerByKeyAndAConnectionsSaveMayNot() {
+        String partners = changed("partners", person(root, "partners", "partner-administrator"));
+        created(partners, "/admin/config/partners/-/create", new JsonObject().put("name", "ACME"));
+        JsonObject saved = ok(connections, "POST", "/admin/config/systems/people/-/save", new JsonObject().put("expect", emptyEtag("/admin/config/systems/people"))
+                .put("name", "People").put("partner", "acme").put("instanceName", "PEOPLE"));
+        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), saved.getJsonObject("partner"));
+        refused(400, "bad-request", connections, "POST", "/admin/config/systems/people/-/save", new JsonObject().put("expect", saved.getString("etag"))
+                .put("partner", "acme").put("removed", true));
+        refused(400, "bad-request", connections, "POST", "/admin/config/systems/people/-/save", new JsonObject().put("expect", saved.getString("etag"))
+                .put("partner", 7).put("instanceName", "PEOPLE"));
+        refused(400, "bad-request", connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("name", "Partner API")
+                .put("partner", "acme").put("adapter", "web").put("values", PLAIN));
+    }
+
+    @Test
     void aListNarrowsToTheDraftsThatWaitForTheirActivationAndRefusesAnotherNeed() {
         ok(connections, "POST", "/admin/config/systems/acme/-/save", new JsonObject().put("expect", emptyEtag("/admin/config/systems/acme"))
                 .put("name", "ACME").put("instanceName", "ACME production"));
