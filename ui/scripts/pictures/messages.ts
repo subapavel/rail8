@@ -99,6 +99,24 @@ const sparse: Timeline = {
   ],
 };
 
+/**
+ * An order checked and enriched in processes its flow calls, one inside another, recorded as `<call>/<step>`: it was
+ * validated and normalised in the process check, and the lookup of its customer failed in the process customer, which
+ * the process enrich calls.
+ */
+const inProcesses: Timeline = {
+  id: 'm-7f35',
+  flow: 'demo/orders',
+  ...NAMED,
+  attemptsStartAt: 'arrival',
+  steps: [
+    step(0, 'ingress', '2026-11-23T09:05:12Z', 'OK', null, undefined, { wallNanos: 0 }),
+    step(1, 'check/validate', '2026-11-23T09:05:12.0041Z', 'OK', null, undefined, { wallNanos: 2_800_000 }),
+    step(2, 'check/normalize', '2026-11-23T09:05:12.0071Z', 'OK', null, undefined, { wallNanos: 1_900_000 }),
+    step(3, 'enrich/customer/lookup', '2026-11-23T09:05:12.0093Z', 'FAILED', 'customer 4711 not found in the customer register', undefined, { wallNanos: 12_600_000 }),
+  ],
+};
+
 const listed = (id: string, status: Listed['status'], startedAt: string, order: string): Listed => ({
   id,
   flow: 'demo/orders',
@@ -144,8 +162,8 @@ function countsOf(answer: CountsAnswer): AdminApi['counts'] {
 
 /**
  * The messages of the pictures: a few recent orders, one in each status, each with its business key; the failed one
- * failed at its last step twice and has an audit, the others have none; and, opened by its id, an order of which only the
- * arrival and the last step were recorded. The counts by status are those rows' unless `answer`
+ * failed at its last step twice and has an audit, the others have none; and, opened by their ids, an order of which only
+ * the arrival and the last step were recorded, and an order whose steps ran in processes its flow calls. The counts by status are those rows' unless `answer`
  * says otherwise.
  */
 export function pictureMessages(answer: CountsAnswer = 'exact'): AdminApi {
@@ -153,7 +171,7 @@ export function pictureMessages(answer: CountsAnswer = 'exact'): AdminApi {
     list: async (query) => ({ items: rowsOf(query).filter((row) => query.status === undefined || row.status === query.status), next: null }),
     counts: countsOf(answer),
     flows: async () => [{ id: 'demo/orders', title: 'Orders to the partner', packageTitle: 'Demo' }],
-    timeline: async (id) => [orders, delivered, sparse].find((t) => t.id === id) ?? null,
+    timeline: async (id) => [orders, delivered, sparse, inProcesses].find((t) => t.id === id) ?? null,
     payload: async () => ({ contentType: 'application/json', text: '{"order":"A-7"}', complete: true }),
     restart: async (id) => ({ id, attempt: 2 }),
     texts: async () => null,

@@ -299,6 +299,8 @@ const SCENES = {
   'message-failure-detail': [menu('Messages'), message('m-7f3a'), detail('Recorded detail')],
   'message-failure-detail-cs': [menu('Messages'), message('m-7f3a'), speak('Čeština'), detail('Zaznamenaný detail')],
   'message-sparse-cs': [visit('in'), menu('Messages'), fill('Message id', 'm-7f36'), press('Open'), speak('Čeština')],
+  'message-process': [visit('in'), menu('Messages'), fill('Message id', 'm-7f35'), press('Open')],
+  'message-process-cs': [visit('in'), menu('Messages'), fill('Message id', 'm-7f35'), press('Open'), speak('Čeština')],
   'message-ru': [visit('in'), menu('Messages'), message('m-7f39'), speak('Русский')],
   'quick-open': [quick('order')],
   'quick-open-cs': [speak('Čeština'), quick('order')],
