@@ -9,7 +9,7 @@
   "direct.phrase.deadline-passed": "uplynul termín: zpráva {message} nebyla odeslána",
   "direct.phrase.not-served": "přímou adresu {address} neobsluhuje žádný tok",
   "direct.phrase.call-cut": "uplynul termín: volání bylo přerušeno",
-  "direct.phrase.body-too-large": "obsah o velikosti {size} B přesahuje {max} B, které přijme tok {flow}",
+  "direct.phrase.body-too-large": "tělo o velikosti {size} bajtů je větší než {max} bajtů, které přijme tok {flow}",
   "direct.phrase.callee-nacked": "zpráva {message} volaného toku: {reason}",
   "direct.phrase.callee-failed": "zpráva {message} volaného toku selhala: {failure}"
 }
