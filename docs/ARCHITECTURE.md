@@ -1517,7 +1517,7 @@ The Audit screen lists the whole audit, newest first, with each row's actor, how
 their session or token, narrowed by user, action and time. Export CSV saves every row the filters keep, read page by
 page, as a UTF-8 file with every column, up to 100,000 rows; a longer list asks for a narrower time.
 
-The Partners and Systems screens, under Configure, are read-only, over what `GET /admin/systems` answers. It lists the
+The Partners and Systems screens, under Configure, show what `GET /admin/systems` answers. It lists the
 systems and connections the recorded uses name; to a caller who may read the configuration (`config.read`) it also lists
 every other system, connection and partner the configuration holds, and to the shared token and the open loopback API
 only what the uses name. Every object comes by its name, a system with its partner's name, and every use by its flow's
@@ -1527,7 +1527,11 @@ does not hold shows as not set, with the flows that use it. A system opens as a 
 type (the adapter) and its state there (set, mocked, stopped or missing), never a value, and opens to its whole
 description. Where used, on a system or a connection, opens a table of the flows that can reach it, by title, and how:
 as the flow's sender or at a step. Partners lists each partner by name with its description and its systems. No screen
-shows a key.
+shows a key. A partner administrator creates a partner on Partners, and renames and describes one. A connection
+administrator renames and describes a system or a connection on the system's tab, and moves a system to another partner,
+chosen by name, or to none, while no deployed flow uses it; otherwise the dialog names those flows by their titles. A
+system or connection that a deployed flow uses and the environment lacks is created there from its name, and a system's
+instance name; a connection's settings come later. The node makes each key from the name.
 
 The UI's end-to-end scenarios (`ui/e2e/`, Playwright) run nightly: the 20,128-field tree scrolled
 over a fake mapping service on a development-only page, and the `@stack` scenarios against the
