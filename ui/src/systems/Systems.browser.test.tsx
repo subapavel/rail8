@@ -647,7 +647,7 @@ describe('naming on the Partners screen', () => {
     expectNoKey();
   });
 
-  test('keeps New party and Edit off, saying which role they need, for someone who may not write partners', async () => {
+  test('keeps New party and Edit off, saying which role they need, for someone who may not write parties', async () => {
     renderWriting('partners', { me: READER });
     await expect.element(rowIn('Parties', 'Initech')).toBeVisible();
     await expect.element(page.getByRole('button', { name: 'New party' })).toBeDisabled();
@@ -656,7 +656,7 @@ describe('naming on the Partners screen', () => {
 });
 
 describe('naming on a system’s tab', () => {
-  test('renames, describes and moves a system that no deployed flow uses, choosing its partner by name', async () => {
+  test('renames, describes and moves a system that no deployed flow uses, choosing its party by name', async () => {
     const writes = renderWriting('systems');
     await openSystem('ERP', 'Globex');
     await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
