@@ -361,12 +361,6 @@ public abstract class AdapterContract {
         stopped(run);
     }
 
-    /**
-     * The connection form only adds to the one recorded in the test resources, {@code forms/<type>.json}: no field gone, of
-     * another type, with its {@code server()} mark or its default changed, made required or narrowed, and no new field
-     * required. Stored connection values, exports and consents outlive a release. A test without the file fails and prints
-     * what to write in it, once, for a new adapter.
-     */
     /** The adapter declares a title, the name screens show it by. */
     @Test
     public void theAdapterHasATitle() {
@@ -374,6 +368,12 @@ public abstract class AdapterContract {
         if (d.title().isEmpty()) fail("adapter " + d.type() + " declares no title");
     }
 
+    /**
+     * The connection form only adds to the one recorded in the test resources, {@code forms/<type>.json}: no field gone, of
+     * another type, with its {@code server()} mark or its default changed, made required or narrowed, and no new field
+     * required. Stored connection values, exports and consents outlive a release. A test without the file fails and prints
+     * what to write in it, once, for a new adapter.
+     */
     @Test
     public void theConnectionFormOnlyAddsToTheRecordedOne() {
         Description d = adapter().describe();
@@ -1026,7 +1026,7 @@ public abstract class AdapterContract {
 
     /**
      * Waits until {@code f} has completed, either way, for at most {@link #patience()}. When it failed, the phrase its failure
-     * says must be one the adapter's description declares, with the same template ({@link DeclaredPhrases}).
+     * says must be one the adapter's description declares, with the same template.
      */
     protected final <T> Future<T> settled(Future<T> f) {
         try {
