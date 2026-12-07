@@ -928,12 +928,12 @@ class AdminServerDeployTest {
     }
 
     /**
-     * A redeploy whose start fails and whose rollback cannot build {@code orders}' consumer again answers 500 naming
-     * "flows [shop/orders] FAILED"; GET /admin/flows lists orders as before but in state FAILED, ping RUNNING; the package record
-     * is v1's and still names orders.
+     * A redeploy whose start fails, and whose reopened {@code orders} cannot build its consumer at the first attempt, answers 500
+     * naming no FAILED flow, a problem line saying orders' consumer is tried again; GET /admin/flows lists orders as before but in
+     * state RESTARTING, ping RUNNING; the package record is v1's and still names orders.
      */
     @Test
-    void aFlowWhoseRollbackFailedShowsFAILEDInGetFlows() throws Exception {
+    void aFlowWhoseReopeningFailedShowsRESTARTINGInGetFlows() throws Exception {
         assertJson(200, deploy(ordersAndPing("1.0.0", "v1")), "fixture: v1");
         JsonObject flowsBefore = get("/admin/flows").json();
         JsonObject packagesBefore = get("/admin/packages").json();
@@ -945,15 +945,18 @@ class AdminServerDeployTest {
 
         Answer a = deploy(ordersAndPing("1.1.0", "v2"));
 
-        assertJson(500, a, "a redeploy whose rollback failed");
+        assertJson(500, a, "a redeploy whose reopening failed");
         assertEquals(Set.of("error", "code", "values", "problems"), a.json().fieldNames(), "{error, code, values, problems}: " + a.json());
-        assertTrue(a.json().getString("error").contains("flows [shop/orders] FAILED"), "the error names the FAILED flow: " + a.json());
+        assertFalse(a.json().getString("error").contains("FAILED"), "the error names no FAILED flow: " + a.json());
+        assertTrue(a.json().getJsonArray("problems").stream().map(String.class::cast).anyMatch(l -> l.contains("shop/orders") && l.contains("its consumer is tried again")),
+                "a line says orders' consumer is tried again: " + a.json());
         JsonObject expected = flowsBefore.copy();
         for (Object o : expected.getJsonArray("items")) {
             JsonObject item = (JsonObject) o;
-            if (item.getString("id").equals("shop/orders")) item.put("state", "FAILED");
+            if (item.getString("id").equals("shop/orders")) item.put("state", "RESTARTING")
+                    .put("restart", new JsonObject().put("failures", 1).put("next", "2026-01-01T00:00:01Z").put("cause", "orders cannot be built again"));
         }
-        assertEquals(expected, get("/admin/flows").json(), "orders is listed as before, FAILED; ping RUNNING");
+        assertEquals(expected, get("/admin/flows").json(), "orders is listed as before, RESTARTING; ping RUNNING");
         assertEquals(packagesBefore, get("/admin/packages").json(), "the package record is v1's, naming orders");
     }
 

@@ -478,9 +478,12 @@ class DeploymentsListenerTest {
         assertTrue(restoring.door("gamma/g3").started(), restoring.events().toString());
     }
 
-    /** v2 of alpha moves a1 to 8081; v2's a1 does not start and the rollback cannot build v1's a1 again: a1 is FAILED and holds no port. */
+    /**
+     * v2 of alpha moves a1 to 8081; v2's a1 does not start, and v1's a1, its way in opened again, cannot build its consumer at the
+     * first attempt: a1 is RESTARTING and still holds 8080, while 8081, which only the refused v2 asked for, is free.
+     */
     @Test
-    void aFailedFlowHoldsNoPort() throws Exception {
+    void aRefusedFlowHoldsTheOldPortAndNotTheNewOne() throws Exception {
         deploy(deployments, listening(listening(pkg("alpha"), "a1", port(8080)), "a2", port(8082)));
         doors.failStartOf("alpha/a1", "the door is stuck");   // v2's a1
         AtomicInteger builds = new AtomicInteger();
@@ -488,14 +491,16 @@ class DeploymentsListenerTest {
             if ("alpha/a1".equals(cfg.options().get("flow")) && builds.incrementAndGet() == 2) throw new IllegalArgumentException("a1 cannot be built again");
         });
         String v2 = repos.commit(listening(listening(pkg("alpha"), "a1", port(8081)), "a2", port(8082)));
-        DeployRefusedException rolledBack = assertThrows(DeployRefusedException.class,
+        DeployRefusedException refusedV2 = assertThrows(DeployRefusedException.class,
                 () -> OnVirtualThread.call(() -> deployments.deploy("alpha", v2, Deployments.ANY, TestActors.named("test"))), "v2, whose a1 does not start");
-        assertEquals(Kind.FAILED, rolledBack.kind(), rolledBack.error() + " " + rolledBack.problems());
-        assertEquals(Map.of("alpha/a1", DeployedFlow.State.FAILED, "alpha/a2", FLOW_RUNNING), flows(deployments), "fixture: a1 is FAILED: " + rolledBack.error());
+        assertEquals(Kind.FAILED, refusedV2.kind(), refusedV2.error() + " " + refusedV2.problems());
+        assertEquals(Map.of("alpha/a1", DeployedFlow.State.RESTARTING, "alpha/a2", FLOW_RUNNING), flows(deployments), "fixture: a1 is RESTARTING: " + refusedV2.error());
 
-        deploy(deployments, listening(pkg("gamma"), "g1", port(8080)));
+        assertEquals(List.of(line("g0", "g0-in", "127.0.0.1:8080", "127.0.0.1:8080", flowOf("alpha/a1", "a1-in"))),
+                refused(deployments, listening(pkg("gamma"), "g0", port(8080))).problems(), "a1, whose consumer is tried again, holds 8080");
+        deploy(deployments, listening(pkg("gamma"), "g1", port(8081)));
 
-        assertEquals(DeployedPackage.State.RUNNING, packages(deployments).get("gamma"), "a1 (FAILED) holds no port");
+        assertEquals(DeployedPackage.State.RUNNING, packages(deployments).get("gamma"), "8081, which only the refused v2 asked for, is free");
         assertTrue(doors.door("gamma/g1").started(), doors.events().toString());
     }
 

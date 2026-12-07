@@ -3,6 +3,7 @@ package dev.rail8.runtime.deploy;
 import dev.rail8.api.Ack;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
+import dev.rail8.api.Refused;
 import dev.rail8.api.Runtime;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.record.InMemoryMessageStore;
@@ -311,13 +312,12 @@ class DeploymentsProducersTest {
     }
 
     /**
-     * A package (audit at-least-once, zz sync) whose second consumer start is held: audit's consumer runs, and one of its
-     * messages' worker item is held at the partner. The start then fails: the deploy is refused without waiting for the
-     * item, the worker's producer is not closed while the item runs, and no DLQ row appears. Released, the item completes by
-     * its own success and then its producer is closed, once.
+     * A package (audit at-least-once, zz sync) whose second consumer start is held: audit's consumer started shut, so a message
+     * on it is refused {@code busy} and nothing reaches its worker or the partner. The start then fails: the deploy is refused,
+     * no DLQ row appears, and every producer it built is closed.
      */
     @Test
-    void aFailedStartLeavesARunningWorkerItemItsProducerUntilTheItemFinishes() throws Exception {
+    void aFailedStartTookNoMessageAndLeavesNoProducerOpen() throws Exception {
         Map<String, String> modes = new LinkedHashMap<>();
         modes.put("audit", "at-least-once");
         modes.put("zz", "sync");
@@ -329,17 +329,16 @@ class DeploymentsProducersTest {
         }
         Doors.Door audit = doors.door("shop/audit");
         assertTrue(audit.started(), "fixture: audit's consumer started before the held second start: " + doors.events());
-        Held held = acceptAndHoldAtThePartner(audit, envelope("shop/audit"));
-        Doors.Out heldBy = held.by();
+        Future<Ack> shut = audit.deliver(envelope("shop/audit"));
+        DeploymentsTest.until(shut::isComplete, "audit answers a message");
+        assertTrue(shut.cause() instanceof Refused r && r.reason() == Refused.Reason.BUSY, "audit started shut: busy, answered " + shut);
 
         second.fail("address in use");
-        DeployRefusedException refused = assertThrows(DeployRefusedException.class, () -> OnVirtualThread.join(deploying),
-                "the failed start is refused while the item is held: it never waits for it");
+        DeployRefusedException refused = assertThrows(DeployRefusedException.class, () -> OnVirtualThread.join(deploying), "the failed start is refused");
 
         assertEquals(Kind.FAILED, refused.kind(), refused.error());
-        assertEquals(0, heldBy.closes(), "the worker's producer is not closed while its item runs: " + doors.producers());
-        assertEquals(0, dlq.size(), "no DLQ row while the item runs");
-        assertEquals(List.of(heldBy), doors.openProducers(), "the sync flow's producer is closed by the refusal, as before: " + doors.producers());
-        assertTheItemFinishesThenItsProducerCloses(heldBy, held.release());
+        assertEquals(0, dlq.size(), "no DLQ row");
+        assertEquals(List.of(), doors.partner().sent(), "nothing reached the partner");
+        DeploymentsTest.until(() -> doors.openProducers().isEmpty(), "every producer the deploy built is closed: " + doors.producers());
     }
 }
