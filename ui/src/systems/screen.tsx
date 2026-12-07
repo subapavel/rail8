@@ -46,7 +46,7 @@ export function systemTab(api: SystemsApi, system: SystemEntry): Screen {
   };
 }
 
-/** The Partners screen over `api`, in the Configure group: the partners of the environment, each with its systems. Read-only. */
+/** The Partners screen over `api`, in the Configure group: the partners of the environment, each with its systems, created and renamed there. */
 export function partnersScreen(api: SystemsApi): Screen {
   return {
     id: 'partners',
@@ -61,7 +61,7 @@ export function partnersScreen(api: SystemsApi): Screen {
 
 /**
  * The Systems screen over `api`, in the Configure group: every system of the node's environment, each opening its tab
- * with its connections, their types and their states, never a value. Read-only.
+ * with its connections, their types and their states, never a value, where they are renamed, described and created.
  */
 export function systemsScreen(api: SystemsApi): Screen {
   return {
