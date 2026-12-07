@@ -884,6 +884,24 @@ class AdminServerDeployTest {
     }
 
     /**
+     * The cause of a first deploy that did not start names its flows and packages by their titles, those of the package being
+     * deployed included, and a flow the node does not keep as removed.
+     */
+    @Test
+    void theCauseOfAFirstDeployThatDidNotStartNamesItsFlowsAndPackagesByTheirTitles() throws Exception {
+        doors.failStartOf("shop/orders", new PhrasedException(Phrase.of("taken", "{flow} of {pkg} cannot take what {other} holds",
+                "flow", dev.rail8.api.text.Ref.flow("shop/orders"), "pkg", dev.rail8.api.text.Ref.pkg("shop"),
+                "other", dev.rail8.api.text.Ref.flow("shop/gone")), Fault.Kind.DOWNSTREAM));
+
+        Answer failed = deploy(shop());
+
+        assertJson(500, failed, "FAILED");
+        assertEquals(new JsonObject().put("flow:shop/orders", new JsonObject().put("name", "Flow orders"))
+                .put("package:shop", new JsonObject().put("name", "Package shop"))
+                .put("flow:shop/gone", new JsonObject().putNull("name").put("state", "removed")), failed.json().getJsonObject("names"), failed.json().encode());
+    }
+
+    /**
      * A redeploy whose start fails rolls back and answers 500
      * {@code {error, problems}} — the error names the version that did not start and the one that runs again, each problem is a
      * line, one names the flow and the cause — and GET /admin/flows and /admin/packages list what ran before, every flow RUNNING.
