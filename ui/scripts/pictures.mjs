@@ -16,13 +16,13 @@ import { build, preview } from 'vite';
 
 const config = resolve(import.meta.dirname, 'pictures/vite.config.ts');
 const { values } = parseArgs({
-  options: { out: { type: 'string', default: '../docs/ui/frame' }, scene: { type: 'string' }, pro: { type: 'boolean', default: false } },
+  options: { out: { type: 'string', default: '../docs/ui/frame' }, scene: { type: 'string' }, pro: { type: 'boolean', default: false }, size: { type: 'string' } },
 });
 
 const SIZES = [
   { width: 1440, height: 900 },
   { width: 1920, height: 1080 },
-];
+].filter(({ width, height }) => values.size === undefined || values.size === `${width}x${height}`);
 const THEMES = ['light', 'dark'];
 
 /** Chooses the language `name`, as the language lists itself, with the header's language switch. */
@@ -296,6 +296,7 @@ const SCENES = {
     (page) => page.getByRole('combobox', { name: 'Receiver connection', exact: true }).click()],
   'flow-connections-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Upravit'), press('Prohlédnout partner'),
     (page) => page.getByRole('combobox', { name: 'Spojení příjemce', exact: true }).click()],
+  'flow-step-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Prohlédnout partner')],
   'flow-adapters': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Inspect Billing › SFTP outbox'),
     (page) => page.getByRole('combobox', { name: 'Sender adapter', exact: true }).click()],
   'flow-adapters-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Upravit'), press('Prohlédnout Billing › SFTP outbox'),

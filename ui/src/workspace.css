@@ -283,3 +283,7 @@ body {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* the look's font for headings, where it has one: the page's title and the cards' titles */
+.rail8-app :is(.ant-page-header-heading-title, .ant-card-head-title, .ant-pro-card-title, .ant-pro-table-list-toolbar-title) {
+  font-family: var(--rail8-heading-font, inherit);
+}

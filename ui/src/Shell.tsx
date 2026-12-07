@@ -22,7 +22,8 @@ import { ReadSpinner } from './ReadSpinner';
 import { SessionActions, SessionPrompt, useAccess } from './SessionGate';
 import { groupedScreens, RegisteredScreens, WORKSPACE, type Find, type Screen } from './screens';
 import { closedBy, closeTab, isPinned, noTabs, openTab, pinTab, unpinTab, type CloseCommand } from './tabs';
-import { Rail8Theme } from './theme';
+import { LOOK, lookTheme } from './looks';
+import { Rail8Theme, useRail8Mode } from './theme';
 import { UnsavedDialog } from './UnsavedDialog';
 import { RegisteredWorkingFiles, workingFileRegistry, WorkingTab } from './workingFiles';
 import { WorkspaceQuickOpen } from './WorkspaceQuickOpen';
@@ -484,11 +485,14 @@ export function Shell({ screens, start, find }: ShellProps) {
  */
 function Frame(props: ProLayoutProps) {
   const { token } = theme.useToken();
+  const look = lookTheme(LOOK, useRail8Mode() === 'dark').frame;
   return (
     <ProLayout
       {...props}
       token={{
-        header: { heightLayoutHeader: token.sizeXXL },
+        ...(look.bgLayout === undefined ? {} : { bgLayout: look.bgLayout }),
+        sider: look.sider,
+        header: { ...look.header, heightLayoutHeader: token.sizeXXL },
         pageContainer: {
           paddingBlockPageContainerContent: token.paddingXL,
           paddingInlinePageContainerContent: token.paddingLG,

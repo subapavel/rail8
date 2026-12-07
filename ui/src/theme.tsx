@@ -10,6 +10,7 @@ import 'dayjs/locale/de';
 import 'dayjs/locale/ru';
 import { BRAND_BLUE, BRAND_BLUE_DARK, BRAND_INK } from './brand';
 import { useText, type Language } from './language';
+import { LOOK, lookTheme } from './looks';
 import 'antd/dist/reset.css';
 import './workspace.css';
 
@@ -58,6 +59,7 @@ export function Rail8Theme({ children }: { children: (dark: boolean, toggle: () 
   const [mode, setMode] = useState(initialMode);
   const { language } = useText();
   const dark = mode === 'dark';
+  const look = lookTheme(LOOK, dark);
   const toggle = () => {
     const next = dark ? 'light' : 'dark';
     setMode(next);
@@ -74,14 +76,20 @@ export function Rail8Theme({ children }: { children: (dark: boolean, toggle: () 
       theme={{
         algorithm: [dark ? theme.darkAlgorithm : theme.defaultAlgorithm, theme.compactAlgorithm],
         cssVar: { key: 'rail8' },
-        token: { ...TOKEN, ...SEEDS[mode].token },
-        components: { Typography: { titleMarginTop: 0 }, Layout: { headerHeight: 52 }, Table: { cellPaddingBlockSM: ROW_PADDING }, ...SEEDS[mode].components },
+        token: { ...TOKEN, ...SEEDS[mode].token, ...look.token },
+        components: {
+          ...look.components,
+          Typography: { titleMarginTop: 0, ...look.components?.Typography },
+          Layout: { headerHeight: 52 },
+          Table: { cellPaddingBlockSM: ROW_PADDING, ...look.components?.Table },
+          ...SEEDS[mode].components,
+        },
       }}
       // A button's own loading icon is shown while it loads and removed as soon as it stops. The default one shrinks
       // away instead, and when that motion does not end, its "loading" stays in the name of a button that is done.
       button={{ loadingIcon: <LoadingOutlined /> }}
     >
-      <App className="rail8-app" style={{ colorScheme: mode }}>
+      <App className="rail8-app" style={{ colorScheme: mode, ['--rail8-heading-font' as string]: look.headingFont }}>
         <ModeContext.Provider value={mode}>{children(dark, toggle)}</ModeContext.Provider>
       </App>
     </ConfigProvider>
