@@ -141,7 +141,7 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
         />
       }
     >
-      {dialog?.kind === 'create' && <NotSetDialog api={api} system={system} {...(dialog.connection ? { connection: dialog.connection } : {})} onClose={closed} />}
+      {dialog?.kind === 'create' && <NotSetDialog api={api} list={read.list} system={system} {...(dialog.connection ? { connection: dialog.connection } : {})} onClose={closed} />}
       {dialog?.kind === 'edit' && (
         <NameDialog
           api={api}

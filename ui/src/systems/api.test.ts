@@ -59,13 +59,13 @@ describe('the writes of the systems, partners and connections', () => {
     await written.api.createPartner({ name: 'ACME', description: null });
     await written.api.name('system', 'acme/erp', { expect: 'e1', name: 'ERP', description: null, partner: null });
     await written.api.name('connection', 'acme/erp/rest', { expect: 'e1', name: 'REST', description: 'Its API' });
-    await written.api.saveSystem('crm', { expect: 'none', name: 'CRM', instanceName: 'CRM-DEV' });
+    await written.api.saveSystem('crm', { expect: 'none', name: 'CRM', instanceName: 'CRM-DEV', partner: 'acme' });
     await written.api.saveConnection('crm/api', { expect: 'none', name: 'CRM API', adapter: 'http' });
     expect(written.calls).toEqual([
       { url: '/admin/config/partners/-/create', method: 'POST', body: { name: 'ACME', description: null } },
       { url: '/admin/config/systems/acme/erp/-/name', method: 'POST', body: { expect: 'e1', name: 'ERP', description: null, partner: null } },
       { url: '/admin/config/connections/acme/erp/rest/-/name', method: 'POST', body: { expect: 'e1', name: 'REST', description: 'Its API' } },
-      { url: '/admin/config/systems/crm/-/save', method: 'POST', body: { expect: 'none', name: 'CRM', instanceName: 'CRM-DEV' } },
+      { url: '/admin/config/systems/crm/-/save', method: 'POST', body: { expect: 'none', name: 'CRM', instanceName: 'CRM-DEV', partner: 'acme' } },
       { url: '/admin/config/connections/crm/api/-/save', method: 'POST', body: { expect: 'none', name: 'CRM API', adapter: 'http', values: {} } },
     ]);
   });
