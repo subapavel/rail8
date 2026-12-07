@@ -181,6 +181,27 @@ class AdminServerAccessTest extends AdminAccessFixture {
         assertEquals(200, key.status(), "the key stays once the marker is closed: " + key.body());
     }
 
+    @Test
+    void theAdaptersAndTheirTextsAreReadByEachRoleThatReadsTheDeploymentOrWhatItUses() {
+        String root = root();
+        for (Role role : List.of(Role.DEVELOPER, Role.OPERATOR, Role.CONNECTION_ADMINISTRATOR, Role.PARTNER_ADMINISTRATOR)) {
+            String session = changed(role.id(), person(root, role.id(), role.id()));
+            Answer list = send(key, "GET", "/admin/components", Optional.of(session), null);
+            assertEquals(200, list.status(), role.id() + ": " + list.body());
+            Answer texts = send(key, "GET", "/admin/components/nobody/texts/cs", Optional.of(session), null);
+            assertEquals(404, texts.status(), role.id() + ", a scheme the node does not serve: " + texts.body());
+            assertFalse(refused(texts), role.id() + ": " + texts.body());
+        }
+        for (Role role : List.of(Role.ADMINISTRATOR, Role.MESSAGE_BODIES, Role.SECRET_ADMINISTRATOR)) {
+            String session = role == Role.ADMINISTRATOR ? root : changed(role.id(), person(root, role.id(), role.id()));
+            for (String path : List.of("/admin/components", "/admin/components/nobody/texts/cs")) {
+                Answer answer = send(key, "GET", path, Optional.of(session), null);
+                assertEquals(403, answer.status(), role.id() + ", " + path + ": " + answer.body());
+                assertEquals("not-allowed", answer.code(), role.id() + ", " + path);
+            }
+        }
+    }
+
     /** A session of a person who holds {@code roles}, past the first password: by the table, the roles and every self action. */
     static Predicate<ActionsTable.Row> sessionOf(Set<Role> roles) {
         return r -> r.who() != Who.ROLES || r.roles().stream().anyMatch(roles::contains);

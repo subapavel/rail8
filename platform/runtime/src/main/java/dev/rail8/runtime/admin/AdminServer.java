@@ -798,8 +798,8 @@ public final class AdminServer {
                 admin.get("/admin/pool/packages", Action.DEPLOYMENT_READ, (c, who) -> poolPackages(d));
                 admin.get("/admin/nodes", Action.DEPLOYMENT_READ, (c, who) -> nodes(d));
                 admin.get("/admin/targets", Action.DEPLOYMENT_READ, (c, who) -> targets(d));
-                admin.get("/admin/components", Action.DEPLOYMENT_READ, (c, who) -> components(d));
-                admin.get("/admin/components/:scheme/texts/:language", Action.DEPLOYMENT_READ, (c, who) -> texts(c, d));
+                admin.get("/admin/components", Action.DEPLOYMENT_READ, Action.DEPLOYMENT_USES, (c, who) -> components(d));
+                admin.get("/admin/components/:scheme/texts/:language", Action.DEPLOYMENT_READ, Action.DEPLOYMENT_USES, (c, who) -> texts(c, d));
                 admin.get("/admin/steps", Action.DEPLOYMENT_READ, (c, who) -> steps(d));
                 admin.get("/admin/flows/:flow/cpu", Action.DEPLOYMENT_READ, (c, who) -> cpu(c, d));
             });
@@ -923,6 +923,11 @@ public final class AdminServer {
         /** {@code GET path}, for a caller allowed {@code action}. */
         void get(String path, Action action, Route body) {
             mount(HttpMethod.GET, path, List.of(action), 0, body);
+        }
+
+        /** {@code GET path}, for a caller allowed {@code either} or {@code or}. */
+        void get(String path, Action either, Action or, Route body) {
+            mount(HttpMethod.GET, path, List.of(either, or), 0, body);
         }
 
         /** {@code POST path}, for a caller allowed {@code action}; a body is not read. */
