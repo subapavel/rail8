@@ -301,8 +301,7 @@ partner; the partner's answer is the reply, the invoice as mapped: `<PartnerInvo
 In the UI open **Messages**. It opens on the messages of the last hour, newest first: the invoice is the top row, with
 its start, the flow `demo/invoice-sync`, the status Completed, its duration and its business key `invoiceId=4711`.
 Above the list, the time range (the last 15 minutes, hour, 24 hours or 7 days), the flow and the status narrow it as soon
-as they are chosen; a key name and value, or the name of a step the message passed, narrow it with **Search**, which
-also reads the list again up to now. Just above the list, a strip counts the messages the list shows by
+as they are chosen; a key name and value narrow it with **Search**, which also reads the list again up to now. Just above the list, a strip counts the messages the list shows by
 status: the invoice is counted under Completed, and Failed shows 0. Choosing a count shows only the messages in that status;
 choosing it again shows them all. Type `invoiceId` and `4711` and Search: only the invoice is left. Open it by its
 id: its timeline lists the steps `ingress`, `validate`, `extractKey`, `route`, `toPartner` and `partner`, and each step
