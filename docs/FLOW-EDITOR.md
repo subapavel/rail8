@@ -333,7 +333,8 @@ preview and markers are local to the open editor. Preparing an input does not ex
   name: the adapters the node serves in that direction, the connections of that adapter. A call of
   another flow is a `to` with the adapter `direct` and the address in its `settings`; adding one writes
   that step and creates no endpoint file. The sender's schedule has a field for its period (`every`),
-  hidden while the node says the adapter does not receive in rounds and the flow sets no schedule. A
+  hidden while the node says the adapter does not receive in rounds and the flow sets no schedule, and
+  for a schedule written by its times (`at`, `zone`), which is kept as the file holds it. A
   problem marks an adapter the node does not have or that does not connect that way, and a connection
   of another adapter, once the node and the environment's connections could be read.
 - **`filter`.** A node with a `next` edge down and an `ends` edge to an end node beside it.
