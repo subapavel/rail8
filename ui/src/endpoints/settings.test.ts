@@ -1,24 +1,26 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { checkForm, checkOptions, endpointSettings, readForm, shownFields, type ComponentForms, type DescribedForm, type Options, type Problem } from './settings';
+import { checkForm, checkOptions, endpointSettings, fieldProblem, problemText, readForm, shownFields, type ComponentForms, type DescribedForm, type Options, type Problem } from './settings';
 import { DIRECT_FORMS, HTTP_FORMS, SFTP_FORMS } from './fake/forms';
 import { say, textsIn } from '../language';
 
 const en = textsIn('en');
 
 /**
- * The cases the platform's check runs too, so that the form and the deploy judge alike: the path, code and message of
- * each problem. The text code, values and refs of a problem are the platform's, which this form does not make yet.
+ * The cases the platform's check runs too, so that the form and the deploy judge alike: each problem's path, code and
+ * English message, and the text code, values and references a screen translates it by.
  */
 const shared = JSON.parse(readFileSync(new URL('../../../platform/api/src/test/resources/dev/rail8/api/settings/check-cases.json', import.meta.url), 'utf8')) as {
   description: DescribedForm;
   cases: { name: string; direction: 'in' | 'out'; options: Options; problems: Problem[] }[];
 };
 const form = readForm(shared.description);
+/** A problem's path, code and message, what the tests of the order and the split of the problems look at. */
+const brief = (problems: Problem[]) => problems.map(({ path, code, message }) => ({ path, code, message }));
 
 describe('checkForm', () => {
   test.each(shared.cases)('$name', ({ direction, options, problems }) => {
-    expect(checkForm(en, form, options, direction)).toEqual(problems.map(({ path, code, message }) => ({ path, code, message })));
+    expect(checkForm(en, form, options, direction)).toEqual(problems);
   });
 
   test('a form that describes nothing is not judged here', () => {
@@ -28,7 +30,45 @@ describe('checkForm', () => {
   test('a field of a type the form does not know makes no claim on its value', () => {
     const headers = readForm({ described: true, tabs: [], fields: [{ name: 'headers', type: 'map', label: 'Headers', help: 'Headers.', tab: 'general', required: true, directions: ['out'] }], rules: [] });
     expect(checkForm(en, headers, { headers: [1, 2] }, 'out')).toEqual([]);
-    expect(checkForm(en, headers, {}, 'out')).toEqual([{ path: '/headers', code: 'required', message: 'is required' }]);
+    expect(brief(checkForm(en, headers, {}, 'out'))).toEqual([{ path: '/headers', code: 'required', message: 'is required' }]);
+  });
+});
+
+describe('problemText', () => {
+  const cs = textsIn('cs');
+  const login = { user: 'rail8', password: 's3cret', hostKey: 'SHA256:zuCbj2cX0buHOs3U' };
+  const shown = (texts: typeof en, options: Options) => checkForm(texts, form, options, 'in').map((p) => problemText(texts, p, form.fields));
+
+  test('names each setting and choice by its label in the language shown, never by its key', () => {
+    expect(shown(en, { ...login, afterSuccess: 'move' })).toEqual(['is required when After success is Move']);
+    expect(shown(cs, { ...login, afterSuccess: 'move' })).toEqual(['je povinné, když After success má hodnotu Move']);
+    expect(shown(en, { ...login, afterSuccess: 'copy' })).toEqual(['must be one of Delete or Move']);
+    expect(shown(en, { user: 'rail8', hostKey: 'SHA256:zuCbj2cX0buHOs3U' })).toEqual(['set exactly one of Password or Private key']);
+    expect(shown(cs, { user: 'rail8', hostKey: 'SHA256:zuCbj2cX0buHOs3U' })).toEqual(['nastavte právě jedno z Password nebo Private key']);
+  });
+
+  test('a choice of true or false reads as on or off, and a problem without names as the words of its text code', () => {
+    expect(shown(en, { ...login, afterSuccess: 'move', moveTo: '/done', archive: true })).toEqual(['is required when Archive is on']);
+    expect(shown(cs, { ...login, port: 0 })).toEqual(['musí být celé číslo od 1 do 65535']);
+  });
+
+  test("a secret field that takes no plain value says so in the language shown, without the kinds' ids", () => {
+    const secretOnly = { text: 'secretOnly', values: { kinds: 'credentials or key-pair' }, refs: {} };
+    expect(problemText(en, secretOnly, form.fields)).toBe('must name a secret: it takes no plain value');
+    expect(problemText(cs, secretOnly, form.fields)).toBe('musí odkazovat na tajemství: prostou hodnotu nebere');
+  });
+
+  test('a setting the fields do not label reads as a setting', () => {
+    const problem = checkForm(en, form, { ...login, afterSuccess: 'move' }, 'in')[0]!;
+    expect(problemText(en, problem, [])).toBe('is required when a setting is a choice');
+  });
+
+  test("a field's own problem names its choices by their labels", () => {
+    const afterSuccess = form.fields.find((f) => f.name === 'afterSuccess')!;
+    expect(fieldProblem(en, afterSuccess, 'copy')).toBe('must be one of Delete or Move');
+    expect(fieldProblem(en, { ...afterSuccess, choiceLabels: { delete: 'Smazat', move: 'Přesunout' } }, 'copy')).toBe('must be one of Smazat or Přesunout');
+    expect(fieldProblem(en, { ...afterSuccess, choiceLabels: { move: 'Move' } }, 'copy')).toBe('must be one of delete or Move');
+    expect(fieldProblem(en, afterSuccess, 'move')).toBeNull();
   });
 });
 
@@ -66,7 +106,7 @@ describe('endpointSettings', () => {
 });
 
 describe('checkOptions', () => {
-  const check = (forms: ComponentForms, options: Options, direction: 'in' | 'out') => checkOptions(en, endpointSettings(forms, direction), options, direction);
+  const check = (forms: ComponentForms, options: Options, direction: 'in' | 'out') => brief(checkOptions(en, endpointSettings(forms, direction), options, direction));
 
   test("takes a URL with a user name on an out endpoint, and still holds a flow field to its pattern", () => {
     expect(check(HTTP_FORMS, { url: 'https://anna:pw@partner.example/api', maxBodyBytes: 1024 }, 'out')).toEqual([]);

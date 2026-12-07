@@ -652,9 +652,9 @@ describe("the settings of a sender's and a receiver's adapter", () => {
       rules: [{ kind: 'exactlyOne', fields: ['address', 'flow'] }],
     };
     const rules = (to: string) => view(flow('{ adapter: http, settings: { address: /in } }', to), { ...demo, ingress: { ...ingress, forms: { ...forms, direct: ruled } } }, en).problems;
-    expect(rules('{ type: to, adapter: direct, settings: { address: /orders/partner, flow: order-partner } }')).toEqual([{ path: ['steps', 0, 'settings'], message: 'set exactly one of Address, Flow' }]);
+    expect(rules('{ type: to, adapter: direct, settings: { address: /orders/partner, flow: order-partner } }')).toEqual([{ path: ['steps', 0, 'settings'], message: 'set exactly one of Address or Flow' }]);
     expect(rules('{ type: to, adapter: direct, settings: { flow: order-partner } }').map((p) => pointer(p.path))).toEqual(['/steps/0/settings/address']);
-    expect(rules('{ type: to, adapter: direct }')).toContainEqual({ path: ['steps', 0, 'settings'], message: 'set exactly one of Address, Flow' });
+    expect(rules('{ type: to, adapter: direct }')).toContainEqual({ path: ['steps', 0, 'settings'], message: 'set exactly one of Address or Flow' });
   });
 
   it('calls the platform\'s adapters by their titles, any other by its name', () => {

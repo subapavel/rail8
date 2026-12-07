@@ -121,24 +121,39 @@ function bundleText(context: PhraseContext, language: Language, key: string | un
   return componentText({ language, bundles: context.bundles ?? new Map() }, key.slice(0, key.indexOf('.')), key, english);
 }
 
+/** One kind of what a reference names: a list of settings or choices names settings or choices. */
+const kindOf = (ref: Pick<PhraseRef, 'kind'>) => (ref.kind === 'settings' ? 'setting' : ref.kind === 'choices' ? 'choice' : ref.kind);
+
+/**
+ * The key in {@link Names} of one key of `ref`: `<kind>:<key>` for an object, `setting:<scheme>:<form>:<field>` for a
+ * setting and `choice:<scheme>:<form>:<field>:<value>` for a choice, with the scheme and the form empty when the
+ * reference has none, as a form's own check names its settings.
+ */
+export function nameKey(ref: Omit<PhraseRef, 'key' | 'keys'>, key: string): string {
+  const kind = kindOf(ref);
+  if (kind === 'setting') return `setting:${ref.scheme ?? ''}:${ref.form ?? ''}:${key}`;
+  if (kind === 'choice') return `choice:${ref.scheme ?? ''}:${ref.form ?? ''}:${ref.field ?? ''}:${key}`;
+  return `${kind}:${key}`;
+}
+
 /** The name a person reads for one key of `ref`. */
 function refName(texts: Texts, context: PhraseContext, ref: PhraseRef, key: string): string {
   const { t } = texts;
-  const kind = ref.kind === 'settings' ? 'setting' : ref.kind === 'choices' ? 'choice' : ref.kind;
+  const kind = kindOf(ref);
   const names = context.names ?? {};
   if (OBJECTS.has(kind)) {
-    const named = key.endsWith(CUT) ? undefined : names[`${kind}:${key}`];
+    const named = key.endsWith(CUT) ? undefined : names[nameKey(ref, key)];
     if (named?.state === 'missing' && SET_IN_ENVIRONMENT.has(kind)) return t(`phrase.missing.${kind}`);
     if (typeof named?.name !== 'string') return t(`phrase.noun.${kind}`);
     const name = kind === 'system' && typeof named.partner === 'string' ? t('phrase.system', { partner: named.partner, system: named.name }) : named.name;
     return named.state === 'removed' ? t('phrase.removed', { name }) : name;
   }
   if (kind === 'setting') {
-    const named = names[`setting:${ref.scheme}:${ref.form}:${key}`];
+    const named = names[nameKey(ref, key)];
     return typeof named?.label === 'string' ? bundleText(context, texts.language, named.labelKey, named.label) : t('phrase.noun.setting');
   }
   if (kind === 'choice') {
-    const named = names[`choice:${ref.scheme}:${ref.form}:${ref.field}:${key}`];
+    const named = names[nameKey(ref, key)];
     if (typeof named?.choiceLabel === 'string') return bundleText(context, texts.language, named.choiceLabelKey, named.choiceLabel);
     if (key === 'true' || key === 'false') return t(`phrase.${key === 'true' ? 'on' : 'off'}`);
     return t('phrase.noun.choice');
