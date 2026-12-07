@@ -161,6 +161,22 @@ class DeploymentsHttpOpeningTest {
                 .toCompletionStage().toCompletableFuture().get(BOUND_SECONDS, TimeUnit.SECONDS);
     }
 
+    /**
+     * Posts {@code body} as a client that waits for an answer before it sends a large body ({@code Expect: 100-continue}): a shut
+     * flow answers without reading, so a client still writing the body could see the connection close before the answer.
+     */
+    Answer postWaiting(Buffer body) throws Exception {
+        return caller.request(new RequestOptions().setMethod(HttpMethod.POST).setAbsoluteURI("http://127.0.0.1:" + port.port() + "/http/orders"))
+                .compose(req -> {
+                    req.putHeader("content-type", "application/xml").putHeader("content-length", Long.toString(body.length()))
+                            .putHeader("expect", "100-continue");
+                    req.continueHandler(v -> req.end(body));
+                    return req.sendHead().compose(v -> req.response());
+                })
+                .compose(res -> res.body().map(b -> new Answer(res.statusCode(), res.getHeader("retry-after"), b.toString())))
+                .toCompletionStage().toCompletableFuture().get(BOUND_SECONDS, TimeUnit.SECONDS);
+    }
+
     /** What a busy refusal answers. */
     static void busy(Answer a, String what) {
         assertEquals(503, a.status(), what + ": " + a);
@@ -199,7 +215,7 @@ class DeploymentsHttpOpeningTest {
         OnVirtualThread.Call<DeployResult> d = OnVirtualThread.start(() -> deployments.deploy("shop", lower, Deployments.ANY, TestActors.named("test")));
         reachedWhile(d, save.reached(), "the redeploy saves its record");
         parked(d, "the redeploy waits for its record");
-        busy(post(between), "a body between the limits while the record is written");
+        busy(postWaiting(between), "a body between the limits while the record is written");
         assertEquals(0, blobWrites.get(), "no body was read");
 
         save.fail("connection reset by peer");
