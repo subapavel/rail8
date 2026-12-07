@@ -223,11 +223,11 @@ final class NamedChecks {
         for (DeployedSystem sys : candidate.values()) {
             String first = sys.key().contains("/") ? sys.key().substring(0, sys.key().indexOf('/')) : sys.key();
             if (sys.key().contains("/") && plain.containsKey(first)) {
-                problems.add("system '" + sys.key() + "': its partner '" + first + "' is a system without a partner too, of the package '"
-                        + plain.get(first) + "': a first segment is a partner or a system, never both");
+                problems.add("system '" + sys.key() + "': its party '" + first + "' is a system without a party too, of the package '"
+                        + plain.get(first) + "': a first segment is a party or a system, never both");
             } else if (!sys.key().contains("/") && partners.containsKey(first)) {
-                problems.add("system '" + sys.key() + "': it is the partner of the system '" + partners.get(first)
-                        + "' too: a first segment is a partner or a system, never both");
+                problems.add("system '" + sys.key() + "': it is the party of the system '" + partners.get(first)
+                        + "' too: a first segment is a party or a system, never both");
             }
         }
     }

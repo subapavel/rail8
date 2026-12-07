@@ -8,7 +8,7 @@ compact size and in both themes.
 
 ## What a screen shows
 
-A screen shows objects, their names and how they relate, as a person thinks of them: a partner with its systems, a
+A screen shows objects, their names and how they relate, as a person thinks of them: a party with its systems, a
 system with its connections, a flow that uses a connection. It never shows how they are stored: no composed key, no
 path, no kind of file and no layout of folders, not as a column, not in a detail, not even small. Where a person seems
 to need an internal identifier, to copy it or to search by it, the screen leaves it out and the case goes to the owner.

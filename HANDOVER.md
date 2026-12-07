@@ -31,7 +31,7 @@ docker compose --profile history --profile kafka down -v   # stop, remove every 
 ```
 
 Services: `rail8` (the node), `postgres`, `valkey`, `sftp` + `sftp-keys`,
-`echo` (the partner), `netns` (holds the published ports and the network namespace that the node and the echo share; FIX-105),
+`echo` (the party), `netns` (holds the published ports and the network namespace that the node and the echo share; FIX-105),
 `deploy` (one-shot `rail8 deploy` of `examples/demo`); `kafka` is the optional add-on under `--profile kafka` (CORE-9). Ports: 8080 the node's HTTP port (every inbound HTTP endpoint, under `/http/`), 8081 admin, both bound to
 127.0.0.1. The repo-root `docker-compose.yml` is the quickstart variant (`docs/QUICKSTART.md`). More detail:
 `deploy/compose/README.md`.
@@ -87,7 +87,7 @@ bench/run.sh                               # the bench harness (native Postgres)
 | 9 | evidence | bench/RESULTS.md GATE section: ledger 2000×3, sync overhead, durable ACK, 50 MB, CI coverage + PIT | met (ACK p99 recorded, target missed: F-18) |
 
 GATE run 1 (on 5505b0f, target/GATE-stack.log) found three defects, fixed before this run: the echo lost its network namespace
-when the node was killed (FIX-105); step 0 showed CPU 0 and every other step null (FIX-106, F-21); with the partner down a message
+when the node was killed (FIX-105); step 0 showed CPU 0 and every other step null (FIX-106, F-21); with the party down a message
 parked at the wrong step after 154 s, because a checked ConnectException slipped past Retry and Parking (FIX-107).
 
 ## 5. Deviations from the architecture of the time (findings)

@@ -15,8 +15,8 @@ Today the HTTP adapter checks no caller: whoever reaches the node's HTTP port ma
 roles and tokens exist for the admin API only (`docs/USERS-AND-ROLES.md`), and a message records no sender.
 
 The design stands on three others and uses their names:
-- **Systems and connections** (`docs/SYSTEMS-AND-CONNECTIONS.md`). A system's key is a partner and a system, the
-  partner optional: `eshop`, `acme/erp`. That design defines a flow's sender, the `Inbound` a consumer is built for,
+- **Systems and connections** (`docs/SYSTEMS-AND-CONNECTIONS.md`). A system's key is a party and a system, the
+  party optional: `eshop`, `acme/erp`. That design defines a flow's sender, the `Inbound` a consumer is built for,
   and the facts each send hands over about its receiver.
 - **The configuration of an environment** (`docs/ENVIRONMENT-CONFIGURATION.md`). Objects with a draft, an activation, a
   history and a binding under the secret store's key; an immutable snapshot on each node, so that no message reads
@@ -115,7 +115,7 @@ The other types differ only in their fields:
   body.
   - **Its keys.** The node reads the issuer's JWKS over HTTPS every hour, and for an unknown key id at most once a
     minute, one read at a time an issuer, with a bounded size and a timeout. It keeps the last good keys. Keys not
-    read again for 24 hours are not used, and the issuer's tokens are then 503 `busy`, so that a partner's client
+    read again for 24 hours are not used, and the issuer's tokens are then 503 `busy`, so that a party's client
     retries rather than drops a good token; that answer tells a stranger the issuer is configured here. For a node
     with no way out, the keys may be pasted into the object instead: they never go stale, and are retired by
     activating the object without them.
@@ -146,7 +146,7 @@ a value it could send on. A verifier has one of three forms.
   the store's key and created with insert-or-keep, so two nodes never make two. A change of the store's key seals it
   again, so every fingerprint stays valid. Losing it means every typed key is entered again.
 - **Who made it could send with it.** Whoever generated a value held it once, so the sender on a message holds against
-  partners, not against the platform's own staff. The secret store's audit names who generated each value.
+  parties, not against the platform's own staff. The secret store's audit names who generated each value.
 - **A typed value** is for a move that keeps the callers' password, as from SAP PO behind a proxy that keeps their URL.
   It must not start with `rail8`, so that it can never be mistaken for a generated value or a personal token. Whoever
   holds both the database and the store's key can test guesses of a typed value offline, as the store says of its
@@ -230,7 +230,7 @@ limits: { perSender: 600/m }
   as for connection keys. A named system with no active credential is named in the deploy's answer, not refused, and
   `GET /admin/flows` says that no allowed sender of the flow has a credential.
 - **`subscribers`** admits every system that holds a subscription to an API product that holds this flow.
-- **`by-agreement`** is for partner communication and is refused until that is designed.
+- **`by-agreement`** is for party communication and is refused until that is designed.
 - **`{check: off, reason}`** is the only way off. The deploy's answer, its record and `GET /admin/flows` list every flow
   with the check off, with its reason. Nothing in an environment forbids it: the review of the package in git and the
   deploy's record are the guard.
@@ -509,17 +509,17 @@ hashed there: its caller has no sender. Steps 6 and 8 still hold.
     generated value is never held by another caller's failures from its address;
   - an IPv6 address counts by its /64;
   - after the free failures, each attempt waits 1 s after the last failure, doubling up to 300 s;
-  - a success forgives the failures of its own row only, so an attacker at another address cannot lock a partner out;
+  - a success forgives the failures of its own row only, so an attacker at another address cannot lock a party out;
   - a row is dropped 24 hours after its last failure; each table holds at most 100,000 rows, and a full table drops
     first the rows that do not wait, then the row whose wait ends first.
   On a pool of several nodes each node counts on its own, so an attacker gets that many times the attempts. Without
   `proxy=`, every caller behind a proxy has the proxy's address and shares its row, as callers behind one NAT share a
-  (name, address) row. A partner whose row a stranger at the same address holds recovers with a second credential of
+  (name, address) row. A party whose row a stranger at the same address holds recovers with a second credential of
   its system, under another id or user.
 - **Typed values across addresses.** The step that adds typed passwords and keys also bounds the guesses against one
   known user or key across all addresses (100 free failures a day). Its wait holds only for the addresses that never
   succeeded for that user: each node remembers up to 16 good addresses per credential for 30 days, so that a stranger
-  who knows the name cannot lock the partner out at the addresses it sends from.
+  who knows the name cannot lock the party out at the addresses it sends from.
 - **Equal answers.** Known and unknown get the same code, the same text and about the same time.
 - **Paths stay hidden.** An unknown caller gets 401 on every path, so it learns no path a flow with the check on
   serves. A flow with the check off is found by anyone.
@@ -569,7 +569,7 @@ hashed there: its caller has no sender. Steps 6 and 8 still hold.
 
 ## API products and subscriptions
 
-Both are objects of the configuration of an environment, written by the partner administrator through the action
+Both are objects of the configuration of an environment, written by the party administrator through the action
 `config.partners`. Neither is in git.
 
 | Kind | Key | Body | Activation checks |
@@ -669,7 +669,7 @@ create index message_parties_tester     on message_parties (tester, at desc) whe
   goes on, and its records, these rows among them, are lost, counted and logged. The sender's instance name is read
   from the entry's snapshot, which holds every system.
 - **A receiver's row** is written at each attempted send, failed and mocked ones included, from the facts the send hands
-  over: the connection key, the system key, the partner, the instance name as it held then, and whether it was mocked.
+  over: the connection key, the system key, the party, the instance name as it held then, and whether it was mocked.
   There is one row per connection, instance name and mocked. A later attempt keeps it, and turns its proof from
   `tried` to `sent` once an attempt succeeds, never back.
 - **A polling sender** writes the system of its connection, taken at intake, with the proof `connection` and the
@@ -681,7 +681,7 @@ create index message_parties_tester     on message_parties (tester, at desc) whe
 - **Retention** is that of the messages (`RAIL8_RETENTION_MAX_AGE`).
 - **Monitoring.**
   - `GET /admin/messages` gains the parameters `sender`, `receiver`, `partner`, `instance`, `proof`, `credential` and
-    `tester`. `sender` and `receiver` take a system key; `partner` matches the partner of either side.
+    `tester`. `sender` and `receiver` take a system key; `partner` matches the party of either side.
   - `GET /admin/messages/{id}` gains `sender` and `receivers`.
   - A message is listed by its recorded arrival, or else by its sender's row. A message of a flow that records nothing
     shows its flow, its time, its sender and its receivers, with the status `unrecorded`.
@@ -693,7 +693,7 @@ create index message_parties_tester     on message_parties (tester, at desc) whe
 
 - The role `message-sender` and the action `message.send` (above) join `docs/USERS-AND-ROLES.md`.
 - `credential` and `issuer` are written through `config.connections`, by the connection administrator.
-- `api-product` and `subscription` are written through `config.partners`, by the partner administrator.
+- `api-product` and `subscription` are written through `config.partners`, by the party administrator.
   `config.partners` is that role's first write action.
 - The secret store's create takes `kind: "verifier"` with a `form`, through `secret.write`.
 - **`RAIL8_HTTP_TLS`**, as `RAIL8_ADMIN_TLS` is for the admin port:
@@ -750,8 +750,8 @@ create index message_parties_tester     on message_parties (tester, at desc) whe
   - `SAP_Sender` and `SAP_Receiver`, free text set in a content modifier, become the sender and receivers recorded from
     the credential and the connection, which no flow's author writes.
 - **Trading Partner Management and AS2** become `senders: by-agreement` later. At the entry the credential gives the
-  system. After the interchange is parsed, the platform narrows the sender to the partner the envelope names, and it
-  requires an active agreement with that partner, whose channel is the credential's system.
+  system. After the interchange is parsed, the platform narrows the sender to the party the envelope names, and it
+  requires an active agreement with that party, whose channel is the credential's system.
 
 ## Limits
 
@@ -841,7 +841,7 @@ A change in any of these is a change here, made in that design's pull request.
 
 - The HTTP adapter's lack of any check of its caller.
 - "Authentication of senders", which `docs/ARCHITECTURE.md` listed as planned.
-- "A partner that sends messages is not a user: that is the security of an adapter" (`docs/USERS-AND-ROLES.md`) stays
+- "A party that sends messages is not a user: that is the security of an adapter" (`docs/USERS-AND-ROLES.md`) stays
   true, and this is that security.
 - "Five fixed roles": Message sender is the sixth of the eight roles.
 - The secret store's three kinds, its rule that no answer holds a value and no digest of one is stored, and its open

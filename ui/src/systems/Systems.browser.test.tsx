@@ -458,7 +458,7 @@ describe('the Systems screen', () => {
     render('systems', DEMO);
     await expect.element(page.getByRole('navigation', { name: 'Obrazovky' }).getByText('Konfigurace', { exact: true })).toBeVisible();
     await expect.element(heading('Systémy (5)')).toBeVisible();
-    for (const header of ['Partner', 'Název', 'Název instance', 'Spojení', 'Popis'])
+    for (const header of ['Protistrana', 'Název', 'Název instance', 'Spojení', 'Popis'])
       await expect.element(page.getByRole('columnheader', { name: header, exact: true })).toBeVisible();
     await expect.element(rowIn('Systémy', 'CRM')).toMatchTextContent(/Nenastaveno/);
     await expect.element(rowIn('Systémy', 'Toto prostředí ho nemá')).toMatchTextContent(/Používají ho: Odebraný tok \(V kroku send\)$/);
@@ -474,37 +474,37 @@ describe('the Systems screen', () => {
 describe('the Partners screen', () => {
   test('lists every partner by its name, with its description and its systems, and opens a system', async () => {
     render('partners', DEMO);
-    await expect.element(heading('Partners (3)')).toBeVisible();
-    await expect.element(rowIn('Partners', 'ACME Corporation')).toMatchTextContent(/^ACME Corporation\s*Our domestic partner\s*ERP\s*Edit$/);
-    await expect.element(rowIn('Partners', 'Globex')).toMatchTextContent(/^Globex\s*-\s*ERP\s*Edit$/);
-    await expect.element(rowIn('Partners', 'Initech')).toMatchTextContent(/^Initech\s*A partner with no system yet\s*-\s*Edit$/);
+    await expect.element(heading('Parties (3)')).toBeVisible();
+    await expect.element(rowIn('Parties', 'ACME Corporation')).toMatchTextContent(/^ACME Corporation\s*Our domestic partner\s*ERP\s*Edit$/);
+    await expect.element(rowIn('Parties', 'Globex')).toMatchTextContent(/^Globex\s*-\s*ERP\s*Edit$/);
+    await expect.element(rowIn('Parties', 'Initech')).toMatchTextContent(/^Initech\s*A partner with no system yet\s*-\s*Edit$/);
     await expect.element(page.getByText('Billing', { exact: true })).not.toBeInTheDocument();
     expectNoKey();
-    await rowIn('Partners', 'Globex').getByRole('button', { name: 'ERP' }).click();
+    await rowIn('Parties', 'Globex').getByRole('button', { name: 'ERP' }).click();
     await expect.element(heading('ERP (Globex)')).toBeVisible();
     await expect.element(rowIn('Connections', 'Invoice API')).toMatchTextContent(/^Invoice API\s*HTTP\s*Mocked/);
   });
 
   test('narrows the partners as a search is typed, by name, description and system, never by key', async () => {
     render('partners', DEMO);
-    const partners = page.getByRole('searchbox', { name: 'Search the partners' });
+    const partners = page.getByRole('searchbox', { name: 'Search the parties' });
     await partners.fill('corp');
-    await expect.element(heading('Partners (1)')).toBeVisible();
-    await expect.element(rowIn('Partners', 'ACME Corporation')).toBeVisible();
+    await expect.element(heading('Parties (1)')).toBeVisible();
+    await expect.element(rowIn('Parties', 'ACME Corporation')).toBeVisible();
     await partners.fill('no system');
-    await expect.element(rowIn('Partners', 'Initech')).toBeVisible();
+    await expect.element(rowIn('Parties', 'Initech')).toBeVisible();
     await partners.fill('erp');
-    await expect.element(heading('Partners (2)')).toBeVisible();
+    await expect.element(heading('Parties (2)')).toBeVisible();
     await partners.fill('initech');
-    await expect.element(heading('Partners (1)')).toBeVisible();
+    await expect.element(heading('Parties (1)')).toBeVisible();
     await partners.fill('globex-erp');
     await expect.element(page.getByText('Nothing matches “globex-erp”')).toBeVisible();
   });
 
   test('says when the environment holds no partner, and what is listed here', async () => {
     render('partners', { ...DEMO, partners: [], systems: DEMO.systems.filter((s) => s.partner === null) });
-    await expect.element(page.getByText('No partners', { exact: true })).toBeVisible();
-    await expect.element(page.getByText('The partners of this environment and the systems of each are listed here.')).toBeVisible();
+    await expect.element(page.getByText('No parties', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('The parties of this environment and the systems of each are listed here.')).toBeVisible();
   });
 });
 
@@ -599,13 +599,13 @@ describe('naming on the Partners screen', () => {
   test('creates a partner from its name and description, and lists it once read again', async () => {
     const after = { ...DEMO, partners: [...DEMO.partners, { key: 'umbrella-corp', name: 'Umbrella', description: 'Our new partner' }] };
     const writes = renderWriting('partners', { after });
-    await page.getByRole('button', { name: 'New partner' }).click();
+    await page.getByRole('button', { name: 'New party' }).click();
     await opened(dialog());
-    await expect.element(page.getByRole('dialog', { name: 'New partner' })).toBeVisible();
+    await expect.element(page.getByRole('dialog', { name: 'New party' })).toBeVisible();
     await dialog().getByLabelText('Name', { exact: true }).fill('Umbrella');
     await dialog().getByLabelText('Description', { exact: true }).fill('Our new partner');
     await inDialog('Create').click();
-    await expect.element(rowIn('Partners', 'Umbrella')).toMatchTextContent(/^Umbrella\s*Our new partner\s*-\s*Edit$/);
+    await expect.element(rowIn('Parties', 'Umbrella')).toMatchTextContent(/^Umbrella\s*Our new partner\s*-\s*Edit$/);
     expect(writes).toEqual([['create', 'partner', '', { name: 'Umbrella', description: 'Our new partner' }]]);
     await expect.element(dialog()).not.toBeInTheDocument();
     expectNoKey();
@@ -613,7 +613,7 @@ describe('naming on the Partners screen', () => {
 
   test('renames a partner and takes its description away, from the name and description it reads', async () => {
     const writes = renderWriting('partners');
-    await rowIn('Partners', 'Initech').getByRole('button', { name: 'Edit' }).click();
+    await rowIn('Parties', 'Initech').getByRole('button', { name: 'Edit' }).click();
     await opened(dialog());
     await expect.element(page.getByRole('dialog', { name: 'Edit Initech' })).toBeVisible();
     await expect.element(dialog().getByLabelText('Name', { exact: true })).toHaveValue('Initech');
@@ -627,7 +627,7 @@ describe('naming on the Partners screen', () => {
 
   test('keeps Save off while the name is empty or longer than 100 characters', async () => {
     renderWriting('partners');
-    await page.getByRole('button', { name: 'New partner' }).click();
+    await page.getByRole('button', { name: 'New party' }).click();
     await opened(dialog());
     await expect.element(inDialog('Create')).toBeDisabled();
     await dialog().getByLabelText('Name', { exact: true }).fill('x'.repeat(101));
@@ -637,7 +637,7 @@ describe('naming on the Partners screen', () => {
 
   test('says in its own words, by name, that a name is taken, and keeps the dialog open', async () => {
     const writes = renderWriting('partners', { refusals: [refusal(409, 'name-taken', 'The name Globex is taken.', { values: { kind: 'partner', name: 'Globex' } })] });
-    await page.getByRole('button', { name: 'New partner' }).click();
+    await page.getByRole('button', { name: 'New party' }).click();
     await opened(dialog());
     await dialog().getByLabelText('Name', { exact: true }).fill('globex');
     await inDialog('Create').click();
@@ -647,11 +647,11 @@ describe('naming on the Partners screen', () => {
     expectNoKey();
   });
 
-  test('keeps New partner and Edit off, saying which role they need, for someone who may not write partners', async () => {
+  test('keeps New party and Edit off, saying which role they need, for someone who may not write partners', async () => {
     renderWriting('partners', { me: READER });
-    await expect.element(rowIn('Partners', 'Initech')).toBeVisible();
-    await expect.element(page.getByRole('button', { name: 'New partner' })).toBeDisabled();
-    await expect.element(rowIn('Partners', 'Initech').getByRole('button', { name: 'Edit' })).toBeDisabled();
+    await expect.element(rowIn('Parties', 'Initech')).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'New party' })).toBeDisabled();
+    await expect.element(rowIn('Parties', 'Initech').getByRole('button', { name: 'Edit' })).toBeDisabled();
   });
 });
 
@@ -664,7 +664,7 @@ describe('naming on a system’s tab', () => {
     await expect.element(page.getByRole('dialog', { name: 'Edit ERP (Globex)' })).toBeVisible();
     await dialog().getByLabelText('Name', { exact: true }).fill('Globex ERP');
     await dialog().getByLabelText('Description', { exact: true }).fill('Their ERP');
-    await chooseOption(dialog().getByRole('combobox', { name: 'Partner' }), 'Initech');
+    await chooseOption(dialog().getByRole('combobox', { name: 'Party' }), 'Initech');
     await inDialog('Save').click();
     await expect.element(dialog()).not.toBeInTheDocument();
     expect(writes).toEqual([['name', 'system', 'globex-erp', { expect: 'e1', name: 'Globex ERP', description: 'Their ERP', partner: 'initech' }]]);
@@ -681,12 +681,12 @@ describe('naming on a system’s tab', () => {
     expect(writes).toEqual([['name', 'system', 'billing', { expect: 'e1', name: 'Billing (SAP)', description: null }]]);
   });
 
-  test('takes a system out of its partner with No partner', async () => {
+  test('takes a system out of its partner with No party', async () => {
     const writes = renderWriting('systems');
     await openSystem('ERP', 'Globex');
     await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
     await opened(dialog());
-    await chooseOption(dialog().getByRole('combobox', { name: 'Partner' }), 'No partner');
+    await chooseOption(dialog().getByRole('combobox', { name: 'Party' }), 'No party');
     await inDialog('Save').click();
     await expect.element(dialog()).not.toBeInTheDocument();
     expect(writes).toEqual([['name', 'system', 'globex-erp', { expect: 'e1', name: 'ERP', description: null, partner: null }]]);
@@ -697,9 +697,9 @@ describe('naming on a system’s tab', () => {
     await openSystem('ERP', 'ACME Corporation');
     await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
     await opened(dialog());
-    await expect.element(dialog().getByRole('combobox', { name: 'Partner' })).toBeDisabled();
+    await expect.element(dialog().getByRole('combobox', { name: 'Party' })).toBeDisabled();
     await expect
-      .element(dialog().getByText('Deployed flows use this system, so it keeps its partner while they are deployed: Invoices to the partner and Invoice files'))
+      .element(dialog().getByText('Deployed flows use this system, so it keeps its party while they are deployed: Invoices to the partner and Invoice files'))
       .toBeVisible();
     await dialog().getByLabelText('Name', { exact: true }).fill('ERP 2');
     await inDialog('Save').click();
@@ -715,10 +715,10 @@ describe('naming on a system’s tab', () => {
     await openSystem('ERP', 'Globex');
     await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
     await opened(dialog());
-    await chooseOption(dialog().getByRole('combobox', { name: 'Partner' }), 'ACME Corporation');
+    await chooseOption(dialog().getByRole('combobox', { name: 'Party' }), 'ACME Corporation');
     await inDialog('Save').click();
     await expect
-      .element(dialog().getByText('Deployed flows use this system, so it keeps its partner while they are deployed: Invoice files and Removed flow'))
+      .element(dialog().getByText('Deployed flows use this system, so it keeps its party while they are deployed: Invoice files and Removed flow'))
       .toBeVisible();
     expect(writes).toHaveLength(1);
     expectNoKey();
@@ -744,7 +744,7 @@ describe('naming on a system’s tab', () => {
     await rowIn('Connections', 'Archive').getByRole('button', { name: 'Edit' }).click();
     await opened(dialog());
     await expect.element(page.getByRole('dialog', { name: 'Edit Billing › Archive' })).toBeVisible();
-    await expect.element(dialog().getByRole('combobox', { name: 'Partner' })).not.toBeInTheDocument();
+    await expect.element(dialog().getByRole('combobox', { name: 'Party' })).not.toBeInTheDocument();
     await dialog().getByLabelText('Name', { exact: true }).fill('Archive (10 years)');
     await dialog().getByLabelText('Description', { exact: true }).fill('Invoices kept for ten years');
     await inDialog('Save').click();
@@ -772,10 +772,10 @@ describe('naming on a system’s tab', () => {
     await openSystem('Not set in this environment');
     await page.getByRole('button', { name: 'Create', exact: true }).first().click();
     await opened(dialog());
-    await expect.element(dialog().getByText('No partner', { exact: true })).toBeVisible();
+    await expect.element(dialog().getByText('No party', { exact: true })).toBeVisible();
     await dialog().getByLabelText('Name', { exact: true }).fill('People directory');
     await dialog().getByLabelText('Instance name', { exact: true }).fill('LDAP-DEV');
-    await chooseOption(dialog().getByRole('combobox', { name: 'Partner' }), 'Initech');
+    await chooseOption(dialog().getByRole('combobox', { name: 'Party' }), 'Initech');
     await inDialog('Create').click();
     await expect.element(dialog()).not.toBeInTheDocument();
     expect(writes).toEqual([['save', 'system', 'people-dir', { expect: 'e1', name: 'People directory', instanceName: 'LDAP-DEV', partner: 'initech' }]]);

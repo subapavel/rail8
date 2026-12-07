@@ -1,6 +1,6 @@
 # Quickstart: run Rail8 and its UI on your machine
 
-One node with its Postgres and a partner echo in Docker, and the UI in your browser, all from one terminal. The demo
+One node with its Postgres and a party echo in Docker, and the UI in your browser, all from one terminal. The demo
 package (`examples/demo`) is deployed to the node, an invoice is sent in and found in the UI. Commands run from the
 repository root.
 
@@ -48,17 +48,17 @@ days, then an administrator issues `deploy` a new one in **Users** (New token…
 is new each time you start the node, and the password and the token are made by the node. `bootstrap` makes the two
 accounts once: a second run is refused (`the name owner is taken`).
 
-The demo's systems are in `examples/demo/systems/`: the partners' ERPs `acme/erp` and `globex/erp`, and our `billing`, each
+The demo's systems are in `examples/demo/systems/`: the parties' ERPs `acme/erp` and `globex/erp`, and our `billing`, each
 with its connections. A flow of `schemaVersion: 2`, such as `sftp-invoice`, names a connection by its key, such as
 `acme/erp/rest`, and the environment the node runs in holds where that connection is and how it logs in. The deploy
 refuses a flow whose connection the environment does not set, so `deploy/quickstart/configure` sets the quickstart's first:
-it imports `deploy/quickstart/config/`, a file per connection and per system (the partners at the echo,
+it imports `deploy/quickstart/config/`, a file per connection and per system (the parties at the echo,
 `http://localhost:8090`; `billing/sftp` at the stack's SFTP server, its password and host key as `secret://` references to
 the two secrets below; the instance names `ACME-ERP-DEV`, `GLOBEX-ERP-DEV` and `BILLING-DEV`), and puts each in force. A
 second run puts nothing in force that is already. The UI's **Systems** screen, under Configure, lists the three systems
-with their partners and instance names; a system opens to its connections, each with its type and whether it is set,
+with their parties and instance names; a system opens to its connections, each with its type and whether it is set,
 mocked, stopped or missing in this environment, never a value, and **Where used** lists the flows that use it.
-**Partners**, beside it, lists `acme` and `globex` with their systems. The screens do not edit yet: to change the quickstart's
+**Parties**, beside it, lists `acme` and `globex` with their systems. The screens do not edit yet: to change the quickstart's
 environment, change a file there and run the script again, or use `bin/rail8 config` (`bin/rail8 help`).
 `--role connection-administrator --role secret-administrator` gives `deploy` the two roles the script needs, so that each activation also consents to where a connection sends its
 secrets. That is the quickstart's shortcut: outside it, an administrator gives these roles to an account on purpose, in
@@ -296,7 +296,7 @@ curl -X POST --data-binary @examples/demo/fixtures/sample-invoice.xml -H 'Conten
 ```
 
 The flow validates the invoice, keys it by `invoiceId`, routes it by currency, maps it with XSLT and sends it to the
-partner; the partner's answer is the reply, the invoice as mapped: `<PartnerInvoice number="4711" currency="CZK">…`.
+party; the party's answer is the reply, the invoice as mapped: `<PartnerInvoice number="4711" currency="CZK">…`.
 
 In the UI open **Messages**. It opens on the messages of the last hour, newest first: the invoice is the top row, with
 its start, the flow `demo/invoice-sync`, the status Completed, its duration and its business key `invoiceId=4711`.
@@ -354,7 +354,7 @@ partner.
 curl -X POST --data-binary @examples/demo/fixtures/sample-order.json -H 'Content-Type: application/json' localhost:8080/http/order
 ```
 
-The reply is the partner's echo of what it was sent: `{"orderId":42,"customer":"Acme Corp","total":50}`. In the UI's
+The reply is the party's echo of what it was sent: `{"orderId":42,"customer":"Acme Corp","total":50}`. In the UI's
 **Messages** the order is the top row of the flow `demo/order-partner`, the flow it called, and the row below it is the
 order of `demo/order-jq`. Choose the flow `demo/order-jq` and open the message:
 its timeline lists the steps `ingress`, `pick` and `partner`, and the payload `pick` recorded is that JSON. The same

@@ -5,7 +5,7 @@
   "http.field.timeoutMs.label": "Časový limit (ms)",
   "http.field.timeoutMs.help": "Jak dlouho smí požadavek trvat, v milisekundách, včetně čekání na spojení.",
   "http.field.poolSize.label": "Velikost poolu",
-  "http.field.poolSize.help": "Kolik spojení k partnerovi se nejvýše drží otevřených.",
+  "http.field.poolSize.help": "Kolik spojení k protistraně se nejvýše drží otevřených.",
   "http.field.address.label": "Adresa",
   "http.field.address.help": "Cesta pod předponou adaptéru na portu HTTP uzlu, kterou volá Sender, například /orders; musí se shodovat přesně.",
   "http.field.path.label": "Cesta",

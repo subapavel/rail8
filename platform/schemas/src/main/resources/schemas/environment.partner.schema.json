@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:rail8:schema:environment.partner:1",
-  "title": "Rail8 partner of an environment, schemaVersion 1 (draft — review at hand-over)",
-  "description": "One partner of an environment's configuration, as its export writes it and its import reads it, in a folder that is not a package, at partner/<key>.yaml: its name for people, 1 to 100 characters, and its description. It holds no state: no revision, version, token, date, author or draft.",
+  "title": "Rail8 party of an environment, schemaVersion 1 (draft — review at hand-over)",
+  "description": "One party of an environment's configuration, as its export writes it and its import reads it, in a folder that is not a package, at partner/<key>.yaml: its name for people, 1 to 100 characters, and its description. It holds no state: no revision, version, token, date, author or draft.",
   "type": "object",
   "required": [
     "schemaVersion",

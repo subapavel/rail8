@@ -15,7 +15,7 @@ from the header `X-Rail8-Actor`.
 
 ## Rules
 
-- A user is a person or a machine that uses the UI, the command line or the admin API. A partner that sends messages is
+- A user is a person or a machine that uses the UI, the command line or the admin API. A party that sends messages is
   not a user: that is the security of an adapter. A sending system proves itself with a credential of its own, which
   never logs in to the UI or the admin API (`docs/WHO-MAY-SEND.md`).
 - Accounts are Rail8's own: a name and a password in Postgres. An administrator creates them and resets a forgotten
@@ -51,7 +51,7 @@ from the header `X-Rail8-Actor`.
 | Message bodies | `message-bodies` | both | sees and downloads a message's body after each step |
 | Secret administrator | `secret-administrator` | both | creates, overwrites and deletes secrets (the secret store, designed apart). Consents that a secret may be sent where a draft of a connection sends it |
 | Connection administrator | `connection-administrator` | both | the configuration of the environment (`docs/ENVIRONMENT-CONFIGURATION.md`): systems in the environment, the values of connections, credentials, instance names, technical identifiers, the switch of mocks |
-| Partner administrator | `partner-administrator` | both | partner profiles, business identifiers, agreements, API products, subscriptions, number sequences (`docs/ENVIRONMENT-CONFIGURATION.md`). Until the first of them is built, it creates, names and removes the partners, reads the configuration and imports its partners |
+| Party administrator | `partner-administrator` | both | party profiles, business identifiers, agreements, API products, subscriptions, number sequences (`docs/ENVIRONMENT-CONFIGURATION.md`). Until the first of them is built, it creates, names and removes the parties, reads the configuration and imports its parties |
 | Message sender | `message-sender` | both | planned (`docs/WHO-MAY-SEND.md`): sends a test message to a flow on the node's HTTP port, with the user's name and a personal token as the password of basic authentication |
 
 An administrator does not hold the message bodies role unless it is assigned. Assigning it to oneself is allowed and is
@@ -64,9 +64,9 @@ needs a person logged in, and whether the emergency key may do it. A test compar
 
 The configuration of an environment (`docs/ENVIRONMENT-CONFIGURATION.md`) has `config.read`, `config.connections`,
 `config.run`, `config.consent`, `config.import` and `config.partners`, and grants `secret.list` to the connection administrator and the
-partner administrator too, so a form picks a secret by name and kind. `config.import` is the import's door: a dry run of
+party administrator too, so a form picks a secret by name and kind. `config.import` is the import's door: a dry run of
 files and their write. The import writes a kind's objects only for a caller who also holds its write: connections and systems
-for `config.connections`, partners for `config.partners`, the partner administrator's. An activation by a caller that also holds `config.consent` consents by the same act.
+for `config.connections`, parties for `config.partners`, the party administrator's. An activation by a caller that also holds `config.consent` consents by the same act.
 
 The entry of a message (`docs/WHO-MAY-SEND.md`) adds `message.send`, granted by the message sender: a token may do it,
 the emergency key may not. It joins this table, and the enum, when it is built.
@@ -80,7 +80,7 @@ the emergency key may not. It joins this table, and the enum, when it is built.
 | `work.release` | `POST /admin/work/{seq}/release` | operator |
 | `work.discard` | `POST /admin/work/{seq}/discard` | operator |
 | `deployment.read` | `GET /admin/packages`, `/admin/pool/packages`, `/admin/nodes`, `/admin/flows`, `/admin/flows/{flow}/cpu`, `/admin/targets`, `/admin/components`, `/admin/components/{scheme}/texts/{language}`, `/admin/steps`, `/admin/modules` | developer, operator |
-| `deployment.uses` | `GET /admin/systems`: the deployed systems and connections, the flows that use them, and their partners; `GET /admin/components`, `/admin/components/{scheme}/texts/{language}`: the adapters with their forms and titles, and their translations, never a value | developer, operator, connection-administrator, partner-administrator |
+| `deployment.uses` | `GET /admin/systems`: the deployed systems and connections, the flows that use them, and their parties; `GET /admin/components`, `/admin/components/{scheme}/texts/{language}`: the adapters with their forms and titles, and their translations, never a value | developer, operator, connection-administrator, partner-administrator |
 | `package.deploy` | `POST /admin/deploy`, the check (`?check=true`) and the deploy alike | developer |
 | `package.undeploy` | `DELETE /admin/packages/{name}` | developer |
 | `module.call` | `GET`, `POST /admin/modules/{plugin}/{path}` | developer |
@@ -101,11 +101,11 @@ the emergency key may not. It joins this table, and the enum, when it is built.
 | `secret.write` | `POST /admin/secrets`, `POST /admin/secrets/{name}`: the create and the overwrite | secret-administrator |
 | `secret.delete` | `DELETE /admin/secrets/{name}` | secret-administrator |
 | `config.read` | `GET /admin/config`, `/admin/config/connections`, `/admin/config/connections/{key}`, `/admin/config/connections/{key}/-/history`, `/admin/config/systems`, `/admin/config/systems/{key}`, `/admin/config/systems/{key}/-/history`, `/admin/config/partners`, `/admin/config/partners/{key}`, `/admin/config/partners/{key}/-/history`, `/admin/config/export` | developer, operator, connection-administrator, partner-administrator, secret-administrator |
-| `config.connections` | `POST /admin/config/-/mocks`, `/admin/config/connections/-/create`, `/admin/config/connections/{key}/-/save`, `/admin/config/connections/{key}/-/name`, `/admin/config/connections/{key}/-/discard`, `/admin/config/connections/{key}/-/activate`, `/admin/config/systems/-/create`, `/admin/config/systems/{key}/-/save`, `/admin/config/systems/{key}/-/name`, `/admin/config/systems/{key}/-/discard`, `/admin/config/systems/{key}/-/activate`: a system's name, description and partner, its move included | connection-administrator |
+| `config.connections` | `POST /admin/config/-/mocks`, `/admin/config/connections/-/create`, `/admin/config/connections/{key}/-/save`, `/admin/config/connections/{key}/-/name`, `/admin/config/connections/{key}/-/discard`, `/admin/config/connections/{key}/-/activate`, `/admin/config/systems/-/create`, `/admin/config/systems/{key}/-/save`, `/admin/config/systems/{key}/-/name`, `/admin/config/systems/{key}/-/discard`, `/admin/config/systems/{key}/-/activate`: a system's name, description and party, its move included | connection-administrator |
 | `config.run` | `POST /admin/config/connections/{key}/-/stop`, `/admin/config/connections/{key}/-/start` | operator, connection-administrator |
 | `config.consent` | `POST /admin/config/connections/{key}/-/consent`: a consent and its withdrawal | secret-administrator |
 | `config.import` | `POST /admin/config/import` | connection-administrator, partner-administrator |
-| `config.partners` | `POST /admin/config/partners/-/create`, `/admin/config/partners/{key}/-/name`, `/admin/config/partners/{key}/-/remove`: a partner's create, its name and description, and its removal | partner-administrator |
+| `config.partners` | `POST /admin/config/partners/-/create`, `/admin/config/partners/{key}/-/name`, `/admin/config/partners/{key}/-/remove`: a party's create, its name and description, and its removal | partner-administrator |
 | `self.read` | `GET /admin/me` | every caller, the key included |
 | `self.password` | `POST /admin/me/password` | a person logged in |
 | `self.logout` | `POST /admin/me/logout` | a session |

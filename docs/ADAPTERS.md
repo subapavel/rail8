@@ -66,7 +66,7 @@ adapter's companion object; in Groovy the classes are `@CompileStatic`, and sinc
 
 It builds and passes the contract suite as written; it speaks HTTP. The comments marked `HTTP:` in `AcmeAdapter.java` are
 where your protocol goes. The rest is what every adapter keeps: a message arrives before any byte of it is read, its answer
-comes from the flow's acknowledgement alone, the message id goes to the partner, a send is cut at its deadline, and a stop
+comes from the flow's acknowledgement alone, the message id goes to the party, a send is cut at its deadline, and a stop
 waits for the messages it delivered. Then change the forms to your fields, and the package's endpoint files with them.
 
 ## One adapter, its description and its forms
@@ -96,8 +96,8 @@ static final Description DESCRIPTION = Description.of(TYPE, Adapter.API)
   `CONNECTION` over one lasting connection on one node at a time, `ROUNDS` in rounds on a schedule the platform owns.
   `.presents(..)` names the credentials its callers present (`CredentialKind`: `BASIC`, `API_KEY`, `CERTIFICATE`,
   `OAUTH2`); none by default.
-- **The send side**, for an adapter that implements `Sends`. `.target(url)` names the connection field of the partner's
-  URL (or `.target(scheme, host, port)` its host and port), by which the platform limits the sends to one partner;
+- **The send side**, for an adapter that implements `Sends`. `.target(url)` names the connection field of the party's
+  URL (or `.target(scheme, host, port)` its host and port), by which the platform limits the sends to one party;
   `.logins(..)` names how the adapter logs in to it.
 - **The exchange** of each side: `ONE_WAY` (the message only), `REQUEST_REPLY` (a request and its reply) or `BOTH`.
 
@@ -201,7 +201,7 @@ when the endpoint leaves it out; `get` on such a field throws, so the compiler a
 
 `Send` is a function, `(out, use, message) -> Future<Envelope>`, run on the message's virtual thread for each send:
 
-- `out` is the message to send: its id (also in the header `x-message-id`, which the partner should get), its headers and
+- `out` is the message to send: its id (also in the header `x-message-id`, which the party should get), its headers and
   its body, which `out.body().open()` streams from the blob store afresh each time it is called;
 - `use` is the flow's use of the connection: the flow and step that send, the flow form's values (`use.get`, `use.find`)
   and the reply's limit;
@@ -214,15 +214,15 @@ if (status == 204) return ended.map(none -> message.sent(out.headers(), out.prop
 if (status / 100 == 2) return message.reply(headers(res.headers()), out.props(), out.keys(), res);
 ```
 
-**Sent or reply.** `message.sent(..)` ends a send whose partner took the message one way: the outcome is the message
-itself, which goes on to the next step as it was. `message.reply(..)` ends one whose partner answered: the node streams
+**Sent or reply.** `message.sent(..)` ends a send whose party took the message one way: the outcome is the message
+itself, which goes on to the next step as it was. `message.reply(..)` ends one whose party answered: the node streams
 the reply's body into the blob store under the message's next key, within the reply's limit, and the reply goes on as the
 next step's message. The send side's exchange says which of the two the adapter may use (`BOTH` for either). A send ends
 once: a second call, or a call after the send's future settled, fails.
 
-**A refusal** fails the future with a `NackException`, retryable (the partner is busy or down) or final (the message is
+**A refusal** fails the future with a `NackException`, retryable (the party is busy or down) or final (the message is
 wrong for it). Any other failure counts as retryable. Its reason names what failed and where, such as `HTTP 500 from
-partner`, and never the partner's answer: the reason is logged and shown to every operator, while the answer may hold what
+party`, and never the party's answer: the reason is logged and shown to every operator, while the answer may hold what
 only the message's readers may see.
 
 **Phrases.** A reason a screen can translate is a phrase: a code, an English template with `{name}` placeholders, and the
@@ -329,7 +329,7 @@ node. The cases of a side the adapter does not declare are skipped.
 
 Every adapter ships a mock that passes the same suite: `AcmeMockContractTest` runs it over
 `new InMemoryAdapter(AcmeAdapter.DESCRIPTION, HttpIngress.ADDRESS, AcmeAdapter.URL)`, the testkit's in-memory adapter under
-the adapter's own description, its inputs listening on their address and its connections sending to a partner in memory
+the adapter's own description, its inputs listening on their address and its connections sending to a party in memory
 named by their URL. Change the two fields to the ones that name your input and your partner.
 
 What the suite checks:
@@ -342,8 +342,8 @@ What the suite checks:
   the flow's answer; each kind of credential the side presents arrives as that kind; an arrival delivers once; a body over
   the limit is not taken, while a failure of the flow's own stays the flow's; a stop refuses new callers, waits for the
   answers it owes and delivers nothing late; a break is reported once;
-- the send side: a build sends nothing; each send reaches the partner with its message id and its body; with no time left
-  nothing reaches the partner, and a send still open at its deadline is cut and fails retryably; a reply lands under the
+- the send side: a build sends nothing; each send reaches the party with its message id and its body; with no time left
+  nothing reaches the party, and a send still open at its deadline is cut and fails retryably; a reply lands under the
   next key of its attempt and within its limit; a send ends with one `sent` or one `reply`, as its side allows; the part
   closes once, after its sends and its `prepare()`.
 
@@ -359,7 +359,7 @@ bin/run-adapter ~/acme-adapter
 It builds the adapter's jar, starts an empty Postgres of its own in Docker, starts a node with the adapter's
 `target/plugin` as its plugins (admin API on `127.0.0.1:18081`, with an emergency key and a secret store's key made for
 the run, as `openssl` makes it), makes the node's first users with `rail8 bootstrap`, deploys `package/` as the adapter's
-`HEAD` commit holds it (the node reads the folder's repository, with `RAIL8_GIT_PATH=package`), starts a partner that
+`HEAD` commit holds it (the node reads the folder's repository, with `RAIL8_GIT_PATH=package`), starts a party that
 answers every request with the body it was sent on `127.0.0.1:18091`, and runs the UI on **http://localhost:5173**. The UI
 needs no login: it runs as the technical account `deploy`, which the script gives the roles `operator` and
 `message-bodies` so that Messages reads what the node stored. Its token is in `target/run-adapter/token`. The node's HTTP
@@ -375,7 +375,7 @@ the quickstart's node may keep running, its UI may not.
   curl -X POST --data-binary @$HOME/acme-adapter/package/fixtures/order.xml -H 'Content-Type: application/xml' localhost:18090/acme/orders
   ```
 
-  The flow keys the order by its id and sends it through the connection `partner` to the partner, whose answer is the
+  The flow keys the order by its id and sends it through the connection `partner` to the party, whose answer is the
   reply: `<Order><Id>7</Id></Order>`.
 - **Messages** finds it: key name `orderId`, value `7`. Its timeline shows the steps `ingress`, `orderId` and `partner`.
 
