@@ -101,13 +101,7 @@ public final class Description {
      * which is malformed. Never throws.
      */
     public Phrase say(String code, Object... nameArgPairs) {
-        String template;
-        try {
-            template = phrases.get(code);
-        } catch (RuntimeException noTemplate) {
-            template = null;
-        }
-        return Phrase.of(code, template, nameArgPairs);
+        return Phrase.of(code, phrases.get(code), nameArgPairs);
     }
 
     @Override
