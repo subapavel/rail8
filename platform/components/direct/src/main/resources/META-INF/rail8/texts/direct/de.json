@@ -9,7 +9,7 @@
   "direct.phrase.deadline-passed": "Frist abgelaufen: Nachricht {message} nicht gesendet",
   "direct.phrase.not-served": "kein Flow bedient die direkte Adresse {address}",
   "direct.phrase.call-cut": "Frist abgelaufen: der Aufruf wurde abgebrochen",
-  "direct.phrase.body-too-large": "ein Inhalt von {size} Bytes liegt über den {max} Bytes, die der Flow {flow} annimmt",
+  "direct.phrase.body-too-large": "ein Body von {size} Bytes liegt über den {max} Bytes, die der Flow {flow} annimmt",
   "direct.phrase.callee-nacked": "Nachricht {message} des aufgerufenen Flows: {reason}",
   "direct.phrase.callee-failed": "Nachricht {message} des aufgerufenen Flows ist fehlgeschlagen: {failure}"
 }
