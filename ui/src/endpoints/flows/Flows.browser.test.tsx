@@ -349,6 +349,38 @@ describe('Flows', () => {
     await expect.element(canvas().getByRole('button', { name: 'Inspect order-in' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('chooses the step it is opened at again while its tab is open, keeping an unsaved edit', async () => {
+    const flows = fakeFlows();
+    const at = (step: string) => flowTab(flows, fakeEndpoints(), 'demo/flows/invoice.yaml', 'invoice', step);
+    const start: Screen = {
+      id: 'start',
+      title: 'Start',
+      render: (open) => (
+        <>
+          <button type="button" onClick={() => open(at('partner'))}>At partner</button>
+          <button type="button" onClick={() => open(at('validate'))}>At validate</button>
+        </>
+      ),
+    };
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    root.render(<Shell screens={[start]} start="start" />);
+    await button('At partner').click();
+    await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('aria-pressed', 'true');
+    await button('Edit').click();
+    await page.getByRole('tab', { name: 'Step', exact: true }).click();
+    await page.getByLabelText('Name', { exact: true }).fill('partner-out');
+    await expect.element(canvas().getByRole('button', { name: 'Inspect partner-out' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Start', exact: true }).click();
+    await button('At validate').click();
+    await expect.element(canvas().getByRole('button', { name: 'Inspect validate' })).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(page.getByRole('heading', { name: 'validate', level: 2 })).toBeVisible();
+    // the edit is still there, unsaved
+    await expect.element(canvas().getByRole('button', { name: 'Inspect partner-out' })).toBeVisible();
+    await expect.element(button('Undo')).toBeEnabled();
+  });
+
   test('finds the receiver of an unconditional delivery by its endpoint name', async () => {
     render(fakeFlows());
     await button('order').click();

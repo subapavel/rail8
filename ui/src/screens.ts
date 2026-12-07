@@ -23,6 +23,12 @@ export interface Screen {
   /** The action of the admin API the screen needs, such as `message.read`; a caller who may not do it cannot open it. */
   action?: string;
   render: (open: (screen: Screen) => void) => ReactNode;
+  /**
+   * Told, while the screen's tab is open, of a newer screen of the same id that is opened again, such as a flow's tab
+   * opened at another step: the tab shows what it already shows, and the hook takes from `newer` what it adds. Without
+   * it the tab is shown as it is.
+   */
+  reopen?: (newer: Screen) => void;
   unsaved?: () => UnsavedChanges | null;
   /**
    * The tab that shows part of what the screen shows, for a link from another screen, such as Home: the screen narrowed
