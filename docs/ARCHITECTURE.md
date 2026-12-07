@@ -1400,9 +1400,12 @@ language.
 The Messages screen opens on the list of recent messages, newest first, a page at a time: each row has
 the message's id, start, flow, status (completed, failed, running or cancelled), duration and business keys,
 and its id opens the message in a tab of its own, as does an id typed in the list's corner. In the search
-form above the list, the time range (the last 15 minutes, hour, 24 hours or 7 days; the last hour when it
-opens), the flow and the status apply as soon as they are chosen; a business key (name and value) applies
-with Search, which also reads the list again up to now, as Refresh does; Reset goes back to the last hour of every flow. Under the list's title, a strip counts the messages
+form above the list, the time range (the last 15 minutes, hour, 24 hours or 7 days, or an interval between
+two dates and times in UTC, at most 31 days long, which its picker says and enforces; the last hour when it
+opens), the flow and the status apply as soon as they are chosen, an interval once both its ends are; a
+business key (name and value) applies with Search, which also reads the list again up to now, as Refresh
+does, while an interval stays where it was chosen; Reset goes back to the last hour of every flow. Under the
+list's title, a strip counts the messages
 the list shows under its whole filter but the status, in each status, read from
 `GET /admin/message-status-counts`; when the node counted only the newest of them, every number reads "at
 least" (`≥`) and a line names how many were counted and when the oldest of them arrived. A node that ended
