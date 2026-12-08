@@ -1,6 +1,6 @@
 import { edit, EditRefused, follow, type Op } from './edit';
 import { STEP_KEYS, PROCESS_NAME } from './steps';
-import { freshId, isStepId, randomDraw, type Draw } from './stepIds';
+import { freshId, idsOf, randomDraw, type Draw } from './stepIds';
 import { currentLanguage, textsIn, type Texts } from '../../language';
 import type { FlowContext, FlowNode, FlowView, Path } from './types';
 
@@ -50,22 +50,7 @@ function stepValue(id: string | undefined, type: string, settings: Record<string
  * Every other id stays. None when every step has its own id.
  */
 export function repairIds(flow: Record<string, unknown>, draw: Draw = randomDraw): Op[] {
-  const lists: string[][] = [];
-  for (const key of Object.keys(flow)) {
-    if (key === 'steps') lists.push(['steps']);
-    if (key === 'processes' && isRecord(flow.processes)) for (const name of Object.keys(flow.processes)) lists.push(['processes', name, 'steps']);
-  }
-  const taken = new Set<string>();
-  const needing: Path[] = [];
-  for (const list of lists) {
-    const items = valueAt(flow, list);
-    if (!Array.isArray(items)) continue;
-    items.forEach((item, i) => {
-      if (!isRecord(item)) return;
-      if (isStepId(item.id) && !taken.has(item.id)) taken.add(item.id);
-      else needing.push([...list, i, 'id']);
-    });
-  }
+  const { taken, needing } = idsOf(flow);
   return needing.map((path) => {
     const id = freshId(taken, draw);
     taken.add(id);

@@ -195,10 +195,11 @@ public final class Runs {
     static Stage guard(Stage stage, StepConfig step) {
         Objects.requireNonNull(stage, "stage");
         Objects.requireNonNull(step, "step");
+        String name = step.name();
         return (e, rest) -> {
             Run run = current();
             if (run == null) return stage.apply(e, rest);
-            Why before = run.at(step.name());
+            Why before = run.at(name);
             if (before != null) throw new RunStoppedException(before, null);
             try {
                 return stage.apply(e, rest);

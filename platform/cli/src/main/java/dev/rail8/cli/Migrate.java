@@ -192,20 +192,26 @@ final class Migrate {
         map.keySet().stream().filter(id -> !pkg.endpointIds().contains(id))
                 .forEach(id -> problems.add("the map of systems names the endpoint '" + id + "', which the package has not"));
         Map<String, String> flowTexts = new TreeMap<>();
+        Map<String, String> idTexts = new TreeMap<>();
         Map<String, String> kept = new TreeMap<>();
         Set<String> moved = new TreeSet<>();
         for (String id : pkg.flowIds()) {
             JsonObject flow = pkg.flows().get(id);
-            if (Package.schemaVersion(flow) != 1) continue;
             Path file = pkg.flowFile(id);
             String path = dir.relativize(file).toString().replace('\\', '/');
-            Optional<String> why = computed(flow);
-            uses(flow);   // a kept flow's endpoints get their systems too, ready for its move
-            if (why.isPresent()) kept.put(path, why.get());
-            else {
-                flowTexts.put(path, flowText(path, Files.readString(file), flow));
-                moved.add(id);
+            String text = Files.readString(file);
+            if (Package.schemaVersion(flow) == 1) {
+                Optional<String> why = computed(flow);
+                uses(flow);   // a kept flow's endpoints get their systems too, ready for its move
+                if (why.isPresent()) kept.put(path, why.get());
+                else {
+                    text = flowText(path, text, flow);
+                    moved.add(id);
+                }
             }
+            String given = withIds(text, source);
+            if (moved.contains(id)) flowTexts.put(path, given);
+            else if (!given.equals(text)) idTexts.put(path, given);
         }
         Map<String, String> testTexts = new TreeMap<>();
         for (Package.Artifact a : pkg.artifacts()) {
@@ -221,6 +227,7 @@ final class Migrate {
         }
         for (Map.Entry<String, String> e : flowTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": schemaVersion 2");
         for (Map.Entry<String, String> e : testTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": schemaVersion 2");
+        for (Map.Entry<String, String> e : idTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": an id for each step");
         kept.forEach((path, why) -> out.println("kept " + path + " at schemaVersion 1: " + why));
         for (Map.Entry<String, SortedMap<String, String>> folder : folders.entrySet()) {
             for (Map.Entry<String, String> file : folder.getValue().entrySet()) {
@@ -396,20 +403,9 @@ final class Migrate {
                     .forEach(k -> problems.add(path + ": from." + k + " is not moved: a sender of schemaVersion 2 takes adapter, connection, settings and schedule"));
             edits.mapping((MappingNode) from, entries);
         }
-        Set<String> taken = new TreeSet<>();
-        for (Node steps : stepLists(root)) {
-            for (Node step : ((SequenceNode) steps).getValue()) {
-                if (step instanceof MappingNode m && value(m, "id") instanceof ScalarNode id) taken.add(id.getValue());
-            }
-        }
         for (Node steps : stepLists(root)) {
             for (Node step : ((SequenceNode) steps).getValue()) {
                 MappingNode m = (MappingNode) step;
-                if (value(m, "id") == null) {
-                    String id = StepIds.fresh(taken, source);
-                    taken.add(id);
-                    edits.id(m, id);
-                }
                 if (!(value(m, "type") instanceof ScalarNode t) || !t.getValue().equals("to")) continue;
                 for (NodeTuple tuple : m.getValue()) {
                     if (!((ScalarNode) tuple.getKeyNode()).getValue().equals("endpoint")) continue;
@@ -418,6 +414,30 @@ final class Migrate {
                     if (receiver == null) problems.add(path + ": a step names the endpoint '" + id + "', which cannot be moved");
                     else edits.tuple(m, tuple, use(receiver, true));
                 }
+            }
+        }
+        return edits.apply();
+    }
+
+    /**
+     * {@code text}, a flow file's, with an id from {@link StepIds#fresh} drawn from {@code source} after the {@code type} of each step
+     * of its lists that has none, unique in the file; every other line kept. The same text when every step has an id.
+     */
+    static String withIds(String text, IntUnaryOperator source) {
+        MappingNode root = (MappingNode) new Yaml().compose(new StringReader(text));
+        Set<String> taken = new TreeSet<>();
+        for (Node steps : stepLists(root)) {
+            for (Node step : ((SequenceNode) steps).getValue()) {
+                if (step instanceof MappingNode m && value(m, "id") instanceof ScalarNode id) taken.add(id.getValue());
+            }
+        }
+        Edits edits = new Edits(text);
+        for (Node steps : stepLists(root)) {
+            for (Node step : ((SequenceNode) steps).getValue()) {
+                if (!(step instanceof MappingNode m) || value(m, "id") != null) continue;
+                String id = StepIds.fresh(taken, source);
+                taken.add(id);
+                edits.id(m, id);
             }
         }
         return edits.apply();

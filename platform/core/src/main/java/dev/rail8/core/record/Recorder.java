@@ -103,6 +103,7 @@ public final class Recorder {
         Objects.requireNonNull(step, "step");
         Objects.requireNonNull(policy, "policy");
         if (policy.level() == RecordingPolicy.Level.OFF) return stage;
+        String name = step.name();
         return (e, rest) -> {
             Instant started = clock.instant();
             long cpu0 = meter.cpuNanos();
@@ -113,7 +114,7 @@ public final class Recorder {
                 result = lines.during(() -> stage.apply(e, out -> {
                     if (!handedOn[0]) {
                         handedOn[0] = true;
-                        if (policy.records(step.index(), last, Snapshot.Outcome.OK)) record(out, step, Snapshot.Outcome.OK, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                        if (policy.records(step.index(), last, Snapshot.Outcome.OK)) record(out, step, name, Snapshot.Outcome.OK, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
                         else lines.seal();
                     }
                     return rest.apply(out);
@@ -121,32 +122,32 @@ public final class Recorder {
             } catch (Throwable failure) {   // checked ones too (an interrupted await throws InterruptedException undeclared) and Errors: recorded, then rethrown unchanged
                 if (!handedOn[0] && policy.records(step.index(), last, Snapshot.Outcome.FAILED)) {
                     try {
-                        record(e, step, Snapshot.Outcome.FAILED, failure.toString(), Phrases.recorded(failure), started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                        record(e, step, name, Snapshot.Outcome.FAILED, failure.toString(), Phrases.recorded(failure), started, cpu0, policy, lines.kept(scrubber), rowVersions);
                     } catch (Throwable recordingFailure) {   // the step's failure is what leaves, whatever recording did; a throwable cannot suppress itself
                         if (recordingFailure != failure) failure.addSuppressed(recordingFailure);
                         // The recording failure is deliberately NOT passed to the logger: a handler would have to format it (toString, stack), and
                         // formatting is what threw in the first place; nothing in this catch may be able to replace the original. The cost: this
                         // WARNING carries neither its message nor its stack, only its class, the message id and the step. A log handler that
                         // throws is not guarded here: the node's logging setup contains that for every logger.
-                        LOG.log(System.Logger.Level.WARNING, "Recorder: the FAILED row of message " + e.id() + " at step '" + step.name()
+                        LOG.log(System.Logger.Level.WARNING, "Recorder: the FAILED row of message " + e.id() + " at step '" + name
                                 + "' was not recorded (" + recordingFailure.getClass().getName() + "); the step's own failure goes on unchanged");
                     }
                 }
                 throw failure;
             }
             if (!handedOn[0] && policy.records(step.index(), last, Snapshot.Outcome.FILTERED)) {
-                record(result, step, Snapshot.Outcome.FILTERED, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                record(result, step, name, Snapshot.Outcome.FILTERED, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
             }
             return result;
         };
     }
 
-    private void record(Envelope e, StepConfig step, Snapshot.Outcome outcome, String error, Map<String, Object> phrase, Instant started, long cpu0,
+    private void record(Envelope e, StepConfig step, String name, Snapshot.Outcome outcome, String error, Map<String, Object> phrase, Instant started, long cpu0,
                         RecordingPolicy policy, StepLog log, Map<String, String> rowVersions) {
         long wall = Math.max(0, Duration.between(started, clock.instant()).toNanos());
         long cpu1 = meter.cpuNanos();
         long cpu = cpu0 == Snapshot.CPU_UNKNOWN || cpu1 == Snapshot.CPU_UNKNOWN ? Snapshot.CPU_UNKNOWN : Math.max(0, cpu1 - cpu0);
-        keep(snapshot(e, step.index(), step.name(), outcome, error, phrase, started, wall, cpu, policy, log, rowVersions), e.body());
+        keep(snapshot(e, step.index(), name, outcome, error, phrase, started, wall, cpu, policy, log, rowVersions), e.body());
     }
 
     /** {@code s}, showing {@code body}, to the run's trail; without one, to a trail of its own, closed at once and not awaited. */
