@@ -19,5 +19,8 @@
   "http.phrase.request-timed-out": "HTTP požadavku na {connection} vypršel čas",
   "http.phrase.request-cut": "uplynul termín: HTTP požadavek na {connection} byl přerušen",
   "http.phrase.status": "HTTP {status}",
-  "http.phrase.status-from": "HTTP {status} z {connection}"
+  "http.phrase.status-from": "HTTP {status} z {connection}",
+  "http.retry.connection": "Spojení selhalo",
+  "http.retry.timeout": "Vypršel čas",
+  "http.retry.status": "Stavový kód"
 }

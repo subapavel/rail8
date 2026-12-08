@@ -17,6 +17,7 @@ import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
 import dev.rail8.api.adapter.Send;
+import dev.rail8.api.adapter.RetryCondition;
 import dev.rail8.api.adapter.SendSide;
 import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.adapter.Use;
@@ -56,7 +57,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * {@link #leave}). A connection sends to the partner its key names, the endpoint's id or the connection's key, which answers
  * per the case's {@link Behaviour} for that key ({@link #bind}): after the {@code delay} on the case's timer, it fails the
  * sends {@code fail} names with a {@link NackException} — retryable for a 5xx or 429 status, a {@code timeout} or a
- * {@code reset} —, or replies with the {@code reply} fixture, its content type from the file's extension; without one, it
+ * {@code reset}, and for a retry condition of the adapter ({@code {on, code}}), which it carries as its cause for the send
+ * step's {@code retryOn} to decide —, or replies with the {@code reply} fixture, its content type from the file's extension; without one, it
  * echoes the request: the message taken one way, or, where the adapter's sends only reply, the request's headers and body as
  * the reply. Every send that reached the adapter with time left on its deadline is recorded, in order, with the settings of
  * its step ({@link #sent}, {@link #sentTo}, {@link #settingsTo}); each list is read without a lock.
@@ -88,13 +90,15 @@ final class AdapterMock implements Receives, Sends {
 
     /**
      * {@code real} with a connection form that describes nothing, as a mock's: no connection values, no secrets; so its send
-     * side names no target, and its receive side holds only the places of its flow form. Its title and phrases are the adapter's.
+     * side names no target, and its receive side holds only the places of its flow form. Its title, phrases and the retry
+     * conditions its send side offers are the adapter's.
      */
     static Description described(Description real) {
         Forms forms = real.forms();
         Description.Builder mock = Description.of(real.type(), real.api()).forms(new Forms(Settings.NONE, forms.flow(), forms.reach()));
         real.receive().ifPresent(side -> mock.receive(inFlowForm(side, forms.flow())));
-        real.send().ifPresent(side -> mock.send(side.internalAddress().map(SendSide.of(side.exchange())::internal).orElse(SendSide.of(side.exchange()))));
+        real.send().ifPresent(side -> mock.send(side.internalAddress().map(SendSide.of(side.exchange())::internal).orElse(SendSide.of(side.exchange()))
+                .retryOn(side.retryConditions().toArray(RetryCondition[]::new))));
         real.title().ifPresent(mock::title);
         real.phrases().forEach(mock::phrase);
         return mock.build();
@@ -154,6 +158,7 @@ final class AdapterMock implements Receives, Sends {
         return switch (failure) {
             case Behaviour.Status s -> new NackException("mock " + key + " answered " + s.code(), s.retryable());
             case Behaviour.Fault f -> new NackException("mock " + key + " " + f.name().toLowerCase(Locale.ROOT), f.retryable());
+            case Behaviour.Condition c -> c.failure("mock " + key + " met " + c);
         };
     }
 

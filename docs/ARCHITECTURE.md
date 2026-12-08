@@ -158,7 +158,18 @@ There are two levels:
   Like the retry of a message in error in PO's adapter engine, but automatic.
 
 A fault that cannot get better (malformed or invalid input, a final refusal by the party) is not
-retried.
+retried. Any other fault is, at both levels: an HTTP 404 from the party, too.
+
+A send step may narrow that with `retryOn`, a list of the retry conditions its adapter offers: http
+offers `connection` (refused, reset or closed, or an unknown host), `timeout` and `status` with the
+codes 100 to 599, such as `retryOn: [{on: connection}, {on: timeout}, {on: status, codes:
+"429,500-599"}]`. A fault of the step that met a condition is retried only when the list names the
+condition, and for `status` its code; otherwise it is final at both levels, and the message is parked
+after its first run. `retryOn: []` retries no such fault. A fault that met no condition keeps the
+rules above, and so does every fault of a step without `retryOn`. The node refuses `retryOn` on a
+step whose adapter offers no condition (`direct`), names one it does not offer, or names codes outside
+its bounds; with `byProp`, every adapter the step may send to must offer each condition. Each adapter
+lists its conditions in `GET /admin/components`.
 
 ### Failed messages
 
@@ -1166,7 +1177,8 @@ nothing would hand it over, and where the adapter receives in rounds, `sftp` tod
 `files` and `messages` wait there and the node runs its rounds at the flow's `from.schedule`. A feed
 to an adapter that listens fails its case. Its connection sends to the party the endpoint's id or
 the connection's key names, which answers as the case's mock says: after the `delay`, it fails the
-sends `fail` names, or replies with the `reply` fixture; without one it echoes, taking the message one
+sends `fail` names, `fail: {on, code}` with a retry condition of the adapter that the step's
+`retryOn` decides, or replies with the `reply` fixture; without one it echoes, taking the message one
 way, or, where the adapter's sends are answered, replying with the request. A `reply` on a send side
 that is taken one way fails the send, as the real adapter could not reply. A call to another flow of
 the package or of a dependency runs that flow on the real `direct` component, unless the case's mocks
@@ -1773,7 +1785,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/pool/packages` | the pool's records and what each node of the pool runs |
 | `GET /admin/nodes` | each node of the pool, `up` while its lease holds or `lease-ended` once it ended unreleased (it has fenced itself), and the packages a node that is up runs other than the pool's records, with why its install was refused; a node that left is not listed |
 | `GET /admin/targets`, `GET /admin/flows/{flow}/cpu` | limits per target system, CPU by step |
-| `GET /admin/components` | the components the node serves, each adapter's English `title` and the key of its translations, `titleKey` (both null for an adapter without a title and for a legacy component), their forms (format 2), and the exchange each adapter receives (`receiveExchange`: `oneWay`, `requestReply`, `both`, or null), which decides the delivery modes a flow on it may use, and how it receives (`receiveMode`: `listens`, `connection`, `rounds`, or null), which decides whether a flow on it gives a schedule; read by whoever may read the deployment or what it uses, as the Systems screen's connection administrators do |
+| `GET /admin/components` | the components the node serves, each adapter's English `title` and the key of its translations, `titleKey` (both null for an adapter without a title and for a legacy component), their forms (format 2), and the exchange each adapter receives (`receiveExchange`: `oneWay`, `requestReply`, `both`, or null), which decides the delivery modes a flow on it may use, and how it receives (`receiveMode`: `listens`, `connection`, `rounds`, or null), which decides whether a flow on it gives a schedule, and the retry conditions a send step of it may list (`retryOn`: each with its `name`, `label`, `labelKey`, whether it is `coded`, its `min` and `max`, whether it is on the default list, `byDefault`, and its `defaultCodes`; empty for an adapter that offers none and a legacy component); read by whoever may read the deployment or what it uses, as the Systems screen's connection administrators do |
 | `GET /admin/components/{scheme}/texts/{language}` | the translations an adapter carries of the texts it declares, or the platform's own under `rail8`, into one language; read by the same callers |
 | `GET /admin/steps` | the step types of the node's modules and plugins, each with its `configSchema`, sorted by type |
 | `GET /admin/modules` | the loaded modules and plugins, each with its version, api, SHA-256, where it came from and what it brings (part 5) |

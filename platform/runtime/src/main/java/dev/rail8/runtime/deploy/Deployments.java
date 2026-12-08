@@ -56,6 +56,8 @@ import dev.rail8.ingress.SharedHttpPort;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.ReceiveSide;
+import dev.rail8.api.adapter.RetryCondition;
+import dev.rail8.api.adapter.SendSide;
 import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.config.ConfigStore;
 import dev.rail8.runtime.config.ObjectNames;
@@ -949,6 +951,15 @@ public final class Deployments {
      */
     public Optional<Exchange> receiveExchange(String scheme) {
         return components.get(scheme) instanceof AdapterComponent adapter ? adapter.description().receive().map(ReceiveSide::exchange) : Optional.empty();
+    }
+
+    /**
+     * The retry conditions the send side of the adapter of {@code scheme} offers, in the order declared; empty for an adapter
+     * that offers none or does not send, a legacy component, and no component.
+     */
+    public List<RetryCondition> retryConditions(String scheme) {
+        return components.get(scheme) instanceof AdapterComponent adapter ? adapter.description().send().map(SendSide::retryConditions).orElse(List.of())
+                : List.of();
     }
 
     /** The English title of the adapter of {@code scheme}; empty for an adapter without one, a legacy component, and no component. */
@@ -3640,7 +3651,8 @@ public final class Deployments {
         commit.ifPresent(c -> versions.put("commit", c));
         return new FlowBuilder(runtime, steps, languages, endpoints).recording(messages, meter).dlq(dlq).queue(queue).intake(intake).versions(versions)
                 .stepEvents(config.cpuSampling().isPresent()).targets(targets).fence(fence).workers(workers).signals(signals).retries(config.retries())
-                .runs(runs).caches(stepType -> caches.scope(MessageContext.DEFAULT_TENANT, name, stepType)).connections(sends);
+                .runs(runs).caches(stepType -> caches.scope(MessageContext.DEFAULT_TENANT, name, stepType)).connections(sends)
+                .retryConditions(this::retryConditions);
     }
 
     /**

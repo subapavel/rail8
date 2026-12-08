@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -52,15 +53,15 @@ class HttpAdapterTextsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"cs", "de", "ru"})
-    void everyPhraseItSaysIsTranslated(String language) throws IOException {
+    void everyPhraseAndRetryConditionIsTranslated(String language) throws IOException {
         String file = "/META-INF/rail8/texts/http/" + language + ".json";
         JsonObject texts;
         try (InputStream in = HttpAdapter.class.getResourceAsStream(file)) {
             assertNotNull(in, file);
             texts = new JsonObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
-        List<String> untranslated = HttpAdapter.DESCRIPTION.phrases().keySet().stream()
-                .map(code -> "http.phrase." + code)
+        List<String> untranslated = Stream.concat(HttpAdapter.DESCRIPTION.phrases().keySet().stream().map(code -> "http.phrase." + code),
+                        HttpAdapter.DESCRIPTION.send().orElseThrow().retryConditions().stream().map(c -> "http.retry." + c.name()))
                 .filter(key -> texts.getString(key, "").isBlank())
                 .sorted()
                 .toList();

@@ -28,6 +28,7 @@ import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
 import dev.rail8.api.Timer;
+import dev.rail8.api.adapter.RetryCondition;
 import dev.rail8.core.admission.Admission;
 import dev.rail8.core.admission.TargetLimit;
 import dev.rail8.core.admission.Targets;
@@ -180,6 +181,7 @@ public final class FlowBuilder {
     private RetryPolicy retries = DEFAULT_RETRIES;
     private Runs runs;
     private ConnectionSends connections = ConnectionSends.NONE;
+    private Function<String, List<RetryCondition>> retryConditions = type -> List.of();
 
     public FlowBuilder(Runtime runtime, Collection<StepFactory> factories, Collection<Expressions> languages, Map<String, EndpointConfig> endpoints) {
         this.runtime = Objects.requireNonNull(runtime, "runtime");
@@ -387,6 +389,16 @@ public final class FlowBuilder {
      */
     public FlowBuilder retries(RetryPolicy nodeDefault) {
         this.retries = FlowDefinition.withinRetryBounds(Objects.requireNonNull(nodeDefault, "nodeDefault"), "the node's retries");
+        return this;
+    }
+
+    /**
+     * The retry conditions each adapter offers, by its type, which the {@code retryOn} of the send steps of the flows built from
+     * now on is checked against; it replaces those of an earlier call. Without a call no adapter offers any, and a send step
+     * with {@code retryOn} is refused.
+     */
+    public FlowBuilder retryConditions(Function<String, List<RetryCondition>> byType) {
+        this.retryConditions = Objects.requireNonNull(byType, "byType");
         return this;
     }
 
@@ -601,7 +613,7 @@ public final class FlowBuilder {
                 }
                 if (kind == BodyKind.SPLIT_ASSEMBLE) splitBefore = true;
                 Stage stage = switch (step.type()) {
-                    case "to" -> flowSecrets.scrubbing(to(step, flow, forward, opened, fence, flowSecrets.endpoints()));
+                    case "to" -> flowSecrets.scrubbing(retrying(step, flow, to(step, flow, forward, opened, fence, flowSecrets.endpoints())));
                     case "route" -> route(step, resources);
                     case "filter" -> new Filter(predicate(step, step.requireString("when"), resources));
                     case "extractKey" -> extractKey(step, resources);
@@ -734,6 +746,28 @@ public final class FlowBuilder {
             }
             return send.apply(forward.apply(e));
         });
+    }
+
+    /**
+     * {@code send}, the stage of the send step {@code step} of {@code flow}, its own failures decided by the step's
+     * {@code retryOn} ({@link RetryOn}); {@code send} itself when the step has none.
+     *
+     * @throws IllegalArgumentException when the step's {@code retryOn} is refused for the adapters it sends to: the step's
+     *                                  adapter in a flow of {@code schemaVersion: 2}, else the scheme of each endpoint it names
+     */
+    private Stage retrying(StepConfig step, FlowDefinition flow, Stage send) {
+        if (step.config().get("retryOn") == null) return send;
+        List<String> adapters = new ArrayList<>();
+        if (flow.sender().isPresent()) {
+            adapters.add(use(flow, step).adapter());
+        } else {
+            List<Object> named = step.config().get("endpoints") instanceof Map<?, ?> choices ? List.copyOf(choices.values()) : List.of(step.config().get("endpoint"));
+            for (Object endpoint : named) {
+                String scheme = endpoints.get(String.valueOf(endpoint)).scheme();   // to() refused an unknown endpoint
+                if (!adapters.contains(scheme)) adapters.add(scheme);
+            }
+        }
+        return Objects.requireNonNull(RetryOn.of(step, adapters, retryConditions)).wrap(send);
     }
 
     /**

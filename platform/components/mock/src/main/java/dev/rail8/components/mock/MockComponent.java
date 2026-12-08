@@ -701,6 +701,7 @@ public final class MockComponent implements Component {
         return switch (failure) {
             case Behaviour.Status s -> new NackException("mock " + endpoint + " answered " + s.code(), s.retryable());
             case Behaviour.Fault f -> new NackException("mock " + endpoint + " " + f.name().toLowerCase(java.util.Locale.ROOT), f.retryable());
+            case Behaviour.Condition c -> c.failure("mock " + endpoint + " met " + c);
         };
     }
 }

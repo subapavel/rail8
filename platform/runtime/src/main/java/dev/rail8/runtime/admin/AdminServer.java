@@ -11,6 +11,7 @@ import dev.rail8.api.Hash;
 import dev.rail8.api.Health;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.adapter.Exchange;
+import dev.rail8.api.adapter.RetryCondition;
 import dev.rail8.api.plugin.AdminService;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.core.admission.TargetLimit;
@@ -207,15 +208,18 @@ import org.jspecify.annotations.Nullable;
  * {@code GET /admin/targets} lists the node's limits per target system, sorted by target: 200
  * {@code {items:[{target, maxCalls, maxWaitMs, inFlight, waiting, refused}]}}, every target a built flow named so far; a limit of a
  * component that names no target is not listed. {@code GET /admin/components} lists every component the node serves, sorted by
- * scheme: 200 {@code {environment, httpOrigin, items:[{scheme, title, titleKey, httpPrefix, receiveExchange, receiveMode, settings}]}},
+ * scheme: 200 {@code {environment, httpOrigin, items:[{scheme, title, titleKey, httpPrefix, receiveExchange, receiveMode, settings, retryOn}]}},
  * {@code environment} the node's {@code RAIL8_ENV}, {@code httpOrigin} the origin senders call its HTTP port at
  * ({@code RAIL8_HTTP_ORIGIN}, null when not set), {@code title} an adapter's English title and {@code titleKey} the key of its
  * translations, {@code <scheme>.title} (both null for an adapter without a title and for a legacy component), {@code httpPrefix} the path the component's in endpoints are served under on that port (null when it takes no requests
  * there), {@code receiveExchange} what an adapter's receive side exchanges, {@code oneWay}, {@code requestReply} or {@code both},
  * which decides the delivery modes a flow on it may use (null for a legacy component and for an adapter that does not receive),
  * {@code receiveMode} how it takes messages, {@code listens}, {@code connection} or {@code rounds}, which decides whether a flow on
- * it gives a schedule (null in the same cases), and {@code settings} the component's two forms, its reach and its text keys ({@code Forms.toJson}, format 2), as the UI draws
- * its forms from them. {@code GET /admin/components/{scheme}/texts/{language}} answers the translations of the texts the
+ * it gives a schedule (null in the same cases), {@code settings} the component's two forms, its reach and its text keys ({@code Forms.toJson}, format 2), as the UI draws
+ * its forms from them, and {@code retryOn} the retry conditions a send step of the adapter may list, in the order declared:
+ * {@code [{name, label, labelKey, coded, min, max, byDefault, defaultCodes}]}, {@code labelKey} {@code <scheme>.retry.<name>},
+ * {@code min} and {@code max} null for a condition that takes no codes, {@code defaultCodes} the codes it has on the default
+ * list or null (empty for an adapter that offers none, does not send, and for a legacy component). {@code GET /admin/components/{scheme}/texts/{language}} answers the translations of the texts the
  * component of {@code scheme} declares, or of the platform's own for {@code rail8}, into {@code language}: 200 one flat object
  * of text keys to ICU messages ({@link ComponentTexts}), 400 for a language that is not of {@link ComponentTexts#LANGUAGE},
  * 404 for a scheme the node has no component of and for a language it has no translations into. {@code GET /admin/steps} lists every step type a module or plugin of the node builds, sorted by type: 200
@@ -2532,9 +2536,25 @@ public final class AdminServer {
                 .put("httpPrefix", deployments.httpPrefix(scheme).orElse(null))
                 .put("receiveExchange", deployments.receiveExchange(scheme).map(AdminServer::exchange).orElse(null))
                 .put("receiveMode", deployments.receiveMode(scheme).map(mode -> mode.name().toLowerCase(Locale.ROOT)).orElse(null))
-                .put("settings", new JsonObject(forms.toJson(scheme)))));
+                .put("settings", new JsonObject(forms.toJson(scheme)))
+                .put("retryOn", retryOn(scheme, deployments.retryConditions(scheme)))));
         return Json.of(200, new JsonObject().put("environment", deployments.environment()).put("httpOrigin", deployments.httpOrigin().orElse(null))
                 .put("items", items));
+    }
+
+    /**
+     * The retry conditions {@code conditions} of the adapter of {@code scheme}, in the order declared: each with its name, its
+     * English label and the key of its translations, {@code <scheme>.retry.<name>}, whether it takes codes, its bounds (null for
+     * one that takes none), whether it is on the default list, and the codes it has there (null when none).
+     */
+    private static JsonArray retryOn(String scheme, List<RetryCondition> conditions) {
+        JsonArray list = new JsonArray();
+        for (RetryCondition c : conditions) {
+            list.add(new JsonObject().put("name", c.name()).put("label", c.english()).put("labelKey", scheme + ".retry." + c.name())
+                    .put("coded", c.coded()).put("min", c.coded() ? c.min() : null).put("max", c.coded() ? c.max() : null)
+                    .put("byDefault", c.isDefault()).put("defaultCodes", c.defaultCodes().orElse(null)));
+        }
+        return list;
     }
 
     /** {@code exchange} as the admin API names it: {@code oneWay}, {@code requestReply} or {@code both}. */
