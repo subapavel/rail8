@@ -187,7 +187,6 @@ class NodeIT {
     Map<String, String> env(String rail8Env) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", rail8Env);
-        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-it");
         env.put("RAIL8_INSTALLATION", "it");
         env.put("RAIL8_ADMIN_PORT", "0");
