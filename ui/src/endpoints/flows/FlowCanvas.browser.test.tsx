@@ -349,3 +349,47 @@ it('names the sender and the receiver in the language the user chose', async () 
     host.remove();
   }
 });
+
+it('makes a folded flow as high as its title and description, and centres its sender and receiver on it, in both layouts', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const flow = view(`schemaVersion: 1
+kind: flow
+title: Requests
+id: requests
+from: { endpoint: inbox }
+steps:
+  - type: to
+    id: a00004
+    endpoint: depot
+`, { endpoints: [], flows: [], steps: [] }, en);
+  const descriptions = ['', 'Check each order.', 'Check each order against the price list, the stock and the customer before it is sent on.'];
+  const centre = (box: DOMRect, vertical: boolean) => vertical ? box.left + box.width / 2 : box.top + box.height / 2;
+  try {
+    for (const direction of ['horizontal', 'vertical'] as const) for (const description of descriptions) {
+      root.render(<Rail8Theme>{() => <ReactFlowProvider>
+        <div style={{ width: '1080px', height: '480px' }}>
+          <FlowCanvas key={`${direction}:${description}`} view={flow} selected={null} onSelect={vi.fn()} title="Requests" description={description}
+            direction={direction} onFlowSelect={vi.fn()} onInsert={vi.fn()} onRangeChange={vi.fn()} />
+        </div>
+      </ReactFlowProvider>}</Rail8Theme>);
+      await page.getByRole('button', { name: 'Collapse flow', exact: true }).click();
+      await expect.element(page.getByRole('button', { name: 'Expand flow', exact: true })).toBeVisible();
+      const frame = () => host.querySelector('.flow-boundary')!;
+      const last = () => host.querySelector(description ? '.flow-boundary-header p' : '.flow-boundary-title')!;
+      // Below its last line the frame keeps only the header's padding and its own border.
+      await expect.poll(() => frame().getBoundingClientRect().bottom - last().getBoundingClientRect().bottom, { message: `${direction}: ${description}` })
+        .toBeLessThanOrEqual(11);
+      const vertical = direction === 'vertical';
+      const across = centre(frame().getBoundingClientRect(), vertical);
+      for (const end of ['inbox', 'depot']) {
+        const box = host.querySelector(`.react-flow__node:has([aria-label*="${end}"])`)!.getBoundingClientRect();
+        expect(Math.abs(centre(box, vertical) - across), `${direction}: ${description}: ${end}`).toBeLessThanOrEqual(1);
+      }
+    }
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+});

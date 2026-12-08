@@ -60,7 +60,10 @@ function receiverOf(n: FlowNode): { name: string; detail: string } | undefined {
   return n.line?.system === undefined ? undefined : { name: n.line.system, detail: '' };
 }
 
-/** Canvas coordinates are absolute. Only the final React Flow nodes use parent-relative coordinates. */
+/**
+ * Canvas coordinates are absolute. Only the final React Flow nodes use parent-relative coordinates.
+ * `size` is the frame's size the user chose; for a folded flow only its height counts, the height its title and description need.
+ */
 export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, size?: Size): CanvasGraph {
   const byId = new Map(view.nodes.map(n => [n.id, n]));
   const calls = new Map(view.edges.filter(e => e.kind === 'calls').map(e => [e.source, byId.get(e.target)]));
@@ -134,7 +137,7 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
   const { left, top, right, bottom } = roots.length ? bounds(roots) : { left: 0, top: 0, right: 0, bottom: 0 };
   const minimum = { width: Math.max(292, right - left + 54), height: Math.max(206, bottom - top + 103) };
   const width = folded ? 304 : Math.max(size?.width ?? 0, minimum.width);
-  const height = folded ? 82 : Math.max(size?.height ?? 0, minimum.height);
+  const height = folded ? size?.height ?? 82 : Math.max(size?.height ?? 0, minimum.height);
   for (const item of inside) {
     item.x += (width - (right - left)) / 2 - left;
     item.y += (height - (bottom - top) + 54) / 2 - top;

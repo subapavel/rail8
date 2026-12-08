@@ -53,6 +53,8 @@ type Station = Node<{
 type Frame = Node<{
   title: string; description: string; count: number; folded: boolean; vertical: boolean; size: Size; minimum: Size;
   toggle: () => void; inspect?: () => void; resize: (size: Size) => void;
+  /** Reports the height a folded frame needs for its title and description. */
+  fit: (height: number) => void;
 }, 'frame'>;
 type CanvasNode = Station | Frame;
 
@@ -68,10 +70,21 @@ function Handles({ vertical, entry }: { vertical: boolean; entry?: Point }) {
 
 const FrameNode = memo(function FrameNode({ data }: NodeProps<Frame>) {
   const { t } = useText();
-  const { title, description, count, folded, size, minimum, resize } = data;
+  const { title, description, count, folded, size, minimum, resize, fit } = data;
+  const header = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!folded) return;
+    const el = header.current!;
+    const frame = el.parentElement!;
+    const measure = () => fit(el.offsetHeight + frame.offsetHeight - frame.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [folded, fit]);
   return <section className={`flow-boundary${folded ? ' folded' : ''}`} aria-label={t('flows.canvas.frame', { title })}>
     <Handles vertical={data.vertical} />
-    <header className="flow-boundary-header nodrag nopan">
+    <header ref={header} className="flow-boundary-header nodrag nopan">
       <Button size="small" type="text" aria-label={t(folded ? 'flows.canvas.expand' : 'flows.canvas.collapse')} aria-expanded={!folded}
         icon={folded ? <RightOutlined /> : <DownOutlined />} onClick={data.toggle} />
       <div>
@@ -256,6 +269,7 @@ export function FlowCanvas({ view, selected, onSelect, onSelectLine, onInsert, o
   const folded = foldedAt === inspectSequence;
   const [clicked, setClicked] = useState<{ id: string; path: string; sequence: number } | null>(null);
   const [sizes, setSizes] = useState<Partial<Record<'horizontal' | 'vertical', Size>>>({});
+  const [foldedHeight, setFoldedHeight] = useState<number>();
   const structure = useMemo(() => canvasStructure(view, layoutRevision), [view, layoutRevision]);
   const [markers, setMarkers] = useState<{ structure: string; start?: string; end?: string } | null>(null);
   type Positions = Partial<Record<'horizontal' | 'vertical', Record<string, Point>>>;
@@ -276,7 +290,8 @@ export function FlowCanvas({ view, selected, onSelect, onSelectLine, onInsert, o
   const vertical = (box.width > 0 && box.width < 520) || direction === 'vertical';
   const axis = vertical ? 'vertical' : 'horizontal';
   const expanded = useMemo(() => canvasGraph(view, vertical, false, sizes[axis]), [view, vertical, sizes, axis]);
-  const graph = useMemo(() => folded ? canvasGraph(view, vertical, true) : expanded, [view, vertical, folded, expanded]);
+  const graph = useMemo(() => folded ? canvasGraph(view, vertical, true, foldedHeight === undefined ? undefined : { width: 0, height: foldedHeight }) : expanded,
+    [view, vertical, folded, expanded, foldedHeight]);
   const start = expanded.edges.find(edge => edge.id === markers?.start && edge.insertAt);
   const end = expanded.edges.find(edge => edge.id === markers?.end && edge.insertAt);
   if (markers && (markers.structure !== structure || (markers.start && !start) || (markers.end && !end))) setMarkers(null);
@@ -297,6 +312,7 @@ export function FlowCanvas({ view, selected, onSelect, onSelectLine, onInsert, o
         count: view.nodes.filter(n => n.kind === 'step').length, size: item, minimum: graph.minimum, vertical, folded,
         toggle: () => { manual.current = false; setFoldedAt(folded ? null : inspectSequence); }, inspect: onFlowSelect,
         resize: ({ width, height }) => { manual.current = true; setSizes(old => ({ ...old, [axis]: { width, height } })); },
+        fit: setFoldedHeight,
       },
     };
     const original = item.original!;
