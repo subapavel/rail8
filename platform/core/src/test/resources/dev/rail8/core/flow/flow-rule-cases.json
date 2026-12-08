@@ -219,6 +219,8 @@
    "problems": [
     {
      "path": [
+      "processes",
+      "enrich",
       "steps",
       0,
       "id"

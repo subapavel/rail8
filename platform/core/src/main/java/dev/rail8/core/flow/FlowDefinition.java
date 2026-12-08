@@ -363,7 +363,8 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     /**
      * The run's steps: those of {@code stepsNode} (the flow's {@code steps}) with each {@code process} step replaced by the steps
      * of the process it names in {@code processesNode} (the flow's {@code processes}, may be null), numbered 1.. in run order, each
-     * with its path and labels from the outermost call. The ids of all the lists are unique together. Every process is checked, called or not; a process that calls itself, directly or through
+     * with its path and labels from the outermost call. The ids of all the lists are unique together: of two entries with one id,
+     * the later is refused, the flow's own steps read first and then each process's in turn. Every process is checked, called or not; a process that calls itself, directly or through
      * others, is refused, and so are processes nested more than {@link #MAX_NESTING} deep and a run of more than
      * {@link #MAX_STEPS} steps, at the call or step that would pass the cap.
      */
@@ -371,8 +372,8 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         Map<String, Object> declared = processesNode == null ? Map.of() : declared(processesNode);
         Map<String, List<Written>> processes = new LinkedHashMap<>();
         Map<String, String> ids = new HashMap<>();   // each id to the entry that has it, by place and label
-        declared.forEach((name, steps) -> processes.put(name, written(steps, "processes." + name + ".steps", declared.keySet(), ids)));
         List<Written> flow = written(stepsNode, "steps", declared.keySet(), ids);
+        declared.forEach((name, steps) -> processes.put(name, written(steps, "processes." + name + ".steps", declared.keySet(), ids)));
         Map<String, Integer> heights = new HashMap<>();
         nesting(flow, processes, new ArrayList<>(), heights);
         processes.forEach((name, steps) -> {

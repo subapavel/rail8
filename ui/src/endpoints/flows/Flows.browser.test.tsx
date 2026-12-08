@@ -461,17 +461,22 @@ describe('Editing a flow', () => {
     await button('Undo').click();
     await expect.element(button('Actions before first')).toHaveAttribute('title', 'Actions before first');
   });
-  test('Edit gives a step without an id one, as a change Save writes and Undo takes back', async () => {
-    const flows = fakeFlows({ 'demo/flows/invoice.yaml': invoice.replace('  - type: route\n    id: a00002\n', '  - type: route\n') });
+  test('Edit gives a step without an id and the later of two steps with one id new ids, as a change Save writes and Undo takes back', async () => {
+    const broken = invoice.replace('  - type: route\n    id: a00002\n', '  - type: route\n').replace('    id: a00003\n    name: partner\n', '    id: a00001\n    name: partner\n');
+    const flows = fakeFlows({ 'demo/flows/invoice.yaml': broken });
     await open(flows);
-    await expect.element(page.getByText('1 problem', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('2 problems', { exact: true })).toBeVisible();
     await button('Edit').click();
     await expect.element(page.getByText(/^\d+ problems?$/)).not.toBeInTheDocument();
     await button('Save').click();
-    // the id goes at the end of the step's keys
-    expect(givenIds(lastSave(flows), invoice)).toBe(invoice.replace('  - type: route\n    id: a00002\n', '  - type: route\n').replace('    otherwise: foreign\n', '    otherwise: foreign\n    id: new\n'));
+    // a missing id goes at the end of the step's keys; a repeated one is replaced where it stands
+    expect(givenIds(lastSave(flows), broken)).toBe(
+      broken.replace('    otherwise: foreign\n', '    otherwise: foreign\n    id: new\n').replace('    id: a00001\n    name: partner\n', '    id: new\n    name: partner\n'),
+    );
     await button('Undo').click();
-    await expect.element(page.getByText('1 problem', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('2 problems', { exact: true })).toBeVisible();
+    await button('Save').click();
+    await expect.poll(() => lastSave(flows)).toBe(broken);
   });
   test('inserts after the selected step through the toolbar and can undo its removal', async () => {
     const flows = fakeFlows();

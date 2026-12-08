@@ -8,6 +8,7 @@ import org.yaml.snakeyaml.Yaml;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,8 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * package then holds no file of {@code kind: system}, its endpoint files are untouched, and it validates and passes its tests.
  * Outside the package, a folder of the configuration's import files for the base values and one for each environment an
  * override names, each a system and a connection per endpoint a flow sends through or polls, each with a name for people, its
- * instance name left to enter. A map of systems names a system's key and name. A problem writes nothing. A step of a flow it
- * moves that has no id gets a new one, unique in its file; an id it has is kept.
+ * instance name left to enter. A map of systems names a system's key and name. A problem writes nothing. A step of any flow
+ * of the package that has no id gets a new one, unique in its file; an id it has is kept.
  */
 class MigrateCommandTest {
 
@@ -138,6 +139,32 @@ class MigrateCommandTest {
         assertEquals(4, Set.copyOf(ids).size(), "each id once: " + ids);
         assertEquals(List.of("type", "id", "key", "xpath"), List.copyOf(((Map<?, ?>) steps.get(1)).keySet()), "the id follows the type");
         assertEquals(0, run("validate", pkg.toString()).exit());
+    }
+
+    @Test
+    void aFlowItKeepsAtSchemaVersion1GetsAnIdForEachStepWithoutOne() throws IOException {
+        Path pkg = pkg();
+        Path flow = pkg.resolve("flows/invoice-sync.yaml");
+        String before = Files.readString(flow);
+        Files.writeString(flow, before.replace("    id: a00002\n", ""));
+
+        Ran ran = run("migrate", pkg.toString(), "--config", work.resolve("config").toString());
+
+        assertEquals(0, ran.exit(), ran.toString());
+        assertEquals(1, yaml(flow).get("schemaVersion"), "kept at schemaVersion 1");
+        Object given = ((Map<?, ?>) ((List<?>) yaml(flow).get("steps")).get(1)).get("id");
+        assertTrue(given instanceof String id && id.matches("[a-z][a-z0-9]{5}") && !before.contains("id: " + id + "\n"), "a new id: " + given);
+        assertEquals(before, Files.readString(flow).replace("    id: " + given + "\n", "    id: a00002\n"), "every other line kept");
+        assertTrue(ran.out().contains("written flows/invoice-sync.yaml: an id for each step"), ran.toString());
+        assertEquals(0, run("validate", pkg.toString()).exit());
+    }
+
+    @Test
+    void aNewIdIsDrawnAgainWhileTheFileHasIt() {
+        String text = "steps:\n  - type: xsd\n    id: aaaaab\n  - type: to\n";
+        Iterator<Integer> draws = List.of(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 2).iterator();
+
+        assertEquals("steps:\n  - type: xsd\n    id: aaaaab\n  - type: to\n    id: aaaaac\n", Migrate.withIds(text, bound -> draws.next()));
     }
 
     @Test

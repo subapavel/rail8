@@ -3,7 +3,7 @@ import { matching } from './edit';
 import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
 import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepKind, stepTabFields, UNDESCRIBED, type StepType } from './steps';
-import { isStepId } from './stepIds';
+import { idsOf, isStepId } from './stepIds';
 import { adapterForm, checkSettings, settingsFields } from './adapterForm';
 import { adapterTitle, byTitle } from '../../adapterTitles';
 import { ENGLISH } from '../componentTexts';
@@ -182,10 +182,12 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     }
   }
 
-  // the rules of ids, names and calls, as the node applies them: the processes' lists before the flow's own; the steps
-  // of these lists have ids, unique in the file, and the steps inside a step none
+  // the rules of ids, names and calls, as the node applies them: the steps of these lists have ids, unique in the file,
+  // and the steps inside a step none
   const entries = new Map<string, Entry>();
-  const ids = new Set<string>();
+  // of two steps with one id, the later in the file: the one the repair on Edit gives a new id
+  const { taken: ids, needing } = idsOf(flow);
+  const repeated = new Set(needing.map((at) => pointer(at.slice(0, -1))));
   const byName = new Map<string, Path[]>();
   for (const list of lists) {
     const ofFlow = list.path.length === 1 || (list.path.length === 3 && list.path[0] === 'processes');
@@ -201,8 +203,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       if (ofFlow) {
         if (item.id === undefined || item.id === null) problems.push({ path, message: t('flows.view.id.missing') });
         else if (!isStepId(item.id)) problems.push({ path: [...path, 'id'], message: t('flows.view.id.form', { id: String(item.id) }) });
-        else if (ids.has(item.id)) problems.push({ path: [...path, 'id'], message: t('flows.view.id.twice', { id: item.id }) });
-        else ids.add(item.id);
+        else if (repeated.has(pointer(path))) problems.push({ path: [...path, 'id'], message: t('flows.view.id.twice', { id: item.id }) });
       }
       const type = item.type;
       let calls: string | undefined;
