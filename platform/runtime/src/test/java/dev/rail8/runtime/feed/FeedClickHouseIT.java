@@ -128,6 +128,9 @@ class FeedClickHouseIT {
     /** When every row of {@link #rows} arrived: a row sent again carries the same arrival, as one read again from Postgres does. */
     static final String ARRIVED = Instant.now().toString();
 
+    /** How many mutations of the rows the database holds: the schema's rename of a column is listed as one too, and is not counted. */
+    static final String MUTATIONS = "select count() from system.mutations where database = currentDatabase() and command not ilike '%rename column%'";
+
     /** {@code n} rows of message_rows for messages {@code prefix-1} … as JSONEachRow, each an arrival row, arrived at {@link #ARRIVED}. */
     static Buffer rows(String prefix, int n) {
         StringBuilder b = new StringBuilder();
@@ -208,10 +211,10 @@ class FeedClickHouseIT {
         for (String table : List.of("message_rows", "message_arrivals", "message_attempts")) {
             assertEquals("1,2,3,4,5,6", query("select arrayStringConcat(groupArray(toString(tx)), ',') from (select tx from " + table + " order by tx)"), table);
         }
-        long submitted = count("select count() from system.mutations where database = currentDatabase()");
+        long submitted = count(MUTATIONS);
         assertEquals(3, submitted, "one mutation a table");
         target.apply(undo).await();
-        assertEquals(submitted, count("select count() from system.mutations where database = currentDatabase()"), "nothing matches: none is submitted again");
+        assertEquals(submitted, count(MUTATIONS), "nothing matches: none is submitted again");
     }
 
     /**

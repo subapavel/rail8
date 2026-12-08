@@ -99,8 +99,10 @@ class HttpFeedTargetIT extends FeedTargetContract {
                 .lines().filter(l -> !l.isBlank()).map(JsonObject::new).toList();
     }
 
+    /** The mutations of the rows: the schema's rename of a column is listed as one too, and is not counted. */
     @Override long mutations(String table) {
-        return Long.parseLong(query("select count() from system.mutations where database = currentDatabase() and table = '" + table + "'"));
+        return Long.parseLong(query("select count() from system.mutations where database = currentDatabase() and table = '" + table + "'"
+                + " and command not ilike '%rename column%'"));
     }
 
     @Test

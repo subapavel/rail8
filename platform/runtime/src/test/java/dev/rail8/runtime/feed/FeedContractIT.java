@@ -1089,7 +1089,7 @@ class FeedContractIT {
         List<String> applied = target.applied();
         assertTrue(applied.stream().anyMatch(s -> s.startsWith("create table if not exists message_rows")), applied.toString());
         assertTrue(applied.stream().anyMatch(s -> s.startsWith("create materialized view if not exists message_attempts_mv")), applied.toString());
-        assertTrue(applied.stream().anyMatch(s -> s.startsWith("alter table message_rows rename column step_name to step_path")), applied.toString());
+        assertTrue(applied.stream().anyMatch(s -> s.startsWith("alter table message_rows rename column if exists step_name to step_path")), applied.toString());
         assertEquals("insert into schema_version values (2, now())", applied.get(applied.size() - Feed.AGED.size() - 1));
         assertEquals(Feed.ttl(OPTIONS.historyMaxAge()), applied.subList(applied.size() - Feed.AGED.size(), applied.size()),
                 "then the history's age, on every table");
