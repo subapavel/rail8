@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:https';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import tls from 'node:tls';
@@ -253,6 +253,36 @@ describe('the listener', () => {
   });
 });
 
+describe('a kept-alive connection', () => {
+  /** Sends `first`, waits for its answer, then sends `second` on the same connection, and gives the text of all it got back. */
+  async function twice(port: number, first: string, second: string): Promise<string> {
+    const socket = connect(port, '127.0.0.1');
+    let got = '';
+    socket.on('data', (chunk: Buffer) => (got += chunk.toString('latin1')));
+    const ended = new Promise<void>((done) => socket.on('close', () => done()));
+    socket.write(first);
+    while (!got.includes('{"status":"UP"}')) await new Promise((done) => socket.once('data', done));
+    socket.write(second);
+    await ended;
+    return got;
+  }
+
+  it('answers a malformed or oversized request after a good one with its refusal, then closes', async () => {
+    const node = await fakeNode();
+    const log: string[] = [];
+    const running = await serve(
+      { ...configOf({ RAIL8_UI_ORIGIN: 'https://localhost:9443' }, reads, flags, '22.19.0'), port: 0, node: node.origin, screens: new Map() },
+      { send: fetch, deadline: () => new AbortController().signal, timer: { after: () => () => undefined }, now: () => new Date(), log: (line) => log.push(line) },
+    );
+    const live = 'GET /live HTTP/1.1\r\nHost: localhost\r\n\r\n';
+    const statuses = (text: string) => [...text.matchAll(/^HTTP\/1\.1 (\d{3})/gm)].map((found) => found[1]);
+    expect(statuses(await twice(running.port, live, 'NOT HTTP\r\n\r\n'))).toEqual(['200', '400']);
+    expect(statuses(await twice(running.port, live, `GET /live HTTP/1.1\r\nHost: localhost\r\nX-Long: ${'a'.repeat(17 * 1024)}\r\n\r\n`))).toEqual(['200', '431']);
+    await running.close();
+    await node.close();
+  });
+});
+
 /** The files that `npm run build` compiles from ui/server and serve.js reaches: a literal list. */
 const REACHED = ['adminProxy.js', 'places.js', 'refusal.js', 'serve.js', 'served.js', 'session.js', 'uiPort.js'];
 
@@ -380,6 +410,20 @@ describe('bin/rail8-ui', () => {
     const stopped = new Promise<number | null>((done) => child.on('exit', done));
     child.kill('SIGTERM');
     expect(await stopped).toBe(0);
+  }, 30_000);
+
+  it('starts through a symbolic link to the installation, granting the real paths', async () => {
+    node = await fakeNode();
+    const port = await freePort();
+    const linked = join(mkdtempSync(join(tmpdir(), 'rail8-linked-')), 'rail8');
+    symlinkSync(tree, linked);
+    try {
+      const started = await run(join(linked, 'bin', 'rail8-ui'), [], { RAIL8_UI_ORIGIN: 'https://ui.example', RAIL8_UI_PORT: String(port), RAIL8_ADMIN_URL: node.origin });
+      expect(started).toEqual({ started: expect.stringContaining('"event":"started"') });
+      expect((await ask(`http://127.0.0.1:${port}`, 'GET', '/')).body).toBe('<!doctype html><title>Rail8</title>');
+    } finally {
+      rmSync(dirname(linked), { recursive: true, force: true });
+    }
   }, 30_000);
 
   it.each<[string, string[], Record<string, string>, string]>([
