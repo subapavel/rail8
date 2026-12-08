@@ -1,17 +1,21 @@
 package dev.rail8.components.mock;
 
+import dev.rail8.api.NackException;
+import dev.rail8.api.adapter.RetryCondition;
+
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * What a mocked endpoint does with a message — the {@code mocks} entry of a flow's {@code *.test.yaml} (schema v1
- * {@code behaviour}): answer with a fixture ({@code reply}), after a {@code delay}, or {@code fail} with an HTTP status or
- * a transport fault, from the {@code after}-th send on or on {@code every} n-th send. On the consumer side, {@code files}
+ * {@code behaviour}): answer with a fixture ({@code reply}), after a {@code delay}, or {@code fail} with an HTTP status, a
+ * transport fault or a retry condition of the adapter ({@code {on, code}}), from the {@code after}-th send on or on {@code every} n-th send. On the consumer side, {@code files}
  * names the fixtures a polling consumer finds where it polls at its start; {@code messages} names them the same way, never
  * beside {@code files}.
  *
@@ -27,7 +31,7 @@ import java.util.regex.Pattern;
 public record Behaviour(Optional<Path> reply, Duration delay, Optional<Failure> fail, int after, int every, Optional<Path> files) {
 
     /** A transport fault or an HTTP status to fail with. @since 0.1 */
-    public sealed interface Failure permits Status, Fault {}
+    public sealed interface Failure permits Status, Fault, Condition {}
 
     /** An HTTP-style status; 5xx and 429 are retryable. @since 0.1 */
     public record Status(int code) implements Failure {
@@ -42,6 +46,50 @@ public record Behaviour(Optional<Path> reply, Duration delay, Optional<Failure> 
         TIMEOUT, RESET, MALFORMED;
 
         public boolean retryable() { return this != MALFORMED; }
+    }
+
+    /**
+     * A retry condition of the mocked adapter met, {@code on}, with its {@code code} when it takes codes: such as
+     * {@code {on: status, code: 404}} for HTTP. The send fails with a retryable Nack that carries the condition as its cause, so
+     * the send step's {@code retryOn} decides; a step without one retries it.
+     *
+     * @since 0.5
+     */
+    public record Condition(String on, OptionalLong code) implements Failure {
+        public Condition {
+            Objects.requireNonNull(on, "on");
+            Objects.requireNonNull(code, "code");
+            if (on.isEmpty()) throw new IllegalArgumentException("fail.on names a retry condition of the adapter");
+        }
+
+        /** The failure of a send that met this condition, its reason {@code reason}. */
+        public NackException failure(String reason) {
+            NackException nack = new NackException(reason, true);
+            nack.initCause(new Met(on, code));
+            return nack;
+        }
+
+        @Override
+        public String toString() {
+            return on + (code.isPresent() ? " " + code.getAsLong() : "");
+        }
+    }
+
+    /** The retry condition a mocked send met, as the cause of the Nack it fails with. */
+    static final class Met extends RuntimeException implements RetryCondition.Met {
+        private static final long serialVersionUID = 1L;
+        private final String condition;
+        private final OptionalLong code;
+
+        Met(String condition, OptionalLong code) {
+            super("the retry condition '" + condition + "'" + (code.isPresent() ? " with code " + code.getAsLong() : "") + " was met");
+            this.condition = condition;
+            this.code = code;
+        }
+
+        @Override public String condition() { return condition; }
+
+        @Override public OptionalLong code() { return code; }
     }
 
     /** Echo at once, never fail. */
@@ -94,11 +142,18 @@ public record Behaviour(Optional<Path> reply, Duration delay, Optional<Failure> 
 
     static Failure failure(Object node) {
         if (node instanceof Number n) return new Status(n.intValue());
+        if (node instanceof Map<?, ?> m) {
+            if (!(m.get("on") instanceof String on) || m.keySet().stream().anyMatch(k -> !"on".equals(k) && !"code".equals(k))
+                    || m.get("code") != null && !(m.get("code") instanceof Number)) {
+                throw new IllegalArgumentException("fail as a retry condition is {on, code}: on the condition's name, code a whole number, was " + node);
+            }
+            return new Condition(on, m.get("code") instanceof Number c ? OptionalLong.of(c.longValue()) : OptionalLong.empty());
+        }
         return switch (String.valueOf(node)) {
             case "timeout" -> Fault.TIMEOUT;
             case "reset" -> Fault.RESET;
             case "malformed" -> Fault.MALFORMED;
-            default -> throw new IllegalArgumentException("fail must be a status 400..599 or timeout | reset | malformed, was '" + node + "'");
+            default -> throw new IllegalArgumentException("fail must be a status 400..599, timeout | reset | malformed or {on, code}, was '" + node + "'");
         };
     }
 

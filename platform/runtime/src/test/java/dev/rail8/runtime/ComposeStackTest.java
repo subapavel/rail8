@@ -282,13 +282,18 @@ class ComposeStackTest {
         List<Mount> out = new ArrayList<>();
         for (JsonNode v : service.path("volumes")) {
             if (v.isObject()) {
-                out.add(new Mount(v.path("source").asText(), v.path("target").asText(), v.path("read_only").asBoolean(false)));
+                out.add(new Mount(withDefault(v.path("source").asText()), v.path("target").asText(), v.path("read_only").asBoolean(false)));
             } else {
                 String[] parts = v.asText().split(":");
                 out.add(new Mount(parts[0], parts.length > 1 ? parts[1] : "", parts.length > 2 && parts[2].contains("ro")));
             }
         }
         return out;
+    }
+
+    /** A source written {@code ${NAME:-default}} is read as its default, the value a run without NAME mounts. */
+    private static String withDefault(String source) {
+        return source.replaceFirst("^\\$\\{[A-Z0-9_]+:-(.*)\\}$", "$1");
     }
 
     private static java.util.Optional<Mount> mountOf(JsonNode service, String volume) {

@@ -158,7 +158,18 @@ There are two levels:
   Like the retry of a message in error in PO's adapter engine, but automatic.
 
 A fault that cannot get better (malformed or invalid input, a final refusal by the party) is not
-retried.
+retried. Any other fault is, at both levels: an HTTP 404 from the party, too.
+
+A send step may narrow that with `retryOn`, a list of the retry conditions its adapter offers: http
+offers `connection` (refused, reset or closed, or an unknown host), `timeout` and `status` with the
+codes 100 to 599, such as `retryOn: [{on: connection}, {on: timeout}, {on: status, codes:
+"429,500-599"}]`. A fault of the step that met a condition is retried only when the list names the
+condition, and for `status` its code; otherwise it is final at both levels, and the message is parked
+after its first run. `retryOn: []` retries no such fault. A fault that met no condition keeps the
+rules above, and so does every fault of a step without `retryOn`. The node refuses `retryOn` on a
+step whose adapter offers no condition (`direct`), names one it does not offer, or names codes outside
+its bounds; with `byProp`, every adapter the step may send to must offer each condition. Each adapter
+lists its conditions in `GET /admin/components`.
 
 ### Failed messages
 
@@ -1160,7 +1171,8 @@ nothing would hand it over, and where the adapter receives in rounds, `sftp` tod
 `files` and `messages` wait there and the node runs its rounds at the flow's `from.schedule`. A feed
 to an adapter that listens fails its case. Its connection sends to the party the endpoint's id or
 the connection's key names, which answers as the case's mock says: after the `delay`, it fails the
-sends `fail` names, or replies with the `reply` fixture; without one it echoes, taking the message one
+sends `fail` names, `fail: {on, code}` with a retry condition of the adapter that the step's
+`retryOn` decides, or replies with the `reply` fixture; without one it echoes, taking the message one
 way, or, where the adapter's sends are answered, replying with the request. A `reply` on a send side
 that is taken one way fails the send, as the real adapter could not reply. A call to another flow of
 the package or of a dependency runs that flow on the real `direct` component, unless the case's mocks
@@ -1562,7 +1574,7 @@ just before the file is replaced), a missing `If-Match` (428), a file over 1 MiB
 `RAIL8_READ_ONLY=true` (403), writes nothing when the text is unchanged, and otherwise replaces the file through a
 temporary file, one save at a time.
 
-No node serves the UI yet; `npm run dev` runs it. In development the Vite server, on localhost:5173,
+`npm run dev` runs the UI in development, and `bin/rail8-ui` outside it. In development the Vite server, on localhost:5173,
 passes the UI's `/admin` requests on to the node (`RAIL8_ADMIN_URL`, default
 `http://127.0.0.1:8081`), as the node answers no browser: it takes only GET and POST from its own
 pages (`Sec-Fetch-Site: same-origin`, an `Origin` from its fixed list), drops every header but
@@ -1582,6 +1594,25 @@ the halves of every module, for the git writes to take as well. Under the lock, 
 compares the file once more with what its `If-Match` names, just before the rename. A file that changed meanwhile, was
 removed or is now another file is never overwritten. At most 9 writes are under way, one holding the lock and 8
 waiting, counted from each write's arrival, and one more is refused with 503.
+
+Outside development `bin/rail8-ui` serves the UI (`docs/UI-SERVER.md`): `ui/server/serve.ts`, which `npm run build`
+compiles to `ui/server-build`, run by Node with no npm package, under Node's permission model with reads only. Its
+configuration is its environment, read once: one HTTPS origin (`RAIL8_UI_ORIGIN`), its listener with its own certificate,
+plain HTTP on loopback for a proxy on the same machine, or `RAIL8_UI_TLS=off` for a proxy elsewhere, and the node by
+`RAIL8_ADMIN_URL`. It runs in session mode only, with the cookie `__Host-rail8-session`, and refuses to start with a
+token, a working folder, a Node flag or a `NODE_` variable off its lists. It answers `/live`; `/session` and
+`/session/end` as the development server does; `/admin` through the same gate and proxy, sending every call with the
+caller's own session to the node's origin and nowhere else, only for a path that resolves under `/admin`, and following
+no redirect; and the screens' files from memory, read at the start, `/` being `index.html`. `/git`, `/files` and `/api`
+are 404 `no-working-folder`, and the page reads that as no working folder. A target that is not the URL parser's own
+writing of itself is 400 `bad-path`. Every answer carries `nosniff`, `no-referrer`, a same-origin resource policy and a
+policy that lets nothing run, except the page, whose policy runs scripts and sends requests to its own origin alone and
+takes styles, images and fonts from it too, with inline styles, `data:` fonts and `data:` and `blob:` images. Every limit is a constant: 1,024 connections, a head of 16 KiB in 10 s, a request in 30 s, two pools of calls to
+the node (16 for logins, 64 for the rest; a call waits 2 s for a place, then 503 `busy`), 16 MiB of large bodies held
+at once, read only after the node confirms the session, and 10 s for a call of the session routes and 660 s for one
+through the proxy (504 `node-timeout`). A failed call is answered 502 without the node's address or the failure's text,
+and logged with the node's host and the error's code. It keeps no state, so instances are interchangeable and a restart
+logs nobody out.
 
 The Users screen lists every user of the node with their kind, roles, block, live sessions and tokens, and who granted
 each role and how, never a secret. An administrator logged in creates a person, whose first password shows once, or a
@@ -1616,7 +1647,7 @@ instance name; a connection's settings come later. The node makes each key from 
 
 The UI's end-to-end scenarios (`ui/e2e/`, Playwright) run nightly: the 20,128-field tree scrolled
 over a fake mapping service on a development-only page, and the `@stack` scenarios against the
-development server and the quickstart's node in Docker. The admin API answers JSON and refuses browsers. `site/` is the project's
+development server, the UI's server started by `bin/rail8-ui` over HTTPS, and the quickstart's node in Docker. The admin API answers JSON and refuses browsers. `site/` is the project's
 public web page.
 
 **Planned**
@@ -1624,7 +1655,6 @@ public web page.
   changes since the last commit read by meaning (a flow as its picture, a mapping by its target fields), a commit, the
   commit the node runs, a deploy of a commit with its check first, the lock of its dependencies, the packages the node
   runs that pin it, and push and pull, through the author's own git in the development server.
-- A server for the UI outside development, holding the token and talking to the node the same way.
 - The UI has three parts: Design (what is in git), Configure (what an environment holds) and Monitor.
   The Systems screen under Configure replaces the endpoint form and gains editing: the
   settings of a connection are one form with its secrets, a change is saved as a draft and activated,
@@ -1767,7 +1797,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/pool/packages` | the pool's records and what each node of the pool runs |
 | `GET /admin/nodes` | each node of the pool, `up` while its lease holds or `lease-ended` once it ended unreleased (it has fenced itself), and the packages a node that is up runs other than the pool's records, with why its install was refused; a node that left is not listed |
 | `GET /admin/targets`, `GET /admin/flows/{flow}/cpu` | limits per target system, CPU by step |
-| `GET /admin/components` | the components the node serves, each adapter's English `title` and the key of its translations, `titleKey` (both null for an adapter without a title and for a legacy component), their forms (format 2), and the exchange each adapter receives (`receiveExchange`: `oneWay`, `requestReply`, `both`, or null), which decides the delivery modes a flow on it may use, and how it receives (`receiveMode`: `listens`, `connection`, `rounds`, or null), which decides whether a flow on it gives a schedule; read by whoever may read the deployment or what it uses, as the Systems screen's connection administrators do |
+| `GET /admin/components` | the components the node serves, each adapter's English `title` and the key of its translations, `titleKey` (both null for an adapter without a title and for a legacy component), their forms (format 2), and the exchange each adapter receives (`receiveExchange`: `oneWay`, `requestReply`, `both`, or null), which decides the delivery modes a flow on it may use, and how it receives (`receiveMode`: `listens`, `connection`, `rounds`, or null), which decides whether a flow on it gives a schedule, and the retry conditions a send step of it may list (`retryOn`: each with its `name`, `label`, `labelKey`, whether it is `coded`, its `min` and `max`, whether it is on the default list, `byDefault`, and its `defaultCodes`; empty for an adapter that offers none and a legacy component); read by whoever may read the deployment or what it uses, as the Systems screen's connection administrators do |
 | `GET /admin/components/{scheme}/texts/{language}` | the translations an adapter carries of the texts it declares, or the platform's own under `rail8`, into one language; read by the same callers |
 | `GET /admin/steps` | the step types of the node's modules and plugins, each with its `configSchema`, sorted by type |
 | `GET /admin/modules` | the loaded modules and plugins, each with its version, api, SHA-256, where it came from and what it brings (part 5) |

@@ -40,6 +40,8 @@ after that: `docker volume ls` shows it under the former name, `docker volume rm
   `/repos/rail8`, `RAIL8_GIT_BASE=file:///repos/`) and deploys its folder `examples/demo` (`RAIL8_GIT_PATH`). `deploy` deploys
   the checkout's `HEAD`: a change to the demo is deployed once it is committed, by `docker compose run --rm deploy`. The checkout
   needs its full history and its own `.git` folder: a shallow clone or a `git worktree` of Rail8 cannot be deployed from.
+  The node fetches every ref of what it reads, so a checkout with many branches makes a slow first deploy: `RAIL8_STACK_REPO`,
+  the path of a bare copy of the history to deploy from, is mounted in its place (`ci/check stack` gives it one commit's history).
 - Admin API and `/health`: `localhost:8081`, plain HTTP under `RAIL8_ADMIN_TLS=off` on the node and on `deploy`, which calls
   `http://rail8:8081` (the node logs a WARNING at its start): the port is published on the host's loopback only. A node other
   hosts reach is given `RAIL8_ADMIN_TLS_CERT` and `RAIL8_ADMIN_TLS_KEY` in place of `off`; the image's health check,

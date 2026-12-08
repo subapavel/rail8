@@ -905,17 +905,24 @@ public final class FlowWorker {
     }
 
     /**
-     * The first {@link Fault} in {@code failure}'s cause chain fails for good: a {@link NackException} that is not retryable,
-     * any other of kind {@link Fault.Kind#MALFORMED} or {@link Fault.Kind#INVALID} — the same message fails again however often it
-     * runs. A chain without a fault, or one that loops before it reaches one, is not final.
+     * Whether {@code failure} fails for good. The first {@link Fault} in its cause chain decides first: one of kind
+     * {@link Fault.Kind#MALFORMED} or {@link Fault.Kind#INVALID} is final — the same message fails again however often it runs.
+     * Then the {@code retryOn} of the send step it came from, when that decided ({@link RetryOn#decided}): final for a condition
+     * or code the step does not list, not final for one it lists. Otherwise a {@link NackException} that is not retryable is
+     * final. A chain without a fault, or one that loops before it reaches one, is final only when the step's {@code retryOn}
+     * decided so.
      */
     static boolean isFinal(Throwable failure) {
+        RetryOn.Decision decided = RetryOn.decided(failure);
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable t = failure; t != null && seen.add(t); t = t.getCause()) {
-            if (t instanceof NackException nack) return !nack.retryable();
-            if (t instanceof Fault fault) return fault.kind() == Fault.Kind.MALFORMED || fault.kind() == Fault.Kind.INVALID;
+            if (t instanceof Fault fault) {
+                if (fault.kind() == Fault.Kind.MALFORMED || fault.kind() == Fault.Kind.INVALID) return true;
+                if (decided != RetryOn.Decision.NONE) return decided == RetryOn.Decision.FINAL;
+                return t instanceof NackException nack && !nack.retryable();
+            }
         }
-        return false;
+        return decided == RetryOn.Decision.FINAL;
     }
 
     /**

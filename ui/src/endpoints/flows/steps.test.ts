@@ -17,11 +17,14 @@ const schema = JSON.parse(readFileSync(join(platform, 'schemas', 'src', 'main', 
 
 type Then = { required?: string[]; properties?: Record<string, Record<string, unknown>>; anyOf?: Then[]; propertyNames?: { enum: string[] } };
 
-/** What the flow schema says of a step type: its keys and those it requires. */
+/** The keys of a `to` the editor writes on a tab of their own, outside its fields. */
+const ownTab = ['retryOn'];
+
+/** What the flow schema says of a step type: its keys, but those edited on a tab of their own, and those it requires. */
 const known = (then: Then) => {
   const parts = [then, ...(then.anyOf ?? [])];
   return {
-    keys: new Set(parts.flatMap((p) => Object.keys(p.properties ?? {}))),
+    keys: new Set(parts.flatMap((p) => Object.keys(p.properties ?? {})).filter((k) => !ownTab.includes(k))),
     required: new Set(then.required ?? []),
     properties: Object.assign({}, ...parts.map((p) => p.properties ?? {})) as Record<string, Record<string, unknown>>,
     propertyNames: then.propertyNames?.enum,

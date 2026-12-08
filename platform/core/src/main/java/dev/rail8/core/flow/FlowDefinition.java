@@ -158,6 +158,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         }
         String id = string(doc, "id");
         List<StepConfig> steps = steps(doc.get("steps"), doc.get("processes"));
+        steps.forEach(FlowDefinition::retryOnSendOnly);
         if (named) steps.forEach(FlowDefinition::sendStep);
         return new FlowDefinition(
                 id, string(doc, "version"), named ? id + "/" + AdapterUse.SENDER : string(from, "from.endpoint", "endpoint"), string(delivery, "delivery.mode", "mode"),
@@ -173,7 +174,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     /** The keys a sender of {@code schemaVersion: 2} takes. */
     private static final Set<String> SENDER_KEYS = Set.of("adapter", "connection", "settings", "schedule", "senders");
     /** The keys a send step of {@code schemaVersion: 2} takes beside the structural ones and its {@code recording}. */
-    private static final Set<String> SEND_KEYS = Set.of("adapter", "connection", "agreement", "by", "connections", "settings", "maxReplyBytes", "recording");
+    private static final Set<String> SEND_KEYS = Set.of("adapter", "connection", "agreement", "by", "connections", "settings", "maxReplyBytes", "retryOn", "recording");
     /** The keys of a send step that belong to a flow of {@code schemaVersion: 1}. */
     private static final List<String> ENDPOINT_KEYS = List.of("endpoint", "byProp", "endpoints");
 
@@ -202,6 +203,13 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         }
     }
 
+    /** {@code step} when it is a {@code to} or takes no {@code retryOn}; else refused: only a send step retries on its adapter's conditions. */
+    private static void retryOnSendOnly(StepConfig step) {
+        if (step.config().containsKey("retryOn") && !"to".equals(step.type())) {
+            throw new IllegalArgumentException("step '" + step.name() + "' retryOn: only a send step (to) takes retryOn");
+        }
+    }
+
     /** {@code step}, a step of a flow of {@code schemaVersion: 2}, when it is no {@code to} or one this shape takes; else refused. */
     private static void sendStep(StepConfig step) {
         if (!"to".equals(step.type())) return;
@@ -217,7 +225,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         }
         if (config.containsKey("agreement")) throw new IllegalArgumentException(at + " agreement: a receiver by agreement is reserved, not supported");
         for (String key : config.keySet()) {
-            if (!SEND_KEYS.contains(key)) throw new IllegalArgumentException(at + " " + key + ": a send step takes adapter, connection, settings and maxReplyBytes");
+            if (!SEND_KEYS.contains(key)) throw new IllegalArgumentException(at + " " + key + ": a send step takes adapter, connection, settings, maxReplyBytes and retryOn");
         }
         string(config, at + " adapter", "adapter");
         connection(config, at + " connection");

@@ -197,6 +197,17 @@ describe('the Packages screen', () => {
     await expect.element(page.getByRole('heading', { level: 2, name: 'No working folder' })).toBeVisible();
   });
 
+  test('on a server that has no working folder it says so, offering only Refresh', async () => {
+    const { state } = fakeStateOf({});
+    render(state, { ...fakePackagesApi(state), list: () => Promise.reject(PackagesError.of(404, { error: 'this server has no working folder', code: 'no-working-folder', values: {} })) });
+
+    await expect.element(page.getByRole('heading', { level: 2, name: 'No working folder' })).toBeVisible();
+    await expect.element(page.getByText(/This server has no working folder, so packages are not edited here\. They are edited in the UI that a developer runs on their own computer/)).toBeVisible();
+    expect(page.getByText(/npm run dev/).elements()).toEqual([]);
+    expect(page.getByRole('alert').elements()).toEqual([]);
+    expect(page.getByRole('button', { name: 'New package' }).elements()).toEqual([]);
+  });
+
   test('says when the working folder holds no package, what a package holds, and offers New package and Get a package in the empty list', async () => {
     open({ plain: ['docs'] });
 

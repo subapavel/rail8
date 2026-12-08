@@ -493,5 +493,6 @@
   "packages.version": "Version",
   "packages.warning.dismiss": "Warnung schließen",
   "packages.workspace.none": "Kein Arbeitsordner",
-  "packages.workspace.none.hint": "Starten Sie die UI mit <code>RAIL8_WORKSPACE</code>, gesetzt auf den Ordner mit Ihren Paketen, etwa <code>RAIL8_WORKSPACE=$HOME/rail8-workspace npm run dev</code>."
+  "packages.workspace.none.hint": "Starten Sie die UI mit <code>RAIL8_WORKSPACE</code>, gesetzt auf den Ordner mit Ihren Paketen, etwa <code>RAIL8_WORKSPACE=$HOME/rail8-workspace npm run dev</code>.",
+  "packages.workspace.server": "Dieser Server hat keinen Arbeitsordner, daher werden Pakete hier nicht bearbeitet. Sie werden in der UI bearbeitet, die Entwickler auf dem eigenen Rechner über einem Ordner mit den Paketen starten."
 }

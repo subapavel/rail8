@@ -32,8 +32,13 @@ import { NOW, pictureWorld } from './world';
 const people = pictureUsers(() => NOW);
 const modules = import.meta.glob('../../src/*/module.tsx', { eager: true });
 const query = new URLSearchParams(location.search);
-// with ?workspace=empty, Packages shows a working folder that holds nothing
-const world = pictureWorld(query.get('workspace') === 'empty');
+// with ?workspace=empty, Packages shows a working folder that holds nothing; with ?workspace=none, a server that has no
+// working folder, as the UI's server outside development
+const folder = query.get('workspace');
+const world =
+  folder === 'none'
+    ? { ...pictureWorld(true), list: () => Promise.reject(PackagesError.of(404, { error: 'this server has no working folder', code: 'no-working-folder', values: {} })) }
+    : pictureWorld(folder === 'empty');
 // with ?settings=unfinished, the invoice files' settings and the invoice-out flow's sender are not finished
 const unfinished = query.get('settings') === 'unfinished';
 const kinds = new Map(

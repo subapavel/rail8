@@ -7,6 +7,7 @@ import { msg, say, textsIn } from '../language';
 import { Page } from '../Page';
 import { Shell } from '../Shell';
 import { fakeStateOf, type Seed } from './contract/seed';
+import { PackagesError } from './api';
 import { fakePackagesApi } from './fake';
 import { findArtifacts, packagesScreen } from './screen';
 import { opened } from '../motion-test';
@@ -437,6 +438,14 @@ describe('a folder that is no package', () => {
 });
 
 describe('the artifacts Quick open finds', () => {
+  test('are none on a server that has no working folder, as without a folder', async () => {
+    const { state } = fakeStateOf({ clones: [{ folder: 'orders', files: { 'flows/orders.yaml': FLOW } }] });
+    const api = { ...fakePackagesApi(state), list: () => Promise.reject(PackagesError.of(404, { error: 'this server has no working folder', code: 'no-working-folder', values: {} })) };
+    expect(await findArtifacts(api, kinds(), () => NOW)).toEqual([]);
+    const refused = { ...fakePackagesApi(state), list: () => Promise.reject(PackagesError.of(404, { error: 'no such folder', code: 'no-route', values: {} })) };
+    await expect(findArtifacts(refused, kinds(), () => NOW)).rejects.toThrow('This address has no route.');
+  });
+
   test("are each package's flows, endpoints and mappings after its tab, its tests on its Artifacts, and the mappings of a folder that is no package, by path, each with its package or folder, a test named without its file's ending", async () => {
     const { state } = fakeStateOf({
       clones: [{ folder: 'orders', files: { 'flows/orders.yaml': FLOW, 'endpoints/in.yaml': ENDPOINT, 'tests/orders-test.yaml': TEST, 'tests/refund.test.yaml': 'schemaVersion: 1\nkind: test\nflow: orders\n', 'mappings/total.mapping.json': '{}' } }],

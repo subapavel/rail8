@@ -64,4 +64,20 @@ describe('the artifact kinds the modules register', () => {
     }
     expect([...kinds.values()].filter((kind) => kind.New !== undefined).map((kind) => kind.kind).sort()).toEqual(['flow', 'mapping']);
   });
+
+  test('each lists nothing on a server that has no working folder, and still fails on another refusal', async () => {
+    const refusing = (code: string, problem: boolean) => async (url: string) => {
+      const error = code === 'no-working-folder' ? 'this server has no working folder' : 'the node does not answer';
+      const body = problem && url.startsWith('/api/') ? { type: `urn:rail8:ui:problem:${code}`, title: 'Not Found', status: 404, detail: error } : { error, code, values: {} };
+      return new Response(JSON.stringify(body), { status: 404, headers: { 'content-type': problem ? 'application/problem+json' : 'application/json' } });
+    };
+    try {
+      vi.stubGlobal('fetch', refusing('no-working-folder', true));
+      for (const kind of ['flow', 'endpoint', 'mapping']) expect(await kinds.get(kind)!.list!(), kind).toEqual([]);
+      vi.stubGlobal('fetch', refusing('node-unavailable', true));
+      for (const kind of ['flow', 'endpoint', 'mapping']) await expect(kinds.get(kind)!.list!(), kind).rejects.toThrow(/does not answer/i);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

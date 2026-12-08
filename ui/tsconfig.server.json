@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "server",
+    "outDir": "server-build",
+    "types": ["node"]
+  },
+  "include": [],
+  "files": ["server/serve.ts"]
+}

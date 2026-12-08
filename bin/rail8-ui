@@ -1,0 +1,13 @@
+#!/bin/sh
+# rail8-ui: the UI's server outside development. It runs ui/server-build/serve.js, which `npm run build` in ui/ compiles
+# from ui/server, over the screens the same build writes to ui/dist. It runs under Node's permission model with reads
+# only: of ui/server-build, of ui/dist, and of each file that RAIL8_UI_TLS_CERT, RAIL8_UI_TLS_KEY and RAIL8_ADMIN_CA
+# name.
+# Usage: RAIL8_UI_ORIGIN=https://ui.example bin/rail8-ui
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+set -- --permission "--allow-fs-read=$root/ui/server-build" "--allow-fs-read=$root/ui/dist"
+for file in "${RAIL8_UI_TLS_CERT:-}" "${RAIL8_UI_TLS_KEY:-}" "${RAIL8_ADMIN_CA:-}"; do
+  if [ -n "$file" ]; then set -- "$@" "--allow-fs-read=$file"; fi
+done
+exec node "$@" "$root/ui/server-build/serve.js"

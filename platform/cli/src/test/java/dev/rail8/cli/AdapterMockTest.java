@@ -9,6 +9,7 @@ import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.ReceiveSide;
+import dev.rail8.api.adapter.RetryCondition;
 import dev.rail8.api.adapter.SendSide;
 import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.plugin.HttpIngress;
@@ -35,6 +36,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -58,7 +60,8 @@ class AdapterMockTest {
             .forms(new Forms(Settings.of(URL, DIR), Settings.of(PATTERN, MODE),
                     Map.of(Direction.IN, Forms.Reach.CONNECTION, Direction.OUT, Forms.Reach.CONNECTION)))
             .receive(ReceiveSide.of(Mode.ROUNDS, Exchange.ONE_WAY).place(DIR, PATTERN))
-            .send(SendSide.of(Exchange.REQUEST_REPLY).target(URL))
+            .send(SendSide.of(Exchange.REQUEST_REPLY).target(URL).retryOn(RetryCondition.of("connection", "Connection failed").byDefault(),
+                    RetryCondition.coded("status", "Status code", 100, 599).byDefault("500-599")))
             .title("Files")
             .phrase("too-old", "the file {file} is too old")
             .build();
@@ -114,6 +117,7 @@ class AdapterMockTest {
         assertEquals(Mode.ROUNDS, described.receive().orElseThrow().mode(), "the receive mode as the adapter's");
         assertEquals(REAL.title(), described.title(), "the title as the adapter's");
         assertEquals(REAL.phrases(), described.phrases(), "the phrases as the adapter's");
+        assertEquals(REAL.send().orElseThrow().retryConditions(), described.send().orElseThrow().retryConditions(), "the retry conditions as the adapter's");
         assertTrue(standIn(REAL).rounds(), "a stand-in of an adapter in rounds receives in rounds");
     }
 
@@ -179,6 +183,20 @@ class AdapterMockTest {
         Future<Envelope> refused = send(to(mock, "other"), "<Order/>", MINUTE);
         refused.otherwiseEmpty().await();
         assertFalse(assertInstanceOf(NackException.class, refused.cause()).retryable(), "a 4xx is final");
+    }
+
+    /** A bound failure on a retry condition fails the send retryably, carrying the condition with its code. */
+    @Test
+    void aBoundFailureOnARetryConditionCarriesTheCondition() {
+        AdapterMock mock = standIn(REAL);
+        mock.bind("partner", behaviour(Optional.empty(), Duration.ZERO, Optional.of(new Behaviour.Condition("status", OptionalLong.of(404))), 1, 1));
+        Future<Envelope> failed = send(to(mock, "partner"), "<Order/>", MINUTE);
+        failed.otherwiseEmpty().await();
+        NackException nack = assertInstanceOf(NackException.class, failed.cause());
+        assertTrue(nack.retryable(), "the step's retryOn decides, not the Nack");
+        RetryCondition.Met met = assertInstanceOf(RetryCondition.Met.class, nack.getCause());
+        assertEquals("status", met.condition());
+        assertEquals(OptionalLong.of(404), met.code());
     }
 
     @Test

@@ -1,9 +1,15 @@
 package dev.rail8.core.flow;
 
+import dev.rail8.api.Envelope;
+import dev.rail8.api.Headers;
+import dev.rail8.api.NackException;
 import dev.rail8.api.Secret;
 import dev.rail8.api.Services;
+import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
+import dev.rail8.testkit.FakeRuntime;
 import dev.rail8.testkit.FakeServices;
+import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.Test;
 
 import java.net.URLEncoder;
@@ -16,6 +22,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -162,5 +169,22 @@ class FlowSecretsTest {
         assertTrue(e.getMessage().contains("step 'sign'") && e.getMessage().contains("credentials"), e.getMessage());
         assertThrows(IllegalArgumentException.class, () -> secrets.services(step("secret://login"), Services.NONE.cache())
                 .secret(step("secret://login"), "key", new Secret.Kind[0]));
+    }
+
+    @Test
+    void aScrubbedCopyOfAFailureKeepsTheRetryDecisionOfItsStep() throws Exception {
+        store.put("secret://k", "value-1234");
+        FlowSecrets secrets = new FlowSecrets(source, Map.of());
+        assertEquals("value-1234", take(secrets, "secret://k").value());
+        RetryOn retryOn = RetryOnTest.loaded(List.of(RetryOnTest.on("status", "503")), "http");
+        Throwable notFound = new NackException("refused with value-1234", true).initCause(new RetryOnTest.SimpleMet("status", 404));
+        Envelope in = FakeRuntime.create().ingress("f", Headers.empty(), Buffer.buffer("x"));
+        assertThrows(NackException.class, () -> retryOn.wrap(Stage.of(e -> { throw (NackException) notFound; })).apply(in, e -> e));
+
+        Throwable copy = secrets.scrubbed(notFound);
+
+        assertNotSame(notFound, copy);
+        assertEquals("not accepted (retryable): refused with secret://k", copy.getMessage());
+        assertEquals(RetryOn.Decision.FINAL, RetryOn.decided(copy), "a 404 the step does not list stays final once scrubbed");
     }
 }

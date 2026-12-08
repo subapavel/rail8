@@ -6,6 +6,7 @@ import dev.rail8.api.Headers;
 import dev.rail8.api.Presented;
 import dev.rail8.api.adapter.Adapter;
 import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.adapter.RetryCondition;
 import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.ingress.SharedHttpPort;
@@ -30,6 +31,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -119,6 +124,36 @@ class HttpAdapterContractTest extends AdapterContract {
     @Override protected Map<String, Object> connectionValues() { return Map.of(HttpAdapter.URL.name(), partner().url()); }
 
     @Override protected SendPartner partner(Sends adapter) { return partner(); }
+
+    /**
+     * {@code connection}: the connection's url names a loopback port nothing listens on. {@code timeout}: the partner holds the
+     * request past a short {@code timeoutMs}. {@code status}: the partner answers 404.
+     */
+    @Override
+    protected Map<String, Object> provoke(SendPartner partner, RetryCondition condition) {
+        Partner far = (Partner) partner;
+        return switch (condition.name()) {
+            case HttpAdapter.CONNECTION_CONDITION -> Map.of(HttpAdapter.URL.name(), "http://127.0.0.1:" + closedPort() + "/in");
+            case HttpAdapter.TIMEOUT_CONDITION -> {
+                far.hold();
+                yield Map.of(HttpAdapter.URL.name(), far.url(), HttpAdapter.TIMEOUT_MS.name(), 200L);
+            }
+            case HttpAdapter.STATUS_CONDITION -> {
+                far.status = 404;
+                yield Map.of(HttpAdapter.URL.name(), far.url());
+            }
+            default -> throw new IllegalArgumentException("no way to provoke " + condition.name());
+        };
+    }
+
+    /** A loopback port that was free a moment ago and is closed now. */
+    private static int closedPort() {
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            return socket.getLocalPort();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     private Partner partner() {
         if (partner == null) partner = new Partner(vertx);

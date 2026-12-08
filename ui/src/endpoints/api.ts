@@ -2,7 +2,7 @@ import { currentLanguage, textsIn } from '../language';
 import { bundleLoader, type TextBundle } from '../componentTexts';
 import type { NodeIngress } from './inbound';
 import type { ComponentForms, Options } from './settings';
-import { refusalText } from '../refusal';
+import { refusalOf, refusalText } from '../refusal';
 import { uiFetch } from '../session';
 
 /** One endpoint file of the working folder: its path relative to the folder, and its envelope or why it cannot be read. */
@@ -40,10 +40,27 @@ export interface StoredEndpoint {
 export type ReceiveMode = 'listens' | 'connection' | 'rounds';
 
 /**
+ * A retry condition a send step of an adapter may list in `retryOn`: its name, its English label and the key of its
+ * translations, whether it takes codes and their bounds (null when it takes none), whether it is on the adapter's default
+ * list, and the codes it has there (null when none).
+ */
+export interface RetryCondition {
+  name: string;
+  label: string;
+  labelKey: string;
+  coded: boolean;
+  min: number | null;
+  max: number | null;
+  byDefault: boolean;
+  defaultCodes: string | null;
+}
+
+/**
  * A component the node serves, with the path its in endpoints are served under on the node's HTTP port, if any, how it
  * receives (null for a legacy component and an adapter that does not receive; absent from a node that does not tell), its
- * two forms, and its title in English and that title's key among its texts (null for a component that gives no title;
- * absent from a node that does not tell).
+ * two forms, its title in English and that title's key among its texts (null for a component that gives no title;
+ * absent from a node that does not tell), and the retry conditions a send with it may list, in the order declared
+ * (absent from a node that does not tell).
  */
 export interface ComponentSettings {
   scheme: string;
@@ -52,6 +69,7 @@ export interface ComponentSettings {
   httpPrefix: string | null;
   receiveMode?: ReceiveMode | null;
   settings: ComponentForms;
+  retryOn?: RetryCondition[];
 }
 
 /** What `GET /admin/components` answers: where the node takes requests, and every component it serves. */
@@ -76,25 +94,30 @@ export interface EndpointsApi {
   texts(scheme: string, language: string): Promise<TextBundle | null>;
 }
 
-/** A refusal: its HTTP status (0 when the server did not answer) and the error text it gave. */
+/** A refusal: its HTTP status (0 when the server did not answer), the error text it gave and its code, if any. */
 export class EndpointsError extends Error {
   readonly status: number;
+  readonly code: string | undefined;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.name = 'EndpointsError';
     this.status = status;
+    this.code = code;
   }
 }
 
 async function refusal(res: Response): Promise<EndpointsError> {
   let text = `${res.status} ${res.statusText}`.trim();
+  let code: string | undefined;
   try {
-    text = refusalText(await res.json()) ?? text;
+    const body: unknown = await res.json();
+    text = refusalText(body) ?? text;
+    code = refusalOf(body).code;
   } catch {
     // not JSON: the status line stands
   }
-  return new EndpointsError(res.status, text);
+  return new EndpointsError(res.status, text, code);
 }
 
 /**

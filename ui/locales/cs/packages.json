@@ -493,5 +493,6 @@
   "packages.version": "Verze",
   "packages.warning.dismiss": "Zavřít upozornění",
   "packages.workspace.none": "Žádná pracovní složka",
-  "packages.workspace.none.hint": "Spusťte UI s <code>RAIL8_WORKSPACE</code> nastaveným na složku s vašimi balíčky, například <code>RAIL8_WORKSPACE=$HOME/rail8-workspace npm run dev</code>."
+  "packages.workspace.none.hint": "Spusťte UI s <code>RAIL8_WORKSPACE</code> nastaveným na složku s vašimi balíčky, například <code>RAIL8_WORKSPACE=$HOME/rail8-workspace npm run dev</code>.",
+  "packages.workspace.server": "Tento server nemá pracovní složku, proto se zde balíčky neupravují. Upravují se v UI, které vývojář spouští na svém počítači nad složkou s balíčky."
 }

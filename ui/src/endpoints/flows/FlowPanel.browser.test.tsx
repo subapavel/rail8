@@ -4,7 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { textsIn } from '../../language';
 import { chooseOption, expectOptions } from '../../select-test';
 import { Rail8Theme } from '../../theme';
-import { HTTP_FORMS, NAMES, SFTP_FORMS } from '../fake/forms';
+import { DIRECT_FORMS, HTTP_FORMS, HTTP_RETRY_ON, NAMES, SFTP_FORMS } from '../fake/forms';
 import type { Op } from './edit';
 import { FlowPanel, type PanelEdit } from './FlowPanel';
 import type { FlowContext, ServedSystem } from './types';
@@ -329,5 +329,107 @@ describe('a field that names an endpoint or a process', () => {
   test("of the flow's own settings is a select too", async () => {
     panel({ endpoints }, v1('  - { type: to, id: a00009, endpoint: erp-out }\n'));
     await expect.element(page.getByRole('combobox', { name: 'Inbound endpoint', exact: true })).toBeVisible();
+  });
+});
+
+describe("a send's On error tab", () => {
+  const ingress = {
+    names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['sftp'], out: ['direct', 'http'] },
+    forms: { http: HTTP_FORMS, sftp: SFTP_FORMS, direct: DIRECT_FORMS }, retryOn: { http: HTTP_RETRY_ON, direct: [] },
+  };
+  // the send written in blocks, with its list as `retryOn` gives it, since the editor does not change a list written on one line
+  const send = (retryOn: string) =>
+    named.replace('  - { type: to, id: a00001, name: partner, adapter: http, connection: acme/erp/rest }\n', `  - type: to\n    id: a00001\n    name: partner\n    adapter: http\n    connection: acme/erp/rest\n${retryOn}`);
+  const chip = (name: string) => page.getByRole('checkbox', { name, exact: true });
+  const onError = async () => {
+    expect(await tabNames()).toEqual(['General', 'On error', 'Processing']);
+    await page.getByRole('tab', { name: 'On error', exact: true }).click();
+  };
+
+  test("shows the conditions the adapter offers as chips, and writes the list in the adapter's order as one is chosen or left out", async () => {
+    const change = stepPanel(send('    retryOn:\n      - on: timeout\n'), 'partner', { systems, ingress });
+    await onError();
+    await expect.element(chip('Timed out')).toBeChecked();
+    await expect.element(chip('Connection failed')).not.toBeChecked();
+    await expect.element(chip('Status code')).not.toBeChecked();
+    expect(page.getByRole('textbox', { name: 'Status code: codes', exact: true }).elements()).toHaveLength(0);
+    await chip('Connection failed').click();
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'replace', path: ['steps', 0, 'retryOn'], value: [{ on: 'connection' }, { on: 'timeout' }] }]);
+    await chip('Status code').click();
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'replace', path: ['steps', 0, 'retryOn'], value: [{ on: 'timeout' }, { on: 'status', codes: '429,500-599' }] }]);
+    await chip('Timed out').click();
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'replace', path: ['steps', 0, 'retryOn'], value: [] }]);
+  });
+
+  test('gives a chosen status its codes, says what is wrong with them, and writes them as typed', async () => {
+    const change = stepPanel(send('    retryOn:\n      - { on: status, codes: "600" }\n'), 'partner', { systems, ingress });
+    await onError();
+    const codes = page.getByRole('textbox', { name: 'Status code: codes', exact: true });
+    await expect.element(codes).toHaveValue('600');
+    await expect.element(page.getByText('takes codes from 100 to 599, not 600', { exact: true })).toBeVisible();
+    await codes.fill('503');
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'replace', path: ['steps', 0, 'retryOn', 0, 'codes'], value: '503' }]);
+  });
+
+  test("says a send without a list keeps the earlier rules, and writes the adapter's defaults", async () => {
+    const change = stepPanel(named, 'partner', { systems, ingress });
+    await onError();
+    await expect.element(page.getByText('Earlier rules', { exact: true })).toBeVisible();
+    expect(page.getByRole('checkbox').elements()).toHaveLength(0);
+    await page.getByRole('button', { name: "Use the adapter's defaults", exact: true }).click();
+    expect(change.mock.lastCall![0]).toEqual([
+      { op: 'add', path: ['steps', 0, 'retryOn'], value: [{ on: 'connection' }, { on: 'timeout' }, { on: 'status', codes: '429,500-599' }] },
+    ]);
+  });
+
+  test('read-only, shows the chips and the codes but changes nothing', async () => {
+    stepPanel(send('    retryOn:\n      - { on: status, codes: "429" }\n'), 'partner', { systems, ingress }, false);
+    await onError();
+    await expect.element(chip('Status code')).toBeChecked();
+    await expect.element(chip('Status code')).toHaveAttribute('aria-disabled', 'true');
+    await expect.element(page.getByRole('textbox', { name: 'Status code: codes', exact: true })).toHaveAttribute('readonly');
+    root!.unmount();
+    host!.remove();
+    stepPanel(named, 'partner', { systems, ingress }, false);
+    await onError();
+    await expect.element(page.getByText('Earlier rules', { exact: true })).toBeVisible();
+    expect(page.getByRole('button', { name: "Use the adapter's defaults", exact: true }).elements()).toHaveLength(0);
+  });
+
+  test('is not shown for a send whose adapter offers no condition, nor while the node does not tell them', async () => {
+    stepPanel(named.replace('adapter: http, connection: acme/erp/rest', 'adapter: direct, settings: { address: /x }'), 'partner', { systems, ingress });
+    expect(await tabNames()).not.toContain('On error');
+    root!.unmount();
+    host!.remove();
+    const untold = { ...ingress, retryOn: undefined };
+    stepPanel(send('    retryOn:\n      - on: timeout\n'), 'partner', { systems, ingress: untold });
+    // the list stays in the raw editor of the send's own keys
+    expect(await tabNames()).toEqual(['General', 'Send with HTTP', 'Processing']);
+  });
+
+  test("gives a send the default list of the adapter first chosen for it, on its line", async () => {
+    const change = stepPanel(named.replace('adapter: http, connection: acme/erp/rest', 'adapter: direct'), 'partner', { systems, ingress }, true, true);
+    await chooseOption(combobox('Receiver adapter'), 'HTTP');
+    expect(change.mock.lastCall![0]).toEqual([
+      { op: 'replace', path: ['steps', 0, 'adapter'], value: 'http' },
+    ]);
+    root!.unmount();
+    host!.remove();
+    const fresh = stepPanel(named.replace(', adapter: http, connection: acme/erp/rest', ''), 'partner', { systems, ingress }, true, true);
+    await chooseOption(combobox('Receiver adapter'), 'HTTP');
+    expect(fresh.mock.lastCall![0]).toEqual([
+      { op: 'add', path: ['steps', 0, 'adapter'], value: 'http' },
+      { op: 'add', path: ['steps', 0, 'retryOn'], value: [{ on: 'connection' }, { on: 'timeout' }, { on: 'status', codes: '429,500-599' }] },
+    ]);
+  });
+
+  test('gives a send of schemaVersion 1 the default list of the endpoint first chosen for it', async () => {
+    const endpoints = [{ id: 'erp-out', path: 'orders/endpoints/erp-out.yaml', scheme: 'http', direction: 'out' as const }];
+    const change = stepPanel(v1('  - { type: to, id: a00012, name: erp }\n'), 'erp', { endpoints, ingress });
+    await chooseOption(combobox('Endpoint'), 'erp-out');
+    expect(change.mock.lastCall![0]).toEqual([
+      { op: 'add', path: ['steps', 0, 'endpoint'], value: 'erp-out' },
+      { op: 'add', path: ['steps', 0, 'retryOn'], value: [{ on: 'connection' }, { on: 'timeout' }, { on: 'status', codes: '429,500-599' }] },
+    ]);
   });
 });

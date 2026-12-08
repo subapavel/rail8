@@ -8,9 +8,10 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && tsc -p tsconfig.server.json",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
+    "serve": "npm run build && exec ../bin/rail8-ui",
     "lint": "eslint .",
     "pictures": "node scripts/pictures.mjs",
     "test": "vitest run",

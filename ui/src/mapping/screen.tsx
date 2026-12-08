@@ -1,6 +1,7 @@
 import type { ArtifactKind, NewArtifactProps } from '../artifacts';
 import type { Screen, UnsavedChanges } from '../screens';
 import { msg } from '../language';
+import { unlessNoFolder } from '../refusal';
 import type { ApiClient } from './api/client';
 import { MappingChange } from './changes/MappingChange';
 import { NewMappingDialog } from './NewMapping';
@@ -59,7 +60,10 @@ export function mappingKind(api: ApiClient, browserState: BrowserStateStore): Ar
     open: (path) => mappingTab(api, browserState, idOf(path)),
     Change: MappingChange,
     New: { label: msg('mapping.list.new'), Dialog: NewMappingFile },
-    list: async (signal) =>
-      (await api.listMappings(signal)).mappings.map(({ id }) => ({ path: `${id}.mapping.json`, kind: 'mapping', id: id.slice(id.lastIndexOf('/') + 1) })),
+    list: (signal) =>
+      unlessNoFolder(
+        api.listMappings(signal).then(({ mappings }) => mappings.map(({ id }) => ({ path: `${id}.mapping.json`, kind: 'mapping', id: id.slice(id.lastIndexOf('/') + 1) }))),
+        [],
+      ),
   };
 }

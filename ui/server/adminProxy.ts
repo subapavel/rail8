@@ -1,23 +1,39 @@
 import { X509Certificate } from 'node:crypto';
 import { closeSync, openSync, readSync } from 'node:fs';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import tls from 'node:tls';
-import { refusalBody, type RefusalValues } from './refusal.ts';
-import { foreign, isJson, isLoopbackName, isSessionRefused, nodeFor, refusedSession } from './session.ts';
+import { markRefusal, refusalBody, type RefusalValues } from './refusal.ts';
+import { busy, foreign, isJson, isLoopbackName, isNoPlace, isSessionRefused, nodeFor, refusedSession } from './session.ts';
 
 export { foreign } from './session.ts';
 
-/** Where the development proxy sends the UI's admin requests, and whom it lets through. */
+/** Where the proxy sends the UI's admin requests, and whom it lets through. */
 export interface AdminProxyOptions {
-  /** The node's admin API, such as `http://127.0.0.1:8081`; a request keeps its path and query. */
+  /**
+   * The node's admin API, such as `http://127.0.0.1:8081`, read for its origin alone, so a closing `/` changes nothing;
+   * a request keeps its path and query.
+   */
   target: string;
-  /** The development server's own origins (scheme, host and port); a request with any other `Origin` is refused. */
+  /** The server's own origins (scheme, host and port); a request with any other `Origin` is refused. */
   origins: readonly string[];
   /** The node's client; `fetch` by default. The credential is the session gate's, never the proxy's. */
   send?: typeof fetch;
+  /**
+   * Makes the signal that ends one call to the node after {@link PROXY_CALL_MS}, its answer's body included. Unset, a
+   * call has no deadline of the proxy's own.
+   */
+  deadline?: (ms: number) => AbortSignal;
+  /**
+   * When set, a 502 names neither the node's host nor why the call failed, and each call that failed is handed here
+   * instead. Unset, a 502 names the node and the failure.
+   */
+  quiet?: (failed: unknown) => void;
 }
+
+/** How long one call to the node through the proxy may take with a `deadline`: 11 minutes, above the 10 a git fetch of the node may be given. */
+export const PROXY_CALL_MS = 660_000;
 
 /** The most bytes of a POST's body the proxy passes on. */
 export const PROXY_BODY_MAX_BYTES = 64 * 1024;
@@ -26,7 +42,7 @@ export const PROXY_BODY_MAX_BYTES = 64 * 1024;
 export const IMPORT_BODY_MAX_BYTES = 4 * 1024 * 1024;
 
 /** The most bytes of the body of a POST to `url`: {@link IMPORT_BODY_MAX_BYTES} for the import, else {@link PROXY_BODY_MAX_BYTES}. */
-function bodyMax(url: string): number {
+export function bodyMax(url: string): number {
   return url.split('?')[0] === '/admin/config/import' ? IMPORT_BODY_MAX_BYTES : PROXY_BODY_MAX_BYTES;
 }
 
@@ -136,15 +152,21 @@ export type Forward = { refused: { status: number; code: string; error: string }
 
 /**
  * Decides whether a browser request to `url` may reach the node at `target`, where, and with which headers. It must come
- * from a page of this server (403 as {@link foreign} refuses). The URL is parsed once against `target`, and that same
- * URL is the one sent. Its path, each segment percent-decoded (400 when one does not decode), empty segments dropped and
- * lower-cased, may not begin `admin`, `sessions` (403 `sessions-refused`): no page script ever sees a session's secret.
- * Only `Accept` and `Content-Type` go on; the credential is set by the session gate's client.
+ * from a page of this server (403 as {@link foreign} refuses). The URL is parsed once against the origin of `target`,
+ * and that same URL is the one sent. It must keep that origin, and its path as the parser resolves it, dot segments,
+ * plain or percent-encoded, taken away, must be `/admin` or under `/admin/` (400 `bad-path`). That path, each segment percent-decoded (400 when one does
+ * not decode), empty segments dropped and lower-cased, may not begin `admin`, `sessions` (403 `sessions-refused`): no
+ * page script ever sees a session's secret. Only `Accept` and `Content-Type` go on; the credential is set by the session
+ * gate's client.
  */
 export function forward(url: string, headers: IncomingHttpHeaders, options: Pick<AdminProxyOptions, 'origins' | 'target'>): Forward {
   const refused = foreign(headers, options.origins, 'the admin API');
   if (refused !== undefined) return { refused: { status: 403, code: 'foreign-origin', error: refused } };
-  const sent = new URL(url, options.target);
+  const origin = new URL(options.target).origin;
+  const sent = new URL(url, origin);
+  if (sent.origin !== origin || (sent.pathname !== '/admin' && !sent.pathname.startsWith('/admin/'))) {
+    return { refused: { status: 400, code: 'bad-path', error: 'this server passes only paths under /admin on to the admin API' } };
+  }
   let segments: string[];
   try {
     segments = sent.pathname.split('/').filter((segment) => segment !== '').map((segment) => decodeURIComponent(segment).toLowerCase());
@@ -167,6 +189,7 @@ function isAdmin(url: string): boolean {
 }
 
 function refuse(res: ServerResponse, status: number, code: string, error: string, values: RefusalValues = {}) {
+  markRefusal(res, code);
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(refusalBody(code, error, values)));
 }
 
@@ -185,14 +208,36 @@ async function bodyOf(req: IncomingMessage, max: number): Promise<{ body: Buffer
 }
 
 /**
- * A development-server middleware that sends `/admin` requests from the UI's own pages on to the node, as the node
- * answers no browser. It is mounted after the session gate, whose credential every call carries. It takes GET and POST
- * (405 otherwise) and refuses what {@link forward} refuses. A POST's body is passed on when it is JSON of at most
+ * Passes the node's `body` on as the answer `res`. With a `declared` length, it counts the bytes: one past it is never
+ * written, and a body that ends short of it, or past it, closes the connection instead of completing the answer.
+ */
+function passBody(body: ReadableStream<Uint8Array> | null, res: ServerResponse, declared: string | undefined): void {
+  const expected = declared === undefined ? undefined : Number(declared);
+  let passed = 0;
+  const counted = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      passed += chunk.length;
+      done(expected !== undefined && passed > expected ? new Error('the body is longer than its Content-Length') : null, chunk);
+    },
+    flush(done) {
+      done(expected !== undefined && passed !== expected ? new Error('the body is shorter than its Content-Length') : null);
+    },
+  });
+  const source = body === null ? Readable.from([]) : Readable.fromWeb(body as WebReadableStream<Uint8Array>);
+  source.on('error', () => res.destroy()).pipe(counted).on('error', () => res.destroy()).pipe(res);
+}
+
+/**
+ * A middleware that sends `/admin` requests from the UI's own pages on to the node, as the node answers no browser. It
+ * is mounted after the session gate, whose credential every call carries. It takes GET and POST (405 otherwise) and
+ * refuses what {@link forward} refuses. A POST's body is passed on when it is JSON of at most
  * {@link PROXY_BODY_MAX_BYTES} bytes, {@link IMPORT_BODY_MAX_BYTES} for an import of the configuration (415, 413
- * otherwise, before anything is sent), and a POST without one goes on
- * without one. It passes back the status, `Content-Type`, `Content-Length`, `WWW-Authenticate` and `Retry-After`. The
- * session's refusal by the node is answered as the gate answers it; a node that cannot be reached, or that redirects,
- * is 502. Every other path goes to `next`.
+ * otherwise, before anything is sent), and a POST without one goes on without one. It passes back the status,
+ * `Content-Type`, `Content-Length`, `WWW-Authenticate` and `Retry-After`, and the body as {@link passBody} counts it; an
+ * answer with a `Content-Encoding` other than `identity` is 502, none of its body sent. The session's refusal by the node is answered
+ * as the gate answers it; a call that found no place is 503 `busy`; a call that passed its `deadline` is 504
+ * `node-timeout` before its answer began, and is cut after; a node that cannot be reached, or that redirects, is 502.
+ * Every other path goes to `next`.
  */
 export function adminProxy(options: AdminProxyOptions) {
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
@@ -212,6 +257,8 @@ export function adminProxy(options: AdminProxyOptions) {
     }
     const stop = new AbortController();
     res.on('close', () => stop.abort());
+    const late = options.deadline?.(PROXY_CALL_MS);
+    const signal = late === undefined ? stop.signal : AbortSignal.any([stop.signal, late]);
     const sent = async () => {
       const node = nodeFor(req, options.target, options.send);
       let body: Buffer | undefined;
@@ -222,20 +269,31 @@ export function adminProxy(options: AdminProxyOptions) {
       }
       const headers = { ...decided.headers };
       if (body === undefined) delete headers['content-type'];
-      const answer = await node.send(decided.url, { method: req.method, headers, body: body === undefined ? undefined : new Uint8Array(body), signal: stop.signal });
+      const answer = await node.send(decided.url, { method: req.method, headers, body: body === undefined ? undefined : new Uint8Array(body), signal });
+      const encoding = answer.headers.get('content-encoding');
+      if (encoding !== null && encoding.trim().toLowerCase() !== 'identity') {
+        await answer.body?.cancel().catch(() => undefined);
+        throw new Error(`the node answered with Content-Encoding ${encoding}, which the UI server does not pass on`);
+      }
       const returned: Record<string, string> = {};
       for (const name of RETURNED) {
         const value = answer.headers.get(name);
         if (value !== null) returned[name] = value;
       }
       res.writeHead(answer.status, returned);
-      if (answer.body === null) res.end();
-      else Readable.fromWeb(answer.body as WebReadableStream<Uint8Array>).on('error', () => res.destroy()).pipe(res);
+      passBody(answer.body, res, returned['content-length']);
     };
     sent().catch((failed: unknown) => {
       if (res.headersSent) res.destroy();
       else if (isSessionRefused(failed)) refusedSession(res, failed);
-      else refuse(res, 502, 'node-unavailable', `the node's admin API at ${options.target} does not answer: ${String(failed)}`);
+      else if (isNoPlace(failed)) busy(res);
+      else if (late?.aborted) {
+        options.quiet?.(failed);
+        refuse(res, 504, 'node-timeout', `the node's admin API did not answer within ${PROXY_CALL_MS / 1000} s; it may still do what it was asked`, { seconds: PROXY_CALL_MS / 1000 });
+      } else if (options.quiet !== undefined) {
+        options.quiet(failed);
+        refuse(res, 502, 'node-unavailable', "the node's admin API does not answer");
+      } else refuse(res, 502, 'node-unavailable', `the node's admin API at ${options.target} does not answer: ${String(failed)}`);
     });
   };
 }

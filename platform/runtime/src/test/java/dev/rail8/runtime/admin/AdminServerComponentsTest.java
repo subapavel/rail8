@@ -10,6 +10,7 @@ import dev.rail8.api.Outbound;
 import dev.rail8.api.Producer;
 import dev.rail8.api.Runtime;
 import dev.rail8.api.adapter.Adapter;
+import dev.rail8.api.adapter.ConnectionScope;
 import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.InputScope;
@@ -17,6 +18,10 @@ import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.adapter.RetryCondition;
+import dev.rail8.api.adapter.Send;
+import dev.rail8.api.adapter.SendSide;
+import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.api.settings.Choice;
@@ -45,6 +50,7 @@ import io.vertx.core.http.HttpClientAgent;
 import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.RequestOptions;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -238,20 +244,20 @@ class AdminServerComponentsTest {
                       {"name": "moveTo", "type": "text", "label": "Move to", "labelKey": "drop.field.moveTo.label", "help": "Where to.",
                        "helpKey": "drop.field.moveTo.help", "tab": "polling", "required": true, "directions": ["in"],
                        "visibleWhen": {"field": "afterSuccess", "values": ["move"]}}],
-                    "rules": [{"kind": "exactlyOne", "fields": ["password", "privateKey"]}]}},
+                    "rules": [{"kind": "exactlyOne", "fields": ["password", "privateKey"]}]}, "retryOn": []},
                   {"scheme": "rec", "title": null, "titleKey": null, "httpPrefix": null, "receiveExchange": null, "receiveMode": null, "settings": {"format": 2, "reach": {"in": "connection", "out": "connection"},
                     "described": {"connection": false, "flow": true},
                     "tabs": [{"id": "general", "label": "General", "labelKey": "rail8.tab.general", "common": true},
                              {"id": "retry", "label": "Retry", "labelKey": "rail8.tab.retry", "common": true},
                              {"id": "recording", "label": "Recording", "labelKey": "rail8.tab.recording", "common": true},
                              {"id": "security", "label": "Security", "labelKey": "rail8.tab.security", "common": true}],
-                    "connection": []}}]}
+                    "connection": []}, "retryOn": []}]}
                 """);
         JsonObject rec = expected.getJsonArray("items").getJsonObject(1).getJsonObject("settings");
         JsonObject recForms = new JsonObject(Doors.FORMS.toJson(Doors.SCHEME));
         rec.put("flow", recForms.getJsonArray("flow")).put("rules", recForms.getJsonArray("rules"));
         expected.getJsonArray("items").add(new JsonObject().put("scheme", "web").putNull("title").putNull("titleKey").put("httpPrefix", "/web").putNull("receiveExchange").putNull("receiveMode")
-                .put("settings", new JsonObject(Web.FORMS.toJson("web"))));
+                .put("settings", new JsonObject(Web.FORMS.toJson("web"))).put("retryOn", new JsonArray()));
         assertEquals(expected, listed.json(), "sorted by scheme, each with its prefix and its forms");
         assertEquals("web.field.address.label", listed.json().getJsonArray("items").getJsonObject(2).getJsonObject("settings")
                 .getJsonArray("flow").getJsonObject(0).getString("labelKey"), "a text key names the adapter's scheme");
@@ -346,8 +352,40 @@ class AdminServerComponentsTest {
             assertEquals(null, items.get(untitled).getValue("title", "absent"), untitled);
             assertEquals(null, items.get(untitled).getValue("titleKey", "absent"), untitled);
         }
-        assertEquals(List.of("scheme", "title", "titleKey", "httpPrefix", "receiveExchange", "receiveMode", "settings"),
+        assertEquals(List.of("scheme", "title", "titleKey", "httpPrefix", "receiveExchange", "receiveMode", "settings", "retryOn"),
                 List.copyOf(items.get("ftp").fieldNames()), "no phrases");
+    }
+
+    /**
+     * Each adapter is listed with the retry conditions a send step of it may list, in the order it declares them, each with its
+     * label and the label's key, {@code <type>.retry.<name>}, its bounds when it takes codes and its place on the default list;
+     * an adapter that offers none, and a legacy component, with none.
+     */
+    @Test
+    void eachAdapterIsListedWithTheRetryConditionsItOffers() throws Exception {
+        Field<String> url = Field.text("url", "URL", "Where to.").out().server();
+        Description description = Description.of("post", Adapter.API).forms(new Forms(Settings.of(url), Settings.NONE, Map.of(Direction.OUT, Forms.Reach.CONNECTION)))
+                .send(SendSide.of(Exchange.REQUEST_REPLY).retryOn(RetryCondition.of("connection", "Connection failed").byDefault(),
+                        RetryCondition.coded("status", "Status code", 100, 599).byDefault("429,500-599"), RetryCondition.coded("refused", "Refused", 1, 9)))
+                .build();
+        Sends adapter = new Sends() {
+            @Override public Description describe() { return description; }
+            @Override public Send send(ConnectionScope connection) { throw new UnsupportedOperationException(); }
+        };
+        wire(Map.of(), Map.of("post", new AdapterComponent(adapter, description, new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE)),
+                "hear", receiving("hear", Exchange.ONE_WAY)));
+        int port = server.start(vertx).await(10, TimeUnit.SECONDS);
+        Map<String, JsonObject> items = new TreeMap<>();
+        get(port, "Bearer " + TOKEN).json().getJsonArray("items").forEach(item -> items.put(((JsonObject) item).getString("scheme"), (JsonObject) item));
+        assertEquals(new JsonArray("""
+                [{"name": "connection", "label": "Connection failed", "labelKey": "post.retry.connection", "coded": false, "min": null, "max": null,
+                  "byDefault": true, "defaultCodes": null},
+                 {"name": "status", "label": "Status code", "labelKey": "post.retry.status", "coded": true, "min": 100, "max": 599,
+                  "byDefault": true, "defaultCodes": "429,500-599"},
+                 {"name": "refused", "label": "Refused", "labelKey": "post.retry.refused", "coded": true, "min": 1, "max": 9,
+                  "byDefault": false, "defaultCodes": null}]
+                """), items.get("post").getJsonArray("retryOn"));
+        for (String none : List.of("hear", "drop", "rec", "web")) assertEquals(new JsonArray(), items.get(none).getJsonArray("retryOn"), none);
     }
 
     /** An advertised origin, {@code RAIL8_HTTP_ORIGIN}, is told as set; a component's prefix does not depend on it. */

@@ -79,9 +79,9 @@ describe('httpFlowsApi', () => {
   it("shows a refusal in the UI's language by its code, and one of an unknown code in the server's English", async () => {
     await inLanguage('cs', async () => {
       const refused = { error: 'demo/x.yaml is not a flow file', code: 'not-flow-file', values: { path: 'demo/x.yaml' } };
-      await expect(httpFlowsApi(async () => answer(404, refused)).read('demo/x.yaml')).rejects.toEqual(new FlowsError(404, 'demo/x.yaml není soubor toku.'));
+      await expect(httpFlowsApi(async () => answer(404, refused)).read('demo/x.yaml')).rejects.toEqual(new FlowsError(404, 'demo/x.yaml není soubor toku.', 'not-flow-file'));
       const unknown = { error: 'the server says no', code: 'not-a-code-of-the-ui', values: {} };
-      await expect(httpFlowsApi(async () => answer(409, unknown)).read('demo/x.yaml')).rejects.toEqual(new FlowsError(409, 'the server says no'));
+      await expect(httpFlowsApi(async () => answer(409, unknown)).read('demo/x.yaml')).rejects.toEqual(new FlowsError(409, 'the server says no', 'not-a-code-of-the-ui'));
     });
   });
 
@@ -96,12 +96,13 @@ describe('httpFlowsApi', () => {
     expect(await httpFlowsApi(async () => Promise.reject(new Error('refused'))).steps()).toEqual({ missing: 'the server does not answer: Error: refused' });
   });
 
-  it("gives where the node takes requests, the prefix of each scheme that has one, how each adapter receives, the adapters that receive and send with how each names itself and the settings each describes, or nothing when it cannot be asked", async () => {
+  it("gives where the node takes requests, the prefix of each scheme that has one, how each adapter receives, the adapters that receive and send with how each names itself and the settings each describes and the retry conditions each offers a send, or nothing when it cannot be asked", async () => {
     const settings = { format: 2, reach: { in: 'connection', out: 'connection' }, described: { connection: false, flow: false }, tabs: [], connection: [], flow: [], rules: [] };
+    const timeout = { name: 'timeout', label: 'Timed out', labelKey: 'http.retry.timeout', coded: false, min: null, max: null, byDefault: true, defaultCodes: null };
     const items = [
-      { scheme: 'http', title: 'HTTP', titleKey: 'http.title', httpPrefix: '/http', receiveMode: 'listens', settings },
-      { scheme: 'sftp', title: 'SFTP', titleKey: 'sftp.title', httpPrefix: null, receiveMode: 'rounds', settings },
-      { scheme: 'legacy', title: null, titleKey: null, httpPrefix: null, receiveMode: null, settings: { ...settings, reach: { out: 'none' } } },
+      { scheme: 'http', title: 'HTTP', titleKey: 'http.title', httpPrefix: '/http', receiveMode: 'listens', settings, retryOn: [timeout] },
+      { scheme: 'sftp', title: 'SFTP', titleKey: 'sftp.title', httpPrefix: null, receiveMode: 'rounds', settings, retryOn: [] },
+      { scheme: 'legacy', title: null, titleKey: null, httpPrefix: null, receiveMode: null, settings: { ...settings, reach: { out: 'none' } }, retryOn: [] },
       { scheme: 'older', httpPrefix: null, settings: { ...settings, reach: { in: 'none' } } },
     ];
     const send = vi.fn(async () => answer(200, { environment: 'dev', httpOrigin: 'http://localhost:8080', items }));
@@ -118,6 +119,8 @@ describe('httpFlowsApi', () => {
         ['older', { title: null, titleKey: null }],
       ]),
       forms: { http: settings, sftp: settings, legacy: items[2]!.settings, older: items[3]!.settings },
+      // a node that does not tell them leaves the conditions of its components unknown
+      retryOn: { http: [timeout], sftp: [], legacy: [] },
     });
     expect(send).toHaveBeenCalledWith('/admin/components', expect.anything());
     expect(await httpFlowsApi(async () => answer(502, { error: 'down' })).ingress()).toBeUndefined();

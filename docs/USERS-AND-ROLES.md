@@ -354,7 +354,8 @@ device's own row. So someone who keeps failing a known name keeps the name's row
 - `rail8-session` with the same attributes but without `Secure`, on `http://localhost` in development.
 
 Between the UI server and the node, `Authorization: Bearer rail8s_…`. The UI server keeps no state and holds no secret
-of its own, so several UI servers, and their restarts, keep every user logged in. The node sees no browser header, so
+a session depends on; with a certificate of its own it holds that certificate's key, as a node does for the admin port.
+So several UI servers, and their restarts, keep every user logged in. The node sees no browser header, so
 it still refuses every browser.
 
 The device credential is a second cookie of the same kind, `__Host-rail8-device` or `rail8-device`, for 90 days. The UI
@@ -368,7 +369,10 @@ carries a new one. It never clears it. No page ever sees it.
   caller's own session from the cookie. A request without a session is answered 401 by the UI server and is sent
   nowhere. There is no fallback to a token. After a logout, `GET /session` is 401.
 
-The development server listens on loopback in both modes for now, and refuses to start on another address.
+The development server listens on loopback in both modes for now, and refuses to start on another address. The UI's
+server outside development, `bin/rail8-ui`, runs in session mode only: its origin is always HTTPS, and it refuses to
+start with a token or a working folder. It mounts no half: it answers every request under `/git`, `/files` and `/api`
+404 `no-working-folder`, reads no cookie for them and calls no node.
 
 **The UI server's own routes**, each under today's rule (`Sec-Fetch-Site: same-origin` and an `Origin` from the fixed
 list):
@@ -421,7 +425,7 @@ has answered, or after 10 s. Then:
 
 That is safe because the node did nothing for a 401.
 
-A UI server outside development, when it comes, runs in session mode only and holds no token.
+The UI's server outside development runs in session mode only and holds no token.
 
 ## Tokens
 
@@ -808,7 +812,11 @@ These are accepted:
   login shows again; nothing is written as another user.
 - Local writes are not authorized by the session. `/files` and the git commit are kept only by the loopback listener,
   and the commit also by the cookie's form and `Rail8-Session`. Whoever reaches the loopback port can write the working
-  folder directly anyway. A UI server outside development must authorize local writes by the session before it exists.
+  folder directly anyway. The UI's server outside development mounts no half, so no local write exists on it.
+- The UI's server outside development, with a certificate of its own, holds that certificate's key. Whoever reads the
+  key can pose as the UI to browsers whose traffic they can reach. It holds no secret a session depends on.
+- The UI's server outside development records no caller's address and limits no caller by address. Limits by client
+  and a record of callers' addresses belong to what stands in front of it.
 - Reads are not audited, except a view of a body and every use of the emergency key.
 - A new certificate comes with a rolling restart.
 

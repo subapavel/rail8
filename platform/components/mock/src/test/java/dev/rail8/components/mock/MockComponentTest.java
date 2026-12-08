@@ -10,6 +10,7 @@ import dev.rail8.api.Headers;
 import dev.rail8.api.Health;
 import dev.rail8.api.NackException;
 import dev.rail8.api.Producer;
+import dev.rail8.api.adapter.RetryCondition;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
@@ -23,6 +24,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static dev.rail8.components.mock.Uses.CALL;
@@ -85,6 +87,33 @@ class MockComponentTest {
         assertEquals("ingress", http.producer(out(in)).send(invoice(), CALL).await().header("x-from").orElseThrow(), "a send to the consumer's own endpoint reaches it");
         consumer.stop().await();
         assertEquals(dev.rail8.api.Health.Status.DOWN, http.health().await().status());
+    }
+
+    /**
+     * {@code fail: {on, code}} meets a retry condition of the mocked adapter: a retryable Nack that carries the condition, with
+     * its code where one is given; a malformed one is refused as the binding is read.
+     */
+    @Test
+    void aFailureOnARetryConditionCarriesTheCondition() {
+        Envelope in = invoice();
+        http.bind("partner-domestic", Behaviour.from(Map.of("fail", Map.of("on", "status", "code", 404)), DEMO));
+        Future<Envelope> f = http.producer(out(domestic)).send(in, CALL);
+        f.otherwiseEmpty().await();
+        NackException n = assertInstanceOf(NackException.class, f.cause());
+        assertTrue(n.retryable(), "the step's retryOn decides, not the Nack");
+        RetryCondition.Met met = assertInstanceOf(RetryCondition.Met.class, n.getCause());
+        assertEquals("status", met.condition());
+        assertEquals(OptionalLong.of(404), met.code());
+        http.bind("partner-domestic", Behaviour.from(Map.of("fail", Map.of("on", "connection")), DEMO));
+        Future<Envelope> g = http.producer(out(domestic)).send(in, CALL);
+        g.otherwiseEmpty().await();
+        RetryCondition.Met connection = assertInstanceOf(RetryCondition.Met.class, g.cause().getCause());
+        assertEquals("connection", connection.condition());
+        assertEquals(OptionalLong.empty(), connection.code());
+        for (Map<String, Object> bad : List.<Map<String, Object>>of(Map.of("code", 404), Map.of("on", "status", "code", "404"),
+                Map.of("on", "status", "when", "always"), Map.of("on", ""))) {
+            assertThrows(IllegalArgumentException.class, () -> Behaviour.from(Map.of("fail", bad), DEMO), String.valueOf(bad));
+        }
     }
 
     @Test

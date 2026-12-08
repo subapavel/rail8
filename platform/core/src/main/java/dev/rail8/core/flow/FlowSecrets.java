@@ -298,7 +298,8 @@ public final class FlowSecrets {
      * {@link RunStoppedException}. Otherwise the failure is a copy: a {@link NackException} stays one with the same retry
      * answer, a {@link Fault} keeps its kind, any other failure stays unclassified, and every link of its causes and
      * suppressed failures is copied the same way, each with its class name shown and its stack frames kept. A failure's
-     * phrase is kept on its copy, scrubbed the same way, and so is the scheme of the adapter it came out of.
+     * phrase is kept on its copy, scrubbed the same way, and so are the scheme of the adapter it came out of and what a send
+     * step's {@code retryOn} decided about it.
      */
     Stage scrubbing(Stage stage) {
         Objects.requireNonNull(stage, "stage");
@@ -457,6 +458,7 @@ public final class FlowSecrets {
             copy = new ScrubbedException(t.getClass().getName(), replaced(t.getLocalizedMessage(), values), scrubbed);
         }
         Stamps.carry(t, copy);
+        RetryOn.carry(t, copy);
         copies.put(t, copy);
         copy.setStackTrace(t.getStackTrace());
         Throwable cause = copy(t.getCause(), values, copies);
