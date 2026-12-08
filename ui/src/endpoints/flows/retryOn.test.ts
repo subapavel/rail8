@@ -102,26 +102,31 @@ describe('the summary of retryOn on a send', () => {
 
 describe('what a new receiver of a send does to its retryOn', () => {
   const step = ['steps', 1];
+  const http = { name: 'HTTP', offered: HTTP };
+  const direct = { name: 'Direct call', offered: [] };
   it('gives a new send the default list of its adapter', () => {
-    expect(retryOnFor(step, { type: 'to' }, false, HTTP)).toEqual([{ op: 'add', path: [...step, 'retryOn'], value: defaultsOf(HTTP) }]);
-    expect(retryOnFor(step, { type: 'to' }, false, [])).toEqual([]);
+    expect(retryOnFor(en, step, { type: 'to' }, false, http)).toEqual([{ op: 'add', path: [...step, 'retryOn'], value: defaultsOf(HTTP) }]);
+    expect(retryOnFor(en, step, { type: 'to' }, false, direct)).toEqual([]);
   });
 
-  it('gives a send with a list the new adapter’s defaults, or takes it away when the adapter offers none', () => {
-    const values = { type: 'to', adapter: 'http', retryOn: [] };
-    expect(retryOnFor(step, values, true, HTTP)).toEqual([{ op: 'replace', path: [...step, 'retryOn'], value: defaultsOf(HTTP) }]);
-    expect(retryOnFor(step, values, true, [])).toEqual([{ op: 'remove', path: [...step, 'retryOn'] }]);
+  it('keeps a list the new adapter takes, gives one it refuses its defaults, and takes it away when the adapter offers none', () => {
+    const chosen = { type: 'to', endpoint: 'partner-a', retryOn: [{ on: 'status', codes: '503' }] };
+    expect(retryOnFor(en, step, chosen, true, http)).toEqual([]);
+    expect(retryOnFor(en, step, { ...chosen, retryOn: [] }, true, http)).toEqual([]);
+    const other = { name: 'Queue', offered: [condition('full', 'Queue full')] };
+    expect(retryOnFor(en, step, chosen, true, other)).toEqual([{ op: 'replace', path: [...step, 'retryOn'], value: [{ on: 'full' }] }]);
+    expect(retryOnFor(en, step, chosen, true, direct)).toEqual([{ op: 'remove', path: [...step, 'retryOn'] }]);
   });
 
   it('writes the list in blocks, which the editor changes again, each on quoted so that no reader takes it for true', () => {
     const text = 'schemaVersion: 2\nkind: flow\nsteps:\n  - type: to\n    id: a00001\n';
-    expect(edit(text, ...retryOnFor(['steps', 0], { type: 'to' }, false, HTTP))).toBe(
+    expect(edit(text, ...retryOnFor(en, ['steps', 0], { type: 'to' }, false, http))).toBe(
       'schemaVersion: 2\nkind: flow\nsteps:\n  - type: to\n    id: a00001\n    retryOn:\n      - "on": connection\n      - "on": timeout\n      - "on": status\n        codes: 429,500-599\n',
     );
   });
 
   it('leaves the earlier rules of a send that had a receiver, and every list while the adapter’s conditions are not known', () => {
-    expect(retryOnFor(step, { type: 'to', adapter: 'sftp' }, true, HTTP)).toEqual([]);
-    expect(retryOnFor(step, { type: 'to' }, false, undefined)).toEqual([]);
+    expect(retryOnFor(en, step, { type: 'to', adapter: 'sftp' }, true, http)).toEqual([]);
+    expect(retryOnFor(en, step, { type: 'to' }, false, undefined)).toEqual([]);
   });
 });

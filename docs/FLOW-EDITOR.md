@@ -456,8 +456,8 @@ A `to` whose adapter offers retry conditions also has the tab "On error", with i
   and never by their internal names, in the adapter's order; a chosen condition that takes codes, such
   as `status`, has a field for them. No chip chosen writes `retryOn: []`, which retries no such fault.
 - A send gets its adapter's default list as it first gets an adapter or an endpoint, in the editor and
-  in the New flow dialog. Choosing another replaces its list with the defaults of the new one's adapter,
-  or removes it when that adapter offers none.
+  in the New flow dialog. Choosing another keeps a list the new one's adapter takes, writes that
+  adapter's defaults over one it refuses, and removes the list when that adapter offers none.
 - A send without `retryOn`, as one written before the list, shows "Earlier rules", with an action that
   writes its adapter's defaults.
 - The list is judged as the node judges it. One the chips cannot show (not a list, an entry the adapter

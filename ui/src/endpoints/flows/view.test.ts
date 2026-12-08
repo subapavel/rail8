@@ -877,7 +877,7 @@ describe('which faults of a send are retried', () => {
     expect(listedByProp.problems).toEqual([{ path: ['steps', 0, 'retryOn'], message: 'the adapter Direct call offers no retry condition' }]);
   });
 
-  it("gives a send the default list of the adapter first chosen for it, and a list the new adapter's", () => {
+  it("gives a send the default list of the adapter first chosen for it, and keeps a list the new adapter takes", () => {
     const defaults = [{ on: 'connection' }, { on: 'timeout' }, { on: 'status', codes: '429,500-599' }];
     const fresh = view(flow('{ type: to, id: a00062 }'), context, en);
     expect(field(fresh, 'adapter').alsoChanges!['http']).toEqual([{ op: 'add', path: ['steps', 0, 'retryOn'], value: defaults }]);
@@ -888,5 +888,9 @@ describe('which faults of a send are retried', () => {
     const v1 = view(flow('{ type: to, id: a00064 }', 1), context, en);
     expect(field(v1, 'endpoint').alsoChanges!['partner-domestic']).toEqual([{ op: 'add', path: ['steps', 0, 'retryOn'], value: defaults }]);
     expect(field(v1, 'endpoint').alsoChanges!['order-partner-call']).toBeUndefined();
+    // another endpoint of the same adapter keeps the send's own list
+    const own = view(flow('{ type: to, id: a00065, endpoint: partner-domestic, retryOn: [{ on: status, codes: "503" }] }', 1), context, en);
+    expect(field(own, 'endpoint').alsoChanges!['partner-foreign']).toBeUndefined();
+    expect(field(own, 'endpoint').alsoChanges!['order-partner-call']).toEqual([{ op: 'remove', path: ['steps', 0, 'retryOn'] }]);
   });
 });
