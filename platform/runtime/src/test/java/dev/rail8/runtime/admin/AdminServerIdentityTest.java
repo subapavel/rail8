@@ -14,6 +14,7 @@ import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClientAgent;
 import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpMethod;
+import io.vertx.core.http.HttpServerOptions;
 import io.vertx.core.http.RequestOptions;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterAll;
@@ -22,6 +23,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -92,6 +95,24 @@ class AdminServerIdentityTest {
                 }).await(10, TimeUnit.SECONDS);
     }
 
+    /**
+     * {@code request} written as it is on a socket of its own, and the status line and the headers of the answer the server writes
+     * before it closes the socket. The client of the other cases refuses to send a request the server's parser refuses.
+     */
+    Answer raw(String request) throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10_000);
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            String[] lines = new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII).split("\r\n\r\n", 2)[0].split("\r\n");
+            MultiMap headers = MultiMap.caseInsensitiveMultiMap();
+            for (int i = 1; i < lines.length; i++) {
+                String[] field = lines[i].split(":", 2);
+                headers.add(field[0].strip(), field[1].strip());
+            }
+            return new Answer(Integer.parseInt(lines[0].split(" ")[1]), headers, Buffer.buffer());
+        }
+    }
+
     static void saysWho(Answer a, String what) {
         assertEquals(List.of("acme"), a.headers().getAll("Rail8-Installation"), what + ": the installation, once");
         assertEquals(List.of("node-1"), a.headers().getAll("Rail8-Node"), what + ": the node, once");
@@ -137,6 +158,10 @@ class AdminServerIdentityTest {
         assertEquals(200, body.status());
         assertEquals("<a/>", body.body().toString());
         saysWho(body, "a stored body's bytes");
+        Answer unparsed = raw("GET /live HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Large: " + "x".repeat(new HttpServerOptions().getMaxHeaderSize() + 1)
+                + "\r\n\r\n");
+        assertEquals(431, unparsed.status());
+        saysWho(unparsed, "the parser's refusal of headers above their limit");
         Answer other = send(HttpMethod.GET, "/live", null, "Rail8-Installation", "elsewhere");
         assertEquals(421, other.status());
         saysWho(other, "the refusal of another installation");
