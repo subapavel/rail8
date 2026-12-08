@@ -82,6 +82,8 @@ public final class StreamHeapMain {
     static final int CHUNK = 64 * 1024;
     /** The flow's stream step's name: its snapshot rows carry it. */
     static final String STEP = "copy";
+    /** The id of the stream step: the path its rows are recorded under. */
+    static final String STEP_PATH = "a00001";
     /** How long the node may take to serve {@code /health}. */
     static final Duration START = Duration.ofSeconds(60);
     /** How long the node may take to close and exit once its stdin ended. */
@@ -279,7 +281,7 @@ public final class StreamHeapMain {
                 .put("from", new JsonObject().put("endpoint", "in")).put("delivery", new JsonObject().put("mode", "sync"))
                 .put("recording", new JsonObject().put("level", "all").put("payload", "keep"))
                 .put("limits", new JsonObject().put("maxBodyBytes", maxBodyBytes).put("maxInFlight", 4))
-                .put("steps", new JsonArray().add(new JsonObject().put("type", StreamCopy.TYPE).put("id", "a00001").put("name", STEP))
+                .put("steps", new JsonArray().add(new JsonObject().put("type", StreamCopy.TYPE).put("id", STEP_PATH).put("name", STEP))
                         .add(new JsonObject().put("type", "to").put("id", "a00002").put("name", "partner").put("endpoint", "partner")))));
         return files;
     }

@@ -449,7 +449,7 @@ class RetentionIT {
         assertEquals(cutoff, run.cutoff(), "the injected clock minus the max age");
         assertEquals(List.of(3L, 2L, 4L, 1000L, 0L), List.of(run.messages(), run.keys(), run.bodies(), run.bodyBytes(), run.kept()),
                 "messages, keys, bodies, bodyBytes, kept");
-        assertEquals(9, run.batches(), "one batch per phase, nine phases: each scans fewer rows than the batch");
+        assertEquals(10, run.batches(), "one batch per phase, ten phases: each scans fewer rows than the batch");
         Retention.Totals t = r.totals();
         assertEquals(List.of(1L, 0L, 0L, 3L, 2L, 4L, 1000L), List.of((long) t.runs(), (long) t.skipped(), (long) t.failed(), (long) t.messages(),
                 (long) t.keys(), (long) t.bodies(), (long) t.bodyBytes()),
@@ -579,6 +579,49 @@ class RetentionIT {
         assertEquals(2L, run.messages(), "both rows of the aged message");
     }
 
+    /** A step labels document of {@code flow} under {@code commit}, retired {@code at} (null: live). */
+    void labels(String flow, String commit, Instant retired) {
+        db.preparedQuery("insert into step_labels(flow, commit, labels, written_at, retired_at) values ($1, $2, '{}', $3, $4)")
+                .execute(Tuple.tuple().addValue(flow).addValue(commit).addValue(at(cutoff.minus(DAY.multipliedBy(30))))
+                        .addValue(retired == null ? null : at(retired))).await();
+    }
+
+    /** The arrival row of message {@code id} of {@code shop/orders}, recorded now under {@code commit}. */
+    void ranUnder(String id, String commit) {
+        db.preparedQuery("insert into messages(id, step, flow, body_hash, versions, created_at) values ($1, 0, 'shop/orders', $2, $3, $4)")
+                .execute(Tuple.of(id, HASH, new JsonObject().put("commit", commit), at(clock.instant()))).await();
+    }
+
+    /** The step labels documents left, as {@code <flow> <commit>}, sorted. */
+    List<String> labelsLeft() {
+        List<String> left = new ArrayList<>();
+        db.query("select flow || ' ' || commit from step_labels order by 1").execute().await().forEach(r -> left.add(r.getString(0)));
+        return left;
+    }
+
+    /**
+     * A step labels document retired before the cutoff goes, unless a message of its flow in the DLQ or in work was recorded
+     * under its commit, as the message's arrival row names it; a live one and one retired since the cutoff stay.
+     */
+    @Test
+    void aRetiredStepLabelsDocumentGoesUnlessAParkedOrQueuedMessageRanItsCommit() {
+        labels("shop/orders", "c-parked", cutoff.minus(DAY));
+        labels("shop/orders", "c-queued", cutoff.minus(DAY));
+        labels("shop/orders", "c-old", cutoff.minus(DAY));
+        labels("shop/orders", "c-recent", cutoff.plus(DAY));
+        labels("shop/orders", "c-live", null);
+        labels("shop/audit", "c-parked", cutoff.minus(DAY));   // another flow under the parked message's commit
+        ranUnder("p-1", "c-parked");
+        dlq("p-1", null, clock.instant());
+        ranUnder("w-1", "c-queued");
+        work("w-1", false);
+
+        Retention.Run run = run(job(1000));
+
+        assertEquals(List.of("shop/orders c-live", "shop/orders c-parked", "shop/orders c-queued", "shop/orders c-recent"), labelsLeft());
+        assertEquals(2, run.stepLabels());
+    }
+
     @Test
     void anOpenDlqRowKeepsItsMessage() {
         message("p-1", 0, cutoff.minus(DAY.multipliedBy(2)), "invoiceId=1");
@@ -651,9 +694,9 @@ class RetentionIT {
                 "two rows per transaction, one table per transaction, phase after phase: the batch bounds every delete");
         long unlocked = db.query("select count(*) from deleted_in where not advisory").execute().await().iterator().next().getLong(0);
         assertEquals(0L, unlocked, "every deleting transaction held the advisory lock while it deleted");
-        assertEquals(13, run.batches(), "3 batches per phase of messages and bodies: 2 rows, 2 rows, then 0 rows (fewer than the batch ends "
+        assertEquals(14, run.batches(), "3 batches per phase of messages and bodies: 2 rows, 2 rows, then 0 rows (fewer than the batch ends "
                 + "the phase); one empty batch for each of the audit, the sessions, the tokens, the devices, the login limit, the "
-                + "configuration history and the removed configuration objects");
+                + "configuration history and the removed configuration objects, and one for the step labels");
     }
 
     /**
@@ -690,9 +733,9 @@ class RetentionIT {
                 "each message's two messages rows and its key row are deleted in one transaction, never split across batches");
         assertEquals("DONE", outcome(run));
         assertEquals(List.of(4L, 2L, 0L), List.of(run.messages(), run.keys(), run.kept()), "messages, keys, kept");
-        assertEquals(10, run.batches(), "messages: the batch that scanned a@0 and b@0 took both messages whole, then one empty batch; "
+        assertEquals(11, run.batches(), "messages: the batch that scanned a@0 and b@0 took both messages whole, then one empty batch; "
                 + "one for bodies, one for each of the audit, the sessions, the tokens, the devices, the login limit, the configuration "
-                + "history and the removed configuration objects");
+                + "history and the removed configuration objects, and one for the step labels");
     }
 
     @Test
@@ -709,9 +752,9 @@ class RetentionIT {
         assertEquals(seededWithout("messages d-1@0", "messages d-2@0"), left(), "the rows behind the kept head go");
         assertEquals("DONE", outcome(run));
         assertEquals(List.of(2L, 3L), List.of(run.messages(), run.kept()), "messages, kept");
-        assertEquals(11, run.batches(), "messages in 3 batches (2 kept; 1 kept and 1 deleted; 1 deleted), then one for bodies, then one "
+        assertEquals(12, run.batches(), "messages in 3 batches (2 kept; 1 kept and 1 deleted; 1 deleted), then one for bodies, then one "
                 + "for each of the audit, the sessions, the tokens, the devices, the login limit, the configuration history and the "
-                + "removed configuration objects");
+                + "removed configuration objects, and one for the step labels");
     }
 
     /** The bodies phase passes kept rows the same way: its cursor moves past the head it keeps. */
@@ -729,9 +772,9 @@ class RetentionIT {
         assertEquals(seededWithout("body o-1/0/body", "body o-2/0/body"), left(), "the rows behind the kept head go");
         assertEquals("DONE", outcome(run));
         assertEquals(List.of(0L, 2L), List.of(run.messages(), run.bodies()), "messages, bodies");
-        assertEquals(11, run.batches(), "one empty messages batch, then 5 rows in batches of 2 for bodies (k-1 k-2 | k-3 o-1 | o-2): "
+        assertEquals(12, run.batches(), "one empty messages batch, then 5 rows in batches of 2 for bodies (k-1 k-2 | k-3 o-1 | o-2): "
                 + "a cursor that went back would scan more batches; then one for each of the audit, the sessions, the tokens, the devices, "
-                + "the login limit, the configuration history and the removed configuration objects");
+                + "the login limit, the configuration history and the removed configuration objects, and one for the step labels");
     }
 
     /**
@@ -1276,9 +1319,9 @@ class RetentionIT {
                 "the devices that expire at the audit's cutoff or later");
         assertEquals(List.of(3L, 3L, 2L, 3L, 2L), List.of(run.audit(), run.sessions(), run.tokens(), run.devices(), run.limits()),
                 "audit, sessions, tokens, devices, limits");
-        assertEquals(14, run.batches(), "one batch each for messages and bodies; the audit, the sessions and the devices in 2 batches "
+        assertEquals(15, run.batches(), "one batch each for messages and bodies; the audit, the sessions and the devices in 2 batches "
                 + "(2 rows, then 1); the tokens and the login limit in 2 each (2 rows, then 0); one each for the configuration history "
-                + "and the removed configuration objects");
+                + "and the removed configuration objects, and one for the step labels");
     }
 
     /** An audit row of {@code subject} at {@code at}. */

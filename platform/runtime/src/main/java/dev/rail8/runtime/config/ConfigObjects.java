@@ -13,6 +13,7 @@ import dev.rail8.core.key.Names;
 import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.secret.SecretRefused;
 import dev.rail8.runtime.secret.SecretStore;
+import dev.rail8.runtime.text.StepChains;
 import dev.rail8.runtime.text.PhraseWire;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
@@ -734,7 +735,7 @@ public final class ConfigObjects implements ConfigStore {
         if (confirm.isPresent() && confirm.get().equals(digest)) return;
         JsonArray uses = new JsonArray();
         for (Unserved u : sorted) {
-            uses.add(new JsonObject().put("flow", u.use().flow()).put("step", u.use().step()).put("direction", u.use().direction())
+            uses.add(step(new JsonObject().put("flow", u.use().flow()), u.use()).put("direction", u.use().direction())
                     .put("address", u.use().address()).put("lacks", new JsonArray(new ArrayList<>(u.lacks()))));
         }
         throw new ConfigRefusal(409, RefusalCode.IN_USE, "the change would leave " + unserved.size() + " uses of " + ref
@@ -1073,8 +1074,8 @@ public final class ConfigObjects implements ConfigStore {
                     if (change.confirm().isEmpty() || !change.confirm().get().equals(digest)) {
                         JsonArray uses = new JsonArray();
                         for (Unserved u : sorted) {
-                            uses.add(new JsonObject().put("connection", u.use().connection()).put("flow", u.use().flow())
-                                    .put("step", u.use().step()).put("direction", u.use().direction()).put("lacks", new JsonArray(new ArrayList<>(u.lacks()))));
+                            uses.add(step(new JsonObject().put("connection", u.use().connection()).put("flow", u.use().flow()), u.use())
+                                    .put("direction", u.use().direction()).put("lacks", new JsonArray(new ArrayList<>(u.lacks()))));
                         }
                         throw new ConfigRefusal(409, RefusalCode.IN_USE, "turning mocks off would leave " + unserved.size()
                                 + " uses of mocked connections unserved: confirm with the digest of the uses", new JsonObject(),
@@ -1998,13 +1999,21 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     /**
+     * {@code json} with the step of use {@code u}: its {@code path} ({@code from} for the sender), its {@code labels} (null when
+     * no step labels document has an entry for it) and, as {@code step}, the labels' texts joined by {@code /}, else the path.
+     */
+    private static JsonObject step(JsonObject json, ConfigRows.Use u) {
+        return json.put("step", u.labels() == null ? u.step() : StepChains.name(u.labels())).put("path", u.step()).put("labels", u.labels());
+    }
+
+    /**
      * Refuses with 409 {@code adapter-differs} when a recorded use of the connection, in {@code e}, names another adapter for it: a
      * deployed flow's, or a retiring flow's until its drain ends.
      */
     private static void adapterDiffers(Evaluation e, Ref ref, String adapter) {
         for (ConfigRows.Use u : e.uses()) {
             if (u.adapter().equals(adapter)) continue;
-            String step = u.step().equals(AdapterUse.SENDER) ? AdapterUse.SENDER : "step '" + u.step() + "'";
+            String step = u.labels() == null ? u.step().equals(AdapterUse.SENDER) ? AdapterUse.SENDER : "step " + u.step() : "step '" + StepChains.label(u.labels()) + "'";
             throw new ConfigRefusal(409, RefusalCode.ADAPTER_DIFFERS, ref + " takes the adapter " + adapter + ", but the flow " + u.flow() + " "
                     + step + " uses it with the adapter " + u.adapter(), values(ref).put("adapter", adapter).put("deployed", u.adapter()));
         }
@@ -2329,7 +2338,7 @@ public final class ConfigObjects implements ConfigStore {
         json.put("nodes", nodeViews);
         JsonArray flows = new JsonArray();
         for (ConfigRows.Use u : uses.subList(0, Math.min(uses.size(), MAX_PAGE))) {
-            JsonObject use = new JsonObject().put("flow", u.flow()).put("step", u.step()).put("direction", u.direction());
+            JsonObject use = step(new JsonObject().put("flow", u.flow()), u).put("direction", u.direction());
             if (connection) use.put("address", u.address());
             else use.put("connection", u.connection());
             flows.add(use);

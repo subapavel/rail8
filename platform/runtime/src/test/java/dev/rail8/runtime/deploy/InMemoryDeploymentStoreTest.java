@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 
 /**
@@ -50,5 +51,10 @@ class InMemoryDeploymentStoreTest extends DeploymentStoreContract {
     @Override
     protected void release(String node) {
         membership.release(List.of(node)).await();
+    }
+
+    @Override
+    protected Optional<Boolean> retired(String flow, String commit) {
+        return ((InMemoryDeploymentStore) store).retired(flow, commit);
     }
 }

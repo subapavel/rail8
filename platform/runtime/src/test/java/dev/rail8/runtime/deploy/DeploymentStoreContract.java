@@ -30,7 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * once no work row of them is left. What each node runs: a node's write replaces its rows whole, only while its membership row
  * carries the epoch it writes with and a lease nobody released; the listings answer every record and the rows of each node whose
  * lease holds, of its current epoch, sorted by node and by name, and fail, naming the limit, past {@link DeploymentStore#LISTINGS_MAX}.
- * Run by {@code InMemoryDeploymentStoreTest} and {@code PgDeploymentStoreIT}.
+ * The step labels: one document per flow and commit, its labels as first written, live while a save runs that flow from that
+ * commit and retired by a save or a delete of its package that does not; a deploy with no origin replaces its own. Run by {@code InMemoryDeploymentStoreTest} and {@code PgDeploymentStoreIT}.
  */
 public abstract class DeploymentStoreContract {
 
@@ -62,6 +63,9 @@ public abstract class DeploymentStoreContract {
 
     /** Releases {@code node}'s ended lease, as a peer does. */
     protected abstract void release(String node);
+
+    /** Whether the step labels document of {@code flow} and {@code commit} is retired; empty when the store keeps none. */
+    protected abstract Optional<Boolean> retired(String flow, String commit);
 
     @BeforeEach
     void openTheStore() {
@@ -492,6 +496,115 @@ public abstract class DeploymentStoreContract {
         } finally {
             lock.close().await();
         }
+    }
+
+    /** A document of step labels for {@code flow} under {@code commit}: its one step {@code k3f9x2} named {@code name}. */
+    static StepLabels labels(String flow, String commit, String name) {
+        return new StepLabels(flow, commit, new JsonObject().put("k3f9x2", new io.vertx.core.json.JsonArray()
+                .add(new JsonObject().put("name", name).put("type", "xslt"))));
+    }
+
+    /** The name the document of {@code flow} under {@code commit} gives step {@code k3f9x2}; empty when there is no document. */
+    Optional<String> labelOf(String flow, String commit) {
+        StepLabels.Key key = new StepLabels.Key(flow, commit);
+        return Optional.ofNullable(store.stepLabels(List.of(key)).await().get(key))
+                .map(d -> d.getJsonArray("k3f9x2").getJsonObject(0).getString("name"));
+    }
+
+    void save(DeploymentRecord r, List<StepLabels> labels) {
+        PoolLock lock = lock();
+        try {
+            lock.save(r, Map.of(), configuration(List.of()), List.of(), labels, BY, new JsonObject()).await();
+        } finally {
+            lock.close().await();
+        }
+    }
+
+    /**
+     * A save writes each flow's document under its commit; a later commit that renames the step writes its own and retires the
+     * earlier one, whose labels stay as they were: a row recorded under the earlier commit still reads its name.
+     */
+    @Test
+    void aRenameWritesTheNewCommitsDocumentAndKeepsTheEarlierOne() {
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), List.of(labels("shop/orders", C_1, "Enrich")));
+        assertEquals(Optional.of("Enrich"), labelOf("shop/orders", C_1));
+        assertEquals(Optional.of(false), retired("shop/orders", C_1), "the document of the commit that runs is live");
+
+        save(record("shop", "1.1.0", C_2, SHA_2, AT), List.of(labels("shop/orders", C_2, "Add region")));
+
+        assertEquals(Optional.of("Enrich"), labelOf("shop/orders", C_1), "the earlier commit keeps its labels");
+        assertEquals(Optional.of(true), retired("shop/orders", C_1), "and is retired");
+        assertEquals(Optional.of("Add region"), labelOf("shop/orders", C_2));
+        assertEquals(Optional.of(false), retired("shop/orders", C_2));
+    }
+
+    /** A save that no longer runs a flow retires its document, labels kept, so the rows of the deleted flow keep their names. */
+    @Test
+    void aFlowDroppedFromThePackageKeepsItsDocumentRetired() {
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), List.of(labels("shop/orders", C_1, "Enrich"), labels("shop/audit", C_1, "Log")));
+
+        save(record("shop", "1.1.0", C_2, SHA_2, AT), List.of(labels("shop/orders", C_2, "Enrich")));
+
+        assertEquals(Optional.of("Log"), labelOf("shop/audit", C_1));
+        assertEquals(Optional.of(true), retired("shop/audit", C_1));
+    }
+
+    /** Going back to a commit makes its document live again with the labels it was first written with; the later one retires. */
+    @Test
+    void aRollbackRevivesTheEarlierDocumentAsItWasWritten() {
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), List.of(labels("shop/orders", C_1, "Enrich")));
+        save(record("shop", "1.1.0", C_2, SHA_2, AT), List.of(labels("shop/orders", C_2, "Add region")));
+
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), List.of(labels("shop/orders", C_1, "Something else")));
+
+        assertEquals(Optional.of(false), retired("shop/orders", C_1), "revived");
+        assertEquals(Optional.of("Enrich"), labelOf("shop/orders", C_1), "a commit's file fixes its labels: the first ones stay");
+        assertEquals(Optional.of(true), retired("shop/orders", C_2));
+    }
+
+    /** A flow a save keeps unchanged runs on from the commit it was built from: its document under that commit stays live. */
+    @Test
+    void aFlowKeptFromAnEarlierCommitKeepsItsDocumentLive() {
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), List.of(labels("shop/orders", C_1, "Enrich"), labels("shop/audit", C_1, "Log")));
+
+        save(record("shop", "1.1.0", C_2, SHA_2, AT), List.of(labels("shop/orders", C_2, "Add region"), labels("shop/audit", C_1, "Log")));
+
+        assertEquals(Optional.of(false), retired("shop/audit", C_1));
+        assertEquals(Optional.of(true), retired("shop/orders", C_1));
+    }
+
+    /** A delete retires its package's documents and no other package's, though one's name starts with the other's. */
+    @Test
+    void aDeleteRetiresItsPackagesDocumentsOnly() {
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), List.of(labels("shop/orders", C_1, "Enrich")));
+        save(record("shop-eu", "1.0.0", C_1, SHA_1, AT), List.of(labels("shop-eu/orders", C_1, "Enrich")));
+
+        delete("shop");
+
+        assertEquals(Optional.of(true), retired("shop/orders", C_1));
+        assertEquals(Optional.of("Enrich"), labelOf("shop/orders", C_1), "kept for the rows that name it");
+        assertEquals(Optional.of(false), retired("shop-eu/orders", C_1));
+    }
+
+    /** A save given no labels leaves the documents as they are. */
+    @Test
+    void aSaveWithoutLabelsKeepsTheDocuments() {
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), List.of(labels("shop/orders", C_1, "Enrich")));
+
+        save(record("shop", "1.1.0", C_2, SHA_2, AT));
+
+        assertEquals(Optional.of(false), retired("shop/orders", C_1));
+    }
+
+    /** A deploy with no origin writes under the empty commit, replacing the labels its document had, and makes it live. */
+    @Test
+    void aDeployWithNoOriginReplacesItsDocument() {
+        store.replaceStepLabels(List.of(labels("shop/orders", "", "Enrich"))).await();
+        store.replaceStepLabels(List.of(labels("shop/orders", "", "Add region"))).await();
+
+        assertEquals(Optional.of("Add region"), labelOf("shop/orders", ""));
+        assertEquals(Optional.of(false), retired("shop/orders", ""));
+        assertEquals(Optional.empty(), labelOf("shop/orders", C_1), "no other document");
     }
 
     static DeploymentStore.ConnectionUse use(String deployment, String flow, String step, String connection, String direction, Optional<String> polled) {

@@ -28,7 +28,9 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -179,6 +181,19 @@ public final class PgDeploymentStore implements DeploymentStore {
     private static final String USES_RETIRE = "update deployment_connection_uses set deployment = flow where deployment = $1 and flow in "
             + "(select f from deployments d cross join unnest(d.at_least_once) as u(f) where d.package = $1 and not (f = any($2::text[])))";
     private static final String USES_DELETE = "delete from deployment_connection_uses where deployment = $1";
+    /** The live step labels documents of package $1's flows retired, but those of the flows and commits $2 and $3 pair. */
+    private static final String LABELS_RETIRE = "update step_labels set retired_at = now() where retired_at is null and starts_with(flow, $1 || '/')"
+            + " and (flow, commit) not in (select f, c from unnest($2::text[], $3::text[]) as k(f, c))";
+    /** Each document of the flows, commits and labels $1, $2 and $3 pair written, or made live with its labels kept. */
+    private static final String LABELS_WRITE = "insert into step_labels (flow, commit, labels, written_at)"
+            + " select f, c, l::jsonb, now() from unnest($1::text[], $2::text[], $3::text[]) as d(f, c, l)"
+            + " on conflict (flow, commit) do update set retired_at = null";
+    /** As {@link #LABELS_WRITE}, but a document already there takes the new labels. */
+    private static final String LABELS_REPLACE = "insert into step_labels (flow, commit, labels, written_at)"
+            + " select f, c, l::jsonb, now() from unnest($1::text[], $2::text[], $3::text[]) as d(f, c, l)"
+            + " on conflict (flow, commit) do update set labels = excluded.labels, written_at = excluded.written_at, retired_at = null";
+    private static final String LABELS_READ = "select l.flow, l.commit, l.labels from step_labels l"
+            + " join unnest($1::text[], $2::text[]) as k(f, c) on l.flow = k.f and l.commit = k.c";
     private static final String USE = "insert into deployment_connection_uses (deployment, flow, step, connection, adapter, direction, address, polled)"
             + " values ($1, $2, $3, $4, $5, $6, $7, $8)";
 
@@ -404,6 +419,30 @@ public final class PgDeploymentStore implements DeploymentStore {
         return pool.preparedQuery(AUDIT).execute(audit(by, "undeploy", "package/" + name, detail)).mapEmpty();
     }
 
+    @Override
+    public Future<Map<StepLabels.Key, JsonObject>> stepLabels(Collection<StepLabels.Key> keys) {
+        if (keys.isEmpty()) return Future.succeededFuture(Map.of());
+        String[] flows = keys.stream().map(StepLabels.Key::flow).toArray(String[]::new);
+        String[] commits = keys.stream().map(StepLabels.Key::commit).toArray(String[]::new);
+        return pool.preparedQuery(LABELS_READ).execute(Tuple.of((Object) flows, (Object) commits)).map(rows -> {
+            Map<StepLabels.Key, JsonObject> found = new HashMap<>();
+            for (Row row : rows) found.put(new StepLabels.Key(row.getString("flow"), row.getString("commit")), (JsonObject) row.getValue("labels"));
+            return Map.copyOf(found);
+        });
+    }
+
+    @Override
+    public Future<Void> replaceStepLabels(List<StepLabels> documents) {
+        if (documents.isEmpty()) return Future.succeededFuture();
+        return pool.preparedQuery(LABELS_REPLACE).execute(labels(documents)).mapEmpty();
+    }
+
+    /** The parameters of {@link #LABELS_WRITE} and {@link #LABELS_REPLACE}: the documents' flows, commits and labels. */
+    private static Tuple labels(List<StepLabels> documents) {
+        return Tuple.of((Object) documents.stream().map(StepLabels::flow).toArray(String[]::new),
+                (Object) documents.stream().map(StepLabels::commit).toArray(String[]::new), (Object) documents.stream().map(d -> d.labels().encode()).toArray(String[]::new));
+    }
+
     /** The parameters of {@link #AUDIT}: who acted, the action, its subject and its detail. */
     private static Tuple audit(Actor by, String action, String subject, JsonObject detail) {
         return Tuple.of(by.name(), action, subject, detail, by.userOrNull(), by.via(), by.credential().orElse(null));
@@ -534,6 +573,12 @@ public final class PgDeploymentStore implements DeploymentStore {
         @Override
         public Future<Long> save(DeploymentRecord r, Map<String, Map<String, Set<Secret.Kind>>> uses, Configuration configuration,
                                  List<Inputs.Placed> inputs, Actor by, JsonObject detail) {
+            return save(r, uses, configuration, inputs, null, by, detail);
+        }
+
+        @Override
+        public Future<Long> save(DeploymentRecord r, Map<String, Map<String, Set<Secret.Kind>>> uses, Configuration configuration,
+                                 List<Inputs.Placed> inputs, List<StepLabels> labels, Actor by, JsonObject detail) {
             JsonArray pins = new JsonArray();
             for (DeploymentRecord.Pin p : r.dependencies()) {
                 pins.add(new JsonObject().put("name", p.name()).put("version", p.version()).put("content", p.content()).put("repository", p.repository())
@@ -544,6 +589,11 @@ public final class PgDeploymentStore implements DeploymentStore {
             if (configuration != null) statements.add(Map.entry(USES_RETIRE, Tuple.of(r.name(), (Object) runs)));   // a save without one keeps the uses
             statements.addAll(List.of(Map.entry(REVIVE, Tuple.of((Object) runs)),
                     Map.entry(SAVE, Tuple.of(r.name(), r.version(), r.repository(), r.commit(), r.content(), r.deployedAt().atOffset(ZoneOffset.UTC), pins, runs))));
+            if (labels != null) {   // a save without them keeps the documents as they are
+                Tuple written = labels(labels);
+                statements.add(Map.entry(LABELS_RETIRE, Tuple.of(r.name(), written.getValue(0), written.getValue(1))));
+                statements.add(Map.entry(LABELS_WRITE, written));
+            }
             statements.add(Map.entry(AUDIT, audit(by, "deploy", "repository/" + r.repository(), detail)));
             AtomicReference<List<String>> read = new AtomicReference<>();
             Future<Long> saved = write(statements,
@@ -609,6 +659,7 @@ public final class PgDeploymentStore implements DeploymentStore {
             String[] none = new String[0];
             return write(List.of(Map.entry(MARK, Tuple.of(name, (Object) none)), Map.entry(USES_RETIRE, Tuple.of(name, (Object) none)),
                     Map.entry(DELETE, Tuple.of(name)), Map.entry(INPUTS_GONE, Tuple.of(name)), Map.entry(USES_DELETE, Tuple.of(name)),
+                    Map.entry(LABELS_RETIRE, Tuple.of(name, (Object) none, (Object) none)),
                     Map.entry(AUDIT, audit(by, "undeploy", "package/" + name, detail))),
                     secrets == null ? null : conn -> replaced(conn, name, Map.of()).<Void>mapEmpty());
         }

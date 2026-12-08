@@ -293,7 +293,7 @@ Postgres 17 or newer: it bounds a transaction of the `inputs` table with `transa
 | Table | Holds |
 | --- | --- |
 | `work` | messages accepted and not yet done: flow, key, attempt, due time, lease, whether it is held, stops its key or is cancelled, and where the body is in the journal |
-| `messages`, `message_keys` | one record per step of each message (outcome, error, times, CPU, headers, props, keys, body hash and size, the lines the step's code logged), indexed by flow, step name and start for the search by step, by the start of each arrival (with its flow and step name) for the list of recent messages, by the start of each failed or retried row for the counts by status, and the business keys for search |
+| `messages`, `message_keys` | one record per step of each message (outcome, error, times, CPU, headers, props, keys, body hash and size, the lines the step's code logged), indexed by flow, step path and start for the search by step, by the start of each arrival (with its flow and step path) for the list of recent messages, by the start of each failed or retried row for the counts by status, and the business keys for search |
 | `message_phrases` | the phrase of a failed step that carries one, beside its row of `messages`: namespace, the adapter's scheme for a component's phrase, code, template, values, references and cause, at most 8 KiB. A batch with no such failure writes nothing here. The timeline and `GET /admin/dlq` carry it as `phrase` beside the English `error`, with one `names` table at the answer's top level for the references it holds |
 | `dlq` | parked messages, by reference, each with the phrase of its failure when it carries one |
 | `body_refs`, `journal_segments`, `journal_keys`, `journal_nodes`, `journal_losses` | where each durable body is, the journal files, their wrapped encryption keys, and losses an operator accepted |
@@ -305,6 +305,7 @@ Postgres 17 or newer: it bounds a transaction of the `inputs` table with `transa
 | `users`, `role_assignments`, `sessions`, `tokens`, `devices`, `token_ceiling`, `login_limits`, `admin_bridge` | the users of the admin API with their roles and who granted each, their sessions, named tokens and browsers' device credentials (by fingerprint), the longest a token lives, the failed logins of each name and device, and whether the shared token still works (part 10) |
 | `bodies` | old bodies stored in the database; read only, kept as a fallback |
 | `config_store`, `config_objects`, `config_history` | the configuration of the environment (`docs/ENVIRONMENT-CONFIGURATION.md`): each connection's values and each system's instance name, as a draft, the version in force bound under the secret store's key, the secret administrator's consent and a connection's stop, with the history of each object; every node reads it whole at its start, then on each notice on `rail8_config` and every 5 s, and keeps what it read as an immutable snapshot |
+| `step_labels` | one document per flow and commit a deploy ran: each step's path with its labels, from the outermost call to the step, each one's name (or null), type and, for a call, the process it calls. A row of history reads its step's labels from the document of its flow under the commit it ran with, so it keeps them after the step is renamed or deleted. A deploy writes its flows' documents in the transaction that saves its record and marks the package's other documents retired; a rollback brings an earlier one back as it was written; a deploy of a package that has no commit writes its documents under the empty commit, replacing what they held; a delete retires the package's documents |
 | `deployment_connection_uses` | the connections a deployment's flows use, a retiring flow's until its drain ends; empty until a deploy writes them |
 | `deployment_systems` | nothing reads or writes it: a system is an object of the environment, never of a package |
 
@@ -432,6 +433,9 @@ limit's rows without a failure for 24 hours. It deletes the history of the confi
 object's 100 newest activations while the object is not removed, and the row of an object removed longer ago than that
 with no history left. A write keeps an object's history at 1,000 rows, never one of its 100 newest activations.
 
+A retired document of `step_labels` is deleted `RAIL8_RETENTION_MAX_AGE` after it was retired, unless a message of its
+flow still in `work` or `dlq` arrived under its commit.
+
 A message can be saved with a body whose key names another message (the caller's body, handed to a
 callee). The save keeps that body in the same transaction, and the message's work row points at the
 same place in the journal. A body still held only in memory is written to the journal first. A body
@@ -517,16 +521,18 @@ A step may have a `name`: text for people, at most 100 characters, with no space
 control or format character. Two steps may have the same name; the editor warns of it. A step without
 one is shown by its kind, and a call of a process by the process it calls.
 
-Until the history records paths, each row of a message's history names its step by its labels: from
-the outermost call to the step, each one's name, else the process a call calls, else its type, joined
-by `/`; the steps of the flow above are `xsd`, `extractKey`, `route`, `xslt` and `to`. The search by
-step finds the messages that passed a step by that text (`GET /admin/messages?flow=…&step=…`,
-part 10). Each row keeps the text it was written under:
+Each row of a message's history records its step's path; the arrival's path is empty. The node keeps
+each step's labels, from the outermost call to the step, in one document per flow and commit
+(`step_labels`, part 3), and the admin API answers each row with its `path`, its `labels` from the
+document of the commit the row ran with, and a `name`: the labels' texts (each one's name, else the
+process a call calls, else its type) joined by `/`. The steps of the flow above are named `xsd`,
+`extractKey`, `route`, `xslt` and `to`, and the arrival `ingress`. A row keeps its labels after its
+step is renamed or deleted. A row written before the paths keeps the name it was written under and
+has no labels.
 
-- Renaming a step, or changing the type of a step that has no name, starts a new text; the older rows
-  keep the old one.
-- A step that is not recorded (by the recording level `ends`, `errors` or `off`) leaves no row, and
-  the search by step does not find it.
+The search by step finds the messages that passed a step by its path (`GET /admin/messages?flow=…&step=…`,
+part 10); a renamed step is found under one path. A step that is not recorded (by the recording
+level `ends`, `errors` or `off`) leaves no row, and the search by step does not find it.
 
 ### Local processes
 
@@ -558,7 +564,7 @@ flow, a `split` runs the rest of the flow once per part, and an `extractKey` may
 - A process that no step calls is allowed, and checked as if it were called.
 - A process's name starts with a lower-case letter, then letters, digits, `_` and `-`, at most 64 characters. A problem found while the flow file is read
   names its step as `processes.<process>.steps[<i>]`. A step that fails to build is named by its
-  number in the run and its name, as in `step 'enrich/map' (step 2, xslt)`.
+  number in the run and its labels, as in `step 'enrich › map' (step 2, xslt)`.
 
 ### Calls between flows
 
@@ -1764,12 +1770,12 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/messages?from=…&to=…` | the list of recent messages, newest first, narrowed by `flow`, `status`, `key` and `step` |
 | `GET /admin/message-status-counts?from=…&to=…` | how many rows the list shows for `flow`, `key` and `step` are completed, failed, running and cancelled, with `since`: null when every number is exact, else the arrival of the oldest row counted |
 | `GET /admin/messages?key=…` | find messages by business key, each as `{id, flow}` |
-| `GET /admin/messages?flow=…&step=…` | find a flow's messages that passed a named step, newest first, each as `{id, flow}` |
-| `GET /admin/messages/{id}` | a message's steps with their times and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its party's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, name and recording) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
+| `GET /admin/messages?flow=…&step=…` | find a flow's messages that passed the step of a path, newest first, each as `{id, flow}` |
+| `GET /admin/messages/{id}` | a message's steps with their times, each with its `path`, `labels` and `name` (part 4), and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its party's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, path, labels, name and recording) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
 | `GET /admin/messages/{id}/steps/{n}/body` | the body after step `n` |
 | `GET /admin/messages/{id}/audit` | who retried, cancelled or viewed the body of a message, and how, newest first |
 | `GET /admin/audit?user=…&action=…&from=…&to=…` | the whole audit (administrator), newest first, 50 rows a page by default and 500 at most, narrowed by a user's name, an action and a time (`from` included, `to` left out) |
-| `GET /admin/dlq`, `POST /admin/dlq/{id}/retry`, `POST /admin/dlq/{id}/cancel` | failed messages, running one again, ending one |
+| `GET /admin/dlq`, `POST /admin/dlq/{id}/retry`, `POST /admin/dlq/{id}/cancel` | failed messages, each naming the step it failed at as a message's steps do, running one again, ending one |
 | `POST /admin/messages/{id}/cancel` | cancelling a message that has not ended |
 | `GET /admin/work/stopped` | keys of ordered flows stopped behind a failed message |
 | `GET /admin/work/held`, `POST /admin/work/{seq}/release` | held items |

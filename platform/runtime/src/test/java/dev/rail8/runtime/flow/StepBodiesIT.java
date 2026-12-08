@@ -321,10 +321,10 @@ class StepBodiesIT {
         until(() -> count("messages where id = '" + id + "'") == n, () -> "fixture: " + n + " rows of " + id + ", found " + stepRows(id));
     }
 
-    /** Message {@code id}'s rows as another session sees them, one {@code step_name/attempt/outcome} each, by attempt, then step. */
+    /** Message {@code id}'s rows as another session sees them, one {@code step_path/attempt/outcome} each (the arrival's path is empty), by attempt, then step. */
     static List<String> stepRows(String id) {
         List<String> rows = new java.util.ArrayList<>();
-        for (Row r : admin.preparedQuery("select step_name, attempt, outcome from messages where id = $1 order by attempt, step").execute(Tuple.of(id)).await()) {
+        for (Row r : admin.preparedQuery("select step_path, attempt, outcome from messages where id = $1 order by attempt, step").execute(Tuple.of(id)).await()) {
             rows.add(r.getString(0) + "/" + r.getInteger(1) + "/" + r.getString(2));
         }
         return rows;
@@ -457,7 +457,7 @@ class StepBodiesIT {
         // FIX-212: the rows are six, not five — attempt 1's crash-first row too, outcome failed (a step that throws is recorded, D-140);
         // both trails closed before their polls returned, the flush is the writer's own signal that nothing is left queued: one read.
         a.messages.flush().await();
-        assertEquals(List.of("ingress/1/ok", "stamp/1/ok", "crash-first/1/failed", "stamp/2/ok", "crash-first/2/ok", "three/2/ok"), stepRows(id),
+        assertEquals(List.of("/1/ok", "b00105/1/ok", "b00106/1/failed", "b00105/2/ok", "b00106/2/ok", "b00103/2/ok"), stepRows(id),
                 "attempt 1: ingress, stamp, crash-first (failed); attempt 2: stamp, crash-first, three — as (step/attempt/outcome)");
         BlobKey second = new BlobKey(id, 1, "body~2");
         assertEquals(stamped.get(1), written.get(second), "fixture: the rerun wrote under its attempt's key");

@@ -1,0 +1,55 @@
+package dev.rail8.runtime.text;
+
+import dev.rail8.api.StepConfig;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A step's labels on the admin API's wire: its chain, from the outermost call of a local process to the step. Each element is
+ * {@code {"name": <name or null>, "type": <step type>}}, and a call's element also has {@code "process": <key>}.
+ *
+ * <p>An element's text is its name, else the process a call calls, else its type, as {@link StepConfig.Label#text()} reads it.
+ */
+public final class StepChains {
+
+    private StepChains() {}
+
+    /** {@code step}'s chain. */
+    public static JsonArray of(StepConfig step) {
+        JsonArray chain = new JsonArray();
+        for (StepConfig.Label label : step.labels()) {
+            JsonObject element = new JsonObject().put("name", label.name().orElse(null)).put("type", label.type());
+            label.process().ifPresent(process -> element.put("process", process));
+            chain.add(element);
+        }
+        return chain;
+    }
+
+    /** The texts of {@code chain}'s elements joined by {@code /}, as {@link StepConfig#name()} joins them: a step's interim name. */
+    public static String name(JsonArray chain) {
+        return joined(chain, "/");
+    }
+
+    /** The texts of {@code chain}'s elements joined by {@code " › "}, as {@link StepConfig#label()} joins them. */
+    public static String label(JsonArray chain) {
+        return joined(chain, " › ");
+    }
+
+    /** The chain at {@code path} in the step labels document {@code document}; null without a document or without an entry. */
+    public static @Nullable JsonArray at(@Nullable JsonObject document, String path) {
+        return document == null ? null : document.getJsonArray(path);
+    }
+
+    private static String joined(JsonArray chain, String between) {
+        StringBuilder joined = new StringBuilder();
+        for (int i = 0; i < chain.size(); i++) {
+            JsonObject element = chain.getJsonObject(i);
+            if (i > 0) joined.append(between);
+            String name = element.getString("name");
+            String process = element.getString("process");
+            joined.append(name != null ? name : process != null ? process : element.getString("type"));
+        }
+        return joined.toString();
+    }
+}

@@ -271,7 +271,7 @@ public final class PgMessageList {
         StringBuilder where = arrivals(params, query.from(), query.to(), query.flow());
         query.key().ifPresent(key -> where.append(" and exists (select 1 from message_keys k where k.name = ").append(param(params, key.name()))
                 .append(" and k.value = ").append(param(params, key.value())).append(" and k.message_id = m.id)"));
-        query.step().ifPresent(step -> where.append(" and exists (select 1 from messages s where s.id = m.id and s.step_name = ").append(param(params, step)).append(')'));
+        query.step().ifPresent(step -> where.append(" and exists (select 1 from messages s where s.id = m.id and s.step_path = ").append(param(params, step)).append(')'));
         return where;
     }
 
@@ -282,7 +282,7 @@ public final class PgMessageList {
     private static StringBuilder arrivals(List<Object> params, Instant from, Instant to, Optional<String> flow) {
         StringBuilder where = new StringBuilder("m.step = 0 and m.attempt = 1 and m.started_at >= ").append(param(params, from.atOffset(ZoneOffset.UTC)))
                 .append(" and m.started_at < ").append(param(params, to.atOffset(ZoneOffset.UTC)));
-        flow.ifPresent(f -> where.append(" and m.flow = ").append(param(params, f)).append(" and m.step_name = 'ingress'"));
+        flow.ifPresent(f -> where.append(" and m.flow = ").append(param(params, f)));
         return where;
     }
 

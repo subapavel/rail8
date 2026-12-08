@@ -163,12 +163,13 @@ public final class Retention {
      * @param limits rows of the login limit deleted
      * @param configHistory rows of the configuration's history deleted
      * @param configObjects objects of the configuration with nothing left deleted
+     * @param stepLabels documents of step labels deleted: retired before the cutoff, and needed by no work or DLQ message
      * @param batches transactions the run began, the last, short one of each phase included
      * @since 0.1
      */
     public record Run(Instant cutoff, Outcome outcome, long messages, long keys, long bodies, long bodyBytes, long kept,
                       long audit, long sessions, long tokens, long devices, long limits, long configHistory, long configObjects,
-                      int batches) {}
+                      long stepLabels, int batches) {}
 
     /**
      * The sums over every run that ended since the job was built.
@@ -346,6 +347,19 @@ public final class Retention {
                          limit $2 for update skip locked) x
                      where (o.kind, o.key) = (x.kind, x.key)
                      returning 1)
+                select count(*) from gone"""),
+        STEP_LABELS("""
+                with gone as (
+                    delete from step_labels l using (
+                        select flow, commit from step_labels s
+                         where s.retired_at < $1
+                           and not exists (select 1 from work w join messages m on m.id = w.id and m.step = 0
+                                            where w.flow = s.flow and coalesce(m.versions->>'commit', '') = s.commit)
+                           and not exists (select 1 from dlq d join messages m on m.id = d.id and m.step = 0
+                                            where d.flow = s.flow and coalesce(m.versions->>'commit', '') = s.commit)
+                         limit $2 for update skip locked) x
+                     where (l.flow, l.commit) = (x.flow, x.commit) and l.retired_at < $1
+                     returning 1)
                 select count(*) from gone""");
 
         final String sql;
@@ -356,7 +370,11 @@ public final class Retention {
 
         /** The cutoff of this table in a run that started at {@code now}. */
         Instant cutoff(Instant now, Config config) {
-            return this == LIMITS ? now.minus(LIMITS_KEPT) : now.minus(config.auditMaxAge());
+            return switch (this) {
+                case LIMITS -> now.minus(LIMITS_KEPT);
+                case STEP_LABELS -> now.minus(config.maxAge());   // retired as long as the messages are kept
+                default -> now.minus(config.auditMaxAge());
+            };
         }
     }
 
@@ -510,7 +528,7 @@ public final class Retention {
         LOG.log(System.Logger.Level.INFO, "retention run " + outcome + " (cutoff " + cutoff + "): deleted " + run.messages() + " messages rows, "
                 + run.keys() + " key rows, " + run.bodies() + " bodies of " + run.bodyBytes() + " bytes, " + run.audit() + " audit rows, "
                 + run.sessions() + " expired sessions, " + run.tokens() + " tokens, " + run.devices() + " expired devices, " + run.limits() + " login limit rows, " + run.configHistory() + " configuration history rows, " + run.configObjects()
-                + " configuration objects; kept " + run.kept() + " messages rows; "
+                + " configuration objects, " + run.stepLabels() + " step labels documents; kept " + run.kept() + " messages rows; "
                 + run.batches() + " batches");
         return run;
     }
@@ -594,7 +612,8 @@ public final class Retention {
             int b = Phase.BODIES.ordinal();
             return new Run(cutoff, outcome, deleted[m], extra[m], deleted[b], extra[b], kept[m], swept[Sweep.AUDIT.ordinal()],
                     swept[Sweep.SESSIONS.ordinal()], swept[Sweep.TOKENS.ordinal()], swept[Sweep.DEVICES.ordinal()],
-                    swept[Sweep.LIMITS.ordinal()], swept[Sweep.CONFIG_HISTORY.ordinal()], swept[Sweep.CONFIG_OBJECTS.ordinal()], batches);
+                    swept[Sweep.LIMITS.ordinal()], swept[Sweep.CONFIG_HISTORY.ordinal()], swept[Sweep.CONFIG_OBJECTS.ordinal()],
+                    swept[Sweep.STEP_LABELS.ordinal()], batches);
         }
     }
 }

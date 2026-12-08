@@ -1,5 +1,5 @@
 -- CONSIDER-24: the settle gap of each completed message - from the commit of its final-step row in `messages` (attempt 1,
--- LedgerMain.FINAL: step_name 'partner', outcome 'ok') to the commit of its row's delete from `work`. A node that dies in
+-- LedgerMain.FINAL: step_path 'a00002', the step to partner, outcome 'ok') to the commit of its row's delete from `work`. A node that dies in
 -- between leaves a recorded message queued, and the next attempt runs it again from the ingress.
 --
 -- Exact: both ends are commit timestamps, pg_xact_commit_timestamp(xmin) - the final row's batch transaction and the delete's
@@ -59,7 +59,7 @@ with done as (
   select id, min(pg_xact_commit_timestamp(xmin)) as deleted from settle_gap group by id
 ), recorded as (
   select id, pg_xact_commit_timestamp(xmin) as recorded, started_at + wall_ns * interval '1 microsecond' / 1000 as ended
-  from messages where step_name = 'partner' and outcome = 'ok' and attempt = 1
+  from messages where step_path = 'a00002' and outcome = 'ok' and attempt = 1
 )
 select d.id, d.deleted, r.recorded, r.ended, row_number() over (order by d.deleted) as n
 from done d join recorded r using (id) where d.deleted is not null and r.recorded is not null;
@@ -78,7 +78,7 @@ group by k, span order by k;
 with done as (
   select id, min(pg_xact_commit_timestamp(xmin)) as deleted from settle_gap group by id
 ), recorded as (
-  select id, pg_xact_commit_timestamp(xmin) as recorded from messages where step_name = 'partner' and outcome = 'ok' and attempt = 1
+  select id, pg_xact_commit_timestamp(xmin) as recorded from messages where step_path = 'a00002' and outcome = 'ok' and attempt = 1
 )
 select exists (select 1 from pg_trigger where tgname = 'settle_gap' and tgrelid = 'work'::regclass) as trigger_installed,
        (select count(*) from settle_gap_paired) as pairs,
