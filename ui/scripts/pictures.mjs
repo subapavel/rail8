@@ -211,6 +211,7 @@ const SCENES = {
   'packages-new': [menu('Packages'), press('New package'), fill('Title', 'Invoices to the partner')],
   'packages-new-refused': [menu('Packages'), press('New package'), fill('Title', 'Notes'), press('Create')],
   'menu-collapsed': [menu('Packages'), pkg('orders'), collapse],
+  'menu-collapsed-cs': [menu('Packages'), pkg('orders'), collapse, speak('Čeština')],
   canvas: [...studio, tab('Definition')],
   login: [visit('out')],
   'login-refused': [visit('out'), fill('Name', 'anna'), fill('Password', 'not the password'), press('Log in')],

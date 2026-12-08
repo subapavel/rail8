@@ -282,19 +282,21 @@ export function Shell({ screens, start, find }: ShellProps) {
             collapsed={collapsed}
             onCollapse={setCollapsed}
             title="Rail8"
-            logo={<img src={`${import.meta.env.BASE_URL}${dark ? 'rail8-mark-dark.svg' : 'rail8.svg'}`} alt="" />}
-            // The side menu runs the full height with the mark and the name in its first row; the header beside it is
-            // the frame's first child, as ProLayout draws none of its own beside a full-height menu.
-            menuHeaderRender={(logo) => (
-              <span className="rail8-brand">
-                {logo}
-                {!collapsed && <span>Rail8</span>}
-              </span>
-            )}
+            // The open menu's head holds the brand's large logo, the folded menu's head the small mark.
+            logo={
+              <img
+                src={`${import.meta.env.BASE_URL}${collapsed ? (dark ? 'rail8-mark-dark.svg' : 'rail8.svg') : dark ? 'rail8-logo-dark.svg' : 'rail8-logo.svg'}`}
+                alt="Rail8"
+              />
+            }
+            // The side menu runs the full height with the logo in its head; the header beside it is the frame's first
+            // child, as ProLayout draws none of its own beside a full-height menu.
+            menuHeaderRender={(logo) => <span className="rail8-brand">{logo}</span>}
             headerRender={false}
             pageTitleRender={false}
             breadcrumbRender={false}
-            menu={{ type: 'group' }}
+            // Folded, the groups keep the lines between them, without their titles.
+            menu={{ type: 'group', collapsedShowGroupTitle: true }}
             route={{
               path: '/',
               routes: Array.from(groupedScreens(screens), ([key, { group, entries }]) => ({
