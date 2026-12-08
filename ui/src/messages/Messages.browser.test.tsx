@@ -469,6 +469,8 @@ describe('Messages', () => {
     const interval = { from: '2026-11-01T06:30:00.000Z', to: '2026-11-03T18:00:00.000Z' };
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(interval));
     expect(api.counts).toHaveBeenLastCalledWith(interval);
+    // both ends show their date and time whole
+    for (const field of [start, end]) expect(field.element().scrollWidth).toBeLessThanOrEqual(field.element().clientWidth);
 
     // a cleared interval reads nothing, and the list stays as it was
     await start.hover();
