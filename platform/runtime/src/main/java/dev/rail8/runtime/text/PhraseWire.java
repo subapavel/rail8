@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The table {@code names} has one entry per reference key: {@code setting:<scheme>:<form>:<field>} gives
  * {@code {label, labelKey}}, {@code choice:<scheme>:<form>:<field>:<value>} also gives {@code choiceLabel} and
- * {@code choiceLabelKey}, and {@code connection:<key>}, {@code system:<key>}, {@code partner:<key>}, {@code flow:<id>} and
+ * {@code choiceLabelKey}, and {@code connection:<key>}, {@code system:<key>}, {@code party:<key>}, {@code flow:<id>} and
  * {@code package:<name>} give {@code {name}}. A setting or choice the adapter does not describe has no entry.
  *
  * @since 0.5

@@ -41,8 +41,8 @@ describe('the route of a flow', () => {
     '',
   ].join('\n');
   const systems = [
-    { key: 'billing', name: 'Billing', partner: null, connections: [{ key: 'billing/sftp', name: 'SFTP outbox', adapter: 'sftp' }] },
-    { key: 'acme/erp', name: 'ACME ERP', partner: { key: 'acme', name: 'ACME Corporation' }, connections: [{ key: 'acme/erp/rest', name: 'REST API', adapter: 'http' }] },
+    { key: 'billing', name: 'Billing', party: null, connections: [{ key: 'billing/sftp', name: 'SFTP outbox', adapter: 'sftp' }] },
+    { key: 'acme/erp', name: 'ACME ERP', party: { key: 'acme', name: 'ACME Corporation' }, connections: [{ key: 'acme/erp/rest', name: 'REST API', adapter: 'http' }] },
   ];
   const called = { path: 'demo/flows/order-partner.yaml', id: 'order-partner', mode: 'sync' as const, address: '/orders' };
 

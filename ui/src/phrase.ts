@@ -33,14 +33,14 @@ export interface Phrase {
 
 /**
  * How a screen names what a phrase refers to, by the reference's key in `names`: an object (`connection:<key>`,
- * `system:<key>`, `partner:<key>`, `flow:<id>`, `package:<name>`) by its name and its state, a system also by its
- * partner's name; a setting (`setting:<scheme>:<form>:<field>`) by its label and its label's key in its adapter's texts,
+ * `system:<key>`, `party:<key>`, `flow:<id>`, `package:<name>`) by its name and its state, a system also by its
+ * party's name; a setting (`setting:<scheme>:<form>:<field>`) by its label and its label's key in its adapter's texts,
  * and a choice (`choice:<scheme>:<form>:<field>:<value>`) also by the choice's label and key.
  */
 export interface Named {
   name?: string | null;
   state?: string;
-  partner?: string | null;
+  party?: string | null;
   label?: string;
   labelKey?: string;
   choiceLabel?: string;
@@ -62,9 +62,9 @@ export interface PhraseContext {
 }
 
 /** The kinds of objects, each read as its noun when its name is not known. */
-const OBJECTS = new Set(['connection', 'system', 'partner', 'flow', 'package']);
+const OBJECTS = new Set(['connection', 'system', 'party', 'flow', 'package']);
 /** The kinds of objects an environment sets, and so may lack. */
-const SET_IN_ENVIRONMENT = new Set(['connection', 'system', 'partner']);
+const SET_IN_ENVIRONMENT = new Set(['connection', 'system', 'party']);
 /** The mark of a key or a text the node cut to its limit. */
 const CUT = '…';
 /** Where a quote stands in a formatted text until the text is split around it. */
@@ -145,7 +145,7 @@ function refName(texts: Texts, context: PhraseContext, ref: PhraseRef, key: stri
     const named = key.endsWith(CUT) ? undefined : names[nameKey(ref, key)];
     if (named?.state === 'missing' && SET_IN_ENVIRONMENT.has(kind)) return t(`phrase.missing.${kind}`);
     if (typeof named?.name !== 'string') return t(`phrase.noun.${kind}`);
-    const name = kind === 'system' && typeof named.partner === 'string' ? t('phrase.system', { partner: named.partner, system: named.name }) : named.name;
+    const name = kind === 'system' && typeof named.party === 'string' ? t('phrase.system', { partner: named.party, system: named.name }) : named.name;
     return named.state === 'removed' ? t('phrase.removed', { name }) : name;
   }
   if (kind === 'setting') {

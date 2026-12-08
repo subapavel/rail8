@@ -39,6 +39,17 @@ describe('phraseText', () => {
     );
   });
 
+  test('a party, the kind the node names party, reads by its name, as its noun, or as not set; a system also by its party', () => {
+    const quoted: Phrase = { namespace: 'component', code: 'x', template: '{party} through {system}', values: { party: 'acme', system: 'acme/erp' },
+      refs: { party: { kind: 'party', key: 'acme' }, system: { kind: 'system', key: 'acme/erp' } } };
+    const named: Names = { 'party:acme': { name: 'ACME' }, 'system:acme/erp': { name: 'ERP', party: 'ACME' } };
+    expect(phraseText(quoted, { names: named, language: 'en' })).toBe('ACME through ACME / ERP');
+    expect(phraseText(quoted, { names: {}, language: 'en' })).toBe('a party through a system');
+    expect(phraseText(quoted, { names: { 'party:acme': { name: null, state: 'missing' } }, language: 'en' })).toBe(
+      'a party that is not set in this environment through a system',
+    );
+  });
+
   test('a key the node cut reads as its noun even when the names hold it', () => {
     const cut = { ...unset, refs: { connection: connection('acme/erp/re…') } };
     expect(phraseText(cut, { names: { 'connection:acme/erp/re…': { name: 'ERP orders' } }, language: 'en' })).toBe('a connection cannot serve the send: it is not set in this environment.');

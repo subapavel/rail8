@@ -35,7 +35,7 @@ const ordersNow = (level: Recording['level'], attempts: number[]): Runs => ({
 const NAMED = {
   flowTitle: 'Orders to the partner',
   packageTitle: 'Demo',
-  connections: { 'acme/erp/rest': { name: 'REST API', removed: false, system: { name: 'ACME ERP', removed: false }, partner: { name: 'ACME Corporation' } } },
+  connections: { 'acme/erp/rest': { name: 'REST API', removed: false, system: { name: 'ACME ERP', removed: false }, party: { name: 'ACME Corporation' } } },
 };
 
 const STOPPED = "connection 'acme/erp/rest' cannot serve the send: stopped by dirk at 2026-11-23T09:48:31Z";

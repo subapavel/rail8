@@ -278,10 +278,10 @@ describe('view of a file it cannot draw', () => {
     const flow = (to: string) =>
       `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: sftp, connection: billing/sftp }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, name: a, adapter: http, connection: ${to} }\n`;
     const systems = [
-      { key: 'acme/erp', name: 'ERP', partner: { key: 'acme', name: 'ACME' }, connections: [{ key: 'acme/erp/rest', name: 'Invoices', adapter: 'http', state: 'set' }] },
-      { key: 'shop', name: 'Shop', partner: null, connections: [{ key: 'shop/rest', name: 'Orders', adapter: 'http', state: 'stopped' }, { key: 'shop/old', name: 'Old API', adapter: 'http', state: 'gone' }] },
-      { key: 'crm', name: null, partner: null, connections: [{ key: 'crm/api', name: null, adapter: 'http', state: 'missing' }] },
-      { key: 'billing', name: 'Billing', partner: null, connections: [{ key: 'billing/sftp', name: 'Outbox', adapter: 'sftp', state: 'mocked' }] },
+      { key: 'acme/erp', name: 'ERP', party: { key: 'acme', name: 'ACME' }, connections: [{ key: 'acme/erp/rest', name: 'Invoices', adapter: 'http', state: 'set' }] },
+      { key: 'shop', name: 'Shop', party: null, connections: [{ key: 'shop/rest', name: 'Orders', adapter: 'http', state: 'stopped' }, { key: 'shop/old', name: 'Old API', adapter: 'http', state: 'gone' }] },
+      { key: 'crm', name: null, party: null, connections: [{ key: 'crm/api', name: null, adapter: 'http', state: 'missing' }] },
+      { key: 'billing', name: 'Billing', party: null, connections: [{ key: 'billing/sftp', name: 'Outbox', adapter: 'sftp', state: 'mocked' }] },
     ];
     type Pick = StepField & { choices: string[]; choiceLabels: Record<string, string>; choiceNotes?: Record<string, string>; pick: object };
     const connection = (drawn: FlowView, id: string | null, name = 'connection') =>
@@ -316,8 +316,8 @@ describe('view of a file it cannot draw', () => {
       `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;
     const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['direct', 'http', 'sftp'] } };
     const systems = [
-      { key: 'billing', name: 'Billing', partner: null, instanceName: null, connections: [{ key: 'billing/sftp', name: 'Invoice drop', adapter: 'sftp', state: 'set', flows: [] }] },
-      { key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, instanceName: null, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http', state: 'set', flows: [] }] },
+      { key: 'billing', name: 'Billing', party: null, instanceName: null, connections: [{ key: 'billing/sftp', name: 'Invoice drop', adapter: 'sftp', state: 'set', flows: [] }] },
+      { key: 'acme/erp', name: 'erp', party: { key: 'acme', name: 'acme' }, instanceName: null, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http', state: 'set', flows: [] }] },
     ];
     const problems = (from: string, to: string, context: FlowContext = { ...demo, ingress, systems }) => view(flow(from, to), context, en).problems;
     expect(problems('{ adapter: sftp, connection: billing/sftp }', '{ type: to, adapter: http, connection: acme/erp/rest }')).toEqual([]);
@@ -532,11 +532,11 @@ describe('names, never paths', () => {
 
   const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] } };
   const systems = [
-    { key: 'billing', name: 'Billing', partner: null, instanceName: null, connections: [{ key: 'billing/sftp', name: 'Invoice drop', adapter: 'sftp', state: 'set', flows: [] }] },
+    { key: 'billing', name: 'Billing', party: null, instanceName: null, connections: [{ key: 'billing/sftp', name: 'Invoice drop', adapter: 'sftp', state: 'set', flows: [] }] },
     {
       key: 'acme/erp',
       name: 'erp',
-      partner: { key: 'acme', name: 'acme' },
+      party: { key: 'acme', name: 'acme' },
       instanceName: null,
       connections: [
         { key: 'acme/erp/rest', name: 'rest', adapter: 'http', state: 'set', flows: [] },
@@ -671,7 +671,7 @@ describe("the settings of a sender's and a receiver's adapter", () => {
       {
         key: 'acme/erp',
         name: 'erp',
-        partner: { key: 'acme', name: 'acme' },
+        party: { key: 'acme', name: 'acme' },
         instanceName: null,
         connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http', state: 'set', flows: [] }, { key: 'acme/erp/mail', name: 'mail', adapter: 'mail', state: 'set', flows: [] }],
       },

@@ -210,9 +210,9 @@ public enum RefusalCode {
     CONSENT_NEEDED("consent-needed"),
     /** 409: the instance name of the system {@code key} is in use by deployed flows: it is changed, never removed. */
     NAME_IN_USE("name-in-use"),
-    /** 409: systems that are not removed name the partner {@code key}, so it is not removed; names those systems. */
-    PARTNER_IN_USE("partner-in-use"),
-    /** 409: deployed flows use connections of the system {@code key}, so its partner does not change; names those flows. */
+    /** 409: systems that are not removed name the party {@code key}, so it is not removed; names those systems. */
+    PARTNER_IN_USE("party-in-use"),
+    /** 409: deployed flows use connections of the system {@code key}, so its party does not change; names those flows. */
     SYSTEM_IN_USE("system-in-use"),
     /** 409: the environment does not allow mocks. */
     MOCKS_REFUSED("mocks-refused"),

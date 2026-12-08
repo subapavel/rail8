@@ -141,7 +141,7 @@ public final class ConfigObjects implements ConfigStore {
     /** The limits of the objects' counts and of each object's history, lower in a test than in production. */
     record Limits(int connections, int systems, int history, int keptActivations, int partners) {
 
-        /** The limits with the most partners of production. */
+        /** The limits with the most parties of production. */
         Limits(int connections, int systems, int history, int keptActivations) {
             this(connections, systems, history, keptActivations, MAX_PARTNERS);
         }
@@ -151,7 +151,7 @@ public final class ConfigObjects implements ConfigStore {
             return switch (kind) {
                 case CONNECTION -> connections;
                 case SYSTEM -> systems;
-                case PARTNER -> partners;
+                case PARTY -> partners;
             };
         }
     }
@@ -239,7 +239,7 @@ public final class ConfigObjects implements ConfigStore {
         });
     }
 
-    /** The label of the row {@code r}, with its partner's. */
+    /** The label of the row {@code r}, with its party's. */
     private static Label label(ConfigRows.ObjectRow r, Optional<Label> partner) {
         return new Label(r.ref, r.name, Optional.ofNullable(r.description), partner, r.removed());
     }
@@ -285,7 +285,7 @@ public final class ConfigObjects implements ConfigStore {
             Map<Ref, String> refusedKeys = new HashMap<>();
             int count = 0;
             for (ConfigRows.ObjectRow r : tx.inForce()) {
-                if (r.ref.kind() == Ref.Kind.PARTNER) continue;   // nothing on a node reads a partner
+                if (r.ref.kind() == Ref.Kind.PARTY) continue;   // nothing on a node reads a party
                 if (!verifies(r)) {
                     count++;
                     if (refused.size() < MAX_REFUSED) {
@@ -363,7 +363,7 @@ public final class ConfigObjects implements ConfigStore {
         Objects.requireNonNull(actor, "actor");
         Objects.requireNonNull(ref, "ref");
         Objects.requireNonNull(change, "change");
-        if (ref.kind() == Ref.Kind.PARTNER && !(change instanceof Change.Remove || change instanceof Change.Name)) {
+        if (ref.kind() == Ref.Kind.PARTY && !(change instanceof Change.Remove || change instanceof Change.Name)) {
             throw badRequest("a party is created, named and removed, and has no other verb");
         }
         return switch (change) {
@@ -376,7 +376,7 @@ public final class ConfigObjects implements ConfigStore {
                 Optional<Ref> partner = Objects.requireNonNull(s.partner(), "partner").map(ConfigObjects::partnerRef);
                 yield draft(actor, ref, s.expect(), e -> systemBody(s.instanceName()), "save", s.name(), partner);
             }
-            case Change.Remove r -> ref.kind() == Ref.Kind.PARTNER ? removePartner(actor, ref, r.expect())
+            case Change.Remove r -> ref.kind() == Ref.Kind.PARTY ? removePartner(actor, ref, r.expect())
                     : draft(actor, ref, r.expect(), e -> null, "save", Optional.empty(), Optional.empty());
             case Change.GoBack g -> draft(actor, ref, g.expect(), e -> goneBackTo(ref, e, g.fromVersion()), "save", Optional.empty(), Optional.empty());
             case Change.Name n -> name(actor, ref, n);
@@ -392,9 +392,9 @@ public final class ConfigObjects implements ConfigStore {
     /**
      * A draft of {@code ref}: the body {@code checked} gives from the evaluation of the locked row once its {@code etag} is
      * {@code expect}, or a removal when it gives null. A save that creates a row counts the rows under {@code config_store}'s
-     * lock and states the row's {@code name}, which no other save states, and a system's {@code partner}, when it has one: no
+     * lock and states the row's {@code name}, which no other save states, and a system's {@code party}, when it has one: no
      * move, so a deployed flow that uses the system does not hold it; a save of a body over a removed row checks that its
-     * name is free and a system's partner is there; a save equal to a version in force that verifies drops the draft; one over
+     * name is free and a system's party is there; a save equal to a version in force that verifies drops the draft; one over
      * a draft keeps its id, and its consent while what it sends is unchanged; one over a refused draft writes its draft with a
      * new id and drops the consent.
      */
@@ -432,7 +432,7 @@ public final class ConfigObjects implements ConfigStore {
                 r.incarnation = draw(tx, drawn);
             } else {
                 if (name.isPresent()) throw invalid("name", "only a save that creates an object states its name: rename it instead");
-                if (partner.isPresent()) throw invalid("partner", "only a save that creates a system states its partner: move it instead");
+                if (partner.isPresent()) throw invalid("party", "only a save that creates a system states its party: move it instead");
                 r = row.get().copy();
                 if (r.removed() && body != null) comesBack(tx, r);
             }
@@ -598,7 +598,7 @@ public final class ConfigObjects implements ConfigStore {
         JsonObject detail = new JsonObject().put("kind", ref.kind().id()).put("key", ref.key());
         if (ref.kind() == Ref.Kind.CONNECTION) {
             checkConnection(e, r, removal, head, problems, actor, a.confirm(), detail);
-        } else if (removal && ref.kind() == Ref.Kind.PARTNER) {
+        } else if (removal && ref.kind() == Ref.Kind.PARTY) {
             refusePartnerInUse(tx, ref);
         } else if (removal) {
             List<ConfigRows.Use> used = e.uses();
@@ -805,9 +805,9 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     /**
-     * The removal of the partner {@code ref}, activated at once as an activation is, under {@code config_store}'s lock and the
-     * partner's row lock. It is 404 {@code not-found} for a partner no row holds or one already removed, and 409
-     * {@code partner-in-use} while a system that is not removed names it. A partner never activated is removed too: it becomes
+     * The removal of the party {@code ref}, activated at once as an activation is, under {@code config_store}'s lock and the
+     * party's row lock. It is 404 {@code not-found} for a party no row holds or one already removed, and 409
+     * {@code party-in-use} while a system that is not removed names it. A party never activated is removed too: it becomes
      * version 1, a removal.
      */
     private ObjectView removePartner(Actor actor, Ref ref, String expect) {
@@ -827,7 +827,7 @@ public final class ConfigObjects implements ConfigStore {
         });
     }
 
-    /** 409 {@code partner-in-use}, naming the systems, while a system that is not removed names the partner {@code ref}. */
+    /** 409 {@code party-in-use}, naming the systems, while a system that is not removed names the party {@code ref}. */
     private static void refusePartnerInUse(ConfigRows.Tx tx, Ref ref) {
         List<ConfigRows.ObjectRow> systems = tx.systemsOf(ref.key());
         if (systems.isEmpty()) return;
@@ -838,10 +838,10 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     /**
-     * A change of the object's name, description, or a system's partner, written at once: no draft, no activation, no new
-     * generation. A move, which changes a system's partner, takes {@code config_store}'s lock first, so it is decided as a
+     * A change of the object's name, description, or a system's party, written at once: no draft, no activation, no new
+     * generation. A move, which changes a system's party, takes {@code config_store}'s lock first, so it is decided as a
      * deploy is: it is 409 {@code system-in-use}, naming the flows, while a deployed flow uses a connection of the system, and
-     * 422 {@code invalid} {@code partner} when the new partner is not there or is removed. A name another object holds where it
+     * 422 {@code invalid} {@code party} when the new party is not there or is removed. A name another object holds where it
      * is unique is 409 {@code name-taken}. It writes one history row, {@code move} or {@code name}, and one audit row
      * {@code config.name}; a change that changes nothing writes none.
      */
@@ -882,7 +882,7 @@ public final class ConfigObjects implements ConfigStore {
                             + ", so its party does not change while they are deployed", values(ref),
                             new JsonObject().put("flows", new JsonArray(flows)), null);
                 }
-                diff.add(new JsonObject().put("field", "partner").put("from", partnerName(tx, r.partner)).put("to", partnerName(tx, newPartner)));
+                diff.add(new JsonObject().put("field", "party").put("from", partnerName(tx, r.partner)).put("to", partnerName(tx, newPartner)));
                 r.partner = newPartner;
             }
             if (diff.isEmpty()) return e.view();
@@ -914,7 +914,7 @@ public final class ConfigObjects implements ConfigStore {
             switch (create) {
                 case Create.Partner p -> {
                     body = new JsonObject();
-                    r.ref = mint(tx, Ref.Kind.PARTNER, "", Names.slug(name, true));
+                    r.ref = mint(tx, Ref.Kind.PARTY, "", Names.slug(name, true));
                 }
                 case Create.System s -> {
                     Optional<Ref> partner = Objects.requireNonNull(s.partner(), "partner").map(ConfigObjects::partnerRef);
@@ -938,7 +938,7 @@ public final class ConfigObjects implements ConfigStore {
             Set<Long> drawn = new HashSet<>();
             r.incarnation = draw(tx, drawn);
             if (create instanceof Create.Partner) {
-                return putVersion(tx, binder, head, r, new JsonObject(), body, Jcs.write(body), files.newest(Ref.Kind.PARTNER), actor, now,
+                return putVersion(tx, binder, head, r, new JsonObject(), body, Jcs.write(body), files.newest(Ref.Kind.PARTY), actor, now,
                         Optional.empty(), Optional.empty(), values(r.ref));
             }
             r.draftId = draw(tx, drawn);
@@ -995,21 +995,21 @@ public final class ConfigObjects implements ConfigStore {
 
     /**
      * The checks of the removed row {@code r} coming back with a body: its name is free where it is unique, and a system's
-     * partner, its row taken {@code for share}, is there and not removed.
+     * party, its row taken {@code for share}, is there and not removed.
      */
     private static void comesBack(ConfigRows.Tx tx, ConfigRows.ObjectRow r) {
         if (r.partner != null) livePartner(tx, Ref.partner(r.partner));
         refuseTaken(tx, r);
     }
 
-    /** Takes the partner's row {@code for share}; 422 {@code invalid} {@code partner} when it is not there or is removed. */
+    /** Takes the party's row {@code for share}; 422 {@code invalid} {@code party} when it is not there or is removed. */
     private static void livePartner(ConfigRows.Tx tx, Ref partner) {
         if (tx.share(partner).filter(p -> !p.removed()).isEmpty()) {
-            throw invalid("partner", "the party " + partner.key() + " is not there or is removed");
+            throw invalid("party", "the party " + partner.key() + " is not there or is removed");
         }
     }
 
-    /** The name of the partner {@code key}; null for none. */
+    /** The name of the party {@code key}; null for none. */
     private static String partnerName(ConfigRows.Tx tx, String key) {
         return key == null ? null : tx.row(Ref.partner(key), false).map(p -> p.name).orElse(null);
     }
@@ -1032,11 +1032,11 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     private static Ref partnerRef(String key) {
-        if (key == null) throw invalid("partner", "a party's key is one segment");
+        if (key == null) throw invalid("party", "a party's key is one segment");
         try {
             return Ref.partner(key);
         } catch (IllegalArgumentException refused) {
-            throw invalid("partner", "a party's key is one segment");
+            throw invalid("party", "a party's key is one segment");
         }
     }
 
@@ -1101,7 +1101,7 @@ public final class ConfigObjects implements ConfigStore {
             List<File> files = new ArrayList<>();
             List<Ref> refused = new ArrayList<>();
             for (ConfigRows.ObjectRow r : inScope(tx, scope)) {
-                boolean partner = r.ref.kind() == Ref.Kind.PARTNER;
+                boolean partner = r.ref.kind() == Ref.Kind.PARTY;
                 if (partner ? r.removed() : r.version == 0 || r.body == null) continue;
                 JsonObject body = partner && r.version == 0 ? new JsonObject() : verifies(r) ? bodyOf(r) : null;
                 if (body == null) {
@@ -1109,7 +1109,7 @@ public final class ConfigObjects implements ConfigStore {
                     continue;
                 }
                 Optional<Settings> form = form(r.ref, body);
-                JsonObject labels = new JsonObject().put("name", r.name).put("description", r.description).put("partner", r.partner);
+                JsonObject labels = new JsonObject().put("name", r.name).put("description", r.description).put("party", r.partner);
                 files.add(new File(ConfigFiles.path(r.ref), this.files.text(r.ref, body, form, secretsBlock(form, body, listed), labels)));
             }
             return new Export(files, refused);
@@ -1205,15 +1205,15 @@ public final class ConfigObjects implements ConfigStore {
         /** The object's answer as the import's writes left it; null when the import has problems. */
         ObjectView after;
 
-        /** The members of the file that name the object: {@code name}, {@code description} and {@code partner}, each when it holds it. */
+        /** The members of the file that name the object: {@code name}, {@code description} and {@code party}, each when it holds it. */
         JsonObject labels = new JsonObject();
-        /** The name, description and partner the import leaves the object with. */
+        /** The name, description and party the import leaves the object with. */
         String name;
         String description;
         String partner;
         /** Whether the import changes the object's body, so writes a draft. */
         boolean drafts;
-        /** Whether the import changes the object's name, description or partner, and the changes, each {@code {field, from, to}}. */
+        /** Whether the import changes the object's name, description or party, and the changes, each {@code {field, from, to}}. */
         JsonArray relabels = new JsonArray();
 
         Named(Ref ref, String path, JsonObject file) {
@@ -1233,8 +1233,8 @@ public final class ConfigObjects implements ConfigStore {
      */
     private record Imported(JsonObject document, List<Named> named, List<Long> staged) { }
 
-    /** The order of an import's objects: partners first, so a partner is listed before the systems that name it, then by kind and key. */
-    private static final Comparator<Ref> BY_KIND_AND_KEY = Comparator.comparing((Ref r) -> r.kind() != Ref.Kind.PARTNER)
+    /** The order of an import's objects: parties first, so a party is listed before the systems that name it, then by kind and key. */
+    private static final Comparator<Ref> BY_KIND_AND_KEY = Comparator.comparing((Ref r) -> r.kind() != Ref.Kind.PARTY)
             .thenComparing(Ref::kind).thenComparing(Ref::key);
 
     private static void importAsked(Set<Ref.Kind> writes, Scope scope, List<File> files) {
@@ -1287,7 +1287,7 @@ public final class ConfigObjects implements ConfigStore {
                 } else if (!n.relabels.isEmpty()) {
                     r.revision++;
                     r = tx.put(r);
-                    boolean moves = n.relabels.stream().anyMatch(d -> ((JsonObject) d).getString("field").equals("partner"));
+                    boolean moves = n.relabels.stream().anyMatch(d -> ((JsonObject) d).getString("field").equals("party"));
                     staged.add(history(tx, r, author, now, moves ? "move" : "name", n.relabels.copy(), null, null).id);
                 } else {
                     r = n.row.orElseThrow();
@@ -1339,7 +1339,7 @@ public final class ConfigObjects implements ConfigStore {
             }
             if (!writes.contains(ref.kind())) {
                 problems.add(problem(f.path(), ref, "not-allowed", "the caller may not write objects of kind " + ref.kind().id())
-                        .put("action", ref.kind() == Ref.Kind.PARTNER ? "config.partners" : "config.connections"));
+                        .put("action", ref.kind() == Ref.Kind.PARTY ? "config.parties" : "config.connections"));
             }
             Named first = named.get(ref);
             if (first != null) {
@@ -1364,7 +1364,7 @@ public final class ConfigObjects implements ConfigStore {
                 n.body = switch (n.ref.kind()) {
                     case CONNECTION -> importedConnection(n, problems);
                     case SYSTEM -> systemBody(n.file.getString("instanceName"));
-                    case PARTNER -> new JsonObject();
+                    case PARTY -> new JsonObject();
                 };
                 if (n.body != null && n.ref.kind() == Ref.Kind.CONNECTION) adapterDiffers(e, n.ref, n.body.getString("adapter"));
                 if (n.body != null) labelled(tx, n, e, named, names, problems);
@@ -1405,11 +1405,11 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     /**
-     * The name, description and partner the file of {@code n} leaves its object with, and their changes. A file of a format with
+     * The name, description and party the file of {@code n} leaves its object with, and their changes. A file of a format with
      * names states all three: a member it does not hold is none. A file of a format without names keeps those of the row, and
-     * an object it would create is {@code name-missing}. A partner is one whose row is there and not removed, or one a file of
-     * the same import names whose row is not removed (an import does not bring a removed partner back), else
-     * {@code partner-missing}; a system whose partner changes while a deployed flow uses one of its
+     * an object it would create is {@code name-missing}. A party is one whose row is there and not removed, or one a file of
+     * the same import names whose row is not removed (an import does not bring a removed party back), else
+     * {@code party-missing}; a system whose party changes while a deployed flow uses one of its
      * connections is {@code system-in-use}; a name another object holds where it is unique, or another file of the import
      * gives there, is {@code name-taken}. Each is a problem of the import.
      */
@@ -1424,15 +1424,15 @@ public final class ConfigObjects implements ConfigStore {
         }
         n.name = stated ? checkedName(n.labels.getString("name")) : row.name;
         n.description = stated ? checkedDescription(n.labels.getString("description")).orElse(null) : row.description;
-        n.partner = n.ref.kind() != Ref.Kind.SYSTEM ? null : stated ? n.labels.getString("partner") : row.partner;
+        n.partner = n.ref.kind() != Ref.Kind.SYSTEM ? null : stated ? n.labels.getString("party") : row.partner;
         String wasPartner = row == null ? null : row.partner;
         if (n.partner != null && !Objects.equals(n.partner, wasPartner)) {
             Ref partner = partnerRef(n.partner);
             boolean there = named.containsKey(partner) ? named.get(partner).row.filter(ConfigRows.ObjectRow::removed).isEmpty()
                     : tx.share(partner).filter(p -> !p.removed()).isPresent();
             if (!there) {
-                problems.add(problem(n.path, n.ref, "partner-missing", "the party " + n.partner + " is neither in the environment nor in"
-                        + " the import").put("partner", n.partner));
+                problems.add(problem(n.path, n.ref, "party-missing", "the party " + n.partner + " is neither in the environment nor in"
+                        + " the import").put("party", n.partner));
             }
         }
         if (row != null && !Objects.equals(n.partner, wasPartner) && !e.uses().isEmpty()) {
@@ -1446,7 +1446,7 @@ public final class ConfigObjects implements ConfigStore {
                 n.relabels.add(new JsonObject().put("field", "description").put("from", row.description).put("to", n.description));
             }
             if (!Objects.equals(n.partner, wasPartner)) {
-                n.relabels.add(new JsonObject().put("field", "partner").put("from", partnerName(tx, wasPartner)).put("to", n.partner == null ? null
+                n.relabels.add(new JsonObject().put("field", "party").put("from", partnerName(tx, wasPartner)).put("to", n.partner == null ? null
                         : named.containsKey(Ref.partner(n.partner)) ? named.get(Ref.partner(n.partner)).name : partnerName(tx, n.partner)));
             }
         }
@@ -1685,7 +1685,7 @@ public final class ConfigObjects implements ConfigStore {
                     || field.startsWith("values.") && Optional.ofNullable(member(d, "adapter", String.class)).flatMap(adapters)
                             .map(a -> a.forms().connection().has(field.substring("values.".length()))).orElse(false);
             case SYSTEM -> field.equals("instanceName");
-            case PARTNER -> false;
+            case PARTY -> false;
         };
         return known ? field : "draft";
     }
@@ -1704,7 +1704,7 @@ public final class ConfigObjects implements ConfigStore {
                 yield connectionBody(member(d, "adapter", String.class), values == null ? null : values.getMap(), mock);
             }
             case SYSTEM -> systemBody(member(d, "instanceName", String.class));
-            case PARTNER -> new JsonObject();
+            case PARTY -> new JsonObject();
         };
     }
 
@@ -2290,7 +2290,7 @@ public final class ConfigObjects implements ConfigStore {
         json.put("name", row.map(r -> r.name).orElse(null)).put("description", row.map(r -> r.description).orElse(null));
         if (ref.kind() == Ref.Kind.SYSTEM) {
             String partner = row.map(r -> r.partner).orElse(null);
-            json.put("partner", partner == null ? null : new JsonObject().put("key", partner).put("name", partnerName(tx, partner)));
+            json.put("party", partner == null ? null : new JsonObject().put("key", partner).put("name", partnerName(tx, partner)));
         }
         if (connection) {
             json.put("system", ref.key().substring(0, ref.key().lastIndexOf('/')));
@@ -2388,9 +2388,9 @@ public final class ConfigObjects implements ConfigStore {
         return draft;
     }
 
-    /** Puts a body's fields into {@code into}: a connection's adapter, values and mock, or a system's instance name; a partner's none. */
+    /** Puts a body's fields into {@code into}: a connection's adapter, values and mock, or a system's instance name; a party's none. */
     private static void bodyView(Ref ref, JsonObject body, JsonObject into) {
-        if (ref.kind() == Ref.Kind.PARTNER) return;
+        if (ref.kind() == Ref.Kind.PARTY) return;
         if (ref.kind() == Ref.Kind.SYSTEM) {
             into.put("instanceName", member(body, "instanceName", String.class));
             return;

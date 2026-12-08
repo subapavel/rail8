@@ -112,7 +112,7 @@ const NOBODY: Me = {
     ...OPERATOR.refused,
     'message.read': { code: 'not-allowed', needs: ['operator'] },
     'deployment.read': { code: 'not-allowed', needs: ['developer', 'operator'] },
-    'deployment.uses': { code: 'not-allowed', needs: ['developer', 'operator', 'connection-administrator', 'partner-administrator'] },
+    'deployment.uses': { code: 'not-allowed', needs: ['developer', 'operator', 'connection-administrator', 'party-administrator'] },
   },
 };
 const ADMINISTRATOR: Me = {
@@ -126,7 +126,7 @@ const ADMINISTRATOR: Me = {
   refused: {
     'message.read': { code: 'not-allowed', needs: ['operator'] },
     'deployment.read': { code: 'not-allowed', needs: ['developer', 'operator'] },
-    'deployment.uses': { code: 'not-allowed', needs: ['developer', 'operator', 'connection-administrator', 'partner-administrator'] },
+    'deployment.uses': { code: 'not-allowed', needs: ['developer', 'operator', 'connection-administrator', 'party-administrator'] },
     'module.call': { code: 'not-allowed', needs: ['developer'] },
   },
   emergencyKey: true,
@@ -141,14 +141,14 @@ const DEVELOPER: Me = {
     'secret.write': { code: 'not-allowed', needs: ['secret-administrator'] },
     'secret.delete': { code: 'not-allowed', needs: ['secret-administrator'] },
     'config.connections': { code: 'not-allowed', needs: ['connection-administrator'] },
-    'config.partners': { code: 'not-allowed', needs: ['partner-administrator'] },
+    'config.parties': { code: 'not-allowed', needs: ['party-administrator'] },
   },
 };
 const CONFIGURER: Me = {
   ...DEVELOPER,
   name: 'connie',
-  roles: ['developer', 'connection-administrator', 'partner-administrator'],
-  actions: [...DEVELOPER.actions, 'config.read', 'config.connections', 'config.partners'],
+  roles: ['developer', 'connection-administrator', 'party-administrator'],
+  actions: [...DEVELOPER.actions, 'config.read', 'config.connections', 'config.parties'],
   refused: { 'message.read': { code: 'not-allowed', needs: ['operator'] } },
 };
 const SECRET_ADMINISTRATOR: Me = {
@@ -159,7 +159,7 @@ const SECRET_ADMINISTRATOR: Me = {
   refused: {
     'message.read': { code: 'not-allowed', needs: ['operator'] },
     'deployment.read': { code: 'not-allowed', needs: ['developer', 'operator'] },
-    'deployment.uses': { code: 'not-allowed', needs: ['developer', 'operator', 'connection-administrator', 'partner-administrator'] },
+    'deployment.uses': { code: 'not-allowed', needs: ['developer', 'operator', 'connection-administrator', 'party-administrator'] },
   },
 };
 const SESSIONS: Record<string, Me> = { none: NOBODY, admin: ADMINISTRATOR, developer: DEVELOPER, config: CONFIGURER, secrets: SECRET_ADMINISTRATOR };

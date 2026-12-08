@@ -2,11 +2,11 @@ import type { Texts } from './language';
 
 /**
  * A system as `GET /admin/systems` lists it, as far as its name goes: its name, null when the environment holds no such
- * system, and its partner by name, null for a system of no partner.
+ * system, and its party by name, null for a system of no party.
  */
 export interface NamedSystem {
   name: string | null;
-  partner: { name: string } | null;
+  party: { name: string } | null;
 }
 
 /** A connection as `GET /admin/systems` lists it, as far as its name goes: null when the environment holds no such connection. */
@@ -22,4 +22,4 @@ export const connectionName = ({ t }: Texts, connection: NamedConnection): strin
 
 /** `system`'s name with its partner's, as a tab names it: `ERP (ACME)`, or the name alone for a system of no partner. */
 export const systemTitle = (texts: Texts, system: NamedSystem): string =>
-  system.partner === null ? systemName(texts, system) : texts.t('systems.withPartner', { name: systemName(texts, system), partner: system.partner.name });
+  system.party === null ? systemName(texts, system) : texts.t('systems.withPartner', { name: systemName(texts, system), partner: system.party.name });

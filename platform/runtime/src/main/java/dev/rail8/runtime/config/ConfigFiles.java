@@ -31,10 +31,12 @@ import java.util.function.Function;
 /**
  * The files of an environment's configuration, one per object, in YAML: what the export writes and the import reads. A file is
  * {@code schemaVersion}, {@code kind} ({@code environment.connection}, {@code environment.system} or
- * {@code environment.partner}), {@code key}, the object's {@code name}, {@code description} and a system's {@code partner}, then
+ * {@code environment.party}), {@code key}, the object's {@code name}, {@code description} and a system's {@code party}, then
  * the object's body: a connection's {@code adapter}, {@code mock} and {@code values}, then {@code secrets}, which is written for
- * the reader and never read; a system's {@code instanceName}; a partner's none. Its path is {@code <kind>/<key>.yaml}, the kind
- * being {@code connection}, {@code system} or {@code partner}. The name, description and partner are not part of the body.
+ * the reader and never read; a system's {@code instanceName}; a party's none. Its path is {@code <kind>/<key>.yaml}, the kind
+ * being {@code connection}, {@code system} or {@code party}. The name, description and party are not part of the body. A file
+ * of the kind {@code environment.partner}, or one that holds a member {@code partner}, is a problem {@code renamed} saying to
+ * write {@code party} instead.
  *
  * <p>Each kind has a JSON Schema for every format it reads and a chain of upgrades, one {@link FormatUpgrade} from each format
  * to the next: a file or a stored body of an older format is read in the newest one. A file of a newer format, or of a kind the
@@ -48,9 +50,9 @@ final class ConfigFiles {
     private static final String ALLOWED_HOSTS = "allowedHosts";
     private static final String NEWER = "its schemaVersion is newer than this node reads";
     /** The members of a file that name the object for people, beside its body. */
-    private static final List<String> LABELS = List.of("name", "description", "partner");
+    private static final List<String> LABELS = List.of("name", "description", "party");
     /** The members of a file around its body. */
-    private static final Set<String> ENVELOPE = Set.of("schemaVersion", "kind", "key", "secrets", "name", "description", "partner");
+    private static final Set<String> ENVELOPE = Set.of("schemaVersion", "kind", "key", "secrets", "name", "description", "party");
     private static final ObjectMapper JSON = new ObjectMapper();
     /** The reader of a file: a number with a fraction is the BigDecimal its text writes, never a rounded double. */
     private static final ObjectMapper YAML_IN = new ObjectMapper(YAMLFactory.builder()
@@ -91,14 +93,14 @@ final class ConfigFiles {
 
     /**
      * The kinds this node reads: a connection and a system, each of format 1, without a name, or 2, with one, whose bodies are
-     * the same; and a partner of format 1.
+     * the same; and a party of format 1.
      */
     static final ConfigFiles STANDARD = new ConfigFiles(List.of(
             new FileKind("environment.connection", Ref.Kind.CONNECTION,
                     Map.of(1, Schemas.ENVIRONMENT_CONNECTION::validate, 2, Schemas.ENVIRONMENT_CONNECTION::validate), List.of(same(1))),
             new FileKind("environment.system", Ref.Kind.SYSTEM,
                     Map.of(1, Schemas.ENVIRONMENT_SYSTEM::validate, 2, Schemas.ENVIRONMENT_SYSTEM::validate), List.of(same(1))),
-            new FileKind("environment.partner", Ref.Kind.PARTNER, Map.of(1, Schemas.ENVIRONMENT_PARTNER::validate), List.of())));
+            new FileKind("environment.party", Ref.Kind.PARTY, Map.of(1, Schemas.ENVIRONMENT_PARTY::validate), List.of())));
 
     /** The upgrade from format {@code from} to the next that leaves the body as it is. */
     static FormatUpgrade same(int from) {
@@ -127,7 +129,7 @@ final class ConfigFiles {
     /**
      * A file as the import read it: its path; the object its kind and key name, once both are read; its body in the newest format,
      * once the whole file is read; the members that name the object for people, {@code name}, {@code description} and
-     * {@code partner}, each when the file holds it; and its problems, each {@code {path, code, text}} with the values it names,
+     * {@code party}, each when the file holds it; and its problems, each {@code {path, code, text}} with the values it names,
      * never a value of the file.
      */
     record Read(String path, Optional<Ref> ref, Optional<JsonObject> body, JsonObject labels, List<JsonObject> problems) {
@@ -152,7 +154,8 @@ final class ConfigFiles {
      * Reads the file {@code text} at {@code path}: at most {@value #MAX_FILE_BYTES} bytes ({@code too-large}), a YAML mapping
      * ({@code yaml}, naming the line and column only), of a kind and format this node reads ({@code format}), valid against its
      * format's schema ({@code schema}, one problem per refusal), a key the parser of keys takes ({@code key}), and at the path
-     * its kind and key give ({@code path}). Its body is then upgraded to the newest format.
+     * its kind and key give ({@code path}); the kind {@code environment.partner} and a member {@code partner} are {@code renamed},
+     * naming what to write instead. Its body is then upgraded to the newest format.
      */
     Read read(String path, String text) {
         List<JsonObject> problems = new ArrayList<>();
@@ -174,6 +177,15 @@ final class ConfigFiles {
             JsonLocation at = wrong.getLocation();
             String where = at == null ? "" : " at line " + at.getLineNr() + ", column " + at.getColumnNr();
             problems.add(problem(path, "yaml", "the file is not valid YAML" + where));
+            return new Read(path, Optional.empty(), Optional.empty(), problems);
+        }
+        if ("environment.partner".equals(doc.getValue("kind"))) {
+            problems.add(problem(path, "renamed", "write kind: environment.party, not environment.partner, at party/<key>.yaml")
+                    .put("at", "/kind").put("write", "environment.party"));
+            return new Read(path, Optional.empty(), Optional.empty(), problems);
+        }
+        if (doc.containsKey("partner")) {
+            problems.add(problem(path, "renamed", "write party, not partner").put("at", "/partner").put("write", "party"));
             return new Read(path, Optional.empty(), Optional.empty(), problems);
         }
         FileKind kind = doc.getValue("kind") instanceof String name ? byName.get(name) : null;
@@ -244,7 +256,7 @@ final class ConfigFiles {
 
     /**
      * The text of the file of {@code ref} whose body in force is {@code body} and whose {@code labels} are its name, its
-     * description and a system's partner, each when it has one, of the newest format: its members in the order of the format; a
+     * description and a system's party, each when it has one, of the newest format: its members in the order of the format; a
      * connection's values in the order of its adapter's {@code form}, without the fields at their defaults, then
      * {@code allowedHosts}, then any value the form does not know; and {@code secrets} when it names any.
      */

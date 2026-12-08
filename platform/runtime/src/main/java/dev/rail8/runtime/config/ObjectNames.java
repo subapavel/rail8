@@ -14,13 +14,13 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The names of the objects a {@code names} table holds, filled in where the table has {@code {name: null}} and no state: what a screen shows
- * for a connection, a system, a partner, a flow or a package a phrase names.
+ * for a connection, a system, a party, a flow or a package a phrase names.
  *
- * <p>A connection, a system or a partner gives {@code {name}}; a removed one keeps its last name with {@code state: "removed"},
- * and one the configuration does not hold is {@code {name: null, state: "missing"}}. A system also gives its partner's name as
- * {@code partner}. A flow or a package gives its title as {@code {name}}; one the node no longer keeps is
+ * <p>A connection, a system or a party gives {@code {name}}; a removed one keeps its last name with {@code state: "removed"},
+ * and one the configuration does not hold is {@code {name: null, state: "missing"}}. A system also gives its party's name as
+ * {@code party}. A flow or a package gives its title as {@code {name}}; one the node no longer keeps is
  * {@code {name: null, state: "removed"}}, and a package kept without a title stays {@code {name: null}}. A connection, system or
- * partner key that is no key of its kind, such as one the node cut, stays {@code {name: null}}. Every object of the configuration
+ * party key that is no key of its kind, such as one the node cut, stays {@code {name: null}}. Every object of the configuration
  * is read in one call of {@code labels}, and none when the table names none.
  *
  * @since 0.5
@@ -101,7 +101,7 @@ public final class ObjectNames {
         if (label == null) return new JsonObject().putNull("name").put("state", MISSING);
         JsonObject name = new JsonObject().put("name", label.name());
         if (label.removed()) name.put("state", REMOVED);
-        label.partner().ifPresent(partner -> name.put("partner", partner.name()));
+        label.partner().ifPresent(partner -> name.put("party", partner.name()));
         return name;
     }
 
@@ -118,7 +118,7 @@ public final class ObjectNames {
             return switch (at.substring(0, colon)) {
                 case "connection" -> Ref.connection(key);
                 case "system" -> Ref.system(key);
-                case "partner" -> Ref.partner(key);
+                case "party" -> Ref.partner(key);
                 default -> null;
             };
         } catch (IllegalArgumentException notAKey) {

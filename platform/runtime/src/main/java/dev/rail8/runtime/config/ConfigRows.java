@@ -264,7 +264,7 @@ interface ConfigRows {
         /** The scope the row's name is unique in: none for a partner, a system's partner or none, a connection's system. */
         String scope() {
             return switch (ref.kind()) {
-                case PARTNER -> "";
+                case PARTY -> "";
                 case SYSTEM -> partner == null ? "" : partner;
                 case CONNECTION -> ref.key().substring(0, ref.key().lastIndexOf('/'));
             };

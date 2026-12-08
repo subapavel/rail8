@@ -8,11 +8,11 @@ import java.util.Set;
 
 /**
  * A reference in a {@link Phrase} to something a screen shows by its human name: a setting, a choice of a setting, a
- * connection, a system, a partner, a flow or a package. It holds keys, never names and never a setting's value; a screen
+ * connection, a system, a party, a flow or a package. It holds keys, never names and never a setting's value; a screen
  * looks the names up, while the English text and the logs show the keys.
  *
  * <p>{@code kind} is one of a closed list: {@code setting}, {@code settings}, {@code choice}, {@code choices},
- * {@code connection}, {@code system}, {@code partner}, {@code flow} and {@code package}. The kinds {@code settings} and
+ * {@code connection}, {@code system}, {@code party}, {@code flow} and {@code package}. The kinds {@code settings} and
  * {@code choices} hold a list of keys, every other kind exactly one. {@code field} is the setting a choice belongs to, and
  * set only for {@code choice} and {@code choices}.
  *
@@ -27,7 +27,7 @@ import java.util.Set;
 public record Ref(String kind, List<String> keys, Optional<String> field) {
 
     /** The kinds, a closed list; a new one is an addition to the api. */
-    static final Set<String> KINDS = Set.of("setting", "settings", "choice", "choices", "connection", "system", "partner", "flow", "package");
+    static final Set<String> KINDS = Set.of("setting", "settings", "choice", "choices", "connection", "system", "party", "flow", "package");
     /** The kinds that hold a list of keys. */
     static final Set<String> LISTS = Set.of("settings", "choices");
 
@@ -76,9 +76,9 @@ public record Ref(String kind, List<String> keys, Optional<String> field) {
         return new Ref("system", List.of(key(key)), Optional.empty());
     }
 
-    /** The partner of key {@code key}. */
-    public static Ref partner(String key) {
-        return new Ref("partner", List.of(key(key)), Optional.empty());
+    /** The party of key {@code key}. */
+    public static Ref party(String key) {
+        return new Ref("party", List.of(key(key)), Optional.empty());
     }
 
     /** The flow of id {@code id}, such as {@code orders/in}. */

@@ -126,6 +126,25 @@ class ConfigFilesTest {
         assertEquals(List.of("too-large"), codes(STANDARD.read("a.yaml", big)));
     }
 
+    /** A file of the old kind {@code environment.partner}, or one with a member {@code partner}, is refused naming what to write instead. */
+    @Test
+    void theOldNamePartnerIsAProblemThatSaysWhatToWrite() {
+        ConfigFiles.Read party = STANDARD.read("party/acme.yaml", "schemaVersion: 1\nkind: environment.party\nkey: acme\nname: ACME\n");
+        assertEquals(List.of(), party.problems());
+        assertEquals(Optional.of(Ref.partner("acme")), party.ref());
+
+        ConfigFiles.Read kind = STANDARD.read("partner/acme.yaml", "schemaVersion: 1\nkind: environment.partner\nkey: acme\nname: ACME\n");
+        assertEquals(List.of("renamed"), codes(kind));
+        assertEquals(List.of("/kind", "environment.party"), List.of(kind.problems().getFirst().getString("at"), kind.problems().getFirst().getString("write")));
+        assertTrue(kind.ref().isEmpty() && kind.body().isEmpty());
+
+        ConfigFiles.Read member = STANDARD.read("system/erp.yaml", "schemaVersion: 2\nkind: environment.system\nkey: erp\nname: ERP\npartner: acme\ninstanceName: ERP\n");
+        assertEquals(List.of("renamed"), codes(member));
+        assertEquals(List.of("/partner", "party", "write party, not partner"), List.of(member.problems().getFirst().getString("at"),
+                member.problems().getFirst().getString("write"), member.problems().getFirst().getString("text")));
+        assertTrue(member.ref().isEmpty() && member.body().isEmpty());
+    }
+
     @Test
     void theTextOfAConnectionKeepsTheFormsOrderLeavesDefaultsOutAndReadsBackToTheSameBody() {
         Settings form = Settings.of(

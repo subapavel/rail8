@@ -125,7 +125,7 @@ export function SystemTab({ api, systemKey, title, onWhereUsed }: SystemTabProps
             {
               key: 'partner',
               label: t('systems.partner'),
-              children: system.partner?.name ?? '-',
+              children: system.party?.name ?? '-',
             },
             {
               key: 'instanceName',

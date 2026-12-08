@@ -13,14 +13,14 @@ export type ServedSteps = { type: string; configSchema: unknown }[] | { missing:
 
 /**
  * A system of the node's environment as `GET /admin/systems` lists it, as far as a flow names it: its key, its name and
- * its partner's, and its connections, each with its key, its name, the adapter it is of and, when the node tells it, its
+ * its party's, and its connections, each with its key, its name, the adapter it is of and, when the node tells it, its
  * state in the environment (`set`, `mocked`, `stopped` or `missing`). A name is null for an object the environment does
  * not hold.
  */
 export interface ServedSystem {
   key: string;
   name: string | null;
-  partner: { key: string; name: string } | null;
+  party: { key: string; name: string } | null;
   connections: { key: string; name: string | null; adapter: string; state?: string }[];
 }
 

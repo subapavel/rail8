@@ -29,7 +29,7 @@ export interface SystemConnection {
   flows: ConnectionUse[];
 }
 
-/** A partner of the environment: its key, a handle the screen never shows, its name and its description. */
+/** A party of the environment: its key, a handle the screen never shows, its name and its description. */
 export interface Partner {
   key: string;
   name: string;
@@ -38,27 +38,27 @@ export interface Partner {
 
 /**
  * A system as `GET /admin/systems` lists it: its key, a handle the screen keeps and never shows; its name and description,
- * the name null when the environment holds no such system; its partner by key and name, null for a system of no partner;
+ * the name null when the environment holds no such system; its party by key and name, null for a system of no party;
  * its instance name in the environment, null when none is set; and its connections.
  */
 export interface SystemEntry {
   key: string;
   name: string | null;
   description: string | null;
-  partner: { key: string; name: string } | null;
+  party: { key: string; name: string } | null;
   instanceName: string | null;
   connections: SystemConnection[];
 }
 
-/** The answer of `GET /admin/systems`: the node's environment, its partners, and its systems sorted by partner name and name. */
+/** The answer of `GET /admin/systems`: the node's environment, its parties, and its systems sorted by party name and name. */
 export interface SystemList {
   environment: string;
-  partners: Partner[];
+  parties: Partner[];
   systems: SystemEntry[];
 }
 
 /** A kind of object of the environment's configuration that has a name. */
-export type NamedKind = 'partner' | 'system' | 'connection';
+export type NamedKind = 'party' | 'system' | 'connection';
 
 /** An object of the configuration as a write needs it: its etag, which a write states as `expect`, and its name and description, null for one the environment lacks. */
 export interface NamedObject {
@@ -68,14 +68,14 @@ export interface NamedObject {
 }
 
 /**
- * A change of an object's name and description, and of a system's partner by its key, null for none; a change without
- * `partner` leaves it as it is.
+ * A change of an object's name and description, and of a system's party by its key, null for none; a change without
+ * `party` leaves it as it is.
  */
 export interface Naming {
   expect: string;
   name: string;
   description: string | null;
-  partner?: string | null;
+  party?: string | null;
 }
 
 /** A refusal of the node: its HTTP status, its code, its body, and its text in the UI's words, which name no key. */
@@ -101,15 +101,15 @@ export interface SystemsApi {
   texts(scheme: string, language: string): Promise<TextBundle | null>;
   /** The object `key` of `kind` as a write needs it; one the environment lacks has a name of null and the etag a write that creates it states. */
   read(kind: NamedKind, key: string): Promise<NamedObject>;
-  /** Creates a partner; the node makes its key from its name. */
-  createPartner(partner: { name: string; description: string | null }): Promise<void>;
+  /** Creates a party; the node makes its key from its name. */
+  createPartner(party: { name: string; description: string | null }): Promise<void>;
   /** Renames, describes, and for a system moves, the object `key` of `kind`. */
   name(kind: NamedKind, key: string, naming: Naming): Promise<void>;
   /**
    * Creates the system `key` that a flow uses and the environment lacks, as a draft with its name and instance name, and
-   * under the partner of the key `partner`, when it has one.
+   * under the party of the key `party`, when it has one.
    */
-  saveSystem(key: string, draft: { expect: string; name: string; instanceName: string; partner?: string }): Promise<void>;
+  saveSystem(key: string, draft: { expect: string; name: string; instanceName: string; party?: string }): Promise<void>;
   /** Creates the connection `key` that a flow uses and the environment lacks, as a draft of its adapter with its name and no value yet. */
   saveConnection(key: string, draft: { expect: string; name: string; adapter: string }): Promise<void>;
 }
@@ -146,7 +146,7 @@ async function post(send: typeof fetch, path: string, body: unknown): Promise<un
 }
 
 /** The route of the objects of `kind`. */
-const base = (kind: NamedKind) => `/admin/config/${kind}s`;
+const base = (kind: NamedKind) => `/admin/config/${kind === 'party' ? 'parties' : `${kind}s`}`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -191,8 +191,8 @@ export function httpSystemsApi(send: typeof fetch = uiFetch): SystemsApi {
         description: typeof object.description === 'string' ? object.description : null,
       };
     },
-    createPartner: async (partner) => {
-      await post(send, `${base('partner')}/-/create`, partner);
+    createPartner: async (party) => {
+      await post(send, `${base('party')}/-/create`, party);
     },
     name: async (kind, key, naming) => {
       await post(send, `${base(kind)}/${key}/-/name`, naming);

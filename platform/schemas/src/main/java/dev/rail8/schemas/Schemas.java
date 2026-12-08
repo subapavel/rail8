@@ -18,7 +18,7 @@ import java.util.Objects;
 
 /**
  * The published JSON Schemas (draft 2020-12) of a package's files — flow, package, endpoint, test, {@code folder.yaml}
- * and {@code package.lock} — and of the files of an environment's configuration, a connection, a system and a partner, loaded from
+ * and {@code package.lock} — and of the files of an environment's configuration, a connection, a system and a party, loaded from
  * {@code schemas/<kind>.schema.json} on the classpath. A flow and a test are of {@code schemaVersion} 1, which names endpoint
  * files, or 2, which names connections of systems; a connection and a system of an environment are of 1, without a name, or
  * 2, with one; every other file is of {@code schemaVersion: 1}.
@@ -29,7 +29,7 @@ import java.util.Objects;
 public enum Schemas {
     FLOW("flow"), PACKAGE("package"), ENDPOINT("endpoint"), TEST("test"), FOLDER("folder"), LOCK("lock"),
     ENVIRONMENT_CONNECTION("environment.connection"), ENVIRONMENT_SYSTEM("environment.system"),
-    ENVIRONMENT_PARTNER("environment.partner");
+    ENVIRONMENT_PARTY("environment.party");
 
     private final String kind;
     private final JsonObject json;
@@ -63,7 +63,7 @@ public enum Schemas {
 
     public static Schemas forKind(String kind) {
         for (Schemas s : values()) if (s.kind.equals(kind)) return s;
-        throw new IllegalArgumentException("no schema for kind '" + kind + "' (one of flow, package, endpoint, test, folder, lock, environment.connection, environment.system, environment.partner)");
+        throw new IllegalArgumentException("no schema for kind '" + kind + "' (one of flow, package, endpoint, test, folder, lock, environment.connection, environment.system, environment.party)");
     }
 
     public Report validate(JsonObject document) {
