@@ -80,7 +80,7 @@ public final class StreamHeapMain {
     static final long WARMUP_BYTES = 64 * 1024;
     /** The sent body's chunks. */
     static final int CHUNK = 64 * 1024;
-    /** The flow's stream step's name: its snapshot rows carry it. */
+    /** The name of the flow's stream step in the flow file. */
     static final String STEP = "copy";
     /** The id of the stream step: the path its rows are recorded under. */
     static final String STEP_PATH = "a00001";

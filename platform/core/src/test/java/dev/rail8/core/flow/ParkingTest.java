@@ -105,6 +105,8 @@ class ParkingTest {
         assertEquals(in.body().key(), parked.bodyKey(), "by reference, whatever the recording payload setting");
         assertEquals(Map.of("flow", "f@1.0.0"), parked.versions());
         assertTrue(e.getCause() instanceof IllegalStateException && e.getCause().getMessage().equals("boom at x"), "the failure travels as the cause");
+        assertEquals("message " + in.id() + " parked at step 'x' (step 2, boom): " + parked.error(), e.getMessage(),
+                "the step as people read it, never its id path");
         assertEquals(List.of(parked), dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items(), "durable before the exception surfaces");
         List<Snapshot> t = store.timeline(in.id()).await();
         assertEquals(List.of("ingress", "a", "x"), t.stream().map(TestIds::names).toList(), "the FAILED snapshot is recorded as well");
