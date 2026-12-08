@@ -46,10 +46,12 @@
 }
 .flow-boundary-header .ant-btn { pointer-events: auto; }
 .flow-boundary-header > div { flex: 1; min-width: 0; }
-.flow-boundary-title { display: flex; align-items: center; gap: 8px; }
-.flow-boundary-title .ant-btn { font-size: 14px; font-weight: 650; }
+/* a title too long for the frame is cut, and the count of steps keeps its one line beside it */
+.flow-boundary-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.flow-boundary-title .ant-btn { flex: 0 1 auto; min-width: 0; font-size: 14px; font-weight: 650; }
+.flow-boundary-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .flow-boundary-title > span, .flow-boundary-header p { color: var(--ant-color-text-secondary); }
-.flow-boundary-title > span { font-size: 11px; }
+.flow-boundary-title > span { flex: none; white-space: nowrap; font-size: 11px; }
 .flow-boundary-header p, .flow-participant small {
   margin: 2px 0 0 5px;
   overflow: hidden;
@@ -57,7 +59,7 @@
   text-overflow: ellipsis;
   font-size: 12px;
 }
-.flow-boundary.folded .flow-boundary-header { height: 100%; border: 0; border-radius: inherit; }
+.flow-boundary.folded .flow-boundary-header { border: 0; border-radius: inherit; }
 .flow-boundary.folded p { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .flow-boundary .flow-size-grip {
   pointer-events: auto;
@@ -149,3 +151,14 @@
 .flow-camera { padding: 3px; border: 1px solid var(--ant-color-border); border-radius: 7px; background: var(--ant-color-bg-container); box-shadow: var(--ant-box-shadow-tertiary); }
 .flow-camera .ant-space-compact { align-items: center; }
 .flow-camera .ant-space-compact > span { min-width: 34px; text-align: center; color: var(--ant-color-text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+/* the adapter on a line between the flow and a system: a small pill on the wire, chosen like a step */
+.flow-line-label.ant-btn { position: absolute; left: 0; top: 0; height: 20px; padding: 0 7px; gap: 4px; pointer-events: auto; border-color: var(--flow-wire);
+  border-radius: 10px; background: var(--ant-color-bg-container); color: var(--ant-color-text-secondary); font-size: 11px; max-width: 160px; }
+.flow-line-label.ant-btn > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+.flow-line-label.ant-btn[aria-pressed='true'] { border-color: var(--ant-color-primary); color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
+.flow-line-label.error.ant-btn { border-color: var(--ant-color-error); }
+.flow-line-label.warning.ant-btn { border-color: var(--ant-color-warning); }
+.flow-line-label.error .anticon { color: var(--ant-color-error); }
+.flow-line-label.warning .anticon { color: var(--ant-color-warning); }
+/* the reply of a send that waits for one, running back beside its line */
+.flow-map .react-flow__edge-path.flow-reply { stroke-dasharray: 4 3; }

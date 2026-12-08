@@ -498,11 +498,35 @@ describe('Editing a flow', () => {
     await opened(page.getByRole('menuitem', { name: /^filter/ }));
     await page.getByRole('menuitem', { name: /^filter/ }).click();
     await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
-    await button('Delete selected step').click();
+    await button('Delete selected').click();
     await expect.element(nodeOf('Filter')).not.toBeInTheDocument();
     await button('Undo').click();
     await button('Save').click();
     expect(givenIds(lastSave(flows), invoice)).toBe(invoice.replace('  - type: route\n', '  - type: filter\n    id: new\n  - type: route\n'));
+  });
+  test('removes a receiver chosen in the picture with what names it: its entry in a send by prop, then the send with its last entry, and a send by its called flow', async () => {
+    const flows = fakeFlows();
+    await open(flows);
+    await button('Edit').click();
+    await nodeOf('partner-foreign').click();
+    await button('Delete selected').click();
+    await expect.element(nodeOf('partner-foreign')).not.toBeInTheDocument();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(invoice.replace('      foreign: partner-foreign\n', ''));
+    await nodeOf('partner-domestic').click();
+    await userEvent.keyboard('{Delete}');
+    await expect.element(nodeOf('partner')).not.toBeInTheDocument();
+    await nodeOf('Order intake').click();
+    await button('Delete selected').click();
+    await expect.element(nodeOf('hand-over')).not.toBeInTheDocument();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(invoice.replace(/ {2}- type: to\n[\s\S]*$/, ''));
+  });
+  test('keeps a receiver of a send the editor does not change: its delete is disabled', async () => {
+    await open(fakeFlows({ 'demo/flows/invoice.yaml': invoice.replace('    name: partner\n', '    name: !!str partner\n') }));
+    await button('Edit').click();
+    await nodeOf('partner-domestic').click();
+    await expect.element(button('Delete selected')).toBeDisabled();
   });
   test('adds a step of the type chosen where the button on an edge is pressed, and Save writes the text with the version it read', async () => {
     const flows = fakeFlows();
@@ -805,10 +829,11 @@ describe('Editing a flow', () => {
     await expect.element(page.getByRole('heading', { name: 'Invoice file from SFTP', level: 1 })).toBeVisible();
     expect(page.getByText('Read-only', { exact: true }).elements()).toHaveLength(0);
     await button('Edit').click();
-    // the sender: its kind in words under its heading, and its schedule
+    // the sender's line: its adapter as its heading, its kind in words under it, and its schedule
     await canvas().getByRole('button', { name: 'Inspect billing › sftp' }).click();
     const properties = page.getByRole('region', { name: 'Flow properties' });
-    await expect.element(properties.getByText('Sender', { exact: true })).toBeVisible();
+    await expect.element(properties.getByRole('heading', { name: 'SFTP', level: 2 })).toBeVisible();
+    await expect.element(properties.getByText('Sender adapter', { exact: true }).first()).toBeVisible();
     expect(properties.getByText('from', { exact: true }).elements()).toHaveLength(0);
     const every = properties.getByRole('textbox', { name: 'Rounds every', exact: true });
     await expect.element(every).toHaveValue('10s');
@@ -823,7 +848,7 @@ describe('Editing a flow', () => {
     await button('Add a step: After the step Send with Direct call').click();
     await opened(page.getByRole('menuitem', { name: /^to/ }));
     await page.getByRole('menuitem', { name: /^to/ }).click();
-    await expect.element(page.getByRole('heading', { name: 'Send to an endpoint', level: 2 })).toBeVisible();
+    await expect.element(properties.getByText('Receiver adapter', { exact: true }).first()).toBeVisible();
     await chooseOption(page.getByRole('combobox', { name: 'Receiver adapter', exact: true }), 'HTTP');
     await chooseOption(page.getByRole('combobox', { name: 'Receiver connection', exact: true }), 'erp (acme) › rest');
     await expect.element(page.getByText(/^\d+ problems?$/)).not.toBeInTheDocument();
@@ -856,12 +881,15 @@ steps:
     expect(canvas().element().textContent).not.toMatch(/billing\/sftp|acme\/erp\/rest/);
     await canvas().getByRole('button', { name: 'Inspect billing › sftp' }).click();
     const properties = page.getByRole('region', { name: 'Flow properties' });
-    await expect.element(properties.getByRole('heading', { name: 'billing › sftp', level: 2 })).toBeVisible();
+    await expect.element(properties.getByRole('heading', { name: 'SFTP', level: 2 })).toBeVisible();
     await expect.element(properties.getByRole('combobox', { name: 'Sender connection', exact: true })).toBeVisible();
     await expect.element(properties.getByTitle('billing › sftp', { exact: true })).toBeVisible();
     expect(properties.element().textContent).not.toContain('billing/sftp');
     // the step that sends names its connection the same way
     await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('title', 'partner\nerp (acme) › rest · HTTP');
+    await canvas().getByRole('button', { name: 'Receiver adapter HTTP', exact: true }).click();
+    await expect.element(properties.getByTitle('erp (acme) › rest', { exact: true })).toBeVisible();
+    expect(properties.element().textContent).not.toContain('acme/erp/rest');
     expect(systems).toHaveBeenCalled();
   });
 
@@ -889,8 +917,8 @@ steps:
     await expect.element(canvas().getByRole('button', { name: 'Inspect partner' })).toHaveAttribute('title', 'partner\nA connection this environment lacks · HTTP');
     expect(canvas().element().textContent).not.toContain('globex');
     await button('Edit').click();
-    await canvas().getByRole('button', { name: 'Inspect partner' }).click();
-    // and in the form
+    await canvas().getByRole('button', { name: 'Receiver adapter HTTP', exact: true }).click();
+    // and in the form on its line
     const properties = page.getByRole('region', { name: 'Flow properties' });
     await expect.element(properties.getByTitle('A connection this environment lacks', { exact: true })).toBeVisible();
     expect(properties.element().textContent).not.toContain('globex');
@@ -937,17 +965,19 @@ steps:
       await button('Edit').click();
       await canvas().getByRole('button', { name: 'Inspect Billing › Outbox' }).click();
       const properties = page.getByRole('region', { name: 'Flow properties' });
-      // the sender's settings, in the flow's own settings
-      await expect.element(properties.getByRole('textbox', { name: 'Directory', exact: true })).toHaveValue('/inbox');
-      expect(properties.getByRole('textbox', { name: 'Move to', exact: true }).elements(), 'shown only when a file is moved').toHaveLength(0);
+      // the sender's settings, on the line from the sender: the keys no field describes in General, the fields on their tab
+      await expect.element(properties.getByRole('heading', { name: 'SFTP', level: 2 })).toBeVisible();
       expect(properties.getByRole('textbox', { name: 'Sender settings', exact: true }).elements()).toHaveLength(0);
-      await properties.getByRole('textbox', { name: 'File names', exact: true }).fill('*.xml');
       await expect.element(properties.getByText("Flow, Sender settings: a sender with the adapter 'SFTP' takes no such setting").first()).toBeVisible();
       await expect.element(properties.getByRole('textbox', { name: 'Settings', exact: true })).toHaveValue('{\n  "sort": "name"\n}');
       await properties.getByRole('textbox', { name: 'Settings', exact: true }).fill('{}');
-      // a send's settings, with a key the adapter does not take
-      await nodeOf('partner').click();
-      await expect.element(properties.getByRole('heading', { name: 'partner', level: 2 })).toBeVisible();
+      await properties.getByRole('tab', { name: 'Polling' }).click();
+      await expect.element(properties.getByRole('textbox', { name: 'Directory', exact: true })).toHaveValue('/inbox');
+      expect(properties.getByRole('textbox', { name: 'Move to', exact: true }).elements(), 'shown only when a file is moved').toHaveLength(0);
+      await properties.getByRole('textbox', { name: 'File names', exact: true }).fill('*.xml');
+      // a send's settings, on the line to its receiver, with a key the adapter does not take
+      await canvas().getByRole('button', { name: 'Receiver adapter HTTP', exact: true }).click();
+      await expect.element(properties.getByRole('heading', { name: 'HTTP', level: 2 })).toBeVisible();
       await expect.element(properties.getByText("Step partner, Receiver settings: a send with the adapter 'HTTP' takes no such setting")).toBeVisible();
       await expect.element(properties.getByRole('textbox', { name: 'Settings', exact: true })).toHaveValue('{\n  "verb": "POST"\n}');
       await properties.getByRole('textbox', { name: 'Settings', exact: true }).fill('{}');
@@ -957,6 +987,53 @@ steps:
       expect(lastSave(flows)).toBe(sftpInvoice.replace('afterSuccess: delete }', 'afterSuccess: delete, glob: "*.xml" }').replace('settings: { path: /invoices }', 'settings: { path: /bills }'));
     });
 
+    test('sit on the lines between the flow and its systems, which the keyboard reaches, and a send keeps only what is its own', async () => {
+      const text = sftpInvoice.replace('settings: { path: /invoices }', 'settings: { path: /invoices, verb: POST }');
+      const flows = fakeFlows({ 'demo/flows/sftp-invoice.yaml': text }, { ingress, systems });
+      render(flows);
+      await button('sftp-invoice').click();
+      await button('Edit').click();
+      const properties = page.getByRole('region', { name: 'Flow properties' });
+      const tabs = () => properties.getByRole('tab').elements().map((e) => e.textContent);
+      // the step that sends: its name, then what every step has
+      await nodeOf('partner').click();
+      await expect.element(properties.getByRole('heading', { name: 'partner', level: 2 })).toBeVisible();
+      expect(tabs()).toEqual(['General', 'Processing']);
+      expect(properties.getByRole('combobox', { name: 'Receiver adapter', exact: true }).elements()).toHaveLength(0);
+      expect(properties.getByText(/takes no such setting/).elements()).toHaveLength(0);
+      // the line to its receiver: labelled by its adapter, marked by the problem of its settings, and reached by Tab
+      const line = canvas().getByRole('button', { name: 'Receiver adapter HTTP', exact: true });
+      await expect.element(line).toHaveTextContent('HTTP');
+      await expect.element(line.getByTitle("a send with the adapter 'HTTP' takes no such setting")).toBeInTheDocument();
+      (canvas().element() as HTMLElement).focus();
+      for (let i = 0; i < 20 && document.activeElement !== line.element(); i++) await userEvent.tab();
+      expect(document.activeElement).toBe(line.element());
+      await userEvent.keyboard('{Enter}');
+      await expect.element(line).toHaveAttribute('aria-pressed', 'true');
+      await expect.element(properties.getByRole('heading', { name: 'HTTP', level: 2 })).toBeVisible();
+      await expect.element(properties.getByText('Receiver adapter', { exact: true }).first()).toBeVisible();
+      expect(tabs()).toEqual(['General']);
+      await expect.element(properties.getByRole('combobox', { name: 'Receiver adapter', exact: true })).toBeVisible();
+      await expect.element(properties.getByRole('combobox', { name: 'Receiver connection', exact: true })).toBeVisible();
+      await expect.element(properties.getByRole('textbox', { name: 'Path', exact: true })).toHaveValue('/invoices');
+      await expect.element(properties.getByText("Step partner, Receiver settings: a send with the adapter 'HTTP' takes no such setting")).toBeVisible();
+      await properties.getByRole('textbox', { name: 'Settings', exact: true }).fill('{}');
+      await expect.element(line.getByTitle("a send with the adapter 'HTTP' takes no such setting")).not.toBeInTheDocument();
+      // the line from the sender: its adapter in General, then the tabs of the adapter's form
+      await canvas().getByRole('button', { name: 'Sender adapter SFTP', exact: true }).click();
+      await expect.element(properties.getByRole('heading', { name: 'SFTP', level: 2 })).toBeVisible();
+      expect(tabs()).toEqual(['General', 'Polling']);
+      await expect.element(properties.getByRole('combobox', { name: 'Sender adapter', exact: true })).toBeVisible();
+      await properties.getByRole('tab', { name: 'Polling' }).click();
+      await expect.element(properties.getByRole('textbox', { name: 'Directory', exact: true })).toHaveValue('/inbox');
+      // the flow's own settings keep the rest
+      await page.getByRole('button', { name: "Show the flow's settings", exact: true }).click();
+      await expect.element(properties.getByRole('heading', { name: 'Invoice file from SFTP', level: 2 })).toBeVisible();
+      expect(properties.getByRole('combobox', { name: 'Sender adapter', exact: true }).elements()).toHaveLength(0);
+      await button('Save').click();
+      expect(lastSave(flows)).toBe(sftpInvoice);
+    });
+
     test("show the adapter's own texts in the language of the UI", async () => {
       chooseLanguage('cs');
       const texts = vi.fn(async (scheme: string, language: string) => (scheme === 'sftp' && language === 'cs' ? { 'sftp.field.dir.label': 'Adresář' } : null));
@@ -964,6 +1041,7 @@ steps:
       await button('sftp-invoice').click();
       await canvas().getByRole('button', { name: 'Prohlédnout Billing › Outbox' }).click();
       const properties = page.getByRole('region', { name: 'Vlastnosti toku' });
+      await properties.getByRole('tab', { name: 'Polling' }).click();
       await expect.element(properties.getByRole('textbox', { name: 'Adresář', exact: true })).toHaveValue('/inbox');
       await expect.element(properties.getByRole('textbox', { name: 'File names', exact: true })).toBeVisible();
       expect(texts).toHaveBeenCalledWith('sftp', 'cs');
@@ -979,8 +1057,8 @@ steps:
       const adapter = properties.getByRole('combobox', { name: 'Sender adapter', exact: true });
       await expect.element(properties.getByTitle('An adapter without a name', { exact: true })).toBeVisible();
       await expectOptions(adapter, ['HTTP', 'SFTP', 'An adapter without a name']);
-      await nodeOf('partner').click();
-      await expect.element(properties.getByRole('heading', { name: 'partner', level: 2 })).toBeVisible();
+      await canvas().getByRole('button', { name: 'Receiver adapter An adapter this node does not have', exact: true }).click();
+      await expect.element(properties.getByRole('heading', { name: 'An adapter this node does not have', level: 2 })).toBeVisible();
       await expect.element(properties.getByText('the node does not have this adapter', { exact: true })).toBeVisible();
       await expect.element(properties.getByText(/no connection of the adapter An adapter this node does not have/)).toBeVisible();
       expect(document.body.textContent).not.toMatch(/mailbox|\bftp\b/);
@@ -1030,8 +1108,8 @@ describe('Editing the rest of a flow', () => {
     await button('Edit').click();
     await nodeOf('Route').click();
     const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
-    // the only row is neither moved nor removed
-    await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).not.toBeInTheDocument();
+    // the only row is neither moved nor removed: its Remove is disabled
+    await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
     await button('Add a row').click();
     await page.getByRole('textbox', { name: 'Condition of row 2' }).fill('true()');
     await page.getByRole('textbox', { name: 'Value of row 2' }).fill('euro');

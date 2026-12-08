@@ -113,7 +113,7 @@ const newRow = (item: readonly StepField[]) => Object.fromEntries(item.filter((f
 
 /**
  * A list field as a table: one row per item, one column per field of an item. While the flow is edited a row's values
- * change in place, and a row is added at the end, moved up or down, and removed, but the last one.
+ * change in place, and a row is added at the end, moved up or down, and removed, but the last one: its Remove says why not.
  */
 function ListTable({
   field,
@@ -133,11 +133,14 @@ function ListTable({
   const items = Array.isArray(values[field.name]) ? (values[field.name] as unknown[]) : [];
   const step = at.slice(0, -1);
   const label = labelOf(texts, field);
-  // a row moves up but the first, down but the last, and is removed but the only one
+  // a row moves up but the first, down but the last, and is removed but the only one, whose Remove says why not
   const actions = (i: number): RowAction[] => [
     ...(i > 0 ? [{ key: 'up', icon: 'up' as const, label: t('flows.panel.up'), rare: true, run: () => void edit?.change(moveRow(at, i, i - 1)) }] : []),
     ...(i < items.length - 1 ? [{ key: 'down', icon: 'down' as const, label: t('flows.panel.down'), rare: true, run: () => void edit?.change(moveRow(at, i, i + 1)) }] : []),
-    ...(items.length > 1 ? [{ key: 'remove', icon: 'delete' as const, label: t('flows.panel.row.remove'), danger: true, run: () => void edit?.change(removeRow(at, i)) }] : []),
+    {
+      key: 'remove', icon: 'delete', label: t('flows.panel.row.remove'), danger: true, run: () => void edit?.change(removeRow(at, i)),
+      ...(items.length > 1 ? {} : { may: t('flows.panel.row.last') }),
+    },
   ];
   return (
     <Form.Item label={label} tooltip={helpTip(texts, label, say(texts, field.help))}>
@@ -230,7 +233,7 @@ function EntryKey({ field, name, taken, at, edit }: { field: Extract<StepField, 
 
 /**
  * A map field as a table: one row per entry, its key and its value. While the flow is edited an entry's value changes
- * in place, its key is renamed in place, and an entry is added at the end and removed, but the last one.
+ * in place, its key is renamed in place, and an entry is added at the end and removed, but the last one: its Remove says why not.
  */
 function MapTable({
   field,
@@ -285,14 +288,15 @@ function MapTable({
                 {
                   title: t('flows.panel.rowActions'),
                   key: 'actions',
-                  // an entry is removed but the only one
+                  // an entry is removed but the only one, whose Remove says why not
                   render: (_: unknown, row: { name: string }) => (
                     <RowActions
-                      actions={
-                        entries.length > 1
-                          ? [{ key: 'remove', icon: 'delete', label: t('flows.panel.row.remove'), danger: true, run: () => void edit.change(removeRow(at, row.name)) }]
-                          : []
-                      }
+                      actions={[
+                        {
+                          key: 'remove', icon: 'delete', label: t('flows.panel.row.remove'), danger: true, run: () => void edit.change(removeRow(at, row.name)),
+                          ...(entries.length > 1 ? {} : { may: t('flows.panel.row.last') }),
+                        },
+                      ]}
                     />
                   ),
                 },
@@ -454,6 +458,8 @@ function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: 
   const held = new Set(form.settings.fields.filter((f) => f.type === 'list' || f.type === 'map' || f.hidden !== true).map((f) => pointer(pathOf(f))));
   const unheld = problems.filter((p) => hidden.some((h) => h.every((s, i) => p.path[i] === s)) && !held.has(pointer(p.path)));
   const [name, ...processing] = stepTabFields(texts, String(form.values.type));
+  // a send whose adapter is on its line keeps its own tab only for keys that neither describes
+  const ownShown = node.line === undefined || form.missing !== undefined || Object.keys(undescribed).length > 0 || unheld.length > 0;
   // the tabs of the form beyond its first, each with the fields on it; a field on the first or on no tab of the form is on the kind's
   const others = form.settings.tabs.slice(1).filter((one) => form.settings.fields.some((f) => f.tab === one.id && (f.type === 'list' || f.type === 'map' || f.hidden !== true)));
   const onOther = new Set(others.map((one) => one.id));
@@ -461,7 +467,7 @@ function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: 
   const editing = edit === undefined ? {} : { edit };
   return (
     <Tabs
-      activeKey={tab}
+      activeKey={tab === 'own' && !ownShown ? 'general' : tab}
       onChange={setTab}
       aria-label={t('flows.panel.tabs')}
       items={[
@@ -472,7 +478,7 @@ function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: 
             <Fields fields={[name!]} values={form.values} at={form.path} problems={problems} {...editing} />
           ),
         },
-        {
+        ...(ownShown ? [{
           key: 'own',
           label: kind,
           children: (
@@ -492,8 +498,8 @@ function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: 
               <Problems problems={unheld} />
             </Flex>
           ),
-        },
-        ...others.map((one) => ({
+        }] : []),
+        ...(node.line === undefined ? others : []).map((one) => ({
           key: `tab-${one.id}`,
           label: one.label,
           children: <Fields fields={fieldsOn(one.id)} values={form.values} at={form.path} problems={problems} {...editing} />,
@@ -522,6 +528,54 @@ function Strays({ strays, edit }: { strays: NonNullable<StepForm['strays']>; edi
       onChange={(next) => edit?.change(setKeys(strays.path, strays.values, next), key)}
       onInvalid={(bad) => edit?.invalid(key, bad)}
     />
+  );
+}
+
+/**
+ * The adapter on the line of the sender or the send `node`: its name and which line it is, then its form in tabs: General,
+ * the adapter chosen by name, the connection, the limits or the schedule, and the fields of the first tab of the adapter's
+ * form; then each other tab of that form that holds a field. The keys of the adapter's settings no field describes, and the
+ * problems no field shown holds, follow on General. Editable with `edit`.
+ */
+function LinePanel({ node, problems, edit }: { node: FlowNode & { line: NonNullable<FlowNode['line']> }; problems: FlowProblem[]; edit?: PanelEdit }) {
+  const { t } = useText();
+  const [tab, setTab] = useState('general');
+  const { form } = node.line;
+  const visible = (f: StepField) => f.type === 'list' || f.type === 'map' || f.hidden !== true;
+  const others = form.settings.tabs.slice(1).filter((one) => form.settings.fields.some((f) => f.tab === one.id && visible(f)));
+  const onOther = new Set(others.map((one) => one.id));
+  const held = new Set(form.settings.fields.filter(visible).map((f) => pointer([...form.path, ...f.name.split('.')])));
+  const editing = edit === undefined ? {} : { edit };
+  return (
+    <Flex vertical gap="middle">
+      <div>
+        <Typography.Title level={2}>{node.line.adapter ?? t('flows.canvas.line.none')}</Typography.Title>
+        <Typography.Text type="secondary">{t(node.kind === 'from' ? 'flows.panel.line.sender' : 'flows.panel.line.receiver')}</Typography.Text>
+      </div>
+      <Tabs
+        activeKey={tab}
+        onChange={setTab}
+        aria-label={t('flows.panel.tabs')}
+        items={[
+          {
+            key: 'general',
+            label: t('flows.panel.general'),
+            children: (
+              <Flex vertical gap="middle">
+                <Fields fields={form.settings.fields.filter((f) => !onOther.has(f.tab))} values={form.values} at={form.path} problems={problems} {...editing} />
+                {form.strays !== undefined && <Strays key={`${node.id}-strays-${edit?.generation ?? 0}`} strays={form.strays} {...editing} />}
+                <Problems problems={problems.filter((p) => !held.has(pointer(p.path)))} />
+              </Flex>
+            ),
+          },
+          ...others.map((one) => ({
+            key: `tab-${one.id}`,
+            label: one.label,
+            children: <Fields fields={form.settings.fields.filter((f) => f.tab === one.id)} values={form.values} at={form.path} problems={problems} {...editing} />,
+          })),
+        ]}
+      />
+    </Flex>
   );
 }
 
@@ -599,6 +653,8 @@ export interface FlowPanelProps {
   settings?: StepForm;
   /** The node selected, or null for the flow's own settings. */
   node: FlowNode | null;
+  /** True when the adapter line of the selected sender or send is shown, rather than the node. */
+  line?: boolean;
   /** The flow a `to` of the selected node calls, when it calls one. */
   calls?: FlowNode;
   /** The steps that call the process of the selected lane, when a lane is selected. */
@@ -629,10 +685,13 @@ export function FlowPanel({ place, ...props }: FlowPanelProps) {
   );
 }
 
-function Panel({ title, settings, node, calls, laneCalls, problems, endpointForm, openEndpoint, openFlow, edit }: Omit<FlowPanelProps, 'place'>) {
+function Panel({ title, settings, node, line, calls, laneCalls, problems, endpointForm, openEndpoint, openFlow, edit }: Omit<FlowPanelProps, 'place'>) {
   const texts = useText();
   const { t } = texts;
   const own = edit === undefined ? {} : { edit };
+  if (line === true && node?.line !== undefined) {
+    return <LinePanel key={`${node.id}#line`} node={{ ...node, line: node.line }} problems={problems} {...(edit === undefined || node.locked !== undefined ? {} : { edit })} />;
+  }
   if (node === null) {
     return (
       <Flex vertical gap="middle">

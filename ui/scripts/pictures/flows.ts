@@ -7,7 +7,7 @@ import type { PackagesApi } from '../../src/packages/api';
 import { pictureSystems } from './systems';
 
 // The working folder that the pictures of the Endpoints and Flows screens show: the endpoints and flows of the orders
-// package, read-only. Nothing is ever saved.
+// package, read-only but the flows the scenes edit. Nothing is ever saved.
 
 const ENDPOINTS: { id: string; scheme: string; direction: 'in' | 'out'; address: string }[] = [
   { id: 'orders-in', scheme: 'http', direction: 'in', address: '/orders' },
@@ -100,10 +100,35 @@ steps:
     adapter: http
     connection: acme/erp/rest
     settings: { path: /invoices }
+  - type: to
+    id: a00008
+    name: archive
+    adapter: direct
+    settings: { address: /archive }
+`;
+/** A flow of schemaVersion 2 that takes a message at its address, answers at once and keeps it in the archive later. */
+const ARCHIVE = `schemaVersion: 2
+kind: flow
+title: Archive
+id: archive
+version: 1.0.0
+from:
+  adapter: direct
+  settings: { address: /archive }
+delivery: { mode: at-least-once }
+limits: { maxBodyBytes: 1048576 }
+steps:
+  - type: to
+    id: a00009
+    name: store
+    adapter: http
+    connection: acme/erp/rest
+    settings: { path: /archive }
 `;
 const FLOWS: Record<string, string> = {
   'orders/flows/orders.yaml': ORDERS,
   'orders/flows/invoices.yaml': INVOICES,
+  'orders/flows/archive.yaml': ARCHIVE,
   'orders/billing/invoices/invoice-out.yaml': INVOICE_OUT,
 };
 /** The invoice-out flow with a sender's setting that is not finished: what becomes of a file is no choice the adapter has. */
@@ -117,6 +142,7 @@ const context: FlowFile['context'] = {
     { path: 'orders/flows/orders.yaml', id: 'orders', title: 'Orders', mode: 'sync', address: '/orders' },
     { path: 'orders/flows/invoices.yaml', id: 'invoices', title: 'Invoices', mode: 'at-least-once' },
     { path: 'orders/billing/invoices/invoice-out.yaml', id: 'invoice-out', title: 'Invoice out', mode: 'at-least-once' },
+    { path: 'orders/flows/archive.yaml', id: 'archive', title: 'Archive', mode: 'at-least-once', address: '/archive' },
   ],
   partial: false,
 };
@@ -143,7 +169,7 @@ export function pictureFlows(packages: PackagesApi, unfinished = false): FlowsAp
     }),
     // the flow of schemaVersion 2 and the invoices flow as a folder that could be written shows them, so that their editor
     // opens: on the sender's schedule, and on the dialog that adds a step
-    read: async (path) => ({ file: { path, text: await textOf(path), editable: FLOWS[path] === INVOICE_OUT || FLOWS[path] === INVOICES, context }, etag: '"1"' }),
+    read: async (path) => ({ file: { path, text: await textOf(path), editable: [INVOICE_OUT, INVOICES, ORDERS].includes(FLOWS[path] ?? ''), context }, etag: '"1"' }),
     readUnder: async (folder) => {
       const { artifacts } = await packages.artifacts(folder.split('/')[0]!, 'work');
       const paths = new Set([...Object.keys(FLOWS), ...artifacts.filter((a) => a.kind === 'flow').map((a) => a.path)]);

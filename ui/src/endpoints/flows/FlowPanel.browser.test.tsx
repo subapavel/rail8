@@ -47,9 +47,13 @@ afterEach(() => {
   host = undefined;
 });
 
-/** The panel of the flow `text`'s own settings, editable, with the context `extra`; answers what each change is told. */
-function panel(extra: Partial<FlowContext>, text = named) {
+/**
+ * The panel of the flow `text`'s own settings, or of the line from its sender when `sender`, editable, with the context
+ * `extra`; answers what each change is told.
+ */
+function panel(extra: Partial<FlowContext>, text = named, sender = false) {
   const picture = view(text, { endpoints: [], flows: [], steps: [], ...extra }, en);
+  const from = picture.nodes.find((n) => n.kind === 'from')!;
   const change = vi.fn<PanelEdit['change']>(() => true);
   const edit: PanelEdit = {
     change,
@@ -73,7 +77,8 @@ function panel(extra: Partial<FlowContext>, text = named) {
       {() => <FlowPanel
         title="Invoice"
         {...(picture.settings === undefined ? {} : { settings: picture.settings })}
-        node={null}
+        node={sender ? from : null}
+        line={sender}
         problems={picture.problems}
         place={(at) => problemPlace(picture, at, en)}
         endpointForm={() => null}
@@ -88,9 +93,12 @@ function panel(extra: Partial<FlowContext>, text = named) {
 
 const combobox = (name: string) => page.getByRole('combobox', { name, exact: true });
 
+/** The panel of the line from the sender of the flow `text`, editable, with the context `extra`. */
+const senderLine = (extra: Partial<FlowContext>, text = named) => panel(extra, text, true);
+
 describe('a field that names an adapter or a connection, while the flow is edited', () => {
   test('is a select searched by name, showing the connection by its system and name, never its key', async () => {
-    const change = panel({ systems, ingress: { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } } });
+    const change = senderLine({ systems, ingress: { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } } });
     const connection = combobox('Sender connection');
     await expect.element(connection).toBeEnabled();
     expect(host!.textContent).toContain('billing › sftp');
@@ -110,7 +118,7 @@ describe('a field that names an adapter or a connection, while the flow is edite
 
   test('names a connection of another adapter than the one set, which it does not offer, by its system and name', async () => {
     const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } };
-    panel({ systems, ingress }, named.replace('adapter: sftp, connection: billing/sftp', 'adapter: http, connection: billing/sftp'));
+    senderLine({ systems, ingress }, named.replace('adapter: sftp, connection: billing/sftp', 'adapter: http, connection: billing/sftp'));
     await expect.element(combobox('Sender connection')).toBeEnabled();
     expect(host!.textContent).toContain('billing › sftp');
     expect(host!.textContent).not.toContain('billing/sftp');
@@ -118,7 +126,7 @@ describe('a field that names an adapter or a connection, while the flow is edite
 
   test('is disabled with none to choose, and its help says what to create first', async () => {
     const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: [], out: [] } };
-    panel({ systems: [], ingress }, named.replace('from: { adapter: sftp, connection: billing/sftp }', 'from: {}'));
+    senderLine({ systems: [], ingress }, named.replace('from: { adapter: sftp, connection: billing/sftp }', 'from: {}'));
     await expect.element(combobox('Sender adapter')).toBeDisabled();
     await expect.element(page.getByText('The node has no adapter that receives messages: add a module with one to the node first.')).toBeVisible();
     await expect.element(combobox('Sender connection')).toBeDisabled();
@@ -127,7 +135,7 @@ describe('a field that names an adapter or a connection, while the flow is edite
 
   test('of an adapter with no connection says so', async () => {
     const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['http'] } };
-    panel({ systems: systems.filter((s) => s.key !== 'billing'), ingress }, named.replace('connection: billing/sftp', 'settings: {}'));
+    senderLine({ systems: systems.filter((s) => s.key !== 'billing'), ingress }, named.replace('connection: billing/sftp', 'settings: {}'));
     await expect.element(combobox('Sender connection')).toBeDisabled();
     await expect.element(page.getByText('The environment has no connection of the adapter SFTP: add one to a system first.')).toBeVisible();
   });
@@ -157,7 +165,7 @@ steps:
 ${steps}`;
 
 /** The panel of the step `label` of the flow `text`, editable when `editable`; answers what each change is told. */
-function stepPanel(text: string, label: string, extra: Partial<FlowContext> = {}, editable = true) {
+function stepPanel(text: string, label: string, extra: Partial<FlowContext> = {}, editable = true, line = false) {
   const picture = view(text, { endpoints: [], flows: [], steps: [MAPPING, JQ], ...extra }, en);
   const node = picture.nodes.find((n) => n.kind === 'step' && n.label === label)!;
   const change = vi.fn<PanelEdit['change']>(() => true);
@@ -184,6 +192,7 @@ function stepPanel(text: string, label: string, extra: Partial<FlowContext> = {}
         <FlowPanel
           title="Orders"
           node={node}
+          line={line}
           problems={picture.problems}
           place={(at) => problemPlace(picture, at, en)}
           endpointForm={() => null}
@@ -220,7 +229,7 @@ describe("a step's properties", () => {
     await expect.element(page.getByText('jq script', { exact: true }).first()).toBeVisible();
   });
 
-  test('of a send through an adapter name the adapter, and give a tab of its form a tab of its own', async () => {
+  test('of a send through an adapter keep only what every step has, and its line names the adapter and gives a tab of its form a tab of its own', async () => {
     const http = {
       ...HTTP_FORMS,
       flow: [
@@ -230,8 +239,13 @@ describe("a step's properties", () => {
     };
     const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['sftp'], out: ['http'] }, forms: { http, sftp: SFTP_FORMS } };
     stepPanel(named, 'partner', { systems, ingress });
-    await expect.element(page.getByText('Send with HTTP', { exact: true }).first()).toBeVisible();
-    expect(await tabNames()).toEqual(['General', 'Send with HTTP', 'Security', 'Processing']);
+    expect(await tabNames()).toEqual(['General', 'Processing']);
+    expect(page.getByRole('combobox', { name: 'Receiver adapter', exact: true }).elements()).toHaveLength(0);
+    root!.unmount();
+    host!.remove();
+    stepPanel(named, 'partner', { systems, ingress }, true, true);
+    await expect.element(page.getByRole('heading', { name: 'HTTP', level: 2 })).toBeVisible();
+    expect(await tabNames()).toEqual(['General', 'Security']);
     await expect.element(page.getByRole('combobox', { name: 'Receiver adapter', exact: true })).toBeVisible();
     await page.getByRole('tab', { name: 'Security', exact: true }).click();
     await expect.element(page.getByRole('textbox', { name: 'Signing key', exact: true })).toBeVisible();
@@ -283,6 +297,20 @@ describe("a step's properties", () => {
     await expect.element(rows.nth(1).getByRole('button', { name: 'Move down', exact: true })).toHaveTextContent('Move down');
     await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toHaveTextContent('Remove');
     await expect.element(rows.nth(2).getByRole('button', { name: 'Move up', exact: true })).toHaveTextContent('Move up');
+  });
+
+  test('offer Remove on the only row of a table too, disabled, and say why', async () => {
+    stepPanel(v1('  - type: route\n    id: a00009\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n    otherwise: y\n'), 'Route');
+    const remove = page.getByRole('table', { name: 'Rules' }).getByRole('row').nth(1).getByRole('button', { name: 'Remove', exact: true });
+    await expect.element(remove).toBeDisabled();
+    await userEvent.hover(remove.element().parentElement!);
+    await expect.element(page.getByRole('tooltip')).toHaveTextContent('The step needs at least one row: delete the step to remove this one.');
+  });
+
+  test('offer Remove on the only entry of a send by prop, disabled, and say why', async () => {
+    stepPanel(v1('  - type: to\n    id: a00010\n    name: partner\n    byProp: PARTNER\n    endpoints:\n      domestic: erp-out\n'), 'partner');
+    const table = page.getByRole('table', { name: 'Endpoints by value', exact: true });
+    await expect.element(table.getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
   });
 });
 

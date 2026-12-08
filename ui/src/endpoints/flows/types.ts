@@ -130,6 +130,13 @@ export interface FlowNode {
   connection?: string;
   /** The adapter a receiver of schemaVersion 2 sends with, by the name people call it. */
   adapter?: string;
+  /** The adapter of the sender, or of a send, of schemaVersion 2, drawn as the line between the flow and that system. */
+  line?: AdapterLine;
+  /**
+   * True for a send that hands the message over and goes on at once: a call of a flow whose delivery mode is not `sync`.
+   * Every other send waits for its partner, and goes on with the reply where the adapter gives one.
+   */
+  handsOver?: true;
   /** A route's rules, at most 8. */
   rows?: string[];
   /** A file of the working folder the node links to. */
@@ -143,6 +150,20 @@ export interface FlowNode {
   form?: StepForm;
   /** Why an edit would be refused on this node. */
   locked?: string;
+}
+
+/**
+ * The adapter of a sender or a send, as the line between the flow and its system shows it: the adapter by the name people
+ * call it, while the file names one; the places in the file the line holds (the sender's `from`; a send's adapter,
+ * connection, settings and largest reply); and the form of those keys, whose fields the form of the step or of the flow
+ * keeps hidden.
+ */
+export interface AdapterLine {
+  adapter?: string;
+  /** The name of the system at a send's end of the line when no connection or address names it. */
+  system?: string;
+  at: Path[];
+  form: StepForm;
 }
 
 /** An edge of the picture; its kind tells what a message does there. */

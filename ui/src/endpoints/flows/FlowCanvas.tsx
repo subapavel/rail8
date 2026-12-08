@@ -16,13 +16,15 @@ import { simulationRange, type SimulationRange } from './simulationRange';
 import type { FlowEdge, FlowNode, FlowProblem, FlowView, Path } from './types';
 import { insertPlace } from './ops';
 import { stepIcon } from './stepIcons';
-import { pointer } from './view';
+import { onLine, pointer } from './view';
 import './FlowCanvas.css';
 
 export interface FlowCanvasProps {
   view: FlowView;
   selected: string | null;
   onSelect: (node: FlowNode) => void;
+  /** Told the sender or the send whose adapter line, or the system at its end, is chosen. */
+  onSelectLine?: (node: FlowNode) => void;
   onInsert?: (at: Path) => void;
   onRemove?: (node: FlowNode) => void;
   onFlowSelect?: () => void;
@@ -42,12 +44,17 @@ const flowTitle = (value: unknown) => (typeof value === 'string' && value.trim()
 
 export const selectionOf = (node: FlowNode) => node.kind === 'lane' ? node.id : pointer(node.path);
 
+/** What `selected` holds while the adapter line of the sender or the send `node` is chosen. */
+export const lineSelectionOf = (node: FlowNode) => `${pointer(node.path)}#line`;
+
 type Station = Node<{
-  item: CanvasItem; vertical: boolean; active: boolean; problems: FlowProblem[]; select: () => void; change?: 'added' | 'changed';
+  item: CanvasItem; vertical: boolean; active: boolean; problems: FlowProblem[]; select: () => void; selectLine?: () => void; change?: 'added' | 'changed';
 }, 'station'>;
 type Frame = Node<{
   title: string; description: string; count: number; folded: boolean; vertical: boolean; size: Size; minimum: Size;
   toggle: () => void; inspect?: () => void; resize: (size: Size) => void;
+  /** Reports the height a folded frame needs for its title and description. */
+  fit: (height: number) => void;
 }, 'frame'>;
 type CanvasNode = Station | Frame;
 
@@ -63,15 +70,26 @@ function Handles({ vertical, entry }: { vertical: boolean; entry?: Point }) {
 
 const FrameNode = memo(function FrameNode({ data }: NodeProps<Frame>) {
   const { t } = useText();
-  const { title, description, count, folded, size, minimum, resize } = data;
+  const { title, description, count, folded, size, minimum, resize, fit } = data;
+  const header = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!folded) return;
+    const el = header.current!;
+    const frame = el.parentElement!;
+    const measure = () => fit(el.offsetHeight + frame.offsetHeight - frame.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [folded, fit]);
   return <section className={`flow-boundary${folded ? ' folded' : ''}`} aria-label={t('flows.canvas.frame', { title })}>
     <Handles vertical={data.vertical} />
-    <header className="flow-boundary-header nodrag nopan">
+    <header ref={header} className={['flow-boundary-header', 'nodrag', 'nopan'].join(' ')}>
       <Button size="small" type="text" aria-label={t(folded ? 'flows.canvas.expand' : 'flows.canvas.collapse')} aria-expanded={!folded}
         icon={folded ? <RightOutlined /> : <DownOutlined />} onClick={data.toggle} />
       <div>
         <div className="flow-boundary-title">
-          <Button type="text" size="small" aria-label={t('flows.inspector.label')} title={t('flows.inspector.label')} icon={<ApartmentOutlined />} onClick={data.inspect}>{title}</Button>
+          <Button type="text" size="small" aria-label={t('flows.inspector.label')} title={t('flows.inspector.label')} icon={<ApartmentOutlined />} onClick={data.inspect}><span className="flow-boundary-name" title={title}>{title}</span></Button>
           <span>{t('flows.canvas.steps', { count })}</span>
         </div>
         {description && <p title={description}>{description}</p>}
@@ -115,14 +133,14 @@ const StationNode = memo(function StationNode({ data }: NodeProps<Station>) {
     <Handles vertical={vertical} />
     {!system && (original.type === 'to' || original.kind === 'destination') && <Handle id="delivery" type="source"
       position={vertical ? Position.Bottom : Position.Right} style={vertical ? { left: '74%' } : { top: '74%' }} isConnectable={false} />}
-    {system ? <Button className={`flow-participant ${item.role}`} onClick={select} aria-label={t('flows.canvas.inspect', { label: item.label })} aria-pressed={active}>
+    {system ? <Button className={`flow-participant ${item.role}`} onClick={data.selectLine ?? select} aria-label={t('flows.canvas.inspect', { label: item.label })} aria-pressed={active}>
       <span>{item.role === 'sender' ? <ImportOutlined /> : <ApiOutlined />}{t(item.role === 'sender' ? 'flows.canvas.sender' : 'flows.canvas.receiver')}</span>
       <strong title={item.label}>{item.label}</strong>
       {item.detail && <small title={item.detail}>{item.detail}</small>}
       {marks}
     </Button> : <Button className="flow-tile" data-type={type} data-change={change} aria-pressed={active} aria-label={t('flows.canvas.inspect', { label: item.label })}
       title={[item.label, original.detail, ...(original.rows ?? [])].filter(Boolean).join('\n')} onClick={select}>
-      <span aria-hidden className="flow-step-icon" dangerouslySetInnerHTML={{ __html: stepIcon(type) }} /><span className="flow-caption">{item.label}</span>{marks}
+      <span aria-hidden className="flow-step-icon" dangerouslySetInnerHTML={{ __html: stepIcon(type, original.handsOver) }} /><span className="flow-caption">{item.label}</span>{marks}
     </Button>}
   </div>;
 });
@@ -131,22 +149,60 @@ type Boundary = 'start' | 'end';
 type Action = Edge<{
   edge: CanvasEdge; target: CanvasItem; starts: boolean; ends: boolean; vertical: boolean; mark?: (boundary: Boundary) => void;
   insert?: () => void; place?: string; remove?: () => void;
+  line?: { node: FlowNode; active: boolean; problems: FlowProblem[]; select: () => void };
 }, 'action'>;
+
+/**
+ * The adapter on a line between the flow and a system: its name as a button that chooses the line, in the error or warning
+ * colour with the problems of its settings, saying whether the send waits for the reply.
+ */
+function LineLabel({ line, edge, place }: { line: NonNullable<Action['data']>['line'] & object; edge: CanvasEdge; place: string }) {
+  const { t } = useText();
+  const { node, active, problems, select } = line;
+  const adapter = node.line?.adapter ?? t('flows.canvas.line.none');
+  const error = problems.some(p => !p.warning);
+  const waits = edge.waits === undefined ? undefined : t(edge.waits ? 'flows.view.waits' : 'flows.view.handsOver');
+  const marked = problems.length === 0 ? [] : [error ? 'error' : 'warning'];
+  return <Button size="small" className={['flow-line-label', 'nodrag', 'nopan', ...marked].join(' ')}
+    style={{ transform: place }} aria-pressed={active}
+    aria-label={t(node.kind === 'from' ? 'flows.canvas.line.sender' : 'flows.canvas.line.receiver', { adapter })}
+    title={[adapter, waits].filter(Boolean).join('\n')} onClick={select}>
+    {adapter}
+    {problems.length > 0 && (error ? <ExclamationCircleOutlined title={problems.map(p => p.message).join('\n')} />
+      : <WarningOutlined title={problems.map(p => p.message).join('\n')} />)}
+  </Button>;
+}
 
 const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
   const { t } = useText();
-  const { edge, target, starts, ends, mark, insert, place, remove, vertical } = props.data!;
+  const { edge, target, starts, ends, mark, insert, place, remove, vertical, line } = props.data!;
+  const { sourceX, sourceY, targetX, targetY } = props;
+  // Leave the station along its line, then turn through the gap between columns.
+  // The shared turn toward the participants lies beyond the frame, clear of the steps.
+  // The reply of a send that waits for one runs back beside it, the same path moved by `shift` across each of its
+  // segments, so that it starts at the step and ends at the system's box.
+  const delivery = (shift: number) => {
+    const outside = edge.deliverySide! + 36;
+    return vertical
+      ? `M${sourceX + shift},${sourceY} V${sourceY + 42 - shift} H${outside + shift} V${targetY - shift} H${targetX}`
+      : `M${sourceX},${sourceY + shift} H${sourceX + 42 - shift} V${outside + shift} H${targetX - shift} V${targetY}`;
+  };
   let [path, x, y] = getBezierPath(props);
+  const across = vertical ? { x: REPLY_GAP, y: 0 } : { x: 0, y: REPLY_GAP };
+  let reply = edge.waits ? getBezierPath({ ...props, sourceX: sourceX + across.x, sourceY: sourceY + across.y, targetX: targetX + across.x, targetY: targetY + across.y })[0] : undefined;
+  // The adapter's name sits at the system's end of its line, clear of the buttons on the line and of its reply.
+  const sender = edge.line?.kind === 'from';
+  let labelAt = vertical
+    ? sender ? `translate(-100%, 0) translate(${sourceX - 14}px, ${sourceY + 6}px)` : `translate(-100%, -100%) translate(${targetX - 14}px, ${targetY - 14}px)`
+    : sender ? `translate(0, -100%) translate(${sourceX + 6}px, ${sourceY - 14}px)` : `translate(-100%, 0) translate(${targetX - 14}px, ${targetY + 14}px)`;
   if (edge.deliverySide !== undefined) {
-    // Leave the station along its line, then turn through the gap between columns.
-    // The shared turn toward the participants lies beyond the frame, clear of the steps.
-    const outside = edge.deliverySide + 36;
-    const { sourceX, sourceY, targetX, targetY } = props;
-    path = vertical
-      ? `M${sourceX},${sourceY} v42 H${outside} V${targetY} H${targetX}`
-      : `M${sourceX},${sourceY} h42 V${outside} H${targetX} V${targetY}`;
-    x = vertical ? (outside + targetX) / 2 : targetX;
-    y = vertical ? targetY : (outside + targetY) / 2;
+    path = delivery(0);
+    if (edge.waits) reply = delivery(REPLY_GAP);
+    x = vertical ? (edge.deliverySide + 36 + targetX) / 2 : targetX;
+    y = vertical ? targetY : (edge.deliverySide + 36 + targetY) / 2;
+    labelAt = vertical
+      ? `translate(-50%, -50%) translate(${edge.deliverySide + 36}px, ${(sourceY + 42 + targetY) / 2}px)`
+      : `translate(0, -100%) translate(${targetX + 6}px, ${targetY - 14}px)`;
   }
   const actionLabel = t('flows.canvas.actions', { label: target.label });
   const markerTitle = t(starts && ends ? 'flows.canvas.marked.both' : starts ? 'flows.canvas.marked.start' : 'flows.canvas.marked.end', { label: target.label });
@@ -160,7 +216,9 @@ const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
   ];
   return <>
     <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} />
+    {reply !== undefined && <BaseEdge className="flow-reply" path={reply} markerStart={props.markerStart} />}
     <EdgeLabelRenderer>
+      {line && <LineLabel line={line} edge={edge} place={labelAt} />}
       <div className={`flow-connection-actions nodrag nopan${vertical ? ' vertical' : ''}`}
         style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
         {edge.label && <span className="flow-branch-label" title={edge.label}>{edge.label}</span>}
@@ -179,6 +237,8 @@ const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
 const nodeTypes = { station: StationNode, frame: FrameNode };
 const edgeTypes = { action: ActionEdge };
 const arrow = { type: MarkerType.ArrowClosed, width: 13, height: 13, color: 'var(--flow-wire)' };
+/** How far beside the line to a receiver its reply runs back. */
+const REPLY_GAP = 7;
 const dashes: Partial<Record<FlowEdge['kind'], string>> = { process: '6 4', ends: '2 4' };
 
 function Camera({ fit, manual }: { fit: () => void; manual: () => void }) {
@@ -199,7 +259,7 @@ function Camera({ fit, manual }: { fit: () => void; manual: () => void }) {
  * Displays the semantic graph. Fold, size, camera, station positions and simulation markers are local to the canvas;
  * the markers are offered only with `onRangeChange`.
  */
-export function FlowCanvas({ view, selected, onSelect, onInsert, onRemove, onFlowSelect, onRangeChange, title, description, direction, inspectSequence = 0, inspectTarget, layoutRevision = 0, marks }: FlowCanvasProps) {
+export function FlowCanvas({ view, selected, onSelect, onSelectLine, onInsert, onRemove, onFlowSelect, onRangeChange, title, description, direction, inspectSequence = 0, inspectTarget, layoutRevision = 0, marks }: FlowCanvasProps) {
   const texts = useText();
   const { t } = texts;
   const host = useRef<HTMLDivElement>(null);
@@ -209,6 +269,7 @@ export function FlowCanvas({ view, selected, onSelect, onInsert, onRemove, onFlo
   const folded = foldedAt === inspectSequence;
   const [clicked, setClicked] = useState<{ id: string; path: string; sequence: number } | null>(null);
   const [sizes, setSizes] = useState<Partial<Record<'horizontal' | 'vertical', Size>>>({});
+  const [foldedHeight, setFoldedHeight] = useState<number>();
   const structure = useMemo(() => canvasStructure(view, layoutRevision), [view, layoutRevision]);
   const [markers, setMarkers] = useState<{ structure: string; start?: string; end?: string } | null>(null);
   type Positions = Partial<Record<'horizontal' | 'vertical', Record<string, Point>>>;
@@ -229,7 +290,8 @@ export function FlowCanvas({ view, selected, onSelect, onInsert, onRemove, onFlo
   const vertical = (box.width > 0 && box.width < 520) || direction === 'vertical';
   const axis = vertical ? 'vertical' : 'horizontal';
   const expanded = useMemo(() => canvasGraph(view, vertical, false, sizes[axis]), [view, vertical, sizes, axis]);
-  const graph = useMemo(() => folded ? canvasGraph(view, vertical, true) : expanded, [view, vertical, folded, expanded]);
+  const graph = useMemo(() => folded ? canvasGraph(view, vertical, true, foldedHeight === undefined ? undefined : { width: 0, height: foldedHeight }) : expanded,
+    [view, vertical, folded, expanded, foldedHeight]);
   const start = expanded.edges.find(edge => edge.id === markers?.start && edge.insertAt);
   const end = expanded.edges.find(edge => edge.id === markers?.end && edge.insertAt);
   if (markers && (markers.structure !== structure || (markers.start && !start) || (markers.end && !end))) setMarkers(null);
@@ -239,8 +301,9 @@ export function FlowCanvas({ view, selected, onSelect, onInsert, onRemove, onFlo
   const searched = inspectTarget ? byId.get(inspectTarget) : undefined;
   const activeId = clicked?.path === selected && clicked?.sequence === inspectSequence ? clicked.id
     : searched?.original && selectionOf(searched.original) === selected ? searched.id : selected;
+  // a node's problems, but those of its adapter, which mark its line
   const problemsById = useMemo(() => new Map(view.nodes.map(n => [n.id, n.kind === 'lane' || n.kind === 'group' || n.kind === 'end' ? [] :
-    view.problems.filter(p => n.path.every((s, i) => p.path[i] === s) && !(n.kind === 'step' && p.path.length > n.path.length + 1 && p.path[n.path.length] === 'endpoints'))])), [view]);
+    view.problems.filter(p => n.path.every((s, i) => p.path[i] === s) && !onLine(n, p) && !(n.kind === 'step' && p.path.length > n.path.length + 1 && p.path[n.path.length] === 'endpoints'))])), [view]);
   const positions = moved?.structure === structure ? moved.positions[axis] : undefined;
   const automaticNodes = useMemo<CanvasNode[]>(() => graph.nodes.map(item => {
     if (item.role === 'frame') return {
@@ -249,6 +312,7 @@ export function FlowCanvas({ view, selected, onSelect, onInsert, onRemove, onFlo
         count: view.nodes.filter(n => n.kind === 'step').length, size: item, minimum: graph.minimum, vertical, folded,
         toggle: () => { manual.current = false; setFoldedAt(folded ? null : inspectSequence); }, inspect: onFlowSelect,
         resize: ({ width, height }) => { manual.current = true; setSizes(old => ({ ...old, [axis]: { width, height } })); },
+        fit: setFoldedHeight,
       },
     };
     const original = item.original!;
@@ -266,9 +330,9 @@ export function FlowCanvas({ view, selected, onSelect, onInsert, onRemove, onFlo
       data: { item, vertical, active: item.id === activeId, problems, ...(change === undefined ? {} : { change }), select: () => {
         setClicked({ id: item.id, path: selectionOf(original), sequence: inspectSequence });
         onSelect(original);
-      } },
+      }, ...(original.line !== undefined && onSelectLine !== undefined ? { selectLine: () => onSelectLine(original) } : {}) },
     };
-  }), [graph, title, description, view, folded, inspectSequence, onFlowSelect, axis, byId, vertical, problemsById, activeId, onSelect, marks, t]);
+  }), [graph, title, description, view, folded, inspectSequence, onFlowSelect, axis, byId, vertical, problemsById, activeId, onSelect, onSelectLine, marks, t]);
   const nodes = useMemo(() => positions ? automaticNodes.map(node => {
     const p = positions[node.id];
     if (!p || !Array.isArray(node.extent)) return node;
@@ -288,19 +352,23 @@ export function FlowCanvas({ view, selected, onSelect, onInsert, onRemove, onFlo
       if (at) places.add(pointer(at));
       const original = target.original;
       const remove = onRemove && target.role === 'station' && original?.kind === 'step' && !original.locked ? () => onRemove(original) : undefined;
+      const lineOf = edge.line;
       const mark = at && onRangeChange ? (boundary: Boundary) => setMarkers(previous => ({
         ...previous, structure, [boundary]: previous?.[boundary] === edge.id ? undefined : edge.id,
       })) : undefined;
       return {
-        id: edge.id, source: edge.source, target: edge.target, type: 'action', markerEnd: arrow, zIndex: 1,
+        id: edge.id, source: edge.source, target: edge.target, type: 'action', markerEnd: arrow, ...(edge.waits ? { markerStart: arrow } : {}), zIndex: 1,
         sourceHandle: edge.deliverySide !== undefined ? 'delivery' : side ? 'side' : undefined,
         targetHandle: side || edge.deliverySide !== undefined ? 'side' : undefined,
         style: { strokeDasharray: dashes[edge.kind] },
         data: { edge, target, vertical, insert, ...(insert && at ? { place: insertPlace(view, at, texts) } : {}), remove,
-          starts: start?.id === edge.id, ends: end?.id === edge.id, mark },
+          starts: start?.id === edge.id, ends: end?.id === edge.id, mark,
+          ...(lineOf === undefined || onSelectLine === undefined ? {} : { line: {
+            node: lineOf, active: selected === lineSelectionOf(lineOf), problems: view.problems.filter(p => onLine(lineOf, p)), select: () => onSelectLine(lineOf),
+          } }) },
       };
     });
-  }, [graph, byId, onInsert, onRemove, onRangeChange, start, end, structure, vertical, view, texts]);
+  }, [graph, byId, onInsert, onRemove, onRangeChange, onSelectLine, selected, start, end, structure, vertical, view, texts]);
   const moveNodes = (changes: NodeChange<CanvasNode>[]) => {
     const changesAt: Record<string, Point> = {};
     for (const c of changes) if (c.type === 'position' && c.position) changesAt[c.id] = c.position;
