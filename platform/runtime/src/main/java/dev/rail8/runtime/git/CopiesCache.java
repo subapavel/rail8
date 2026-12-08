@@ -4,6 +4,7 @@ import dev.rail8.api.Secret;
 import dev.rail8.api.Timer;
 import dev.rail8.runtime.git.GitFailure.Reason;
 import dev.rail8.runtime.secret.SecretStore;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.errors.NoRemoteRepositoryException;
@@ -11,6 +12,7 @@ import org.eclipse.jgit.errors.RepositoryNotFoundException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectChecker;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectLoader;
@@ -94,11 +96,42 @@ public final class CopiesCache {
     public static final long MAX_FILE_BYTES = 1L << 20;
     /** The most entries {@link #tree} lists. */
     public static final int MAX_ENTRIES = 10_000;
+    /** The most commits {@link #inHistory} walks. */
+    public static final int MAX_WALK = 100_000;
     /** The longest branch name, in bytes. */
     private static final int MAX_BRANCH_BYTES = 200;
 
+    /** The longest path of a working copy's file, in bytes. */
+    public static final int MAX_PATH_BYTES = 512;
     /** What an entry of a tree is. */
     public enum Kind { FILE, FOLDER, LINK, SUBMODULE }
+
+    /** A read refused for what the commit holds, not for what the cache lacks. */
+    public static final class Unreadable extends IllegalArgumentException {
+
+        /** Why it is refused. */
+        public enum Why {
+            /** The commit has no package folder. */
+            NO_FOLDER,
+            /** The package folder holds more than {@link #MAX_ENTRIES} entries. */
+            TOO_MANY_ENTRIES,
+            /** A file name is not UTF-8. */
+            NOT_UTF8,
+            /** The blob holds more than {@link #MAX_FILE_BYTES} bytes. */
+            TOO_LARGE
+        }
+
+        private final Why why;
+
+        Unreadable(Why why, String message) {
+            super(message);
+            this.why = why;
+        }
+
+        public Why why() {
+            return why;
+        }
+    }
 
     /**
      * One entry of a commit's tree.
@@ -281,7 +314,8 @@ public final class CopiesCache {
             List<Entry> entries = new ArrayList<>();
             while (walk.next()) {
                 if (entries.size() == MAX_ENTRIES) {
-                    throw new IllegalArgumentException(repository + " at " + id + ": the package folder holds more than " + MAX_ENTRIES + " entries");
+                    throw new Unreadable(Unreadable.Why.TOO_MANY_ENTRIES,
+                            repository + " at " + id + ": the package folder holds more than " + MAX_ENTRIES + " entries");
                 }
                 entries.add(entry(reader, path(walk.getRawPath(), repository, id), walk.getRawMode(0), walk.getObjectId(0)));
             }
@@ -328,7 +362,7 @@ public final class CopiesCache {
         try (Use ignored = use(repository); Repository cached = existing(repository, blob); ObjectReader reader = cached.newObjectReader()) {
             ObjectLoader loader = reader.open(ObjectId.fromString(blob), Constants.OBJ_BLOB);
             if (loader.getSize() > MAX_FILE_BYTES) {
-                throw new IllegalArgumentException(repository + ": the blob " + blob + " holds more than " + MAX_FILE_BYTES + " bytes");
+                throw new Unreadable(Unreadable.Why.TOO_LARGE, repository + ": the blob " + blob + " holds more than " + MAX_FILE_BYTES + " bytes");
             }
             return loader.getBytes();
         } catch (MissingObjectException | IncorrectObjectTypeException e) {
@@ -336,6 +370,72 @@ public final class CopiesCache {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * Whether {@code commit} is {@code tip} or in its history, walking at most {@link #MAX_WALK} commits.
+     *
+     * @return false for a commit the walk did not meet within that bound, and for an id the cache does not hold as a commit
+     * @throws GitFailure when the cache lacks {@code tip} ({@link Reason#NOT_FOUND}) or part of its history
+     *                    ({@link Reason#HISTORY_INCOMPLETE})
+     */
+    public boolean inHistory(String repository, String tip, String commit) throws GitFailure {
+        Requests.repository(repository);
+        String from = Requests.commit(tip);
+        String sought = Requests.commit(commit);
+        try (Use ignored = use(repository); Repository cached = existing(repository, from); RevWalk walk = new RevWalk(cached)) {
+            try {
+                walk.markStart(walk.parseCommit(ObjectId.fromString(from)));
+            } catch (MissingObjectException | IncorrectObjectTypeException e) {
+                throw new GitFailure(Reason.NOT_FOUND, repository, from);
+            }
+            ObjectId id = ObjectId.fromString(sought);
+            int walked = 0;
+            for (var next = walk.next(); next != null && walked < MAX_WALK; next = walk.next(), walked++) {
+                if (next.equals(id)) return true;
+            }
+            return false;
+        } catch (MissingObjectException e) {
+            throw new GitFailure(Reason.HISTORY_INCOMPLETE, repository, from);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Deletes the cached repository {@code repository} unless an operation uses it: a fetch that found no package leaves nothing. */
+    public void forget(String repository) {
+        Requests.repository(repository);
+        state.lock();
+        try {
+            if (using.containsKey(repository)) return;
+            FileUtils.delete(repositoryDir(repository).toFile(), FileUtils.RECURSIVE | FileUtils.SKIP_MISSING);
+            lastUsed.remove(repository);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } finally {
+            state.unlock();
+        }
+    }
+
+    /**
+     * Why {@code path} may not name a file of a working copy, or empty when it may: at most {@link #MAX_PATH_BYTES} bytes, relative
+     * to the package's folder with no empty, {@code .}, {@code ..} or {@code .git} segment, and a name the package's tree takes,
+     * safe on Linux, Windows and macOS.
+     */
+    public static Optional<String> unsafePath(String path) {
+        Objects.requireNonNull(path, "path");
+        if (path.getBytes(StandardCharsets.UTF_8).length > MAX_PATH_BYTES) return Optional.of("a path holds at most " + MAX_PATH_BYTES + " bytes");
+        try {
+            relative(path);
+        } catch (IllegalArgumentException e) {
+            return Optional.of(e.getMessage());
+        }
+        try {
+            new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true).checkPath(path);
+        } catch (CorruptObjectException unsafe) {
+            return Optional.of("'" + path + "' is not a safe file name");
+        }
+        return Optional.empty();
     }
 
     /** {@code name} when it is a branch's full name: {@code refs/heads/…}, a valid ref, at most 200 bytes. */
@@ -362,7 +462,7 @@ public final class CopiesCache {
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(raw)).toString();
         } catch (CharacterCodingException e) {
-            throw new IllegalArgumentException(repository + " at " + commit + ": a file name is not UTF-8");
+            throw new Unreadable(Unreadable.Why.NOT_UTF8, repository + " at " + commit + ": a file name is not UTF-8");
         }
     }
 
@@ -388,7 +488,9 @@ public final class CopiesCache {
         }
         if (settings.path().isEmpty()) return tree;
         try (TreeWalk at = TreeWalk.forPath(reader, settings.path(), tree)) {
-            if (at == null || !at.isSubtree()) throw PackageTree.noFolder(repository, commit, settings.path());
+            if (at == null || !at.isSubtree()) {
+                throw new Unreadable(Unreadable.Why.NO_FOLDER, PackageTree.noFolder(repository, commit, settings.path()).getMessage());
+            }
             return at.getObjectId(0);
         }
     }
@@ -413,8 +515,10 @@ public final class CopiesCache {
         }
     }
 
-    /** Whether the cache holds the object {@code id} of {@code repository}. */
-    private boolean holds(String repository, String id) {
+    /** Whether the cache holds the object {@code id} of {@code repository}: a read of it needs no fetch. */
+    public boolean holds(String repository, String id) {
+        Requests.repository(repository);
+        Requests.commit(id);
         if (!Files.isDirectory(repositoryDir(repository))) return false;
         try (Repository cached = new FileRepositoryBuilder().setGitDir(repositoryDir(repository).toFile()).setBare().setMustExist(true).build()) {
             return cached.getObjectDatabase().has(ObjectId.fromString(id));
@@ -535,7 +639,7 @@ public final class CopiesCache {
         } finally {
             deadline.cancel();
             try {
-                if (!done && !existed) forget(repository);
+                if (!done && !existed) drop(repository);
             } finally {
                 fetch.end();
             }
@@ -550,7 +654,7 @@ public final class CopiesCache {
     }
 
     /** Deletes a repository a failed fetch made. */
-    private void forget(String repository) {
+    private void drop(String repository) {
         try {
             FileUtils.delete(repositoryDir(repository).toFile(), FileUtils.RECURSIVE | FileUtils.SKIP_MISSING);
         } catch (IOException e) {

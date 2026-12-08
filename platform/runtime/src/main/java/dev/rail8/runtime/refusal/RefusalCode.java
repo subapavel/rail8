@@ -275,7 +275,7 @@ public enum RefusalCode {
     GIT_HISTORY_INCOMPLETE("git-history-incomplete"),
     /** 500: the git host refused the node's credentials, or the secret store's {@code rail8.git} does not open on the node. */
     GIT_CREDENTIALS_REFUSED("git-credentials-refused"),
-    /** 500: git did not answer in time. */
+    /** 500, or 504 for a working copy: git did not answer in time. */
     GIT_TIMED_OUT("git-timed-out"),
     /** 500: the node's git cache is full. */
     GIT_CACHE_FULL("git-cache-full"),
@@ -294,7 +294,38 @@ public enum RefusalCode {
     /** 500 or 503: version {@code version} did not start; {@code running} runs again. */
     ROLLED_BACK_UNSTARTED("rolled-back-unstarted"),
     /** 422, 500 or 503: version {@code version} was not recorded; {@code running} runs again. */
-    ROLLED_BACK_UNRECORDED("rolled-back-unrecorded");
+    ROLLED_BACK_UNRECORDED("rolled-back-unrecorded"),
+
+    // --- working copies
+
+    /** 404: the node keeps no working copies. */
+    COPIES_OFF("copies-off"),
+    /** 404: there is no copy {@code copy}. */
+    NO_COPY("no-copy"),
+    /** 404: there is no package in a repository named {@code repository} that the node can read. */
+    NO_PACKAGE("no-package"),
+    /** 403: only its developer changes copy {@code copy}. */
+    NOT_OWNER("not-owner"),
+    /** 404: there is no file {@code path} at the rev read. */
+    NO_PATH("no-path"),
+    /** 404: the commit {@code commit} is in the history of neither the copy's head nor its upstream. */
+    NO_COMMIT("no-commit"),
+    /** 422: the path is not one a copy takes, or would be a file and a folder at once. */
+    BAD_PATH("bad-path"),
+    /** 422: {@code path} is a link or a submodule, which a copy carries and does not open or change. */
+    NOT_A_FILE("not-a-file"),
+    /** 422: the package folder holds more than {@code max} entries. */
+    LISTING_TOO_LONG("listing-too-long"),
+    /** 409: the node cannot get the commit {@code head} the copy stands on. */
+    BASE_GONE("base-gone"),
+    /** 409: the copy holds the most it may of {@code limit}, {@code max}. */
+    COPY_FULL("copy-full"),
+    /** 409: the copies hold the most they may of {@code limit}, {@code max}. */
+    COPIES_FULL("copies-full"),
+    /** 429: saves come faster than {@code limit} takes; the next is taken after {@code seconds}. */
+    TOO_FAST("too-fast"),
+    /** 502: the git host could not be read, or the copies' git cache is full. */
+    GIT_FAILED("git-failed");
 
     private final String code;
 

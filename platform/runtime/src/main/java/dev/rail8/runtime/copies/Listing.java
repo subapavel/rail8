@@ -1,0 +1,51 @@
+package dev.rail8.runtime.copies;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * The files of a copy at a rev.
+ *
+ * @param entries by path in git's order
+ * @param truncated whether the answer's room ended the listing
+ * @since 0.1
+ */
+public record Listing(List<Entry> entries, boolean truncated) {
+
+    public Listing {
+        entries = List.copyOf(entries);
+    }
+
+    /** What an entry is: a file, or a link or a submodule, which a copy carries and does not change. */
+    public enum Kind {
+        FILE("file"), LINK("link"), SUBMODULE("submodule");
+
+        private final String id;
+
+        Kind(String id) {
+            this.id = id;
+        }
+
+        /** As the API names it. */
+        public String id() {
+            return id;
+        }
+    }
+
+    /**
+     * One path.
+     *
+     * @param path relative to the package's folder
+     * @param kind what is there; empty for no entry, which only a listing against another rev shows
+     * @param tag git's id of its blob, or of a submodule's commit; empty for no entry
+     * @param size the bytes of a file's or a link's blob; 0 otherwise
+     */
+    public record Entry(String path, Optional<Kind> kind, Optional<String> tag, long size) {
+        public Entry {
+            Objects.requireNonNull(path, "path");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(tag, "tag");
+        }
+    }
+}
