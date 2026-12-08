@@ -10,7 +10,8 @@ const token = process.env.RAIL8_ADMIN_TOKEN ?? '';
 // Users are never deleted, so each run has names of its own.
 const run = (Number.MAX_SAFE_INTEGER - Date.now()).toString(36);
 const PASSWORD = 'the caller of every operation chose this one';
-const ROLES = ['administrator', 'developer', 'operator', 'message-bodies', 'secret-administrator', 'connection-administrator', 'party-administrator'];
+// the roles besides administrator, which only an administrator may grant: the emergency key grants that one alone
+const ROLES = ['developer', 'operator', 'message-bodies', 'secret-administrator', 'connection-administrator', 'party-administrator'];
 
 /** A browser's calls to the UI's server: its cookies, and the session its page names on every call under /admin. */
 interface Caller {
@@ -78,7 +79,9 @@ async function person(name: string, roles: string[], change: boolean): Promise<C
 
 test.beforeAll(async () => {
   node = await request.newContext({ baseURL: admin, extraHTTPHeaders: { authorization: `Bearer ${token}` } });
-  allowed = await person(`e2e-${run}-allowed`, ROLES, true);
+  allowed = await person(`e2e-${run}-allowed`, ['administrator'], true);
+  const granted = await send(allowed, { method: 'POST', path: `/admin/users/e2e-${run}-allowed/roles`, body: { add: ROLES, remove: [] } });
+  expect(granted.status(), await granted.text()).toBe(200);
   roleless = await person(`e2e-${run}-roleless`, [], true);
   unchanged = await person(`e2e-${run}-unchanged`, [], false);
   await made(f.user, 'person', []);
