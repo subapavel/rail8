@@ -287,8 +287,9 @@ describe('the Users screen', () => {
     await expect.element(menuItem('Messages')).toHaveAttribute('aria-disabled', 'true');
   });
 
-  test("keeps the actions of a blocked user's row on one line", async () => {
+  test("keeps the actions of a blocked user's row on one line, and every name whole", async () => {
     for (const [width, height] of [
+      [1280, 800],
       [1440, 900],
       [1920, 1080],
     ] as const) {
@@ -302,6 +303,7 @@ describe('the Users screen', () => {
         .map((b) => b.getBoundingClientRect().top);
       expect(tops.length, `${width}`).toBe(3);
       expect(new Set(tops).size, `the actions at ${width} px`).toBe(1);
+      for (const name of ['alice', 'bert']) expect(table().getByText(name, { exact: true }).element().getClientRects(), `${name} at ${width} px`).toHaveLength(1);
       root?.unmount();
       host?.remove();
     }

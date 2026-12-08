@@ -216,6 +216,7 @@ export function UserList({ api, tokens }: { api: UsersApi; tokens: TokensApi }) 
             title: t('users.name'),
             dataIndex: 'name',
             width: 220,
+            className: 'rail8-nowrap',
             render: (_, user) => <UserName name={user.name}>{user.name === me?.name && <Tag>{t('users.you')}</Tag>}</UserName>,
           },
           {
