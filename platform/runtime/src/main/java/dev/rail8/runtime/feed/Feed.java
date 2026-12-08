@@ -71,19 +71,29 @@ public final class Feed {
     private static final System.Logger LOG = System.getLogger(Feed.class.getName());
     private static final Pattern NAME = Pattern.compile("[a-z_][a-z0-9_]{0,62}");
 
+    /**
+     * The arrival row of row {@code r}'s message, as the {@code from} and {@code where} of a subquery over the alias {@code a}: the
+     * row with the same id, step 0 and attempt 1. The attempt is compared with {@code (select 1)}, not with the literal 1, so that
+     * the planner cannot serve the lookup from the partial index {@code messages_arrivals (started_at, id) where step = 0 and
+     * attempt = 1}. With statistics in which every row arrived in the same microsecond (a table analyzed right after one statement
+     * filled it), a skip scan of that index costs within a hair of the primary key's lookup; chosen, it reads the whole index for
+     * every row. Every other index that holds {@code id} costs at least one page more than the primary key, whatever the statistics,
+     * so the lookup stays one descent of the primary key.
+     */
+    private static final String ARRIVAL = "from messages a where a.id = r.id and a.step = 0 and a.attempt = (select 1)";
+
     /** The message history: every row of {@code messages}, with its message's arrival time, into {@code message_rows}. */
     public static final FeedStream HISTORY = new FeedStream("history", "messages", """
             json_build_object('id', r.id, 'step', r.step, 'attempt', r.attempt,
-              'arrived_at', to_char(coalesce((select a.started_at from messages a where a.id = r.id and a.step = 0 and a.attempt = 1),
-                                             r.started_at) at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'),
+              'arrived_at', to_char(coalesce((select a.started_at %s), r.started_at) at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'),
               'flow', r.flow, 'step_name', r.step_name, 'outcome', r.outcome, 'error', coalesce(r.error, ''),
               'started_at', to_char(r.started_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'),
               'wall_ns', r.wall_ns, 'cpu_ns', coalesce(r.cpu_ns, 0),
               'headers', r.headers::text, 'props', r.props::text, 'keys', r.keys, 'log', coalesce(r.log::text, ''),
               'body_hash', encode(r.body_hash, 'hex'), 'hash_algorithm', r.hash_algorithm, 'body_key', coalesce(r.body_key, ''),
-              'body_size', coalesce(r.body_size, 0), 'versions', r.versions::text, 'tx', coalesce(r.tx, 0))::text""",
+              'body_size', coalesce(r.body_size, 0), 'versions', r.versions::text, 'tx', coalesce(r.tx, 0))::text""".formatted(ARRIVAL),
             List.of("id", "step", "attempt"),
-            "not (r.step = 0 and r.attempt = 1) and not exists (select 1 from messages a where a.id = r.id and a.step = 0 and a.attempt = 1)",
+            "not (r.step = 0 and r.attempt = 1) and not exists (select 1 " + ARRIVAL + ")",
             "message_rows", 20_000);
 
     private final Pool pool;
