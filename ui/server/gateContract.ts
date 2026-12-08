@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ask, fakeNode, NODE_SESSION, type Asked, type FakeNode } from './fakeNode.ts';
 import { PROXY_BODY_MAX_BYTES } from './adminProxy.ts';
@@ -159,6 +160,32 @@ export function gateContract(name: string, start: (target: string) => Promise<St
       expect(target.seen[0]?.url).toBe('/admin/me/password?x=1');
       expect(headers.authorization).toBe(`Bearer ${NODE_SESSION}`);
       expect(Object.keys(headers).filter((header) => !['host', 'connection', 'content-length', 'accept-encoding', 'accept-language', 'sec-fetch-mode', 'user-agent'].includes(header)).sort()).toEqual(['accept', 'authorization', 'content-type']);
+    });
+
+    it('asks the node for no encoding, and answers an encoded answer 502 with none of its body', async () => {
+      const target = await node();
+      const ui = await server(target.origin);
+      await ui.send('GET', '/session', holding(ui));
+      await ui.send('POST', '/session', { ...page(ui), 'content-type': 'application/json' }, '{"name":"anna","password":"pw"}');
+      await ui.send('GET', '/admin/messages', holding(ui));
+      expect(target.seen.map((seen) => [seen.url, seen.headers['accept-encoding']])).toEqual([['/admin/me', 'identity'], ['/admin/sessions', 'identity'], ['/admin/messages', 'identity']]);
+      const encoded = gzipSync(Buffer.from('{"marker":"from-the-node"}'));
+      target.script = () => ({ status: 200, headers: { 'content-type': 'application/json', 'content-encoding': 'gzip', 'content-length': String(encoded.length) }, body: encoded });
+      const answer = await ui.send('GET', '/admin/messages', holding(ui));
+      expect([answer.status, code(answer)]).toEqual([502, 'node-unavailable']);
+      expect(answer.headers['content-encoding']).toBeUndefined();
+      expect(answer.body).not.toContain('from-the-node');
+      expect(answer.bytes.includes(encoded.subarray(0, 4))).toBe(false);
+    });
+
+    it('passes a binary body of every byte value on byte for byte, with its length', async () => {
+      const target = await node();
+      const bytes = Buffer.from(Array.from({ length: 4 * 256 }, (_, index) => index % 256));
+      target.script = () => ({ status: 200, headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) }, body: bytes });
+      const ui = await server(target.origin);
+      const answer = await ui.send('GET', '/admin/messages/m-1/body', holding(ui));
+      expect([answer.status, answer.headers['content-length']]).toEqual([200, String(bytes.length)]);
+      expect(answer.bytes.equals(bytes)).toBe(true);
     });
 
     it("clears the cookie on the node's 401 session-ended, and on no other 401", async () => {

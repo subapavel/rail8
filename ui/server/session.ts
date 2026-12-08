@@ -338,7 +338,7 @@ export interface NodeCall {
  * mounted without the gate in front of it never reaches the node. `target` is read for its origin alone. Its `send` takes
  * a URL of that origin and passes on
  * only `Accept` and `Content-Type`, and `X-Rail8-Actor` in token mode; it sets `Authorization` once, from the gate's
- * decision. It follows no redirect: a 3xx rejects. In session mode a 401 rejects with a {@link SessionRefused}, which
+ * decision, and asks for no encoding (`Accept-Encoding: identity`). It follows no redirect: a 3xx rejects. In session mode a 401 rejects with a {@link SessionRefused}, which
  * clears the cookie for `unknown-credential`, `session-ended` and `blocked`; in token mode every status passes.
  */
 export function nodeFor(req: IncomingMessage, target: string, send: typeof fetch = fetch): NodeCall {
@@ -361,6 +361,7 @@ export function nodeFor(req: IncomingMessage, target: string, send: typeof fetch
       const actor = given.get('x-rail8-actor');
       if (admitted.session === null && actor !== null) headers['x-rail8-actor'] = actor;
       headers.authorization = admitted.authorization;
+      headers['accept-encoding'] = 'identity';
       const answer = await send(url, { ...init, headers, redirect: 'manual' });
       if (answer.status >= 300 && answer.status < 400) {
         await answer.body?.cancel().catch(() => undefined);
@@ -452,12 +453,14 @@ export function uiSession(options: UiSessionOptions) {
   const send = options.send ?? fetch;
   const deadline = options.deadline ?? ((ms: number) => AbortSignal.timeout(ms));
 
-  /** Calls the node once for a `/session` route; null when it gave no answer that could be read, `busy` when it found no place. */
+  /** Calls the node once for a `/session` route, asking for no encoding; null when it gave no answer that could be read, `busy` when it found no place. */
   const call = async (res: ServerResponse, path: string, init: RequestInit): Promise<{ status: number; json: unknown; retryAfter: string | null } | null | 'busy'> => {
     const closed = new AbortController();
     res.on('close', () => closed.abort());
     try {
-      const answer = await send(new URL(path, target), { ...init, redirect: 'manual', signal: AbortSignal.any([closed.signal, deadline(SESSION_CALL_MS)]) });
+      const headers = new Headers(init.headers);
+      headers.set('accept-encoding', 'identity');
+      const answer = await send(new URL(path, target), { ...init, headers, redirect: 'manual', signal: AbortSignal.any([closed.signal, deadline(SESSION_CALL_MS)]) });
       const bytes = await bodyOf(answer, ANSWER_MAX_BYTES);
       if (bytes === null) return null;
       return { status: answer.status, json: jsonOf(bytes), retryAfter: answer.headers.get('retry-after') };

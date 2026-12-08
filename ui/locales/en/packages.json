@@ -494,5 +494,5 @@
   "packages.warning.dismiss": "Dismiss the warning",
   "packages.workspace.none": "No working folder",
   "packages.workspace.none.hint": "Start the UI with <code>RAIL8_WORKSPACE</code> set to the folder that holds your packages, such as <code>RAIL8_WORKSPACE=$HOME/rail8-workspace npm run dev</code>.",
-  "packages.workspace.server": "This server has no working folder. Packages are edited in the UI that <code>npm run dev</code> runs over a folder of your own."
+  "packages.workspace.server": "This server has no working folder, so packages are not edited here. They are edited in the UI that a developer runs on their own computer, over a folder that holds the packages."
 }

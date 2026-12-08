@@ -49,6 +49,10 @@ the node admin port's rule:
 3. **A proxy elsewhere.** No certificate, another host, and `RAIL8_UI_TLS=off`: the network between the proxy and this
    listener must be protected another way.
 
+Give the UI a host name of its own. A browser keeps this server's cookies by host name, not by port, and sends them to
+every HTTPS service of that name. Serve nothing else on it: not another installation's UI, and not a development
+service. Each installation's UI has its own host name.
+
 ## Behind a proxy
 
 - Pass the path and the query exactly as the browser sent them, at the root of the origin. A proxy that rewrites

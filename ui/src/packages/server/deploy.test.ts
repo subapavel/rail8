@@ -55,7 +55,7 @@ describe('deployCommit', () => {
       return new Response(JSON.stringify({ package: 'orders', version: '1.0.0', repository: 'orders', commit: COMMIT, flows: [], added: [], swapped: [], removed: [], replaces: 'none' }));
     }) as typeof fetch;
     await deploy(send, new FakeTimer(), false, SESSION_MODE);
-    expect(headers).toEqual({ accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${SESSION}` });
+    expect(headers).toEqual({ accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${SESSION}`, 'accept-encoding': 'identity' });
   });
 
   test('in session mode rejects with the session\'s refusal, as the node did nothing', async () => {

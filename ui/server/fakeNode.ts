@@ -90,6 +90,8 @@ export interface Asked {
   status: number;
   headers: IncomingHttpHeaders;
   body: string;
+  /** The body's bytes as they arrived. */
+  bytes: Buffer;
 }
 
 /** Sends `method path` to `base` as it is written, with `headers` and `body`, and gives the whole answer. */
@@ -99,7 +101,10 @@ export function ask(base: string, method: string, path: string, headers: Outgoin
     const req = request({ host: url.hostname, port: url.port, method, path, headers, agent: false }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk: Buffer) => chunks.push(chunk));
-      res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+      res.on('end', () => {
+        const bytes = Buffer.concat(chunks);
+        done({ status: res.statusCode ?? 0, headers: res.headers, body: bytes.toString('utf8'), bytes });
+      });
       res.on('error', fail);
     });
     req.on('error', fail).end(body);

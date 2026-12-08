@@ -70,7 +70,7 @@ test("serves the node's screens under the page's policy, logs in with the cookie
 
   await menu.getByRole('menuitem', { name: 'Packages', exact: true }).click();
   await expect(shown(page).getByRole('heading', { name: 'No working folder', level: 2 })).toBeVisible();
-  await expect(shown(page).getByText(/This server has no working folder\./)).toBeVisible();
+  await expect(shown(page).getByText(/This server has no working folder, so packages are not edited here\./)).toBeVisible();
 
   await page.getByRole('button', { name: 'Log out', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Log in', level: 2 })).toBeVisible();
