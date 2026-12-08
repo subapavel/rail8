@@ -265,6 +265,47 @@ class VirtualTimeTest {
         assertEquals(List.of(T0, T0, T0, T0), asked, "asked before the one advance, the clock held while it moved");
     }
 
+    /**
+     * A run that waits on wall time ends between the driver's read of the case and its check of the world: the first read finds
+     * the case not settled, the check finds nothing moving any more because the run is over, and nothing is scheduled. The case
+     * settled all the same, at flow time 0.
+     */
+    @Test
+    void aRunThatEndsInWallTimeBeforeTheWorldIsCheckedSettlesTheCase() {
+        AtomicBoolean ended = new AtomicBoolean();
+        VirtualTime time = new VirtualTime(clock, timer, idle(), () -> {
+            ended.set(true);   // the run's wait ran out, and it ended, after the case was read
+            return false;
+        }, Duration.ofHours(1));
+
+        VirtualTime.Outcome outcome = time.settle(ended::get);
+
+        assertTrue(outcome.settled(), outcome.toString());
+        assertEquals(Duration.ZERO, outcome.flowTime(), outcome.toString());
+    }
+
+    /**
+     * The same with a task scheduled a second out, as a retry would be: the run is over before the clock moves, so the case
+     * settles where the clock stands and the task never runs.
+     */
+    @Test
+    void aRunThatEndsInWallTimeBeforeTheWorldIsCheckedKeepsTheClockWhereItStands() {
+        AtomicBoolean fired = new AtomicBoolean();
+        timer.schedule(Duration.ofSeconds(1), () -> fired.set(true));
+        AtomicBoolean ended = new AtomicBoolean();
+        VirtualTime time = new VirtualTime(clock, timer, idle(), () -> {
+            ended.set(true);
+            return false;
+        }, GUARD);
+
+        VirtualTime.Outcome outcome = time.settle(ended::get);
+
+        assertTrue(outcome.settled(), outcome.toString());
+        assertEquals(Duration.ZERO, outcome.flowTime(), outcome.toString());
+        assertFalse(fired.get());
+        assertEquals(T0, clock.instant());
+    }
+
     /** A world that never stops moving on without the clock: the wall guard ends the case, which says so; the clock never moved. */
     @Test
     @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
