@@ -502,7 +502,7 @@ export function Shell({ screens, start, find }: ShellProps) {
  */
 function Frame(props: ProLayoutProps) {
   const { token } = theme.useToken();
-  const { bgLayout, header, sider } = frameTokens(useRail8Mode());
+  const { bgLayout, sider } = frameTokens(useRail8Mode());
   return (
     <ProLayout
       {...props}
@@ -510,7 +510,7 @@ function Frame(props: ProLayoutProps) {
       token={{
         bgLayout,
         sider,
-        header: { ...header, heightLayoutHeader: HEADER_HEIGHT },
+        header: { heightLayoutHeader: HEADER_HEIGHT },
         pageContainer: {
           paddingBlockPageContainerContent: token.paddingLG,
           paddingInlinePageContainerContent: token.paddingLG,

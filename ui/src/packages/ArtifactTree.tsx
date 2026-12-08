@@ -206,7 +206,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
               onExpand: (open, row) => !filtering && toggle(row.key, open),
             }}
             columns={[
-              { title: t('packages.name'), key: 'name', width: used ? (previews ? '25%' : '40%') : undefined, ellipsis: { showTitle: false }, render: (_, row) => nameOfRow(row) },
+              { title: t('packages.name'), key: 'name', width: used ? (previews ? '20%' : '40%') : undefined, ellipsis: { showTitle: false }, render: (_, row) => nameOfRow(row) },
               {
                 title: t('packages.kind'),
                 key: 'kind',
@@ -225,7 +225,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
                     },
                   ]
                 : []),
-              ...(previews ? [{ title: t('packages.route'), key: 'route', width: '30%', render: (_: unknown, row: Row) => previewOf(row) }] : []),
+              ...(previews ? [{ title: t('packages.route'), key: 'route', width: '20%', render: (_: unknown, row: Row) => previewOf(row) }] : []),
               {
                 title: t('packages.change'),
                 key: 'change',
