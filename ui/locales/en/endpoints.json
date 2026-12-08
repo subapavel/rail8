@@ -45,7 +45,6 @@
   "endpoints.conflict.reload": "Reload",
   "endpoints.direction.in": "Receives",
   "endpoints.direction.out": "Sends",
-  "endpoints.field.about": "About {name}",
   "endpoints.field.default": "Default: {value}",
   "endpoints.field.json": "Written as JSON.",
   "endpoints.field.notJson": "is not JSON",

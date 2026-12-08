@@ -1,4 +1,5 @@
 {
+  "frame.about": "About {name}",
   "frame.access.denied": "Not allowed for this account",
   "frame.access.firstPassword": "Change the first password first",
   "frame.access.role": "Needs the role {roles}",

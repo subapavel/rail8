@@ -166,7 +166,7 @@ export function AuditList({ api, now = BROWSER_CLOCK, save = saveWithLink }: Aud
 
   const reading = exported.kind === 'reading';
   return (
-    <Page title={t('users.screen.audit')} content={t('audit.content')}>
+    <Page title={t('users.screen.audit')}>
       <Flex vertical gap="large">
         {exported.kind === 'too-many' && (
           <Alert

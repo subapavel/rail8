@@ -64,21 +64,23 @@ function deployRefused({ t }: Texts, state: PackageState | null): string | null 
   return null;
 }
 
-/** Discard changes…, disabled with `refused`, its reason, when that is not null. */
+/** Discard changes…, disabled with `refused`, its reason, when that is not null: the reason is its tooltip and its description. */
 function DiscardButton({ refused, onClick }: { refused: string | null; onClick: () => void }) {
   const reasonId = useId();
   const { t } = useText();
   return (
-    <Flex gap="small" align="center" wrap justify="flex-end">
+    <>
+      <Tooltip title={refused}>
+        <Button danger icon={<ActionIcon name="discard" />} disabled={refused !== null} aria-describedby={refused === null ? undefined : reasonId} onClick={onClick}>
+          {t('packages.discard.open')}
+        </Button>
+      </Tooltip>
       {refused !== null && (
-        <Typography.Text type="secondary" id={reasonId}>
+        <span hidden id={reasonId}>
           {refused}
-        </Typography.Text>
+        </span>
       )}
-      <Button danger icon={<ActionIcon name="discard" />} disabled={refused !== null} aria-describedby={refused === null ? undefined : reasonId} onClick={onClick}>
-        {t('packages.discard.open')}
-      </Button>
-    </Flex>
+    </>
   );
 }
 
@@ -178,20 +180,17 @@ export function PackageTab({ api, repository, now, open, writable, pane: first =
             {state.changes.length === 0 ? (
               <Empty description={t('packages.changes.none')} />
             ) : (
-              <Flex vertical gap="small">
-                {state.deployed.node === 'answered' && state.deployed.relation !== 'none' && <Typography.Text type="secondary">{t('packages.changes.neverDeployed')}</Typography.Text>}
-                <ChangesTable
-                  api={api}
-                  repository={repository}
-                  changes={state.changes}
-                  artifacts={state.artifacts}
-                  before={state.head?.id ?? null}
-                  after="work"
-                  onStale={refresh}
-                  label={t('packages.changes')}
-                  choice={{ picked: chosen.map((c) => c.path), onPick: setPicked }}
-                />
-              </Flex>
+              <ChangesTable
+                api={api}
+                repository={repository}
+                changes={state.changes}
+                artifacts={state.artifacts}
+                before={state.head?.id ?? null}
+                after="work"
+                onStale={refresh}
+                label={t('packages.changes')}
+                choice={{ picked: chosen.map((c) => c.path), onPick: setPicked }}
+              />
             )}
           </ProCard>,
         )}

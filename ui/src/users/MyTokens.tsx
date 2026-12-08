@@ -6,7 +6,7 @@ import { EmptyList } from '../EmptyList';
 import { useText } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
-import { Allowed, useMay, useMe } from '../SessionGate';
+import { Allowed, useMay } from '../SessionGate';
 import type { Token, Tokens, TokensApi } from './api';
 import { IssueTokenDialog } from './IssueTokenDialog';
 import { tokenColumns, TOKENS_PAGE_SIZE } from './tokenColumns';
@@ -26,7 +26,6 @@ export function MyTokens({ api }: { api: TokensApi }) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
   const refresh = useCallback(() => setAsked((n) => n + 1), []);
-  const me = useMe();
   const mayIssue = useMay('self.token-issue');
   const { notification } = App.useApp();
   const texts = useText();
@@ -96,10 +95,8 @@ export function MyTokens({ api }: { api: TokensApi }) {
     );
   }
 
-  const about = me === null ? t('users.mine.content') : t('users.mine.contentOf', { name: me.name });
-  const ceiling = shown.kind === 'read' ? ` ${t('users.ceiling.atMost', { days: shown.listed.maxDays })}.` : '';
   return (
-    <Page title={t('users.screen.myTokens')} content={`${about}${ceiling}`}>
+    <Page title={t('users.screen.myTokens')}>
       <Flex vertical gap="large">
         {refusal !== null && (
           <Alert type="error" showIcon closable={{ 'aria-label': t('users.dismiss') }} onClose={() => setRefusal(null)} title={t('users.token.notRevoked.one')} description={refusal} />

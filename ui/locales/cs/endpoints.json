@@ -45,7 +45,6 @@
   "endpoints.conflict.reload": "Znovu načíst",
   "endpoints.direction.in": "Přijímá",
   "endpoints.direction.out": "Odesílá",
-  "endpoints.field.about": "O poli {name}",
   "endpoints.field.default": "Výchozí: {value}",
   "endpoints.field.json": "Zapsáno jako JSON.",
   "endpoints.field.notJson": "není JSON",

@@ -52,7 +52,6 @@
   "mapping.new.description": "Описание",
   "mapping.new.description.hint": "{max, plural, one {Не более # символа.} few {Не более # символов.} many {Не более # символов.} other {Не более # символа.}}",
   "mapping.new.description.tooLong": "Используйте не более {max, number} символов; здесь их {length, number}.",
-  "mapping.new.intro": "Исходное и целевое сообщения выбираются на вкладке «Сигнатура» после создания.",
   "mapping.new.name": "Имя",
   "mapping.new.name.hint": "Имя файла маппинга в его папке.",
   "mapping.new.name.invalid": "Используйте буквы, цифры, «.», «_» и «-», не более 64 знаков, не начиная с «.».",

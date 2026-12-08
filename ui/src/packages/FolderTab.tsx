@@ -52,7 +52,6 @@ export function FolderTab({ folder, writable, open }: { folder: string; writable
   return (
     <Page
       title={folder}
-      content={t('packages.folder.content')}
       extra={
         <Button icon={<ReloadOutlined aria-hidden />} onClick={refresh}>
           {t('packages.refresh')}

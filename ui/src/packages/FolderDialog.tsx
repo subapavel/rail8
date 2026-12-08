@@ -1,5 +1,6 @@
 import { Alert, Form, Input, Space } from 'antd';
 import { useEffect, useId, useState } from 'react';
+import { helpTip } from '../HelpTip';
 import { useText } from '../language';
 import { MountedModal } from '../MountedModal';
 import { ReadSpinner } from '../ReadSpinner';
@@ -92,14 +93,21 @@ export function FolderDialog({ api, repository, of, namespaces, onState, onWritt
   const field = (id: string, label: string, value: string, change: (value: string) => void, error: string | undefined, hint: string, area = false) => {
     const Control = area ? Input.TextArea : Input;
     return (
-      <Form.Item label={label} htmlFor={id} required={id === ids.name} validateStatus={error ? 'error' : undefined} help={<span id={`${id}-help`}>{error ?? hint}</span>}>
+      <Form.Item
+        label={label}
+        htmlFor={id}
+        required={id === ids.name}
+        tooltip={helpTip(texts, label, hint)}
+        validateStatus={error ? 'error' : undefined}
+        help={error && <span id={`${id}-help`}>{error}</span>}
+      >
         {id === ids.name ? (
           <Space.Compact block>
             <Space.Addon>{`${[repository, under].filter((part) => part !== '').join('/')}/`}</Space.Addon>
-            <Input id={id} aria-label={label} aria-required aria-invalid={!!error} aria-describedby={`${id}-help`} value={value} onChange={(event) => change(event.target.value)} />
+            <Input id={id} aria-label={label} aria-required aria-invalid={!!error} aria-describedby={error ? `${id}-help` : undefined} value={value} onChange={(event) => change(event.target.value)} />
           </Space.Compact>
         ) : (
-          <Control id={id} aria-label={label} aria-invalid={!!error} aria-describedby={`${id}-help`} value={value} onChange={(event) => change(event.target.value)} />
+          <Control id={id} aria-label={label} aria-invalid={!!error} aria-describedby={error ? `${id}-help` : undefined} value={value} onChange={(event) => change(event.target.value)} />
         )}
       </Form.Item>
     );
@@ -115,7 +123,6 @@ export function FolderDialog({ api, repository, of, namespaces, onState, onWritt
       okButtonProps={{ 'aria-label': editing ? t('packages.folderDialog.save') : t('packages.folderDialog.create'), form: ids.form, htmlType: 'submit', disabled: pending || typeof read !== 'object' || 'failed' in read }}
       cancelButtonProps={{ disabled: pending }}
     >
-      <p>{t('packages.folderDialog.intro')}</p>
       {failure !== null && <Alert type="error" showIcon title={t('packages.folderDialog.failed')} description={failure} />}
       {read === 'reading' ? (
         <ReadSpinner label={t('packages.folderDialog.reading')} />

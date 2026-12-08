@@ -1,5 +1,6 @@
 import { Alert, Button, Flex, Form, Input, Typography } from 'antd';
 import { useId, useState } from 'react';
+import { helpTip } from '../HelpTip';
 import { useText } from '../language';
 import { MountedModal } from '../MountedModal';
 import { PackagesError, type PackagesApi } from './api';
@@ -33,7 +34,7 @@ export function NewPackageDialog({ api, taken, onPackage, onMade, onClose }: New
   const [shown, setShown] = useState<Shown>({ kind: 'asking' });
   const ids = useId();
   const texts = useText();
-  const { t, rich } = texts;
+  const { t } = texts;
   const making = shown.kind === 'making';
   // the title as written: without the spaces at its ends, which the author may type on the way
   const trimmed = title.trim();
@@ -92,8 +93,6 @@ export function NewPackageDialog({ api, taken, onPackage, onMade, onClose }: New
       ]}
     >
       <Flex vertical gap="middle">
-        <Typography.Text>{rich('packages.new.intro', { code: (chunks) => <code>{chunks}</code> })}</Typography.Text>
-        <Alert type="info" showIcon title={t('packages.new.noRemote')} description={t('packages.new.noRemote.description')} />
         {shown.kind === 'refused' && (
           <Alert
             type="error"
@@ -120,10 +119,19 @@ export function NewPackageDialog({ api, taken, onPackage, onMade, onClose }: New
             required
             style={{ marginBottom: 0 }}
             validateStatus={titleError !== null && 'error' in titleError ? 'error' : undefined}
-            help={titleError !== null && 'error' in titleError ? refusedIn(texts, titleError) : t('packages.new.title.help')}
+            tooltip={helpTip(
+              texts,
+              t('packages.new.title'),
+              <Flex vertical gap="small">
+                <span>{t('packages.new.title.help')}</span>
+                <span>{t('packages.new.noRemote.description')}</span>
+              </Flex>,
+            )}
+            help={titleError !== null && 'error' in titleError ? refusedIn(texts, titleError) : undefined}
           >
             <Input
               id={`${ids}-title`}
+              aria-label={t('packages.new.title')}
               autoFocus
               disabled={making}
               autoComplete="off"

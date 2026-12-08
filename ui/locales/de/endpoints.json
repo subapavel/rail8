@@ -45,7 +45,6 @@
   "endpoints.conflict.reload": "Neu laden",
   "endpoints.direction.in": "Empfängt",
   "endpoints.direction.out": "Sendet",
-  "endpoints.field.about": "Über {name}",
   "endpoints.field.default": "Standard: {value}",
   "endpoints.field.json": "Als JSON geschrieben.",
   "endpoints.field.notJson": "ist kein JSON",

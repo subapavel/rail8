@@ -1,4 +1,5 @@
 {
+  "frame.about": "Справка: {name}",
   "frame.access.denied": "Для этой учётной записи не разрешено",
   "frame.access.firstPassword": "Сначала смените первый пароль",
   "frame.access.role": "Нужна роль {roles}",

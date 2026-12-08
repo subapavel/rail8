@@ -1,6 +1,7 @@
 import { ProTable } from '@ant-design/pro-components';
 import { Alert, App, Button, Checkbox, Descriptions, Flex, Form, Input, Radio, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { helpTip } from '../HelpTip';
 import { instant, msg, say, useText, type Message, type Texts } from '../language';
 import { MountedModal } from '../MountedModal';
 import { Page } from '../Page';
@@ -236,7 +237,7 @@ export function UserList({ api, tokens }: { api: UsersApi; tokens: TokensApi }) 
   }
 
   return (
-    <Page title={t('users.screen.users')} content={t('users.content')}>
+    <Page title={t('users.screen.users')}>
       <Flex vertical gap="large">
         {me?.emergencyKey === true && (
           <Alert
@@ -428,7 +429,8 @@ const NAME = /^[a-z][a-z0-9._-]{1,63}$/;
 
 /** New user: a name, a person or a technical account, and roles; a person's first password then shows once. */
 function CreateDialog({ api, onClose }: { api: UsersApi; onClose: () => void }) {
-  const { t } = useText();
+  const texts = useText();
+  const { t } = texts;
   const [name, setName] = useState('');
   const [kind, setKind] = useState<Kind>('person');
   const [roles, setRoles] = useState<Role[]>([]);
@@ -490,10 +492,11 @@ function CreateDialog({ api, onClose }: { api: UsersApi; onClose: () => void }) 
             label={t('users.name')}
             htmlFor="rail8-new-user-name"
             required
+            tooltip={helpTip(texts, t('users.name'), t('users.name.help', { min: 2, max: 64 }))}
             validateStatus={name === '' || valid ? undefined : 'error'}
-            help={t('users.name.help', { min: 2, max: 64 })}
+            help={name === '' || valid ? undefined : t('users.name.help', { min: 2, max: 64 })}
           >
-            <Input id="rail8-new-user-name" value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
+            <Input id="rail8-new-user-name" aria-label={t('users.name')} value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
           </Form.Item>
           <Form.Item label={t('users.kind')}>
             <Radio.Group
@@ -506,7 +509,7 @@ function CreateDialog({ api, onClose }: { api: UsersApi; onClose: () => void }) 
               ]}
             />
           </Form.Item>
-          <Form.Item label={t('users.roles')} style={{ marginBottom: 0 }}>
+          <Form.Item label={t('users.roles')} tooltip={helpTip(texts, t('users.roles'), t('users.roles.hint'))} style={{ marginBottom: 0 }}>
             <RoleChoices value={kind === 'technical' ? roles.filter((r) => r !== 'administrator') : roles} onChange={setRoles} kind={kind} />
           </Form.Item>
         </Form>
@@ -520,7 +523,8 @@ function CreateDialog({ api, onClose }: { api: UsersApi; onClose: () => void }) 
  * caller gives themselves is recorded as their own, which the dialog says for the message bodies role.
  */
 function RolesDialog({ api, user, self, onClose }: { api: UsersApi; user: User; self: boolean; onClose: (changed: string | null) => void }) {
-  const { t, intl } = useText();
+  const texts = useText();
+  const { t, intl } = texts;
   const held = user.roles.map((g) => g.role);
   const [roles, setRoles] = useState<Role[]>(held);
   const [sending, setSending] = useState(false);
@@ -565,8 +569,11 @@ function RolesDialog({ api, user, self, onClose }: { api: UsersApi; user: User; 
     >
       <Flex vertical gap="middle">
         {refused !== null && <Alert type="error" showIcon title={t('users.roles.failed')} description={refused} />}
-        <Typography.Text type="secondary">{t('users.roles.hint')}</Typography.Text>
-        <RoleChoices value={roles} onChange={setRoles} kind={user.kind} />
+        <Form layout="vertical">
+          <Form.Item label={t('users.roles')} tooltip={helpTip(texts, t('users.roles'), t('users.roles.hint'))} style={{ marginBottom: 0 }}>
+            <RoleChoices value={roles} onChange={setRoles} kind={user.kind} />
+          </Form.Item>
+        </Form>
         {ownBodies && (
           <Alert
             type="info"

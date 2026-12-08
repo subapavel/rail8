@@ -52,7 +52,6 @@
   "mapping.new.description": "Beschreibung",
   "mapping.new.description.hint": "{max, plural, one {Höchstens # Zeichen.} other {Höchstens # Zeichen.}}",
   "mapping.new.description.tooLong": "Verwenden Sie höchstens {max, number} Zeichen; dieser Text hat {length, number}.",
-  "mapping.new.intro": "Seine Quell- und Zielnachrichten wählen Sie auf dem Reiter Signatur, sobald es angelegt ist.",
   "mapping.new.name": "Name",
   "mapping.new.name.hint": "Der Dateiname des Mappings in seinem Ordner.",
   "mapping.new.name.invalid": "Verwenden Sie Buchstaben, Ziffern, „.“, „_“ und „-“, höchstens 64, nicht mit „.“ am Anfang.",
