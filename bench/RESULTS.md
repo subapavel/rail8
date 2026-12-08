@@ -1,5 +1,33 @@
 # Bench results — Phase 2 (P2-08), Phase 1 (gate P1-10, P1-01, P1-02) and Phase 0 (gate, spikes, baselines)
 
+## The feed of message history to ClickHouse, rerun with the feed's second index — PostgreSQL 16.15 native, cloud VM, 4 vCPU
+
+Date 2026-12-08, commit 6536cad with a clean tree. The feed now also builds `messages_untxed`, a partial index over the key of
+the rows without `tx`, which every insert checks the condition of. The same scenario and command as below, on Postgres 16.15
+(17 was not installable on this machine):
+
+| state | msg/s, median (spread) | p50 ms, median (spread) | p99 ms, median (spread) | against off: msg/s / p50 / p99 |
+|---|---|---|---|---|
+| off | 2 199 (11.6 %) | 27.57 (11.8 %) | 60.08 (17.6 %) | |
+| healthy | 2 140 (2.4 %) | 28.08 (3.6 %) | 68.79 (5.0 %) | −2.7 % / +1.9 % / +14.5 % |
+| refused | 2 150 (11.1 %) | 28.30 (11.9 %) | 62.15 (17.2 %) | −2.2 % / +2.6 % / +3.4 % |
+| silent | 2 082 (3.2 %) | 29.08 (3.0 %) | 66.64 (5.7 %) | −5.3 % / +5.5 % / +10.9 % |
+| 2 M waiting | 2 015 (15.8 %) | 28.23 (18.7 %) | 68.98 (17.2 %) | −8.4 % / +2.4 % / +14.8 % |
+
+The 2 000 000 waiting rows shipped in 199.3 to 200.4 s. Every state is within the gate. The bench's database is kept from run to
+run, so once a feed has run the off runs too have both of the feed's indexes: this table does not show what the index costs an
+insert. That was measured on its own: the http `ack` at c=64 with the feed off, `messages_untxed` present against dropped
+(`messages_tx` present in both), eight rounds alternating which went first.
+
+| `messages_untxed` | msg/s, median (spread) | p50 ms, median (spread) | p99 ms, median (spread) |
+|---|---|---|---|
+| dropped | 2 141 (27.2 %) | 28.25 (38.0 %) | 63.38 (20.1 %) |
+| present | 2 162 (26.4 %) | 27.75 (23.4 %) | 67.47 (73.0 %) |
+
+Present against dropped: msg/s +1.0 %, p50 −1.8 %, p99 +6.5 %. Round by round the index came out ahead on p99 in four rounds of
+eight and on msg/s in five, and one round slowed both states alike (1 643 and 1 722 msg/s): no cost shows above the noise. The
+rows a node inserts carry `tx`, so none of them enters the index; an insert only evaluates its condition.
+
 ## The feed of message history to ClickHouse: the node bench's feed scenario — PostgreSQL 17.12 native, cloud VM, 4 vCPU
 
 Date 2026-12-08, commit 7fa230e with a clean tree. The http `ack` at c=64, 20 000 messages after 1 000 warm-up, its node's feed
