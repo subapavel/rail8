@@ -203,7 +203,7 @@ describe('the Packages screen', () => {
 
     await expect.element(page.getByRole('heading', { level: 2, name: 'No working folder' })).toBeVisible();
     await expect.element(page.getByText(/This server has no working folder, so packages are not edited here\. They are edited in the UI that a developer runs on their own computer/)).toBeVisible();
-    await expect.element(page.getByText('npm run dev', { exact: true })).toBeVisible();
+    expect(page.getByText(/npm run dev/).elements()).toEqual([]);
     expect(page.getByRole('alert').elements()).toEqual([]);
     expect(page.getByRole('button', { name: 'New package' }).elements()).toEqual([]);
   });
