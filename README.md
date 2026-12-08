@@ -12,6 +12,7 @@ DLQ and a Postgres work queue). What is built and what is planned is in
 
 To send a message through a local node now: `docs/QUICKSTART.md` (Docker Compose, the demo package, the admin API).
 To write an adapter and run it with the UI: `docs/ADAPTERS.md`.
+To serve the UI to the people of an installation: `docs/UI-SERVER.md`.
 
 Where to look:
 

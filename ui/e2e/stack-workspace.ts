@@ -23,3 +23,12 @@ export const deployPort = uiPort(process.env.RAIL8_UI_PORT) + 1;
  * person logs in, and every call carries their own session.
  */
 export const sessionPort = uiPort(process.env.RAIL8_UI_PORT) + 2;
+
+/**
+ * The port of the UI's server outside development, three after the port of the other scenarios' server. It is started
+ * as an operator starts it, through bin/rail8-ui over HTTPS, with no working folder.
+ */
+export const servedPort = uiPort(process.env.RAIL8_UI_PORT) + 3;
+
+/** The folder of the certificate and key that the UI's server outside development is started with, made as it starts. */
+export const servedCertificates = join(tmpdir(), 'rail8-stack-served');
