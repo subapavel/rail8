@@ -26,6 +26,12 @@
         <targetPath>db/migration</targetPath>
         <includes><include>V*.sql</include></includes>
       </resource>
+      <!-- deploy/clickhouse likewise: the node applies the ClickHouse schema from the classpath -->
+      <resource>
+        <directory>${project.basedir}/../../deploy/clickhouse</directory>
+        <targetPath>clickhouse</targetPath>
+        <includes><include>V*.sql</include></includes>
+      </resource>
     </resources>
     <plugins>
       <plugin>
