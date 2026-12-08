@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Rail8Theme } from '../../theme';
 import { FlowCanvas } from './FlowCanvas';
+import { stepIcon } from './stepIcons';
 import { view } from './view';
 import { chooseLanguage, textsIn } from '../../language';
 import { opened } from '../../motion-test';
@@ -47,6 +48,51 @@ processes:
     expect(rangeChanged).toHaveBeenLastCalledWith(expect.objectContaining({ list: ['processes', 'prepare', 'steps'], startIndex: 0, endIndex: 1 }));
     await button('Add a step: First step of the process prepare').click();
     expect(insert).toHaveBeenCalledWith(['processes', 'prepare', 'steps', 0]);
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+});
+
+it('draws a step\u2019s own icon in its tile, at the tile\u2019s size and in its colour', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const flow = view(`schemaVersion: 1
+kind: flow
+title: Orders
+id: orders
+from: { endpoint: orders-in }
+steps:
+  - type: filter
+    id: a00001
+    when: /order
+  - type: sample-plugin-step
+    id: a00002
+`, { endpoints: [], steps: [], flows: [] }, en);
+  const tile = (type: string) => host.querySelector<HTMLElement>(`.flow-tile[data-type="${type}"]`)!;
+  const icon = (type: string) => tile(type).querySelector<SVGElement>('.flow-step-icon svg')!;
+  // The icon of a step of `type` as the browser writes it back, to compare with what a tile holds.
+  const drawn = (type: string) => {
+    const holder = document.createElement('span');
+    holder.innerHTML = stepIcon(type);
+    return holder.firstElementChild!.outerHTML;
+  };
+  try {
+    root.render(<Rail8Theme>{() => <ReactFlowProvider>
+      <div style={{ width: '1000px', height: '600px' }}><FlowCanvas view={flow} selected={null} onSelect={vi.fn()} /></div>
+    </ReactFlowProvider>}</Rail8Theme>);
+    await expect.element(page.getByRole('button', { name: /^Inspect/ }).first()).toBeVisible();
+    expect(icon('filter').outerHTML).toBe(drawn('filter'));
+    expect(icon('sample-plugin-step').outerHTML).toBe(drawn('sample-plugin-step'));
+    expect(drawn('filter')).not.toBe(drawn('sample-plugin-step'));
+    for (const type of ['filter', 'sample-plugin-step']) {
+      const style = getComputedStyle(icon(type));
+      expect([style.width, style.height], type).toEqual(['26px', '26px']);
+      expect(style.stroke, type).toBe(getComputedStyle(tile(type)).color);
+      expect(icon(type).parentElement!.getAttribute('aria-hidden'), type).toBe('true');
+    }
+    expect(getComputedStyle(tile('filter')).color).not.toBe(getComputedStyle(tile('sample-plugin-step')).color);
   } finally {
     root.unmount();
     host.remove();

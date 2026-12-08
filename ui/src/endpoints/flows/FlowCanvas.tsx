@@ -1,7 +1,7 @@
 import {
-  AimOutlined, ApiOutlined, ApartmentOutlined, BranchesOutlined, CodeOutlined, DeleteOutlined, DownOutlined, EditOutlined, EllipsisOutlined,
-  ExclamationCircleOutlined, ExportOutlined, FileProtectOutlined, FilterOutlined, FlagOutlined, ImportOutlined, KeyOutlined,
-  LockOutlined, PartitionOutlined, PlusCircleOutlined, PlusOutlined, RightOutlined, StopOutlined, SwapOutlined, WarningOutlined, ZoomInOutlined, ZoomOutOutlined,
+  AimOutlined, ApiOutlined, ApartmentOutlined, DeleteOutlined, DownOutlined, EditOutlined, EllipsisOutlined,
+  ExclamationCircleOutlined, FlagOutlined, ImportOutlined,
+  LockOutlined, PlusCircleOutlined, PlusOutlined, RightOutlined, StopOutlined, WarningOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
 import {
   Background, BaseEdge, EdgeLabelRenderer, getBezierPath, getViewportForBounds, Handle, MarkerType, NodeResizeControl, Panel,
@@ -15,6 +15,7 @@ import { canvasGraph, canvasStructure, FLOW_FRAME, TILE, type CanvasEdge, type C
 import { simulationRange, type SimulationRange } from './simulationRange';
 import type { FlowEdge, FlowNode, FlowProblem, FlowView, Path } from './types';
 import { insertPlace } from './ops';
+import { stepIcon } from './stepIcons';
 import { pointer } from './view';
 import './FlowCanvas.css';
 
@@ -40,12 +41,6 @@ export interface FlowCanvasProps {
 const flowTitle = (value: unknown) => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
 
 export const selectionOf = (node: FlowNode) => node.kind === 'lane' ? node.id : pointer(node.path);
-
-const icons: Record<string, typeof CodeOutlined> = {
-  route: BranchesOutlined, split: PartitionOutlined, process: ApartmentOutlined, filter: FilterOutlined,
-  extractKey: KeyOutlined, mapping: SwapOutlined, xslt: SwapOutlined, xsd: FileProtectOutlined, to: ExportOutlined,
-  destination: ExportOutlined, end: StopOutlined,
-};
 
 type Station = Node<{
   item: CanvasItem; vertical: boolean; active: boolean; problems: FlowProblem[]; select: () => void; change?: 'added' | 'changed';
@@ -106,7 +101,6 @@ const StationNode = memo(function StationNode({ data }: NodeProps<Station>) {
   const system = item.role === 'sender' || item.role === 'receiver';
   const error = problems.some(p => !p.warning);
   const type = original.type ?? original.kind;
-  const Glyph = icons[type] ?? CodeOutlined;
   const marks = <span className="flow-station-marks">
     {problems.length > 0 && (error ? <ExclamationCircleOutlined className="error" title={problems.map(p => p.message).join('\n')} />
       : <WarningOutlined className="warning" title={problems.map(p => p.message).join('\n')} />)}
@@ -128,7 +122,7 @@ const StationNode = memo(function StationNode({ data }: NodeProps<Station>) {
       {marks}
     </Button> : <Button className="flow-tile" data-type={type} data-change={change} aria-pressed={active} aria-label={t('flows.canvas.inspect', { label: item.label })}
       title={[item.label, original.detail, ...(original.rows ?? [])].filter(Boolean).join('\n')} onClick={select}>
-      <Glyph aria-hidden /><span className="flow-caption">{item.label}</span>{marks}
+      <span aria-hidden className="flow-step-icon" dangerouslySetInnerHTML={{ __html: stepIcon(type) }} /><span className="flow-caption">{item.label}</span>{marks}
     </Button>}
   </div>;
 });
