@@ -14,3 +14,6 @@ __pycache__/
 
 # the website built locally by ci/site_build.py (BRAND-6)
 /_site/
+
+# the pictures of the UI's screens: taken by `npm run pictures`, kept only in their current version on the branch `pictures`
+/docs/ui/frame/

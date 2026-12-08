@@ -282,19 +282,23 @@ colours from tokens only, so it needs nothing of its own for the dark theme.
 
 `npm run pictures` in `ui/` takes each scene of the frame over fake data, at 1440×900 and 1920×1080, in both themes,
 into `docs/ui/frame/`; `npm run pictures -- --pro` also takes the matching pages of the Pro demo into
-`docs/ui/frame/pro/`. A change to a screen adds its scene to the script and its pictures to the pull request.
+`docs/ui/frame/pro/`. git ignores that folder: no picture of a screen is committed to `main`, so only the current
+version of each picture is kept. The current set is the branch `pictures`, which holds one commit and is written over
+after a merge that changes a screen; the table below links to it. A change to a screen adds its scene to the script and
+shows its pictures in the pull request: the session pushes them as one commit to a branch of its own,
+`pictures-<the pull request's branch>`, links them from the pull request, and the branch is removed after the merge.
 
 | Scene | Rail8 | Ant Design Pro |
 | --- | --- | --- |
-| Home | ![](ui/frame/home-1440x900-light.png) | ![](ui/frame/pro/workplace-1440x900-light.png) |
-| List page | ![](ui/frame/packages-1440x900-light.png) | ![](ui/frame/pro/table-list-1440x900-light.png) |
-| List page, searched | ![](ui/frame/packages-search-1440x900-light.png) | ![](ui/frame/pro/table-list-1440x900-light.png) |
-| List page, empty | ![](ui/frame/packages-empty-1440x900-light.png) | none |
-| List page, dark | ![](ui/frame/packages-1440x900-dark.png) | ![](ui/frame/pro/table-list-1440x900-dark.png) |
-| List page with a search form | ![](ui/frame/messages-1440x900-light.png) | ![](ui/frame/pro/table-list-1440x900-light.png) |
-| Detail page | ![](ui/frame/package-changes-1440x900-light.png) | ![](ui/frame/pro/profile-advanced-1440x900-light.png) |
-| Detail page with cards only | ![](ui/frame/message-1440x900-light.png) | ![](ui/frame/pro/profile-advanced-1440x900-light.png) |
-| Detail page, dark | ![](ui/frame/package-artifacts-1440x900-dark.png) | ![](ui/frame/pro/profile-advanced-1440x900-dark.png) |
-| Collapsed menu | ![](ui/frame/menu-collapsed-1440x900-light.png) | ![](ui/frame/pro/profile-advanced-collapsed-1440x900-light.png) |
-| Canvas | ![](ui/frame/canvas-1440x900-light.png) | none |
-| Quick open | ![](ui/frame/quick-open-1440x900-light.png) | none |
+| Home | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/home-1440x900-light.png) | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/pro/workplace-1440x900-light.png) |
+| List page | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/packages-1440x900-light.png) | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/pro/table-list-1440x900-light.png) |
+| List page, searched | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/packages-search-1440x900-light.png) | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/pro/table-list-1440x900-light.png) |
+| List page, empty | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/packages-empty-1440x900-light.png) | none |
+| List page, dark | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/packages-1440x900-dark.png) | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/pro/table-list-1440x900-dark.png) |
+| List page with a search form | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/messages-1440x900-light.png) | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/pro/table-list-1440x900-light.png) |
+| Detail page | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/package-changes-1440x900-light.png) | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/pro/profile-advanced-1440x900-light.png) |
+| Detail page with cards only | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/message-1440x900-light.png) | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/pro/profile-advanced-1440x900-light.png) |
+| Detail page, dark | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/package-artifacts-1440x900-dark.png) | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/pro/profile-advanced-1440x900-dark.png) |
+| Collapsed menu | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/menu-collapsed-1440x900-light.png) | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/pro/profile-advanced-collapsed-1440x900-light.png) |
+| Canvas | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/canvas-1440x900-light.png) | none |
+| Quick open | ![](https://raw.githubusercontent.com/subapavel/rail8/pictures/docs/ui/frame/quick-open-1440x900-light.png) | none |
