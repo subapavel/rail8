@@ -319,7 +319,10 @@ If the node does not start after a pull, the database volume may be from an olde
 removes this stack's database and the node's git cache; start again from `docker compose up`, then deploy the demo again.
 Until the first production run the database is working state, and a schema change may need this rebuild. For example,
 the schema change that adds the counts by status (V37) stops the start with `messages has no index messages_arrivals`
-when an earlier start broke off in it.
+when an earlier start broke off in it. And the schema change that renames the partner to the party (V47) stops the start with
+`the configuration holds parties stored under the kind partner, whose bindings name it: rebuild the database` when the
+database holds a party: from the repository root run `docker compose down -v`, then `docker compose up -d --build`, and
+deploy the demo again.
 
 A package deployed by an older checkout can be listed FAILED after a pull when its endpoint files name an option the node
 no longer takes. For example, an `http` in endpoint now names its `address` (`/in`, served at `localhost:8080/http/in`),

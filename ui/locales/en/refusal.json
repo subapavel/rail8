@@ -101,7 +101,7 @@
   "refusal.package-other-repository": "Package {package} is deployed from the repository {recorded}, not {repository}.",
   "refusal.package-tree-refused": "The files of {repository} at {commit} are refused.",
   "refusal.package-unreadable": "The package of {repository} at {commit} cannot be read.",
-  "refusal.partner-in-use": "Systems still belong to this party: move or remove them first.",
+  "refusal.party-in-use": "Systems still belong to this party: move or remove them first.",
   "refusal.password-change-required": "Change your first password before {action}.",
   "refusal.password-contains-name": "A password must not contain your name.",
   "refusal.password-length": "A password has {min} to {max} characters.",

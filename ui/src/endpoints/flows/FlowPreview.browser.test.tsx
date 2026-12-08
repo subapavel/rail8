@@ -55,8 +55,8 @@ steps:
 `;
 
 const SYSTEMS = [
-  { key: 'billing', name: 'Billing', partner: null, connections: [{ key: 'billing/sftp', name: 'SFTP outbox', adapter: 'sftp' }] },
-  { key: 'acme/erp', name: 'ACME ERP', partner: { key: 'acme', name: 'ACME Corporation' }, connections: [{ key: 'acme/erp/rest', name: 'REST API', adapter: 'http' }] },
+  { key: 'billing', name: 'Billing', party: null, connections: [{ key: 'billing/sftp', name: 'SFTP outbox', adapter: 'sftp' }] },
+  { key: 'acme/erp', name: 'ACME ERP', party: { key: 'acme', name: 'ACME Corporation' }, connections: [{ key: 'acme/erp/rest', name: 'REST API', adapter: 'http' }] },
 ];
 
 /** Where the node takes requests, as far as it names its adapters: the platform's, and `mail`, which gives no title. */

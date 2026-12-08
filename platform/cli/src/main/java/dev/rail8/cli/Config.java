@@ -31,9 +31,9 @@ import java.util.stream.Stream;
  * reached, 2 on a usage error, nothing sent then. It never fills in an expected state, a confirmation or a digest: the caller
  * gives each as the node answered it.
  * <ul>
- *   <li>{@code get connection|partner|system <key>}: the object as the node reads it, with its {@code etag} and {@code run};</li>
- *   <li>{@code list connection|partner|system [--prefix p]}: every object of the kind by key, page by page, one line each,
- *       {@code name (key)}, and a system's partner after a dash; the pages before a refusal are printed;</li>
+ *   <li>{@code get connection|party|system <key>}: the object as the node reads it, with its {@code etag} and {@code run};</li>
+ *   <li>{@code list connection|party|system [--prefix p]}: every object of the kind by key, page by page, one line each,
+ *       {@code name (key)}, and a system's party after a dash; the pages before a refusal are printed;</li>
  *   <li>{@code export <dir> [--kind k] [--prefix p]}: the files of what is in force, one per object at its path under
  *       {@code <dir>}, each written over a file at that path; prints the paths, and exits 1 when the node refused a body;</li>
  *   <li>{@code import <dir> [--kind k] [--prefix p] (--check | --expect <sha256> [--note text])}: the {@code .yaml} files under
@@ -44,6 +44,7 @@ import java.util.stream.Stream;
  *       object;</li>
  *   <li>{@code mocks allow|refuse --expect <true|false> [--confirm <digest>]}: the switch of mocks.</li>
  * </ul>
+ * The kind {@code partner}, as a word or as {@code --kind}, is a usage error saying to write {@code party}.
  */
 final class Config {
 
@@ -57,8 +58,8 @@ final class Config {
      * answers a next page forever is left there.
      */
     static final int MAX_LIST_PAGES = 1_000;
-    private static final Set<String> KINDS = Set.of("connection", "partner", "system");
-    /** The kinds an activation takes: a partner has none. */
+    private static final Set<String> KINDS = Set.of("connection", "party", "system");
+    /** The kinds an activation takes: a party has none. */
     private static final Set<String> ACTIVATED = Set.of("connection", "system");
 
     private Config() {}
@@ -125,19 +126,30 @@ final class Config {
         };
     }
 
-    /** An object of the configuration as the command names it: its kind, {@code connection}, {@code partner} or {@code system}, and its key. */
+    /** An object of the configuration as the command names it: its kind, {@code connection}, {@code party} or {@code system}, and its key. */
     private record Ref(String kind, String key) { }
 
     private static Ref ref(String command, Arguments a, Set<String> kinds) {
+        if (!a.words().isEmpty()) renamed(command, a.words().getFirst());
         if (a.words().size() != 2 || !kinds.contains(a.words().getFirst())) {
             throw new Cli.Usage(command + ": " + String.join(" or ", kinds.stream().sorted().toList()) + ", then a key");
         }
         return new Ref(a.words().get(0), a.words().get(1));
     }
 
-    /** {@code /admin/config/<kind>s/<key>}, each character of the key outside letters, digits, {@code -._~/} percent-encoded. */
+    /** The usage error of the kind {@code partner}, which is {@code party} now; nothing for another word. */
+    private static void renamed(String command, String kind) {
+        if (kind.equals("partner")) throw new Cli.Usage(command + ": write party, not partner");
+    }
+
+    /** {@code /admin/config/<kinds>}: {@code connections}, {@code parties} or {@code systems}. */
+    private static String kindPath(String kind) {
+        return "/admin/config/" + (kind.equals("party") ? "parties" : kind + "s");
+    }
+
+    /** {@code /admin/config/<kinds>/<key>}, each character of the key outside letters, digits, {@code -._~/} percent-encoded. */
     private static String objectPath(Ref ref) {
-        StringBuilder path = new StringBuilder("/admin/config/").append(ref.kind()).append("s/");
+        StringBuilder path = new StringBuilder(kindPath(ref.kind())).append('/');
         for (byte b : ref.key().getBytes(StandardCharsets.UTF_8)) {
             char c = (char) (b & 0xff);
             if (c < 0x80 && (Character.isLetterOrDigit(c) || "-._~/".indexOf(c) >= 0)) path.append(c);
@@ -166,8 +178,9 @@ final class Config {
                 words.add(arg);
             }
         }
+        if (values.containsKey("--kind")) renamed(command, values.get("--kind"));
         if (values.containsKey("--kind") && !KINDS.contains(values.get("--kind"))) {
-            throw new Cli.Usage(command + ": --kind is connection, partner or system, was '" + values.get("--kind") + "'");
+            throw new Cli.Usage(command + ": --kind is connection, party or system, was '" + values.get("--kind") + "'");
         }
         return new Arguments(List.copyOf(words), Map.copyOf(values), Set.copyOf(given));
     }
@@ -224,9 +237,10 @@ final class Config {
     // ---------------------------------------------------------------------------------------------------------------- list
 
     private static int list(String command, Arguments a, Map<String, String> env, PrintStream out, PrintStream err) {
-        if (a.words().size() != 1 || !KINDS.contains(a.words().getFirst())) throw new Cli.Usage(command + ": connection, partner or system");
+        if (!a.words().isEmpty()) renamed(command, a.words().getFirst());
+        if (a.words().size() != 1 || !KINDS.contains(a.words().getFirst())) throw new Cli.Usage(command + ": connection, party or system");
         Optional<String> token = AdminApi.token(command, env);
-        String path = "/admin/config/" + a.words().getFirst() + "s";
+        String path = kindPath(a.words().getFirst());
         Optional<String> after = Optional.empty();
         for (int pages = 0; pages < MAX_LIST_PAGES; pages++) {
             List<String> query = new ArrayList<>();
@@ -251,12 +265,12 @@ final class Config {
         return 1;
     }
 
-    /** One object of a list: {@code name (key)}, and a system's partner by its name after a dash. */
+    /** One object of a list: {@code name (key)}, and a system's party by its name after a dash. */
     private static String line(JsonObject item) {
         String key = item.getString("key");
         String name = item.getString("name");
         StringBuilder line = new StringBuilder(name == null ? "(" + key + ")" : name + " (" + key + ")");
-        if (item.getValue("partner") instanceof JsonObject partner) line.append(" — ").append(partner.getString("name"));
+        if (item.getValue("party") instanceof JsonObject partner) line.append(" — ").append(partner.getString("name"));
         return line.toString();
     }
 

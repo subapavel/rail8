@@ -27,7 +27,7 @@ const FILES = { flow: { id: 'demo/sftp-invoice', title: 'Invoice files' }, packa
  */
 const DEMO: SystemList = {
   environment: 'dev',
-  partners: [
+  parties: [
     { key: 'acme', name: 'ACME Corporation', description: 'Our domestic partner' },
     { key: 'globex', name: 'Globex', description: null },
     { key: 'initech', name: 'Initech', description: 'A partner with no system yet' },
@@ -37,7 +37,7 @@ const DEMO: SystemList = {
       key: 'acme-erp',
       name: 'ERP',
       description: 'ERP of the domestic partner',
-      partner: { key: 'acme', name: 'ACME Corporation' },
+      party: { key: 'acme', name: 'ACME Corporation' },
       instanceName: 'ACME-ERP-DEV',
       connections: [
         {
@@ -57,7 +57,7 @@ const DEMO: SystemList = {
       key: 'billing',
       name: 'Billing',
       description: null,
-      partner: null,
+      party: null,
       instanceName: 'BILLING-DEV',
       connections: [
         { key: 'billing/archive', name: 'Archive', description: null, adapter: 'drop', state: 'stopped', flows: [] },
@@ -68,7 +68,7 @@ const DEMO: SystemList = {
       key: 'crm',
       name: 'CRM',
       description: 'Customers and their orders',
-      partner: null,
+      party: null,
       instanceName: null,
       connections: [
         {
@@ -85,7 +85,7 @@ const DEMO: SystemList = {
       key: 'globex-erp',
       name: 'ERP',
       description: null,
-      partner: { key: 'globex', name: 'Globex' },
+      party: { key: 'globex', name: 'Globex' },
       instanceName: 'GLOBEX-ERP-DEV',
       connections: [{ key: 'globex-erp/rest', name: 'Invoice API', description: null, adapter: 'http', state: 'mocked', flows: [] }],
     },
@@ -93,7 +93,7 @@ const DEMO: SystemList = {
       key: 'people-dir',
       name: null,
       description: null,
-      partner: null,
+      party: null,
       instanceName: null,
       connections: [
         {
@@ -111,7 +111,7 @@ const DEMO: SystemList = {
 
 /** Every key, id and scheme `list` holds: of its partners, systems, connections and their adapters, flows and packages. */
 const keysOf = (list: SystemList): string[] => [
-  ...list.partners.map((p) => p.key),
+  ...list.parties.map((p) => p.key),
   ...list.systems.flatMap((s) => [
     s.key,
     ...s.connections.flatMap((c) => [c.key, c.adapter, ...c.flows.flatMap((use) => [use.flow.id, use.package.name])]),
@@ -439,7 +439,7 @@ describe('the Systems screen', () => {
   });
 
   test('says when the environment holds no system, and what is listed here', async () => {
-    render('systems', { environment: 'dev', partners: [], systems: [] });
+    render('systems', { environment: 'dev', parties: [], systems: [] });
     await expect.element(page.getByText('No systems', { exact: true })).toBeVisible();
     await expect.element(page.getByText('The systems of this environment and their connections are listed here.')).toBeVisible();
   });
@@ -502,7 +502,7 @@ describe('the Partners screen', () => {
   });
 
   test('says when the environment holds no partner, and what is listed here', async () => {
-    render('partners', { ...DEMO, partners: [], systems: DEMO.systems.filter((s) => s.partner === null) });
+    render('partners', { ...DEMO, parties: [], systems: DEMO.systems.filter((s) => s.party === null) });
     await expect.element(page.getByText('No parties', { exact: true })).toBeVisible();
     await expect.element(page.getByText('The parties of this environment and the systems of each are listed here.')).toBeVisible();
   });
@@ -515,8 +515,8 @@ describe('the Partners screen', () => {
 const WRITER: Me = {
   name: 'connie',
   kind: 'person',
-  roles: ['connection-administrator', 'partner-administrator'],
-  actions: ['self.read', 'deployment.uses', 'config.read', 'config.connections', 'config.partners'],
+  roles: ['connection-administrator', 'party-administrator'],
+  actions: ['self.read', 'deployment.uses', 'config.read', 'config.connections', 'config.parties'],
   refused: {},
   via: 'session',
   firstPassword: false,
@@ -533,7 +533,7 @@ const READER: Me = {
   actions: ['self.read', 'deployment.uses', 'config.read'],
   refused: {
     'config.connections': { code: 'not-allowed', needs: ['connection-administrator'] },
-    'config.partners': { code: 'not-allowed', needs: ['partner-administrator'] },
+    'config.parties': { code: 'not-allowed', needs: ['party-administrator'] },
   },
 };
 
@@ -554,8 +554,8 @@ function renderWriting(start: 'partners' | 'systems', { me = WRITER, after = DEM
     if (refusal !== undefined) throw refusal;
   };
   const named = (kind: NamedKind, key: string) =>
-    kind === 'partner'
-      ? DEMO.partners.find((p) => p.key === key)
+    kind === 'party'
+      ? DEMO.parties.find((p) => p.key === key)
       : kind === 'system'
         ? DEMO.systems.find((s) => s.key === key)
         : DEMO.systems.flatMap((s) => s.connections).find((c) => c.key === key);
@@ -567,7 +567,7 @@ function renderWriting(start: 'partners' | 'systems', { me = WRITER, after = DEM
       const found = named(kind, key);
       return { etag: `e${++reads}`, name: found?.name ?? null, description: found?.description ?? null };
     },
-    createPartner: (partner) => write('create', 'partner', '', partner),
+    createPartner: (party) => write('create', 'party', '', party),
     name: (kind, key, naming) => write('name', kind, key, naming),
     saveSystem: (key, draft) => write('save', 'system', key, draft),
     saveConnection: (key, draft) => write('save', 'connection', key, draft),
@@ -597,7 +597,7 @@ const refusal = (status: number, code: string, message: string, rest: Record<str
 
 describe('naming on the Partners screen', () => {
   test('creates a partner from its name and description, and lists it once read again', async () => {
-    const after = { ...DEMO, partners: [...DEMO.partners, { key: 'umbrella-corp', name: 'Umbrella', description: 'Our new partner' }] };
+    const after = { ...DEMO, parties: [...DEMO.parties, { key: 'umbrella-corp', name: 'Umbrella', description: 'Our new partner' }] };
     const writes = renderWriting('partners', { after });
     await page.getByRole('button', { name: 'New party' }).click();
     await opened(dialog());
@@ -606,7 +606,7 @@ describe('naming on the Partners screen', () => {
     await dialog().getByLabelText('Description', { exact: true }).fill('Our new partner');
     await inDialog('Create').click();
     await expect.element(rowIn('Parties', 'Umbrella')).toMatchTextContent(/^Umbrella\s*Our new partner\s*-\s*Edit$/);
-    expect(writes).toEqual([['create', 'partner', '', { name: 'Umbrella', description: 'Our new partner' }]]);
+    expect(writes).toEqual([['create', 'party', '', { name: 'Umbrella', description: 'Our new partner' }]]);
     await expect.element(dialog()).not.toBeInTheDocument();
     expectNoKey();
   });
@@ -622,7 +622,7 @@ describe('naming on the Partners screen', () => {
     await dialog().getByLabelText('Description', { exact: true }).fill('');
     await inDialog('Save').click();
     await expect.element(dialog()).not.toBeInTheDocument();
-    expect(writes).toEqual([['name', 'partner', 'initech', { expect: 'e1', name: 'Initech Ltd', description: null }]]);
+    expect(writes).toEqual([['name', 'party', 'initech', { expect: 'e1', name: 'Initech Ltd', description: null }]]);
   });
 
   test('keeps Save off while the name is empty or longer than 100 characters', async () => {
@@ -636,7 +636,7 @@ describe('naming on the Partners screen', () => {
   });
 
   test('says in its own words, by name, that a name is taken, and keeps the dialog open', async () => {
-    const writes = renderWriting('partners', { refusals: [refusal(409, 'name-taken', 'The name Globex is taken.', { values: { kind: 'partner', name: 'Globex' } })] });
+    const writes = renderWriting('partners', { refusals: [refusal(409, 'name-taken', 'The name Globex is taken.', { values: { kind: 'party', name: 'Globex' } })] });
     await page.getByRole('button', { name: 'New party' }).click();
     await opened(dialog());
     await dialog().getByLabelText('Name', { exact: true }).fill('globex');
@@ -667,7 +667,7 @@ describe('naming on a system’s tab', () => {
     await chooseOption(dialog().getByRole('combobox', { name: 'Party' }), 'Initech');
     await inDialog('Save').click();
     await expect.element(dialog()).not.toBeInTheDocument();
-    expect(writes).toEqual([['name', 'system', 'globex-erp', { expect: 'e1', name: 'Globex ERP', description: 'Their ERP', partner: 'initech' }]]);
+    expect(writes).toEqual([['name', 'system', 'globex-erp', { expect: 'e1', name: 'Globex ERP', description: 'Their ERP', party: 'initech' }]]);
   });
 
   test('renames a system without moving it, its partner unchanged', async () => {
@@ -689,7 +689,7 @@ describe('naming on a system’s tab', () => {
     await chooseOption(dialog().getByRole('combobox', { name: 'Party' }), 'No party');
     await inDialog('Save').click();
     await expect.element(dialog()).not.toBeInTheDocument();
-    expect(writes).toEqual([['name', 'system', 'globex-erp', { expect: 'e1', name: 'ERP', description: null, partner: null }]]);
+    expect(writes).toEqual([['name', 'system', 'globex-erp', { expect: 'e1', name: 'ERP', description: null, party: null }]]);
   });
 
   test('keeps the partner of a system that deployed flows use, naming those flows, and renames it all the same', async () => {
@@ -778,7 +778,7 @@ describe('naming on a system’s tab', () => {
     await chooseOption(dialog().getByRole('combobox', { name: 'Party' }), 'Initech');
     await inDialog('Create').click();
     await expect.element(dialog()).not.toBeInTheDocument();
-    expect(writes).toEqual([['save', 'system', 'people-dir', { expect: 'e1', name: 'People directory', instanceName: 'LDAP-DEV', partner: 'initech' }]]);
+    expect(writes).toEqual([['save', 'system', 'people-dir', { expect: 'e1', name: 'People directory', instanceName: 'LDAP-DEV', party: 'initech' }]]);
     expectNoKey();
   });
 

@@ -73,16 +73,16 @@ public final class Cli {
                   or ::1 unless $RAIL8_ADMIN_TLS=off; https:// trusts the system's certificates, or those of the PEM
                   file $RAIL8_ADMIN_CA only; bearer token: $RAIL8_TOKEN, else a shared token in $RAIL8_ADMIN_TOKEN;
                   never a value of the emergency key's form, rail8k_...)
-              config get connection|partner|system <key> [--admin <url>]
-              config list connection|partner|system [--prefix <p>] [--admin <url>]
-              config export <dir> [--kind connection|partner|system] [--prefix <p>] [--admin <url>]
-              config import <dir> [--kind connection|partner|system] [--prefix <p>] (--check | --expect <sha256> [--note <text>]) [--admin <url>]
+              config get connection|party|system <key> [--admin <url>]
+              config list connection|party|system [--prefix <p>] [--admin <url>]
+              config export <dir> [--kind connection|party|system] [--prefix <p>] [--admin <url>]
+              config import <dir> [--kind connection|party|system] [--prefix <p>] (--check | --expect <sha256> [--note <text>]) [--admin <url>]
               config consent connection <key> --expect <etag> --digest <sha256> [--admin <url>]
               config activate connection|system <key> --expect <etag> [--confirm <digest>] [--note <text>] [--admin <url>]
               config stop|start <key> --expect <run> [--admin <url>]
               config mocks allow|refuse --expect true|false [--confirm <digest>] [--admin <url>]
                   the configuration of the node's environment at <url>/admin/config: read one object; list a kind, one
-                  line per object, name (key) and a system's partner; export
+                  line per object, name (key) and a system's party; export
                   what is in force into <dir>, one YAML file per object, no secret's value; import the .yaml files of <dir>
                   in the scope as drafts, first as a dry run (--check) whose expect the write then gives, all or none, at
                   most 1,000 files and 4 MiB a call; consent to a draft, activate it, stop or start a connection, or allow
@@ -96,7 +96,7 @@ public final class Cli {
                   make the first users of a stack that starts itself: create the administrator <name> with the emergency
                   key, log in with the first password, set a new generated password and print it, once; in that session
                   create the technical account with the developer role and each --role (operator, message-bodies,
-                  secret-administrator, connection-administrator, partner-administrator) and write its token to <path>,
+                  secret-administrator, connection-administrator, party-administrator) and write its token to <path>,
                   then log out
                   (url: $RAIL8_ADMIN, else http://localhost:8081, otherwise as for deploy; bearer token of the first
                   step: $RAIL8_ADMIN_TOKEN only, the emergency key)

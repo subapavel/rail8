@@ -56,7 +56,7 @@ final class Bootstrap {
      * The roles {@code --role} gives the deploy account beside {@code developer}: every role of the node but the administrator's,
      * which a technical account never holds, and the developer's, which it always holds.
      */
-    static final List<String> ROLES = List.of("operator", "message-bodies", "secret-administrator", "connection-administrator", "partner-administrator");
+    static final List<String> ROLES = List.of("operator", "message-bodies", "secret-administrator", "connection-administrator", "party-administrator");
 
     private Bootstrap() {}
 
@@ -121,6 +121,7 @@ final class Bootstrap {
     private static String role(String value, List<String> before) {
         if (value.equals("developer")) throw new Cli.Usage("bootstrap: --role developer: the deploy account holds developer always");
         if (value.equals("administrator")) throw new Cli.Usage("bootstrap: --role administrator: a technical account never holds the administrator role");
+        if (value.equals("partner-administrator")) throw new Cli.Usage("bootstrap: --role partner-administrator is no role: write party-administrator");
         if (!ROLES.contains(value)) throw new Cli.Usage("bootstrap: --role " + value + " is no role; it takes " + String.join(", ", ROLES));
         if (before.contains(value)) throw new Cli.Usage("bootstrap: --role " + value + " is given twice");
         return value;

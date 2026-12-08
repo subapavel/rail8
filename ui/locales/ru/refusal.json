@@ -101,7 +101,7 @@
   "refusal.package-other-repository": "Пакет {package} развёрнут из репозитория {recorded}, а не из {repository}.",
   "refusal.package-tree-refused": "Файлы репозитория {repository} на коммите {commit} отклонены.",
   "refusal.package-unreadable": "Не удаётся прочитать пакет репозитория {repository} на коммите {commit}.",
-  "refusal.partner-in-use": "К этой стороне ещё относятся системы: сначала перенесите или удалите их.",
+  "refusal.party-in-use": "К этой стороне ещё относятся системы: сначала перенесите или удалите их.",
   "refusal.password-change-required": "Перед действием {action} смените первый пароль.",
   "refusal.password-contains-name": "Пароль не должен содержать ваше имя.",
   "refusal.password-length": "Пароль содержит от {min} до {max} символов.",

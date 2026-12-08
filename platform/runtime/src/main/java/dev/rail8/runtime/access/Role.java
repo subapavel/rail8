@@ -18,8 +18,8 @@ public enum Role {
     SECRET_ADMINISTRATOR("secret-administrator"),
     /** Systems in the environment, the values of connections, instance names, the switch of mocks. */
     CONNECTION_ADMINISTRATOR("connection-administrator"),
-    /** Partner profiles and what belongs to them; for now it reads the configuration and imports it. */
-    PARTNER_ADMINISTRATOR("partner-administrator");
+    /** Party profiles and what belongs to them; for now it reads the configuration and imports it. */
+    PARTNER_ADMINISTRATOR("party-administrator");
 
     private final String id;
 

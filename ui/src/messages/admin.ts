@@ -58,13 +58,13 @@ export interface FlowTitle {
 
 /**
  * A connection a message's step sent through, by name: its own, null when the environment holds no such connection, its
- * system's and the system's partner's, null when there is none; a removed connection or system keeps its last name.
+ * system's and the system's party's, null when there is none; a removed connection or system keeps its last name.
  */
 export interface ConnectionNames {
   name: string | null;
   removed: boolean;
   system: { name: string; removed: boolean } | null;
-  partner: { name: string } | null;
+  party: { name: string } | null;
 }
 
 /**

@@ -283,7 +283,7 @@ final class MemoryConfigRows implements ConfigRows {
         }
 
         @Override public Inputs inputs(Ref ref) {
-            if (ref.kind() == Ref.Kind.PARTNER) return new Inputs(d.head, List.of(), activations(ref));
+            if (ref.kind() == Ref.Kind.PARTY) return new Inputs(d.head, List.of(), activations(ref));
             boolean connection = ref.kind() == Ref.Kind.CONNECTION;
             String system = connection ? ref.key().substring(0, ref.key().lastIndexOf('/')) : ref.key();
             List<Use> uses = d.uses.stream().filter(u -> connection ? u.connection().equals(ref.key())

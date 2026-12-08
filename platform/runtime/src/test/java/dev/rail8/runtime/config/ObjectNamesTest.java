@@ -42,7 +42,7 @@ class ObjectNamesTest {
 
     @Test
     void objectsOfTheConfigurationTakeTheirNamesAndStatesInOneRead() {
-        JsonObject names = unnamed("connection:acme/erp/rest", "connection:acme/erp/old", "connection:acme/erp/gone", "system:acme/erp", "partner:acme");
+        JsonObject names = unnamed("connection:acme/erp/rest", "connection:acme/erp/old", "connection:acme/erp/gone", "system:acme/erp", "party:acme");
         names.put("setting:http:connection:url", new JsonObject().put("label", "URL").put("labelKey", "http.field.url.label"));
 
         ObjectNames.name(names, labels, TITLES);
@@ -52,8 +52,8 @@ class ObjectNamesTest {
         assertEquals(new JsonObject().put("name", "REST API"), names.getJsonObject("connection:acme/erp/rest"));
         assertEquals(new JsonObject().put("name", "Old API").put("state", "removed"), names.getJsonObject("connection:acme/erp/old"));
         assertEquals(new JsonObject().putNull("name").put("state", "missing"), names.getJsonObject("connection:acme/erp/gone"));
-        assertEquals(new JsonObject().put("name", "ERP").put("partner", "Acme"), names.getJsonObject("system:acme/erp"));
-        assertEquals(new JsonObject().put("name", "Acme"), names.getJsonObject("partner:acme"));
+        assertEquals(new JsonObject().put("name", "ERP").put("party", "Acme"), names.getJsonObject("system:acme/erp"));
+        assertEquals(new JsonObject().put("name", "Acme"), names.getJsonObject("party:acme"));
         assertEquals(new JsonObject().put("label", "URL").put("labelKey", "http.field.url.label"), names.getJsonObject("setting:http:connection:url"));
     }
 

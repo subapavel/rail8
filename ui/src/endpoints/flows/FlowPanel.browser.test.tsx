@@ -25,11 +25,11 @@ steps:
 `;
 
 const systems: ServedSystem[] = [
-  { key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
+  { key: 'acme/erp', name: 'erp', party: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
   {
     key: 'billing',
     name: 'billing',
-    partner: null,
+    party: null,
     connections: [
       { key: 'billing/sftp', name: 'sftp', adapter: 'sftp' },
       { key: 'billing/archive', name: 'archive', adapter: 'sftp' },
