@@ -15,10 +15,11 @@ import java.util.function.BooleanSupplier;
  * is {@linkplain Quiescence#quiet() quiet}, then stops when the case has settled; else, at the {@link #HORIZON} of flow time, it
  * stops unsettled; else, while the world still moves on without the clock — a thread of the case that runs or waits on wall
  * time, such as a step that waits on something other than the case's clock — it waits again, the clock where it stands;
- * else, with nothing scheduled, nothing can ever happen and it stops unsettled at once; else it advances the clock to the
- * timer's next due task (a zero advance runs the tasks due now), never past the horizon, and waits again. A wall guard bounds
- * the whole wait: a world that never turns quiet, or never stops moving on without the clock, ends unsettled. The thread
- * spins, it never sleeps.
+ * else it asks whether the case settled once more, as a run that waited on wall time may have ended between the first
+ * question and that check, and stops if it did; else, with nothing scheduled, nothing can ever happen and it stops unsettled
+ * at once; else it advances the clock to the timer's next due task (a zero advance runs the tasks due now), never past the
+ * horizon, and waits again. A wall guard bounds the whole wait: a world that never turns quiet, or never stops moving on
+ * without the clock, ends unsettled. The thread spins, it never sleeps.
  */
 final class VirtualTime {
 
@@ -52,7 +53,8 @@ final class VirtualTime {
 
     /**
      * @param moving whether the world moves on without the clock now: asked on quiet samples of a case not settled, before
-     *               each advance; while it answers true, the clock stays where it stands
+     *               each advance; while it answers true, the clock stays where it stands; once it answers false, whether the
+     *               case settled is asked again before anything else
      */
     VirtualTime(FakeClock clock, FakeTimer timer, Quiescence quiescence, BooleanSupplier moving, Duration wallGuard) {
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -64,8 +66,8 @@ final class VirtualTime {
     }
 
     /**
-     * Drives the clock on {@code rail8-clock} until the case settled — {@code settled} is asked on quiet samples only — or did
-     * not; the calling thread waits for it.
+     * Drives the clock on {@code rail8-clock} until the case settled — {@code settled} is asked on quiet samples only, and
+     * asked again once {@code moving} answered false — or did not; the calling thread waits for it.
      */
     Outcome settle(BooleanSupplier settled) {
         return CompletableFuture.supplyAsync(() -> drive(settled), task -> Thread.ofPlatform().name("rail8-clock").start(task)).join();
@@ -90,6 +92,8 @@ final class VirtualTime {
                 Thread.onSpinWait();
                 continue;
             }
+            // nothing moves on without the clock from here: a run that ended in wall time after the first read is seen now
+            if (settled.getAsBoolean()) return new Outcome(true, flowTime(), "");
             Duration flowTime = flowTime();
             if (flowTime.compareTo(HORIZON) >= 0) return unsettled("flow time reached the horizon");
             if (timer.pending() == 0) return unsettled("nothing is scheduled");
