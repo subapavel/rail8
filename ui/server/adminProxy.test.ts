@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import tls from 'node:tls';
@@ -221,10 +221,10 @@ describe('adminProxy', () => {
 
   const tokenMode = (token: string): Mode => ({ kind: 'token', token, variable: 'RAIL8_ADMIN_TOKEN' });
 
-  /** The session gate in `mode`, then the proxy, as the development server mounts them. */
-  async function proxy(target: string, mode: Mode = tokenMode('node-token')): Promise<string> {
+  /** The session gate in `mode`, then the proxy, as the development server mounts them; `send` is the node's client. */
+  async function proxy(target: string, mode: Mode = tokenMode('node-token'), send?: typeof fetch): Promise<string> {
     const gate = uiSession({ mode, origins, target });
-    const middleware = adminProxy({ target, origins });
+    const middleware = adminProxy({ target, origins, send });
     return listen(createServer((req, res) => gate(req, res, () => middleware(req, res, () => res.writeHead(404).end('next')))));
   }
 
@@ -332,6 +332,35 @@ describe('adminProxy', () => {
       expect(answer.status).toBe(502);
       expect(target.seen).toHaveLength(0);
     });
+  });
+
+  it.each([
+    ['more bytes than it declares', '3', 'abc'],
+    ['fewer bytes than it declares', '10', 'abcdef'],
+  ])('writes no byte past the declared length and closes the connection when the node sends %s', async (_, declared, passed) => {
+    // a client that, unlike fetch, does not hold the node's body to the length its head declares; the body comes in two parts
+    const loose: typeof fetch = async () => {
+      const parts = ['abc', 'def'];
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          await new Promise((next) => setImmediate(next));
+          const part = parts.shift();
+          if (part === undefined) controller.close();
+          else controller.enqueue(new TextEncoder().encode(part));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'application/octet-stream', 'content-length': declared } });
+    };
+    const base = new URL(await proxy('http://127.0.0.1:1', tokenMode('node-token'), loose));
+    // a kept-alive connection, which only the server's closing ends; what it carries, byte for byte
+    const socket = connect(Number(base.port), base.hostname);
+    let raw = '';
+    socket.setEncoding('latin1').on('data', (chunk: string) => (raw += chunk));
+    const closed = new Promise<void>((done) => socket.on('close', () => done()));
+    socket.write(`GET /admin/messages/m-1/body HTTP/1.1\r\nHost: ${base.host}\r\n${Object.entries(browser).map(([name, value]) => `${name}: ${value}\r\n`).join('')}\r\n`);
+    await closed;
+    expect(raw).toMatch(/^HTTP\/1\.1 200 /);
+    expect(raw.slice(raw.indexOf('\r\n\r\n') + 4)).toBe(passed);
   });
 
   it('answers 502 when the node does not answer', async () => {

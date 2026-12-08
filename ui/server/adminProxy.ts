@@ -1,7 +1,7 @@
 import { X509Certificate } from 'node:crypto';
 import { closeSync, openSync, readSync } from 'node:fs';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import tls from 'node:tls';
 import { markRefusal, refusalBody, type RefusalValues } from './refusal.ts';
@@ -208,12 +208,33 @@ async function bodyOf(req: IncomingMessage, max: number): Promise<{ body: Buffer
 }
 
 /**
+ * Passes the node's `body` on as the answer `res`. With a `declared` length, it counts the bytes: one past it is never
+ * written, and a body that ends short of it, or past it, closes the connection instead of completing the answer.
+ */
+function passBody(body: ReadableStream<Uint8Array> | null, res: ServerResponse, declared: string | undefined): void {
+  const expected = declared === undefined ? undefined : Number(declared);
+  let passed = 0;
+  const counted = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      passed += chunk.length;
+      done(expected !== undefined && passed > expected ? new Error('the body is longer than its Content-Length') : null, chunk);
+    },
+    flush(done) {
+      done(expected !== undefined && passed !== expected ? new Error('the body is shorter than its Content-Length') : null);
+    },
+  });
+  const source = body === null ? Readable.from([]) : Readable.fromWeb(body as WebReadableStream<Uint8Array>);
+  source.on('error', () => res.destroy()).pipe(counted).on('error', () => res.destroy()).pipe(res);
+}
+
+/**
  * A middleware that sends `/admin` requests from the UI's own pages on to the node, as the node answers no browser. It
  * is mounted after the session gate, whose credential every call carries. It takes GET and POST (405 otherwise) and
  * refuses what {@link forward} refuses. A POST's body is passed on when it is JSON of at most
  * {@link PROXY_BODY_MAX_BYTES} bytes, {@link IMPORT_BODY_MAX_BYTES} for an import of the configuration (415, 413
  * otherwise, before anything is sent), and a POST without one goes on without one. It passes back the status,
- * `Content-Type`, `Content-Length`, `WWW-Authenticate` and `Retry-After`. The session's refusal by the node is answered
+ * `Content-Type`, `Content-Length`, `WWW-Authenticate` and `Retry-After`, and the body as {@link passBody} counts it; an
+ * answer with a `Content-Encoding` other than `identity` is 502, none of its body sent. The session's refusal by the node is answered
  * as the gate answers it; a call that found no place is 503 `busy`; a call that passed its `deadline` is 504
  * `node-timeout` before its answer began, and is cut after; a node that cannot be reached, or that redirects, is 502.
  * Every other path goes to `next`.
@@ -249,14 +270,18 @@ export function adminProxy(options: AdminProxyOptions) {
       const headers = { ...decided.headers };
       if (body === undefined) delete headers['content-type'];
       const answer = await node.send(decided.url, { method: req.method, headers, body: body === undefined ? undefined : new Uint8Array(body), signal });
+      const encoding = answer.headers.get('content-encoding');
+      if (encoding !== null && encoding.trim().toLowerCase() !== 'identity') {
+        await answer.body?.cancel().catch(() => undefined);
+        throw new Error(`the node answered with Content-Encoding ${encoding}, which the UI server does not pass on`);
+      }
       const returned: Record<string, string> = {};
       for (const name of RETURNED) {
         const value = answer.headers.get(name);
         if (value !== null) returned[name] = value;
       }
       res.writeHead(answer.status, returned);
-      if (answer.body === null) res.end();
-      else Readable.fromWeb(answer.body as WebReadableStream<Uint8Array>).on('error', () => res.destroy()).pipe(res);
+      passBody(answer.body, res, returned['content-length']);
     };
     sent().catch((failed: unknown) => {
       if (res.headersSent) res.destroy();

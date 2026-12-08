@@ -184,7 +184,7 @@ describe('uiSession', () => {
     expect(answer.headers['set-cookie']).toEqual([`rail8-session=${SESSION}; HttpOnly; SameSite=Strict; Path=/`]);
     expect(answer.headers['cache-control']).toBe('no-store');
     expect(answer.text).not.toContain(SESSION);
-    expect(sent).toEqual([{ method: 'POST', path: '/admin/sessions', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: '{"name":"anna","password":"twelve chars!","device":""}' }]);
+    expect(sent).toEqual([{ method: 'POST', path: '/admin/sessions', headers: { accept: 'application/json', 'content-type': 'application/json', 'accept-encoding': 'identity' }, body: '{"name":"anna","password":"twelve chars!","device":""}' }]);
   });
 
   it('sets __Host-rail8-session with Secure over HTTPS', async () => {
@@ -416,14 +416,14 @@ describe('nodeFor', () => {
   it('sends only Accept, Content-Type and the credential in session mode, without the actor', async () => {
     const { sent, send } = recording();
     await nodeFor(gatedRequest(SESSION_MODE, 'POST'), target, send).send(`${target}/admin/deploy`, { method: 'POST', headers: halfHeaders });
-    expect(sent[0]!.init.headers).toEqual({ accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${SESSION}` });
+    expect(sent[0]!.init.headers).toEqual({ accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${SESSION}`, 'accept-encoding': 'identity' });
     expect(sent[0]!.init.redirect).toBe('manual');
   });
 
   it('keeps the actor in token mode, with the token', async () => {
     const { sent, send } = recording();
     await nodeFor(gatedRequest(tokenMode('t'), 'POST'), target, send).send(`${target}/admin/deploy`, { method: 'POST', headers: halfHeaders });
-    expect(sent[0]!.init.headers).toEqual({ accept: 'application/json', 'content-type': 'application/json', 'x-rail8-actor': 'Ann <ann@example.com>', authorization: 'Bearer t' });
+    expect(sent[0]!.init.headers).toEqual({ accept: 'application/json', 'content-type': 'application/json', 'x-rail8-actor': 'Ann <ann@example.com>', authorization: 'Bearer t', 'accept-encoding': 'identity' });
   });
 
   it('rejects a redirect, and a URL of another node', async () => {
