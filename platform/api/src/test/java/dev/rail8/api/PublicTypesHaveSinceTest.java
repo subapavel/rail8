@@ -102,12 +102,12 @@ class PublicTypesHaveSinceTest {
             }
         }
         assertEquals(List.of(), missing, "public types without @since");
-        assertEquals(111, publicTypes, "86 top-level + 25 nested public types, the API for custom code's Secret with its Kind, Credentials and KeyPair, Services, Cache and its Loader and Entry, "
+        assertEquals(113, publicTypes, "87 top-level + 26 nested public types, the API for custom code's Secret with its Kind, Credentials and KeyPair, Services, Cache and its Loader and Entry, "
                 + "then the settings description's Direction, Tab, Field, Settings and its Problem, then the plugin's settings, then the node's HTTP port "
                 + "(HttpIngress) and its Mount, then the admin service with its request and its reply, then the command of the command line and its "
                 + "context, then an adapter's Connection, Inbound, Outbound and Call, and its Forms with their Reach, Choice and Escape, "
                 + "then the entry of a caller: the CredentialKind an adapter reads, what was Presented with its Basic, ApiKey, Certificate, Bearer, "
                 + "Nothing and Via, the Entry, and Refused with its Reason, then the adapter contract: Adapter, Receives, Sends, Description and its Builder, Exchange, Mode, Login, ReceiveSide, SendSide, Receive, the scopes AdapterScope, InputScope, ConnectionScope and MessageScope, Arrival, BodyNotTaken, Send, Use and Dispatch; "
-                + "then the phrases: Phrase with its Quote, Ref, Phrased and PhrasedException; then the Label of a step's settings; update this number with every api change");
+                + "then the phrases: Phrase with its Quote, Ref, Phrased and PhrasedException; then the Label of a step's settings; then the RetryCondition a send side offers and its Met; update this number with every api change");
     }
 }

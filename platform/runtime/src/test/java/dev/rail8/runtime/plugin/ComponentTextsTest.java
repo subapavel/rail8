@@ -5,6 +5,8 @@ import dev.rail8.api.adapter.Description;
 import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.ReceiveSide;
+import dev.rail8.api.adapter.RetryCondition;
+import dev.rail8.api.adapter.SendSide;
 import dev.rail8.api.settings.Choice;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Field;
@@ -100,6 +102,20 @@ class ComponentTextsTest {
         Set<String> all = new java.util.HashSet<>(forms);
         all.addAll(Set.of("drop.title", "drop.phrase.cut", "drop.phrase.status-from"));
         assertEquals(all, ComponentTexts.declared(drop.title("Drop").phrase("cut", "cut").phrase("status-from", "HTTP {status} from {connection}").build()));
+    }
+
+    /** An adapter that offers retry conditions declares one key per condition's label, {@code <type>.retry.<name>}. */
+    @Test
+    void anAdapterDeclaresTheLabelOfEachRetryConditionItOffers() {
+        Field<String> url = Field.text("url", "URL", "Where to.").out().server();
+        Forms forms = new Forms(Settings.of(url), Settings.NONE, Map.of(Direction.OUT, Forms.Reach.CONNECTION));
+        Set<String> declared = ComponentTexts.declared(Description.of("post", Adapter.API).forms(forms)
+                .send(SendSide.of(Exchange.REQUEST_REPLY).retryOn(RetryCondition.of("connection", "Connection failed"),
+                        RetryCondition.coded("status", "Status code", 100, 599)))
+                .build());
+        Set<String> expected = new java.util.HashSet<>(ComponentTexts.declared("post", forms));
+        expected.addAll(Set.of("post.retry.connection", "post.retry.status"));
+        assertEquals(expected, declared);
     }
 
     /**

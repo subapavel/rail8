@@ -4,10 +4,12 @@ import dev.rail8.api.Ack;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Presented;
 import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.adapter.RetryCondition;
 import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.testkit.AdapterContract;
 import dev.rail8.testkit.InMemoryAdapter;
+import dev.rail8.testkit.InMemoryPartner;
 import dev.rail8.testkit.ReceiveRun;
 import dev.rail8.testkit.SendPartner;
 import io.vertx.core.Future;
@@ -15,6 +17,7 @@ import io.vertx.core.buffer.Buffer;
 import io.vertx.core.streams.ReadStream;
 
 import java.util.Map;
+import java.util.OptionalLong;
 
 /**
  * The http adapter's mock passes the same contract suite as the adapter: the testkit's in-memory adapter under the http
@@ -37,6 +40,13 @@ class HttpMockContractTest extends AdapterContract {
     @Override protected Map<String, Object> connectionValues() { return Map.of(HttpAdapter.URL.name(), PARTNER); }
 
     @Override protected SendPartner partner(Sends adapter) { return ((InMemoryAdapter) adapter).partner(PARTNER); }
+
+    /** The partner in memory fails the send with the condition, a status condition with 503. */
+    @Override
+    protected Map<String, Object> provoke(SendPartner partner, RetryCondition condition) {
+        ((InMemoryPartner) partner).failWith(condition.name(), condition.coded() ? OptionalLong.of(503) : OptionalLong.empty());
+        return connectionValues();
+    }
 
     @Override
     protected Future<Ack> send(Receives adapter, ReceiveRun started, Presented presented, ReadStream<Buffer> body) {

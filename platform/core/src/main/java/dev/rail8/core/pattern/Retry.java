@@ -5,6 +5,7 @@ import dev.rail8.api.Fault;
 import dev.rail8.api.Stage;
 import dev.rail8.api.Step;
 import dev.rail8.api.Timer;
+import dev.rail8.core.flow.RetryOn;
 import dev.rail8.core.flow.RetryPolicy;
 import dev.rail8.core.flow.Runs;
 import dev.rail8.core.node.FencedException;
@@ -30,7 +31,8 @@ import java.util.concurrent.CountDownLatch;
  * the first, the earlier attempts' failures suppressed on it in attempt order; and a {@link FencedException}: the
  * node's fence is closed, so no attempt may send, and it is thrown at once with the earlier failures suppressed. A failure
  * whose first {@link Fault} in its cause chain is of kind {@link Fault.Kind#INVALID} (a send refused as invalid) fails again
- * however often it runs, so it is thrown at once too, with the earlier failures suppressed. A failure
+ * however often it runs, so it is thrown at once too, with the earlier failures suppressed; and so is a failure the step's
+ * {@code retryOn} decided is final ({@link RetryOn.Decision#FINAL}), one that met a condition the step does not list. A failure
  * while the message's run is stopped ({@link Runs#why()}: its time limit passed or it was cancelled) is thrown at once too,
  * with no pause and no further attempt. An {@link Error} is not a transient failure and is never caught.
  *
@@ -57,7 +59,8 @@ public final class Retry {
                         earlier.forEach(failure::addSuppressed);
                         throw failure;
                     }
-                    if (failure instanceof FencedException || invalid(failure) || attempt > policy.attempts() || Runs.why().isPresent()
+                    if (failure instanceof FencedException || invalid(failure) || RetryOn.decided(failure) == RetryOn.Decision.FINAL
+                            || attempt > policy.attempts() || Runs.why().isPresent()
                             || !pause(policy.delayBefore(attempt), timer)) {
                         earlier.forEach(failure::addSuppressed);
                         throw failure;

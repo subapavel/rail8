@@ -10,6 +10,7 @@ import dev.rail8.api.adapter.Exchange;
 import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.adapter.RetryCondition;
 import dev.rail8.api.adapter.SendSide;
 import dev.rail8.api.adapter.Sends;
 import dev.rail8.api.settings.Direction;
@@ -22,6 +23,7 @@ import io.vertx.core.streams.ReadStream;
 import org.junit.jupiter.api.Nested;
 
 import java.util.Map;
+import java.util.OptionalLong;
 
 /**
  * The in-memory adapter passes the contract suite over the testkit's scopes, presenting two kinds and presenting none, on
@@ -62,10 +64,18 @@ class InMemoryAdapterContractTest {
                 .forms(new Forms(Settings.of(HOST), Settings.of(PATH),
                         Map.of(Direction.IN, Forms.Reach.NO_CONNECTION, Direction.OUT, Forms.Reach.CONNECTION)))
                 .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).presents(CredentialKind.API_KEY))
-                .send(SendSide.of(Exchange.BOTH))
+                .send(SendSide.of(Exchange.BOTH).retryOn(RetryCondition.of("unreachable", "Unreachable").byDefault(),
+                        RetryCondition.coded("refused", "Refused", 1, 99).byDefault("1-9")))
                 .build();
 
         @Override protected InMemoryAdapter adapter() { return new InMemoryAdapter(OTHER, PATH, HOST); }
+
+        /** The partner in memory fails the send with the condition, a coded one with its smallest code. */
+        @Override
+        protected Map<String, Object> provoke(SendPartner partner, RetryCondition condition) {
+            ((InMemoryPartner) partner).failWith(condition.name(), condition.coded() ? OptionalLong.of(condition.min()) : OptionalLong.empty());
+            return connectionValues();
+        }
 
         @Override protected Map<String, Object> values() { return Map.of(PATH.name(), "/orders"); }
 
@@ -108,6 +118,12 @@ class InMemoryAdapterContractTest {
         @Override protected Map<String, Object> connectionValues() { return Map.of(MockingAnotherAdapter.HOST.name(), "billing.example"); }
 
         @Override protected SendPartner partner(Sends adapter) { return ((InMemoryAdapter) adapter).partner(CONNECTION); }
+
+        @Override
+        protected Map<String, Object> provoke(SendPartner partner, RetryCondition condition) {
+            ((InMemoryPartner) partner).failWith(condition.name(), condition.coded() ? OptionalLong.of(condition.min()) : OptionalLong.empty());
+            return connectionValues();
+        }
 
         @Override
         protected Future<Ack> send(Receives adapter, ReceiveRun started, Presented presented, ReadStream<Buffer> body) {

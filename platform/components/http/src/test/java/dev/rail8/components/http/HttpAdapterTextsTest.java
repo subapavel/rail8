@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -36,6 +37,7 @@ class HttpAdapterTextsTest {
                 Map.entry("path-unparsable", setting + "does not parse joined to the url: {path}"),
                 Map.entry("path-leaves-url", setting + "leaves the url's path: {path}"),
                 Map.entry("request-timed-out", "HTTP request to {connection} timed out"),
+                Map.entry("connection-failed", "HTTP connection to {connection} failed"),
                 Map.entry("request-cut", "deadline passed: the HTTP request to {connection} was cut"),
                 Map.entry("status", "HTTP {status}"),
                 Map.entry("status-from", "HTTP {status} from {connection}")), HttpAdapter.DESCRIPTION.phrases());
@@ -52,15 +54,15 @@ class HttpAdapterTextsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"cs", "de", "ru"})
-    void everyPhraseItSaysIsTranslated(String language) throws IOException {
+    void everyPhraseAndRetryConditionIsTranslated(String language) throws IOException {
         String file = "/META-INF/rail8/texts/http/" + language + ".json";
         JsonObject texts;
         try (InputStream in = HttpAdapter.class.getResourceAsStream(file)) {
             assertNotNull(in, file);
             texts = new JsonObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
-        List<String> untranslated = HttpAdapter.DESCRIPTION.phrases().keySet().stream()
-                .map(code -> "http.phrase." + code)
+        List<String> untranslated = Stream.concat(HttpAdapter.DESCRIPTION.phrases().keySet().stream().map(code -> "http.phrase." + code),
+                        HttpAdapter.DESCRIPTION.send().orElseThrow().retryConditions().stream().map(c -> "http.retry." + c.name()))
                 .filter(key -> texts.getString(key, "").isBlank())
                 .sorted()
                 .toList();

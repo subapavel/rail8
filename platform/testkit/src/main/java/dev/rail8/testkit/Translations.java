@@ -82,10 +82,18 @@ final class Translations {
      * translations at {@code at}, each naming the type, the language and the key.
      */
     static List<String> problems(Description d, Optional<Path> at) {
-        return problems(d.type(), d.forms(), d.title(), d.phrases(), at);
+        Set<String> labels = new TreeSet<>();
+        d.send().ifPresent(side -> side.retryConditions().forEach(c -> labels.add(d.type() + ".retry." + c.name())));
+        return problems(d.type(), d.forms(), d.title(), d.phrases(), labels, at);
     }
 
     private static List<String> problems(String scheme, Forms forms, Optional<String> title, Map<String, String> phrases, Optional<Path> at) {
+        return problems(scheme, forms, title, phrases, Set.of(), at);
+    }
+
+    /** As above, {@code labels} the keys of the labels of the retry conditions, plain text as a title is. */
+    private static List<String> problems(String scheme, Forms forms, Optional<String> title, Map<String, String> phrases, Set<String> labels,
+                                         Optional<Path> at) {
         Map<String, String> english = english(scheme, forms);
         List<String> problems = new ArrayList<>();
         Map<String, Map<String, String>> arguments = new LinkedHashMap<>();
@@ -118,7 +126,7 @@ final class Translations {
             }
             for (Map.Entry<String, Object> e : bundle) {
                 String key = e.getKey();
-                boolean isTitle = title.isPresent() && key.equals(titleKey);
+                boolean isTitle = title.isPresent() && key.equals(titleKey) || labels.contains(key);
                 if (!english.containsKey(key) && !isTitle && !placeholders.containsKey(key)) {
                     problems.add(where + ", key " + key + ": the component declares no such key");
                 } else if (!(e.getValue() instanceof String message)) {

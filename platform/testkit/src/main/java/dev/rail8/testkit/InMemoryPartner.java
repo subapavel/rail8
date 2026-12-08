@@ -1,6 +1,8 @@
 package dev.rail8.testkit;
 
 import dev.rail8.api.Headers;
+import dev.rail8.api.NackException;
+import dev.rail8.api.adapter.RetryCondition;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.buffer.Buffer;
@@ -9,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -65,6 +68,38 @@ public final class InMemoryPartner implements SendPartner {
     /** From now on the partner answers each message it takes, and each it holds once released, as {@code answer} says. */
     public synchronized void answerWith(Answer answer) {
         this.answer = Objects.requireNonNull(answer, "answer");
+    }
+
+    /**
+     * From now on the partner fails each message it takes, and each it holds once released, with a retryable
+     * {@link NackException} that met the retry condition {@code condition}, with {@code code} when it takes codes: the Nack
+     * carries the condition as its cause.
+     */
+    public void failWith(String condition, OptionalLong code) {
+        Objects.requireNonNull(condition, "condition");
+        Objects.requireNonNull(code, "code");
+        answerWith(message -> {
+            NackException nack = new NackException("the partner failed: " + condition + (code.isPresent() ? " " + code.getAsLong() : ""), true);
+            nack.initCause(new Met(condition, code));
+            return Future.failedFuture(nack);
+        });
+    }
+
+    /** The retry condition a send to the partner met, as the cause of the Nack it fails with. */
+    private static final class Met extends RuntimeException implements RetryCondition.Met {
+        private static final long serialVersionUID = 1L;
+        private final String condition;
+        private final OptionalLong code;
+
+        Met(String condition, OptionalLong code) {
+            super("the retry condition '" + condition + "' was met");
+            this.condition = condition;
+            this.code = code;
+        }
+
+        @Override public String condition() { return condition; }
+
+        @Override public OptionalLong code() { return code; }
     }
 
     @Override

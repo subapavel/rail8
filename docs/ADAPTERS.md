@@ -159,7 +159,8 @@ The UI reads the forms from `GET /admin/components`, format 2: for each type its
 fields of each form with their label, help, type, default and rules, and the tabs. Every label and help text has a text
 key, derived and never written: `<type>.field.<name>.label` and `<type>.field.<name>.help` for a field,
 `<type>.field.<name>.choice.<value>` for a choice, `<type>.tab.<id>` for a tab of the adapter's own and `rail8.tab.<id>`
-for a common one. The title's key is `<type>.title`, and a phrase's `<type>.phrase.<code>`. The types `rail8` and `step`,
+for a common one. The title's key is `<type>.title`, a phrase's `<type>.phrase.<code>`, and a retry condition's label
+`<type>.retry.<name>`. The types `rail8` and `step`,
 and every type that starts `rail8.` or `step.`, are the platform's and no adapter may take them.
 
 An adapter carries its own translations of those texts in its jar:
@@ -224,6 +225,26 @@ once: a second call, or a call after the send's future settled, fails.
 wrong for it). Any other failure counts as retryable. Its reason names what failed and where, such as `HTTP 500 from
 party`, and never the party's answer: the reason is logged and shown to every operator, while the answer may hold what
 only the message's readers may see.
+
+**Retry conditions.** A send side may offer the faults a flow's send step can choose to retry, its `retryOn`: each a
+`RetryCondition` with a name and an English label, `RetryCondition.of("timeout", "Timed out")`, or one that takes codes
+within bounds, `RetryCondition.coded("status", "Status code", 100, 599)`; `.byDefault()`, or `.byDefault("429,500-599")`
+for a coded one, puts it on the list a new step starts with. The http adapter offers three:
+
+```java
+.send(SendSide.of(Exchange.REQUEST_REPLY).target(URL).retryOn(
+        RetryCondition.of("connection", "Connection failed").byDefault(),
+        RetryCondition.of("timeout", "Timed out").byDefault(),
+        RetryCondition.coded("status", "Status code", 100, 599).byDefault("429,500-599")))
+```
+
+A send that meets a condition fails with an exception that implements `RetryCondition.Met`, its `condition()` the name and
+its `code()` the code of a coded one, or with a failure whose cause chain holds one, such as a retryable `NackException`
+whose cause is the `Met`. The node finds the first `Met` in the chain and lets the step's `retryOn` decide; a failure
+without one keeps the rules a refusal has. A name is lower-case letters and digits in words joined by single dashes, of at
+most 32 characters; a label is at most 64 characters, without a brace; a side offers at most 16 conditions, codes run from
+0 to 999999999, and the build refuses a condition named twice, bounds out of order, default codes outside them, and codes
+on one that takes none. A name never changes once shipped. A side that offers none, as most do, refuses every `retryOn`.
 
 **Phrases.** A reason a screen can translate is a phrase: a code, an English template with `{name}` placeholders, and the
 placeholders' values. The adapter declares each phrase it says on its description, `.phrase(code, template)`, and says it
@@ -345,7 +366,11 @@ What the suite checks:
 - the send side: a build sends nothing; each send reaches the party with its message id and its body; with no time left
   nothing reaches the party, and a send still open at its deadline is cut and fails retryably; a reply lands under the
   next key of its attempt and within its limit; a send ends with one `sent` or one `reply`, as its side allows; the part
-  closes once, after its sends and its `prepare()`.
+  closes once, after its sends and its `prepare()`;
+- the retry conditions the send side offers: each, provoked, fails the send carrying it, with a code within its bounds
+  where it takes codes. The test provokes each by overriding `provoke(partner, condition)`, which sets the partner up and
+  returns the connection's values for that send, such as a URL nobody listens on for `connection`; its mock's test calls
+  `((InMemoryPartner) partner).failWith(condition.name(), code)`. A side that offers none skips the case.
 
 A certificate on the node's HTTP port is read from the TLS session, which the test's loopback port does not have, so the
 suite does not present one there.

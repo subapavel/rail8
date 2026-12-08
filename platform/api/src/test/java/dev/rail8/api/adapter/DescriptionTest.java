@@ -9,9 +9,13 @@ import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -50,6 +54,55 @@ class DescriptionTest {
         assertEquals(Exchange.REQUEST_REPLY, out.exchange());
         assertEquals(URL, out.targetUrl().orElseThrow());
         assertEquals(Set.of(Login.NONE), out.loginMethods());
+    }
+
+    @Test
+    void aSendSideKeepsTheRetryConditionsItOffers() {
+        RetryCondition down = RetryCondition.of("down", "Partner down").byDefault();
+        RetryCondition status = RetryCondition.coded("status", "Status code", 100, 599).byDefault("429,500-599");
+        RetryCondition refused = RetryCondition.coded("refused", "Refused", 0, 9);
+        SendSide out = webhook().send(SendSide.of(Exchange.REQUEST_REPLY).target(URL).retryOn(down, status, refused)).build().send().orElseThrow();
+        assertEquals(List.of(down, status, refused), out.retryConditions());
+        assertTrue(down.isDefault());
+        assertFalse(down.coded());
+        assertEquals(Optional.of("429,500-599"), status.defaultCodes());
+        assertEquals(100, status.min());
+        assertEquals(599, status.max());
+        assertFalse(refused.isDefault());
+        assertEquals(List.of(), SendSide.of(Exchange.ONE_WAY).retryConditions(), "a side offers none unless it says so");
+    }
+
+    @Test
+    void aBadRetryConditionIsRefusedAtTheBuild() {
+        Map<String, RetryCondition[]> bad = new LinkedHashMap<>();
+        bad.put("is not lower-case letters", new RetryCondition[] {RetryCondition.of("Down", "Down")});
+        bad.put("is not lower-case letters ", new RetryCondition[] {RetryCondition.of("a".repeat(33), "Long")});
+        bad.put("is given twice", new RetryCondition[] {RetryCondition.of("down", "Down"), RetryCondition.of("down", "Down again")});
+        bad.put("more than 16 retry conditions", IntStream.rangeClosed(1, 17).mapToObj(i -> RetryCondition.of("c" + i, "C" + i)).toArray(RetryCondition[]::new));
+        bad.put("the bounds are from 0 to", new RetryCondition[] {RetryCondition.coded("status", "Status", 600, 100)});
+        bad.put("the bounds are from 0 to ", new RetryCondition[] {RetryCondition.coded("status", "Status", -1, 100)});
+        bad.put("the default codes '99'", new RetryCondition[] {RetryCondition.coded("status", "Status", 100, 599).byDefault("99")});
+        bad.put("the default codes '500-400'", new RetryCondition[] {RetryCondition.coded("status", "Status", 100, 599).byDefault("500-400")});
+        bad.put("the default codes 'all'", new RetryCondition[] {RetryCondition.coded("status", "Status", 100, 599).byDefault("all")});
+        bad.put("takes no codes, but its default names some", new RetryCondition[] {RetryCondition.of("down", "Down").byDefault("1")});
+        bad.put("on the default list without its codes", new RetryCondition[] {RetryCondition.coded("status", "Status", 100, 599).byDefault()});
+        bad.put("is blank", new RetryCondition[] {RetryCondition.of("down", " ")});
+        bad.put("holds a brace", new RetryCondition[] {RetryCondition.of("down", "Down {x}")});
+        bad.put("holds a control character", new RetryCondition[] {RetryCondition.of("down", "Down\n")});
+        bad.put("is over 64 characters", new RetryCondition[] {RetryCondition.of("down", "D".repeat(65))});
+        List<String> notRefused = new ArrayList<>();
+        bad.forEach((says, conditions) -> {
+            try {
+                webhook().send(SendSide.of(Exchange.REQUEST_REPLY).target(URL).retryOn(conditions)).build();
+                notRefused.add(says + ": built");
+            } catch (IllegalArgumentException e) {
+                if (!e.getMessage().contains(says.strip())) notRefused.add(says + ": " + e.getMessage());
+            }
+        });
+        assertEquals(List.of(), notRefused);
+        assertEquals(16, webhook().send(SendSide.of(Exchange.REQUEST_REPLY).target(URL).retryOn(IntStream.rangeClosed(1, 16)
+                .mapToObj(i -> RetryCondition.coded("c" + i, "C" + i, 0, 999_999_999L).byDefault("0,7-9,999999999")).toArray(RetryCondition[]::new)))
+                .build().send().orElseThrow().retryConditions().size(), "sixteen conditions within their bounds are taken");
     }
 
     @Test
