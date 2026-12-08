@@ -84,7 +84,7 @@ const FrameNode = memo(function FrameNode({ data }: NodeProps<Frame>) {
   }, [folded, fit]);
   return <section className={`flow-boundary${folded ? ' folded' : ''}`} aria-label={t('flows.canvas.frame', { title })}>
     <Handles vertical={data.vertical} />
-    <header ref={header} className="flow-boundary-header nodrag nopan">
+    <header ref={header} className={['flow-boundary-header', 'nodrag', 'nopan'].join(' ')}>
       <Button size="small" type="text" aria-label={t(folded ? 'flows.canvas.expand' : 'flows.canvas.collapse')} aria-expanded={!folded}
         icon={folded ? <RightOutlined /> : <DownOutlined />} onClick={data.toggle} />
       <div>
