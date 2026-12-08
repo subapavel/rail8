@@ -67,6 +67,59 @@ class TestCommandCallsTest {
         assertEquals(0, ran.exit(), ran.toString());
     }
 
+    /**
+     * A mock that fails a send of a flow of {@code schemaVersion: 2} on a retry condition, {@code fail: {on, code}}, is decided by
+     * the send step's {@code retryOn}: a 404 outside its status codes parks at once, sent once and never retried; a 503 within
+     * them is tried again in place, run again a second later and tried again in place there: four sends, three retries.
+     */
+    @Test
+    void aMockFailingOnARetryConditionIsDecidedByTheStepsRetryOn() throws IOException {
+        Path pkg = CliRuns.copy(FIXTURES.resolve("calls-v2"), tmp.resolve("calls-v2"));
+        CliRuns.rewrite(pkg.resolve("flows/check.yaml"), Map.of(
+                "delivery: { mode: sync }\n", """
+                        delivery:
+                          mode: at-least-once
+                          retries: { count: 1, interval: 1s }
+                        retry: { attempts: 1, initial: 100ms, max: 100ms }
+                        """,
+                "    settings: { path: /check }\n", """
+                            settings: { path: /check }
+                            retryable: true
+                            retryOn: [ { on: connection }, { on: timeout }, { on: status, codes: "429,500-599" } ]
+                        """));
+        Files.writeString(pkg.resolve("flows/check.test.yaml"), """
+                schemaVersion: 2
+                kind: test
+                flow: check
+                cases:
+                  - name: not found parks at once
+                    send: fixtures/order.xml
+                    mocks:
+                      acme/erp/rest: { fail: { on: status, code: 404 } }
+                    expect:
+                      sent: { acme/erp/rest: { count: 1 } }
+                      dlq: 1
+                      retries: 0
+                  - name: unavailable is retried
+                    send: fixtures/order.xml
+                    mocks:
+                      acme/erp/rest: { fail: { on: status, code: 503 } }
+                    expect:
+                      sent: { acme/erp/rest: { count: 4 } }
+                      dlq: 1
+                      retries: 3
+                """);
+        Files.delete(pkg.resolve("flows/order.test.yaml"));
+
+        Ran ran = run("test", pkg.toString());
+
+        assertEquals(List.of(
+                "PASS check: not found parks at once (flow time 0ms)",
+                "PASS check: unavailable is retried (flow time 1200ms)",
+                "2 cases: 2 passed, 0 failed"), ran.outLines(), ran.toString());
+        assertEquals(0, ran.exit(), ran.toString());
+    }
+
     /** The counts of a chain are the callees' too: a case that expects other ones fails, naming what each flow did. */
     @Test
     void aCalleesSendsAndRowsFailACaseThatExpectsOthers() throws IOException {

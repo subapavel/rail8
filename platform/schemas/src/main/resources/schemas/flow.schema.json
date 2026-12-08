@@ -145,7 +145,8 @@
     "endpointStep": {
       "$ref": "#/$defs/step",
       "if": { "properties": { "type": { "const": "to" } } },
-      "then": { "anyOf": [ { "required": ["endpoint"], "properties": { "endpoint": { "$ref": "#/$defs/slug" } } },
+      "then": { "properties": { "retryOn": { "$ref": "#/$defs/retryOn" } },
+                "anyOf": [ { "required": ["endpoint"], "properties": { "endpoint": { "$ref": "#/$defs/slug" } } },
                            { "required": ["byProp", "endpoints"], "properties": { "byProp": { "$ref": "#/$defs/keyName" }, "endpoints": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/slug" } } } } ] }
     },
     "sendStep": {
@@ -153,7 +154,7 @@
       "if": { "properties": { "type": { "const": "to" } } },
       "then": {
         "required": ["adapter"],
-        "propertyNames": { "enum": ["type", "id", "name", "retryable", "recording", "adapter", "connection", "agreement", "by", "connections", "settings", "maxReplyBytes"] },
+        "propertyNames": { "enum": ["type", "id", "name", "retryable", "recording", "adapter", "connection", "agreement", "by", "connections", "settings", "maxReplyBytes", "retryOn"] },
         "properties": {
           "adapter": { "$ref": "#/$defs/adapter" },
           "connection": { "$ref": "#/$defs/connectionKey" },
@@ -161,7 +162,20 @@
           "by": { "type": "string", "maxLength": 1024, "description": "A computed receiver: not supported yet, refused when the flow loads." },
           "connections": { "type": "object", "description": "The choices of a computed receiver: not supported yet, refused when the flow loads." },
           "settings": { "$ref": "#/$defs/settings" },
-          "maxReplyBytes": { "type": "integer", "minimum": 1, "description": "The largest reply taken; the flow's limits.maxBodyBytes when absent." }
+          "maxReplyBytes": { "type": "integer", "minimum": 1, "description": "The largest reply taken; the flow's limits.maxBodyBytes when absent." },
+          "retryOn": { "$ref": "#/$defs/retryOn" }
+        }
+      }
+    },
+    "retryOn": {
+      "type": "array", "maxItems": 16,
+      "description": "Which faults of the send may pass to a retry: the conditions its adapter offers (GET /admin/components), each named once, a coded one with the codes it retries. A fault that met a condition or code not listed is final: not retried in place, nor between runs. [] retries no fault that met a condition. Absent: the earlier rules, unchanged. A fault that met no condition follows the earlier rules either way. With byProp, every adapter listed offers each condition. An adapter that offers none (direct, mock) refuses retryOn when the flow loads. How often and when a retry runs is still the flow's retry (retryable: true) and delivery.retries.",
+      "items": {
+        "type": "object", "required": ["on"], "additionalProperties": false,
+        "properties": {
+          "on": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "description": "A condition the step's adapter offers, such as connection, timeout or status for http." },
+          "codes": { "type": "string", "maxLength": 256, "pattern": "^\\d{1,9}(-\\d{1,9})?(,\\d{1,9}(-\\d{1,9})?)*$",
+                     "description": "Given exactly when the condition takes codes: codes and ranges joined by commas, such as 429,500-599, within the condition's bounds." }
         }
       }
     },

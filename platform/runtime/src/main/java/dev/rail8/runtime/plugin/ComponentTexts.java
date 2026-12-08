@@ -128,13 +128,15 @@ public final class ComponentTexts {
     }
 
     /**
-     * The text keys the adapter {@code d} describes declares: those of its forms, {@code <type>.title} when it has a title, and
-     * {@code <type>.phrase.<code>} for each phrase it declares.
+     * The text keys the adapter {@code d} describes declares: those of its forms, {@code <type>.title} when it has a title,
+     * {@code <type>.phrase.<code>} for each phrase it declares, and {@code <type>.retry.<name>} for each retry condition its
+     * send side offers.
      */
     static Set<String> declared(Description d) {
         Set<String> keys = new LinkedHashSet<>(declared(d.type(), d.forms()));
         if (d.title().isPresent()) keys.add(d.type() + ".title");
         for (String code : d.phrases().keySet()) keys.add(d.type() + ".phrase." + code);
+        d.send().ifPresent(side -> side.retryConditions().forEach(c -> keys.add(d.type() + ".retry." + c.name())));
         return Collections.unmodifiableSet(keys);
     }
 

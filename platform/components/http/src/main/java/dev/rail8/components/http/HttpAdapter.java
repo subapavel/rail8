@@ -24,6 +24,7 @@ import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.adapter.RetryCondition;
 import dev.rail8.api.adapter.Send;
 import dev.rail8.api.adapter.SendSide;
 import dev.rail8.api.adapter.Sends;
@@ -45,6 +46,7 @@ import io.vertx.core.http.HttpClientAgent;
 import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.http.HttpClientRequest;
 import io.vertx.core.http.HttpClientResponse;
+import io.vertx.core.http.HttpClosedException;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
@@ -52,8 +54,11 @@ import io.vertx.core.http.PoolOptions;
 import io.vertx.core.http.RequestOptions;
 import org.jspecify.annotations.Nullable;
 
+import java.net.ConnectException;
+import java.net.SocketException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -104,7 +109,15 @@ import java.util.concurrent.TimeoutException;
  * out before its request was written. A 2xx response is the reply ({@link Dispatch#reply}: its body the next step's,
  * with the response headers and the {@link #STATUS} prop), 503 and 429 fail with a retryable {@link NackException}, any other
  * non-2xx with {@link HttpStatusException}. Either failure names the status and the connection only; the response body is
- * read to its end and dropped.
+ * read to its end and dropped. A connection that is refused, reset or closed before the answer, or whose host is unknown,
+ * fails the send with a retryable {@link NackException} that names the connection only.
+ *
+ * <p><b>Retry conditions</b> a send step may list in its {@code retryOn}: {@code connection}, {@code timeout} and
+ * {@code status}, which takes the status codes from 100 to 599; by default all three, {@code status} with
+ * {@code 429,500-599}. Every non-2xx answer meets {@code status} with its code ({@link HttpStatusException}, which a 503 or
+ * 429 Nack carries as its cause); a {@code timeoutMs} or connect-timeout expiry meets {@code timeout}; a refused, reset or
+ * closed connection, or an unknown host, meets {@code connection}. The cut at the message's deadline meets none: it is the
+ * run's own time limit.
  *
  * @since 0.5
  */
@@ -158,19 +171,30 @@ public final class HttpAdapter implements Receives, Sends {
             Settings.of(HttpIngress.ADDRESS, SEND_PATH),
             Map.of(Direction.IN, Forms.Reach.NO_CONNECTION, Direction.OUT, Forms.Reach.CONNECTION));
 
+    /** The retry condition every non-2xx answer meets, with its status as the code. */
+    static final String STATUS_CONDITION = "status";
+    /** The retry condition a {@code timeoutMs} or connect-timeout expiry meets. */
+    static final String TIMEOUT_CONDITION = "timeout";
+    /** The retry condition a refused, reset or closed connection, or an unknown host, meets. */
+    static final String CONNECTION_CONDITION = "connection";
+
     /** The start of every phrase that refuses a send for one of its settings, naming the connection, flow, step and setting. */
     static final String REFUSED_SETTING = "connection '{connection}', flow '{flow}', step '{step}': the setting '{setting}' ";
 
     /**
      * What the adapter is: its title; its forms; a receive side that listens on the node's HTTP port, answers a message with a
      * 202 or the flow's reply, and is handed every kind of credential the port reads; a send side whose every send ends with the
-     * partner's reply, limited per partner by the connection's url; and every phrase it says.
+     * partner's reply, limited per partner by the connection's url, and which offers the retry conditions {@code connection},
+     * {@code timeout} and {@code status}; and every phrase it says.
      */
     static final Description DESCRIPTION = Description.of(TYPE, Adapter.API)
             .title("HTTP")
             .forms(FORMS)
             .receive(ReceiveSide.of(Mode.LISTENS, Exchange.BOTH).onNodePort().presents(HttpIngress.READS.toArray(CredentialKind[]::new)))
-            .send(SendSide.of(Exchange.REQUEST_REPLY).target(URL))
+            .send(SendSide.of(Exchange.REQUEST_REPLY).target(URL).retryOn(
+                    RetryCondition.of(CONNECTION_CONDITION, "Connection failed").byDefault(),
+                    RetryCondition.of(TIMEOUT_CONDITION, "Timed out").byDefault(),
+                    RetryCondition.coded(STATUS_CONDITION, "Status code", 100, 599).byDefault("429,500-599")))
             .phrase("deadline-passed", "deadline passed: message {message} not sent to {connection}")
             .phrase("path-form", REFUSED_SETTING + "must be a path from /, without a query or fragment")
             .phrase("url-without-host", REFUSED_SETTING + "takes no path: it does not parse as a URI with a host")
@@ -179,6 +203,7 @@ public final class HttpAdapter implements Receives, Sends {
             .phrase("path-leaves-url", REFUSED_SETTING + "leaves the url's path: {path}")
             .phrase("request-timed-out", "HTTP request to {connection} timed out")
             .phrase("request-cut", "deadline passed: the HTTP request to {connection} was cut")
+            .phrase("connection-failed", "HTTP connection to {connection} failed")
             .phrase("status", HttpStatusException.STATUS)
             .phrase("status-from", HttpStatusException.STATUS_FROM)
             .build();
@@ -446,7 +471,7 @@ public final class HttpAdapter implements Receives, Sends {
             }
             long leftMs = Math.max(1, (left.toNanos() + 999_999) / 1_000_000);   // rounded up: Vert.x reads 0 as no connect timeout
             options.setConnectTimeout(Math.min(leftMs, timeoutMs)).setIdleTimeout(timeoutMs);
-            Future<Envelope> sent = request(out, options, message, cut).recover(failure -> Future.failedFuture(retryableIfTimedOut(failure)));
+            Future<Envelope> sent = request(out, options, message, cut).recover(failure -> Future.failedFuture(classified(failure)));
             return cut.watch(sent);
         }
 
@@ -520,20 +545,39 @@ public final class HttpAdapter implements Receives, Sends {
         }
 
         /**
-         * A {@code timeoutMs} (or connect timeout) expiry is the same retryable Nack as a cut send, naming the connection only;
-         * any other failure as it is.
+         * A {@code timeoutMs} (or connect timeout) expiry is the same retryable Nack as a cut send, and a refused, reset or
+         * closed connection or an unknown host a retryable Nack too, each naming the connection only and carrying the retry
+         * condition it met, {@code timeout} or {@code connection}, as its cause; any other failure as it is. A timeout keeps
+         * nothing of the client's failure, whose message names the request's path and query; a connection failure keeps it as
+         * the condition's cause, as it names the host and port only.
          */
-        private Throwable retryableIfTimedOut(Throwable failure) {
-            return failure instanceof TimeoutException
-                    ? new NackException(DESCRIPTION.say("request-timed-out", "connection", Ref.connection(name)), true)
-                    : failure;
+        private Throwable classified(Throwable failure) {
+            if (failure instanceof TimeoutException || failure instanceof io.netty.channel.ConnectTimeoutException) {
+                return met(DESCRIPTION.say("request-timed-out", "connection", Ref.connection(name)), TIMEOUT_CONDITION, null);
+            }
+            if (failure instanceof ConnectException || failure instanceof UnknownHostException || failure instanceof SocketException
+                    || failure instanceof HttpClosedException) {
+                return met(DESCRIPTION.say("connection-failed", "connection", Ref.connection(name)), CONNECTION_CONDITION, failure);
+            }
+            return failure;
+        }
+
+        /** A retryable Nack of {@code reason}, its cause the condition {@code condition} met through {@code failure}, if kept. */
+        private static NackException met(Phrase reason, String condition, @Nullable Throwable failure) {
+            NackException nack = new NackException(reason, true);
+            nack.initCause(new ConditionMet(condition, failure));
+            return nack;
         }
 
         private Future<Envelope> reply(Envelope out, Dispatch message, HttpClientResponse res) {
             int status = res.statusCode();
             if (status / 100 == 2) return message.reply(headers(res.headers()), out.props().with(STATUS, status), out.keys(), res);
             return drain(res).compose(drained -> {
-                if (status == 503 || status == 429) return Future.failedFuture(new NackException(HttpStatusException.phrase(status, name), true));
+                if (status == 503 || status == 429) {
+                    NackException nack = new NackException(HttpStatusException.phrase(status, name), true);
+                    nack.initCause(new HttpStatusException(status, name));
+                    return Future.failedFuture(nack);
+                }
                 return Future.failedFuture(new HttpStatusException(status, name));
             });
         }
@@ -621,6 +665,22 @@ public final class HttpAdapter implements Receives, Sends {
                 return out.future();
             }
         }
+    }
+
+    /**
+     * The retry condition a send's transport failure met, {@code timeout} or {@code connection}: the cause of the Nack the send
+     * fails with, its own cause the transport's failure where it is kept.
+     */
+    static final class ConditionMet extends RuntimeException implements RetryCondition.Met {
+        private static final long serialVersionUID = 1L;
+        private final String condition;
+
+        ConditionMet(String condition, @Nullable Throwable failure) {
+            super("the retry condition '" + condition + "' was met", failure);
+            this.condition = condition;
+        }
+
+        @Override public String condition() { return condition; }
     }
 
     /** A send whose path the connection refuses: the flow's settings broke a rule, and the same send fails again. */

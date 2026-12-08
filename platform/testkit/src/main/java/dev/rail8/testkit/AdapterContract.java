@@ -38,6 +38,7 @@ import dev.rail8.api.adapter.Mode;
 import dev.rail8.api.adapter.Receive;
 import dev.rail8.api.adapter.ReceiveSide;
 import dev.rail8.api.adapter.Receives;
+import dev.rail8.api.adapter.RetryCondition;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
 import io.vertx.core.Promise;
@@ -106,7 +107,9 @@ import static org.junit.jupiter.api.Assertions.fail;
  * closes once, and two flows keep sending through the fresh part; a break is reported once, never after the close, and a fresh part works; a send ends with one
  * {@code sent} or one {@code reply}, as the side's exchange allows, and a second, a wrong or a late answer fails, as does an
  * outcome its dispatch did not produce; a reply is written under the next key of its attempt, so two attempts keep each
- * reply under its own key; and a reply over the limit fails as the store refuses it.
+ * reply under its own key; and a reply over the limit fails as the store refuses it. Each retry condition the send side
+ * offers is provoked ({@link #provoke}) and the send's failure carries it ({@link RetryCondition.Met}), with a code within its
+ * bounds where it takes codes and none where it does not.
  *
  * <p>The adapter declares a title. Every case also fails when a phrase built while it runs is malformed: a template, a
  * code or an argument that is not well formed, which a screen could show only as its bare English; and when a failure it
@@ -199,6 +202,15 @@ public abstract class AdapterContract {
     /** For an adapter that sends: the partner its connection of {@link #connectionValues()} sends to. */
     protected SendPartner partner(Sends adapter) {
         throw new UnsupportedOperationException("an adapter that sends gives its partner");
+    }
+
+    /**
+     * For an adapter whose send side offers retry conditions: readies {@code partner} so that a send meets {@code condition},
+     * and answers the values of the connection form's fields that serve out the send goes through,
+     * {@link #connectionValues()} when it needs no others.
+     */
+    protected Map<String, Object> provoke(SendPartner partner, RetryCondition condition) {
+        throw new UnsupportedOperationException("an adapter that offers retry conditions provokes each");
     }
 
     /** How long a case waits for an asynchronous outcome before it fails. */
@@ -774,6 +786,30 @@ public abstract class AdapterContract {
         Throwable failure = settled(run.send(message("ask"), STEP, sendSettings(), 64, within(Duration.ofSeconds(30)))).cause();
         assertTrue(causes(failure).stream().anyMatch(BodyTooLargeException.class::isInstance), "the store's refusal: " + failure);
         closed(run);
+    }
+
+    @Test
+    public void eachOfferedRetryConditionIsProvokedAndTheFailureCarriesIt() {
+        List<RetryCondition> offered = sendingDescription().send().orElseThrow().retryConditions();
+        assumeTrue(!offered.isEmpty(), "the send side offers no retry condition");
+        for (RetryCondition condition : offered) {
+            Sends adapter = sendsBegun();
+            SendPartner partner = partner(adapter);
+            SendRun run = scopes.send(adapter, adapter.describe(), CONNECTION, provoke(partner, condition));
+            Future<Envelope> sent = settled(dispatched(run, message(condition.name())));
+            assertTrue(sent.failed(), "a send that meets '" + condition.name() + "' fails");
+            RetryCondition.Met met = causes(sent.cause()).stream().filter(RetryCondition.Met.class::isInstance).map(RetryCondition.Met.class::cast)
+                    .findFirst().orElseThrow(() -> new AssertionError("the failure carries no condition met", sent.cause()));
+            assertEquals(condition.name(), met.condition(), "the failure carries the condition provoked");
+            if (condition.coded()) {
+                long code = met.code().orElseThrow(() -> new AssertionError("a coded condition carries its code"));
+                assertTrue(code >= condition.min() && code <= condition.max(), "the code " + code + " is within the condition's bounds");
+            } else {
+                assertTrue(met.code().isEmpty(), "a condition that takes no codes carries none");
+            }
+            partner.release();
+            closed(run);
+        }
     }
 
     @Test

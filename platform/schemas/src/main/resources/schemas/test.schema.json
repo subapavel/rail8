@@ -33,7 +33,10 @@
         "script": { "type": "string", "description": "Groovy/JS request → response." },
         "files": { "type": "string", "description": "Consumer side: fixture files to feed (glob from the package root, D-078); its folder is in the package." },
         "messages": { "type": "string", "description": "Consumer side: fixture messages to feed, as files are (D-080); never beside files." },
-        "fail": { "oneOf": [ { "type": "integer", "minimum": 400, "maximum": 599 }, { "enum": ["timeout", "reset", "malformed"] } ] },
+        "fail": { "oneOf": [ { "type": "integer", "minimum": 400, "maximum": 599 }, { "enum": ["timeout", "reset", "malformed"] },
+                             { "type": "object", "required": ["on"], "additionalProperties": false,
+                               "description": "A retry condition the mocked adapter offers, met: the send fails retryably and the step's retryOn decides, such as {on: status, code: 404} for http.",
+                               "properties": { "on": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" }, "code": { "type": "integer", "minimum": 0, "maximum": 999999999 } } } ] },
         "after": { "type": "integer", "minimum": 1, "description": "the failure applies from the N-th send on (1 = from the first)." },
         "every": { "type": "integer", "minimum": 2, "description": "of the sends the failure applies to, every N-th fails." },
         "delay": { "$ref": "#/$defs/duration" }

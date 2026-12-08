@@ -19,5 +19,9 @@
   "http.phrase.request-timed-out": "die HTTP-Anfrage an {connection} hat das Zeitlimit überschritten",
   "http.phrase.request-cut": "Frist abgelaufen: die HTTP-Anfrage an {connection} wurde abgebrochen",
   "http.phrase.status": "HTTP {status}",
-  "http.phrase.status-from": "HTTP {status} von {connection}"
+  "http.phrase.status-from": "HTTP {status} von {connection}",
+  "http.phrase.connection-failed": "die HTTP-Verbindung zu {connection} ist fehlgeschlagen",
+  "http.retry.connection": "Verbindung fehlgeschlagen",
+  "http.retry.timeout": "Zeitlimit überschritten",
+  "http.retry.status": "Statuscode"
 }

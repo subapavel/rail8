@@ -43,6 +43,12 @@ public final class Description {
     private static final int MAX_TEMPLATE = 512;
     private static final int MAX_PLACEHOLDERS = 16;
     private static final int MAX_PHRASES = 256;
+    private static final int MAX_CONDITION = 32;
+    private static final int MAX_CONDITIONS = 16;
+    private static final int MAX_LABEL = 64;
+    private static final long MAX_RETRY_CODE = 999_999_999L;
+    private static final int MAX_CODES = 256;
+    private static final Pattern CODES = Pattern.compile("\\d{1,9}(-\\d{1,9})?(,\\d{1,9}(-\\d{1,9})?)*");
 
     private final String type;
     private final String api;
@@ -184,7 +190,12 @@ public final class Description {
          *                                  characters, or holding a control character or a brace; a phrase's code not in
          *                                  kebab case, over 64 characters or declared twice; a template blank, over 512
          *                                  characters, with more than 16 placeholders or a brace that is no placeholder; and
-         *                                  more than 256 phrases
+         *                                  more than 256 phrases; on the send side, a retry condition's name not in kebab
+         *                                  case, over 32 characters or given twice, its label blank, over 64 characters or
+         *                                  holding a control character or a brace, more than 16 conditions, bounds below 0,
+         *                                  above 999999999 or with the lowest above the highest, a coded condition on the
+         *                                  default list without its codes, default codes not of the form {@code 429,500-599}
+         *                                  or outside the bounds, and default codes on a condition that takes none
          */
         public Description build() {
             List<String> problems = new ArrayList<>();
@@ -270,6 +281,48 @@ public final class Description {
             side.targetHost().ifPresent(h -> inForm(f.connection(), "connection", h, Direction.OUT, "target", problems));
             side.targetPort().ifPresent(p -> inForm(f.connection(), "connection", p, Direction.OUT, "target", problems));
             side.internalAddress().ifPresent(a -> inForm(f.flow(), "flow", a, Direction.OUT, "internal", problems));
+            conditionProblems(side.retryConditions(), problems);
+        }
+
+        private static void conditionProblems(List<RetryCondition> conditions, List<String> problems) {
+            if (conditions.size() > MAX_CONDITIONS) problems.add("more than " + MAX_CONDITIONS + " retry conditions");
+            Set<String> names = new HashSet<>();
+            for (RetryCondition c : conditions) {
+                String of = "the retry condition '" + c.name() + "'";
+                if (!CODE.matcher(c.name()).matches() || c.name().length() > MAX_CONDITION) {
+                    problems.add(of + " is not lower-case letters and digits in words joined by single dashes, starting with a letter, of at most "
+                            + MAX_CONDITION + " characters");
+                }
+                if (!names.add(c.name())) problems.add(of + " is given twice");
+                String label = c.english();
+                if (label.strip().isEmpty()) problems.add("the label of " + of + " is blank");
+                if (label.length() > MAX_LABEL) problems.add("the label of " + of + " is over " + MAX_LABEL + " characters");
+                if (label.chars().anyMatch(Character::isISOControl)) problems.add("the label of " + of + " holds a control character");
+                if (label.indexOf('{') >= 0 || label.indexOf('}') >= 0) problems.add("the label of " + of + " holds a brace");
+                if (c.coded() && (c.min() < 0 || c.max() > MAX_RETRY_CODE || c.min() > c.max())) {
+                    problems.add(of + " takes codes from " + c.min() + " to " + c.max() + ": the bounds are from 0 to " + MAX_RETRY_CODE
+                            + ", the lowest not above the highest");
+                }
+                Optional<String> codes = c.defaultCodes();
+                if (codes.isPresent() && !c.coded()) problems.add(of + " takes no codes, but its default names some");
+                if (c.coded() && c.isDefault() && codes.isEmpty()) problems.add(of + " is on the default list without its codes");
+                if (c.coded() && codes.isPresent() && !codesWithin(codes.get(), c.min(), c.max())) {
+                    problems.add(of + ": the default codes '" + codes.get() + "' are not codes and ranges joined by commas, such as 429,500-599, "
+                            + "each from " + c.min() + " to " + c.max() + ", the lower end of a range not above its upper");
+                }
+            }
+        }
+
+        /** Whether {@code codes} is codes and ranges joined by commas, each from {@code min} to {@code max}, a range's ends in order. */
+        private static boolean codesWithin(String codes, long min, long max) {
+            if (codes.length() > MAX_CODES || !CODES.matcher(codes).matches()) return false;
+            for (String part : codes.split(",")) {
+                int dash = part.indexOf('-');
+                long lo = Long.parseLong(dash < 0 ? part : part.substring(0, dash));
+                long hi = dash < 0 ? lo : Long.parseLong(part.substring(dash + 1));
+                if (lo > hi || lo < min || hi > max) return false;
+            }
+            return true;
         }
 
         private static void inForm(Settings form, String formName, Field<?> field, Direction direction, String what, List<String> problems) {
