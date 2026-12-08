@@ -281,9 +281,6 @@ class AdminServerConfigTest extends AdminAccessFixture {
         JsonObject member = refused(400, "bad-request", connections, "POST", "/admin/config/systems/-/create",
                 new JsonObject().put("name", "ERP").put("partner", "acme").put("instanceName", "ERP"));
         assertTrue(member.getString("error").endsWith(": write party, not partner"), member.encode());
-        JsonObject plural = refused(400, "bad-request", connections, "POST", "/admin/config/import?check=true",
-                new JsonObject().put("partners", new JsonArray()));
-        assertTrue(plural.getString("error").endsWith(": write parties, not partners"), plural.encode());
         for (String path : List.of("/admin/config/partners", "/admin/config/partners/acme")) {
             JsonObject route = refused(404, "no-route", developer, "GET", path, null);
             assertEquals("no such route: a party is at /admin/config/parties, not /admin/config/partners", route.getString("error"), path);

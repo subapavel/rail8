@@ -371,7 +371,7 @@ public final class AdminServer {
     /** The path under which a party was once reached, which a 404 names beside the path that reaches it now. */
     private static final String OLD_PARTIES = "/admin/config/partners";
 
-    /** The router's text for {@code status}: {@code text}, and for a path under {@link #OLD_PARTIES} where a party is now. */
+    /** The router's text for {@code status}: {@code text}, plus where a party is now for a 404 under {@link #OLD_PARTIES}. */
     private static String routerText(RoutingContext ctx, int status, String text) {
         String path = ctx.request().path();
         boolean old = path != null && (path.equals(OLD_PARTIES) || path.startsWith(OLD_PARTIES + "/"));
@@ -2339,7 +2339,6 @@ public final class AdminServer {
         JsonObject o = new JsonObject((Map<String, Object>) map);
         if (!o.fieldNames().containsAll(required) || !o.fieldNames().stream().allMatch(m -> required.contains(m) || optional.contains(m))) {
             if (o.containsKey("partner")) throw new Refused(shape + ": write party, not partner");
-            if (o.containsKey("partners")) throw new Refused(shape + ": write parties, not partners");
             throw new Refused(shape);
         }
         return o;
