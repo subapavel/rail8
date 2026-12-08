@@ -498,11 +498,35 @@ describe('Editing a flow', () => {
     await opened(page.getByRole('menuitem', { name: /^filter/ }));
     await page.getByRole('menuitem', { name: /^filter/ }).click();
     await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
-    await button('Delete selected step').click();
+    await button('Delete selected').click();
     await expect.element(nodeOf('Filter')).not.toBeInTheDocument();
     await button('Undo').click();
     await button('Save').click();
     expect(givenIds(lastSave(flows), invoice)).toBe(invoice.replace('  - type: route\n', '  - type: filter\n    id: new\n  - type: route\n'));
+  });
+  test('removes a receiver chosen in the picture with what names it: its entry in a send by prop, then the send with its last entry, and a send by its called flow', async () => {
+    const flows = fakeFlows();
+    await open(flows);
+    await button('Edit').click();
+    await nodeOf('partner-foreign').click();
+    await button('Delete selected').click();
+    await expect.element(nodeOf('partner-foreign')).not.toBeInTheDocument();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(invoice.replace('      foreign: partner-foreign\n', ''));
+    await nodeOf('partner-domestic').click();
+    await userEvent.keyboard('{Delete}');
+    await expect.element(nodeOf('partner')).not.toBeInTheDocument();
+    await nodeOf('Order intake').click();
+    await button('Delete selected').click();
+    await expect.element(nodeOf('hand-over')).not.toBeInTheDocument();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(invoice.replace(/ {2}- type: to\n[\s\S]*$/, ''));
+  });
+  test('keeps a receiver of a send the editor does not change: its delete is disabled', async () => {
+    await open(fakeFlows({ 'demo/flows/invoice.yaml': invoice.replace('    name: partner\n', '    name: !!str partner\n') }));
+    await button('Edit').click();
+    await nodeOf('partner-domestic').click();
+    await expect.element(button('Delete selected')).toBeDisabled();
   });
   test('adds a step of the type chosen where the button on an edge is pressed, and Save writes the text with the version it read', async () => {
     const flows = fakeFlows();
@@ -1084,8 +1108,8 @@ describe('Editing the rest of a flow', () => {
     await button('Edit').click();
     await nodeOf('Route').click();
     const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
-    // the only row is neither moved nor removed
-    await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).not.toBeInTheDocument();
+    // the only row is neither moved nor removed: its Remove is disabled
+    await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
     await button('Add a row').click();
     await page.getByRole('textbox', { name: 'Condition of row 2' }).fill('true()');
     await page.getByRole('textbox', { name: 'Value of row 2' }).fill('euro');

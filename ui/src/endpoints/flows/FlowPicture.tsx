@@ -354,7 +354,17 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   const removeStep = (target: FlowNode | null) => {
     if (target?.kind === 'step' && target.locked === undefined) change(deleteStep(target.path));
   };
-  const remove = () => removeStep(step);
+  // the receiver of a send by prop chosen in the picture: its entry goes, and with the last entry the send; neither when
+  // the editor does not change the send
+  const sendOf = (n: FlowNode) => picture.nodes.find((s) => s.kind === 'step' && s.id === pointer(n.path.slice(0, -2)));
+  const destination = node !== null && node.kind === 'destination' && node.locked === undefined && sendOf(node)?.locked === undefined ? node : null;
+  const remove = () => {
+    if (destination === null) return removeStep(step);
+    const send = destination.path.slice(0, -2);
+    const entries = picture.nodes.filter((n) => n.kind === 'destination' && n.path.length === destination.path.length && send.every((s, i) => n.path[i] === s));
+    change(deleteStep(entries.length > 1 ? destination.path : send));
+  };
+  const removable = destination !== null || (step !== null && step.locked === undefined);
   const add = (type: string) => {
     const at = adding;
     setAdding(null);
@@ -461,7 +471,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
       event.preventDefault();
       undo();
-    } else if (step !== null && (event.key === 'Delete' || event.key === 'Backspace')) {
+    } else if (removable && (event.key === 'Delete' || event.key === 'Backspace')) {
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
       remove();
@@ -614,7 +624,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
               {t('flows.add')}
             </Button>
             <Tooltip title={t('flows.deleteSelected')}>
-              <Button size="small" type="text" aria-label={t('flows.deleteSelected')} icon={<DeleteOutlined aria-hidden />} disabled={!step || step.locked !== undefined} onClick={remove} />
+              <Button size="small" type="text" aria-label={t('flows.deleteSelected')} icon={<DeleteOutlined aria-hidden />} disabled={!removable} onClick={remove} />
             </Tooltip>
             <Tooltip title={t('flows.undo.hint')}>
               <Button size="small" type="text" aria-label={t('flows.undo')} icon={<UndoOutlined aria-hidden />} disabled={!work.undo.length} onClick={undo} />

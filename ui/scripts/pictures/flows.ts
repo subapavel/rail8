@@ -7,7 +7,7 @@ import type { PackagesApi } from '../../src/packages/api';
 import { pictureSystems } from './systems';
 
 // The working folder that the pictures of the Endpoints and Flows screens show: the endpoints and flows of the orders
-// package, read-only. Nothing is ever saved.
+// package, read-only but the flows the scenes edit. Nothing is ever saved.
 
 const ENDPOINTS: { id: string; scheme: string; direction: 'in' | 'out'; address: string }[] = [
   { id: 'orders-in', scheme: 'http', direction: 'in', address: '/orders' },
@@ -169,7 +169,7 @@ export function pictureFlows(packages: PackagesApi, unfinished = false): FlowsAp
     }),
     // the flow of schemaVersion 2 and the invoices flow as a folder that could be written shows them, so that their editor
     // opens: on the sender's schedule, and on the dialog that adds a step
-    read: async (path) => ({ file: { path, text: await textOf(path), editable: FLOWS[path] === INVOICE_OUT || FLOWS[path] === INVOICES, context }, etag: '"1"' }),
+    read: async (path) => ({ file: { path, text: await textOf(path), editable: [INVOICE_OUT, INVOICES, ORDERS].includes(FLOWS[path] ?? ''), context }, etag: '"1"' }),
     readUnder: async (folder) => {
       const { artifacts } = await packages.artifacts(folder.split('/')[0]!, 'work');
       const paths = new Set([...Object.keys(FLOWS), ...artifacts.filter((a) => a.kind === 'flow').map((a) => a.path)]);
