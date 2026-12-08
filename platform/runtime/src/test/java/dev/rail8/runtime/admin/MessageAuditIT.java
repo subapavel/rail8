@@ -115,9 +115,11 @@ class MessageAuditIT {
         assertEquals(400, node.send(HttpMethod.GET, "/admin/messages/" + retried + "/audit?limit=0").status(), "a limit below 1");
         assertEquals(400, node.send(HttpMethod.GET, "/admin/messages/" + retried + "/audit?after=bm9wZQ").status(), "a cursor not handed out");
 
-        JsonObject byStep = get("/admin/messages?flow=" + AdminPgFixture.FLOW + "&step=ingress");
-        assertEquals(Set.of(cancelled, retried), Set.copyOf(field(byStep, "id")), "both arrived: " + byStep);
-        assertTrue(field(byStep, "flow").stream().allMatch(AdminPgFixture.FLOW::equals), "each with its qualified flow: " + byStep);
+        java.time.Instant now = node.rt.clock().instant();
+        JsonObject arrived = get("/admin/messages?from=" + now.minus(java.time.Duration.ofDays(1)) + "&to=" + now.plus(java.time.Duration.ofDays(1))
+                + "&flow=" + AdminPgFixture.FLOW);
+        assertEquals(Set.of(cancelled, retried), Set.copyOf(field(arrived, "id")), "both arrived: " + arrived);
+        assertTrue(field(arrived, "flow").stream().allMatch(AdminPgFixture.FLOW::equals), "each with its qualified flow: " + arrived);
     }
 
     JsonObject get(String path) throws Exception {

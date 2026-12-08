@@ -989,10 +989,10 @@ class NodeIT {
         List<jdk.jfr.consumer.RecordedEvent> steps = all.stream()
                 .filter(e -> e.getEventType().getName().equals("dev.rail8.Step") && e.getString("flow").endsWith("invoice-sync")).toList();
         List<String> withoutSampling = steps.stream().filter(e -> e.getStartTime().isBefore(boundary))
-                .map(e -> e.getString("flow") + " " + e.getInt("step") + " " + e.getString("name")).toList();
+                .map(e -> e.getString("flow") + " " + e.getInt("step") + " " + e.getString("path")).toList();
         Map<String, Long> withSampling = steps.stream().filter(e -> e.getStartTime().isAfter(boundary))
-                .collect(java.util.stream.Collectors.groupingBy(e -> e.getString("name"), java.util.TreeMap::new, java.util.stream.Collectors.counting()));
-        assertEquals(Map.of("validate", 3L, "extractKey", 3L, "route", 3L, "toPartner", 3L, "partner", 3L), withSampling,
+                .collect(java.util.stream.Collectors.groupingBy(e -> e.getString("path"), java.util.TreeMap::new, java.util.stream.Collectors.counting()));
+        assertEquals(Map.of("a00001", 3L, "a00002", 3L, "a00003", 3L, "a00004", 3L, "a00005", 3L), withSampling,
                 "witness: with sampling on the node marks each step once per invoice, and the external recording sees it");
         assertEquals(List.of(), withoutSampling, "a node without sampling marks no step: the external recording sees no dev.rail8.Step of its invoices");
     }

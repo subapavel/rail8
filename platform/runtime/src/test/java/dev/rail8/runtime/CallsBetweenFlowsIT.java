@@ -190,10 +190,12 @@ class CallsBetweenFlowsIT {
         }
     }
 
-    /** The ids of the messages that arrived at {@code flow}, as {@code GET /admin/messages?flow=<flow>&step=ingress} lists them. */
+    /** The ids of the messages that arrived at {@code flow} within a day of now, as the list of recent messages lists them. */
     static List<String> messagesOf(int admin, String flow) {
         try {
-            HttpResponse<String> r = NodeIT.get(admin, "/admin/messages?flow=" + flow + "&step=ingress");
+            java.time.Instant now = java.time.Instant.now();
+            HttpResponse<String> r = NodeIT.get(admin, "/admin/messages?from=" + now.minus(java.time.Duration.ofDays(1)) + "&to=" + now.plus(java.time.Duration.ofDays(1))
+                    + "&flow=" + flow);
             assertEquals(200, r.statusCode(), r.body());
             List<String> ids = new ArrayList<>();
             new JsonObject(r.body()).getJsonArray("items").forEach(item -> ids.add(((JsonObject) item).getString("id")));

@@ -793,9 +793,9 @@ class PgConfigStoreIT extends ConfigStoreContract {
         save(a, API, PLAIN);
         use("billing/pull", "k3f9x2/m8q1ab", API.key(), "sftp", "out", false);
         String chain = "[{\"name\": \"fetch\", \"type\": \"process\", \"process\": \"getFiles\"}, {\"name\": %s, \"type\": \"to\"}]";
-        sql("insert into step_labels (flow, commit, labels, written_at) values ('billing/pull', $1, $2::jsonb, now() - interval '1 day')",
+        sql("insert into step_labels (flow, commit, labels, written_at) values ('billing/pull', $1, $2::text::jsonb, now() - interval '1 day')",
                 "1".repeat(40), "{\"k3f9x2/m8q1ab\": " + chain.formatted("\"files\"") + "}");
-        sql("insert into step_labels (flow, commit, labels, written_at, retired_at) values ('billing/pull', $1, $2::jsonb, now(), now())",
+        sql("insert into step_labels (flow, commit, labels, written_at, retired_at) values ('billing/pull', $1, $2::text::jsonb, now(), now())",
                 "2".repeat(40), "{\"k3f9x2/m8q1ab\": " + chain.formatted("\"old\"") + "}");
 
         ConfigRefusal refused = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty())));
