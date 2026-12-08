@@ -552,7 +552,7 @@ public final class Node implements AutoCloseable {
     private static Runnable startFeed(Vertx vertx, NodeConfig.Pg pg, String nodeId, FeedConfig config, Clock clock, Timer timer, AdminServer admin) {
         Pool feedPool = pool(vertx, pg, connectOptions(pg, "feed", nodeId), FEED_POOL_SIZE);
         Pool buildPool = buildPool(vertx, pg, connectOptions(pg, "feed-index", nodeId));
-        HttpFeedTarget target = new HttpFeedTarget(vertx, config, 1);
+        HttpFeedTarget target = new HttpFeedTarget(vertx, config, 1, timer);
         Feed feed = new Feed(feedPool, buildPool, target, clock, timer, nodeId, List.of(Feed.HISTORY), config.options());
         feed.start();
         admin.feed(feed);

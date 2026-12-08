@@ -463,6 +463,32 @@ class RetentionIT {
         assertEquals(List.of(), logs.at(Level.WARNING), "nothing failed");
     }
 
+    /**
+     * Rows retention deletes that the feed has not shipped, those with {@code tx} above a stream's {@code shipped}, are added to that
+     * stream's {@code dropped}; rows at or below it, and the other streams, are left as they are.
+     */
+    @Test
+    void theFeedsUnshippedRowsItDeletesAreCountedAsDropped() {
+        for (int step = 0; step < 3; step++) message("m-old", step, cutoff.minus(DAY));
+        message("m-new", 0, cutoff.plus(DAY));
+        long first = db.query("select min(tx) from messages").execute().await().iterator().next().getLong(0);
+        db.preparedQuery("insert into feed_streams (stream, epoch, shipped, dropped) values ('history', 'e', $1, 5), ('keys', 'e', 0, 0)")
+                .execute(Tuple.of(first)).await();
+
+        run(job(1000));
+
+        Row history = db.query("select dropped, shipped from feed_streams where stream = 'history'").execute().await().iterator().next();
+        assertEquals(List.of(7L, first), List.of(history.getLong("dropped"), history.getLong("shipped")),
+                "the two rows above shipped are added to the five, and shipped stays");
+        assertEquals(0L, db.query("select dropped from feed_streams where stream = 'keys'").execute().await().iterator().next().getLong(0),
+                "another stream's count is its own");
+        db.query("update feed_streams set shipped = 9223372036854775807 where stream = 'history'").execute().await();
+        message("m-old2", 0, cutoff.minus(DAY));
+        run(job(1000));
+        assertEquals(7L, db.query("select dropped from feed_streams where stream = 'history'").execute().await().iterator().next().getLong(0),
+                "a row that had shipped is not dropped");
+    }
+
     @Test
     void newerRowsStay() {
         message("m-new", 0, cutoff.plusSeconds(1), "invoiceId=1");
