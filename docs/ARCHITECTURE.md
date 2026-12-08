@@ -385,7 +385,8 @@ node that holds the body (see part 6).
   in `dropped`, as retention does with rows it deletes before they ship. The feed keeps the system
   identifier and timeline it ships from. When they change (a promoted standby, a restore to a point in
   time; state `RECOVERING`) it waits until every insert begun before the change has landed, removes
-  from ClickHouse the rows above what it had shipped (`alter table … delete`), and ships again from there
+  from ClickHouse the rows above what it had shipped (`alter table … delete`; what it had shipped before
+  a rebuild stays, as Postgres may no longer hold it), and ships again from there
   under a new epoch; a newly taken lease also checks that no transaction id in ClickHouse is above what
   the feed knows it shipped. A restore into a new cluster whose transaction ids are behind (state
   `RENUMBERED`) waits for `POST /admin/feed/{stream}/renumber`, which sets the `tx` of every row in

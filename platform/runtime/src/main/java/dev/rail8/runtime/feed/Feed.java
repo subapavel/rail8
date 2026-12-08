@@ -56,8 +56,8 @@ import java.util.stream.Collectors;
  * <p>A changed history (a promoted standby, a restore to a point in time, a move that keeps the counter, or ClickHouse holding a
  * {@code tx} above what was shipped) starts the stream again: in one statement a new origin, a new epoch, no planned range and
  * {@code undo_at}; once the lease and the insert's time-out have passed since by the database's clock, so that every send begun
- * before has ended, the stream's {@code undo} removes from ClickHouse what the rows above {@code shipped} wrote, and those rows ship
- * again. A database restored into a new cluster whose counter is behind {@code shipped} stops the stream until {@link #renumber}.
+ * before has ended, the stream's {@code undo} removes from ClickHouse what the rows above {@code shipped} wrote (above what had
+ * shipped before a rebuild, when that is more), and those rows ship again. A database restored into a new cluster whose counter is behind {@code shipped} stops the stream until {@link #renumber}.
  * Nothing on a message's thread calls this class or shares its connections.
  */
 public final class Feed {
@@ -368,7 +368,7 @@ public final class Feed {
                 if (now == null || now.undoAt() == null || !now.undoAt().isEqual(st.undoAt()) || now.shipped() != st.shipped()) {
                     return Outcome.LOST;
                 }
-                target.apply(List.of(undo.replace("{shipped}", Long.toString(st.shipped())))).await();
+                target.apply(List.of(undo.replace("{shipped}", Long.toString(undoneAbove(st))))).await();
             }
             if (!update(s, "undo_at = null, error = null, error_at = null", "undo_at = $3 and shipped = $4", st.undoAt(), st.shipped())) {
                 return Outcome.LOST;
@@ -386,15 +386,22 @@ public final class Feed {
 
     /**
      * Starts the stream again after its history changed, in one statement: the database's origin, a new epoch, no planned range,
-     * {@code undo_at} now, {@code rebuilt} 0, and {@code why} in {@code error}. Nothing ships until the undo is done.
+     * {@code undo_at} now, and {@code why} in {@code error}. Nothing ships until the undo is done. {@code rebuilt} stays: it is in
+     * the restored row only when the rebuild came before the change, so every row at or below it had shipped before the rebuild
+     * and is history Postgres may no longer hold; the undo keeps it.
      */
     private Outcome recover(FeedStream s, State st, String origin, String why) {
         LOG.log(System.Logger.Level.WARNING, "feed stream " + s.name() + ": " + why);
-        boolean done = update(s, "origin = $3, epoch = $4, pending = null, undo_at = now(), rebuilt = 0, error = $5, error_at = now()",
+        boolean done = update(s, "origin = $3, epoch = $4, pending = null, undo_at = now(), error = $5, error_at = now()",
                 "origin is not distinct from $6", origin, epoch(),
-                kept(why + ": the rows above " + st.shipped() + " are removed from ClickHouse and shipped again"), st.origin());
+                kept(why + ": the rows above " + undoneAbove(st) + " are removed from ClickHouse and shipped again"), st.origin());
         checked.remove(s.name());
         return done ? Outcome.IDLE : Outcome.LOST;
+    }
+
+    /** The undo removes the rows above this: what the stream shipped, or what it had shipped before a rebuild when that is more. */
+    private static long undoneAbove(State st) {
+        return Math.max(st.shipped(), st.rebuilt());
     }
 
     private Outcome shipCursor(FeedStream s, State st, Where where, String origin) {
