@@ -46,6 +46,7 @@ after that: `docker volume ls` shows it under the former name, `docker volume rm
   `http://rail8:8081` (the node logs a WARNING at its start): the port is published on the host's loopback only. A node other
   hosts reach is given `RAIL8_ADMIN_TLS_CERT` and `RAIL8_ADMIN_TLS_KEY` in place of `off`; the image's health check,
   `/opt/rail8/health.sh`, then asks `/health` over HTTPS. The node's HTTP port, shared by every inbound HTTP endpoint: `localhost:8080`; the demo's http-in at `/http/in`, its async door `http-in-async` at `/http/invoice/async` (answers 202).
+- Installation: `RAIL8_INSTALLATION` is the installation's name, which a node requires: this stack sets `stack`.
 - Postgres password: `RAIL8_PG_PASSWORD` (default `rail8`).
 - A secret mounted as a file: each variable the store's first start imports can be given as the path of a file that holds
   it, the variable's name with `_FILE` added (`docs/ARCHITECTURE.md`, part 10). The stack gives the SFTP host key's

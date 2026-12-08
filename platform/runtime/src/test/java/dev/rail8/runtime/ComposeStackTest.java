@@ -555,6 +555,15 @@ class ComposeStackTest {
         }
     }
 
+    /** Each stack's node is given the installation's name, a valid one. */
+    @Test
+    void eachStacksNodeSetsTheInstallationsName() throws IOException {
+        for (JsonNode node : List.of(serviceIn(ROOT_FILE, "rail8"), service("rail8"))) {
+            String name = environment(node).get("RAIL8_INSTALLATION");
+            assertTrue(name != null && name.matches("[a-z0-9][a-z0-9-]{0,62}"), "RAIL8_INSTALLATION is a valid name: " + name);
+        }
+    }
+
     /** The quickstart's node reads the working folder, mounted read-only, as the base of its package repositories. */
     @Test
     void theQuickstartNodeReadsTheWorkingFolderAsItsPackageRepositories() throws IOException {
