@@ -23,7 +23,7 @@ const SIZES = [
   { width: 1440, height: 900 },
   { width: 1920, height: 1080 },
 ].filter(({ width, height }) => values.size === undefined || values.size === `${width}x${height}`);
-const THEMES = ['light', 'dark'];
+const THEMES = process.env.RAIL8_THEMES?.split(',') ?? ['light', 'dark'];
 
 /** Chooses the language `name`, as the language lists itself, with the header's language switch. */
 const speak = (name) => async (page) => {

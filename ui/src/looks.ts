@@ -16,6 +16,23 @@ export type Look = 'today' | 'colony' | 'crisp' | 'warm' | 'dense';
 /** The look this build shows, chosen by `VITE_RAIL8_LOOK` when the UI is built; today's when it is not set. */
 export const LOOK: Look = (import.meta.env.VITE_RAIL8_LOOK as Look | undefined) ?? 'today';
 
+/**
+ * Other neutral families for look D's light mode, picked with VITE_RAIL8_BG: the page, the sunken fills (table header,
+ * hover, disabled fields), the lines and the tertiary text, each set tuned together so every text keeps WCAG AA.
+ * 1 a white page, cards told apart by their line and shadow; 2 a cool page toward the brand blue; 3 a warm paper;
+ * 4 a faint sage, a green grey that reads as a colour.
+ */
+const BACKGROUNDS: Record<string, Partial<typeof FRAME_LIGHT>> = {
+  '1': {
+    bg: '#ffffff', sunken: '#f5f6f8', border: '#dcdfe6', soft: '#eceef2', tertiary: '#687080',
+    ring: '0 0 0 1px #dcdfe6',
+  },
+  '2': { bg: '#f2f6fc', sunken: '#e9f0f9', border: '#d3deec', soft: '#e3ebf5', tertiary: '#5c6878' },
+  '3': { bg: '#f8f5ef', sunken: '#f0ebe1', border: '#e2dacb', soft: '#ece6da', tertiary: '#655d50' },
+  '4': { bg: '#edf3ee', sunken: '#e2ebe4', border: '#cddbd0', soft: '#dde7df', tertiary: '#56685b' },
+};
+const BACKGROUND = BACKGROUNDS[String(import.meta.env.VITE_RAIL8_BG ?? '')] ?? {};
+
 /** The tokens of ProLayout's frame: its background, its side menu and its header. */
 export type FrameTokens = { bgLayout?: string; sider?: Record<string, string>; header?: Record<string, string> };
 
@@ -28,7 +45,7 @@ export type LookTheme = {
   /** Whether the look keeps the compact size; it does unless it says false. */
   compact?: boolean;
   /** The frame's own sizes and the cards' shadow, where the look changes them. */
-  shell?: { siderWidth: number; headerHeight: number; cardShadow: string };
+  shell?: { siderWidth: number; headerHeight: number; cardShadow: string; cardRing: string };
 };
 
 /** Status colours whose text passes WCAG AA on their own tag background, for the cool looks. */
@@ -198,7 +215,7 @@ function dense(dark: boolean): LookTheme {
  * few of Colony's text and status colours that fall below WCAG AA are darkened until they pass.
  */
 function colony(dark: boolean): LookTheme {
-  const c = dark ? FRAME_DARK : FRAME_LIGHT;
+  const c = dark ? FRAME_DARK : { ...FRAME_LIGHT, ...BACKGROUND };
   const shadow = c.shadow;
   const blue = dark ? BRAND_BLUE_DARK : BRAND_BLUE;
   return {
@@ -224,6 +241,7 @@ function colony(dark: boolean): LookTheme {
       colorBgContainer: c.surface,
       colorBgElevated: c.raised,
       colorFillAlter: c.sunken,
+      colorBgContainerDisabled: c.sunken,
       colorBorder: c.border,
       colorBorderSecondary: c.border,
       colorSplit: c.soft,
@@ -258,7 +276,7 @@ function colony(dark: boolean): LookTheme {
         colorBgMenuItemHover: c.sunken,
       },
     },
-    shell: { siderWidth: 232, headerHeight: 60, cardShadow: shadow },
+    shell: { siderWidth: 232, headerHeight: 60, cardShadow: shadow, cardRing: c.ring },
   };
 }
 

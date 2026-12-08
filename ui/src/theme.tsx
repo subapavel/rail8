@@ -96,6 +96,7 @@ export function Rail8Theme({ children }: { children: (dark: boolean, toggle: () 
           ['--rail8-heading-font' as string]: look.headingFont,
           ['--rail8-header-height' as string]: look.shell && `${look.shell.headerHeight}px`,
           ['--rail8-card-shadow' as string]: look.shell?.cardShadow,
+          ['--rail8-card-ring' as string]: look.shell?.cardRing,
         }}
       >
         <ModeContext.Provider value={mode}>{children(dark, toggle)}</ModeContext.Provider>

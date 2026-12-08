@@ -322,6 +322,10 @@ body {
 .rail8-app.rail8-look-colony .rail8-panel .ant-card {
   box-shadow: var(--rail8-card-shadow);
 }
+/* a card without a border of its own keeps an edge on a page as light as the card */
+.rail8-app.rail8-look-colony .rail8-panel .ant-card:not(.ant-card-bordered) {
+  box-shadow: var(--rail8-card-ring), var(--rail8-card-shadow);
+}
 /* Like Colony: the first row of the side menu holds the mark and the name, parted from the menu by a line */
 .rail8-app.rail8-look-colony .ant-pro-sider-logo {
   height: var(--rail8-header-height);
