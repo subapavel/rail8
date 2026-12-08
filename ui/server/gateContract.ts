@@ -140,6 +140,15 @@ export function gateContract(name: string, start: (target: string) => Promise<St
       expect(target.seen.map((seen) => [seen.url, seen.headers.authorization])).toEqual([['/admin/sessions;x', `Bearer ${NODE_SESSION}`]]);
     });
 
+    it("passes the delete of a secret on with the caller's session and no body", async () => {
+      const target = await node();
+      const ui = await server(target.origin);
+      await ui.send('DELETE', '/admin/secrets/erp.token?confirm=erp.token', holding(ui));
+      expect(target.seen.map((seen) => [seen.method, seen.url, seen.headers.authorization, seen.body])).toEqual([
+        ['DELETE', '/admin/secrets/erp.token?confirm=erp.token', `Bearer ${NODE_SESSION}`, ''],
+      ]);
+    });
+
     it('sends the node the session as the bearer, Accept and Content-Type, and nothing else the browser sent', async () => {
       const target = await node();
       target.script = () => ({
