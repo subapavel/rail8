@@ -325,10 +325,16 @@ body {
 }
 .rail8-header-actions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--ant-margin-xs);
   margin-inline-start: auto;
 }
+/* a breadcrumb longer than its room stays on one line and cuts its last crumbs short, the actions keeping their room */
+.rail8-header .ant-breadcrumb { min-width: 0; overflow: hidden; }
+.rail8-header .ant-breadcrumb ol { flex-wrap: nowrap; }
+.rail8-header .ant-breadcrumb li { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail8-header .ant-breadcrumb li.ant-breadcrumb-separator { flex: none; overflow: visible; }
 /* a note in a page's row of actions, such as why one is disabled, on a line of its own above the actions */
 .rail8-toolbar-note {
   flex-basis: 100%;
