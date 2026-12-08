@@ -141,6 +141,8 @@ const secrets = [visit('secrets'), menu('Secrets')];
 const studio = found('order-id-copy');
 /** Opens the flow orders of the package orders. */
 const orders = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('orders')];
+/** Opens the flow of the credit notes, with a mapping step and a jq script step, of the package orders. */
+const creditNotes = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-note-out')];
 /** Opens the endpoint `name` of the package orders. */
 const endpointOf = (name) => [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact(name)];
 /** Opens the system `name` from the row of the Systems screen that holds `text`, as a developer, or as `session` names. */
@@ -278,9 +280,9 @@ const SCENES = {
   'flow-named': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out')],
   'flow-named-problems': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Show the problems')],
   'flow-named-sender': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Inspect Billing › SFTP outbox'), press('Maximize properties'),
-    (page) => page.getByRole('textbox', { name: 'Sender connection', exact: true }).scrollIntoViewIfNeeded()],
+    (page) => page.getByRole('combobox', { name: 'Sender connection', exact: true }).scrollIntoViewIfNeeded()],
   'flow-named-sender-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Prohlédnout Billing › SFTP outbox'), press('Maximalizovat vlastnosti'),
-    (page) => page.getByRole('textbox', { name: 'Spojení odesílatele', exact: true }).scrollIntoViewIfNeeded()],
+    (page) => page.getByRole('combobox', { name: 'Spojení odesílatele', exact: true }).scrollIntoViewIfNeeded()],
   'flow-named-edit': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Inspect Billing › SFTP outbox'), press('Maximize properties'),
     (page) => page.getByRole('textbox', { name: 'Rounds every', exact: true }).scrollIntoViewIfNeeded()],
   'flow-named-edit-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Upravit'), press('Prohlédnout Billing › SFTP outbox'), press('Maximalizovat vlastnosti'),
@@ -291,6 +293,10 @@ const SCENES = {
     (page) => page.getByText('musí být jedna z hodnot', { exact: false }).first().scrollIntoViewIfNeeded()],
   'flow-adapter-send': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Inspect partner'), press('Maximize properties')],
   'flow-adapter-send-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Upravit'), press('Prohlédnout partner'), press('Maximalizovat vlastnosti')],
+  'flow-mapping-step': [...creditNotes, press('Inspect toPartnerFormat'), press('Maximize properties')],
+  'flow-mapping-step-cs': [...creditNotes, speak('Čeština'), press('Prohlédnout toPartnerFormat'), press('Maximalizovat vlastnosti')],
+  'flow-script-step': [...creditNotes, press('Inspect addTotals'), press('Maximize properties'), tab('Processing')],
+  'flow-script-step-cs': [...creditNotes, speak('Čeština'), press('Prohlédnout addTotals'), press('Maximalizovat vlastnosti'), tab('Zpracování')],
   'flow-connections': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Inspect partner'),
     (page) => page.getByRole('combobox', { name: 'Receiver connection', exact: true }).click()],
   'flow-connections-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Upravit'), press('Prohlédnout partner'),

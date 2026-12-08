@@ -75,7 +75,12 @@ const SEED: Seed = {
         'billing/folder.yaml': 'schemaVersion: 1\nkind: folder\nnamespace: urn:acme:orders:billing\ndescription: What the orders bill.\n',
         'billing/invoices/folder.yaml': 'schemaVersion: 1\nkind: folder\nnamespace: urn:acme:orders:billing:invoices\n',
         'billing/invoices/invoice-out.yaml': INVOICE_OUT,
-        'billing/credit-notes/credit-note-out.yaml': flow('Credit notes to the partner', 'credit-note-out', 'erp-in', '  - type: to\n    name: partner\n    endpoint: partner-out\n'),
+        'billing/credit-notes/credit-note-out.yaml': flow(
+          'Credit notes to the partner',
+          'credit-note-out',
+          'orders-in',
+          '  - type: mapping\n    name: toPartnerFormat\n    mapping: credit-note-to-partner\n  - type: jq\n    name: addTotals\n    filter: .total = (.lines | map(.amount) | add)\n    recording: { level: errors }\n  - type: to\n    name: partner\n    endpoint: partner-domestic\n',
+        ),
         'flows/orders.yaml': ORDERS,
         'flows/orders.xsl': XSL,
         'schemas/order.xsd': '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>\n',

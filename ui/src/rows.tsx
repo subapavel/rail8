@@ -1,6 +1,8 @@
 import {
   ApartmentOutlined,
   ApiOutlined,
+  ArrowDownOutlined,
+  ArrowUpOutlined,
   CheckCircleOutlined,
   CheckOutlined,
   CloseCircleOutlined,
@@ -83,6 +85,8 @@ const ACTION_ICONS = {
   whereUsed: NodeIndexOutlined,
   restart: RedoOutlined,
   show: EyeOutlined,
+  up: ArrowUpOutlined,
+  down: ArrowDownOutlined,
 } satisfies Record<string, ComponentType<{ 'aria-hidden'?: boolean }>>;
 
 /** The name of an action that has an icon. */

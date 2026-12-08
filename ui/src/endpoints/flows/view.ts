@@ -11,6 +11,7 @@ import { say, type Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
 import { connectionName, systemTitle } from '../../systemNames';
 import type { FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, ServedSystems, StepField, StepForm } from './types';
+import type { SettingsTab } from '../settings';
 
 /** The most nodes drawn, rules listed on a route's node, names listed in `runsAs`, processes inside each other, and the deepest path. */
 export const MAX_NODES = 2048;
@@ -337,10 +338,15 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   /**
    * The fields of the settings of the sender (`in`) or a receiver (`out`) of schemaVersion 2 whose keys are `values`, at
    * `at`, in place of their raw field `raw`: the fields of its adapter's flow form, below the raw one, which is kept
-   * hidden, with their problems and the keys no field describes. The raw field alone while the node's description of
-   * that form is not known, or the settings are no mapping.
+   * hidden, with their problems, the keys no field describes and the tabs of the form. The raw field alone while the
+   * node's description of that form is not known, or the settings are no mapping.
    */
-  const adapterSettings = (values: Record<string, unknown>, at: Path, direction: 'in' | 'out', raw: StepField): { fields: StepField[]; strays?: StepForm['strays'] } => {
+  const adapterSettings = (
+    values: Record<string, unknown>,
+    at: Path,
+    direction: 'in' | 'out',
+    raw: StepField,
+  ): { fields: StepField[]; strays?: StepForm['strays']; tabs?: SettingsTab[] } => {
     const scheme = values.adapter;
     const own = values.settings ?? {};
     if (typeof scheme !== 'string' || !isRecord(own)) return { fields: [raw] };
@@ -350,7 +356,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     const checked = checkSettings(texts, form, own, path, title(scheme), direction);
     problems.push(...checked.problems);
     const fields = [{ ...raw, hidden: true } as StepField, ...settingsFields(form, raw.name, own)];
-    return Object.keys(checked.strays).length === 0 ? { fields } : { fields, strays: { path, values: checked.strays } };
+    return Object.keys(checked.strays).length === 0 ? { fields, tabs: form.tabs } : { fields, tabs: form.tabs, strays: { path, values: checked.strays } };
   };
 
   /**
@@ -448,7 +454,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         checkNamed(values, entry.path, 'out');
         const own = adapterSettings(values, entry.path, 'out', settings.fields.find((f) => f.name === 'settings')!);
         const fields = settings.fields.flatMap((f) => (f.name === 'settings' ? own.fields : [picked(f, 'out', values.adapter, values.connection)]));
-        return { path: entry.path, settings: { ...settings, fields }, values, ...(own.strays === undefined ? {} : { strays: own.strays }) };
+        return { path: entry.path, settings: { ...settings, fields, tabs: own.tabs ?? settings.tabs }, values, ...(own.strays === undefined ? {} : { strays: own.strays }) };
       }
       return { path: entry.path, settings, values };
     }
@@ -713,7 +719,7 @@ export function problemPlace(picture: Pick<FlowView, 'nodes' | 'settings'>, path
   const { t } = texts;
   const step = picture.nodes.filter((n) => n.kind === 'step' && within(path, n.path)).sort((a, b) => b.path.length - a.path.length)[0];
   if (step !== undefined) {
-    const field = fieldAt([...(step.form?.settings.fields ?? []), ...stepTabFields(step.type, '')], path.slice(step.path.length), texts);
+    const field = fieldAt([...(step.form?.settings.fields ?? []), ...stepTabFields(texts, step.type, '')], path.slice(step.path.length), texts);
     return field === undefined ? t('flows.problem.step', { name: step.label }) : t('flows.problem.stepField', { name: step.label, field });
   }
   if (path[0] === 'processes' && typeof path[1] === 'string') {

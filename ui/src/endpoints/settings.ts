@@ -37,6 +37,8 @@ export interface SettingsField {
   /** The key of each choice's label among its component's texts, by value. */
   choiceKeys?: Record<string, string>;
   visibleWhen?: { field: string; values: unknown[] };
+  /** What leaving the option out means, in words, said in place of "Not set" where the form offers to leave it out. */
+  unset?: string;
   /** The form of the adapter the field belongs to, on an endpoint's form. */
   group?: Group;
 }

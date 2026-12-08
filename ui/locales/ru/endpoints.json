@@ -45,6 +45,7 @@
   "endpoints.conflict.reload": "Перезагрузить",
   "endpoints.direction.in": "Принимает",
   "endpoints.direction.out": "Отправляет",
+  "endpoints.field.about": "О поле {name}",
   "endpoints.field.default": "По умолчанию: {value}",
   "endpoints.field.json": "Записывается в JSON.",
   "endpoints.field.notJson": "не является JSON",
