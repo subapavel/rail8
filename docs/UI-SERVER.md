@@ -49,8 +49,7 @@ the node admin port's rule:
 3. **A proxy elsewhere.** No certificate, another host, and `RAIL8_UI_TLS=off`: the network between the proxy and this
    listener must be protected another way.
 
-Give the UI a host name of its own. A browser keeps this server's cookies by host name, not by port, and sends them to
-every HTTPS service of that name. Serve nothing else on it: not another installation's UI, and not a development
+Give the UI a host name of its own and serve nothing else on it: not another installation's UI, and not a development
 service. Each installation's UI has its own host name.
 
 ## Behind a proxy
@@ -65,13 +64,15 @@ service. Each installation's UI has its own host name.
 - Set `RAIL8_UI_HSTS=on` only when the origin's host name serves nothing else to browsers over plain HTTP: browsers
   then refuse plain HTTP to that host, with any port, for a year.
 
-## Several instances, several nodes
+## Instances and the node
 
 - Every instance behind one origin runs the same build of the UI: a page loaded from one instance asks another for its
   files.
 - Instances keep no state. Any of them answers any request, and a restart logs nobody out.
-- Each instance talks to one `RAIL8_ADMIN_URL`. Reach a pool of nodes through one name, such as a load balancer or a
-  Kubernetes service: a session is valid on every node of the installation.
+- The server is given one node, `RAIL8_ADMIN_URL`.
+
+This server is not yet meant for an installation shared by several people or several nodes; what that needs is tracked
+in the repository's issues.
 
 ## Health and stopping
 
