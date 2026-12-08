@@ -19,9 +19,10 @@ export interface FieldControlProps {
   /** More to say under the field, after its help text. */
   note?: ReactNode;
   /**
-   * Shows the field plainly: its help behind an icon by its label, so that only a problem or a note shows under it; a
-   * choice of two or three, leaving it out among them, as a segmented control, but with `'select'`, a choice of objects
-   * by their names, whose number grows; and read-only, a choice still as a choice.
+   * How plainly the field shows. `true`: its help behind an icon by its label; a choice of up to three options, counting
+   * "Not set", as a segmented control, a longer one as a select; read-only, a choice as a select that does not open.
+   * `'select'`: the same, but a choice is always a select, for one that names objects. `false`, the default: as the
+   * endpoint form shows it.
    */
   plain?: boolean | 'select';
 }
@@ -56,10 +57,11 @@ export function helpTip({ t }: Texts, label: string, help: string) {
 const SEGMENTS = 3;
 
 /**
- * One option of an endpoint as a form group: its label, its help text below, and the problem
- * the check finds. Read-only it shows the value as text, a secret masked and a choice by its label. Editing, text and secrets are text inputs (empty is not
- * set), a whole number a text input that keeps what was typed, true or false and a choice a select with "Not set",
- * and a field of a type the form does not know a raw editor of its value as JSON.
+ * One option of an endpoint as a form group: its label, its help text below, and the problem the check finds. Read-only
+ * it shows the value as text, a secret masked and a choice by its label. Editing, text and secrets are text inputs
+ * (empty is not set), a whole number a text input that keeps what was typed, true or false and a choice a select with
+ * "Not set", and a field of a type the form does not know a raw editor of its value as JSON. With `plain` the help and
+ * the choices show as that prop says.
  */
 export function FieldControl({ field, value, readOnly, onChange, onInvalid, problem, note, plain = false }: FieldControlProps) {
   const texts = useText();
