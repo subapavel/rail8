@@ -410,7 +410,10 @@ describe('view of a file it cannot draw', () => {
 
   it('draws a call of schemaVersion 2 to an address no flow serves, with the problem', () => {
     const text = 'schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: http }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, id: a00041, adapter: direct, settings: { address: /nowhere } }\n';
-    expect(view(text, demo, en).problems).toEqual([{ path: ['steps', 0], message: 'no flow serves the direct address /nowhere' }]);
+    const drawn = view(text, demo, en);
+    expect(drawn.problems).toEqual([{ path: ['steps', 0, 'settings', 'address'], message: 'no flow serves the direct address /nowhere' }]);
+    // the address is the adapter's setting: its problem marks the line to the receiver, not the step
+    expect(onLine(drawn.nodes.find((n) => n.id === '/steps/0')!, drawn.problems[0]!)).toBe(true);
   });
 
   it('draws a step that is no mapping in its place, locked', () => {

@@ -609,7 +609,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       if (type === 'to' && named) {
         const settings = isRecord(value.settings) ? value.settings : {};
         const address = value.adapter === 'direct' && typeof settings.address === 'string' ? settings.address : undefined;
-        const call = address === undefined ? { flow: undefined } : servedFlow(address, path);
+        const call = address === undefined ? { flow: undefined } : servedFlow(address, [...path, 'settings', 'address']);
         const connection = typeof value.connection === 'string' ? connectionOf(value.connection) : undefined;
         const adapterName = typeof value.adapter === 'string' ? title(value.adapter) : undefined;
         const detail = connection !== undefined ? `${connection} · ${adapterName ?? '?'}` : address === undefined ? adapterName : `${title('direct')} · ${address}`;
