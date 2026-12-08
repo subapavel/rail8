@@ -1108,8 +1108,8 @@ describe('Editing the rest of a flow', () => {
     await button('Edit').click();
     await nodeOf('Route').click();
     const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
-    // the only row is neither moved nor removed
-    await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).not.toBeInTheDocument();
+    // the only row is neither moved nor removed: its Remove is disabled
+    await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
     await button('Add a row').click();
     await page.getByRole('textbox', { name: 'Condition of row 2' }).fill('true()');
     await page.getByRole('textbox', { name: 'Value of row 2' }).fill('euro');
