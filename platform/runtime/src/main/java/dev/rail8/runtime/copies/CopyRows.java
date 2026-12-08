@@ -10,8 +10,8 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The copies' rows: the tables {@code copies} and {@code copy_files}, the names of their owners, and the audit rows of their
- * changes. Every instant comes from the node's clock. Blocking: called on a virtual thread.
+ * The copies' rows: the tables {@code copies}, {@code copy_files}, {@code copy_pool} and {@code copy_rates}, the names of their
+ * owners, and the audit rows of their changes. Every instant comes from the node's clock. Blocking: called on a virtual thread.
  */
 interface CopyRows {
 

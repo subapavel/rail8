@@ -767,6 +767,37 @@ of it is open.
   every path, before any byte of its body is read. A limit per caller is counted in Postgres for each
   sending system.
 
+### Working copies
+
+A developer edits a package in a working copy the node keeps behind the admin API
+(`/admin/copies`, actions `copy.list`, `copy.read`, `copy.write` and `copy.administer`). A copy is one
+person's copy of one repository's package: the commit it stands on (`head`) and each file its
+developer changed, whole, in the Postgres tables `copies` and `copy_files`. What the repository
+already has is read from the node's cache of git objects in `RAIL8_COPIES_DIR`
+(`RAIL8_COPIES_CACHE_MAX_BYTES`, 1 GiB), which a node fills from `RAIL8_GIT_BASE` with the pool's
+read credentials; losing it loses nothing. That directory must not be, hold or lie in the journal's
+directory, `<dataDir>/git` or the folder of a `file://` base, by its real path, or the node does not
+start. Without `RAIL8_COPIES_DIR` every route answers 404 `copies-off`.
+
+- Copies are on only once an administrator sets the one row of `copy_pool`
+  (`POST /admin/copies/-/pool {state, base, folder, branch}`, audited `copies.pool-set`): `base` and
+  `folder` must be the node's own `RAIL8_GIT_BASE` and `RAIL8_GIT_PATH`, and a node whose own differ
+  answers 409 `origin-differs` and says so in `/health`'s `copies`. `closed` opens and saves nothing;
+  reads, discards and removals go on. Copies open on the row's branch.
+- No node owns a copy. Every change is one transaction that locks the copy's row, then the person's
+  rate row, then the pool's row, checks what the caller saw, applies, and writes its audit row; the
+  git host is reached only outside a transaction. Each change raises the copy's `rev`; a read of the
+  working state names the `at` it read and a read at another revision is 409 `moved`. A removal
+  names the `owner` and `rev` it saw, else 412 with the copy as it is.
+- Limits, exact across nodes: 1000 copies and 4 GiB of changed bytes in the pool
+  (`RAIL8_COPIES_MAX_BYTES`, 64 MiB to 64 GiB), 20 copies a person, 1000 changed paths and 32 MiB a
+  copy; the pool saves 32 MiB a minute and 256 MiB an hour, a person 120 saves and 16 MiB a minute
+  (429 with `Retry-After`). Discard and removal give room back and are never refused for room. The
+  copies run on their own Postgres pool of 2 connections and 16 waiting (`statement_timeout` 5 s,
+  `lock_timeout` 2 s), on 2 computing threads and 2 git calls, each with at most 16 waiting, and hold
+  at most 32 MiB of answers at once; past any of these the node answers 503 `busy`.
+- Planned: commit, undo, fetch, pull, push, hand-over and the log of a copy.
+
 ## 5. Components, steps and their mocks
 
 ### The component contract
