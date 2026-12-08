@@ -19,8 +19,13 @@ body {
   width: calc(var(--ant-size-lg) + var(--ant-size-xxs));
   height: calc(var(--ant-size-lg) + var(--ant-size-xxs));
 }
+/* the open side menu's head: the brand's large logo, at the height of the largest control and a half */
+.rail8-frame .ant-pro-sider-logo .rail8-brand img {
+  width: auto;
+  height: calc(var(--ant-control-height-lg) * 1.5);
+}
 /* the menu's groups are parted by a line, and none follows the last group */
-.rail8-frame nav[aria-label='Screens'] .ant-menu > .ant-menu-item-divider:last-child {
+.rail8-frame .ant-pro-sider-menu > .ant-menu-item-divider:last-child {
   display: none;
 }
 /* a menu item's tooltip opens anywhere on the item: its entry fills the item's row */
@@ -302,15 +307,49 @@ body {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* the side menu is a white surface parted from the page by a line; its first row holds the mark and the name */
+/* the side menu is a white surface parted from the page by a line; its head holds the logo, or the mark when folded */
 .rail8-frame .ant-pro-sider {
   border-inline-end: var(--ant-line-width) solid var(--ant-color-border);
 }
 .rail8-frame .ant-pro-sider-logo {
-  height: var(--rail8-header-height);
+  /* as high as the header and the row of tabs under it, so that its line continues the line under the tabs */
+  height: calc(var(--rail8-header-height) + var(--ant-control-height-lg));
   padding-block: 0;
   padding-inline: var(--ant-padding-lg);
   border-block-end: var(--ant-line-width) solid var(--ant-color-split);
+}
+/* folded, the mark, the icons and the marked item stand on the middle of the column: the mark alone in the head, each
+   item a square round its larger icon, and air around the lines between the groups, whose titles are hidden */
+.rail8-frame .ant-pro-sider-logo-collapsed {
+  flex-direction: row;
+  justify-content: center;
+  margin-inline: 0;
+  padding-inline: 0;
+}
+.rail8-frame .ant-pro-sider-logo-collapsed .rail8-brand img {
+  width: var(--ant-control-height);
+  height: var(--ant-control-height);
+}
+.rail8-frame .ant-menu-inline-collapsed .ant-menu-item-group-title {
+  display: none;
+}
+.rail8-frame .ant-menu-inline-collapsed .ant-menu-item-group-list {
+  padding-block: var(--ant-padding-xxs);
+}
+.rail8-frame .ant-menu-inline-collapsed .ant-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ant-control-height-lg);
+  height: var(--ant-control-height-lg);
+  margin-inline: auto;
+}
+/* the icon's box takes the larger icon's size, so it stays on the middle of its square */
+.rail8-frame .ant-menu-inline-collapsed .ant-pro-base-menu-vertical-item-icon,
+.rail8-frame .ant-menu-inline-collapsed .ant-menu-item .anticon {
+  width: auto;
+  height: auto;
+  font-size: var(--ant-menu-collapsed-icon-size);
 }
 /* the header beside the side menu: the menu's toggle, the shown tab's breadcrumb and, at its end, the actions */
 .rail8-header {

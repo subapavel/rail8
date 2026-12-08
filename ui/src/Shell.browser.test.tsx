@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { home } from './Home';
 import { Page } from './Page';
-import { screenList, type Find, type Found, type Screen } from './screens';
+import { groupedScreens, screenList, type Find, type Found, type Screen } from './screens';
 import { Shell } from './Shell';
 import { opened } from './motion-test';
 
@@ -101,7 +101,7 @@ describe('Shell', () => {
 
   test('starts with the Home screen of the application open in a tab', async () => {
     render(screens, screens[0]?.id);
-    await expect.element(page.getByRole('complementary').getByText('Rail8', { exact: true })).toBeVisible();
+    await expect.element(page.getByRole('complementary').getByRole('img', { name: 'Rail8' })).toBeVisible();
     await expect.element(tab('Home')).toHaveAttribute('aria-selected', 'true');
     await expect.element(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   });
@@ -502,6 +502,71 @@ describe('Shell', () => {
     await expect.element(page.getByRole('textbox', { name: 'Find a screen, a tab or an artifact' })).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  describe('the side menu', () => {
+    const side = () => page.getByRole('complementary').element();
+    const mark = () => side().querySelector('img')!.getBoundingClientRect();
+    /** The row at the top of the menu that holds the mark, and the line under it. */
+    const head = () => {
+      const row = side().querySelector('img')!.closest('.ant-pro-sider-logo')!;
+      return { box: row.getBoundingClientRect(), line: parseFloat(getComputedStyle(row).borderBlockEndWidth) };
+    };
+    const items = () => nav().getByRole('menuitem').elements();
+    const icon = (item: Element) => item.querySelector('.anticon')!.getBoundingClientRect();
+    const middle = (box: DOMRect) => box.left + box.width / 2;
+    /** The middle of the menu's column, without the line that parts it from the page. */
+    const column = () => {
+      const box = side().getBoundingClientRect();
+      return box.left + side().clientLeft + side().clientWidth / 2;
+    };
+
+    test('folded, centres the mark, each icon and the marked item on one axis, with air under the mark and around the lines between groups', async () => {
+      await page.viewport(1440, 900);
+      render(screens, screens[0]?.id);
+      await button('Collapse menu').click();
+      await expect.poll(() => side().getBoundingClientRect().width).toBeLessThan(100);
+      await expect.poll(() => Math.abs(middle(mark()) - column())).toBeLessThanOrEqual(1);
+
+      const { box, line } = head();
+      expect(mark().bottom + 8).toBeLessThanOrEqual(box.bottom - line);
+      expect(mark().top - box.top).toBeCloseTo(box.bottom - line - mark().bottom, 0);
+      for (const item of items()) {
+        expect(Math.abs(middle(icon(item)) - column()), item.getAttribute('aria-label') ?? '').toBeLessThanOrEqual(1);
+        expect(icon(item).width).toBeGreaterThan(16);
+      }
+      const marked = items().find((item) => item.getAttribute('aria-current') === 'page')!.getBoundingClientRect();
+      expect(marked.width).toBeCloseTo(marked.height, 0);
+      expect(Math.abs(middle(marked) - column())).toBeLessThanOrEqual(1);
+
+      const lines = nav().getByRole('separator').elements().filter((divider) => divider.checkVisibility());
+      expect(lines.length).toBe(groupedScreens(screens).size - 1);
+      const tops = items().map((item) => item.getBoundingClientRect());
+      for (const divider of lines) {
+        const at = divider.getBoundingClientRect();
+        const above = tops.filter((item) => item.bottom <= at.top).at(-1)!;
+        const below = tops.find((item) => item.top >= at.bottom)!;
+        expect(at.top - above.bottom).toBeGreaterThanOrEqual(8);
+        expect(below.top - at.bottom).toBeGreaterThanOrEqual(8);
+      }
+    });
+
+    test('open, shows the large logo in a head as high as the header and the tabs, its box starting at the icons\' left edge', async () => {
+      await page.viewport(1440, 900);
+      render(screens, screens[0]?.id);
+      await expect.element(tab('Home')).toBeVisible();
+      const logo = page.getByRole('complementary').getByRole('img', { name: 'Rail8' });
+      await expect.poll(() => logo.element().getBoundingClientRect().width).toBeGreaterThan(0);
+      const { box, line } = head();
+      const bar = tab('Home').element().closest('[role="tablist"]')!.getBoundingClientRect();
+      expect(box.bottom).toBeCloseTo(bar.bottom, 0);
+      const drawn = logo.element().getBoundingClientRect();
+      // the logo, wide with the brand's name, not the square mark
+      expect(drawn.height).toBeGreaterThanOrEqual(56);
+      expect(drawn.width).toBeGreaterThan(2 * drawn.height);
+      expect(drawn.top - box.top).toBeCloseTo(box.bottom - line - drawn.bottom, 0);
+      expect(drawn.left).toBeCloseTo(icon(items()[0]!).left, 0);
+    });
   });
 
   test('below 1280 pixels wide collapses the menu by itself, and opens it again from 1280', async () => {

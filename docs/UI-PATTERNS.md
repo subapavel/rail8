@@ -23,10 +23,13 @@ what to create first.
 `ui/src/Shell.tsx` draws the frame with ProLayout; screens never draw it.
 
 - **Side menu**, 232 px wide, the full height of the window and fixed: a white surface parted from the page by a line.
-  Its first row, as high as the header, holds the mark and the name. Under it the screens of the registry in their
+  Its head, as high as the header and the row of tabs together, so that its line continues the line under the tabs,
+  holds the brand's large logo. Under it the screens of the registry in their
   groups (Overview, Monitor, Design), each with its icon; the shown screen's item is marked in the primary colour on a
-  light blue. The header's toggle, or Ctrl+B or ⌘B, collapses it to the icons, each with its name as a tooltip. Below
-  1280 px wide it collapses by itself; from 1280 px the frame keeps its shape.
+  light blue. The header's toggle, or Ctrl+B or ⌘B, collapses it to the icons, each with its name as a tooltip: the
+  mark alone in the head, the mark and the larger icons on the middle of the column, the shown screen's item a square,
+  and the groups, without their titles, parted by lines with air around them. Below 1280 px wide it collapses by
+  itself; from 1280 px the frame keeps its shape.
 - **Header**, 60 px high, beside the side menu: a white surface parted from the page by a line. At its left the menu's
   toggle and the shown tab's breadcrumb: the screen's group, the screens it was opened from, each a link back, and its
   own title. At its right Quick open with its key (Ctrl+K or ⌘K), the language switch, the theme switch and the user.

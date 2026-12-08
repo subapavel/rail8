@@ -89,7 +89,7 @@ function seeds(mode: Mode): Pick<NonNullable<ConfigProviderProps['theme']>, 'tok
     components: {
       Typography: { titleMarginTop: 0 },
       Layout: { bodyBg: c.bg, siderBg: c.surface },
-      Menu: { itemBorderRadius: 6, itemMarginInline: 8, activeBarWidth: 0 },
+      Menu: { itemBorderRadius: 6, itemMarginInline: 8, activeBarWidth: 0, collapsedIconSize: 18 },
       Table: { headerBg: c.sunken, headerSplitColor: 'transparent', borderColor: c.soft, rowHoverBg: c.sunken },
       ...(mode === 'dark' ? { Button: { primaryColor: BRAND_INK } } : {}),
     },
