@@ -56,7 +56,7 @@ class PackageFoldersTest {
     /** A schema-valid flow {@code id} from {@code in}: {@code steps} (YAML flow mappings), then the send to {@code partner}. */
     static String flowWith(String id, String... steps) {
         List<String> all = new ArrayList<>(List.of(steps));
-        all.add("{ type: to, name: send, endpoint: partner }");
+        all.add("{ type: to, id: a00001, name: send, endpoint: partner }");
         return """
                 schemaVersion: 1
                 kind: flow
@@ -138,7 +138,7 @@ class PackageFoldersTest {
     @Test
     void theFlowsAndEndpointsLayoutStillLoads(@TempDir Path dir) throws IOException {
         base(dir);
-        write(dir, "flows/orders.yaml", flowWith("orders", "{ type: xslt, name: map, stylesheet: flows/map.xsl }"));
+        write(dir, "flows/orders.yaml", flowWith("orders", "{ type: xslt, id: a00002, name: map, stylesheet: flows/map.xsl }"));
         write(dir, "flows/orders.test.yaml", testOf("orders", "fixtures/in.xml", "fixtures/ack.xml"));
         write(dir, "flows/map.xsl", XSL);
         write(dir, "fixtures/in.xml", "<in/>");
@@ -534,8 +534,8 @@ class PackageFoldersTest {
     @Test
     void aFlowsSchemaAndStylesheetReferenceMakeAYamlPlain(@TempDir Path dir) throws IOException {
         base(dir);
-        write(dir, "flows/orders.yaml", flowWith("orders", "{ type: xsd, name: check, schema: shared/types.yml }",
-                "{ type: xslt, name: map, stylesheet: shared/map.yaml }"));
+        write(dir, "flows/orders.yaml", flowWith("orders", "{ type: xsd, id: a00003, name: check, schema: shared/types.yml }",
+                "{ type: xslt, id: a00004, name: map, stylesheet: shared/map.yaml }"));
         write(dir, "shared/types.yml", "title: types\n");
         write(dir, "shared/map.yaml", "title: map\n");
         write(dir, "shared/unused.yml", "title: unused\n");
@@ -570,7 +570,7 @@ class PackageFoldersTest {
     @Test
     void aLayoutProblemIsListedBeforeACrossCheckProblem(@TempDir Path dir) throws IOException {
         base(dir);
-        write(dir, "flows/orders.yaml", flowWith("orders", "{ type: xslt, name: map, stylesheet: shared/missing.xsl }"));
+        write(dir, "flows/orders.yaml", flowWith("orders", "{ type: xslt, id: a00005, name: map, stylesheet: shared/missing.xsl }"));
         write(dir, "zz_bad/readme.txt", "not a document");
 
         assertEquals(List.of("zz_bad: folder name 'zz_bad' is not a slug",
@@ -586,7 +586,7 @@ class PackageFoldersTest {
     @Test
     void referencesResolveFromThePackageRoot(@TempDir Path dir) throws IOException {
         Path root = base(dir.resolve("root"));
-        write(root, "urn-a/orders.yaml", flowWith("orders", "{ type: xsd, name: check, schema: shared/order.xsd }", "{ type: xslt, name: map, stylesheet: shared/map.xsl }"));
+        write(root, "urn-a/orders.yaml", flowWith("orders", "{ type: xsd, id: a00006, name: check, schema: shared/order.xsd }", "{ type: xslt, id: a00007, name: map, stylesheet: shared/map.xsl }"));
         write(root, "urn-a/orders.test.yaml", testOf("orders", "fixtures/in.xml", "fixtures/ack.xml"));
         write(root, "shared/order.xsd", XSD);
         write(root, "shared/map.xsl", XSL);
@@ -595,7 +595,7 @@ class PackageFoldersTest {
         assertEquals(List.of(), Package.load(root).problems(), "every file at its path from the root");
 
         Path beside = base(dir.resolve("beside"));
-        write(beside, "urn-a/orders.yaml", flowWith("orders", "{ type: xsd, name: check, schema: order.xsd }", "{ type: xslt, name: map, stylesheet: map.xsl }"));
+        write(beside, "urn-a/orders.yaml", flowWith("orders", "{ type: xsd, id: a00008, name: check, schema: order.xsd }", "{ type: xslt, id: a00009, name: map, stylesheet: map.xsl }"));
         write(beside, "urn-a/orders.test.yaml", testOf("orders", "in.xml", "ack.xml"));
         write(beside, "urn-a/order.xsd", XSD);
         write(beside, "urn-a/map.xsl", XSL);
@@ -622,10 +622,10 @@ class PackageFoldersTest {
         write(dir, "outside.xsd", XSD);
         write(dir, "outside.xsl", XSL);
         write(dir, "outside.xml", "<out/>");
-        write(pkg, "urn-a/orders.yaml", flowWith("orders", "{ type: xsd, name: check, schema: 'urn-a/../../outside.xsd' }",
-                "{ type: xslt, name: map, stylesheet: ../outside.xsl }"));
+        write(pkg, "urn-a/orders.yaml", flowWith("orders", "{ type: xsd, id: a00010, name: check, schema: 'urn-a/../../outside.xsd' }",
+                "{ type: xslt, id: a00011, name: map, stylesheet: ../outside.xsl }"));
         write(pkg, "urn-a/orders.test.yaml", testOf("orders", "../outside.xml", "../outside.xml"));
-        write(pkg, "urn-b/refunds.yaml", flowWith("refunds", "{ type: xslt, name: map, stylesheet: urn-b/../shared/map.xsl }"));
+        write(pkg, "urn-b/refunds.yaml", flowWith("refunds", "{ type: xslt, id: a00012, name: map, stylesheet: urn-b/../shared/map.xsl }"));
         write(pkg, "shared/map.xsl", XSL);
 
         List<String> problems = Package.load(pkg).problems();

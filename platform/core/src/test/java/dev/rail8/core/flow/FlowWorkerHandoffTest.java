@@ -67,9 +67,9 @@ class FlowWorkerHandoffTest {
     static final String NODE = "w1";
     static final String FLOW = "orders";
     /** Throws an {@link Error} on a message's first run (no park catches it: the item is left to its lease); a rerun passes. */
-    static final Map<String, Object> CRASH_FIRST = Map.of("type", "crash-first", "name", "crash-first");
+    static final Map<String, Object> CRASH_FIRST = Map.of("type", "crash-first", "id", TestIds.next());
     /** Records the run's thread ({@link World#probed}). */
-    static final Map<String, Object> PROBE = Map.of("type", "probe", "name", "probe");
+    static final Map<String, Object> PROBE = Map.of("type", "probe", "id", TestIds.next());
 
     static WorkerPolicy policy() {
         return new WorkerPolicy(LEASE, TICK);
@@ -120,7 +120,7 @@ class FlowWorkerHandoffTest {
         /** {@code def} keyed by the header {@code x-customer} (partitionBy {@code customer}), the extractKey step first. */
         static FlowDefinition keyed(int maxInFlight, List<Map<String, Object>> steps) {
             List<Map<String, Object>> all = new ArrayList<>();
-            all.add(Map.of("type", "extractKey", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"));
+            all.add(Map.of("type", "extractKey", "id", "a00003", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"));
             all.addAll(steps);
             Map<String, Object> doc = FlowWorkerTest.flow(maxInFlight, all);
             doc.put("partitionBy", "customer");

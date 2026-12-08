@@ -1,20 +1,22 @@
 === add a validate step first
-{"op":"add","path":["steps",0],"value":{"type":"validate","required":"Amount > 0"}}
+{"op":"add","path":["steps",0],"value":{"type":"validate","id":"naaaaa","required":"Amount > 0"}}
 @@ line 10
 +  - type: validate
++    id: naaaaa
 +    required: Amount > 0
 
 === add a to step last
-{"op":"add","path":["steps",5],"value":{"type":"to","name":"to-2","endpoint":"partner-domestic"}}
-@@ line 33
+{"op":"add","path":["steps",5],"value":{"type":"to","id":"naaaaa","endpoint":"partner-domestic"}}
+@@ line 38
 +  - type: to
-+    name: to-2
++    id: naaaaa
 +    endpoint: partner-domestic
 
 === delete the first step
 {"op":"remove","path":["steps",0]}
 @@ line 10
 -  - type: process
+-    id: a00001
 -    name: first
 -    process: enrich
 
@@ -22,10 +24,12 @@
 {"op":"move","from":["steps",4],"path":["steps",0]}
 @@ line 10
 +  - type: to
++    id: a00005
 +    name: hand-over
 +    endpoint: order-partner-call
-@@ line 30
+@@ line 34
 -  - type: to
+-    id: a00005
 -    name: hand-over
 -    endpoint: order-partner-call
 
@@ -33,75 +37,80 @@
 {"op":"move","from":["steps",0],"path":["steps",4]}
 @@ line 10
 -  - type: process
+-    id: a00001
 -    name: first
 -    process: enrich
-@@ line 33
+@@ line 38
 +  - type: process
++    id: a00001
 +    name: first
 +    process: enrich
 
 === name the first step
 {"op":"replace","path":["steps",0,"name"],"value":"renamed"}
-@@ line 11
+@@ line 12
 -    name: first
 +    name: renamed
 
 === take the name of the first step
 {"op":"remove","path":["steps",0,"name"]}
-@@ line 11
+@@ line 12
 -    name: first
 
 === record all of the first step
 {"op":"add","path":["steps",0,"recording"],"value":{"level":"all"}}
-@@ line 13
+@@ line 14
 +    recording:
 +      level: all
 
 === write a note of several lines on the first step
 {"op":"add","path":["steps",0,"note"],"value":"first line\nsecond line\n"}
-@@ line 13
+@@ line 14
 +    note: |
 +      first line
 +      second line
 
 === write a note the node reads as true
 {"op":"add","path":["steps",0,"note"],"value":"yes"}
-@@ line 13
+@@ line 14
 +    note: "yes"
 
 === move the first step into the first process
 {"op":"move","from":["steps",0],"path":["processes","enrich","steps",0]}
 @@ line 10
 -  - type: process
+-    id: a00001
 -    name: first
 -    process: enrich
-@@ line 36
+@@ line 41
 +      - type: process
++        id: a00001
 +        name: first
 +        process: enrich
 
 === add a step to the first process
-{"op":"add","path":["processes","enrich","steps",1],"value":{"type":"validate","required":"true()"}}
-@@ line 39
+{"op":"add","path":["processes","enrich","steps",1],"value":{"type":"validate","id":"naaaaa","required":"true()"}}
+@@ line 45
 +      - type: validate
++        id: naaaaa
 +        required: true()
 
 === rename the first process
 {"op":"move","from":["processes","enrich"],"path":["processes","renamed"]}
 {"op":"replace","path":["steps",0,"process"],"value":"renamed"}
 {"op":"replace","path":["steps",3,"process"],"value":"renamed"}
-@@ line 12
+@@ line 13
 -    process: enrich
 +    process: renamed
-@@ line 29
+@@ line 33
 -    process: enrich
 +    process: renamed
-@@ line 34
+@@ line 39
 -  enrich:
 +  renamed:
 
 === add a rule to the first route
 {"op":"add","path":["steps",1,"routes",2],"value":{"when":"true()","set":"other"}}
-@@ line 20
+@@ line 22
 +      - when: true()
 +        set: other

@@ -16,5 +16,6 @@ limits:
   maxBodyBytes: 1048576
 steps:
   - type: to
+    id: a00001
     name: partner
     endpoint: partner-domestic

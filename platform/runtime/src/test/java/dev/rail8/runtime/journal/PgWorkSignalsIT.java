@@ -196,7 +196,7 @@ class PgWorkSignalsIT {
         doc.put("from", Map.of("endpoint", "in"));
         doc.put("delivery", Map.of("mode", "at-least-once", "timeout", "1h"));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 2));
-        doc.put("steps", List.of(Map.of("type", "pass", "name", "pass")));
+        doc.put("steps", List.of(Map.of("type", "pass", "id", "a00001")));
         return FlowDefinition.from(doc);
     }
 

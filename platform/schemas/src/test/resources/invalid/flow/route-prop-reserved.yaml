@@ -7,4 +7,4 @@ version: 1.0.0
 from: { endpoint: e }
 delivery: { mode: sync }
 limits: { maxBodyBytes: 10 }
-steps: [ { type: route, name: r, prop: rail8.depth, routes: [ { when: "true()", set: a } ] } ]
+steps: [ { type: route, id: a00001, name: r, prop: rail8.depth, routes: [ { when: "true()", set: a } ] } ]

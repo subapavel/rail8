@@ -89,17 +89,17 @@ class FlowWorkerTest {
     static final Duration TICK = Duration.ofSeconds(1);
     static final Map<String, Object> TO_PARTNER = DeliveryTest.TO_PARTNER;
     /** A step that throws an {@link Error}: no parking catches it, so the item is left to its lease (D-049 c). */
-    static final Map<String, Object> CRASH = Map.of("type", "crash", "name", "crash");
+    static final Map<String, Object> CRASH = Map.of("type", "crash", "id", TestIds.next());
     /** A step that hands on a new body written into {@link World#stepBodies}, a store the test makes refuse persists (P1-09j). */
-    static final Map<String, Object> REWRITE = Map.of("type", "rewrite", "name", "rewrite");
+    static final Map<String, Object> REWRITE = Map.of("type", "rewrite", "id", TestIds.next());
     /** A step that is not deterministic: each run hands on a body of its own bytes ({@code <run n='k'/>}), written into {@link World#stepBodies} (FIX-35). */
-    static final Map<String, Object> STAMP = Map.of("type", "stamp", "name", "stamp");
+    static final Map<String, Object> STAMP = Map.of("type", "stamp", "id", TestIds.next());
     /**
      * A step that is not deterministic and hands on a body stored by the testkit's {@code FakeRuntime.store} — under the key the
      * envelope it is given names for the next step (D-066) — each run with bytes of its own ({@code <store n='k'/>}); the key of
      * every body it wrote in {@link World#storedKeys}, the attempt prop each run saw in {@link World#seenAttempts} (P1-09k1).
      */
-    static final Map<String, Object> STORE = Map.of("type", "store", "name", "store");
+    static final Map<String, Object> STORE = Map.of("type", "store", "id", TestIds.next());
 
     World w;
     Logs logs;
@@ -1244,7 +1244,7 @@ class FlowWorkerTest {
     /** A flow keyed by the {@code x-customer} header, delivered to the partner. */
     FlowDefinition keyed() {
         Map<String, Object> doc = flow(4, List.of(
-                Map.of("type", "extractKey", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"), TO_PARTNER));
+                Map.of("type", "extractKey", "id", "a00005", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"), TO_PARTNER));
         doc.put("partitionBy", "customer");
         return FlowDefinition.from(doc);
     }
@@ -1727,8 +1727,8 @@ class FlowWorkerTest {
     @Test
     void aRerunOfAStampingNextKeyStepKeepsItsBodyUnderItsOwnKeyAndParksTheIngress() throws Exception {
         int maxAttempts = 2;
-        Map<String, Object> stampNext = Map.of("type", "stamp-next", "name", "stamp");
-        Map<String, Object> crashFirst = Map.of("type", "crash-first", "name", "crash-first");
+        Map<String, Object> stampNext = Map.of("type", "stamp-next", "id", "a00006", "name", "stamp");
+        Map<String, Object> crashFirst = Map.of("type", "crash-first", "id", "a00007");
         FlowDefinition def = FlowDefinition.from(flow(4, List.of(stampNext, crashFirst, TO_PARTNER)));
         FlowBuilder b = w.builder();
         Envelope in = w.accept(b.delivery(def, NO_FILES));
@@ -1773,7 +1773,7 @@ class FlowWorkerTest {
     @Test
     void aPartnerFailingWithACheckedExceptionIsRetriedThenParksTheIngress() throws Exception {
         int retries = 2;
-        Map<String, Object> doc = flow(4, List.of(STAMP, Map.of("type", "to", "name", "partner", "endpoint", "partner", "retryable", true)));
+        Map<String, Object> doc = flow(4, List.of(STAMP, Map.of("type", "to", "id", "a00008", "name", "partner", "endpoint", "partner", "retryable", true)));
         doc.put("retry", Map.of("attempts", retries, "initial", "100ms", "max", "2s"));
         FlowDefinition def = FlowDefinition.from(doc);
         List<Duration> retryWaits = new CopyOnWriteArrayList<>();
@@ -1824,7 +1824,7 @@ class FlowWorkerTest {
      */
     @Test
     void anInterruptedExceptionFromARetryableStepIsNeitherRetriedNorParkedAndTheRunsThreadKeepsTheInterrupt() throws Exception {
-        Map<String, Object> doc = flow(4, List.of(Map.of("type", "to", "name", "partner", "endpoint", "partner", "retryable", true)));
+        Map<String, Object> doc = flow(4, List.of(Map.of("type", "to", "id", "a00009", "name", "partner", "endpoint", "partner", "retryable", true)));
         doc.put("retry", Map.of("attempts", 2, "initial", "100ms", "max", "2s"));
         FlowDefinition def = FlowDefinition.from(doc);
         List<Duration> retryWaits = new CopyOnWriteArrayList<>();

@@ -8,16 +8,20 @@ delivery: { mode: sync }
 limits: { maxBodyBytes: 1_000, maxInFlight: 0o17 }
 steps:
   - type: route
+    id: a00001
     prop: ANSWER
     routes:
       - when: "/Invoice/Paid"
         set: yes
     otherwise: no
   - type: xsd
+    id: a00002
     schema: flows/invoice.xsd
     schema: flows/other.xsd
   - type: to
+    id: a00003
     endpoint: partner-domestic
   - type: extractKey
+    id: a00004
     key: slot
     xpath: 10:30

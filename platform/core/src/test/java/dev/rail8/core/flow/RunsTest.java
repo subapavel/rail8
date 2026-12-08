@@ -43,7 +43,7 @@ class RunsTest {
     final Envelope e = rt.ingress("orders", Headers.empty(), Buffer.buffer("<a/>"));
 
     static StepConfig step(int index, String name) {
-        return new StepConfig(index, "probe", name, false, Map.of());
+        return new StepConfig(index, "probe", "a00001", List.of(new StepConfig.Label(Optional.of(name), "probe", Optional.empty())), false, Map.of());
     }
 
     /** {@code stages} under the head of a run with {@code limit}, each guarded as step 1, 2, … */

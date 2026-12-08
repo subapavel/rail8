@@ -7,4 +7,4 @@ version: 1.0.0
 from: { endpoint: e }
 delivery: { mode: sync }
 limits: { maxBodyBytes: 10 }
-steps: [ { type: extractKey, name: k, key: rail8.ref, xpath: /Order/Id } ]
+steps: [ { type: extractKey, id: a00001, name: k, key: rail8.ref, xpath: /Order/Id } ]

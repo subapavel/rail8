@@ -7,4 +7,4 @@ version: 1.0.0
 from: { endpoint: e }
 delivery: { mode: exactly-once }
 limits: { maxBodyBytes: 10 }
-steps: [ { type: to, name: out, endpoint: e } ]
+steps: [ { type: to, id: a00001, name: out, endpoint: e } ]

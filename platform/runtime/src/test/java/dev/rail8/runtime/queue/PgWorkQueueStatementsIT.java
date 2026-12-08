@@ -203,7 +203,7 @@ class PgWorkQueueStatementsIT {
             doc.put("from", java.util.Map.of("endpoint", "in"));
             doc.put("delivery", java.util.Map.of("mode", "at-least-once", "timeout", "1h"));
             doc.put("limits", java.util.Map.of("maxBodyBytes", 65_536, "maxInFlight", 2));
-            doc.put("steps", List.of(java.util.Map.of("type", "pass", "name", "pass")));
+            doc.put("steps", List.of(java.util.Map.of("type", "pass", "id", "a00001")));
             dev.rail8.core.flow.FlowDefinition def = dev.rail8.core.flow.FlowDefinition.from(doc);
             worker = new dev.rail8.core.flow.FlowBuilder(runtime, List.of(pass), List.of(), java.util.Map.of())
                     .recording(messages, dev.rail8.core.record.Meter.system()).queue(queue).dlq(new dev.rail8.core.dlq.InMemoryDlq()).workers(workers)

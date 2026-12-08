@@ -68,7 +68,7 @@ class NamedChecksScheduleTest {
         Map<String, Object> from = new HashMap<>(Map.of("adapter", adapter, "settings", Map.of("topic", "orders")));
         if (schedule != null) from.put("schedule", schedule);
         return FlowDefinition.from(Map.of("schemaVersion", 2, "kind", "flow", "id", "orders", "version", "1.0.0", "from", from,
-                "delivery", Map.of("mode", "at-most-once"), "limits", Map.of("maxBodyBytes", 4096), "steps", List.of(Map.of("type", "log"))));
+                "delivery", Map.of("mode", "at-most-once"), "limits", Map.of("maxBodyBytes", 4096), "steps", List.of(Map.of("type", "log", "id", "a00001"))));
     }
 
     @Test
@@ -90,7 +90,7 @@ class NamedChecksScheduleTest {
 
     static FlowDefinition endpointFlow() {
         return FlowDefinition.from(Map.of("schemaVersion", 1, "kind", "flow", "id", "orders", "version", "1.0.0", "from", Map.of("endpoint", "orders-in"),
-                "delivery", Map.of("mode", "at-most-once"), "limits", Map.of("maxBodyBytes", 4096), "steps", List.of(Map.of("type", "log"))));
+                "delivery", Map.of("mode", "at-most-once"), "limits", Map.of("maxBodyBytes", 4096), "steps", List.of(Map.of("type", "log", "id", "a00002"))));
     }
 
     @Test

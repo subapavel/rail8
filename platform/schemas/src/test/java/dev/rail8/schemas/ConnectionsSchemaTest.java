@@ -35,34 +35,34 @@ class ConnectionsSchemaTest {
 
     @Test
     void aSendStepNamesItsConnectionByKey() {
-        assertTrue(step("{ type: to, name: partner, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } }").valid());
-        assertTrue(step("{ type: to, adapter: http, connection: eshop/rest, maxReplyBytes: 10 }").valid());
+        assertTrue(step("{ type: to, id: a00024, name: partner, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } }").valid());
+        assertTrue(step("{ type: to, id: a00001, adapter: http, connection: eshop/rest, maxReplyBytes: 10 }").valid());
     }
 
     @Test
     void aSendStepOfAnInternalAdapterNamesNoConnection() {
-        assertTrue(step("{ type: to, adapter: direct, settings: { address: /orders/partner } }").valid());
+        assertTrue(step("{ type: to, id: a00025, adapter: direct, settings: { address: /orders/partner } }").valid());
     }
 
     @Test
     void anAgreementIsReservedAndRefused() {
-        assertFalse(step("{ type: to, adapter: http, agreement: x }").valid());
-        assertFalse(step("{ type: to, adapter: http, connection: acme/erp/rest, agreement: x }").valid());
+        assertFalse(step("{ type: to, id: a00002, adapter: http, agreement: x }").valid());
+        assertFalse(step("{ type: to, id: a00003, adapter: http, connection: acme/erp/rest, agreement: x }").valid());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "{ type: to, adapter: http, connection: acme/erp/rest, endpoint: partner }",
-            "{ type: to, adapter: http, byProp: PARTNER, endpoints: { a: partner } }",
-            "{ type: to, endpoint: partner }",
-            "{ type: to, adapter: http, connection: acme/erp/rest, url: http://x }",
-            "{ type: to, connection: acme/erp/rest }",
-            "{ type: to, adapter: http, connection: acme }",
-            "{ type: to, adapter: http, connection: rail8/erp/rest }",
-            "{ type: to, adapter: http, connection: by-agreement/rest }",
-            "{ type: to, adapter: http, connection: a/b/c/d }",
-            "{ type: to, adapter: http, connection: acme/erp/rest, settings: { path: [ a ] } }",
-            "{ type: to, adapter: http, connection: acme/erp/rest, maxReplyBytes: 0 }"
+            "{ type: to, id: a00004, adapter: http, connection: acme/erp/rest, endpoint: partner }",
+            "{ type: to, id: a00026, adapter: http, byProp: PARTNER, endpoints: { a: partner } }",
+            "{ type: to, id: a00005, endpoint: partner }",
+            "{ type: to, id: a00006, adapter: http, connection: acme/erp/rest, url: http://x }",
+            "{ type: to, id: a00007, connection: acme/erp/rest }",
+            "{ type: to, id: a00008, adapter: http, connection: acme }",
+            "{ type: to, id: a00009, adapter: http, connection: rail8/erp/rest }",
+            "{ type: to, id: a00010, adapter: http, connection: by-agreement/rest }",
+            "{ type: to, id: a00011, adapter: http, connection: a/b/c/d }",
+            "{ type: to, id: a00027, adapter: http, connection: acme/erp/rest, settings: { path: [ a ] } }",
+            "{ type: to, id: a00012, adapter: http, connection: acme/erp/rest, maxReplyBytes: 0 }"
     })
     void aSendStepOfSchemaVersionTwoRefusesWhatItDoesNotTake(String step) {
         assertFalse(step(step).valid(), step);
@@ -70,14 +70,14 @@ class ConnectionsSchemaTest {
 
     @Test
     void theOtherStepTypesDoNotChange() {
-        assertTrue(step("{ type: xslt, stylesheet: a.xsl }").valid());
-        assertFalse(step("{ type: xslt }").valid());
+        assertTrue(step("{ type: xslt, id: a00013, stylesheet: a.xsl }").valid());
+        assertFalse(step("{ type: xslt, id: a00014 }").valid());
     }
 
     @Test
     void aSenderNamesItsAdapterAndAPollingSenderItsConnection() {
-        assertTrue(flow("{ adapter: http, settings: { address: /in } }", "{ type: xslt, stylesheet: a.xsl }").valid());
-        assertTrue(flow("{ adapter: sftp, connection: billing/sftp, settings: { dir: /inbox, afterSuccess: delete } }", "{ type: xslt, stylesheet: a.xsl }").valid());
+        assertTrue(flow("{ adapter: http, settings: { address: /in } }", "{ type: xslt, id: a00015, stylesheet: a.xsl }").valid());
+        assertTrue(flow("{ adapter: sftp, connection: billing/sftp, settings: { dir: /inbox, afterSuccess: delete } }", "{ type: xslt, id: a00016, stylesheet: a.xsl }").valid());
     }
 
     @ParameterizedTest
@@ -89,22 +89,22 @@ class ConnectionsSchemaTest {
             "{ settings: { address: /in } }"
     })
     void aSenderOfSchemaVersionTwoRefusesWhatItDoesNotTake(String from) {
-        assertFalse(flow(from, "{ type: xslt, stylesheet: a.xsl }").valid(), from);
+        assertFalse(flow(from, "{ type: xslt, id: a00017, stylesheet: a.xsl }").valid(), from);
     }
 
     @Test
     void aFlowOfSchemaVersionOneKeepsNamingEndpoints() {
         String v1 = V2.replace("schemaVersion: 2", "schemaVersion: 1");
-        assertTrue(Schemas.FLOW.validate(Documents.yaml(v1.formatted("{ endpoint: in }", "{ type: to, endpoint: partner }"))).valid());
-        assertFalse(Schemas.FLOW.validate(Documents.yaml(v1.formatted("{ adapter: http }", "{ type: to, endpoint: partner }"))).valid());
-        assertFalse(Schemas.FLOW.validate(Documents.yaml(v1.formatted("{ endpoint: in }", "{ type: to, adapter: http, connection: acme/erp/rest }"))).valid());
+        assertTrue(Schemas.FLOW.validate(Documents.yaml(v1.formatted("{ endpoint: in }", "{ type: to, id: a00018, endpoint: partner }"))).valid());
+        assertFalse(Schemas.FLOW.validate(Documents.yaml(v1.formatted("{ adapter: http }", "{ type: to, id: a00019, endpoint: partner }"))).valid());
+        assertFalse(Schemas.FLOW.validate(Documents.yaml(v1.formatted("{ endpoint: in }", "{ type: to, id: a00020, adapter: http, connection: acme/erp/rest }"))).valid());
     }
 
     @Test
     void aProcessOfAFlowOfSchemaVersionTwoSendsAsItsStepsDo() {
-        String flow = V2.formatted("{ adapter: http }", "{ type: process, process: send }") + "processes:\n  send: { steps: [ %s ] }\n";
-        assertTrue(Schemas.FLOW.validate(Documents.yaml(flow.formatted("{ type: to, adapter: http, connection: acme/erp/rest }"))).valid());
-        assertFalse(Schemas.FLOW.validate(Documents.yaml(flow.formatted("{ type: to, endpoint: partner }"))).valid());
+        String flow = V2.formatted("{ adapter: http }", "{ type: process, id: a00021, process: send }") + "processes:\n  send: { steps: [ %s ] }\n";
+        assertTrue(Schemas.FLOW.validate(Documents.yaml(flow.formatted("{ type: to, id: a00022, adapter: http, connection: acme/erp/rest }"))).valid());
+        assertFalse(Schemas.FLOW.validate(Documents.yaml(flow.formatted("{ type: to, id: a00023, endpoint: partner }"))).valid());
     }
 
     @Test

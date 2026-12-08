@@ -103,18 +103,20 @@ class PackageDependenciesTest {
             limits: { maxBodyBytes: 1024 }
             steps:
               - type: xslt
+                id: a00001
                 name: map
                 stylesheet: common:xslt/to-ubl.xsl
               - type: xsd
+                id: a00002
                 name: check
                 schema: common:xsd/ubl.xsd
-              - { type: to, name: send, endpoint: partner }
+              - { type: to, id: a00003, name: send, endpoint: partner }
             """;
 
     /** A flow {@code invoice} whose steps are {@code steps} (YAML flow mappings), then the send to {@code partner}. */
     static String flowWith(String... steps) {
         List<String> all = new ArrayList<>(List.of(steps));
-        all.add("{ type: to, name: send, endpoint: partner }");
+        all.add("{ type: to, id: a00004, name: send, endpoint: partner }");
         return """
                 schemaVersion: 1
                 kind: flow
@@ -365,7 +367,7 @@ class PackageDependenciesTest {
     @Test
     void aReferenceToAnUndeclaredPackageIsAProblem(@TempDir Path dir) throws IOException {
         invoice(dir);
-        write(dir, "flows/invoice.yaml", flowWith("{ type: xslt, name: map, stylesheet: 'nope:a.xsl' }", "{ type: xsd, name: check, schema: 'nope:x.xsd' }"));
+        write(dir, "flows/invoice.yaml", flowWith("{ type: xslt, id: a00005, name: map, stylesheet: 'nope:a.xsl' }", "{ type: xsd, id: a00006, name: check, schema: 'nope:x.xsd' }"));
 
         assertEquals(List.of("flows/invoice.yaml: flow 'invoice' step 'map' stylesheet 'nope:a.xsl' names package 'nope', which package.yaml does not declare",
                 "flows/invoice.yaml: flow 'invoice' step 'check' schema 'nope:x.xsd' names package 'nope', which package.yaml does not declare"), problems(dir));
@@ -381,10 +383,10 @@ class PackageDependenciesTest {
         plain.put("dot", "./common:a.xsl");
         List<String> steps = new ArrayList<>();
         for (Map.Entry<String, String> e : plain.entrySet()) {
-            steps.add("{ type: xslt, name: " + e.getKey() + ", stylesheet: '" + e.getValue() + "' }");
+            steps.add("{ type: xslt, id: a00007, name: " + e.getKey() + ", stylesheet: '" + e.getValue() + "' }");
             write(dir, e.getValue(), "<xsl:stylesheet/>");
         }
-        steps.add("{ type: xslt, name: absent, stylesheet: 'Nope:b.xsl' }");
+        steps.add("{ type: xslt, id: a00008, name: absent, stylesheet: 'Nope:b.xsl' }");
         write(dir, "flows/invoice.yaml", flowWith(steps.toArray(String[]::new)));
 
         assertEquals(List.of("flows/invoice.yaml: flow 'invoice' step 'absent' stylesheet 'Nope:b.xsl' does not exist"), problems(dir),
@@ -398,9 +400,9 @@ class PackageDependenciesTest {
     @Test
     void aDependencyReferenceLeavingItIsAProblem(@TempDir Path dir) throws IOException {
         invoice(dir);
-        write(dir, "flows/invoice.yaml", flowWith("{ type: xslt, name: up, stylesheet: 'common:../x.xsl' }",
-                "{ type: xsd, name: deep, schema: 'common:xsd/../../x.xsd' }", "{ type: xslt, name: root, stylesheet: 'common:/etc/x.xsl' }",
-                "{ type: xslt, name: inside, stylesheet: 'common:xslt/../to-ubl.xsl' }"));
+        write(dir, "flows/invoice.yaml", flowWith("{ type: xslt, id: a00009, name: up, stylesheet: 'common:../x.xsl' }",
+                "{ type: xsd, id: a00010, name: deep, schema: 'common:xsd/../../x.xsd' }", "{ type: xslt, id: a00011, name: root, stylesheet: 'common:/etc/x.xsl' }",
+                "{ type: xslt, id: a00012, name: inside, stylesheet: 'common:xslt/../to-ubl.xsl' }"));
 
         assertEquals(List.of("flows/invoice.yaml: flow 'invoice' step 'up' stylesheet 'common:../x.xsl' leaves package common",
                 "flows/invoice.yaml: flow 'invoice' step 'deep' schema 'common:xsd/../../x.xsd' leaves package common",

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -14,8 +15,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A step's name is optional in the flow file; no step is named {@code ingress}. Without a name, a problem line names the step
- * as the flow names it when it loads: after its type, a process call after the process it calls.
+ * A step's id: required, of 6 characters, a to z and 0 to 9, the first a letter. Its name: optional text for people, as a
+ * flow's title is, with no space at either end. Without a name, a problem line names the step as the flow names it when it
+ * loads: after its type, a process call after the process it calls.
  */
 class FlowStepNamesSchemaTest {
 
@@ -24,19 +26,36 @@ class FlowStepNamesSchemaTest {
 
     @Test
     void aStepAndACallMayHaveNoName() {
-        Schemas.Report r = FlowProcessesSchemaTest.flowWith("[{ type: xsd, schema: flows/invoice.xsd }, { type: process, process: enrich }]",
-                "{ enrich: { steps: [{ type: xslt, stylesheet: flows/enrich.xsl }, { type: to, name: out, endpoint: partner }] } }");
+        Schemas.Report r = FlowProcessesSchemaTest.flowWith("[{ type: xsd, id: a00001, schema: flows/invoice.xsd }, { type: process, id: a00002, process: enrich }]",
+                "{ enrich: { steps: [{ type: xslt, id: a00003, stylesheet: flows/enrich.xsl }, { type: to, id: a00004, name: out, endpoint: partner }] } }");
         assertTrue(r.valid(), r.toString());
     }
 
     @Test
-    void noStepIsNamedIngress() {
-        Schemas.Report top = FlowProcessesSchemaTest.flowWith("[{ type: to, name: ingress, endpoint: partner }]", "{}");
-        assertFalse(top.valid(), "ingress names the arrival");
-        assertTrue(top.problems().stream().anyMatch(p -> p.path().equals("/steps/0/name")), top.toString());
+    void aNameIsTextForPeopleAndMayRepeat() {
+        Schemas.Report r = FlowProcessesSchemaTest.flowWith("[{ type: to, id: a00001, name: ingress, endpoint: partner },"
+                + " { type: to, id: a00002, name: 'Send to ERP / Přijato', endpoint: partner }, { type: process, id: a00003, name: ingress, process: p }]",
+                "{ p: { steps: [{ type: to, id: a00004, name: 'Send to ERP / Přijato', endpoint: partner }] } }");
+        assertTrue(r.valid(), r.toString());
+    }
 
-        Schemas.Report inner = FlowProcessesSchemaTest.flowWith("[{ type: process, process: p }]", "{ p: { steps: [{ type: to, name: ingress, endpoint: partner }] } }");
-        assertTrue(inner.problems().stream().anyMatch(p -> p.path().equals("/processes/p/steps/0/name")), inner.toString());
+    @Test
+    void aNameWithASpaceAtAnEndOrOver100CharactersIsRefused() {
+        for (String name : List.of("' Send'", "'Send '", "x".repeat(101))) {
+            Schemas.Report r = FlowProcessesSchemaTest.flowWith("[{ type: to, id: a00001, name: " + name + ", endpoint: partner }]", "{}");
+            assertTrue(r.problems().stream().anyMatch(p -> p.path().equals("/steps/0/name")), name + ": " + r);
+        }
+    }
+
+    @Test
+    void everyStepAndCallHasAnIdOfItsForm() {
+        Schemas.Report none = FlowProcessesSchemaTest.flowWith("[{ type: process, process: p }]", "{ p: { steps: [{ type: to, endpoint: partner }] } }");
+        assertTrue(none.problems().stream().anyMatch(p -> p.path().equals("/steps/0") && p.message().contains("\"id\"")), none.toString());
+        assertTrue(none.problems().stream().anyMatch(p -> p.path().equals("/processes/p/steps/0") && p.message().contains("\"id\"")), none.toString());
+        for (String id : List.of("A00001", "1a0000", "a0000", "a000001", "a-0001")) {
+            Schemas.Report r = FlowProcessesSchemaTest.flowWith("[{ type: to, id: '" + id + "', endpoint: partner }]", "{}");
+            assertTrue(r.problems().stream().anyMatch(p -> p.path().equals("/steps/0/id")), id + ": " + r);
+        }
     }
 
     @Test

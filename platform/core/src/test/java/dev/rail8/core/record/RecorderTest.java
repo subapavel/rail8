@@ -1,5 +1,6 @@
 package dev.rail8.core.record;
 
+import dev.rail8.core.flow.TestIds;
 import dev.rail8.api.EndpointConfig;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
@@ -78,7 +79,7 @@ class RecorderTest {
                 .build(FlowDefinition.from(flow(recording, List.of(steps))), java.nio.file.Path.of(""));
     }
 
-    static Map<String, Object> step(String type, String name) { return Map.of("type", type, "name", name); }
+    static Map<String, Object> step(String type, String name) { return Map.of("type", type, "id", TestIds.next(), "name", name); }
 
     Envelope in() { return rt.ingress("f", Headers.empty().with("x", "1"), Buffer.buffer("<in/>")); }
 
@@ -167,7 +168,7 @@ class RecorderTest {
         build(Map.of("level", "off"), step("mark", "a")).apply(off);
         assertEquals(List.of(), store.timeline(off.id()).await());
         Envelope override = in();
-        build(Map.of("level", "off"), step("mark", "a"), Map.of("type", "mark", "name", "b", "recording", Map.of("level", "all"))).apply(override);
+        build(Map.of("level", "off"), step("mark", "a"), Map.of("type", "mark", "id", "a00002", "name", "b", "recording", Map.of("level", "all"))).apply(override);
         assertEquals(List.of(2), store.timeline(override.id()).await().stream().map(Snapshot::step).toList(), "step b records itself although the flow is off");
         Envelope defaults = in();
         build(null, step("mark", "a")).apply(defaults);
@@ -202,7 +203,7 @@ class RecorderTest {
     @Test
     void metadataOnlyKeepsHashAndSizeButNoReachableBody() {
         Envelope in = in();
-        build(Map.of("payload", "metadata-only"), step("mark", "a"), Map.of("type", "rebody", "name", "b", "recording", Map.of("payload", "keep"))).apply(in);
+        build(Map.of("payload", "metadata-only"), step("mark", "a"), Map.of("type", "rebody", "id", "a00003", "name", "b", "recording", Map.of("payload", "keep"))).apply(in);
         List<Snapshot> t = store.timeline(in.id()).await();
         assertEquals(Optional.empty(), t.get(0).bodyKey());
         assertEquals(in.body().hash(), t.get(0).bodyHash());
@@ -269,7 +270,7 @@ class RecorderTest {
         Envelope in = in();
         Envelope atOne = in.next(rt.store(in, Buffer.buffer("<a/>")));
         Stage b = recorder.wrap(Stage.of(e -> { rt.clock().advance(Duration.ofMillis(5)); return e.withHeader("seen-b", "yes"); }),
-                new StepConfig(2, "mark", "b", false, Map.of()), true, RecordingPolicy.DEFAULT);
+                new StepConfig(2, "mark", "a00001", List.of(new StepConfig.Label(Optional.of("b"), "mark", Optional.empty())), false, Map.of()), true, RecordingPolicy.DEFAULT);
         Pipeline.of(List.of(recorder.start(RecordingPolicy.DEFAULT, "restart-at-b"), b)).apply(atOne);
 
         List<Snapshot> t = store.timeline(in.id()).await();
@@ -440,7 +441,7 @@ class RecorderTest {
 
         Envelope in = in();
         Throwable escaped = assertThrows(Throwable.class, () -> buildWith(all, Map.of("level", "errors"), step("mark", "a"),
-                Map.of("type", "crash", "name", "x", "recording", Map.of("level", "off"))).apply(in));
+                Map.of("type", "crash", "id", "a00004", "name", "x", "recording", Map.of("level", "off"))).apply(in));
         assertSame(thrown, escaped, "a step that records nothing still lets the Error go on unchanged: handling does not depend on recording");
         assertEquals(List.of(), store.timeline(in.id()).await(), "and records nothing: recording does not depend on handling");
     }

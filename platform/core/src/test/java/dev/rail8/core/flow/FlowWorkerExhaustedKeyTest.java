@@ -39,7 +39,7 @@ class FlowWorkerExhaustedKeyTest {
     void aKeyedItemPastItsBoundIsParkedWithItsKeyAndStopsIt() throws Exception {
         FlowBuilder b = w.builder();
         Map<String, Object> doc = FlowWorkerRetryTest.flow(FlowWorkerRetryTest.retries(0, "1m"), List.of(
-                Map.of("type", "extractKey", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"), FlowWorkerRetryTest.REWRITE, TO_PARTNER));
+                Map.of("type", "extractKey", "id", "a00001", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"), FlowWorkerRetryTest.REWRITE, TO_PARTNER));
         doc.put("partitionBy", "customer");
         FlowDefinition def = FlowDefinition.from(doc);
         Envelope in = order("1");

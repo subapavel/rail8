@@ -134,7 +134,8 @@ final class NamedChecks {
                                 + Objects.toString(unanswered.getMessage(), unanswered.toString()));
                     }
                 }
-                uses.add(new ConnectionUse(name, def.id(), use.step(), key, use.adapter(), use.direction() == Direction.IN ? "in" : "out", false, polled));
+                ConnectionUse u = new ConnectionUse(name, def.id(), use.step(), key, use.adapter(), use.direction() == Direction.IN ? "in" : "out", false, polled);
+                if (!uses.contains(u)) uses.add(u);   // steps of one name sending through one connection are one use
             }
         });
         twoSenders(name, uses, pooled.map(Pooled::uses).orElse(List.of()), problems);

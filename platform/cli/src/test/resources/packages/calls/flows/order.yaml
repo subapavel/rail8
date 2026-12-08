@@ -9,6 +9,6 @@ delivery: { mode: sync }
 recording: { level: all, payload: keep }
 limits: { maxBodyBytes: 1048576 }
 steps:
-  - { type: extractKey, name: orderId, key: orderId, xpath: /Order/Id }
-  - { type: to, name: check, endpoint: call-check }
-  - { type: to, name: archive, endpoint: call-archive }
+  - { type: extractKey, id: a00001, name: orderId, key: orderId, xpath: /Order/Id }
+  - { type: to, id: a00002, name: check, endpoint: call-check }
+  - { type: to, id: a00003, name: archive, endpoint: call-archive }

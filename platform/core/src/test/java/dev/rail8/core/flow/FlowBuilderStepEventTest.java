@@ -129,7 +129,7 @@ class FlowBuilderStepEventTest {
     }
 
     static Map<String, Object> step(String type, String name) {
-        return Map.of("type", type, "name", name);
+        return Map.of("type", type, "id", TestIds.next(), "name", name);
     }
 
     static FlowDefinition flow(String id, String mode, List<Map<String, Object>> steps) {

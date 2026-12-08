@@ -180,6 +180,7 @@ from:
 # delivery, recording, limits, partitionBy, forwardHeaders, retry and the steps validate, extractKey, route, toPartner unchanged
 steps:
   - type: to
+    id: a00005
     name: partner
     retryable: true
     adapter: http
@@ -199,10 +200,10 @@ from:
   schedule: { every: 10s }                       # the sftp adapter reads in rounds, one each 10 s
 steps:
   # validate, extractKey, toPartner unchanged
-  - { type: to, name: partner, retryable: true, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } }
+  - { type: to, id: a00001, name: partner, retryable: true, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } }
 ```
 
-A call between flows: the caller's step is `{ type: to, adapter: direct, settings: { address: /orders/partner } }` and the
+A call between flows: the caller's step is `{ type: to, id: a00002, adapter: direct, settings: { address: /orders/partner } }` and the
 callee's sender is `{ adapter: direct, settings: { address: /orders/partner } }`.
 
 ## Expressions in the settings in the flow
@@ -619,7 +620,7 @@ The `receivers` step fills it:
     - { when: "/Invoice/Currency = 'CZK'", add: domestic }
     - { when: "/Invoice/Total > 100000", add: audit }
   otherwise: foreign                 # when no rule holds; without it, no receiver parks the message as invalid
-- { type: to, name: partner, adapter: http, by: "${prop.RECEIVER}",
+- { type: to, id: a00003, name: partner, adapter: http, by: "${prop.RECEIVER}",
     connections: { domestic: acme/erp/rest, foreign: globex/erp/rest, audit: auditor/archive/rest } }
 ```
 

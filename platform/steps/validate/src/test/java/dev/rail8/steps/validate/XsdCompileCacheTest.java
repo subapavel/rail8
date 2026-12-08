@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.util.Optional;
+import java.util.List;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
@@ -47,7 +49,7 @@ class XsdCompileCacheTest {
         return resources(flow, new HashSet<>());
     }
 
-    static StepConfig step(String schema) { return new StepConfig(1, "xsd", "check", false, Map.of("schema", schema)); }
+    static StepConfig step(String schema) { return new StepConfig(1, "xsd", "a00001", List.of(new StepConfig.Label(Optional.of("check"), "xsd", Optional.empty())), false, Map.of("schema", schema)); }
 
     /** A schema whose type {@code Code} is a string of exactly {@code length} characters. */
     static String types(int length) {

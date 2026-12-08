@@ -1,5 +1,6 @@
 package dev.rail8.core.record;
 
+import dev.rail8.core.flow.TestIds;
 import dev.rail8.api.BlobKey;
 import dev.rail8.api.Body;
 import dev.rail8.api.BodyTooLargeException;
@@ -204,7 +205,7 @@ class TrailTest {
                 .build(FlowDefinition.from(doc), Path.of(""));
     }
 
-    static Map<String, Object> step(String type, String name) { return Map.of("type", type, "name", name); }
+    static Map<String, Object> step(String type, String name) { return Map.of("type", type, "id", TestIds.next(), "name", name); }
 
     /** A stage-0 envelope of flow {@code f}, its body {@code <in/>} in {@link #bodies}. */
     Envelope ingress() {

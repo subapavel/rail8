@@ -197,15 +197,15 @@ class DeploymentsHashTest {
 
     /**
      * The hash of a flow of {@code schemaVersion: 1} is the one the release before gave the same files, so a redeploy after an
-     * upgrade finds every flow unchanged. These values were taken again when every flow file gained its required title,
-     * which changed the files' bytes and nothing of how they are hashed.
+     * upgrade finds every flow unchanged. These values were taken again when every flow file gained its required title, and
+     * again when every step gained its required id, each of which changed the files' bytes and nothing of how they are hashed.
      */
     @Test
     void aFlowOfSchemaVersion1KeepsItsHashFromTheReleaseBefore() throws Exception {
         assertEquals(Map.of(
-                AUDIT, "sha256:4f2949c2de8c4fd7f51b7e963b01efd81465c271609387150f1896feeaf4647d",
-                ORDERS, "sha256:1a51941c4bc3ae9bc36b0e991d171dc4fb840207431cf29c595beea1cd408530",
-                PING, "sha256:51586b89bb5e3ef64dee0eaad6ed5be2500b91f634d07001da5e40b9f82cbfb1"), hashes(shop()));
+                AUDIT, "sha256:e5ee72f6eb0fb2ef99707b5859d170e1b35bedc572f2706285aadc315a3cc7f6",
+                ORDERS, "sha256:af928805127a01e88c5e9bbcf8796530f8780c661c3b991778118014a51b8dca",
+                PING, "sha256:a5af6bdec495021851db3b0e904ab27b382298b41d430ab4dd4a0c044dd5a512"), hashes(shop()));
     }
 
     @Test

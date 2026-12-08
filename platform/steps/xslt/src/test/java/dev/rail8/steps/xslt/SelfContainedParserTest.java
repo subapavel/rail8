@@ -256,7 +256,7 @@ class SelfContainedParserTest {
         Files.writeString(dir.resolve("copy.xsl"), "<xsl:stylesheet version=\"3.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\">"
                 + "<xsl:output method=\"text\"/><xsl:template match=\"/\"><xsl:value-of select=\"/a\"/></xsl:template></xsl:stylesheet>");
         StepResources flow = new StepResources(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), 65536, dir);
-        var stage = xml.steps().get(0).create(new StepConfig(2, "xslt", "copy", false, Map.of("stylesheet", "copy.xsl")), flow);
+        var stage = xml.steps().get(0).create(new StepConfig(2, "xslt", "a00001", List.of(new StepConfig.Label(Optional.of("copy"), "xslt", Optional.empty())), false, Map.of("stylesheet", "copy.xsl")), flow);
         XmlException x = assertThrows(XmlException.class,
                 () -> stage.apply(body("<!DOCTYPE a [<!ENTITY e SYSTEM \"" + secret.toUri() + "\">]><a>&e;</a>"), e -> e));
         assertEquals(Fault.Kind.MALFORMED, x.kind(), x.getMessage());

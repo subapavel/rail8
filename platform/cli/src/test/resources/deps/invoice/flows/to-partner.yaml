@@ -18,8 +18,10 @@ limits:
   maxInFlightBytes: 16777216
 steps:
   - type: xslt
+    id: a00001
     name: map
     stylesheet: common:xslt/to-partner.xsl
   - type: to
+    id: a00002
     name: partner
     endpoint: partner

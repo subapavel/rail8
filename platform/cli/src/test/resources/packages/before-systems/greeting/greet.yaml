@@ -17,5 +17,6 @@ limits:
   maxBodyBytes: 1048576
 steps:
   - type: mapping
+    id: a00001
     name: greeting
     mapping: greeting/mappings/greeting.mapping.json

@@ -27,21 +27,25 @@ delivery: { mode: sync }
 limits: { maxBodyBytes: 1048576 }
 steps:
   - type: xsd
+    id: a00001
     name: validate
     schema: flows/invoice.xsd
   - type: route
+    id: a00002
     prop: PARTNER
     routes:
       - when: "/Invoice/Currency = 'CZK'"
         set: domestic
     otherwise: foreign
   - type: to
+    id: a00003
     name: partner
     byProp: PARTNER
     endpoints:
       domestic: partner-domestic
       foreign: partner-foreign
   - type: to
+    id: a00004
     name: hand-over
     endpoint: order-call
 `;
@@ -69,6 +73,7 @@ version: 0.1.0
 from: { endpoint: order-in }
 steps:
   - type: to
+    id: a00005
     endpoint: partner-domestic
 `;
 
@@ -243,7 +248,7 @@ describe('Flows', () => {
   test("draws the flow's steps and opens its properties below the canvas", async () => {
     await open();
     await expect.element(button('Edit')).toBeVisible();
-    for (const label of ['http-in', 'validate', 'route', 'partner', 'partner-domestic', 'partner-foreign', 'hand-over', 'Order intake', 'end']) {
+    for (const label of ['http-in', 'validate', 'Route', 'partner', 'partner-domestic', 'partner-foreign', 'hand-over', 'Order intake', 'end']) {
       await expect.element(nodeOf(label)).toBeVisible();
     }
     await expect.element(text("domestic · when /Invoice/Currency = 'CZK'")).toBeVisible();
@@ -300,7 +305,7 @@ describe('Flows', () => {
     const endpoints = page.getByRole('table', { name: 'Endpoints by value' });
     await expect.element(endpoints.getByText('partner-foreign')).toBeVisible();
     await expect.element(endpoints.getByRole('columnheader', { name: 'Endpoint', exact: true })).toBeVisible();
-    await nodeOf('route').click();
+    await nodeOf('Route').click();
     const rules = page.getByRole('table', { name: 'Rules' });
     await expect.element(rules.getByText("/Invoice/Currency = 'CZK'")).toBeVisible();
     await expect.element(rules.getByRole('columnheader', { name: 'Condition', exact: true })).toBeVisible();
@@ -403,8 +408,8 @@ describe('Flows', () => {
     await open();
     const tools = page.getByRole('toolbar', { name: 'Flow editing' });
     const find = tools.getByRole('combobox', { name: 'Find step' });
-    await find.fill('route');
-    await expect.element(page.getByRole('option', { name: 'route', exact: true })).toBeInTheDocument();
+    await find.fill('Route');
+    await expect.element(page.getByRole('option', { name: 'Route', exact: true })).toBeInTheDocument();
     await userEvent.keyboard('{Enter}');
     const properties = page.getByRole('region', { name: 'Flow properties' });
     await expect.element(properties.getByRole('table', { name: 'Rules' })).toBeVisible();
@@ -423,9 +428,9 @@ describe('Flows', () => {
     await button('Restore split view').click();
     await expect.element(properties.getByRole('table', { name: 'Rules' })).toBeVisible();
     await button('Collapse flow').click();
-    await find.fill('route');
+    await find.fill('Route');
     await userEvent.keyboard('{Enter}');
-    await expect.element(canvas().getByRole('button', { name: 'Inspect route' })).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(canvas().getByRole('button', { name: 'Inspect Route' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   test("shows a module's step undescribed when the node does not answer", async () => {
@@ -436,12 +441,12 @@ describe('Flows', () => {
   });
 });
 
-const handOver = '  - type: to\n    name: hand-over\n    endpoint: order-call\n';
-const partner = '  - type: to\n    name: partner\n';
+const handOver = '  - type: to\n    id: a00004\n    name: hand-over\n    endpoint: order-call\n';
+const partner = '  - type: to\n    id: a00003\n    name: partner\n';
 
 describe('Editing a flow', () => {
   test('clears an edge marker when two steps of the same type exchange places and when that move is undone', async () => {
-    const yaml = invoice.slice(0, invoice.indexOf('steps:')) + 'steps:\n  - type: xsd\n    name: first\n  - type: xsd\n    name: second\n';
+    const yaml = invoice.slice(0, invoice.indexOf('steps:')) + 'steps:\n  - type: xsd\n    id: a00012\n    name: first\n  - type: xsd\n    id: a00013\n    name: second\n';
     await open(fakeFlows({ 'demo/flows/invoice.yaml': yaml }));
     await button('Edit').click();
     await button('Actions before second').click();
@@ -464,12 +469,12 @@ describe('Editing a flow', () => {
     await button('Add step').click();
     await opened(page.getByRole('menuitem', { name: /^filter/ }));
     await page.getByRole('menuitem', { name: /^filter/ }).click();
-    await expect.element(page.getByRole('heading', { name: 'filter', level: 2 })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
     await button('Delete selected step').click();
-    await expect.element(nodeOf('filter')).not.toBeInTheDocument();
+    await expect.element(nodeOf('Filter')).not.toBeInTheDocument();
     await button('Undo').click();
     await button('Save').click();
-    expect(lastSave(flows)).toBe(invoice.replace('  - type: route\n', '  - type: filter\n  - type: route\n'));
+    expect(givenIds(lastSave(flows), invoice)).toBe(invoice.replace('  - type: route\n', '  - type: filter\n    id: new\n  - type: route\n'));
   });
   test('adds a step of the type chosen where the button on an edge is pressed, and Save writes the text with the version it read', async () => {
     const flows = fakeFlows();
@@ -478,10 +483,11 @@ describe('Editing a flow', () => {
     await button('Add a step: After the step validate').click();
     await opened(page.getByRole('menuitem', { name: /^filter/ }));
     await page.getByRole('menuitem', { name: /^filter/ }).click();
-    await expect.element(nodeOf('filter')).toBeVisible();
-    await expect.element(page.getByRole('heading', { name: 'filter', level: 2 })).toBeVisible();
+    await expect.element(nodeOf('Filter')).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
     await button('Save').click();
-    expect(flows.save).toHaveBeenCalledWith('demo/flows/invoice.yaml', invoice.replace('  - type: route\n', '  - type: filter\n  - type: route\n'), '"v1"');
+    expect(flows.save).toHaveBeenCalledWith('demo/flows/invoice.yaml', expect.any(String), '"v1"');
+    expect(givenIds(lastSave(flows), invoice)).toBe(invoice.replace('  - type: route\n', '  - type: filter\n    id: new\n  - type: route\n'));
     await expect.element(text('Saved: Invoice')).toBeVisible();
     await expect.element(button('Save')).toBeDisabled();
   });
@@ -514,7 +520,7 @@ describe('Editing a flow', () => {
     const flows = fakeFlows(undefined, { steps: vi.fn(async () => ({ missing: 'the server does not answer' })) });
     await open(flows);
     await button('Edit').click();
-    await nodeOf('route').click();
+    await nodeOf('Route').click();
     await button('Move up').click();
     await nodeOf('validate').click();
     await page.getByRole('textbox', { name: 'Settings', exact: true }).fill('{ not json');
@@ -529,7 +535,7 @@ describe('Editing a flow', () => {
   test('a field holding what cannot become a value blocks Save until its form is gone', async () => {
     await open(fakeFlows(undefined, { steps: vi.fn(async () => ({ missing: 'the server does not answer' })) }));
     await button('Edit').click();
-    await nodeOf('route').click();
+    await nodeOf('Route').click();
     await button('Move up').click();
     await nodeOf('validate').click();
     await page.getByRole('textbox', { name: 'Settings', exact: true }).fill('{ not json');
@@ -548,7 +554,7 @@ describe('Editing a flow', () => {
     await button('Add a step: After the step hand-over').click();
     await opened(page.getByRole('menuitem', { name: /^filter/ }));
     await page.getByRole('menuitem', { name: /^filter/ }).click();
-    await expect.element(page.getByRole('heading', { name: 'filter', level: 2 })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
     await button('Undo').click();
     await expect.element(page.getByRole('heading', { name: 'Invoice', level: 2 })).toBeVisible();
   });
@@ -562,7 +568,7 @@ describe('Editing a flow', () => {
     await expect.element(page.getByRole('heading', { name: 'validate', level: 2 })).toBeVisible();
     await userEvent.keyboard('{Control>}z{/Control}');
     // the selection keeps its place, which holds the route again
-    await expect.element(page.getByRole('heading', { name: 'route', level: 2 })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Route', level: 2 })).toBeVisible();
     await nodeOf('validate').click();
     await expect.element(button('Move up')).toBeDisabled();
     await page.getByRole('tab', { name: 'General', exact: true }).click();
@@ -571,7 +577,6 @@ describe('Editing a flow', () => {
     await userEvent.keyboard('{End}{Backspace}');
     await expect.element(name).toHaveValue('validat');
     await expect.element(nodeOf('validat')).toBeVisible();
-    await expect.element(text('Renamed from validate')).toBeVisible();
     await nodeOf('validat').click();
     await userEvent.keyboard('{Delete}');
     await expect.element(nodeOf('validat')).not.toBeInTheDocument();
@@ -581,7 +586,7 @@ describe('Editing a flow', () => {
     await open();
     await button('Edit').click();
     await nodeOf('validate').click();
-    await button('Actions before route').click();
+    await button('Actions before Route').click();
     await userEvent.keyboard('{ArrowDown}');
     await expect.element(page.getByRole('menuitem', { name: 'Insert step here' })).toBeVisible();
     await userEvent.keyboard('{ArrowDown}{Escape}');
@@ -745,15 +750,15 @@ describe('Editing a flow', () => {
     render(fakeFlows());
     await button('order').click();
     await button('Edit').click();
-    await nodeOf('to').click();
+    await nodeOf('Send to an endpoint').click();
     await button('Delete').click();
     await expect.element(text('The change was not made')).toBeVisible();
-    await expect.element(nodeOf('to')).toBeVisible();
+    await expect.element(nodeOf('Send to an endpoint')).toBeVisible();
     await expect.element(button('Save')).toBeDisabled();
   });
 
   test('a flow written in a form the editor does not keep is shown read-only, with the reason', async () => {
-    await open(fakeFlows({ 'demo/flows/invoice.yaml': invoice.replace(/steps:\n[\s\S]*$/, 'steps: [{ type: to, endpoint: partner-domestic }]\n') }));
+    await open(fakeFlows({ 'demo/flows/invoice.yaml': invoice.replace(/steps:\n[\s\S]*$/, 'steps: [{ type: to, id: a00020, endpoint: partner-domestic }]\n') }));
     await expect.element(page.getByText('Read-only', { exact: true })).toBeVisible();
     await expect.element(text('The editor shows this flow read-only: the steps of the flow are written on one line ([ … ]).')).toBeVisible();
     expect(button('Edit').elements()).toHaveLength(0);
@@ -784,19 +789,19 @@ describe('Editing a flow', () => {
     await button('Add a step: After the step partner').click();
     await opened(page.getByRole('menuitem', { name: /^Payment run/ }));
     await page.getByRole('menuitem', { name: /^Payment run/ }).click();
-    await expect.element(page.getByRole('heading', { name: 'to', level: 2 })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Send with Direct call', level: 2 })).toBeVisible();
     expect(endpoints.create).not.toHaveBeenCalled();
     // a step that sends, by an adapter the node serves and a connection of it, chosen by name
-    await button('Add a step: After the step to').click();
+    await button('Add a step: After the step Send with Direct call').click();
     await opened(page.getByRole('menuitem', { name: /^to/ }));
     await page.getByRole('menuitem', { name: /^to/ }).click();
-    await expect.element(page.getByRole('heading', { name: 'to-2', level: 2 })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Send to an endpoint', level: 2 })).toBeVisible();
     await chooseOption(page.getByRole('combobox', { name: 'Receiver adapter', exact: true }), 'HTTP');
     await chooseOption(page.getByRole('combobox', { name: 'Receiver connection', exact: true }), 'erp (acme) › rest');
     await expect.element(page.getByText(/^\d+ problems?$/)).not.toBeInTheDocument();
     await button('Save').click();
-    expect(lastSave(flows)).toBe(
-      `${sftpInvoice.replace('schedule: { every: 10s }', 'schedule: { every: 30s }')}  - type: to\n    adapter: direct\n    settings:\n      address: /payments\n  - type: to\n    name: to-2\n    adapter: http\n    connection: acme/erp/rest\n`,
+    expect(givenIds(lastSave(flows), sftpInvoice)).toBe(
+      `${sftpInvoice.replace('schedule: { every: 10s }', 'schedule: { every: 30s }')}  - type: to\n    id: new\n    adapter: direct\n    settings:\n      address: /payments\n  - type: to\n    id: new\n    adapter: http\n    connection: acme/erp/rest\n`,
     );
   });
 
@@ -810,7 +815,7 @@ from: { adapter: sftp, connection: billing/sftp }
 delivery: { mode: at-least-once }
 limits: { maxBodyBytes: 1048576 }
 steps:
-  - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
+  - { type: to, id: a00021, name: partner, adapter: http, connection: acme/erp/rest }
 `;
     const systems = vi.fn(async () => [
       { key: 'acme/erp', name: 'erp', party: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
@@ -842,7 +847,7 @@ from: { adapter: http }
 delivery: { mode: at-least-once }
 limits: { maxBodyBytes: 1048576 }
 steps:
-  - { type: to, name: partner, adapter: http, connection: globex/erp/rest }
+  - { type: to, id: a00022, name: partner, adapter: http, connection: globex/erp/rest }
 `;
     const systems = vi.fn(async () => [
       { key: 'acme/erp', name: 'ERP', party: { key: 'acme', name: 'ACME' }, connections: [{ key: 'acme/erp/rest', name: 'Invoices', adapter: 'http', state: 'set' }] },
@@ -971,24 +976,31 @@ delivery: { mode: sync }
 limits: { maxBodyBytes: 1048576 }
 steps:
   - type: process
+    id: a00006
     process: enrich
   - type: to
+    id: a00007
     endpoint: partner-domestic
 processes:
   enrich:
     steps:
       - type: filter
+        id: a00008
         when: "true()"
 `;
 
 const lastSave = (flows: FlowsApi) => vi.mocked(flows.save).mock.lastCall?.[1] ?? '';
+
+/** `saved` with each step id that `before` does not hold, an id the editor gave a new step, written as `new`. */
+const givenIds = (saved: string, before: string) =>
+  saved.replace(/^(\s*(?:- )?id: )([a-z][a-z0-9]{5})$/gm, (line, key: string, id: string) => (before.includes(`id: ${id}\n`) ? line : `${key}new`));
 
 describe('Editing the rest of a flow', () => {
   test("adds, changes, moves and removes the rows of a list field, and renames a map field's key in place", async () => {
     const flows = fakeFlows();
     await open(flows);
     await button('Edit').click();
-    await nodeOf('route').click();
+    await nodeOf('Route').click();
     const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
     // the only row is neither moved nor removed
     await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).not.toBeInTheDocument();
@@ -1046,29 +1058,22 @@ describe('Editing the rest of a flow', () => {
     await page.getByRole('textbox', { name: 'Name' }).fill('lookup');
     await button('Rename').click();
     await expect.element(canvas().getByText('process lookup')).toBeVisible();
-    await nodeOf('to').click();
+    await nodeOf('Send to an endpoint').click();
     await page.getByRole('combobox', { name: 'Move to the end of' }).click();
     await opened(page.getByRole('option', { name: 'process audit', exact: true }));
     await page.getByRole('option', { name: 'process audit', exact: true }).click();
     await button('Save').click();
-    expect(lastSave(flows)).toBe(`${processes.replace('  - type: process\n    process: enrich\n  - type: to\n    endpoint: partner-domestic\n', '  - type: process\n    process: lookup\n').replace('  enrich:\n', '  lookup:\n')}  audit:
+    expect(givenIds(lastSave(flows), processes)).toBe(`${processes.replace('  - type: process\n    id: a00006\n    process: enrich\n  - type: to\n    id: a00007\n    endpoint: partner-domestic\n', '  - type: process\n    id: a00006\n    process: lookup\n').replace('  enrich:\n', '  lookup:\n')}  audit:
     steps:
       - type: validate
+        id: new
       - type: to
+        id: a00007
         endpoint: partner-domestic
 `);
     await canvas().getByText('process audit').click();
     await button('Delete process').click();
     await expect.element(canvas().getByText('process audit')).not.toBeInTheDocument();
-  });
-
-  test('refuses a process rename that gives a call without a name the name of another step of its list', async () => {
-    await open(fakeFlows({ 'demo/flows/invoice.yaml': processes.replace('  - type: to\n', '  - type: to\n    name: partner\n') }));
-    await button('Edit').click();
-    await canvas().getByText('process enrich').click();
-    await page.getByRole('textbox', { name: 'Name' }).fill('partner');
-    await button('Rename').click();
-    await expect.element(text('the step enrich is named after its process and would be renamed partner, the name of another step in its list')).toBeVisible();
   });
 
   test('calls another flow through the direct endpoint of its address, created first when the package has none', async () => {
@@ -1102,28 +1107,28 @@ describe('Editing the rest of a flow', () => {
     expect(page.getByRole('dialog').element().textContent).not.toContain('steps[');
     expect(page.getByRole('menu', { name: 'Flows to call' }).getByRole('menuitem').elements().map((e) => e.textContent)).toEqual(['Order intake Serves /orders', 'Payment run Serves /payments']);
     await page.getByRole('menuitem', { name: /^Order intake/ }).click();
-    await expect.element(page.getByRole('heading', { name: 'to', level: 2 })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Send to an endpoint', level: 2 })).toBeVisible();
     expect(endpoints.create).not.toHaveBeenCalled();
-    const append = button('Add a step: After the step to');
+    const append = button('Add a step: After the step Send to an endpoint');
     await expect.poll(() => insideCanvas(append.element())).toBe(true);
     await append.click();
     await opened(page.getByRole('menuitem', { name: /^Payment run/ }));
     await page.getByRole('menuitem', { name: /^Payment run/ }).click();
-    await expect.element(page.getByRole('heading', { name: 'to-2', level: 2 })).toBeVisible();
+    await expect.element(nodeOf('Send to an endpoint').nth(1)).toBeVisible();
     expect(endpoints.create).toHaveBeenCalledWith(
       'demo/endpoints/call-payment.yaml',
       'schemaVersion: 1\nkind: endpoint\nid: call-payment\nscheme: direct\ndirection: out\nconfig:\n  address: /payments\n',
     );
     // the picture knows the new endpoint: the step names one, and a second call goes through it
     await expect.element(page.getByText(/^\d+ problems?$/)).not.toBeInTheDocument();
-    await button('Add a step: After the step to-2').click();
+    await page.getByRole('button', { name: 'Add a step: After the step Send to an endpoint', exact: true }).last().click();
     await opened(page.getByRole('menuitem', { name: /^Payment run/ }));
     await page.getByRole('menuitem', { name: /^Payment run/ }).click();
-    await expect.element(page.getByRole('heading', { name: 'to-3', level: 2 })).toBeVisible();
+    await expect.element(nodeOf('Send to an endpoint').nth(2)).toBeVisible();
     expect(endpoints.create).toHaveBeenCalledTimes(1);
     await button('Save').click();
-    expect(lastSave(flows)).toBe(
-      `${invoice}  - type: to\n    endpoint: order-call\n  - type: to\n    name: to-2\n    endpoint: call-payment\n  - type: to\n    name: to-3\n    endpoint: call-payment\n`,
+    expect(givenIds(lastSave(flows), invoice)).toBe(
+      `${invoice}  - type: to\n    id: new\n    endpoint: order-call\n  - type: to\n    id: new\n    endpoint: call-payment\n  - type: to\n    id: new\n    endpoint: call-payment\n`,
     );
   });
 
@@ -1164,8 +1169,8 @@ describe('Editing the rest of a flow', () => {
     await file.fill('flows/payment.yaml');
     await page.getByRole('textbox', { name: 'Title' }).fill('Payment');
     await button('Create').click();
-    expect(flows.save).toHaveBeenLastCalledWith(
-      'demo/flows/payment.yaml',
+    expect(flows.save).toHaveBeenLastCalledWith('demo/flows/payment.yaml', expect.any(String), null);
+    expect(givenIds(lastSave(flows), '')).toBe(
       `schemaVersion: 1
 kind: flow
 title: Payment
@@ -1179,9 +1184,9 @@ limits:
   maxBodyBytes: 1048576
 steps:
   - type: to
+    id: new
     endpoint: partner-domestic
 `,
-      null,
     );
     await expect.element(page.getByRole('heading', { name: 'Payment', level: 1 })).toBeVisible();
   });
@@ -1273,12 +1278,12 @@ steps:
       await page.getByRole('menu', { name }).getByRole('menuitem', { name: action }).click();
     };
     await expect.element(simulate).toBeDisabled();
-    await mark('route', 'Set simulation start here');
+    await mark('Route', 'Set simulation start here');
     await mark('validate', 'Set simulation end here');
     await expect.element(simulate).toBeDisabled();
     await mark('validate', 'Set simulation start here');
     await expect.element(simulate).toBeDisabled();
-    await mark('route', 'Set simulation end here');
+    await mark('Route', 'Set simulation end here');
     await simulate.click();
     const preview = page.getByRole('dialog', { name: 'Simulation preview' });
     await expect.element(preview).toBeVisible();
@@ -1289,7 +1294,7 @@ steps:
     await page.getByRole('tab', { name: 'Files', exact: true }).click();
     await button('order').click();
     await expect.element(simulate).toBeDisabled();
-    await mark('to', 'Set simulation start here');
+    await mark('Send to an endpoint', 'Set simulation start here');
     await mark('partner-domestic', 'Set simulation end here');
     await simulate.click();
     await expect.element(body).toHaveValue('');
@@ -1299,7 +1304,7 @@ steps:
     await simulate.click();
     await expect.element(body).toHaveValue('Sample invoice');
     await userEvent.keyboard('{Escape}');
-    await mark('route', 'Clear simulation end');
+    await mark('Route', 'Clear simulation end');
     await expect.element(simulate).toBeDisabled();
   });
 });

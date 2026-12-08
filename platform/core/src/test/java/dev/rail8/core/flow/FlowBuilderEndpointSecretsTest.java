@@ -104,7 +104,7 @@ class FlowBuilderEndpointSecretsTest {
     Pipeline build(FlowBuilder builder) {
         return builder.build(FlowDefinition.from(Map.of("schemaVersion", 1, "kind", "flow", "id", "f", "version", "1.0.0", "from", Map.of("endpoint", "in"),
                 "delivery", Map.of("mode", "sync"), "limits", Map.of("maxBodyBytes", 4096),
-                "steps", List.of(Map.of("type", "to", "name", "send", "endpoint", "out")))), Path.of(""));
+                "steps", List.of(Map.of("type", "to", "id", "a00001", "name", "send", "endpoint", "out")))), Path.of(""));
     }
 
     Envelope in(boolean fail) {

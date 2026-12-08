@@ -171,7 +171,7 @@ class DeliveryModesIT {
         doc.put("from", Map.of("endpoint", "http-in"));
         doc.put("delivery", Map.of("mode", "at-least-once"));
         doc.put("limits", Map.of("maxBodyBytes", 65_536));
-        doc.put("steps", List.of(Map.of("type", "to", "name", "partner", "endpoint", "partner")));
+        doc.put("steps", List.of(Map.of("type", "to", "id", "a00001", "name", "partner", "endpoint", "partner")));
         def = FlowDefinition.from(doc);
         journal = journal(data, pool);
         blobs = tiered(journal, pool);
@@ -376,7 +376,7 @@ class DeliveryModesIT {
         doc.put("delivery", Map.of("mode", "sync"));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 32));
         doc.put("recording", Map.of("level", "all", "payload", "keep"));
-        doc.put("steps", List.of(Map.of("type", "to", "name", "partner", "endpoint", "partner")));
+        doc.put("steps", List.of(Map.of("type", "to", "id", "a00002", "name", "partner", "endpoint", "partner")));
         return FlowDefinition.from(doc);
     }
 

@@ -16,7 +16,7 @@ import { opened } from '../motion-test';
 
 const NOW = new Date('2026-11-23T10:00:00Z');
 
-const FLOW = 'schemaVersion: 1\nkind: flow\nid: orders\nfrom: { endpoint: in }\nsteps:\n  - type: xslt\n    stylesheet: flows/orders.xsl\n';
+const FLOW = 'schemaVersion: 1\nkind: flow\nid: orders\nfrom: { endpoint: in }\nsteps:\n  - type: xslt\n    id: a00001\n    stylesheet: flows/orders.xsl\n';
 const ENDPOINT = 'schemaVersion: 1\nkind: endpoint\nid: in\ntype: http\n';
 
 /** Gives the open flow editor unsaved changes, as an edit the editor makes on its own while it is hidden. */

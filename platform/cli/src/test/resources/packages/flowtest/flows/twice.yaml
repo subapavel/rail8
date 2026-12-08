@@ -22,11 +22,14 @@ retry:
   max: 2s
 steps:
   - type: to
+    id: a00001
     name: first
     endpoint: partner
   - type: to
+    id: a00002
     name: archive
     endpoint: archive
   - type: to
+    id: a00003
     name: second
     endpoint: partner

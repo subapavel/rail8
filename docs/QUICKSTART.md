@@ -240,12 +240,27 @@ git -C ~/rail8-workspace/demo add -A && git -C ~/rail8-workspace/demo commit -qm
 bin/rail8 deploy demo HEAD --expect "$deployed"
 ```
 
+### Step ids in the demo's flows, once
+
+Every step of a flow has an id, which the editor gives it, and a node refuses a flow with a step that has none. A
+working copy of the demo made before then holds flows without them. Copy the demo's flows into it, commit and deploy,
+once, at the repository root. This replaces those flows with the demo's; to keep a flow you changed, open it in the
+UI instead, choose Edit, which gives its steps ids, and Save.
+
+```sh
+deployed=$(git -C ~/rail8-workspace/demo rev-parse HEAD)   # the commit the node runs
+cp examples/demo/flows/*.yaml ~/rail8-workspace/demo/flows/
+cp examples/demo/greeting/greet.yaml ~/rail8-workspace/demo/greeting/
+git -C ~/rail8-workspace/demo add -A && git -C ~/rail8-workspace/demo commit -qm 'Every step has an id'
+bin/rail8 deploy demo HEAD --expect "$deployed"
+```
+
 ### A package of your own, from endpoints to connections
 
 A package of your own whose flows name endpoint files (`schemaVersion: 1`) moves with `rail8 migrate`. It rewrites each
 flow and its tests in place at `schemaVersion: 2`, changing only the lines that name an endpoint, and keeps the endpoint
 files: it deletes nothing. A flow whose send step chooses its receiver by a prop is kept as it is, and the command says
-so. Outside the package it writes the configuration's import files: a folder `base` with the endpoints' values, and one
+so. Each step without an id gets one. Outside the package it writes the configuration's import files: a folder `base` with the endpoints' values, and one
 for each environment an endpoint's override names. Each holds a system and a connection for each endpoint a flow sends
 through or polls, named after the endpoint; secrets stay `secret://` references. At the repository root, with your
 package in `~/rail8-workspace/orders`:

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.util.Optional;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -57,7 +58,7 @@ class MappingStepFactoryTest {
     StepResources resources(long maxBodyBytes) { return resources(PACKAGE, maxBodyBytes, Map.of()); }
 
     static StepConfig step(String mapping) {
-        return new StepConfig(2, "mapping", "toInvoice", false, Map.of("mapping", mapping));
+        return new StepConfig(2, "mapping", "a00001", List.of(new StepConfig.Label(Optional.of("toInvoice"), "mapping", Optional.empty())), false, Map.of("mapping", mapping));
     }
 
     Envelope message(String body) {

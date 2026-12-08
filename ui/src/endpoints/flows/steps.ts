@@ -15,13 +15,13 @@ export interface StepType {
   check?: (values: Record<string, unknown>, labelOf: (name: string) => string) => { key: string; message: Message }[];
 }
 
-/** The keys of a step that are the platform's, on its General and Processing tabs: never the step's own settings. */
-export const STEP_KEYS = new Set(['type', 'name', 'retryable', 'recording']);
+/** The keys of a step that are the platform's, its id and those on its General and Processing tabs: never the step's own settings. */
+export const STEP_KEYS = new Set(['type', 'id', 'name', 'retryable', 'recording']);
 
 /** A key or prop name, as the flow schema writes it: never one that starts with `rail8.`. */
 export const KEY_NAME = '(?!rail8\\.)[A-Za-z][A-Za-z0-9_.-]*';
-/** A step's name, as the flow schema writes it. */
-export const STEP_NAME = '[a-z][a-zA-Z0-9_-]*';
+/** A process's name, as the flow schema writes it. */
+export const PROCESS_NAME = '[a-z][a-zA-Z0-9_-]*';
 /** A key or prop name's pattern, and what it says in words. */
 const keyName = { pattern: KEY_NAME, patternText: msg('flows.check.keyName') };
 
@@ -178,9 +178,9 @@ export const FLOW_PARTS = new Set(['schemaVersion', 'kind', 'steps', 'processes'
  * The fields of the platform's keys of a step, in `texts`' language: its name, on the General tab, then what the
  * Processing tab holds, each choice in words; a process call takes only the name.
  */
-export function stepTabFields(texts: Texts, type: string | undefined, defaultName: string): StepField[] {
+export function stepTabFields(texts: Texts, type: string | undefined): StepField[] {
   const { t } = texts;
-  const name = field('name', msg('flows.field.step.name'), 'text', msg('flows.help.step.name', { name: defaultName }), { pattern: STEP_NAME, patternText: msg('flows.check.stepName') });
+  const name = field('name', msg('flows.field.step.name'), 'text', msg('flows.help.step.name'));
   if (type === 'process') return [name];
   const asTheFlow = t('flows.field.step.asTheFlow');
   const words = (key: string, choices: string[]) => Object.fromEntries(choices.map((c) => [c, t(`${key}.${c}`)]));
@@ -355,9 +355,9 @@ export function checkStep(texts: Texts, settings: StepSettings, values: Record<s
  */
 export function checkStepTab(texts: Texts, values: Record<string, unknown>, at: Path): FlowProblem[] {
   if (values.type === 'process') {
-    return present(values.name) ? judge(texts, stepTabFields(texts, 'process', '')[0]!, values.name, [...at, 'name']) : [];
+    return present(values.name) ? judge(texts, stepTabFields(texts, 'process')[0]!, values.name, [...at, 'name']) : [];
   }
-  const [name, retryable, level, payload] = stepTabFields(texts, undefined, '');
+  const [name, retryable, level, payload] = stepTabFields(texts, undefined);
   const problems = checkFields(texts, [name!, retryable!], values, at);
   const recording = values.recording;
   if (present(recording)) {

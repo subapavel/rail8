@@ -161,7 +161,7 @@ class DlqRetryIT {
         doc.put("from", Map.of("endpoint", "in"));
         doc.put("delivery", Map.of("mode", "at-least-once", "timeout", "1h", "retries", Map.of("count", retries, "interval", "1m")));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 2));
-        doc.put("steps", List.of(Map.of("type", "to", "name", "partner", "endpoint", "partner")));
+        doc.put("steps", List.of(Map.of("type", "to", "id", "a00001", "name", "partner", "endpoint", "partner")));
         return FlowDefinition.from(doc);
     }
 
@@ -258,8 +258,8 @@ class DlqRetryIT {
         doc.put("delivery", Map.of("mode", "at-least-once", "timeout", "1h", "retries", Map.of("count", 0, "interval", "1m")));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 2));
         doc.put("partitionBy", "customer");
-        doc.put("steps", List.of(Map.of("type", "extractKey", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"),
-                Map.of("type", "to", "name", "partner", "endpoint", "partner")));
+        doc.put("steps", List.of(Map.of("type", "extractKey", "id", "a00002", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"),
+                Map.of("type", "to", "id", "a00003", "name", "partner", "endpoint", "partner")));
         return FlowDefinition.from(doc);
     }
 

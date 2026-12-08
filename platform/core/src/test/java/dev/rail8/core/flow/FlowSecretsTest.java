@@ -7,6 +7,8 @@ import dev.rail8.testkit.FakeServices;
 import org.junit.jupiter.api.Test;
 
 import java.net.URLEncoder;
+import java.util.Optional;
+import java.util.List;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
@@ -41,7 +43,7 @@ class FlowSecretsTest {
     };
 
     static StepConfig step(String reference) {
-        return new StepConfig(1, "sign", "sign", false, Map.of("key", reference));
+        return new StepConfig(1, "sign", "a00001", List.of(new StepConfig.Label(Optional.of("sign"), "sign", Optional.empty())), false, Map.of("key", reference));
     }
 
     Secret take(FlowSecrets secrets, String reference, Secret.Kind... kinds) {

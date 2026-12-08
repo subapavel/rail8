@@ -141,7 +141,7 @@ class DeploymentsHttpOpeningTest {
         JsonObject flow = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("title", "Orders").put("id", "orders").put("version", version)
                 .put("from", new JsonObject().put("adapter", "http").put("settings", new JsonObject().put("address", "/orders")))
                 .put("delivery", new JsonObject().put("mode", mode)).put("limits", new JsonObject().put("maxBodyBytes", maxBodyBytes))
-                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)
+                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("id", "a00001").put("name", "send").put("adapter", Doors.SCHEME)
                         .put("connection", "acme/shop/rest").put("settings", new JsonObject().put("level", "high"))));
         return PackageDraft.of("shop", version).file("flows/orders.yaml", flow.encodePrettily());
     }

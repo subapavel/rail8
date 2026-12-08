@@ -9,4 +9,4 @@ delivery: { mode: sync }
 recording: { level: all, payload: keep }
 limits: { maxBodyBytes: 1048576 }
 steps:
-  - { type: to, name: partner, endpoint: partner }
+  - { type: to, id: a00001, name: partner, endpoint: partner }

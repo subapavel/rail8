@@ -22,6 +22,7 @@ delivery: { mode: sync }
 limits: { maxBodyBytes: 1024 }
 steps:
   - type: to
+    id: a00001
     endpoint: call-partner
 `;
 const partner = `schemaVersion: 1
@@ -33,7 +34,7 @@ from: { endpoint: partner-in }
 delivery: { mode: at-least-once }
 limits: { maxBodyBytes: 1024 }
 steps:
-  - { type: to, endpoint: partner-out }
+  - { type: to, id: a00003, endpoint: partner-out }
 `;
 const endpoint = (id: string, scheme: string, direction: string, config: string, rest = '') =>
   `schemaVersion: 1\nkind: endpoint\nid: ${id}\nscheme: ${scheme}\ndirection: ${direction}\nconfig:\n${config}${rest}`;
@@ -251,7 +252,7 @@ describe('flowFiles', () => {
   });
 
   describe('a save', () => {
-    const edited = caller.replace('  - type: to\n', '  - type: validate\n    required: "Amount > 0"\n  - type: to\n');
+    const edited = caller.replace('  - type: to\n', '  - type: validate\n    required: "Amount > 0"\n  - type: to\n    id: a00002\n');
     const put = (base: string, text: unknown, etag: string | null = etagOf(caller), path = 'demo/flows/caller.yaml') =>
       call(`${base}/files/flows/${path}`, 'PUT', etag === null ? page : { ...page, 'if-match': etag }, JSON.stringify({ text }));
     const onDisk = () => readFile(join(root, 'demo', 'flows', 'caller.yaml'), 'utf8');

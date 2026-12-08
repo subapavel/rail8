@@ -165,7 +165,7 @@ final class AdminPgFixture implements AutoCloseable {
         doc.put("from", Map.of("endpoint", "in"));
         doc.put("delivery", Map.of("mode", "at-least-once", "timeout", "1h"));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 2));
-        doc.put("steps", List.of(Map.of("type", "probe", "name", "probe")));
+        doc.put("steps", List.of(Map.of("type", "probe", "id", "a00001")));
         return FlowDefinition.from(doc);
     }
 

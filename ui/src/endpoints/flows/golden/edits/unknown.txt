@@ -1,20 +1,22 @@
 === add a validate step first
-{"op":"add","path":["steps",0],"value":{"type":"validate","required":"Amount > 0"}}
+{"op":"add","path":["steps",0],"value":{"type":"validate","id":"naaaaa","required":"Amount > 0"}}
 @@ line 11
 +  - type: validate
++    id: naaaaa
 +    required: Amount > 0
 
 === add a to step last
-{"op":"add","path":["steps",5],"value":{"type":"to","name":"to-2","endpoint":"partner-domestic"}}
-@@ line 25
+{"op":"add","path":["steps",5],"value":{"type":"to","id":"naaaaa","endpoint":"partner-domestic"}}
+@@ line 30
 +  - type: to
-+    name: to-2
++    id: naaaaa
 +    endpoint: partner-domestic
 
 === delete the first step
 {"op":"remove","path":["steps",0]}
 @@ line 11
 -  - type: xsd
+-    id: a00001
 -    schema: flows/invoice.xsd
 -    strict: true
 
@@ -22,10 +24,12 @@
 {"op":"move","from":["steps",4],"path":["steps",0]}
 @@ line 11
 +  - type: to
++    id: a00005
 +    endpoint: nowhere
 +    note: kept
-@@ line 22
+@@ line 26
 -  - type: to
+-    id: a00005
 -    endpoint: nowhere
 -    note: kept
 
@@ -33,16 +37,18 @@
 {"op":"move","from":["steps",0],"path":["steps",4]}
 @@ line 11
 -  - type: xsd
+-    id: a00001
 -    schema: flows/invoice.xsd
 -    strict: true
-@@ line 25
+@@ line 30
 +  - type: xsd
++    id: a00001
 +    schema: flows/invoice.xsd
 +    strict: true
 
 === name the first step
 {"op":"add","path":["steps",0,"name"],"value":"renamed"}
-@@ line 14
+@@ line 15
 +    name: renamed
 
 === take the name of the first step
@@ -50,18 +56,18 @@ unchanged
 
 === record all of the first step
 {"op":"add","path":["steps",0,"recording"],"value":{"level":"all"}}
-@@ line 14
+@@ line 15
 +    recording:
 +      level: all
 
 === write a note of several lines on the first step
 {"op":"add","path":["steps",0,"note"],"value":"first line\nsecond line\n"}
-@@ line 14
+@@ line 15
 +    note: |
 +      first line
 +      second line
 
 === write a note the node reads as true
 {"op":"add","path":["steps",0,"note"],"value":"yes"}
-@@ line 14
+@@ line 15
 +    note: "yes"

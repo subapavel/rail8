@@ -31,9 +31,9 @@ const ORDERS = flow(
   'Orders to the ERP',
   'orders',
   'orders-in',
-  '  - type: xsd\n    name: validate\n    schema: schemas/order.xsd\n  - type: xslt\n    name: toIdoc\n    stylesheet: flows/orders.xsl\n  - type: to\n    name: erp\n    endpoint: erp-out\n',
+  '  - type: xsd\n    id: a00006\n    name: validate\n    schema: schemas/order.xsd\n  - type: xslt\n    id: a00001\n    name: toIdoc\n    stylesheet: flows/orders.xsl\n  - type: to\n    id: a00002\n    name: erp\n    endpoint: erp-out\n',
 );
-const INVOICES = flow('Invoices to the partner', 'invoices', 'erp-in', '  - type: xslt\n    name: toPartner\n    stylesheet: flows/invoices.xsl\n  - type: to\n    name: partner\n    endpoint: partner-out\n');
+const INVOICES = flow('Invoices to the partner', 'invoices', 'erp-in', '  - type: xslt\n    id: a00007\n    name: toPartner\n    stylesheet: flows/invoices.xsl\n  - type: to\n    id: a00003\n    name: partner\n    endpoint: partner-out\n');
 /** The demo package's files as examples/demo holds them, by their paths within the package. */
 const DEMO: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob<string>('../../../examples/demo/**/*', { query: '?raw', import: 'default', eager: true })).map(([path, text]) => [path.slice('../../../examples/demo/'.length), text]),
@@ -79,7 +79,7 @@ const SEED: Seed = {
           'Credit notes to the partner',
           'credit-note-out',
           'orders-in',
-          '  - type: mapping\n    name: toPartnerFormat\n    mapping: credit-note-to-partner\n  - type: jq\n    name: addTotals\n    filter: .total = (.lines | map(.amount) | add)\n    recording: { level: errors }\n  - type: to\n    name: partner\n    endpoint: partner-domestic\n',
+          '  - type: mapping\n    id: a00008\n    name: toPartnerFormat\n    mapping: credit-note-to-partner\n  - type: jq\n    id: a00004\n    name: addTotals\n    filter: .total = (.lines | map(.amount) | add)\n    recording: { level: errors }\n  - type: to\n    id: a00005\n    name: partner\n    endpoint: partner-domestic\n',
         ),
         'flows/orders.yaml': ORDERS,
         'flows/orders.xsl': XSL,
@@ -121,7 +121,7 @@ const SEED: Seed = {
       manifest: 'schemaVersion: 1\nkind: package\ntitle: Customers\nname: customers\nversion: 1.0.0\ndescription: Customers from the CRM to the ERP.\n',
       commits: CUSTOMER_COMMITS,
       commitFiles: {
-        [CUSTOMER_COMMITS[0]!]: { [`${CUSTOMER_COMMITS[0]}.txt`]: null, 'flows/customers.yaml': flow('Customers to the ERP', 'customers', 'crm-in', '  - type: to\n    name: erp\n    endpoint: erp-out\n') },
+        [CUSTOMER_COMMITS[0]!]: { [`${CUSTOMER_COMMITS[0]}.txt`]: null, 'flows/customers.yaml': flow('Customers to the ERP', 'customers', 'crm-in', '  - type: to\n    id: a00009\n    name: erp\n    endpoint: erp-out\n') },
         [CUSTOMER_COMMITS[1]!]: { [`${CUSTOMER_COMMITS[1]}.txt`]: null, 'flows/customers.xsl': XSL },
         [CUSTOMER_COMMITS[2]!]: { [`${CUSTOMER_COMMITS[2]}.txt`]: null, 'schemas/customer.xsd': '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>\n' },
       },

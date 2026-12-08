@@ -32,16 +32,19 @@ retry:
   max: 2s
 steps:
   - type: xsd
+    id: a00001
     name: validate
     schema: flows/invoice.xsd
   - type: extractKey
-    name: extractKey
+    id: a00002
     key: invoiceId
     xpath: /Invoice/Id
   - type: xslt
+    id: a00003
     name: toPartner
     stylesheet: flows/invoice-to-partner.xsl
   - type: to
+    id: a00004
     name: partner
     retryable: true
     adapter: http

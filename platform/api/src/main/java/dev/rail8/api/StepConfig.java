@@ -1,8 +1,10 @@
 package dev.rail8.api;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * One entry of a flow's {@code steps} as a {@link StepFactory} sees it.
@@ -10,19 +12,48 @@ import java.util.Optional;
  * @param index the step's number in the flow: ingress is 0, the n-th step in run order is n (the steps of a local process
  *              count where it is called)
  * @param type step type, resolved to a {@link StepFactory} or a built-in of the builder
- * @param name step name: the {@code name} the flow file gives the step, else, for a call of a local process, the process it calls,
- *             else the step's type; unique in the flow ({@code <call>/<step>} for a step of a local process); the label of the timeline
+ * @param path the ids from the outermost call of a local process to the step, joined by {@code /}: {@code k3f9x2} for a step of
+ *             the flow's own steps, {@code m8q1ab/q81mzc} for a step of the process that the call {@code m8q1ab} runs; unique in
+ *             the run, the same for every deploy of the flow file
+ * @param labels the chain the path names, for people: one label per id, the outermost call's first and the step's own last
  * @param retryable whether the flow's retry policy applies to this step
- * @param config the step's own keys, everything but {@code type}, {@code name} and {@code retryable}
+ * @param config the step's own keys, everything but {@code type}, {@code id}, {@code name} and {@code retryable}
  * @since 0.1
  */
-public record StepConfig(int index, String type, String name, boolean retryable, Map<String, Object> config) {
+public record StepConfig(int index, String type, String path, List<Label> labels, boolean retryable, Map<String, Object> config) {
 
     public StepConfig {
         Objects.requireNonNull(type, "type");
-        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(path, "path");
         if (index < 1) throw new IllegalArgumentException("step index starts at 1, was " + index);
+        labels = List.copyOf(labels);
+        if (labels.isEmpty()) throw new IllegalArgumentException("a step has at least its own label");
         config = Map.copyOf(config);
+    }
+
+    /**
+     * What people read for one entry of a step's chain: the {@code name} the flow file gives it, if any, its {@code type}, and,
+     * for a call of a local process, the {@code process} it calls.
+     *
+     * @since 0.1
+     */
+    public record Label(Optional<String> name, String type, Optional<String> process) {
+
+        public Label {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(type, "type");
+            Objects.requireNonNull(process, "process");
+        }
+
+        /** The label's text where no other is at hand: its name, else the process a call calls, else its type. */
+        public String text() {
+            return name.orElseGet(() -> process.orElse(type));
+        }
+    }
+
+    /** The step's labels as one text, each {@link Label#text()} joined by {@code /}: what its rows of the history are named. */
+    public String name() {
+        return labels.stream().map(Label::text).collect(Collectors.joining("/"));
     }
 
     /** The value under {@code key} when it is a non-empty string. */
@@ -36,5 +67,5 @@ public record StepConfig(int index, String type, String name, boolean retryable,
     }
 
     /** {@code step '<name>' (step <index>, <type>)}: the step's name and number in the run, the way every build error names a step. */
-    @Override public String toString() { return "step '" + name + "' (step " + index + ", " + type + ")"; }
+    @Override public String toString() { return "step '" + name() + "' (step " + index + ", " + type + ")"; }
 }

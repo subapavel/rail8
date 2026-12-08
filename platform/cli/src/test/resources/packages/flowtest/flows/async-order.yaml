@@ -25,10 +25,11 @@ retry:
   max: 2s
 steps:
   - type: extractKey
-    name: extractKey
+    id: a00001
     key: orderId
     xpath: /Order/Id
   - type: to
+    id: a00002
     name: partner
     retryable: true
     endpoint: partner

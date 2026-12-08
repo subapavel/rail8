@@ -173,7 +173,7 @@ class DeploymentsConnectionsTest {
         JsonObject doc = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("title", "Flow " + id).put("id", id).put("version", "1.0.0")
                 .put("from", new JsonObject().put("adapter", Doors.SCHEME).put("connection", from))
                 .put("delivery", delivery).put("limits", new JsonObject().put("maxBodyBytes", 4096))
-                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)
+                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("id", "a00001").put("name", "send").put("adapter", Doors.SCHEME)
                         .put("connection", to).put("settings", new JsonObject().put("level", "high"))));
         return p.file("flows/" + id + ".yaml", doc.encodePrettily());
     }

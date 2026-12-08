@@ -2,7 +2,8 @@ import { isSeq } from 'yaml';
 import { matching } from './edit';
 import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
-import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
+import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepKind, stepTabFields, UNDESCRIBED, type StepType } from './steps';
+import { isStepId } from './stepIds';
 import { adapterForm, checkSettings, settingsFields } from './adapterForm';
 import { adapterTitle, byTitle } from '../../adapterTitles';
 import { ENGLISH } from '../componentTexts';
@@ -18,7 +19,6 @@ export const MAX_NODES = 2048;
 const MAX_ROWS = 8;
 const MAX_RUNS_AS = 8;
 const MAX_NESTING = 8;
-const MAX_NAME = 64;
 const MAX_PATH = 32;
 
 /** The sizes of the nodes, by kind. */
@@ -48,12 +48,16 @@ interface StepList {
   owner: string | null;
 }
 
-/** A step entry as the rules of names and calls see it. */
+/**
+ * A step entry as the rules of names and calls see it: `name` is what its runs are named by, its own name, else the
+ * process it calls, else its type; `label` what people read, its own name, else the process it calls, else its kind.
+ */
 interface Entry {
   path: Path;
   value: Record<string, unknown> | null;
   type?: string;
   name: string;
+  label: string;
   defaultName: boolean;
   /** The process a call calls, when it names one of the flow. */
   calls?: string;
@@ -115,6 +119,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   }
   const flow = read.value;
   const problems: FlowProblem[] = [];
+  const adapterTexts = context.adapterTexts?.language === texts.language ? context.adapterTexts : ENGLISH;
+  const title = (scheme: string) => adapterTitle(texts, context.ingress?.names, adapterTexts, scheme);
   const locks = yamlFindings(read.doc, text, problems, texts);
   const lockOf = (path: Path) => locks.find((l) => within(l.path, path) || (l.covers === true && within(path, l.path)));
   const partial = context.partial === true;
@@ -176,23 +182,33 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     }
   }
 
-  // the rules of names and calls, as the node applies them: the processes' lists before the flow's own
+  // the rules of ids, names and calls, as the node applies them: the processes' lists before the flow's own; the steps
+  // of these lists have ids, unique in the file, and the steps inside a step none
   const entries = new Map<string, Entry>();
+  const ids = new Set<string>();
+  const byName = new Map<string, Path[]>();
   for (const list of lists) {
-    const named = new Set<string>();
+    const ofFlow = list.path.length === 1 || (list.path.length === 3 && list.path[0] === 'processes');
     list.items.forEach((item, i) => {
       const path = [...list.path, i];
       if (!isRecord(item) || typeof item.type !== 'string' || item.type === '') {
         problems.push({ path, message: t('flows.view.stepMapping') });
         locks.push({ path, holds: 'step', kind: 'step' });
-        entries.set(pointer(path), { path, value: null, name: t('flows.view.stepNumber', { number: i + 1 }), defaultName: true, owner: list.owner });
+        const number = t('flows.view.stepNumber', { number: i + 1 });
+        entries.set(pointer(path), { path, value: null, name: number, label: number, defaultName: true, owner: list.owner });
         return;
+      }
+      if (ofFlow) {
+        if (item.id === undefined || item.id === null) problems.push({ path, message: t('flows.view.id.missing') });
+        else if (!isStepId(item.id)) problems.push({ path: [...path, 'id'], message: t('flows.view.id.form', { id: String(item.id) }) });
+        else if (ids.has(item.id)) problems.push({ path: [...path, 'id'], message: t('flows.view.id.twice', { id: item.id }) });
+        else ids.add(item.id);
       }
       const type = item.type;
       let calls: string | undefined;
       if (type === 'process') {
         for (const key of Object.keys(item)) {
-          if (key !== 'type' && key !== 'name' && key !== 'process') {
+          if (key !== 'type' && key !== 'id' && key !== 'name' && key !== 'process') {
             problems.push({ path, message: t('flows.view.callKeys', { key }) });
             break;
           }
@@ -200,17 +216,22 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         if (typeof item.process === 'string' && Object.hasOwn(processes, item.process)) calls = item.process;
         else if (typeof item.process === 'string') problems.push({ path: [...path, 'process'], message: t('flows.view.noProcess', { process: item.process }) });
       }
-      const written = item.name !== undefined && item.name !== null;
-      const fallback = type === 'process' && typeof item.process === 'string' ? item.process : type;
-      const name = written ? String(item.name) : fallback;
-      const at = written ? [...path, 'name'] : path;
-      const naming = { name, named: written ? 'written' : 'default' };
-      if (name.length > MAX_NAME) problems.push({ path: at, message: t('flows.view.name.long', { ...naming, max: MAX_NAME }) });
-      else if (name === 'ingress') problems.push({ path: at, message: t('flows.view.name.ingress', naming) });
-      else if (named.has(name)) problems.push({ path: at, message: t('flows.view.name.twice', naming) });
-      named.add(name);
-      entries.set(pointer(path), { path, value: item, type, name, defaultName: !written, ...(calls === undefined ? {} : { calls }), owner: list.owner });
+      const written = typeof item.name === 'string' && item.name !== '';
+      const process = type === 'process' && typeof item.process === 'string' ? item.process : undefined;
+      const name = written ? (item.name as string) : (process ?? type);
+      if (written) {
+        const broken = titleRule(name);
+        if (broken !== null) problems.push({ path: [...path, 'name'], message: t(`flows.view.name.${broken}`, { max: MAX_TITLE }) });
+        else if (ofFlow) byName.set(name, [...(byName.get(name) ?? []), [...path, 'name']]);
+      }
+      // an unnamed send by an adapter that has a title reads as a send with it
+      const titled = typeof item.adapter === 'string' && typeof context.ingress?.names?.get(item.adapter)?.title === 'string';
+      const label = written ? name : (process ?? stepKind(texts, type, titled ? title(item.adapter as string) : undefined));
+      entries.set(pointer(path), { path, value: item, type, name, label, defaultName: !written, ...(calls === undefined ? {} : { calls }), owner: list.owner });
     });
+  }
+  for (const places of byName.values()) {
+    if (places.length > 1) for (const path of places) problems.push({ path, message: t('flows.view.name.twice'), warning: true });
   }
   if (oneLine !== undefined) {
     // named by what holds it: the flow, its process, or the step it is inside
@@ -221,7 +242,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         ? t('flows.view.oneLine.flow')
         : holder === undefined
           ? t('flows.view.oneLine.process', { name: oneLine.owner ?? '' })
-          : t('flows.view.oneLine.step', { name: holder.name });
+          : t('flows.view.oneLine.step', { name: holder.label });
   }
   const callsOf = (owner: string | null) => lists.filter((l) => l.owner === owner).flatMap((l) => l.items.map((_, i) => entries.get(pointer([...l.path, i]))!)).filter((e) => e.calls !== undefined);
 
@@ -311,8 +332,6 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const systems = context.systems;
   const connections = connectionsOf(texts, systems);
   const connectionOf = (key: string) => connectionLabel(texts, connections, systems, key);
-  const adapterTexts = context.adapterTexts?.language === texts.language ? context.adapterTexts : ENGLISH;
-  const title = (scheme: string) => adapterTitle(texts, context.ingress?.names, adapterTexts, scheme);
 
   /**
    * The problems of the sender (`in`) or a receiver (`out`) of schemaVersion 2 whose keys are `values`, at `at`: an adapter
@@ -513,7 +532,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         id,
         kind: 'step' as const,
         path,
-        label: entry.name,
+        label: entry.label,
         defaultName: entry.defaultName,
         ...runsOf(entry),
         ...(type === undefined ? {} : { type }),
@@ -708,7 +727,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   // a frame is listed before the nodes drawn in it, so that it is drawn below them
   const order = (n: FlowNode) => (n.kind === 'lane' ? 0 : n.kind === 'group' ? 1 : 2);
   const sorted = nodes.map((n, i) => ({ n, i })).sort((a, b) => order(a.n) - order(b.n) || a.i - b.i).map(({ n }) => n);
-  return { readable: true, nodes: sorted, edges, problems, settings, ...(readOnly === undefined ? {} : { readOnly }) };
+  return { readable: true, nodes: sorted, edges, problems, settings, ids, ...(readOnly === undefined ? {} : { readOnly }) };
 }
 
 /**
@@ -719,7 +738,7 @@ export function problemPlace(picture: Pick<FlowView, 'nodes' | 'settings'>, path
   const { t } = texts;
   const step = picture.nodes.filter((n) => n.kind === 'step' && within(path, n.path)).sort((a, b) => b.path.length - a.path.length)[0];
   if (step !== undefined) {
-    const field = fieldAt([...(step.form?.settings.fields ?? []), ...stepTabFields(texts, step.type, '')], path.slice(step.path.length), texts);
+    const field = fieldAt([...(step.form?.settings.fields ?? []), ...stepTabFields(texts, step.type)], path.slice(step.path.length), texts);
     return field === undefined ? t('flows.problem.step', { name: step.label }) : t('flows.problem.stepField', { name: step.label, field });
   }
   if (path[0] === 'processes' && typeof path[1] === 'string') {

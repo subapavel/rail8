@@ -6,10 +6,10 @@ version: 0.1.0
 from: { endpoint: http-in }
 delivery: { mode: sync }
 limits: { maxBodyBytes: 1048576 }
-steps: [ { type: xsd, schema: flows/invoice.xsd }, { type: to, endpoint: partner-domestic } ]
+steps: [ { type: xsd, id: a00001, schema: flows/invoice.xsd }, { type: to, id: a00002, endpoint: partner-domestic } ]
 processes:
   enrich:
     steps:
-      - { type: extractKey, key: invoiceId, xpath: /Invoice/Id }
-      - { type: xslt,
+      - { type: extractKey, id: a00003, key: invoiceId, xpath: /Invoice/Id }
+      - { type: xslt, id: a00004,
           stylesheet: flows/invoice-to-partner.xsl }
