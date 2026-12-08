@@ -41,6 +41,13 @@
 # BENCH_RECORDING_LEVEL is set (an all and a none run never share a file); its summary prints the record's open fields, its
 # recording level and whether it settled (bench/RESULTS.md, "Harness: open loop (CORE-15)"). A run whose settle did not land
 # within PT10M writes its record and exits 4 (FIX-124), which stops the script as any non-zero exit does.
+# `feed` (needs Docker and Postgres): the http `ack` at c=64 five times, its node's feed of message history in each state: node-feed-off-c64
+# without ClickHouse; node-feed-healthy-c64 shipping to clickhouse/clickhouse-server:25.8.33.6 started with `docker run` on
+# 127.0.0.1:BENCH_CH_PORT (18123) with a database rail8; node-feed-refused-c64 to a port nothing listens on; node-feed-silent-c64 to a
+# listener that takes each connection and never answers (RAIL8_FEED_TIMEOUT PT30S, the default); node-feed-waiting-c64 to the
+# healthy ClickHouse with BENCH_FEED_WAITING (2000000) rows of history waiting when the node starts, its record's feedDrainSeconds the
+# time they took to ship (null: not within 5 minutes). Then each feed run is compared with node-feed-off-c64 in the band of
+# check_regression.py (msg/s more than 20 % lower, p50 or p99 more than 50 % higher fails), and a drain past 5 minutes fails.
 # CORE-15b: BENCH_IO_DEVICE (unset) names the block device of Postgres' data directory as /proc/diskstats lists it (--io-device,
 # the record's per-second `io` series); BENCH_PG_STATEMENTS=1 (unset/0: off) creates the pg_stat_statements extension in BENCH_DB
 # before the run (the server must preload it, shared_preload_libraries; a refusal is printed and the run goes on, its record
@@ -117,6 +124,56 @@ clickhouse_run() { # CORE-2, in a subshell: its EXIT trap stops and removes the 
   java -Xmx2g -cp "$cp" dev.rail8.bench.ClickHouseCompressionMain --url "http://127.0.0.1:$port" --password "$password" --image "$image" \
     --out bench/out/clickhouse-compression.json --commit "$commit" ${BENCH_CH_ARGS:-} > bench/out/clickhouse-compression.log
   grep '^|' bench/out/clickhouse-compression.log
+}
+
+feed_run() { # the feed scenario, in a subshell: its EXIT trap stops ClickHouse and the silent listener however the run ends
+  local image="clickhouse/clickhouse-server:25.8.33.6" name="rail8-bench-feed-clickhouse" port="${BENCH_CH_PORT:-18123}" password="rail8-bench"
+  local silent refused silent_pid
+  silent=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  refused=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  # takes every connection, reads what comes and never answers
+  python3 -c 'import socket, sys, threading
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(64)
+def hold(c):
+    while c.recv(65536): pass
+while True: threading.Thread(target=hold, args=(s.accept()[0],), daemon=True).start()' "$silent" &
+  silent_pid=$!
+  trap "kill $silent_pid 2> /dev/null; docker rm -f -v $name > /dev/null 2>&1" EXIT
+  docker run -d --name "$name" -p "127.0.0.1:$port:8123" -e CLICKHOUSE_DB=rail8 -e CLICKHOUSE_USER=rail8 -e CLICKHOUSE_PASSWORD="$password" \
+    "$image" > /dev/null
+  for _ in $(seq 120); do
+    if curl -sf "http://127.0.0.1:$port/ping" > /dev/null; then break; fi
+    sleep 0.5
+  done
+  curl -sf "http://127.0.0.1:$port/ping" > /dev/null || { echo "ClickHouse ($image) did not answer on port $port" >&2; exit 5; }
+  unset RAIL8_CLICKHOUSE_URL BENCH_FEED_WAITING
+  export RAIL8_CLICKHOUSE_USER=rail8 RAIL8_CLICKHOUSE_PASSWORD="$password"
+  run_node node-feed-off-c64 --scenario ack --concurrency 64
+  RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$port/rail8" run_node node-feed-healthy-c64 --scenario ack --concurrency 64
+  RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$refused/rail8" run_node node-feed-refused-c64 --scenario ack --concurrency 64
+  RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$silent/rail8" run_node node-feed-silent-c64 --scenario ack --concurrency 64
+  RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$port/rail8" BENCH_FEED_WAITING="${BENCH_FEED_WAITING:-2000000}" \
+    run_node node-feed-waiting-c64 --scenario ack --concurrency 64
+  python3 - <<'PY'
+import json, sys
+sys.path.insert(0, "bench")
+from check_regression import THROUGHPUT_LIMIT, P99_LIMIT
+load = lambda n: json.load(open(f"bench/out/{n}.json"))
+off, problems = load("node-feed-off-c64"), []
+for name in ("node-feed-healthy-c64", "node-feed-refused-c64", "node-feed-silent-c64", "node-feed-waiting-c64"):
+    run = load(name)
+    drop = 100.0 * (off["throughputPerSecond"] - run["throughputPerSecond"]) / off["throughputPerSecond"]
+    rises = {m: 100.0 * (run[m] - off[m]) / off[m] for m in ("p50Ms", "p99Ms")}
+    print(f"{name} against node-feed-off-c64: msg/s {-drop:+.1f} %, p50 {rises['p50Ms']:+.1f} %, p99 {rises['p99Ms']:+.1f} %")
+    if drop > THROUGHPUT_LIMIT: problems.append(f"{name}: msg/s {drop:.1f} % below the feed off (limit {THROUGHPUT_LIMIT:.0f} %)")
+    for m, rise in rises.items():
+        if rise > P99_LIMIT: problems.append(f"{name}: {m} {rise:.1f} % above the feed off (limit {P99_LIMIT:.0f} %)")
+waiting = load("node-feed-waiting-c64")
+print(f"node-feed-waiting-c64: {waiting['feedWaiting']} rows waiting shipped in {waiting['feedDrainSeconds']} s")
+if waiting["feedDrainSeconds"] is None: problems.append("node-feed-waiting-c64: the waiting rows were not shipped within 5 minutes")
+for p in problems: print(f"FEED GATE: {p}", file=sys.stderr)
+sys.exit(1 if problems else 0)
+PY
 }
 
 pg_statements() { # BENCH_PG_STATEMENTS: the extension in BENCH_DB, where the node's statements run; a refusal keeps the run going
@@ -220,6 +277,8 @@ for scenario in $BENCH_SCENARIOS; do
       done ;;
     clickhouse)
       (clickhouse_run) ;;
+    feed)
+      (feed_run) ;;
     open)
       open_args=(--scenario "$open_scenario" --rate "${BENCH_RATE:-5000}")
       if [[ -n "${BENCH_RAMP:-}" ]]; then open_args+=(--ramp "$BENCH_RAMP"); fi
@@ -231,7 +290,7 @@ for scenario in $BENCH_SCENARIOS; do
       if [[ -n "${BENCH_MAX_IN_FLIGHT:-}" ]]; then open_args+=(--max-in-flight "$BENCH_MAX_IN_FLIGHT"); fi
       run_node "node-open-$open_scenario-r${BENCH_RATE:-5000}${BENCH_RECORDING_LEVEL:+-$BENCH_RECORDING_LEVEL}" "${open_args[@]}" ;;
     *)
-      echo "BENCH_SCENARIOS: unknown scenario '$scenario' (batched, sync, ack, exclusive, worker, at-most-once, cpu, clickhouse, open)" >&2
+      echo "BENCH_SCENARIOS: unknown scenario '$scenario' (batched, sync, ack, exclusive, worker, at-most-once, cpu, clickhouse, feed, open)" >&2
       exit 2 ;;
   esac
 done

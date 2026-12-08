@@ -243,6 +243,15 @@ final class Rules {
             .because("only runtime reads and writes git repositories; the CLI reads them through runtime's PackageRepositories and "
                     + "writes an adapter's first commit through runtime's FirstCommit");
 
+    /** The feed of message history to ClickHouse. */
+    static final String FEED = "dev.rail8.runtime.feed..";
+
+    static final ArchRule ONLY_THE_NODE_AND_THE_ADMIN_SERVER_NAME_THE_FEED = noClasses().that().resideInAPackage("dev.rail8..")
+            .and().resideOutsideOfPackages(FEED, "dev.rail8.runtime.node..", "dev.rail8.runtime.admin..")
+            .should().dependOnClassesThat().resideInAPackage(FEED)
+            .because("the feed runs beside a message's path, on its own threads and pool: the node starts and stops it and the admin "
+                    + "server reads its status, and nothing a message passes through calls it, so no message waits on ClickHouse");
+
     static final ArchRule NO_CYCLES = slices().matching("dev.rail8.(*)..").should().beFreeOfCycles()
             .because("a cycle between modules would break the dependency direction");
 

@@ -309,6 +309,32 @@ class FeedContractIT {
         assertEquals(List.of("m1/0/1", "m1/1/1"), shippedRows());
     }
 
+    /**
+     * A target that fails before the first insert, its schema not read, reads DOWN with its failure and backs off; once it
+     * answers, the rows ship and the failure is cleared.
+     */
+    @Test
+    void aFailureBeforeTheFirstInsertIsRecordedAndBacksOff() {
+        message(db, "m1");
+        Feed feed = feed();
+        started.add(feed);
+        target.schemaDown(true);
+        feed.start();
+        until(() -> timer.pending() == 2 && stream().getString("error") != null, "the round failed, its failure recorded, and the loop waits");
+        assertEquals(Duration.ofSeconds(1), timer.nextDelay(), "the first back-off");
+        FeedStatus down = feed.status().await().get(0);
+        assertEquals(FeedStatus.State.DOWN, down.state(), down.toString());
+        assertTrue(down.error().contains("connection refused"), down.toString());
+        assertEquals(List.of(), target.inserts(), "nothing was sent");
+        target.schemaDown(false);
+        clock.advance(Duration.ofSeconds(1));
+        until(() -> stream().getLong("shipped") > 0, "the rows ship once the target answers");
+        assertEquals(List.of("m1/0/1", "m1/1/1"), shippedRows());
+        FeedStatus ok = feed.status().await().get(0);
+        assertEquals(FeedStatus.State.OK, ok.state(), ok.toString());
+        assertEquals(null, ok.error(), ok.toString());
+    }
+
     @Test
     void theBackfillShipsTheRowsWithoutTxOnceWhileNewRowsShipByTheCursor() {
         db.query("insert into messages (id, step, attempt, flow, body_hash, tx) values"

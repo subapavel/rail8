@@ -190,6 +190,11 @@ public final class Feed {
             } catch (RuntimeException failed) {
                 outcome = Outcome.FAILED;
                 LOG.log(System.Logger.Level.DEBUG, "feed round of " + s.name() + " failed", failed);
+                try {
+                    fail(s, String.valueOf(failed.getMessage()));   // so the status reads DOWN: ClickHouse or Postgres failed outside an insert
+                } catch (RuntimeException unrecorded) {
+                    LOG.log(System.Logger.Level.DEBUG, "the failure of a feed round of " + s.name() + " was not recorded", unrecorded);
+                }
             }
             Duration wait;
             if (outcome == Outcome.FAILED) {

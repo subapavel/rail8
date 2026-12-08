@@ -70,6 +70,10 @@ class ModuleBoundaryTest {
         assertTrue(tree.contain("dev.rail8.runtime.git.GitCache"), "the rule checks the git cache, not an empty set");
         Rules.ONLY_RUNTIME_TOUCHES_JGIT.check(tree);
     }
+    @Test void onlyTheNodeAndTheAdminServerNameTheFeed() {
+        assertTrue(tree.contain("dev.rail8.runtime.feed.Feed"), "the rule checks the feed, not an empty set");
+        Rules.ONLY_THE_NODE_AND_THE_ADMIN_SERVER_NAME_THE_FEED.check(tree);
+    }
     @Test void rail8PackagesAreFreeOfCycles() { Rules.NO_CYCLES.check(tree); }
     @Test void noRuntimeClassNamesAComponentOrStep() { Rules.RUNTIME_NAMES_NO_COMPONENT_OR_STEP.check(tree); }
     @Test void theCliNamesNoComponentOrStepButTheMockAndTheHttpAdapter() { Rules.CLI_NAMES_NO_COMPONENT_OR_STEP.check(tree); }

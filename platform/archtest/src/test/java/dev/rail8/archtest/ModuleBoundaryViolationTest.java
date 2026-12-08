@@ -112,6 +112,9 @@ class ModuleBoundaryViolationTest {
     @Test void cliTouchingAPostgresClientIsStillCaughtByTheClientRule() {
         assertFails(Rules.ONLY_RUNTIME_TOUCHES_STORE_CLIENTS, "CliUsesAPostgresClient");
     }
+    @Test void aRuntimeClassOutsideTheNodeAndTheAdminServerNamingTheFeedIsCaught() {
+        assertFails(Rules.ONLY_THE_NODE_AND_THE_ADMIN_SERVER_NAME_THE_FEED, "RuntimeCallsTheFeed");
+    }
     @Test void coreUsingJGitIsCaught() { assertFails(Rules.ONLY_RUNTIME_TOUCHES_JGIT, "CoreUsesJGit"); }
     @Test void cliUsingJGitIsCaught() { assertFails(Rules.ONLY_RUNTIME_TOUCHES_JGIT, "CliUsesJGit"); }
     @Test void runtimeUsingJGitIsAllowed() {
