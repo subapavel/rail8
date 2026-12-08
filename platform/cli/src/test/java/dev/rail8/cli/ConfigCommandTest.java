@@ -76,23 +76,23 @@ class ConfigCommandTest {
         assertEquals("/admin/config/connections/acme/erp/rest", get.path());
         assertEquals(List.of("Bearer " + TOKEN), get.header("authorization"));
         assertTrue(ran.out().contains("\"etag\":\"e1\""), ran.toString());
-        assertEquals(0, config(admin, "get", "partner", "acme").exit());
-        assertEquals("/admin/config/partners/acme", admin.requests().getLast().path());
+        assertEquals(0, config(admin, "get", "party", "acme").exit());
+        assertEquals("/admin/config/parties/acme", admin.requests().getLast().path());
         assertEquals(0, config(admin, "get", "system", "a b").exit());
         assertEquals("/admin/config/systems/a%20b", admin.requests().getLast().path(), "a character outside a key's is encoded, for the node to refuse");
     }
 
     @Test
-    void aListPrintsEachObjectAsItsNameAndKeyAndASystemsPartnerPageByPage() throws Exception {
+    void aListPrintsEachObjectAsItsNameAndKeyAndASystemsPartyPageByPage() throws Exception {
         JsonObject acme = new JsonObject().put("key", "acme").put("name", "ACME");
         StubAdmin admin = stub()
                 .answer("/admin/config/systems?prefix=a%20b", 200, new JsonObject().put("next", "acme-erp").put("items", new JsonArray()
-                        .add(new JsonObject().put("key", "acme-erp").put("name", "ACME ERP").put("partner", acme))
-                        .add(new JsonObject().put("key", "billing").put("name", "Billing").putNull("partner"))).encode())
+                        .add(new JsonObject().put("key", "acme-erp").put("name", "ACME ERP").put("party", acme))
+                        .add(new JsonObject().put("key", "billing").put("name", "Billing").putNull("party"))).encode())
                 .answer("/admin/config/systems?prefix=a%20b&after=acme-erp", 200, new JsonObject().putNull("next").put("items", new JsonArray()
-                        .add(new JsonObject().put("key", "globex-erp").put("name", "Globex ERP").put("partner", new JsonObject().put("key", "globex")
+                        .add(new JsonObject().put("key", "globex-erp").put("name", "Globex ERP").put("party", new JsonObject().put("key", "globex")
                                 .put("name", "Globex")))).encode())
-                .answer("/admin/config/partners", 200, new JsonObject().putNull("next").put("items", new JsonArray().add(acme)).encode())
+                .answer("/admin/config/parties", 200, new JsonObject().putNull("next").put("items", new JsonArray().add(acme)).encode())
                 .answer("/admin/config/connections?after=acme-erp%2Frest", 403, "{\"error\":\"the caller may not read\",\"code\":\"forbidden\"}")
                 .answer("/admin/config/connections", 200, new JsonObject().put("next", "acme-erp/rest").put("items", new JsonArray()
                         .add(new JsonObject().put("key", "acme-erp/rest").put("name", "REST API"))).encode());
@@ -100,8 +100,8 @@ class ConfigCommandTest {
         assertEquals(0, systems.exit(), systems.toString());
         assertEquals("ACME ERP (acme-erp) — ACME\nBilling (billing)\nGlobex ERP (globex-erp) — Globex\n", systems.out().replace("\r\n", "\n"));
         assertTrue(admin.requests().stream().allMatch(r -> r.method().equals("GET") && r.header("authorization").equals(List.of("Bearer " + TOKEN))));
-        Ran partners = config(admin, "list", "partner");
-        assertEquals("ACME (acme)\n", partners.out().replace("\r\n", "\n"), partners.toString());
+        Ran parties = config(admin, "list", "party");
+        assertEquals("ACME (acme)\n", parties.out().replace("\r\n", "\n"), parties.toString());
 
         Ran refused = config(admin, "list", "connection");
         assertEquals(1, refused.exit(), refused.toString());
@@ -156,7 +156,7 @@ class ConfigCommandTest {
         for (String[] wrong : List.of(new String[] {"activate", "connection", "acme/api"}, new String[] {"consent", "system", "acme", "--expect", "e", "--digest", "d"},
                 new String[] {"mocks", "allow", "--expect", "yes"}, new String[] {"mocks", "maybe", "--expect", "true"}, new String[] {"import", dir.toString()},
                 new String[] {"import", dir.toString(), "--check", "--expect", "x"}, new String[] {"import", dir.toString(), "--check", "--note", "n"},
-                new String[] {"export", dir.toString(), "--kind", "flow"}, new String[] {"activate", "partner", "acme", "--expect", "e"}, new String[] {"get", "connection"}, new String[] {"stop", "acme/api"},
+                new String[] {"export", dir.toString(), "--kind", "flow"}, new String[] {"activate", "party", "acme", "--expect", "e"}, new String[] {"get", "connection"}, new String[] {"stop", "acme/api"},
                 new String[] {"activate", "connection", "acme/api", "--expect", "e", "--expect", "f"}, new String[] {"frobnicate"}, new String[] {})) {
             Ran ran = config(admin, wrong);
             assertEquals(2, ran.exit(), List.of(wrong) + ": " + ran);
@@ -166,6 +166,19 @@ class ConfigCommandTest {
         Ran away = config(admin, "get", "connection", "acme/api");
         assertEquals(1, away.exit(), away.toString());
         assertTrue(away.err().contains("no answer"), away.toString());
+    }
+
+    /** The kind {@code partner}, as a word or as {@code --kind}, is a usage error that says to write {@code party}; nothing is sent. */
+    @Test
+    void theKindPartnerIsAUsageErrorThatNamesParty() throws Exception {
+        StubAdmin admin = stub().answer(200, "{}");
+        for (String[] old : List.of(new String[] {"get", "partner", "acme"}, new String[] {"list", "partner"},
+                new String[] {"export", dir.toString(), "--kind", "partner"})) {
+            Ran ran = config(admin, old);
+            assertEquals(2, ran.exit(), List.of(old) + ": " + ran);
+            assertTrue(ran.err().contains("write party, not partner"), List.of(old) + ": " + ran);
+        }
+        assertEquals(List.of(), admin.requests(), "nothing sent");
     }
 
     @Test
@@ -180,8 +193,8 @@ class ConfigCommandTest {
         assertEquals("/admin/config/export", admin.only().path());
         assertEquals("key: acme/api\n", Files.readString(out.resolve("connection/acme/api.yaml")));
         assertEquals("key: acme\n", Files.readString(out.resolve("system/acme.yaml")));
-        assertEquals(0, config(admin, "export", dir.resolve("partners").toString(), "--kind", "partner").exit());
-        assertEquals("kind=partner", admin.requests().getLast().query(), "a partner is a kind an export takes");
+        assertEquals(0, config(admin, "export", dir.resolve("parties").toString(), "--kind", "party").exit());
+        assertEquals("kind=party", admin.requests().getLast().query(), "a party is a kind an export takes");
         assertEquals(new JsonArray().add("connection/acme/api.yaml").add("system/acme.yaml"), new JsonObject(ran.out().strip()).getJsonArray("files"));
 
         Path elsewhere = dir.resolve("elsewhere");

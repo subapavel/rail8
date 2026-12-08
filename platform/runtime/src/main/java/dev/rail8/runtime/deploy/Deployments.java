@@ -3153,13 +3153,13 @@ public final class Deployments {
     /**
      * The systems of this node's environment as {@code GET /admin/systems} answers them: each system a recorded use names, with
      * the connections a use names; with {@code everyRow} also each other system and connection of {@code store} whose removal is
-     * not in force. A system carries its name, description and partner {@code {key, name}} from {@code store} (null when it holds
+     * not in force. A system carries its name, description and party {@code {key, name}} from {@code store} (null when it holds
      * no row), and its instance name from this node's snapshot. A connection carries its name and description (null when the
      * store holds no row), its adapter (the one its uses name, else its row's), its state in this node's environment
      * ({@code set}, {@code mocked}, {@code stopped} or {@code missing}, never a value) and the flows that can reach it, each
      * {@code {flow: {id, title}, package: {name, title, repository}, step}} ({@code from} for the sender), a title null for a flow
-     * or package not deployed here, a repository null for a package not deployed here or deployed with no repository. {@code partners} are the listed systems' partners, with {@code everyRow} every partner whose removal is
-     * not in force, each with its description. Partners are sorted by name; systems by their partner's name, those of no partner
+     * or package not deployed here, a repository null for a package not deployed here or deployed with no repository. {@code parties} are the listed systems' parties, with {@code everyRow} every party whose removal is
+     * not in force, each with its description. Parties are sorted by name; systems by their party's name, those of no party
      * last, then by name; connections by name; names by their fold, a null name last, a key settling a tie. The names of what
      * the uses name are one batched read of {@code store}; with {@code everyRow} its lists are paged after it. Blocking: on a
      * virtual thread.
@@ -3189,7 +3189,7 @@ public final class Deployments {
                             .put("step", u.step()));
                     usedAdapters.putIfAbsent(u.connection(), u.adapter());
                 });
-        Map<String, JsonObject> systems = new HashMap<>();   // by key: name, description, partner
+        Map<String, JsonObject> systems = new HashMap<>();   // by key: name, description, party
         Map<String, JsonObject> connections = new HashMap<>();   // by key: name, description, adapter
         Map<String, JsonObject> partners = new HashMap<>();   // by key
         Set<Ref> refs = new HashSet<>();
@@ -3209,23 +3209,23 @@ public final class Deployments {
                     .put("description", p.description().orElse(null))));
             systems.putIfAbsent(key, new JsonObject().put("name", system.map(ConfigStore.Label::name).orElse(null))
                     .put("description", system.flatMap(ConfigStore.Label::description).orElse(null))
-                    .put("partner", partner.map(p -> new JsonObject().put("key", p.ref().key()).put("name", p.name())).orElse(null)));
+                    .put("party", partner.map(p -> new JsonObject().put("key", p.ref().key()).put("name", p.name())).orElse(null)));
         }
         if (everyRow && store.isPresent()) {
-            for (JsonObject o : rows(store.get(), Ref.Kind.PARTNER)) {
+            for (JsonObject o : rows(store.get(), Ref.Kind.PARTY)) {
                 partners.putIfAbsent(o.getString("key"), new JsonObject().put("key", o.getString("key")).put("name", o.getString("name"))
                         .put("description", o.getString("description")));
             }
             for (JsonObject o : rows(store.get(), Ref.Kind.SYSTEM)) {
                 systems.putIfAbsent(o.getString("key"), new JsonObject().put("name", o.getString("name")).put("description", o.getString("description"))
-                        .put("partner", o.getJsonObject("partner")));
+                        .put("party", o.getJsonObject("party")));
             }
             for (JsonObject o : rows(store.get(), Ref.Kind.CONNECTION)) {
                 String key = o.getString("key");
                 if (key.lastIndexOf('/') <= 0) continue;
                 connections.putIfAbsent(key, new JsonObject().put("name", o.getString("name")).put("description", o.getString("description"))
                         .put("adapter", o.getString("adapter")));
-                systems.putIfAbsent(Keys.systemOf(key), new JsonObject().putNull("name").putNull("description").putNull("partner"));
+                systems.putIfAbsent(Keys.systemOf(key), new JsonObject().putNull("name").putNull("description").putNull("party"));
             }
         }
         Environment.Snapshot snapshot = environment.current();
@@ -3241,13 +3241,13 @@ public final class Deployments {
         systems.forEach((key, sys) -> {
             List<JsonObject> its = bySystem.getOrDefault(key, List.of()).stream().sorted(BY_NAME).toList();
             listed.add(new JsonObject().put("key", key).put("name", sys.getString("name")).put("description", sys.getString("description"))
-                    .put("partner", sys.getJsonObject("partner")).put("instanceName", snapshot.instanceName(key).orElse(null))
+                    .put("party", sys.getJsonObject("party")).put("instanceName", snapshot.instanceName(key).orElse(null))
                     .put("connections", new JsonArray(new ArrayList<>(its))));
         });
-        Comparator<JsonObject> byPartner = Comparator.comparing((JsonObject s) -> Optional.ofNullable(s.getJsonObject("partner"))
+        Comparator<JsonObject> byPartner = Comparator.comparing((JsonObject s) -> Optional.ofNullable(s.getJsonObject("party"))
                 .map(p -> Names.fold(p.getString("name"))).orElse(null), Comparator.nullsLast(Comparator.naturalOrder()));
         return new JsonObject().put("environment", environment.name())
-                .put("partners", new JsonArray(new ArrayList<>(partners.values().stream().sorted(BY_NAME).toList())))
+                .put("parties", new JsonArray(new ArrayList<>(partners.values().stream().sorted(BY_NAME).toList())))
                 .put("systems", new JsonArray(new ArrayList<>(listed.stream().sorted(byPartner.thenComparing(BY_NAME)).toList())));
     }
 

@@ -35,7 +35,7 @@ export function SystemList({ api, onOpen }: { api: SystemsApi; onOpen: (system: 
   }
   const { list } = read;
   const term = query.trim().toLowerCase();
-  const rows = list.systems.filter((s) => holds(term, s.name, s.partner?.name, s.instanceName, s.description));
+  const rows = list.systems.filter((s) => holds(term, s.name, s.party?.name, s.instanceName, s.description));
   return (
     <Page
       title={t('systems.count', { count: rows.length })}
@@ -77,7 +77,7 @@ export function SystemList({ api, onOpen }: { api: SystemsApi; onOpen: (system: 
           {
             title: t('systems.partner'),
             key: 'partner',
-            render: (_, system) => system.partner?.name ?? '-',
+            render: (_, system) => system.party?.name ?? '-',
           },
           {
             title: t('systems.name'),

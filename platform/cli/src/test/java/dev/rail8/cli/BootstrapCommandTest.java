@@ -192,7 +192,10 @@ class BootstrapCommandTest {
                 body(admin.requests().get(0)), "the administrator's roles do not change");
     }
 
-    /** A role the node does not know, the administrator's, developer or one given twice: a usage error that says so, nothing sent. */
+    /**
+     * A role the node does not know, the administrator's, developer or one given twice: a usage error that says so, nothing sent.
+     * The old role {@code partner-administrator} names the one to write instead.
+     */
     @Test
     void aRoleTheDeployAccountCannotTakeIsAUsageError() throws Exception {
         StubAdmin admin = stub();
@@ -203,7 +206,8 @@ class BootstrapCommandTest {
                 List.of("--role", "administrator"), "never holds the administrator role",
                 List.of("--role", "developer"), "holds developer always",
                 List.of("--role", "operator", "--role", "operator"), "--role operator is given twice",
-                List.of("--role"), "--role needs a value");
+                List.of("--role"), "--role needs a value",
+                List.of("--role", "partner-administrator"), "--role partner-administrator is no role: write party-administrator");
         wrong.forEach((roles, named) -> {
             List<String> args = new ArrayList<>(List.of("bootstrap", "--admin", "alice", "--deploy-account", "ci-deploy", "--token-file", file));
             args.addAll(roles);

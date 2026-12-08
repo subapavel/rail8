@@ -570,7 +570,7 @@ hashed there: its caller has no sender. Steps 6 and 8 still hold.
 ## API products and subscriptions
 
 Both are objects of the configuration of an environment, written by the party administrator through the action
-`config.partners`. Neither is in git.
+`config.parties`. Neither is in git.
 
 | Kind | Key | Body | Activation checks |
 | --- | --- | --- | --- |
@@ -680,8 +680,8 @@ create index message_parties_tester     on message_parties (tester, at desc) whe
   node writes the same sender.
 - **Retention** is that of the messages (`RAIL8_RETENTION_MAX_AGE`).
 - **Monitoring.**
-  - `GET /admin/messages` gains the parameters `sender`, `receiver`, `partner`, `instance`, `proof`, `credential` and
-    `tester`. `sender` and `receiver` take a system key; `partner` matches the party of either side.
+  - `GET /admin/messages` gains the parameters `sender`, `receiver`, `party`, `instance`, `proof`, `credential` and
+    `tester`. `sender` and `receiver` take a system key; `party` matches the party of either side.
   - `GET /admin/messages/{id}` gains `sender` and `receivers`.
   - A message is listed by its recorded arrival, or else by its sender's row. A message of a flow that records nothing
     shows its flow, its time, its sender and its receivers, with the status `unrecorded`.
@@ -693,8 +693,8 @@ create index message_parties_tester     on message_parties (tester, at desc) whe
 
 - The role `message-sender` and the action `message.send` (above) join `docs/USERS-AND-ROLES.md`.
 - `credential` and `issuer` are written through `config.connections`, by the connection administrator.
-- `api-product` and `subscription` are written through `config.partners`, by the party administrator.
-  `config.partners` is that role's first write action.
+- `api-product` and `subscription` are written through `config.parties`, by the party administrator.
+  `config.parties` is that role's first write action.
 - The secret store's create takes `kind: "verifier"` with a `form`, through `secret.write`.
 - **`RAIL8_HTTP_TLS`**, as `RAIL8_ADMIN_TLS` is for the admin port:
   - unset: a credential is taken only over the node's own TLS (once HTTPS on the HTTP port ships), on loopback, or from
@@ -830,7 +830,7 @@ create index message_parties_tester     on message_parties (tester, at desc) whe
   and `by-agreement`; the receiver's facts at each attempted send; `rail8 test` cases of the new shape.
 - **The configuration of an environment:** the object store, its snapshot and the notice of each activation; the
   binding of every body in force; the kinds `credential`, `issuer`, `api-product` and `subscription` joining its
-  tables and routes; the action `config.partners`; how long an activation takes to reach a node, which is how long a
+  tables and routes; the action `config.parties`; how long an activation takes to reach a node, which is how long a
   revoked credential keeps working.
 - **The secret store:** its key in every environment, the kind `verifier`, its forms, and the store's values held in
   memory on every node.
@@ -880,7 +880,7 @@ Each step is one issue. Every step needs the steps of systems and connections th
    token's path, `Rail8-Sender`, the browser guard, the audit row, `RAIL8_TEST_SENDING` and `/health`. `class:C`.
 4. **The limit per caller:** `limits.perSender`, `entry_counts`, the window across nodes and clocks, and a changed
    limit. `class:C`.
-5. **API products, subscriptions and Subscribers:** the kinds `api-product` and `subscription`, `config.partners`, a
+5. **API products, subscriptions and Subscribers:** the kinds `api-product` and `subscription`, `config.parties`, a
    product's flows skipped while they are not deployed, and `senders: subscribers`. `class:C`.
 6. **Typed passwords and keys:** the verifier's forms `password` and `key`, the store's lookup key, Argon2id at the
    entry with its place decided before the name and its cache, and the bound on guesses across addresses. `class:C`.

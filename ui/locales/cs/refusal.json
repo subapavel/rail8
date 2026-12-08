@@ -101,7 +101,7 @@
   "refusal.package-other-repository": "Balíček {package} je nasazený z repozitáře {recorded}, ne z {repository}.",
   "refusal.package-tree-refused": "Soubory repozitáře {repository} na commitu {commit} jsou odmítnuty.",
   "refusal.package-unreadable": "Balíček repozitáře {repository} na commitu {commit} nelze načíst.",
-  "refusal.partner-in-use": "K této protistraně ještě patří systémy: nejdřív je přesuňte nebo odstraňte.",
+  "refusal.party-in-use": "K této protistraně ještě patří systémy: nejdřív je přesuňte nebo odstraňte.",
   "refusal.password-change-required": "Před akcí {action} změňte své první heslo.",
   "refusal.password-contains-name": "Heslo nesmí obsahovat vaše jméno.",
   "refusal.password-length": "Heslo má {min} až {max} znaků.",

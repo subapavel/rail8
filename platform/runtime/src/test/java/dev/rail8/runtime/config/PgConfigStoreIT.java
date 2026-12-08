@@ -397,7 +397,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
         armed.set(true);
         write(a, CONNECTIONS, erp, move(etag(a, erp), Optional.of(acme)));
         started.get().join(Duration.ofSeconds(30));
-        assertEquals("409 partner-in-use", outcome(late.get()), "the move read the partner first, so the removal waits and sees the system");
+        assertEquals("409 party-in-use", outcome(late.get()), "the move read the partner first, so the removal waits and sees the system");
 
         write(a, CONNECTIONS, erp, move(etag(a, erp), Optional.empty()));
         String move = etag(a, crm);
@@ -406,7 +406,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
         write(a, BOTH, acme, new Change.Remove(etag(a, acme)));
         started.get().join(Duration.ofSeconds(30));
         assertEquals("422 invalid", outcome(late.get()), "the removal read the systems first, so the move waits and sees it");
-        assertNull(read(a, crm).json().getValue("partner"));
+        assertNull(read(a, crm).json().getValue("party"));
     }
 
     @Test
@@ -723,7 +723,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
                     switch (kind) {
                         case SYSTEM -> Keys.system(key);
                         case CONNECTION -> Keys.connection(key);
-                        case PARTNER -> Keys.partner(key);
+                        case PARTY -> Keys.partner(key);
                     }
                     parses = true;
                 } catch (IllegalArgumentException e) {

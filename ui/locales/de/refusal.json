@@ -101,7 +101,7 @@
   "refusal.package-other-repository": "Das Paket {package} ist aus dem Repository {recorded} bereitgestellt, nicht aus {repository}.",
   "refusal.package-tree-refused": "Die Dateien von {repository} auf {commit} werden abgewiesen.",
   "refusal.package-unreadable": "Das Paket von {repository} auf {commit} kann nicht gelesen werden.",
-  "refusal.partner-in-use": "Dieser Gegenstelle gehören noch Systeme: verschieben oder entfernen Sie sie zuerst.",
+  "refusal.party-in-use": "Dieser Gegenstelle gehören noch Systeme: verschieben oder entfernen Sie sie zuerst.",
   "refusal.password-change-required": "Ändern Sie Ihr Erstpasswort vor der Aktion {action}.",
   "refusal.password-contains-name": "Ein Passwort darf Ihren Namen nicht enthalten.",
   "refusal.password-length": "Ein Passwort hat {min} bis {max} Zeichen.",

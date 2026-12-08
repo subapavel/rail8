@@ -1650,7 +1650,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 
 - A user is a person or a technical account and holds roles: `administrator`, `developer`,
   `operator`, `message-bodies`, `secret-administrator`, `connection-administrator` and
-  `partner-administrator`. Every route is mounted with its action,
+  `party-administrator`. Every route is mounted with its action,
   and a caller passes when a role it holds grants it; else 403 `{error, code, values, needs}`, `needs`
   the roles that would. A 401 is `{error, code, values}` and carries `WWW-Authenticate: Bearer`.
 - Every refusal carries `error`, its English text for logs and the command line, `code`, and
@@ -1669,7 +1669,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
   failure caused adds `cause`, scrubbed, its quotes dropped, and an answer that carries references
   adds `names`: by `setting:<scheme>:<form>:<field>` the label and its key, by
   `choice:<scheme>:<form>:<field>:<value>` the choice's label and its key too, and by
-  `connection:`, `system:`, `partner:`, `flow:` or `package:` and the key `{name}`, which is null
+  `connection:`, `system:`, `party:`, `flow:` or `package:` and the key `{name}`, which is null
   until the configuration keeps names. A copy of a failure scrubbed of a flow's secrets keeps its
   phrase, scrubbed, and its stamp. `FailureCode` lists the platform's failure codes: one
   `cannot-serve-<reason>` for each reason a connection cannot serve a send, and one for each

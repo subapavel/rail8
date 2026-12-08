@@ -72,7 +72,7 @@ final class PgConfigRows implements ConfigRows {
             + " order by key collate \"C\"";
     private static final String LABELLED = "with wanted (kind, key) as (select * from unnest($1::text[], $2::text[]))"
             + " select " + READ + " from config_objects where (kind, key) in (select kind, key from wanted)"
-            + " or (kind = 'partner' and key in (select o.partner from config_objects o join wanted w on o.kind = w.kind and o.key = w.key"
+            + " or (kind = 'party' and key in (select o.partner from config_objects o join wanted w on o.kind = w.kind and o.key = w.key"
             + " where o.kind = 'system'))";
     private static final String ROWS = "select " + READ + " from config_objects where kind = $1 and starts_with(key, $2) and key collate \"C\" > $3"
             + " order by key collate \"C\" limit $4";

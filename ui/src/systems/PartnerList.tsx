@@ -31,11 +31,11 @@ export function PartnerList({ api, onOpen }: { api: SystemsApi; onOpen: (system:
   // the partner whose dialog is open, or null for New partner; undefined while none is
   const [editing, setEditing] = useState<Partner | null | undefined>(undefined);
   const { notification } = App.useApp();
-  const may = useMay('config.partners');
+  const may = useMay('config.parties');
   const texts = useText();
   const { t } = texts;
   const newPartner = (
-    <Allowed key="new" action="config.partners">
+    <Allowed key="new" action="config.parties">
       <Button type="primary" icon={<ActionIcon name="new" />} onClick={() => setEditing(null)}>
         {t('systems.partners.new')}
       </Button>
@@ -50,9 +50,9 @@ export function PartnerList({ api, onOpen }: { api: SystemsApi; onOpen: (system:
     );
   }
   const { list } = read;
-  const partners: PartnerRow[] = list.partners.map((partner) => ({
+  const partners: PartnerRow[] = list.parties.map((partner) => ({
     partner,
-    systems: list.systems.filter((system) => system.partner?.key === partner.key),
+    systems: list.systems.filter((system) => system.party?.key === partner.key),
   }));
   const term = query.trim().toLowerCase();
   const rows = partners.filter((row) => holds(term, row.partner.name, row.partner.description, ...row.systems.map((system) => system.name)));
@@ -66,7 +66,7 @@ export function PartnerList({ api, onOpen }: { api: SystemsApi; onOpen: (system:
         <NameDialog
           api={api}
           list={list}
-          kind="partner"
+          kind="party"
           {...(editing === null ? {} : { objectKey: editing.key })}
           title={editing === null ? t('systems.partners.new') : t('systems.edit.of', { name: editing.name })}
           onClose={(done) => {

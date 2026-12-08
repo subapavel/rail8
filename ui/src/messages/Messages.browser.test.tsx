@@ -84,7 +84,7 @@ const throughConnection: Timeline = {
     step(2, 1, 'partner', { versions: { connection: 'acme/erp/rest' } }),
   ],
   connections: {
-    'acme/erp/rest': { name: 'REST API', removed: false, system: { name: 'ACME ERP', removed: false }, partner: { name: 'ACME Corporation' } },
+    'acme/erp/rest': { name: 'REST API', removed: false, system: { name: 'ACME ERP', removed: false }, party: { name: 'ACME Corporation' } },
   },
   names: { 'connection:acme/erp/rest': { name: 'REST API' } },
 };
@@ -100,9 +100,9 @@ const throughOthers: Timeline = {
     step(1, 3, 'crm', { versions: { connection: 'crm/api' } }),
   ],
   connections: {
-    'books/sftp': { name: 'Archive', removed: false, system: { name: 'Books', removed: true }, partner: null },
-    'billing/sftp': { name: 'SFTP outbox', removed: false, system: { name: 'Billing', removed: false }, partner: null },
-    'crm/api': { name: null, removed: false, system: null, partner: null },
+    'books/sftp': { name: 'Archive', removed: false, system: { name: 'Books', removed: true }, party: null },
+    'billing/sftp': { name: 'SFTP outbox', removed: false, system: { name: 'Billing', removed: false }, party: null },
+    'crm/api': { name: null, removed: false, system: null, party: null },
   },
 };
 
