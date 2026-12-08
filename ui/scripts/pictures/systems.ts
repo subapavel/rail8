@@ -16,7 +16,7 @@ const FILE = { flow: { id: 'orders/invoice-out', title: 'Invoice out' }, package
  */
 const SYSTEMS: SystemList = {
   environment: 'dev',
-  partners: [
+  parties: [
     { key: 'acme', name: 'ACME Corporation', description: 'Our domestic partner, which takes our invoices.' },
     { key: 'globex', name: 'Globex Trading', description: 'Our foreign partner.' },
     { key: 'initech', name: 'Initech', description: null },
@@ -26,7 +26,7 @@ const SYSTEMS: SystemList = {
       key: 'acme/erp',
       name: 'ACME ERP',
       description: "The domestic partner's ERP, which takes our invoices.",
-      partner: { key: 'acme', name: 'ACME Corporation' },
+      party: { key: 'acme', name: 'ACME Corporation' },
       instanceName: 'ACME-ERP-DEV',
       connections: [
         {
@@ -46,7 +46,7 @@ const SYSTEMS: SystemList = {
       key: 'globex/erp',
       name: 'Globex ERP',
       description: "The foreign partner's ERP, which takes our invoices.",
-      partner: { key: 'globex', name: 'Globex Trading' },
+      party: { key: 'globex', name: 'Globex Trading' },
       instanceName: 'GLOBEX-ERP-DEV',
       connections: [{ key: 'globex/erp/rest', name: 'REST API', adapter: 'http', description: 'Its invoice API.', state: 'mocked', flows: [] }],
     },
@@ -54,7 +54,7 @@ const SYSTEMS: SystemList = {
       key: 'billing',
       name: 'Billing',
       description: 'Our billing system, which drops each invoice as a file on its SFTP server.',
-      partner: null,
+      party: null,
       instanceName: 'BILLING-DEV',
       connections: [
         { key: 'billing/archive', name: 'Archive', adapter: 'sftp', description: 'Invoices kept for ten years.', state: 'stopped', flows: [] },
@@ -72,7 +72,7 @@ const SYSTEMS: SystemList = {
       key: 'crm',
       name: 'CRM',
       description: 'Our customer database.',
-      partner: null,
+      party: null,
       instanceName: null,
       connections: [
         {
@@ -89,7 +89,7 @@ const SYSTEMS: SystemList = {
       key: 'directory',
       name: null,
       description: null,
-      partner: null,
+      party: null,
       instanceName: null,
       connections: [
         {
@@ -107,7 +107,7 @@ const SYSTEMS: SystemList = {
 
 /** The name and description of the object `key` of `kind` in {@link SYSTEMS}, undefined for one it lacks. */
 function named(kind: NamedKind, key: string): { name: string | null; description: string | null } | undefined {
-  if (kind === 'partner') return SYSTEMS.partners.find((p) => p.key === key);
+  if (kind === 'party') return SYSTEMS.parties.find((p) => p.key === key);
   if (kind === 'system') return SYSTEMS.systems.find((s) => s.key === key);
   return SYSTEMS.systems.flatMap((s) => s.connections).find((c) => c.key === key);
 }
@@ -118,7 +118,7 @@ function named(kind: NamedKind, key: string): { name: string | null; description
  */
 export function pictureSystems(empty = false): SystemsApi {
   return {
-    list: async () => (empty ? { ...SYSTEMS, partners: [], systems: [] } : SYSTEMS),
+    list: async () => (empty ? { ...SYSTEMS, parties: [], systems: [] } : SYSTEMS),
     adapters: async () =>
       adapterNames([
         { scheme: 'http', title: 'HTTP', titleKey: 'http.title' },

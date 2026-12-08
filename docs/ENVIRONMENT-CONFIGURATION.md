@@ -61,7 +61,7 @@ segment.
 | --- | --- | --- | --- |
 | `connection` | a connection key, two or three segments | `{adapter, values, mock?}` | mocked, in an environment that allows mocks; or `values` pass the adapter's connection form for at least one direction its adapter connects, and every secret it names is set, of a kind its field takes. A direction a use needs that stays incomplete asks the one confirmation below |
 | `system` | a system key, one or two segments | `{instanceName}`, 1 to 128 printable characters | always, once its shape is right |
-| `partner` | a party key, one segment | `{}`, format 1 | always |
+| `party` | a party key, one segment | `{}`, format 1 | always |
 
 - **Names.** Every object has a `name` for people, and may have a `description`. A name is 1 to 100 characters, trimmed,
   in NFC, with no control (Cc) or format (Cf) character and no unpaired surrogate. A description is absent or 1 to
@@ -73,12 +73,12 @@ segment.
 - A **party** has no draft: it is created, named and removed only. Its creation puts version 1, `{}`, in force at once,
   and its removal puts a removal in force at once, as an activation, with its history row and audit row
   `config.activate`. A party is a party while its removal is not in force, even with no version in force: an import
-  leaves a new party as the draft `{}`, and the export writes its file all the same. Its removal is 409 `partner-in-use` while a system that is not removed names
+  leaves a new party as the draft `{}`, and the export writes its file all the same. Its removal is 409 `party-in-use` while a system that is not removed names
   it.
 - A removal is in force when `version > 0` and the body is null, for every kind. A removed row frees its name and keeps
   its key and its last name. A row never activated can be removed: the removal and its activation give version 1 with a
   null body. Bringing a removed row back, by a save or by going back with a body and then its activation, checks that its
-  name is free (409 `name-taken`) and that a system's party is there and not removed (422 `invalid`, field `partner`).
+  name is free (409 `name-taken`) and that a system's party is there and not removed (422 `invalid`, field `party`).
 - A save that creates a row, one with no row at its key such as a connection a deployed flow names, carries `name`, else
   it is 422 `invalid`, field `name`. A save over an existing row that carries `name` is 422 `invalid`.
 
@@ -172,13 +172,13 @@ create table config_store (
 
 -- One row per object: its version in force, its draft with the consent to it, and a connection's state.
 create table config_objects (
-    kind        text   not null check (kind in ('connection', 'system', 'partner')),
+    kind        text   not null check (kind in ('connection', 'system', 'party')),
     key         text   not null,
     name        text   not null check (char_length(name) between 1 and 100),
     name_fold   text   not null check (char_length(name_fold) between 1 and 400),
     description text   check (char_length(description) between 1 and 1000),
-    partner     text,                                             -- a system's partner: a partner's key, or null
-    scope       text   not null,                                  -- '' for a partner; a system's partner key or ''; a connection's system key
+    partner     text,                                             -- a system's party: a party's key, or null
+    scope       text   not null,                                  -- '' for a party; a system's party key or ''; a connection's system key
     incarnation bigint not null,
     revision    bigint not null check (revision >= 0),
     -- the version in force
@@ -203,7 +203,7 @@ create table config_objects (
     primary key (kind, key),
     check (kind = 'connection' and key ~ '^(?!(rail8|subscribers|by-agreement)/)[a-z][a-z0-9-]{0,63}(/[a-z][a-z0-9-]{0,63}){1,2}$'
         or kind = 'system' and key ~ '^(?!(rail8|subscribers|by-agreement)(/|$))[a-z][a-z0-9-]{0,63}(/[a-z][a-z0-9-]{0,63})?$'
-        or kind = 'partner' and key ~ '^(?!(rail8|subscribers|by-agreement)$)[a-z][a-z0-9-]{0,63}$'),
+        or kind = 'party' and key ~ '^(?!(rail8|subscribers|by-agreement)$)[a-z][a-z0-9-]{0,63}$'),
     check ((body is null) = (format is null)),
     check (body is null or jsonb_typeof(body) = 'object'),
     check (draft is null or jsonb_typeof(draft) = 'object'),
@@ -219,11 +219,11 @@ create table config_objects (
     check (consent_tag is null or consent_key_id is not null),
     check (kind = 'connection' or stopped_at is null),
     check (partner is null or kind = 'system'),
-    check (kind <> 'partner' or scope = '')
+    check (kind <> 'party' or scope = '')
 );
 -- A name is unique by its fold within its kind and scope until its removal is in force.
 create unique index config_objects_name_unique on config_objects (kind, scope, name_fold) where not (version > 0 and body is null);
--- The systems that name a partner, read by a partner's removal.
+-- The systems that name a party, read by a party's removal.
 create index config_objects_partner on config_objects (partner) where partner is not null;
 
 -- Each object's history. The row of an activation holds the body it put in force: these rows are the versions kept.
@@ -288,21 +288,21 @@ One list of roles. Each says who may hold it: a person, a technical account, or 
 | Message bodies | `message-bodies` | both | a message's body after each step |
 | Secret administrator | `secret-administrator` | both | the secret store; consents that a secret may go where a draft sends it |
 | Connection administrator | `connection-administrator` | both | systems in the environment, the values of connections, credentials, instance names, technical identifiers, the switch of mocks |
-| Party administrator | `partner-administrator` | both | the parties of the environment, party profiles, business identifiers, agreements, API products, subscriptions, number sequences |
+| Party administrator | `party-administrator` | both | the parties of the environment, party profiles, business identifiers, agreements, API products, subscriptions, number sequences |
 | Message sender | `message-sender` | both | sends a test message to a flow (the design of who may send to a flow) |
 
 | Action | Routes | Granted by |
 | --- | --- | --- |
-| `config.read` | every `GET /admin/config…` | developer, operator, connection-administrator, partner-administrator, secret-administrator |
+| `config.read` | every `GET /admin/config…` | developer, operator, connection-administrator, party-administrator, secret-administrator |
 | `config.connections` | create, name, save, discard and activate of connections and systems; a test of a draft; the switch of mocks | connection-administrator |
-| `config.partners` | create, name and remove of parties | partner-administrator |
+| `config.parties` | create, name and remove of parties | party-administrator |
 | `config.run` | stop, start, and a test of the version in force | operator, connection-administrator |
 | `config.consent` | a consent and its withdrawal | secret-administrator |
-| `config.import` | the import's door; each file is then checked by its kind's write action | connection-administrator, partner-administrator |
+| `config.import` | the import's door; each file is then checked by its kind's write action | connection-administrator, party-administrator |
 
 - `secret.list` gains the connection administrator and the party administrator, so a form picks a secret by name and
   kind. They gain no other action of the secret store.
-- The party administrator holds `config.read`, `config.import`, `secret.list` and `config.partners`, which is granted
+- The party administrator holds `config.read`, `config.import`, `secret.list` and `config.parties`, which is granted
   by the party administrator alone. The kinds that come later add their own write actions.
 - A token may do every action here: a pipeline with a technical account imports and activates. A consent by a token is a
   secret administrator's act like any other: it states the digest of what it consents to, and the audit names its
@@ -320,10 +320,10 @@ so a save carries a body of 64 KiB, and an import's at most 4 MiB.
 | `POST /admin/config/-/mocks` | `config.connections` | `{expect: true \| false, allowed, confirm?}` | allows or refuses mocks in the environment |
 | `GET /admin/config/connections?prefix&needs&after&limit` | `config.read` | | the list: key, adapter, state, version, whether a draft waits, whether it needs consent, the nodes behind; `needs=consent` or `needs=activation` narrows it |
 | `GET /admin/config/connections/{key}` | `config.read` | | one connection, as the screen shows it (below) |
-| `POST /admin/config/{partners\|systems\|connections}/-/create` | `config.partners`, else `config.connections` | party `{name, description?}`; system `{name, description?, partner?, instanceName}`; connection `{system, name, description?, adapter, values?, mock?}` | creates the object under a key the store picks (below); answers 201 with the object as a read shows it |
-| `POST /admin/config/{kind}/{key}/-/name` | as for create | `{expect, name?, description?, partner?}` | changes the name, the description and, for a system, its party at once (below) |
-| `POST /admin/config/partners/{key}/-/remove` | `config.partners` | `{expect}` | removes the party at once |
-| `GET /admin/config/partners?prefix&after&limit`, `GET /admin/config/partners/{key}`, `GET …/-/history` | `config.read` | | the parties; they have no save, discard, consent, activate, stop or start: any other verb is 400 `bad-request` |
+| `POST /admin/config/{parties\|systems\|connections}/-/create` | `config.parties`, else `config.connections` | party `{name, description?}`; system `{name, description?, party?, instanceName}`; connection `{system, name, description?, adapter, values?, mock?}` | creates the object under a key the store picks (below); answers 201 with the object as a read shows it |
+| `POST /admin/config/{kind}/{key}/-/name` | as for create | `{expect, name?, description?, party?}` | changes the name, the description and, for a system, its party at once (below) |
+| `POST /admin/config/parties/{key}/-/remove` | `config.parties` | `{expect}` | removes the party at once |
+| `GET /admin/config/parties?prefix&after&limit`, `GET /admin/config/parties/{key}`, `GET …/-/history` | `config.read` | | the parties; they have no save, discard, consent, activate, stop or start: any other verb is 400 `bad-request` |
 | `POST /admin/config/connections/{key}/-/save` | `config.connections` | `{expect, name?, adapter, values, mock?}`, `{expect, removed: true}` or `{expect, fromVersion}` | writes the draft; creates the row when there is none |
 | `POST /admin/config/connections/{key}/-/discard` | `config.connections` | `{expect}` | drops the draft and its consent |
 | `POST /admin/config/connections/{key}/-/consent` | `config.consent` | `{expect, digest}`; `digest: null` withdraws | consents to exactly what the draft sends |
@@ -331,7 +331,7 @@ so a save carries a body of 64 KiB, and an import's at most 4 MiB.
 | `POST /admin/config/connections/{key}/-/stop`, `/-/start` | `config.run` | `{expect: <run>}` | stops or starts it at once |
 | `GET /admin/config/connections/{key}/-/history?after&limit` | `config.read` | | its history, newest first, 50 a page, at most 500, with the changes of its secrets merged in |
 | `GET /admin/config/systems?prefix&after&limit`, `GET /admin/config/systems/{key}` | `config.read` | | the systems' instance names |
-| `POST /admin/config/systems/{key}/-/save`, `/-/discard`, `/-/activate`; `GET …/-/history` | as for connections | `{expect, name?, partner?, instanceName}` | the same, without consent, stop and start; a first save may state the party's key, which is no move |
+| `POST /admin/config/systems/{key}/-/save`, `/-/discard`, `/-/activate`; `GET …/-/history` | as for connections | `{expect, name?, party?, instanceName}` | the same, without consent, stop and start; a first save may state the party's key, which is no move |
 | `GET /admin/config/export?kind&prefix` | `config.read` | | `{files: [{path, text}]}`: every version in force |
 | `POST /admin/config/import?check=true` | `config.import` | `{scope: {kind?, prefix?}, files}` | the dry run |
 | `POST /admin/config/import` | `config.import` | `{scope, files, expect, note?}` | writes the drafts, all or none |
@@ -357,9 +357,9 @@ and 8 base32 characters from the injected random. It never picks a key any row h
 segment, a connection's is `<system key>/<slug>`. A system's instance name becomes its draft; a connection is a draft. The
 system a connection names must be there and not removed, else 422 `invalid`, field `system`.
 
-**Name.** A rename takes only the row lock. A move of a system to another party (`partner: null` takes it out of any
-party; `partner` on another kind is 400) takes `config_store` `for update` first, and is 409 `system-in-use`, with
-detail `flows`, while a deployed flow uses a connection of the system, and 422 `invalid`, field `partner`, when the new
+**Name.** A rename takes only the row lock. A move of a system to another party (`party: null` takes it out of any
+party; `party` on another kind is 400) takes `config_store` `for update` first, and is 409 `system-in-use`, with
+detail `flows`, while a deployed flow uses a connection of the system, and 422 `invalid`, field `party`, when the new
 party is unknown or removed. A flow uses a connection from the commit of its deployment's record (its rows in
 `deployment_connection_uses`) until the record that undeploys it commits: the move reads those rows, and a deploy's
 record takes `config_store` `for share`, so a deploy and a move never interleave. A change is written at once: no draft, no activation, no new generation, no notice. It
@@ -368,11 +368,11 @@ writes one history row, `name`, or `move` when the party changes, with a diff of
 party names), and one audit row `config.name` with detail `changed` (the fields) and `name`. A change that changes
 nothing writes nothing. A consent already given stays valid.
 
-**Remove a party.** 404 `not-found` for an unknown or already removed party; 409 `partner-in-use`, with detail
+**Remove a party.** 404 `not-found` for an unknown or already removed party; 409 `party-in-use`, with detail
 `systems` (their names), while a system that is not removed names it. Else it is an activation of a removal, under
 `config_store` `for update`.
 
-A read and every item of a list carry `name` and `description`, and a system `partner: {key, name}` or null.
+A read and every item of a list carry `name` and `description`, and a system `party: {key, name}` or null.
 
 ### One connection, as the screen shows it
 
@@ -610,7 +610,7 @@ interface ConfigStore {                             // Postgres, or one in memor
     void holds(String node, long epoch, long generation, long stamp, Refused refused);
     Page<HistoryRow> history(Ref ref, OptionalLong after, int limit);
 }
-record Ref(Kind kind, String key) { enum Kind { CONNECTION, SYSTEM, PARTNER } }
+record Ref(Kind kind, String key) { enum Kind { CONNECTION, SYSTEM, PARTY } }
 ```
 
 - **Wake.** Each node listens on `rail8_config` on the connection it already holds for `LISTEN`. It reads
@@ -730,21 +730,25 @@ schemaVersion: 2
 kind: environment.system
 key: acme/erp
 name: ACME ERP
-partner: acme
+party: acme
 instanceName: ACME-ERP-TEST
 ```
 
 ```yaml
-# partner/acme.yaml
+# party/acme.yaml
 schemaVersion: 1
-kind: environment.partner
+kind: environment.party
 key: acme
 name: ACME
 ```
 
-- The kinds are `environment.connection`, `environment.system` and `environment.partner`, so a file of a configuration is never taken for a
+- The kinds are `environment.connection`, `environment.system` and `environment.party`, so a file of a configuration is never taken for a
   package's system file. Each kind has its JSON Schema, `urn:rail8:schema:environment.<kind>:<n>`, in `rail8-schemas`;
   unknown keys are refused. A connection's `values` are checked by the adapter's form, not by the schema.
+- The old name `partner` is refused, each time with what to write instead: a file of the kind `environment.partner`, or
+  one with a member `partner`, is the problem `renamed`; a member `partner` in a body of the admin API, and
+  the export's or import's kind `partner`, are 400; a path under `/admin/config/partners` is 404 `no-route`; the role
+  `partner-administrator` is no role.
 - A file holds no secret's value, no state (the stop, a sequence's current number), no revision, version, token, date
   or name of who changed it, no draft and no consent. In place of a secret it holds the reference, and under `secrets`
   the secret's kind and, for a key pair, its public facts (algorithm, the leaf's subject and end, the fingerprint of its
@@ -757,8 +761,8 @@ name: ACME
   release before any release exports it, so an export from an environment one release ahead imports into one behind.
   A new kind is a new schema of its own. A system and a connection are in format 2, a party in format 1. A format 1
   file of a system or a connection is still read: the upgrade of a body from 1 to 2 is the identity, and bodies are stored
-  as format 2. The export writes format 2 (a party's format 1), with `name`, `description` and `partner` after `key`,
-  and puts the parties' files, at `partner/<key>.yaml`, before the systems'.
+  as format 2. The export writes format 2 (a party's format 1), with `name`, `description` and `party` after `key`,
+  and puts the parties' files, at `party/<key>.yaml`, before the systems'.
 - **Versions of a connection's values.** An adapter's connection form is a contract of its own: a field is added only
   with a default that means "as before", and never renamed, removed or narrowed, and its default never changes, since a
   field at its default is neither exported nor counted as part of a server. A change that would is a new adapter.
@@ -792,11 +796,11 @@ name: ACME
 - **Names in an import.** A format 1 file for a key no row holds is the problem `name-missing`. A format 2 file states
   every label (name, description, party), and the import writes them at once, in the same transaction; a format 1 file
   for an existing row keeps its labels. The problems are also `name-taken` (against the target and against the same
-  call), `partner-missing` (a system's party neither in the target nor in the call, or one whose removal is in force: an
+  call), `party-missing` (a system's party neither in the target nor in the call, or one whose removal is in force: an
   import does not bring a removed party back) and `system-in-use` (an existing
   system's party changes while a deployed flow uses it). The dry run's `change` is `changed` when only labels change,
   and its `fields` list them. A relabel writes a history row `name` or `move`; a draft change writes `import` with the
-  body diff and the label diff. Writing party files needs `config.partners`. Known edge: two objects that swap names in
+  body diff and the label diff. Writing party files needs `config.parties`. Known edge: two objects that swap names in
   one import pass the dry run, and the write
   answers 409 `name-taken`.
 - A file equals a stored body when they are equal once each value at its field's default is left out. A default the
@@ -823,8 +827,8 @@ for a usage error. It never fills in an expected state, a confirmation or a dige
 
 | Command | Calls |
 | --- | --- |
-| `rail8 config get connection\|system\|partner <key>` | the read, printed as JSON with its `etag` and `run` |
-| `rail8 config list connection\|system\|partner [--prefix p]` | the list, page by page: one line per object, `name (key)`, and for a system with a party ` — ` and the party's name; the pages before a refusal are printed, and it reads at most 1,000 pages |
+| `rail8 config get connection\|system\|party <key>` | the read, printed as JSON with its `etag` and `run` |
+| `rail8 config list connection\|system\|party [--prefix p]` | the list, page by page: one line per object, `name (key)`, and for a system with a party ` — ` and the party's name; the pages before a refusal are printed, and it reads at most 1,000 pages |
 | `rail8 config export <dir> [--kind k] [--prefix p]` | the export, one file per object |
 | `rail8 config import <dir> [--kind k] [--prefix p] --check` | the dry run; prints it and its `expect` |
 | `rail8 config import <dir> [--kind k] [--prefix p] --expect <sha256> [--note text]` | the write of the drafts; prints each object's `etag` and draft |
@@ -986,7 +990,7 @@ This is a loop of activations, not a change list.
     1,000 stops and starts; going back from a kept version; a version beyond retention refused; two first saves at the
     limit, one refused;
   - names: creating keys, with the slug's suffixes and a key no row holds or held; folds; a rename and a move, with
-    `system-in-use`; a party's removal, with `partner-in-use`; bringing a removed row back; retention keeping every row
+    `system-in-use`; a party's removal, with `party-in-use`; bringing a removed row back; retention keeping every row
     of the three kinds; the import of the three kinds; the Postgres races, two renames to one name and a move against its
     party's removal;
   - the import: the dry run's lists in its scope, `draft-waits`, duplicates, an unknown field, 412 after a change of a
@@ -1022,11 +1026,11 @@ This is a loop of activations, not a change list.
 | 409 | `keys-differ` | an activation or a consent while a live node lacks the key it binds under |
 | 409 | `config-full` | beyond a limit |
 | 409 | `name-taken` | a name another object of the same kind and scope holds, by its fold; `{kind, name}` of the other object, never its key; from a create, a save that creates, a name, an import, and the save and the activation that bring a removed row back (Postgres's unique violation maps to it) |
-| 409 | `partner-in-use` | a removal of a party that a system not removed names; detail `systems`, their names |
+| 409 | `party-in-use` | a removal of a party that a system not removed names; detail `systems`, their names |
 | 409 | `system-in-use` | a move of a system, or an import that moves one, while a deployed flow uses a connection of it; detail `flows` |
 | 412 | `changed` | `expect` or a digest differs; answers the object, or a new dry run, as it is now |
 | 413 | `too-large` | a request's body over its limit |
-| 422 | `invalid`, `reserved` | a value against its field, a `name`, `description`, `partner` or `system` that is wrong, missing where it is needed or sent where it is not, a value in a secret field, a URL with user information, a number beyond ±2^53, a note over 200 characters or holding U+0000; a `rail8.` name. A value the form's check refused carries that `problem`, `{path, code, message, text, values, refs}`, and the `names` of its refs |
+| 422 | `invalid`, `reserved` | a value against its field, a `name`, `description`, `party` or `system` that is wrong, missing where it is needed or sent where it is not, a value in a secret field, a URL with user information, a number beyond ±2^53, a note over 200 characters or holding U+0000; a `rail8.` name. A value the form's check refused carries that `problem`, `{path, code, message, text, values, refs}`, and the `names` of its refs |
 | 422 | `incomplete` | an activation's problems, each with field, code and direction, never a value; a problem the form's check found also its `message`, `text`, `values` and `refs`, with the `names` of the refs beside the lines |
 | 422 | `format` | an import file of an unknown kind or a newer format |
 | 422 | `problems` | an import whose dry run has problems, `draft-waits` among them |

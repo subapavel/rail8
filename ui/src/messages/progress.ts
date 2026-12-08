@@ -201,7 +201,7 @@ export function flowTitled({ t }: Texts, title: string | null | undefined, packa
 }
 
 /**
- * The connection a send went through, by its names: its own, its system's and the system's partner's, each one removed
+ * The connection a send went through, by its names: its own, its system's and the system's party's, each one removed
  * since marked so; "a connection not set in this environment" when the environment holds no such connection or its names
  * are not known.
  */
@@ -210,5 +210,5 @@ export function connectionWords({ t }: Texts, names: ConnectionNames | undefined
   const name = names.removed ? t('messages.removed', { name: names.name }) : names.name;
   if (names.system === null) return t('messages.step.connection', { name });
   const system = names.system.removed ? t('messages.removed', { name: names.system.name }) : names.system.name;
-  return names.partner === null ? t('messages.step.connectionOf', { name, system }) : t('messages.step.connectionOfPartner', { name, system, partner: names.partner.name });
+  return names.party === null ? t('messages.step.connectionOf', { name, system }) : t('messages.step.connectionOfPartner', { name, system, partner: names.party.name });
 }

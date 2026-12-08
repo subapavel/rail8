@@ -4,7 +4,7 @@ import { refusalText } from '../refusal';
 import { uiFetch } from '../session';
 
 /** The seven roles, in the order the screen lists them. */
-export const ROLES = ['administrator', 'developer', 'operator', 'message-bodies', 'secret-administrator', 'connection-administrator', 'partner-administrator'] as const;
+export const ROLES = ['administrator', 'developer', 'operator', 'message-bodies', 'secret-administrator', 'connection-administrator', 'party-administrator'] as const;
 
 export type Role = (typeof ROLES)[number];
 

@@ -809,7 +809,7 @@ abstract class ConfigStoreContract {
                         new ConfigStore.File("system/acme.yaml", "schemaVersion: 2\nkind: environment.system\nkey: acme\nname: Name of acme\n"
                                 + "instanceName: ACME production\n"));
             }
-            case PARTNER -> throw new IllegalArgumentException("a partner has no draft");
+            case PARTY -> throw new IllegalArgumentException("a partner has no draft");
         };
     }
 
@@ -844,7 +844,7 @@ abstract class ConfigStoreContract {
         return switch (ref.kind()) {
             case CONNECTION -> new Change.Save(expect, body.getString("adapter"), body.getJsonObject("values").getMap(), Optional.empty());
             case SYSTEM -> new Change.SaveSystem(expect, body.getString("instanceName"));
-            case PARTNER -> throw new IllegalArgumentException("a partner is not saved");
+            case PARTY -> throw new IllegalArgumentException("a partner is not saved");
         };
     }
 
@@ -3462,7 +3462,7 @@ abstract class ConfigStoreContract {
         return switch (ref.kind()) {
             case CONNECTION -> n.env.current().connection(ref.key()).isPresent();
             case SYSTEM -> n.env.current().instanceName(ref.key()).isPresent();
-            case PARTNER -> false;
+            case PARTY -> false;
         };
     }
 
@@ -3652,52 +3652,52 @@ abstract class ConfigStoreContract {
             case Change.Save s -> switch (kind) {
                 case CONNECTION -> Outcome.written(Answer.DRAFT, "save", null);
                 case SYSTEM -> Outcome.refused("400 bad-request");
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
             case Change.SaveSystem s -> switch (kind) {
                 case CONNECTION -> Outcome.refused("400 bad-request");
                 case SYSTEM -> Outcome.written(Answer.DRAFT, "save", null);
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
             case Change.Remove r -> switch (kind) {
                 case CONNECTION, SYSTEM -> Outcome.written(Answer.REMOVAL_DRAFT, "save", null);
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
             case Change.GoBack g -> switch (kind) {
                 case CONNECTION, SYSTEM -> Outcome.written(Answer.DRAFT, "save", null);
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
             case Change.Discard d -> switch (kind) {
                 case CONNECTION, SYSTEM -> Outcome.written(Answer.NO_DRAFT, "discard", null);
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
             case Change.Consent c -> switch (kind) {
                 case CONNECTION -> Outcome.written(c.digest().isPresent() ? Answer.CONSENTED : Answer.WITHDRAWN, null, "config.consent");
                 case SYSTEM -> Outcome.refused("409 nothing-to-consent");
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
             case Change.Activate a -> switch (kind) {
                 case CONNECTION -> new Outcome(Answer.IN_FORCE, null, 1, "activate", "config.activate", Uses.OF_THE_BODY_IN_FORCE);
                 case SYSTEM -> new Outcome(Answer.IN_FORCE, null, 1, "activate", "config.activate", Uses.AS_THEY_WERE);
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
             case Change.Stop s -> switch (kind) {
                 case CONNECTION -> Outcome.written(Answer.STOPPED, "stop", "config.stop");
                 case SYSTEM -> Outcome.refused("400 bad-request");
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
             case Change.Start s -> switch (kind) {
                 case CONNECTION -> Outcome.written(Answer.STARTED, "start", "config.start");
                 case SYSTEM -> Outcome.refused("400 bad-request");
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
             case Change.Mocks m -> switch (kind) {
                 case CONNECTION, SYSTEM -> Outcome.refused("400 bad-request");
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
             case Change.Name m -> switch (kind) {
                 case CONNECTION, SYSTEM -> Outcome.written(Answer.NO_DRAFT, "name", "config.name");
-                case PARTNER -> throw new IllegalArgumentException("a partner has no such verb");
+                case PARTY -> throw new IllegalArgumentException("a partner has no such verb");
             };
         };
     }
@@ -3732,7 +3732,7 @@ abstract class ConfigStoreContract {
                         e -> new Change.Consent(e.getString("etag"), Optional.of("00")), e -> new Change.Consent(e.getString("etag"), Optional.empty()),
                         mocks, activate, rename, test, discard, test, activate, goBack, activate, remove, activate);
             }
-            case PARTNER -> throw new IllegalArgumentException("a partner has no script");
+            case PARTY -> throw new IllegalArgumentException("a partner has no script");
         };
     }
 
@@ -3873,7 +3873,7 @@ abstract class ConfigStoreContract {
     /** Removes the object {@code ref}, in force or never activated, and activates the removal, which a partner's removal is at once. */
     void removeInForce(Node n, Ref ref) {
         write(n, BOTH, ref, new Change.Remove(etag(n, ref)));
-        if (ref.kind() != Ref.Kind.PARTNER) activate(n, BOTH, ref);
+        if (ref.kind() != Ref.Kind.PARTY) activate(n, BOTH, ref);
     }
 
     @Test
@@ -3889,7 +3889,7 @@ abstract class ConfigStoreContract {
         assertEquals("acme-erp-2", inGlobex.key(), "the same name under another partner is another system");
         assertEquals("ACME ERP", inAcme.json().getString("name"));
         assertEquals("The books.", inAcme.json().getString("description"));
-        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), inAcme.json().getJsonObject("partner"));
+        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), inAcme.json().getJsonObject("party"));
         assertEquals("ACME production", inAcme.json().getJsonObject("draft").getString("instanceName"), "the instance name is a draft");
         assertEquals(0, inAcme.json().getInteger("version"));
         assertEquals(read(a, Ref.system("acme-erp")).json(), inAcme.json(), "a create answers the object as a read gives it");
@@ -4031,17 +4031,17 @@ abstract class ConfigStoreContract {
         refused(412, "changed", () -> a.store.write(CONNECTIONS, erp, move(etag(a, other), Optional.empty())));
         for (Ref nowhere : List.of(Ref.partner("nobody"), initech)) {
             ConfigRefusal r = refused(() -> a.store.write(CONNECTIONS, erp, move(read, Optional.of(nowhere))));
-            assertEquals("422 invalid partner", r.status() + " " + r.code() + " " + r.values().getString("field"), nowhere.key());
+            assertEquals("422 invalid party", r.status() + " " + r.code() + " " + r.values().getString("field"), nowhere.key());
         }
 
         ConfigStore.ObjectView out = write(a, CONNECTIONS, erp, move(read, Optional.empty()));
-        assertNull(out.json().getValue("partner"));
+        assertNull(out.json().getValue("party"));
         JsonObject row = history(a, erp).getFirst();
         assertEquals("move", row.getString("change"));
-        assertEquals(new JsonArray().add(new JsonObject().put("field", "partner").put("from", "ACME").put("to", null)), row.getJsonArray("diff"));
+        assertEquals(new JsonArray().add(new JsonObject().put("field", "party").put("from", "ACME").put("to", null)), row.getJsonArray("diff"));
         refused(409, "name-taken", () -> a.store.write(CONNECTIONS, other, move(etag(a, other), Optional.empty())));
         ConfigStore.ObjectView in = write(a, CONNECTIONS, erp, new Change.Name(out.etag(), Optional.of("ACME ERP"), Optional.empty(), Optional.of(Optional.of(globex.key()))));
-        assertEquals(new JsonObject().put("key", "globex").put("name", "Globex"), in.json().getJsonObject("partner"));
+        assertEquals(new JsonObject().put("key", "globex").put("name", "Globex"), in.json().getJsonObject("party"));
         assertEquals("ACME ERP", in.json().getString("name"));
         assertEquals(generation, a.store.state(ConfigStore.Held.nothing()).generation(), "a move raises no generation");
 
@@ -4065,17 +4065,17 @@ abstract class ConfigStoreContract {
         for (Ref nowhere : List.of(Ref.partner("nobody"), initech)) {
             ConfigRefusal r = refused(() -> a.store.write(CONNECTIONS, people, new Change.SaveSystem(etag(a, people), "PEOPLE",
                     Optional.of("People"), Optional.of(nowhere.key()))));
-            assertEquals("422 invalid partner", r.status() + " " + r.code() + " " + r.values().getString("field"), nowhere.key());
+            assertEquals("422 invalid party", r.status() + " " + r.code() + " " + r.values().getString("field"), nowhere.key());
         }
         ConfigStore.ObjectView created = write(a, CONNECTIONS, people, new Change.SaveSystem(etag(a, people), "PEOPLE", Optional.of("People"),
                 Optional.of(acme.key())));
-        assertEquals(new JsonObject().put("key", acme.key()).put("name", "ACME"), created.json().getJsonObject("partner"),
+        assertEquals(new JsonObject().put("key", acme.key()).put("name", "ACME"), created.json().getJsonObject("party"),
                 "a partner stated at the creation is no move: the flow that uses the system does not hold it");
         refused(409, "name-taken", () -> a.store.write(CONNECTIONS, Ref.system("staff"), new Change.SaveSystem(etag(a, Ref.system("staff")), "STAFF",
                 Optional.of("people"), Optional.of(acme.key()))));
         ConfigRefusal later = refused(() -> a.store.write(CONNECTIONS, people, new Change.SaveSystem(created.etag(), "PEOPLE", Optional.empty(),
                 Optional.of(acme.key()))));
-        assertEquals("422 invalid partner", later.status() + " " + later.code() + " " + later.values().getString("field"), later.getMessage());
+        assertEquals("422 invalid party", later.status() + " " + later.code() + " " + later.values().getString("field"), later.getMessage());
         ConfigRefusal moved = refused(() -> a.store.write(CONNECTIONS, people, move(created.etag(), Optional.empty())));
         assertEquals("409 system-in-use", moved.status() + " " + moved.code(), "a later change of the partner is a move");
     }
@@ -4090,7 +4090,7 @@ abstract class ConfigStoreContract {
         Ref erp = system(a, "ERP", Optional.of(acme));
         Ref crm = system(a, "CRM", Optional.of(acme));
         ConfigRefusal inUse = refused(() -> a.store.write(BOTH, acme, new Change.Remove(etag(a, acme))));
-        assertEquals("409 partner-in-use", inUse.status() + " " + inUse.code(), inUse.getMessage());
+        assertEquals("409 party-in-use", inUse.status() + " " + inUse.code(), inUse.getMessage());
         assertEquals(new JsonArray().add("CRM").add("ERP"), inUse.detail().getJsonArray("systems"));
         removeInForce(a, erp);
         write(a, CONNECTIONS, crm, move(etag(a, crm), Optional.empty()));
@@ -4101,7 +4101,7 @@ abstract class ConfigStoreContract {
         refused(400, "bad-request", () -> a.store.write(BOTH, acme, new Change.Activate(removed.etag(), Optional.empty(), Optional.empty())));
         assertEquals("acme-2", partner(a, "ACME").key(), "the name is free, the key is not");
         ConfigRefusal back = refused(() -> a.store.write(CONNECTIONS, erp, new Change.SaveSystem(etag(a, erp), "ERP again")));
-        assertEquals("422 invalid partner", back.status() + " " + back.code() + " " + back.values().getString("field"), "no system comes back under a removed partner");
+        assertEquals("422 invalid party", back.status() + " " + back.code() + " " + back.values().getString("field"), "no system comes back under a removed partner");
     }
 
     @Test
@@ -4135,11 +4135,11 @@ abstract class ConfigStoreContract {
                 .json().getString("key"));
         activate(a, BOTH, rest);
         List<ConfigStore.File> files = exported(a, EVERYTHING).files();
-        assertEquals(List.of("connection/erp/rest-api.yaml", "partner/acme.yaml", "system/erp.yaml"), files.stream().map(ConfigStore.File::path).sorted().toList());
+        assertEquals(List.of("connection/erp/rest-api.yaml", "party/acme.yaml", "system/erp.yaml"), files.stream().map(ConfigStore.File::path).sorted().toList());
         Map<String, String> texts = new java.util.TreeMap<>();
         files.forEach(f -> texts.put(f.path(), f.text()));
-        assertEquals("schemaVersion: 1\nkind: environment.partner\nkey: acme\nname: ACME\ndescription: Our biggest customer.\n", texts.get("partner/acme.yaml"));
-        assertEquals("schemaVersion: 2\nkind: environment.system\nkey: erp\nname: ERP\npartner: acme\ninstanceName: ERP production\n", texts.get("system/erp.yaml"));
+        assertEquals("schemaVersion: 1\nkind: environment.party\nkey: acme\nname: ACME\ndescription: Our biggest customer.\n", texts.get("party/acme.yaml"));
+        assertEquals("schemaVersion: 2\nkind: environment.system\nkey: erp\nname: ERP\nparty: acme\ninstanceName: ERP production\n", texts.get("system/erp.yaml"));
         assertTrue(texts.get("connection/erp/rest-api.yaml").startsWith("schemaVersion: 2\nkind: environment.connection\nkey: erp/rest-api\nname: REST API\n"
                 + "description: Orders.\n"), texts.get("connection/erp/rest-api.yaml"));
 
@@ -4148,7 +4148,7 @@ abstract class ConfigStoreContract {
         for (Ref ref : List.of(acme, erp, rest)) assertEquals("created", object(plan, ref).getString("change"), ref.key());
         imported(a, EVERYTHING, files, Optional.empty());
         assertEquals("Our biggest customer.", read(a, acme).json().getString("description"));
-        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), read(a, erp).json().getJsonObject("partner"));
+        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), read(a, erp).json().getJsonObject("party"));
         assertEquals("REST API", read(a, rest).json().getString("name"));
         activate(a, BOTH, erp);
         activate(a, BOTH, rest);
@@ -4156,7 +4156,7 @@ abstract class ConfigStoreContract {
         exported(a, EVERYTHING).files().forEach(f -> again.put(f.path(), f.text()));
         assertEquals(texts, again, "the imported partner, which no activation puts in force, goes out with the rest");
         assertEquals("unchanged", object(dryRun(a, EVERYTHING, files), erp).getString("change"));
-        refused(409, "partner-in-use", () -> a.store.write(BOTH, acme, new Change.Remove(etag(a, acme))));
+        refused(409, "party-in-use", () -> a.store.write(BOTH, acme, new Change.Remove(etag(a, acme))));
         system(a, "CRM", Optional.of(acme));
 
         write(a, CONNECTIONS, erp, new Change.Name(etag(a, erp), Optional.of("Old ERP"), Optional.empty(), Optional.of(Optional.empty())));
@@ -4174,22 +4174,22 @@ abstract class ConfigStoreContract {
         system(a, "ERP", Optional.of(acme));
         removeInForce(a, partner(a, "Gone"));
         List<ConfigStore.File> files = List.of(
-                new ConfigStore.File("partner/gone.yaml", "schemaVersion: 1\nkind: environment.partner\nkey: gone\nname: Gone\n"),
-                new ConfigStore.File("system/left.yaml", "schemaVersion: 2\nkind: environment.system\nkey: left\nname: Left\npartner: gone\ninstanceName: L\n"),
+                new ConfigStore.File("party/gone.yaml", "schemaVersion: 1\nkind: environment.party\nkey: gone\nname: Gone\n"),
+                new ConfigStore.File("system/left.yaml", "schemaVersion: 2\nkind: environment.system\nkey: left\nname: Left\nparty: gone\ninstanceName: L\n"),
                 new ConfigStore.File("system/old.yaml", "schemaVersion: 1\nkind: environment.system\nkey: old\ninstanceName: Old\n"),
-                new ConfigStore.File("system/copy.yaml", "schemaVersion: 2\nkind: environment.system\nkey: copy\nname: erp\npartner: acme\ninstanceName: Copy\n"),
-                new ConfigStore.File("system/lost.yaml", "schemaVersion: 2\nkind: environment.system\nkey: lost\nname: Lost\npartner: nobody\ninstanceName: Lost\n"),
+                new ConfigStore.File("system/copy.yaml", "schemaVersion: 2\nkind: environment.system\nkey: copy\nname: erp\nparty: acme\ninstanceName: Copy\n"),
+                new ConfigStore.File("system/lost.yaml", "schemaVersion: 2\nkind: environment.system\nkey: lost\nname: Lost\nparty: nobody\ninstanceName: Lost\n"),
                 new ConfigStore.File("system/twin-a.yaml", "schemaVersion: 2\nkind: environment.system\nkey: twin-a\nname: Twin\ninstanceName: A\n"),
                 new ConfigStore.File("system/twin-b.yaml", "schemaVersion: 2\nkind: environment.system\nkey: twin-b\nname: twin\ninstanceName: B\n"),
-                new ConfigStore.File("partner/new.yaml", "schemaVersion: 1\nkind: environment.partner\nkey: new\nname: New\n"),
-                new ConfigStore.File("system/found.yaml", "schemaVersion: 2\nkind: environment.system\nkey: found\nname: Found\npartner: new\ninstanceName: F\n"));
+                new ConfigStore.File("party/new.yaml", "schemaVersion: 1\nkind: environment.party\nkey: new\nname: New\n"),
+                new ConfigStore.File("system/found.yaml", "schemaVersion: 2\nkind: environment.system\nkey: found\nname: Found\nparty: new\ninstanceName: F\n"));
         JsonObject plan = problems(a, EVERYTHING, files, "problems");
         Map<String, String> codes = new java.util.TreeMap<>();
         for (Object o : plan.getJsonArray("problems")) {
             JsonObject p = (JsonObject) o;
             codes.put(p.getString("path"), p.getString("code"));
         }
-        assertEquals(Map.of("system/old.yaml", "name-missing", "system/copy.yaml", "name-taken", "system/lost.yaml", "partner-missing",
-                "system/twin-b.yaml", "name-taken", "system/left.yaml", "partner-missing"), codes, plan.encode());
+        assertEquals(Map.of("system/old.yaml", "name-missing", "system/copy.yaml", "name-taken", "system/lost.yaml", "party-missing",
+                "system/twin-b.yaml", "name-taken", "system/left.yaml", "party-missing"), codes, plan.encode());
     }
 }

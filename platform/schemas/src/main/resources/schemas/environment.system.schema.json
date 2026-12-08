@@ -12,12 +12,12 @@
     "key": { "type": "string", "minLength": 1, "maxLength": 129 },
     "name": { "type": "string", "minLength": 1, "maxLength": 100 },
     "description": { "type": "string", "maxLength": 1000 },
-    "partner": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "party": { "type": "string", "minLength": 1, "maxLength": 64 },
     "instanceName": { "type": "string", "minLength": 1, "maxLength": 128 }
   },
   "allOf": [{
     "if": { "required": ["schemaVersion"], "properties": { "schemaVersion": { "const": 2 } } },
     "then": { "required": ["name"] },
-    "else": { "properties": { "name": false, "description": false, "partner": false } }
+    "else": { "properties": { "name": false, "description": false, "party": false } }
   }]
 }

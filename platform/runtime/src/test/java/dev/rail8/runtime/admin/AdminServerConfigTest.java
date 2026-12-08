@@ -119,9 +119,9 @@ class AdminServerConfigTest extends AdminAccessFixture {
 
     @Test
     void aMessageNamesTheConnectionsItsStepsSentThroughWithTheirSystemsAndPartnersReadAtOnce() {
-        String partners = changed("partners", person(root, "partners", "partner-administrator"));
-        created(partners, "/admin/config/partners/-/create", new JsonObject().put("name", "ACME Corporation"));
-        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("partner", "acme-corporation").put("instanceName", "ERP"));
+        String partners = changed("partners", person(root, "partners", "party-administrator"));
+        created(partners, "/admin/config/parties/-/create", new JsonObject().put("name", "ACME Corporation"));
+        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("party", "acme-corporation").put("instanceName", "ERP"));
         created(connections, "/admin/config/connections/-/create", new JsonObject().put("system", "erp").put("name", "REST API").put("adapter", "web")
                 .put("values", PLAIN));
         messages.record(sent("m-1", 1, "erp/rest-api")).await();
@@ -133,17 +133,17 @@ class AdminServerConfigTest extends AdminAccessFixture {
         JsonObject timeline = ok(operator, "GET", "/admin/messages/m-1", null);
         assertEquals(new JsonObject()
                 .put("erp/rest-api", new JsonObject().put("name", "REST API").put("removed", false)
-                        .put("system", new JsonObject().put("name", "ERP").put("removed", false)).put("partner", new JsonObject().put("name", "ACME Corporation")))
-                .put("crm/api", new JsonObject().putNull("name").put("removed", false).putNull("system").putNull("partner")),
+                        .put("system", new JsonObject().put("name", "ERP").put("removed", false)).put("party", new JsonObject().put("name", "ACME Corporation")))
+                .put("crm/api", new JsonObject().putNull("name").put("removed", false).putNull("system").putNull("party")),
                 timeline.getJsonObject("connections"), "a connection no row holds has no name");
         assertEquals(List.of("labels"), configCalls, "one read names every connection of the message");
     }
 
     @Test
     void aMessagesPhrasesNameTheirObjectsInTheSameOneReadAsItsConnections() {
-        String partners = changed("partners", person(root, "partners", "partner-administrator"));
-        created(partners, "/admin/config/partners/-/create", new JsonObject().put("name", "ACME Corporation"));
-        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("partner", "acme-corporation").put("instanceName", "ERP"));
+        String partners = changed("partners", person(root, "partners", "party-administrator"));
+        created(partners, "/admin/config/parties/-/create", new JsonObject().put("name", "ACME Corporation"));
+        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("party", "acme-corporation").put("instanceName", "ERP"));
         created(connections, "/admin/config/connections/-/create", new JsonObject().put("system", "erp").put("name", "REST API").put("adapter", "web")
                 .put("values", PLAIN));
         messages.record(sent("m-1", 1, "erp/rest-api")).await();
@@ -161,7 +161,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
         assertEquals(new JsonObject()
                 .put("connection:erp/rest-api", new JsonObject().put("name", "REST API"))
                 .put("connection:crm/api", new JsonObject().putNull("name").put("state", "missing"))
-                .put("system:erp", new JsonObject().put("name", "ERP").put("partner", "ACME Corporation"))
+                .put("system:erp", new JsonObject().put("name", "ERP").put("party", "ACME Corporation"))
                 .put("flow:shop/orders", new JsonObject().putNull("name").put("state", "removed")),
                 timeline.getJsonObject("names"), "each object by its name, one not set here missing, a flow not deployed removed");
         assertEquals("REST API", timeline.getJsonObject("connections").getJsonObject("erp/rest-api").getString("name"));
@@ -213,60 +213,87 @@ class AdminServerConfigTest extends AdminAccessFixture {
      */
     @Test
     void theSystemsNoUseNamesAreListedOnlyToACallerWhoMayReadTheConfiguration() {
-        String partners = changed("partners", person(root, "partners", "partner-administrator"));
-        created(partners, "/admin/config/partners/-/create", new JsonObject().put("name", "ACME Corporation"));
-        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("partner", "acme-corporation").put("instanceName", "ERP"));
+        String partners = changed("partners", person(root, "partners", "party-administrator"));
+        created(partners, "/admin/config/parties/-/create", new JsonObject().put("name", "ACME Corporation"));
+        created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("party", "acme-corporation").put("instanceName", "ERP"));
         created(connections, "/admin/config/connections/-/create", new JsonObject().put("system", "erp").put("name", "REST API").put("adapter", "web")
                 .put("values", PLAIN));
-        JsonObject none = new JsonObject().put("environment", "dev").put("partners", new JsonArray()).put("systems", new JsonArray());
+        JsonObject none = new JsonObject().put("environment", "dev").put("parties", new JsonArray()).put("systems", new JsonArray());
 
         assertEquals(none, send(shared, "GET", "/admin/systems", Optional.of(SHARED), null).json(), "the shared token");
         assertEquals(none, send(open, "GET", "/admin/systems", Optional.empty(), null).json(), "the open loopback API");
         JsonObject listed = ok(developer, "GET", "/admin/systems", null);
         assertEquals(new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").putNull("description")),
-                listed.getJsonArray("partners"));
+                listed.getJsonArray("parties"));
         assertEquals(new JsonArray().add(new JsonObject().put("key", "erp").put("name", "ERP").putNull("description")
-                .put("partner", new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation")).putNull("instanceName")
+                .put("party", new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation")).putNull("instanceName")
                 .put("connections", new JsonArray().add(new JsonObject().put("key", "erp/rest-api").put("name", "REST API").putNull("description")
                         .put("adapter", "web").put("state", "missing").put("flows", new JsonArray())))), listed.getJsonArray("systems"));
     }
 
     @Test
     void partnersSystemsAndConnectionsAreCreatedNamedMovedAndRemovedThroughTheirRoutesByTheirRoles() {
-        String partners = changed("partners", person(root, "partners", "partner-administrator"));
+        String partners = changed("partners", person(root, "partners", "party-administrator"));
         JsonObject name = new JsonObject().put("name", "ACME");
-        refused(403, "not-allowed", connections, "POST", "/admin/config/partners/-/create", name);
-        JsonObject acme = created(partners, "/admin/config/partners/-/create", name.copy().put("description", "Our biggest customer."));
+        refused(403, "not-allowed", connections, "POST", "/admin/config/parties/-/create", name);
+        JsonObject acme = created(partners, "/admin/config/parties/-/create", name.copy().put("description", "Our biggest customer."));
         assertEquals(List.of("acme", "ACME", "Our biggest customer.", 1), List.of(acme.getString("key"), acme.getString("name"),
                 acme.getString("description"), acme.getInteger("version")));
-        refused(409, "name-taken", partners, "POST", "/admin/config/partners/-/create", new JsonObject().put("name", "acme"));
-        refused(400, "bad-request", partners, "POST", "/admin/config/partners/-/create", new JsonObject().put("name", "ACME").put("key", "acme"));
+        refused(409, "name-taken", partners, "POST", "/admin/config/parties/-/create", new JsonObject().put("name", "acme"));
+        refused(400, "bad-request", partners, "POST", "/admin/config/parties/-/create", new JsonObject().put("name", "ACME").put("key", "acme"));
         refused(403, "not-allowed", partners, "POST", "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("instanceName", "ERP"));
-        JsonObject erp = created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("partner", "acme")
+        JsonObject erp = created(connections, "/admin/config/systems/-/create", new JsonObject().put("name", "ERP").put("party", "acme")
                 .put("instanceName", "ACME ERP"));
-        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), erp.getJsonObject("partner"));
+        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), erp.getJsonObject("party"));
         JsonObject rest = created(connections, "/admin/config/connections/-/create", new JsonObject().put("system", erp.getString("key"))
                 .put("name", "REST API").put("adapter", "web").put("values", PLAIN));
         assertEquals("erp/rest-api", rest.getString("key"));
         assertEquals(rest, ok(developer, "GET", "/admin/config/connections/erp/rest-api", null), "a create answers the object as a read gives it");
         JsonObject listed = ok(developer, "GET", "/admin/config/systems", null).getJsonArray("items").getJsonObject(0);
-        assertEquals(List.of("ERP", "ACME"), List.of(listed.getString("name"), listed.getJsonObject("partner").getString("name")));
+        assertEquals(List.of("ERP", "ACME"), List.of(listed.getString("name"), listed.getJsonObject("party").getString("name")));
 
         refused(400, "bad-request", connections, "POST", "/admin/config/connections/erp/rest-api/-/name", new JsonObject().put("expect", rest.getString("etag"))
-                .put("partner", "acme"));
+                .put("party", "acme"));
         JsonObject renamed = ok(connections, "POST", "/admin/config/connections/erp/rest-api/-/name", new JsonObject().put("expect", rest.getString("etag"))
                 .put("name", "Orders API").putNull("description"));
         assertEquals("Orders API", renamed.getString("name"));
         refused(403, "not-allowed", partners, "POST", "/admin/config/systems/erp/-/name", new JsonObject().put("expect", erp.getString("etag")).put("name", "X"));
         JsonObject moved = ok(connections, "POST", "/admin/config/systems/erp/-/name", new JsonObject().put("expect", ok(developer, "GET",
-                "/admin/config/systems/erp", null).getString("etag")).putNull("partner"));
-        assertNull(moved.getValue("partner"), moved.encode());
-        JsonObject partner = ok(developer, "GET", "/admin/config/partners/acme", null);
-        refused(403, "not-allowed", connections, "POST", "/admin/config/partners/acme/-/remove", new JsonObject().put("expect", partner.getString("etag")));
-        refused(404, "no-route", partners, "POST", "/admin/config/partners/acme/-/activate", new JsonObject().put("expect", partner.getString("etag")));
-        JsonObject removed = ok(partners, "POST", "/admin/config/partners/acme/-/remove", new JsonObject().put("expect", partner.getString("etag")));
+                "/admin/config/systems/erp", null).getString("etag")).putNull("party"));
+        assertNull(moved.getValue("party"), moved.encode());
+        JsonObject partner = ok(developer, "GET", "/admin/config/parties/acme", null);
+        refused(403, "not-allowed", connections, "POST", "/admin/config/parties/acme/-/remove", new JsonObject().put("expect", partner.getString("etag")));
+        refused(404, "no-route", partners, "POST", "/admin/config/parties/acme/-/activate", new JsonObject().put("expect", partner.getString("etag")));
+        JsonObject removed = ok(partners, "POST", "/admin/config/parties/acme/-/remove", new JsonObject().put("expect", partner.getString("etag")));
         assertEquals(true, removed.getJsonObject("inForce").getBoolean("removed"));
         assertEquals(2, configs.audit().stream().filter(a -> a.getString("action").equals("config.name")).count(), "a rename and a move");
+    }
+
+    /**
+     * The old name {@code partner} is refused wherever the API took it, each refusal naming what to write instead: a member
+     * {@code partner} or {@code partners}, a path under {@code /admin/config/partners}, the export's kind and the role
+     * {@code partner-administrator}. Nothing is created.
+     */
+    @Test
+    void theOldNamePartnerIsRefusedWithWhatToWriteInstead() {
+        String parties = changed("parties", person(root, "parties", "party-administrator"));
+        created(parties, "/admin/config/parties/-/create", new JsonObject().put("name", "ACME"));
+        JsonObject member = refused(400, "bad-request", connections, "POST", "/admin/config/systems/-/create",
+                new JsonObject().put("name", "ERP").put("partner", "acme").put("instanceName", "ERP"));
+        assertTrue(member.getString("error").endsWith(": write party, not partner"), member.encode());
+        for (String path : List.of("/admin/config/partners", "/admin/config/partners/acme")) {
+            JsonObject route = refused(404, "no-route", developer, "GET", path, null);
+            assertEquals("no such route: a party is at /admin/config/parties, not /admin/config/partners", route.getString("error"), path);
+        }
+        JsonObject create = refused(404, "no-route", parties, "POST", "/admin/config/partners/-/create", new JsonObject().put("name", "Globex"));
+        assertTrue(create.getString("error").contains("/admin/config/parties"), create.encode());
+        JsonObject kind = refused(400, "bad-request", developer, "GET", "/admin/config/export?kind=partner", null);
+        assertTrue(kind.getString("error").endsWith("kind is connection, system or party: write party, not partner"), kind.encode());
+        Answer role = call(root, "POST", "/admin/users", new JsonObject().put("name", "old").put("kind", "person")
+                .put("roles", new JsonArray().add("partner-administrator")));
+        assertEquals(400, role.status(), role.body());
+        assertTrue(role.json().getString("error").endsWith("no role 'partner-administrator': write party-administrator"), role.body());
+        assertEquals(1, ok(developer, "GET", "/admin/config/parties", null).getJsonArray("items").size(), "only ACME was created");
     }
 
     @Test
@@ -510,7 +537,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
 
     @Test
     void theAdministratorsOfConnectionsAndPartnersReadTheSystemsAndTheAdaptersAndNothingElseThatIsDeployed() {
-        String partners = changed("partners", person(root, "partners", "partner-administrator"));
+        String partners = changed("partners", person(root, "partners", "party-administrator"));
         String operator = changed("ops", person(root, "ops", "operator"));
         List<String> elsewhere = List.of("/admin/packages", "/admin/pool/packages", "/admin/nodes", "/admin/flows", "/admin/flows/orders/cpu",
                 "/admin/targets", "/admin/steps", "/admin/modules");
@@ -527,17 +554,17 @@ class AdminServerConfigTest extends AdminAccessFixture {
 
     @Test
     void aSaveThatCreatesASystemMayStateItsPartnerByKeyAndAConnectionsSaveMayNot() {
-        String partners = changed("partners", person(root, "partners", "partner-administrator"));
-        created(partners, "/admin/config/partners/-/create", new JsonObject().put("name", "ACME"));
+        String partners = changed("partners", person(root, "partners", "party-administrator"));
+        created(partners, "/admin/config/parties/-/create", new JsonObject().put("name", "ACME"));
         JsonObject saved = ok(connections, "POST", "/admin/config/systems/people/-/save", new JsonObject().put("expect", emptyEtag("/admin/config/systems/people"))
-                .put("name", "People").put("partner", "acme").put("instanceName", "PEOPLE"));
-        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), saved.getJsonObject("partner"));
+                .put("name", "People").put("party", "acme").put("instanceName", "PEOPLE"));
+        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME"), saved.getJsonObject("party"));
         refused(400, "bad-request", connections, "POST", "/admin/config/systems/people/-/save", new JsonObject().put("expect", saved.getString("etag"))
-                .put("partner", "acme").put("removed", true));
+                .put("party", "acme").put("removed", true));
         refused(400, "bad-request", connections, "POST", "/admin/config/systems/people/-/save", new JsonObject().put("expect", saved.getString("etag"))
-                .put("partner", 7).put("instanceName", "PEOPLE"));
+                .put("party", 7).put("instanceName", "PEOPLE"));
         refused(400, "bad-request", connections, "POST", API + "/-/save", new JsonObject().put("expect", emptyEtag(API)).put("name", "Partner API")
-                .put("partner", "acme").put("adapter", "web").put("values", PLAIN));
+                .put("party", "acme").put("adapter", "web").put("values", PLAIN));
     }
 
     @Test
@@ -545,7 +572,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
         ok(connections, "POST", "/admin/config/systems/acme/-/save", new JsonObject().put("expect", emptyEtag("/admin/config/systems/acme"))
                 .put("name", "ACME").put("instanceName", "ACME production"));
         JsonArray items = ok(developer, "GET", "/admin/config/systems?needs=activation", null).getJsonArray("items");
-        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME").putNull("description").putNull("partner").putNull("instanceName").put("state", "missing").put("version", 0).put("draft", true)
+        assertEquals(new JsonObject().put("key", "acme").put("name", "ACME").putNull("description").putNull("party").putNull("instanceName").put("state", "missing").put("version", 0).put("draft", true)
                 .put("nodesBehind", new JsonArray()), items.getJsonObject(0));
         assertEquals(0, ok(developer, "GET", "/admin/config/connections?needs=activation", null).getJsonArray("items").size());
         refused(400, "bad-request", developer, "GET", "/admin/config/connections?needs=everything", null);
@@ -606,7 +633,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
                 .put("expect", unchanged.getString("expect")));
         assertEquals(active.getString("etag"), none.getJsonArray("objects").getJsonObject(0).getString("etag"), "an unchanged file writes nothing");
 
-        String partners = changed("partners", person(root, "partners", "partner-administrator"));
+        String partners = changed("partners", person(root, "partners", "party-administrator"));
         JsonObject notAllowed = refused(422, "problems", partners, "POST", "/admin/config/import?check=true",
                 new JsonObject().put("scope", new JsonObject()).put("files", files));
         assertEquals("not-allowed", notAllowed.getJsonArray("problems").getJsonObject(0).getString("code"), notAllowed.encode());

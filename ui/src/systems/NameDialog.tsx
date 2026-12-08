@@ -63,7 +63,7 @@ function PartnerSelect({ id, list, value, onChange, disabled }: { id: string; li
       disabled={disabled}
       value={value}
       onChange={onChange}
-      options={[{ value: NO_PARTNER, label: t('systems.partner.none') }, ...list.partners.map((p) => ({ value: p.key, label: p.name }))]}
+      options={[{ value: NO_PARTNER, label: t('systems.partner.none') }, ...list.parties.map((p) => ({ value: p.key, label: p.name }))]}
     />
   );
 }
@@ -98,7 +98,7 @@ export function NameDialog({ api, list, kind, objectKey, system, title, onClose 
   const [etag, setEtag] = useState<string | null>(creating ? '' : null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [partner, setPartner] = useState(system?.partner?.key ?? NO_PARTNER);
+  const [partner, setPartner] = useState(system?.party?.key ?? NO_PARTNER);
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<{ text: string; field?: string } | null>(null);
 
@@ -134,8 +134,8 @@ export function NameDialog({ api, list, kind, objectKey, system, title, onClose 
     try {
       if (objectKey === undefined) await api.createPartner({ name: named, description: described });
       else {
-        const moves = system !== undefined && partner !== (system.partner?.key ?? NO_PARTNER);
-        await api.name(kind, objectKey, { expect: etag, name: named, description: described, ...(moves ? { partner: partner === NO_PARTNER ? null : partner } : {}) });
+        const moves = system !== undefined && partner !== (system.party?.key ?? NO_PARTNER);
+        await api.name(kind, objectKey, { expect: etag, name: named, description: described, ...(moves ? { party: partner === NO_PARTNER ? null : partner } : {}) });
       }
       onClose(t(creating ? 'systems.created' : 'systems.saved', { name: named }));
     } catch (error) {
@@ -184,7 +184,7 @@ export function NameDialog({ api, list, kind, objectKey, system, title, onClose 
             <Input.TextArea id={`${ids}-description`} value={description} autoSize={{ minRows: 2, maxRows: 6 }} onChange={(event) => setDescription(event.target.value)} />
           </Form.Item>
           {system !== undefined && (
-            <Form.Item label={t('systems.partner')} htmlFor={`${ids}-partner`} validateStatus={marked('partner')} help={kept}>
+            <Form.Item label={t('systems.partner')} htmlFor={`${ids}-partner`} validateStatus={marked('party')} help={kept}>
               <PartnerSelect id={`${ids}-partner`} list={list} value={partner} onChange={setPartner} disabled={kept !== undefined} />
             </Form.Item>
           )}
@@ -246,7 +246,7 @@ export function NotSetDialog({ api, list, system, connection, onClose }: NotSetD
     setRefused(null);
     try {
       if (connection === undefined) {
-        await api.saveSystem(system.key, { expect: etag, name: named, instanceName: instanceName.trim(), ...(partner === NO_PARTNER ? {} : { partner }) });
+        await api.saveSystem(system.key, { expect: etag, name: named, instanceName: instanceName.trim(), ...(partner === NO_PARTNER ? {} : { party: partner }) });
       } else await api.saveConnection(connection.key, { expect: etag, name: named, adapter: connection.adapter });
       onClose(t('systems.created', { name: named }));
     } catch (error) {
@@ -295,7 +295,7 @@ export function NotSetDialog({ api, list, system, connection, onClose }: NotSetD
             </Form.Item>
           )}
           {connection === undefined && (
-            <Form.Item label={t('systems.partner')} htmlFor={`${ids}-partner`} validateStatus={marked('partner')}>
+            <Form.Item label={t('systems.partner')} htmlFor={`${ids}-partner`} validateStatus={marked('party')}>
               <PartnerSelect id={`${ids}-partner`} list={list} value={partner} onChange={setPartner} />
             </Form.Item>
           )}

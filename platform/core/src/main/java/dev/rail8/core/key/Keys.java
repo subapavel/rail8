@@ -44,12 +44,12 @@ public final class Keys {
     }
 
     /**
-     * {@code key} when it is a partner key: one segment.
+     * {@code key} when it is a party key: one segment.
      *
      * @throws IllegalArgumentException naming the key and the rule it breaks
      */
     public static String partner(String key) {
-        return parse("partner", key, 1, 1);
+        return parse("party", key, 1, 1);
     }
 
     /** The key of the system a connection key belongs to: every segment but the last. */

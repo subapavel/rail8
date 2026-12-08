@@ -761,8 +761,8 @@ describe('Editing a flow', () => {
 
   test('a flow of schemaVersion 2 is edited: its schedule, a call of a flow by its address with no endpoint file, and a step that sends by adapter and connection', async () => {
     const systems = vi.fn(async () => [
-      { key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
-      { key: 'billing', name: 'billing', partner: null, connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
+      { key: 'acme/erp', name: 'erp', party: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
+      { key: 'billing', name: 'billing', party: null, connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
     ]);
     const ingress = vi.fn(async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: { sftp: 'rounds' as const }, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] }, names: NAMES }));
     const flows = fakeFlows({ 'demo/flows/sftp-invoice.yaml': sftpInvoice }, { systems, ingress });
@@ -813,8 +813,8 @@ steps:
   - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
 `;
     const systems = vi.fn(async () => [
-      { key: 'acme/erp', name: 'erp', partner: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
-      { key: 'billing', name: 'billing', partner: null, connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
+      { key: 'acme/erp', name: 'erp', party: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
+      { key: 'billing', name: 'billing', party: null, connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
     ]);
     const ingress = vi.fn(async () => ({ names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {} }));
     await open(fakeFlows({ 'demo/flows/invoice.yaml': named }, { systems, ingress }));
@@ -844,9 +844,9 @@ steps:
   - { type: to, name: partner, adapter: http, connection: globex/erp/rest }
 `;
     const systems = vi.fn(async () => [
-      { key: 'acme/erp', name: 'ERP', partner: { key: 'acme', name: 'ACME' }, connections: [{ key: 'acme/erp/rest', name: 'Invoices', adapter: 'http', state: 'set' }] },
-      { key: 'crm', name: 'CRM', partner: null, connections: [{ key: 'crm/api', name: 'API', adapter: 'http', state: 'mocked' }] },
-      { key: 'shop', name: 'Shop', partner: null, connections: [{ key: 'shop/orders', name: 'Orders', adapter: 'http', state: 'stopped' }] },
+      { key: 'acme/erp', name: 'ERP', party: { key: 'acme', name: 'ACME' }, connections: [{ key: 'acme/erp/rest', name: 'Invoices', adapter: 'http', state: 'set' }] },
+      { key: 'crm', name: 'CRM', party: null, connections: [{ key: 'crm/api', name: 'API', adapter: 'http', state: 'mocked' }] },
+      { key: 'shop', name: 'Shop', party: null, connections: [{ key: 'shop/orders', name: 'Orders', adapter: 'http', state: 'stopped' }] },
     ]);
     const ingress = vi.fn(async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http'], out: ['http'] }, names: NAMES }));
     const flows = fakeFlows({ 'demo/flows/invoice.yaml': named }, { systems, ingress });
@@ -887,7 +887,7 @@ steps:
       forms: { http: HTTP_FORMS, sftp: SFTP_FORMS, direct: DIRECT_FORMS },
     });
 
-    const systems = async () => [{ key: 'billing', name: 'Billing', partner: null, connections: [{ key: 'billing/sftp', name: 'Outbox', adapter: 'sftp', state: 'set' }] }];
+    const systems = async () => [{ key: 'billing', name: 'Billing', party: null, connections: [{ key: 'billing/sftp', name: 'Outbox', adapter: 'sftp', state: 'set' }] }];
 
     afterEach(() => {
       chooseLanguage('en');

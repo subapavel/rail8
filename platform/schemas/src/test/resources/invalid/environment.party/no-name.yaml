@@ -1,4 +1,4 @@
 # expect: /
 schemaVersion: 1
-kind: environment.partner
+kind: environment.party
 key: acme

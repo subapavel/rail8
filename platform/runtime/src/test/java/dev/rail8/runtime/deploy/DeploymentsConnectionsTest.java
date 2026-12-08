@@ -305,7 +305,7 @@ class DeploymentsConnectionsTest {
 
         JsonObject used = OnVirtualThread.call(() -> deployments.systems(Optional.of(config), false));
         JsonObject acme = new JsonObject("""
-                {"key": "acme/erp", "name": "ACME ERP", "description": "Orders and invoices.", "partner": {"key": "acme-corporation", "name": "ACME Corporation"},
+                {"key": "acme/erp", "name": "ACME ERP", "description": "Orders and invoices.", "party": {"key": "acme-corporation", "name": "ACME Corporation"},
                  "instanceName": "ACME-ERP-DEV",
                  "connections": [
                    {"key": "acme/erp/rest", "name": "REST API", "description": null, "adapter": "rec", "state": "set",
@@ -317,7 +317,7 @@ class DeploymentsConnectionsTest {
                               {"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "from"}]}]}
                 """);
         assertEquals(new JsonObject().put("environment", "dev")
-                .put("partners", new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").put("description", "The customer.")))
+                .put("parties", new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").put("description", "The customer.")))
                 .put("systems", new JsonArray().add(acme)), used, "only what a use names");
 
         JsonObject every = OnVirtualThread.call(() -> deployments.systems(Optional.of(config), true));
@@ -325,10 +325,10 @@ class DeploymentsConnectionsTest {
         withArchive.getJsonArray("connections").add(0, new JsonObject().put("key", "acme/erp/archive").put("name", "Archive").putNull("description")
                 .put("adapter", "web").put("state", "missing").put("flows", new JsonArray()));
         assertEquals(new JsonObject().put("environment", "dev")
-                .put("partners", new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").put("description", "The customer."))
+                .put("parties", new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").put("description", "The customer."))
                         .add(new JsonObject().put("key", "initech").put("name", "Initech").putNull("description")))
                 .put("systems", new JsonArray().add(withArchive).add(new JsonObject("""
-                        {"key": "billing", "name": "Billing", "description": null, "partner": null, "instanceName": null,
+                        {"key": "billing", "name": "Billing", "description": null, "party": null, "instanceName": null,
                          "connections": [{"key": "billing/sftp-outbox", "name": "SFTP outbox", "description": null, "adapter": "web", "state": "missing", "flows": []}]}
                         """))), every, "every row but the removed one, the systems of no partner last");
         assertTrue(!every.encode().contains("rec://") && !every.encode().contains("plain.example"), "no value of a connection");
