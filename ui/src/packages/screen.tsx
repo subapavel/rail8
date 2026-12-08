@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { ArtifactKind } from '../artifacts';
 import type { Found, Screen } from '../screens';
 import { msg, useText, type Message } from '../language';
+import { unlessNoFolder } from '../refusal';
 import { ReadSpinner } from '../ReadSpinner';
 import type { Kind, PackagesApi } from './api';
 import { artifactName } from './data';
@@ -103,8 +104,8 @@ const KIND: Partial<Record<Kind, Message>> = {
  * in a folder that is no package, opening in its editor's tab after Packages and the folder's tab.
  */
 export async function findArtifacts(api: PackagesApi, kinds: ReadonlyMap<string, ArtifactKind>, now: () => Date = clock): Promise<Found[]> {
-  const list = await api.list();
-  if (!list.configured) return [];
+  const list = await unlessNoFolder(api.list(), null);
+  if (list === null || !list.configured) return [];
   const packages = packagesScreen(api, now);
   const found: Found[] = [];
   const add = (path: string, kind: Kind, id: string | undefined, place: string, screen: Screen, trail: readonly Screen[]) =>

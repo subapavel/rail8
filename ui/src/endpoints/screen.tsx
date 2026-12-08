@@ -2,6 +2,7 @@ import type { ArtifactKind, NewArtifactProps, Side } from '../artifacts';
 import { Page } from '../Page';
 import type { Screen, UnsavedChanges } from '../screens';
 import { msg } from '../language';
+import { unlessNoFolder } from '../refusal';
 import { KindIcon } from '../rows';
 import { EndpointChange } from './EndpointChange';
 import { EndpointForm } from './EndpointForm';
@@ -131,13 +132,13 @@ export function flowKinds(flows: FlowsApi, endpoints: EndpointsApi): ArtifactKin
       Change: FlowFileChange,
       Preview: FlowFilePreview,
       New: { label: msg('flows.new'), Dialog: NewFlowFile },
-      list: async (signal) => listed('flow', await flows.list(signal)),
+      list: (signal) => unlessNoFolder(flows.list(signal).then((list) => listed('flow', list)), []),
     },
     {
       kind: 'endpoint',
       open: (path) => endpointTab(endpoints, path, idOf(path)),
       Change: EndpointFileChange,
-      list: async () => listed('endpoint', await endpoints.list()),
+      list: () => unlessNoFolder(endpoints.list().then((list) => listed('endpoint', list)), []),
     },
   ];
 }

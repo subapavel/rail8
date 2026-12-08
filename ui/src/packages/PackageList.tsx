@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { EmptyList } from '../EmptyList';
 import { GitCredentialsAlert } from '../GitCredentialsAlert';
 import { useText } from '../language';
+import { isNoWorkingFolder } from '../refusal';
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
@@ -22,7 +23,7 @@ export interface PackageListProps {
   onOpen: (repository: string, writable: boolean) => void;
 }
 
-type Result = { kind: 'reading' } | { kind: 'failed'; message: string } | { kind: 'read'; list: Listed; at: Date };
+type Result = { kind: 'reading' } | { kind: 'failed'; message: string } | { kind: 'no-folder' } | { kind: 'read'; list: Listed; at: Date };
 
 /** The name a row goes by: its package's name, or its folder's when `package.yaml` cannot be read. */
 const nameOf = (row: PackageRow) => row.package?.name ?? row.repository;
@@ -76,8 +77,8 @@ function LastCommit({ row, at }: { row: PackageRow; at: Date }) {
  * of its files changed. What the node runs is the package page's, not the list's. Package and Last commit sort, and
  * the description takes the width the other columns leave, each of them as wide as its content. An empty list says
  * what a package holds and, on a server that takes writes, offers Get a package… and New package as well. A folder of
- * the working folder that is no package is not listed. Without a working folder it says how to set one; a refusal,
- * such as git missing, shows why.
+ * the working folder that is no package is not listed. Without a working folder it says how to set one, and on a server
+ * that has none, that it has none; a refusal, such as git missing, shows why.
  */
 export function PackageList({ api, now, onOpen }: PackageListProps) {
   const [result, setResult] = useState<Result>({ kind: 'reading' });
@@ -92,7 +93,8 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
     let current = true;
     api.list().then(
       (list) => current && setResult({ kind: 'read', list, at: now() }),
-      (error: unknown) => current && setResult({ kind: 'failed', message: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) =>
+        current && setResult(isNoWorkingFolder(error) ? { kind: 'no-folder' } : { kind: 'failed', message: error instanceof Error ? error.message : String(error) }),
     );
     return () => {
       current = false;
@@ -123,14 +125,14 @@ export function PackageList({ api, now, onOpen }: PackageListProps) {
     body = <ReadSpinner label={t('packages.reading')} />;
   } else if (result.kind === 'failed') {
     body = <Alert showIcon type="error" title={t('packages.unread')} description={result.message} action={<Button onClick={refresh}>{t('frame.tryAgain')}</Button>} />;
-  } else if (!result.list.configured) {
+  } else if (result.kind === 'no-folder' || !result.list.configured) {
     body = (
       <ProCard>
         <Empty
           description={
             <>
               <Typography.Title level={2}>{t('packages.workspace.none')}</Typography.Title>
-              {rich('packages.workspace.none.hint', { code: (chunks) => <code>{chunks}</code> })}
+              {rich(result.kind === 'no-folder' ? 'packages.workspace.server' : 'packages.workspace.none.hint', { code: (chunks) => <code>{chunks}</code> })}
             </>
           }
         />

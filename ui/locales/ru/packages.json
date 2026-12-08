@@ -493,5 +493,6 @@
   "packages.version": "Версия",
   "packages.warning.dismiss": "Закрыть предупреждение",
   "packages.workspace.none": "Нет рабочей папки",
-  "packages.workspace.none.hint": "Запустите UI с <code>RAIL8_WORKSPACE</code>, указывающей на папку с вашими пакетами, например <code>RAIL8_WORKSPACE=$HOME/rail8-workspace npm run dev</code>."
+  "packages.workspace.none.hint": "Запустите UI с <code>RAIL8_WORKSPACE</code>, указывающей на папку с вашими пакетами, например <code>RAIL8_WORKSPACE=$HOME/rail8-workspace npm run dev</code>.",
+  "packages.workspace.server": "У этого сервера нет рабочей папки. Пакеты редактируются в UI, которое <code>npm run dev</code> запускает над вашей собственной папкой."
 }

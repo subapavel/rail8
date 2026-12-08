@@ -3,7 +3,7 @@ import type { FlowFile, FlowItem, FlowsUnder } from '../files/flowFiles';
 import type { NodeComponents } from '../api';
 import { adapterNames } from '../../adapterTitles';
 import type { FlowIngress, ServedSteps, ServedSystem, ServedSystems } from './types';
-import { refusalText } from '../../refusal';
+import { refusalOf, refusalText } from '../../refusal';
 import { uiFetch } from '../../session';
 
 export type { FlowFile, FlowItem };
@@ -45,25 +45,30 @@ export interface FlowsApi {
   systems(signal?: AbortSignal): Promise<ServedSystems>;
 }
 
-/** A refusal: its HTTP status (0 when the server did not answer) and the error text it gave. */
+/** A refusal: its HTTP status (0 when the server did not answer), the error text it gave and its code, if any. */
 export class FlowsError extends Error {
   readonly status: number;
+  readonly code: string | undefined;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.name = 'FlowsError';
     this.status = status;
+    this.code = code;
   }
 }
 
 async function refusal(res: Response): Promise<FlowsError> {
   let text = `${res.status} ${res.statusText}`.trim();
+  let code: string | undefined;
   try {
-    text = refusalText(await res.json()) ?? text;
+    const body: unknown = await res.json();
+    text = refusalText(body) ?? text;
+    code = refusalOf(body).code;
   } catch {
     // not JSON: the status line stands
   }
-  return new FlowsError(res.status, text);
+  return new FlowsError(res.status, text, code);
 }
 
 /**
