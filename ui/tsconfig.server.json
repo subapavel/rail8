@@ -1,8 +1,10 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
+    "noEmit": false,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "server",
+    "outDir": "server-build",
     "types": ["node"]
   },
   "include": [],
