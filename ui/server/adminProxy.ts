@@ -35,15 +35,64 @@ export interface AdminProxyOptions {
 /** How long one call to the node through the proxy may take with a `deadline`: 11 minutes, above the 10 a git fetch of the node may be given. */
 export const PROXY_CALL_MS = 660_000;
 
-/** The most bytes of a POST's body the proxy passes on. */
+/** The most bytes of the body of a POST to a route its table does not name, and of a secret's create or overwrite. */
 export const PROXY_BODY_MAX_BYTES = 64 * 1024;
 
 /** The most bytes of the body of an import of the configuration, `POST /admin/config/import`: its files, as JSON. */
 export const IMPORT_BODY_MAX_BYTES = 4 * 1024 * 1024;
 
-/** The most bytes of the body of a POST to `url`: {@link IMPORT_BODY_MAX_BYTES} for the import, else {@link PROXY_BODY_MAX_BYTES}. */
+/**
+ * The methods and routes the proxy passes on, the first row that matches deciding, and the most bytes of a POST's body
+ * on each: the node's own limit of that route. A route is the path's segments, where `{name}` is any one segment and a
+ * closing `**` any number of them, none included. A GET's and a DELETE's body is never passed on. Every other method
+ * and route is refused.
+ */
+const ROUTES: readonly { method: string; route: string; max: number }[] = [
+  { method: 'GET', route: '/admin/**', max: 0 },
+  { method: 'POST', route: '/admin/users/**', max: 4 * 1024 },
+  { method: 'POST', route: '/admin/me/**', max: 4 * 1024 },
+  { method: 'POST', route: '/admin/tokens/**', max: 4 * 1024 },
+  { method: 'POST', route: '/admin/deploy', max: 4 * 1024 },
+  { method: 'POST', route: '/admin/dlq/{id}/cancel', max: 8 * 1024 },
+  { method: 'POST', route: '/admin/messages/{id}/cancel', max: 8 * 1024 },
+  { method: 'POST', route: '/admin/secrets', max: 64 * 1024 },
+  { method: 'POST', route: '/admin/secrets/{name}', max: 64 * 1024 },
+  { method: 'POST', route: '/admin/config/import', max: IMPORT_BODY_MAX_BYTES },
+  { method: 'POST', route: '/admin/config/**', max: 128 * 1024 },
+  { method: 'POST', route: '/admin/**', max: PROXY_BODY_MAX_BYTES },
+  { method: 'DELETE', route: '/admin/secrets/{name}', max: 0 },
+];
+
+/** Whether the path's `segments`, each decoded, match `route` of {@link ROUTES}. */
+function matches(route: string, segments: readonly string[]): boolean {
+  const parts = route.split('/').filter((part) => part !== '');
+  for (const [i, part] of parts.entries()) {
+    if (part === '**') return true;
+    if (i >= segments.length || (!part.startsWith('{') && part !== segments[i])) return false;
+  }
+  return parts.length === segments.length;
+}
+
+/** The row of {@link ROUTES} that passes `method` on the path's decoded `segments`, or undefined. */
+function rowOf(method: string, segments: readonly string[]) {
+  return ROUTES.find((row) => row.method === method && matches(row.route, segments));
+}
+
+/** The path of `url` resolved as the URL parser resolves it, split into its segments, each percent-decoded, empty ones dropped; it throws when one does not decode. */
+function segmentsOf(url: string): string[] {
+  return new URL(url, 'http://localhost')
+    .pathname.split('/')
+    .filter((segment) => segment !== '')
+    .map((segment) => decodeURIComponent(segment));
+}
+
+/** The most bytes of the body of a POST to `url`, as {@link ROUTES} gives them; {@link PROXY_BODY_MAX_BYTES} for a path that does not decode. */
 export function bodyMax(url: string): number {
-  return url.split('?')[0] === '/admin/config/import' ? IMPORT_BODY_MAX_BYTES : PROXY_BODY_MAX_BYTES;
+  try {
+    return rowOf('POST', segmentsOf(url))?.max ?? PROXY_BODY_MAX_BYTES;
+  } catch {
+    return PROXY_BODY_MAX_BYTES;
+  }
 }
 
 /** The most bytes RAIL8_ADMIN_CA may hold. */
@@ -147,19 +196,23 @@ const PASSED = ['accept', 'content-type'] as const;
 /** The response headers passed back to the browser. */
 const RETURNED = ['content-type', 'content-length', 'www-authenticate', 'retry-after'] as const;
 
-/** What to do with a request: refuse it, saying why, or send it to this URL of the node with these headers. */
-export type Forward = { refused: { status: number; code: string; error: string } } | { url: URL; headers: Record<string, string> };
+/**
+ * What to do with a request: refuse it, saying why, or send it to this URL of the node with these headers, a POST with
+ * a body of at most `max` bytes.
+ */
+export type Forward = { refused: { status: number; code: string; error: string } } | { url: URL; headers: Record<string, string>; max: number };
 
 /**
- * Decides whether a browser request to `url` may reach the node at `target`, where, and with which headers. It must come
+ * Decides whether a browser request of `method` to `url` may reach the node at `target`, where, and with which headers. It must come
  * from a page of this server (403 as {@link foreign} refuses). The URL is parsed once against the origin of `target`,
  * and that same URL is the one sent. It must keep that origin, and its path as the parser resolves it, dot segments,
  * plain or percent-encoded, taken away, must be `/admin` or under `/admin/` (400 `bad-path`). That path, each segment percent-decoded (400 when one does
  * not decode), empty segments dropped and lower-cased, may not begin `admin`, `sessions` (403 `sessions-refused`): no
- * page script ever sees a session's secret. Only `Accept` and `Content-Type` go on; the credential is set by the session
- * gate's client.
+ * page script ever sees a session's secret. The method and those segments, decoded but not lower-cased, must match a
+ * row of {@link ROUTES} (405 `method-not-allowed`), which gives `max`. Only `Accept` and `Content-Type` go on; the
+ * credential is set by the session gate's client.
  */
-export function forward(url: string, headers: IncomingHttpHeaders, options: Pick<AdminProxyOptions, 'origins' | 'target'>): Forward {
+export function forward(method: string, url: string, headers: IncomingHttpHeaders, options: Pick<AdminProxyOptions, 'origins' | 'target'>): Forward {
   const refused = foreign(headers, options.origins, 'the admin API');
   if (refused !== undefined) return { refused: { status: 403, code: 'foreign-origin', error: refused } };
   const origin = new URL(options.target).origin;
@@ -169,19 +222,23 @@ export function forward(url: string, headers: IncomingHttpHeaders, options: Pick
   }
   let segments: string[];
   try {
-    segments = sent.pathname.split('/').filter((segment) => segment !== '').map((segment) => decodeURIComponent(segment).toLowerCase());
+    segments = segmentsOf(sent.pathname);
   } catch {
     return { refused: { status: 400, code: 'bad-path', error: 'a segment of the path is not well encoded' } };
   }
-  if (segments[0] === 'admin' && segments[1] === 'sessions') {
+  if (segments[0]?.toLowerCase() === 'admin' && segments[1]?.toLowerCase() === 'sessions') {
     return { refused: { status: 403, code: 'sessions-refused', error: "the UI server passes nothing to the node's sessions: log in through /session" } };
+  }
+  const row = rowOf(method, segments);
+  if (row === undefined) {
+    return { refused: { status: 405, code: 'method-not-allowed', error: 'this server does not pass this method on this path to the admin API' } };
   }
   const passed: Record<string, string> = {};
   for (const name of PASSED) {
     const value = headers[name];
     if (typeof value === 'string') passed[name] = value;
   }
-  return { url: sent, headers: passed };
+  return { url: sent, headers: passed, max: row.max };
 }
 
 function isAdmin(url: string): boolean {
@@ -229,10 +286,10 @@ function passBody(body: ReadableStream<Uint8Array> | null, res: ServerResponse, 
 
 /**
  * A middleware that sends `/admin` requests from the UI's own pages on to the node, as the node answers no browser. It
- * is mounted after the session gate, whose credential every call carries. It takes GET and POST (405 otherwise) and
- * refuses what {@link forward} refuses. A POST's body is passed on when it is JSON of at most
- * {@link PROXY_BODY_MAX_BYTES} bytes, {@link IMPORT_BODY_MAX_BYTES} for an import of the configuration (415, 413
- * otherwise, before anything is sent), and a POST without one goes on without one. It passes back the status,
+ * is mounted after the session gate, whose credential every call carries. It refuses what {@link forward} refuses, a
+ * method and route its table does not name among them. A POST's body is passed on when it is JSON of at most the bytes
+ * the table gives its route (415, 413 otherwise, before anything is sent), and a POST without one goes on without one;
+ * a GET and a DELETE go on without one. It passes back the status,
  * `Content-Type`, `Content-Length`, `WWW-Authenticate` and `Retry-After`, and the body as {@link passBody} counts it; an
  * answer with a `Content-Encoding` other than `identity` is 502, none of its body sent. The session's refusal by the node is answered
  * as the gate answers it; a call that found no place is 503 `busy`; a call that passed its `deadline` is 504
@@ -246,11 +303,7 @@ export function adminProxy(options: AdminProxyOptions) {
       next();
       return;
     }
-    if (req.method !== 'GET' && req.method !== 'POST') {
-      refuse(res, 405, 'method-not-allowed', 'this server passes only GET and POST on to the admin API');
-      return;
-    }
-    const decided = forward(url, req.headers, options);
+    const decided = forward(req.method ?? '', url, req.headers, options);
     if ('refused' in decided) {
       refuse(res, decided.refused.status, decided.refused.code, decided.refused.error);
       return;
@@ -263,7 +316,7 @@ export function adminProxy(options: AdminProxyOptions) {
       const node = nodeFor(req, options.target, options.send);
       let body: Buffer | undefined;
       if (req.method === 'POST') {
-        const read = await bodyOf(req, bodyMax(url));
+        const read = await bodyOf(req, decided.max);
         if ('status' in read) return refuse(res, read.status, read.code, read.error, read.values);
         body = read.body;
       }

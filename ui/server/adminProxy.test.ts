@@ -133,18 +133,18 @@ describe('forward', () => {
   const page = { 'sec-fetch-site': 'same-origin' };
 
   it('refuses a request without Sec-Fetch-Site', () => {
-    expect(forward('/admin/me', {}, { origins, target })).toHaveProperty('refused');
+    expect(forward('GET', '/admin/me', {}, { origins, target })).toHaveProperty('refused');
   });
 
   it('refuses a request another site sent', () => {
-    expect(forward('/admin/me', { 'sec-fetch-site': 'cross-site' }, { origins, target })).toHaveProperty('refused');
-    expect(forward('/admin/me', { 'sec-fetch-site': 'same-site' }, { origins, target })).toHaveProperty('refused');
-    expect(forward('/admin/me', { 'sec-fetch-site': 'none' }, { origins, target })).toHaveProperty('refused');
+    expect(forward('GET', '/admin/me', { 'sec-fetch-site': 'cross-site' }, { origins, target })).toHaveProperty('refused');
+    expect(forward('GET', '/admin/me', { 'sec-fetch-site': 'same-site' }, { origins, target })).toHaveProperty('refused');
+    expect(forward('GET', '/admin/me', { 'sec-fetch-site': 'none' }, { origins, target })).toHaveProperty('refused');
   });
 
   it('refuses an Origin outside the fixed list, even one that matches the Host header', () => {
     const rebound = { 'sec-fetch-site': 'same-origin', origin: 'http://evil.example:5173', host: 'evil.example:5173' };
-    expect(forward('/admin/me', rebound, { origins, target })).toHaveProperty('refused');
+    expect(forward('GET', '/admin/me', rebound, { origins, target })).toHaveProperty('refused');
   });
 
   it('passes only Accept and Content-Type on, never what the browser adds', () => {
@@ -160,37 +160,103 @@ describe('forward', () => {
       accept: 'application/json',
       'content-type': 'application/json',
     };
-    expect(forward('/admin/me?x=1', headers, { origins, target })).toEqual({
+    expect(forward('GET', '/admin/me?x=1', headers, { origins, target })).toEqual({
       url: new URL('http://127.0.0.1:8081/admin/me?x=1'),
       headers: { accept: 'application/json', 'content-type': 'application/json' },
+      max: 0,
     });
   });
 
   it.each(['/admin/sessions', '/admin/sessions/x', '/admin//sessions', '/admin/%73essions', '/admin/Sessions', '/admin/sessions?x=1',
     '/admin/./sessions', '/admin/x/../sessions', '/admin/%2e/sessions', '/admin/sessions/'])('refuses %s: no page script reaches the node\'s sessions', (url) => {
-    expect(forward(url, page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 403, code: 'sessions-refused' }) });
+    expect(forward('GET', url, page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 403, code: 'sessions-refused' }) });
   });
 
   it.each(['/admin/..', '/admin/../x', '/admin/%2e%2e/x', '/admin/%2E%2e', '/admin/.%2e/live', '/admin/x/../../x', '/admin\\..\\x', '/ADMIN/me',
     '/administration', '/x', '//node.example/admin/me'])('refuses %s, whose path does not resolve to /admin or under it, and sends nothing', (url) => {
-    expect(forward(url, page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 400, code: 'bad-path' }) });
+    expect(forward('GET', url, page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 400, code: 'bad-path' }) });
   });
 
   it('builds the URL from the origin of the node alone, with or without a closing slash', () => {
     for (const node of ['http://127.0.0.1:8081', 'http://127.0.0.1:8081/']) {
-      const decided = forward('/admin/me?x=1', page, { origins, target: node });
+      const decided = forward('GET', '/admin/me?x=1', page, { origins, target: node });
       expect('url' in decided && decided.url.href).toBe('http://127.0.0.1:8081/admin/me?x=1');
     }
   });
 
   it('sends exactly the URL it checked', () => {
-    const decided = forward('/admin/x/../me', page, { origins, target });
+    const decided = forward('GET', '/admin/x/../me', page, { origins, target });
     expect('url' in decided && decided.url.href).toBe('http://127.0.0.1:8081/admin/me');
-    expect('url' in forward('/admin/session', page, { origins, target })).toBe(true);
+    expect('url' in forward('GET', '/admin/session', page, { origins, target })).toBe(true);
+  });
+
+  const KiB = 1024;
+  it.each([
+    ['GET', '/admin', 0],
+    ['GET', '/admin/messages?status=failed', 0],
+    ['GET', '/admin/secrets/db', 0],
+    ['GET', '/admin/session', 0],
+    ['POST', '/admin/users', 4 * KiB],
+    ['POST', '/admin/users/anna/roles', 4 * KiB],
+    ['POST', '/admin/users/anna/block', 4 * KiB],
+    ['POST', '/admin/me/password', 4 * KiB],
+    ['POST', '/admin/me/tokens', 4 * KiB],
+    ['POST', '/admin/tokens/ceiling', 4 * KiB],
+    ['POST', '/admin/tokens/t-1/revoke', 4 * KiB],
+    ['POST', '/admin/deploy?check=true', 4 * KiB],
+    ['POST', '/admin/dlq/m-1/cancel', 8 * KiB],
+    ['POST', '/admin/messages/m-1/cancel', 8 * KiB],
+    ['POST', '/admin/secrets', 64 * KiB],
+    ['POST', '/admin/secrets/db', 64 * KiB],
+    ['POST', '/admin/config/-/mocks', 128 * KiB],
+    ['POST', '/admin/config/systems/-/create', 128 * KiB],
+    ['POST', '/admin/config/connections/crm/orders/-/save', 128 * KiB],
+    ['POST', '/admin/config/import', 4096 * KiB],
+    ['POST', '/admin/config/import?check=true', 4096 * KiB],
+    ['POST', '/admin/x/../config/import', 4096 * KiB],
+    ['POST', '/admin/config/%69mport', 4096 * KiB],
+    ['POST', '/admin/CONFIG/import', 64 * KiB],
+    ['POST', '/admin/config%2Fimport', 64 * KiB],
+    ['POST', '/admin/dlq/m-1/retry', 64 * KiB],
+    ['POST', '/admin/work/7/release', 64 * KiB],
+    ['POST', '/admin/feed/messages/rebuild', 64 * KiB],
+    ['POST', '/admin', 64 * KiB],
+    ['DELETE', '/admin/secrets/db', 0],
+    ['DELETE', '/admin/secrets/db?confirm=db', 0],
+    ['DELETE', '/admin/secrets/a%2Fb', 0],
+    ['DELETE', '/admin/x/../secrets/db', 0],
+  ] as const)('passes %s %s, a POST with a body of at most the node\'s limit of its route: %i bytes', (method, url, max) => {
+    expect(forward(method, url, page, { origins, target })).toMatchObject({ max });
+  });
+
+  it.each([
+    ['DELETE', '/admin/packages/demo'],
+    ['DELETE', '/admin/secrets'],
+    ['DELETE', '/admin/secrets/a/b'],
+    ['DELETE', '/admin/Secrets/db'],
+    ['DELETE', '/admin/secrets/%2E%2E/packages/demo'],
+    ['PUT', '/admin/secrets/db'],
+    ['PATCH', '/admin/users/anna'],
+    ['HEAD', '/admin/me'],
+    ['OPTIONS', '/admin/me'],
+  ])('refuses %s %s, which the table does not name, with 405', (method, url) => {
+    expect(forward(method, url, page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 405, code: 'method-not-allowed' }) });
+  });
+
+  // Paths near /admin/workbench go to the node, as every other path under /admin does
+  it.each([
+    ['/admin/workbenchx', 'http://127.0.0.1:8081/admin/workbenchx'],
+    ['/admin/work/../workbench/x', 'http://127.0.0.1:8081/admin/workbench/x'],
+    ['/admin/work/%2e%2e/workbench/x', 'http://127.0.0.1:8081/admin/workbench/x'],
+    ['/admin/work/%2E%2E/workbench', 'http://127.0.0.1:8081/admin/workbench'],
+    ['/admin/workbench%78', 'http://127.0.0.1:8081/admin/workbench%78'],
+    ['/admin/%77orkbench/x', 'http://127.0.0.1:8081/admin/%77orkbench/x'],
+  ])('sends GET and POST of %s to the node at %s', (url, sent) => {
+    for (const method of ['GET', 'POST']) expect(forward(method, url, page, { origins, target })).toMatchObject({ url: new URL(sent), max: method === 'GET' ? 0 : 64 * KiB });
   });
 
   it('refuses a segment that does not decode', () => {
-    expect(forward('/admin/%E0%A4%A', page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 400 }) });
+    expect(forward('GET', '/admin/%E0%A4%A', page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 400 }) });
   });
 });
 
@@ -267,13 +333,18 @@ describe('adminProxy', () => {
     expect(target.seen).toHaveLength(0);
   });
 
-  it('answers 405 to a method other than GET and POST', async () => {
+  it('answers 405 to a method and route its table does not name, and passes DELETE of a secret without a body', async () => {
     const target = await node();
     const base = await proxy(target.url);
     const refused = await send(base, 'DELETE', '/admin/packages/demo', browser);
     expect(refused.status).toBe(405);
     expect(JSON.parse(refused.body)).toEqual({ error: expect.any(String), code: 'method-not-allowed', values: {} });
     expect(target.seen).toHaveLength(0);
+    const deleted = await send(base, 'DELETE', '/admin/secrets/db?confirm=db', { ...browser, 'content-type': 'application/json', 'content-length': '7' }, '{"x":1}');
+    expect(deleted.status).toBe(202);
+    expect(target.seen.map(({ method, url, headers }) => [method, url, headers?.['content-length'], headers?.['content-type']])).toEqual([
+      ['DELETE', '/admin/secrets/db?confirm=db', undefined, undefined],
+    ]);
   });
 
   describe('over HTTPS', () => {
@@ -378,7 +449,7 @@ describe('adminProxy', () => {
     expect((await send(base, 'GET', '/src/main.tsx', browser)).body).toBe('next');
     expect(target.seen).toHaveLength(0);
   });
-  it('passes a JSON body of a POST on, up to 64 KiB, and a POST without a body without a Content-Type', async () => {
+  it('passes a JSON body of a POST on, up to the node\'s limit of its route, and a POST without a body without a Content-Type', async () => {
     const bodies: { type?: string; body: string }[] = [];
     const url = await listen(
       createServer((req, res) => {
@@ -394,20 +465,24 @@ describe('adminProxy', () => {
     const json = { ...browser, 'content-type': 'application/json' };
     expect((await send(base, 'POST', '/admin/users', json, '{"name":"anna"}')).status).toBe(200);
     expect((await send(base, 'POST', '/admin/dlq/m-1/retry', browser)).status).toBe(200);
-    expect((await send(base, 'POST', '/admin/users', json, Buffer.alloc(PROXY_BODY_MAX_BYTES, 0x20))).status).toBe(200);
+    expect((await send(base, 'POST', '/admin/secrets', json, Buffer.alloc(PROXY_BODY_MAX_BYTES, 0x20))).status).toBe(200);
     expect(bodies.slice(0, 2)).toEqual([{ type: 'application/json', body: '{"name":"anna"}' }, { type: undefined, body: '' }]);
-    const tooLarge = await send(base, 'POST', '/admin/users', json, Buffer.alloc(PROXY_BODY_MAX_BYTES + 1, 0x20));
+    const tooLarge = await send(base, 'POST', '/admin/secrets', json, Buffer.alloc(PROXY_BODY_MAX_BYTES + 1, 0x20));
     expect(tooLarge.status).toBe(413);
     expect(JSON.parse(tooLarge.body)).toMatchObject({ code: 'too-large', values: { max: PROXY_BODY_MAX_BYTES } });
+    expect((await send(base, 'POST', '/admin/users', json, Buffer.alloc(4096, 0x20))).status).toBe(200);
+    const usersTooLarge = await send(base, 'POST', '/admin/users', json, Buffer.alloc(4097, 0x20));
+    expect(usersTooLarge.status).toBe(413);
+    expect(JSON.parse(usersTooLarge.body)).toMatchObject({ code: 'too-large', values: { max: 4096 } });
     const text = await send(base, 'POST', '/admin/users', { ...browser, 'content-type': 'text/plain' }, 'name=anna');
     expect(text.status).toBe(415);
     expect(JSON.parse(text.body)).toMatchObject({ code: 'unsupported-media-type', values: {} });
-    expect(bodies).toHaveLength(3);
+    expect(bodies).toHaveLength(4);
     expect((await send(base, 'POST', '/admin/config/import?check=true', json, Buffer.alloc(IMPORT_BODY_MAX_BYTES, 0x20))).status).toBe(200);
     const importTooLarge = await send(base, 'POST', '/admin/config/import', json, Buffer.alloc(IMPORT_BODY_MAX_BYTES + 1, 0x20));
     expect(importTooLarge.status).toBe(413);
     expect(JSON.parse(importTooLarge.body)).toMatchObject({ code: 'too-large', values: { max: IMPORT_BODY_MAX_BYTES } });
-    expect(bodies).toHaveLength(4);
+    expect(bodies).toHaveLength(5);
   });
 
   it('passes Retry-After and WWW-Authenticate back', async () => {
