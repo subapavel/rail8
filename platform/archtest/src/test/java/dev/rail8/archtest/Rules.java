@@ -291,6 +291,34 @@ final class Rules {
 
     static final ArchRule THE_COPIES_CACHE_NAMES_NOTHING_OF_THE_MESSAGE_PATH = namesNothingOfTheMessagePath(COPIES_CACHE);
 
+    static final ArchRule ONLY_THE_NODE_AND_THE_ADMIN_SERVER_NAME_THE_COPIES = noClasses().that().resideInAPackage("dev.rail8..")
+            .and().resideOutsideOfPackages(COPIES, "dev.rail8.runtime.node..", "dev.rail8.runtime.admin..")
+            .should().dependOnClassesThat().resideInAPackage(COPIES)
+            .because("the working copies sit beside a message's path, on their own pool and threads: the node starts and stops them, "
+                    + "the admin API serves them, and no class a message passes through reaches them");
+
+    /** The classes of the rail8 platform the working copies may name, each with the classes nested in it. */
+    private static final List<String> COPIES_NAME = List.of(COPIES_CACHE, "dev.rail8.runtime.git.GitFailure", "dev.rail8.runtime.git.GitSettings",
+            "dev.rail8.runtime.access.Action", "dev.rail8.runtime.access.Caller", "dev.rail8.runtime.access.PackageRef",
+            "dev.rail8.runtime.refusal.RefusalCode", "dev.rail8.runtime.pg.PgTx", "dev.rail8.runtime.secret.SecretStore", "dev.rail8.api.Timer",
+            "dev.rail8.core.audit.Actor");
+
+    /**
+     * The classes whose names match {@code classNames} name only the JDK, Vert.x's core and its Postgres client, the working
+     * copies' own package, and of the platform their cache, the git settings and failure, the caller and its actions, the refusal
+     * codes, a Postgres transaction, the secret store, the timer and the audit's actor.
+     */
+    static ArchRule theCopiesNameNothingOfTheMessagePath(String classNames) {
+        DescribedPredicate<JavaClass> platform = describe("the copies' own package and " + COPIES_NAME, c -> resideInAPackage(COPIES).test(c)
+                || COPIES_NAME.stream().anyMatch(name -> c.getName().matches(withNested(name))));
+        return classes().that().haveNameMatching(classNames)
+                .should().onlyDependOnClassesThat(JDK.or(resideInAnyPackage("io.vertx.core..", "io.vertx.sqlclient..", "io.vertx.pgclient..")).or(platform))
+                .because("the working copies read nothing of a node's message work and no object of the deploy's cache")
+                .allowEmptyShould(false);
+    }
+
+    static final ArchRule THE_COPIES_NAME_NOTHING_OF_THE_MESSAGE_PATH = theCopiesNameNothingOfTheMessagePath("dev\\.rail8\\.runtime\\.copies\\..*");
+
     static final ArchRule NO_CYCLES = slices().matching("dev.rail8.(*)..").should().beFreeOfCycles()
             .because("a cycle between modules would break the dependency direction");
 

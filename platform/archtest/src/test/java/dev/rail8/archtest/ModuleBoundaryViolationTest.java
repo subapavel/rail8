@@ -123,6 +123,18 @@ class ModuleBoundaryViolationTest {
         assertFails(rule, "dev.rail8.api.Envelope");
         assertFails(rule, Rules.DEPLOY_CACHE);
     }
+    @Test void aClassOutsideTheNodeAndTheAdminServerNamingTheCopiesIsCaught() {
+        assertFails(Rules.ONLY_THE_NODE_AND_THE_ADMIN_SERVER_NAME_THE_COPIES, "RuntimeNamesTheCopies");
+    }
+    @Test void theCopiesNamingTheMessagePathOrTheDeploysCacheIsCaught() {
+        ArchRule rule = Rules.theCopiesNameNothingOfTheMessagePath(java.util.regex.Pattern.quote(
+                dev.rail8.runtime.violation.CopiesNameTheMessagePath.class.getName()));
+        assertFails(rule, "dev.rail8.api.Envelope");
+        assertFails(rule, "dev.rail8.runtime.store.PgMessageStore");
+        assertFails(rule, Rules.DEPLOY_CACHE);
+        AssertionError e = assertThrows(AssertionError.class, () -> rule.check(fixtures));
+        assertFalse(e.getMessage().contains("CopiesNameTheMessagePath.allowed()"), "the copies may name their caller:\n" + e.getMessage());
+    }
     @Test void coreUsingJGitIsCaught() { assertFails(Rules.ONLY_RUNTIME_TOUCHES_JGIT, "CoreUsesJGit"); }
     @Test void cliUsingJGitIsCaught() { assertFails(Rules.ONLY_RUNTIME_TOUCHES_JGIT, "CliUsesJGit"); }
     @Test void runtimeUsingJGitIsAllowed() {

@@ -79,6 +79,11 @@ class ModuleBoundaryTest {
         Rules.ONLY_THE_COPIES_NAME_THEIR_CACHE.check(tree);
         Rules.THE_COPIES_CACHE_NAMES_NOTHING_OF_THE_MESSAGE_PATH.check(tree);
     }
+    @Test void onlyTheNodeAndTheAdminServerNameTheCopiesAndTheyNameNothingOfTheMessagePath() {
+        assertTrue(tree.contain("dev.rail8.runtime.copies.Copies"), "the rules check the copies, not an empty set");
+        Rules.ONLY_THE_NODE_AND_THE_ADMIN_SERVER_NAME_THE_COPIES.check(tree);
+        Rules.THE_COPIES_NAME_NOTHING_OF_THE_MESSAGE_PATH.check(tree);
+    }
     @Test void rail8PackagesAreFreeOfCycles() { Rules.NO_CYCLES.check(tree); }
     @Test void noRuntimeClassNamesAComponentOrStep() { Rules.RUNTIME_NAMES_NO_COMPONENT_OR_STEP.check(tree); }
     @Test void theCliNamesNoComponentOrStepButTheMockAndTheHttpAdapter() { Rules.CLI_NAMES_NO_COMPONENT_OR_STEP.check(tree); }
