@@ -97,11 +97,11 @@ class ComposeStackTest {
         }
     }
 
+    /** ClickHouse starts with the stack and the node ships message history to it, yet nothing waits for it: the node runs without it. */
     @Test
-    void clickhouseOnlyUnderTheHistoryProfile() throws IOException {
-        JsonNode profiles = service("clickhouse").path("profiles");
-        assertTrue(profiles.isArray() && profiles.size() == 1 && "history".equals(profiles.get(0).asText()),
-                "clickhouse is under profiles: [history], was " + profiles);
+    void clickhouseStartsWithTheStackAndNoServiceWaitsForIt() throws IOException {
+        assertFalse(service("clickhouse").has("profiles"), "clickhouse is under no profile, was " + service("clickhouse").path("profiles"));
+        assertEquals("http://clickhouse:8123/rail8", environment(service("rail8")).get("RAIL8_CLICKHOUSE_URL"), "the node's feed ships to it");
         for (var it = services().fields(); it.hasNext(); ) {
             var e = it.next();
             if (e.getKey().equals("clickhouse")) continue;
@@ -135,13 +135,13 @@ class ComposeStackTest {
     }
 
     @Test
-    void theDefaultUpStartsNeitherKafkaNorClickhouse() throws IOException {
+    void theDefaultUpStartsEverythingButKafkaAndTheDeployOneShot() throws IOException {
         Set<String> unprofiled = new java.util.TreeSet<>();
         services().fields().forEachRemaining(e -> {
             if (!e.getValue().has("profiles")) unprofiled.add(e.getKey());
         });
-        assertEquals(new java.util.TreeSet<>(Set.of("postgres", "valkey", "sftp-keys", "sftp", "netns", "rail8", "echo")),
-                unprofiled, "a plain `docker compose up` starts exactly these: everything but kafka, clickhouse and the deploy one-shot");
+        assertEquals(new java.util.TreeSet<>(Set.of("postgres", "valkey", "sftp-keys", "sftp", "netns", "rail8", "echo", "clickhouse")),
+                unprofiled, "a plain `docker compose up` starts exactly these: everything but kafka and the deploy one-shot");
     }
 
     @Test
