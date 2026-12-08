@@ -112,7 +112,7 @@ class NodeFeedIT {
         HttpServer server = vertx.createHttpServer().requestHandler(req -> req.body().onSuccess(b -> {
             String body = b.toString(StandardCharsets.UTF_8);
             saw.add(new Request(req.query() == null ? "" : req.query(), body));
-            if (answers) req.response().end(body.startsWith("select max(version)") ? "0\n" : "");
+            if (answers) req.response().end(body.startsWith("select max(") ? "0\n" : "");
         })).listen(0, "127.0.0.1").await();
         servers.add(server);
         return server;

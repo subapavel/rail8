@@ -1,6 +1,7 @@
 package dev.rail8.runtime.feed;
 
 import dev.rail8.runtime.db.Migrations;
+import dev.rail8.runtime.time.VertxTimer;
 import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeTimer;
 import dev.rail8.testkit.SharedPostgres;
@@ -94,7 +95,7 @@ class FeedClickHouseIT {
 
     HttpFeedTarget target(String user, String password) {
         URI url = URI.create("http://" + clickhouse.getHost() + ":" + clickhouse.getMappedPort(8123) + "/" + database);
-        HttpFeedTarget t = new HttpFeedTarget(vertx, new FeedConfig(url, user, password, Optional.empty(), FeedOptions.DEFAULTS), 1);
+        HttpFeedTarget t = new HttpFeedTarget(vertx, new FeedConfig(url, user, password, Optional.empty(), FeedOptions.DEFAULTS), 1, new VertxTimer(vertx));
         closing.add(t);
         return t;
     }

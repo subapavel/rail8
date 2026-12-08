@@ -54,13 +54,27 @@ class NodeConfigFeedTest {
         with(env, "RAIL8_FEED_TIMEOUT", "PT2M");
         with(env, "RAIL8_FEED_LAG_WARN", "PT5M");
         with(env, "RAIL8_FEED_CATCH_UP", "20000");
+        with(env, "RAIL8_HISTORY_MAX_AGE", "P90D");
         FeedConfig set = NodeConfig.from(env).feed().orElseThrow();
         FeedOptions d = FeedOptions.DEFAULTS;
         assertEquals(new FeedConfig(URI.create("https://history.example.com:8443/rail8_history"), "rail8", PASSWORD,
                 Optional.of(Path.of("/etc/rail8/clickhouse-ca.pem")),
-                new FeedOptions(Duration.ofSeconds(1), d.lease(), Duration.ofMinutes(2), Duration.ofMinutes(5), d.gapMax(), 20_000)), set);
+                new FeedOptions(Duration.ofSeconds(1), d.lease(), Duration.ofMinutes(2), Duration.ofMinutes(5), d.gapMax(), 20_000, Duration.ofDays(90))), set);
         assertFalse(set.toString().contains(PASSWORD), set.toString());
         assertFalse(NodeConfig.from(env).toString().contains(PASSWORD), "the node's configuration does not show it either");
+    }
+
+    /** ClickHouse holds the history after Postgres let it go: a history kept shorter than Postgres's messages is refused. */
+    @Test
+    void aHistoryShorterThanTheMessagesRetentionIsRefused() {
+        Map<String, String> env = with(minimal(), "RAIL8_CLICKHOUSE_URL", "http://clickhouse:8123/rail8");
+        with(env, "RAIL8_RETENTION_MAX_AGE", "P40D");
+        IllegalArgumentException e = refused(env);
+        assertTrue(e.getMessage().contains("RAIL8_HISTORY_MAX_AGE") && e.getMessage().contains("RAIL8_RETENTION_MAX_AGE"), e.getMessage());
+        with(env, "RAIL8_HISTORY_MAX_AGE", "P40D");
+        assertEquals(Duration.ofDays(40), NodeConfig.from(env).feed().orElseThrow().options().historyMaxAge());
+        assertEquals(Optional.empty(), NodeConfig.from(with(with(minimal(), "RAIL8_RETENTION_MAX_AGE", "P40D"), "RAIL8_HISTORY_MAX_AGE", "P2D")).feed(),
+                "without ClickHouse the key is not read");
     }
 
     @ParameterizedTest
@@ -76,7 +90,8 @@ class NodeConfigFeedTest {
     @ParameterizedTest
     @CsvSource({"RAIL8_FEED_INTERVAL, PT0.01S", "RAIL8_FEED_INTERVAL, PT11S", "RAIL8_FEED_TIMEOUT, PT0.5S", "RAIL8_FEED_TIMEOUT, PT11M",
             "RAIL8_FEED_LAG_WARN, PT0.5S", "RAIL8_FEED_LAG_WARN, P2D", "RAIL8_FEED_INTERVAL, soon",
-            "RAIL8_FEED_CATCH_UP, 999", "RAIL8_FEED_CATCH_UP, 1000001", "RAIL8_FEED_CATCH_UP, fast"})
+            "RAIL8_FEED_CATCH_UP, 999", "RAIL8_FEED_CATCH_UP, 1000001", "RAIL8_FEED_CATCH_UP, fast",
+            "RAIL8_HISTORY_MAX_AGE, PT23H", "RAIL8_HISTORY_MAX_AGE, P3661D", "RAIL8_HISTORY_MAX_AGE, long"})
     void aValueOutsideItsRangeIsRefusedNamingItsKey(String key, String value) {
         IllegalArgumentException e = refused(with(with(minimal(), "RAIL8_CLICKHOUSE_URL", "http://clickhouse:8123/rail8"), key, value));
         assertTrue(e.getMessage().contains(key), e.getMessage());
