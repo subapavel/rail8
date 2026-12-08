@@ -361,7 +361,15 @@ public final class Feed {
         }
         if (st.undoAt() != null) {
             if (!st.waited()) return Outcome.IDLE;
-            target.apply(s.undo().stream().map(u -> u.replace("{shipped}", Long.toString(st.shipped()))).toList()).await();
+            for (String undo : s.undo()) {
+                // each statement under a lease just renewed: a node that lost the lease while a mutation ran sends no further one
+                // after another node has finished the undo and shipped again
+                State now = lease(s);
+                if (now == null || now.undoAt() == null || !now.undoAt().isEqual(st.undoAt()) || now.shipped() != st.shipped()) {
+                    return Outcome.LOST;
+                }
+                target.apply(List.of(undo.replace("{shipped}", Long.toString(st.shipped())))).await();
+            }
             if (!update(s, "undo_at = null, error = null, error_at = null", "undo_at = $3 and shipped = $4", st.undoAt(), st.shipped())) {
                 return Outcome.LOST;
             }
@@ -411,13 +419,13 @@ public final class Feed {
             do {
                 part = read(s, partRange(s, from != null), from == null ? Tuple.of(batch.hi()) : Tuple.of(batch.hi(), from), null);
                 if (part.count() == 0) break;
-                NotSent no = send(s, origin, token + ":" + md5(part.keys().getFirst()) + ":" + md5(part.lastKey()), part.rows());
+                NotSent no = send(s, st, origin, token + ":" + md5(part.keys().getFirst()) + ":" + md5(part.lastKey()), part.rows());
                 if (no != null) return no.refusal() == null ? no.outcome() : refusedTransaction(s, batch.hi(), part, no.refusal());
                 orphans += part.orphans();
                 from = part.lastKey();
             } while (part.more());
         } else if (batch.count() > 0) {
-            NotSent no = send(s, origin, token, batch.rows());
+            NotSent no = send(s, st, origin, token, batch.rows());
             if (no != null) return no.refusal() == null ? no.outcome() : refused(s, shipped, batch, no.refusal());
         }
         if (!update(s, "shipped = $4, pending = null, shipped_at = now(), error = null, error_at = null, orphans = orphans + $5,"
@@ -476,7 +484,7 @@ public final class Feed {
             return update(s, "backfill_key = $3, backfill_pending = null", "backfill_pending = $3", planned) ? Outcome.FULL : Outcome.LOST;
         }
         String token = s.name() + ":" + origin + ":" + st.epoch() + ":b:" + md5(from == null ? "" : from) + ":" + md5(planned);
-        NotSent no = send(s, origin, token, batch.rows());
+        NotSent no = send(s, st, origin, token, batch.rows());
         if (no != null) {
             if (no.refusal() == null) return no.outcome();
             if (batch.count() == 1) {
@@ -659,12 +667,13 @@ public final class Feed {
 
     /**
      * Inserts {@code rows} under {@code token}, after renewing the lease and reading the origin again: nothing is sent without the
-     * lease and with an origin other than {@code origin}, or while an undo waits. Null when the rows went. A failure other than a
+     * lease, with an origin other than {@code origin}, in an epoch other than the round's {@code st}, or while an undo waits. Null when the rows went. A failure other than a
      * refusal of the rows is written to {@code error}; a refusal is the caller's to handle.
      */
-    private NotSent send(FeedStream s, String origin, String token, Buffer rows) {
+    private NotSent send(FeedStream s, State round, String origin, String token, Buffer rows) {
         State st = lease(s);
-        if (st == null || st.undoAt() != null || !origin.equals(st.origin()) || !origin.equals(where().origin())) {
+        if (st == null || st.undoAt() != null || !round.epoch().equals(st.epoch()) || !origin.equals(st.origin())
+                || !origin.equals(where().origin())) {
             return new NotSent(Outcome.LOST, null);
         }
         try {

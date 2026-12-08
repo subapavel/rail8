@@ -52,7 +52,7 @@
   "audit.detail.failures": "{failures, plural, one {# Fehlversuch} other {# Fehlversuche}} in Folge.",
   "audit.detail.feedRebuild": "Alles, was die Datenbank hält, wird erneut an ClickHouse gesendet.",
   "audit.detail.feedRenumber": "Nach einer Wiederherstellung in einen neuen Cluster neu nummeriert: alles wird erneut an ClickHouse gesendet.",
-  "audit.detail.feedSkip": "{rows} von ClickHouse abgelehnte Zeilen fehlen in der Historie endgültig.",
+  "audit.detail.feedSkip": "{rows, plural, one {# von ClickHouse abgelehnte Zeile fehlt} other {# von ClickHouse abgelehnte Zeilen fehlen}} in der Historie endgültig.",
   "audit.detail.firstPassword": "Mit einem Erstpasswort.",
   "audit.detail.flow": "Flow {flow}.",
   "audit.detail.fromEnvironment": "Aus der Umgebung von {node}.",

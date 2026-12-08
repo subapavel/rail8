@@ -44,7 +44,8 @@
 # `feed` (needs Docker and Postgres): the http `ack` at c=64 with its node's feed of message history in five states, in
 # BENCH_FEED_ROUNDS (3) rounds, each round starting one state later so none always runs first: node-feed-off-c64-<round> without
 # ClickHouse; node-feed-healthy-c64-<round> shipping to clickhouse/clickhouse-server:25.8.33.6 started with `docker run` on
-# 127.0.0.1:BENCH_CH_PORT (18123) with a database rail8; node-feed-refused-c64-<round> to a port nothing listens on;
+# 127.0.0.1:BENCH_CH_PORT (18123) with a database rail8, emptied before each run that ships; node-feed-refused-c64-<round> to a
+# port nothing listens on;
 # node-feed-silent-c64-<round> to a listener that takes each connection and never answers (RAIL8_FEED_TIMEOUT PT30S, the default);
 # node-feed-waiting-c64-<round> to the healthy ClickHouse with BENCH_FEED_WAITING (2000000) rows of history waiting when the node
 # starts, its record's feedDrainSeconds the time they took to ship (null: not within 5 minutes). RAIL8_FEED_CATCH_UP, when set,
@@ -153,15 +154,23 @@ while True: threading.Thread(target=hold, args=(s.accept()[0],), daemon=True).st
   unset RAIL8_CLICKHOUSE_URL BENCH_FEED_WAITING
   export RAIL8_CLICKHOUSE_USER=rail8 RAIL8_CLICKHOUSE_PASSWORD="$password"
   local rounds="${BENCH_FEED_ROUNDS:-3}" states=(off healthy refused silent waiting) round shift state
+  # each run that ships starts from an empty history in ClickHouse, as it starts from empty tables in Postgres: rows left from the run
+  # before would hold transaction ids above what the new run's feed shipped, which the feed takes for a database restored to an
+  # earlier state and removes before it ships
+  empty_history() {
+    curl -sf -u "rail8:$password" "http://127.0.0.1:$port/" --data-binary 'drop database if exists rail8 sync' > /dev/null &&
+      curl -sf -u "rail8:$password" "http://127.0.0.1:$port/" --data-binary 'create database rail8' > /dev/null ||
+      { echo "ClickHouse on port $port did not empty the database rail8" >&2; exit 5; }
+  }
   for round in $(seq "$rounds"); do
     for shift in 0 1 2 3 4; do
       state="${states[$(( (round - 1 + shift) % 5 ))]}"
       case "$state" in
         off) run_node "node-feed-off-c64-$round" --scenario ack --concurrency 64 ;;
-        healthy) RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$port/rail8" run_node "node-feed-healthy-c64-$round" --scenario ack --concurrency 64 ;;
+        healthy) empty_history; RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$port/rail8" run_node "node-feed-healthy-c64-$round" --scenario ack --concurrency 64 ;;
         refused) RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$refused/rail8" run_node "node-feed-refused-c64-$round" --scenario ack --concurrency 64 ;;
         silent) RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$silent/rail8" run_node "node-feed-silent-c64-$round" --scenario ack --concurrency 64 ;;
-        waiting) RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$port/rail8" BENCH_FEED_WAITING="$waiting" \
+        waiting) empty_history; RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$port/rail8" BENCH_FEED_WAITING="$waiting" \
           run_node "node-feed-waiting-c64-$round" --scenario ack --concurrency 64 ;;
       esac
     done
