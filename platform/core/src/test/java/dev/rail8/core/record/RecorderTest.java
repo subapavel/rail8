@@ -79,9 +79,22 @@ class RecorderTest {
                 .build(FlowDefinition.from(flow(recording, List.of(steps))), java.nio.file.Path.of(""));
     }
 
-    static Map<String, Object> step(String type, String name) { return Map.of("type", type, "id", TestIds.next(), "name", name); }
+    static Map<String, Object> step(String type, String name) { return Map.of("type", type, "id", TestIds.named(name), "name", name); }
 
     Envelope in() { return rt.ingress("f", Headers.empty().with("x", "1"), Buffer.buffer("<in/>")); }
+
+    @Test
+    void aRowNamesItsStepByThePathOfIdsAndTheArrivalByNone() {
+        Map<String, Object> doc = new java.util.HashMap<>(flow(Map.of("level", "all"), List.of(
+                Map.of("type", "mark", "id", "k3f9x2", "name", "Set headers"),
+                Map.of("type", "process", "id", "m8q1ab", "name", "Enrich", "process", "enrich"))));
+        doc.put("processes", Map.of("enrich", Map.of("steps", List.of(Map.of("type", "mark", "id", "q81mzc", "name", "Add region")))));
+        Envelope in = in();
+        new FlowBuilder(rt.runtime(), factories, List.of(), Map.<String, EndpointConfig>of()).recording(store, meter)
+                .build(FlowDefinition.from(doc), java.nio.file.Path.of("")).apply(in);
+        assertEquals(List.of("", "k3f9x2", "m8q1ab/q81mzc"), store.timeline(in.id()).await().stream().map(Snapshot::stepPath).toList(),
+                "the arrival has no path; a step its id; a step of a process the call's id and its own");
+    }
 
     @Test
     void everyStepLeavesASnapshotWithIngressAsStepZero() {
@@ -89,7 +102,7 @@ class RecorderTest {
         Envelope out = build(Map.of("level", "all"), step("mark", "a"), step("rebody", "b")).apply(in);
         List<Snapshot> t = store.timeline(in.id()).await();
         assertEquals(List.of(0, 1, 2), t.stream().map(Snapshot::step).toList());
-        assertEquals(List.of("ingress", "a", "b"), t.stream().map(Snapshot::stepName).toList());
+        assertEquals(List.of("ingress", "a", "b"), t.stream().map(TestIds::names).toList());
         assertTrue(t.stream().allMatch(s -> s.outcome() == Snapshot.Outcome.OK && s.error().isEmpty() && s.flow().equals("f")));
         Snapshot ingress = t.get(0);
         assertEquals(0, ingress.wallNanos(), "ingress is identity: nothing to time");
@@ -118,7 +131,7 @@ class RecorderTest {
         Envelope in = in();
         Envelope back = build(Map.of("level", "all"), step("mark", "a"), step("drop", "f"), step("mark", "never")).apply(in);
         List<Snapshot> t = store.timeline(in.id()).await();
-        assertEquals(List.of("ingress", "a", "f"), t.stream().map(Snapshot::stepName).toList(), "nothing after the filter");
+        assertEquals(List.of("ingress", "a", "f"), t.stream().map(TestIds::names).toList(), "nothing after the filter");
         assertEquals(Snapshot.Outcome.FILTERED, t.get(2).outcome());
         assertEquals(2, t.get(2).step(), "the filter's own number even though it handed back step 1's envelope");
         assertEquals(1, back.step());
@@ -126,7 +139,7 @@ class RecorderTest {
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> build(Map.of("level", "all"), step("mark", "a"), step("boom", "x")).apply(in2));
         assertEquals("boom at x", e.getMessage());
         List<Snapshot> t2 = store.timeline(in2.id()).await();
-        assertEquals(List.of("ingress", "a", "x"), t2.stream().map(Snapshot::stepName).toList());
+        assertEquals(List.of("ingress", "a", "x"), t2.stream().map(TestIds::names).toList());
         assertEquals(Snapshot.Outcome.FAILED, t2.get(2).outcome());
         assertTrue(t2.get(2).error().orElseThrow().contains("boom at x"));
         assertEquals("yes", t2.get(2).headers().get("seen-a"), "the failed step's snapshot shows what it was given");
@@ -184,7 +197,7 @@ class RecorderTest {
         new FlowBuilder(rt.runtime(), all, List.of(), Map.<String, EndpointConfig>of()).recording(store, meter)
                 .build(FlowDefinition.from(flow(Map.of("level", "all"), List.of(step("twice", "split")))), java.nio.file.Path.of("")).apply(in);
         List<Snapshot> t = store.timeline(in.id()).await();
-        assertEquals(List.of("ingress", "split"), t.stream().map(Snapshot::stepName).toList(), "one row for the step, not one per hand-on");
+        assertEquals(List.of("ingress", "split"), t.stream().map(TestIds::names).toList(), "one row for the step, not one per hand-on");
         assertEquals("1", t.get(1).headers().get("child"), "the first envelope handed on");
         Envelope filtered = in();
         build(Map.of("level", "errors"), step("drop", "f")).apply(filtered);
@@ -239,7 +252,7 @@ class RecorderTest {
     /** A meter that always has a reading: what step 0 records cannot come from a meter without one. */
     static final Meter READING = () -> 5_000;
 
-    static List<String> names(List<Snapshot> t) { return t.stream().map(Snapshot::stepName).toList(); }
+    static List<String> names(List<Snapshot> t) { return t.stream().map(TestIds::names).toList(); }
 
     @Test
     void startSnapshotRecordsCpuUnknownEvenWithAReadingMeter() {
@@ -274,7 +287,7 @@ class RecorderTest {
         Pipeline.of(List.of(recorder.start(RecordingPolicy.DEFAULT, "restart-at-b"), b)).apply(atOne);
 
         List<Snapshot> t = store.timeline(in.id()).await();
-        assertEquals(List.of("restart-at-b", "b"), names(t), "the timeline starts with the row under the name start was given");
+        assertEquals(List.of("restart-at-b", "a00001"), t.stream().map(Snapshot::stepPath).toList(), "the timeline starts with the row under the path start was given");
         assertEquals(List.of(1, 2), t.stream().map(Snapshot::step).toList(), "the start row at the envelope's own step, 1, not 0");
         assertEquals(Snapshot.CPU_UNKNOWN, t.get(0).cpuNanos(), "the start row times nothing: its CPU is unknown, never 0 (F-21)");
         assertEquals(0, t.get(0).wallNanos(), "and its wall stays 0, though the step after it took 5 ms");
@@ -303,7 +316,7 @@ class RecorderTest {
             Exception escaped = assertThrows(Exception.class, () -> p.apply(in));
             assertSame(c.getValue(), escaped, c.getKey() + ": the failure goes on unchanged");
             List<Snapshot> t = store.timeline(in.id()).await();
-            assertEquals(List.of("ingress", "a", "x"), t.stream().map(Snapshot::stepName).toList(), c.getKey() + ": a checked failure leaves the step's row like any other");
+            assertEquals(List.of("ingress", "a", "x"), t.stream().map(TestIds::names).toList(), c.getKey() + ": a checked failure leaves the step's row like any other");
             assertEquals(Snapshot.Outcome.FAILED, t.get(2).outcome(), c.getKey());
             String error = t.get(2).error().orElse("");
             assertTrue(error.contains(c.getValue().getClass().getSimpleName()) && error.contains(c.getValue().getMessage()), c.getKey() + ": the row says what failed: " + error);
@@ -382,7 +395,7 @@ class RecorderTest {
 
         /** The outcomes of every row handed to the store for {@code messageId} at {@code stepName}, in call order. */
         synchronized List<Snapshot.Outcome> handed(String messageId, String stepName) {
-            return handed.stream().filter(s -> s.messageId().equals(messageId) && s.stepName().equals(stepName)).map(Snapshot::outcome).toList();
+            return handed.stream().filter(s -> s.messageId().equals(messageId) && TestIds.names(s).equals(stepName)).map(Snapshot::outcome).toList();
         }
 
         @Override public Future<Void> record(Snapshot s) {

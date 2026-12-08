@@ -89,7 +89,7 @@ class FlowBuilderContextTest {
     }
 
     static Map<String, Object> step(String type, String name) {
-        return Map.of("type", type, "id", TestIds.next(), "name", name);
+        return Map.of("type", type, "id", TestIds.named(name), "name", name);
     }
 
     /** A flow {@code id} in {@code mode}; {@code timeout} is its {@code delivery.timeout}, none when null. */

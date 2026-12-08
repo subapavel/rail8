@@ -13,7 +13,9 @@ import java.util.OptionalLong;
  * connection of a system it reaches through, by key, when the adapter connects in that direction, and the settings in the flow,
  * each literal.
  *
- * @param step          the send step's name; {@link #SENDER} for the sender
+ * @param step          the send step's path, the ids from the outermost call of a local process to it joined by {@code /};
+ *                      {@link #SENDER} for the sender
+ * @param name          the send step's labels as people read them ({@code StepConfig.label()}); {@link #SENDER} for the sender
  * @param adapter       the adapter's type, the scheme its component serves
  * @param connection    the connection key, {@code <system key>/<connection>}; empty for an adapter that reaches no connection
  *                      in {@code direction}, such as {@code http} receiving or {@code direct}
@@ -24,7 +26,7 @@ import java.util.OptionalLong;
  *                      a send step
  * @since 0.4
  */
-public record AdapterUse(String step, String adapter, Optional<String> connection, Direction direction, Map<String, Object> settings,
+public record AdapterUse(String step, String name, String adapter, Optional<String> connection, Direction direction, Map<String, Object> settings,
                          OptionalLong maxReplyBytes, Optional<Schedule> schedule) {
 
     /** The step a sender is named as where a step is named: its uses, its problems. */
@@ -32,6 +34,7 @@ public record AdapterUse(String step, String adapter, Optional<String> connectio
 
     public AdapterUse {
         Objects.requireNonNull(step, "step");
+        Objects.requireNonNull(name, "name");
         Objects.requireNonNull(adapter, "adapter");
         Objects.requireNonNull(connection, "connection");
         Objects.requireNonNull(direction, "direction");
@@ -42,6 +45,6 @@ public record AdapterUse(String step, String adapter, Optional<String> connectio
 
     /** How a problem names it: {@code from}, or {@code step '<name>'}. */
     public String label() {
-        return direction == Direction.IN ? SENDER : "step '" + step + "'";
+        return direction == Direction.IN ? SENDER : "step '" + name + "'";
     }
 }

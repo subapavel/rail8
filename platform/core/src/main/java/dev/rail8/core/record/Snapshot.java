@@ -14,7 +14,7 @@ import java.util.Optional;
 
 /**
  * What a step left behind: the envelope as the step handed it on — or as the step was given it
- * when it failed — with the step's number and name, outcome, timing and the body by reference. Never the bytes.
+ * when it failed — with the step's number and path, outcome, timing and the body by reference. Never the bytes.
  *
  * <p>A row is keyed by (message, step, attempt): each attempt of a rerun under the same id keeps its own rows.
  *
@@ -23,7 +23,8 @@ import java.util.Optional;
  * @param step the step's number (ingress is 0)
  * @param attempt the run of the message this row belongs to, at least 1: a first run's is 1, a rerun's its {@link Envelope#ATTEMPT};
  *                a stored row's is its column's, whatever its props say
- * @param stepName the step's name ({@code ingress} for 0)
+ * @param stepPath the step's path: the ids from the outermost call of a local process to the step, joined by {@code /}; empty
+ *                 for the arrival (step 0). A row recorded before steps had ids holds the step's name of that time
  * @param outcome how the step ended
  * @param error the failure, present iff {@link Outcome#FAILED}
  * @param startedAt when the step started, on the runtime's clock
@@ -41,7 +42,7 @@ import java.util.Optional;
  *               row that did not fail
  * @since 0.1
  */
-public record Snapshot(String messageId, String flow, int step, int attempt, String stepName, Outcome outcome, Optional<String> error, Instant startedAt,
+public record Snapshot(String messageId, String flow, int step, int attempt, String stepPath, Outcome outcome, Optional<String> error, Instant startedAt,
                        long wallNanos, long cpuNanos, Headers headers, Props props, Keys keys, Hash bodyHash, long bodySize,
                        Optional<BlobKey> bodyKey, Map<String, String> versions, StepLog log, Map<String, Object> phrase) {
 
@@ -54,7 +55,7 @@ public record Snapshot(String messageId, String flow, int step, int attempt, Str
     public Snapshot {
         Objects.requireNonNull(messageId, "messageId");
         Objects.requireNonNull(flow, "flow");
-        Objects.requireNonNull(stepName, "stepName");
+        Objects.requireNonNull(stepPath, "stepPath");
         Objects.requireNonNull(outcome, "outcome");
         Objects.requireNonNull(error, "error");
         Objects.requireNonNull(startedAt, "startedAt");
@@ -77,18 +78,18 @@ public record Snapshot(String messageId, String flow, int step, int attempt, Str
     }
 
     /** A snapshot without a phrase. @since 0.1 */
-    public Snapshot(String messageId, String flow, int step, int attempt, String stepName, Outcome outcome, Optional<String> error, Instant startedAt,
+    public Snapshot(String messageId, String flow, int step, int attempt, String stepPath, Outcome outcome, Optional<String> error, Instant startedAt,
                     long wallNanos, long cpuNanos, Headers headers, Props props, Keys keys, Hash bodyHash, long bodySize,
                     Optional<BlobKey> bodyKey, Map<String, String> versions, StepLog log) {
-        this(messageId, flow, step, attempt, stepName, outcome, error, startedAt, wallNanos, cpuNanos, headers, props, keys, bodyHash, bodySize,
+        this(messageId, flow, step, attempt, stepPath, outcome, error, startedAt, wallNanos, cpuNanos, headers, props, keys, bodyHash, bodySize,
                 bodyKey, versions, log, Map.of());
     }
 
     /** A snapshot with no lines logged: {@link StepLog#EMPTY}. @since 0.1 */
-    public Snapshot(String messageId, String flow, int step, int attempt, String stepName, Outcome outcome, Optional<String> error, Instant startedAt,
+    public Snapshot(String messageId, String flow, int step, int attempt, String stepPath, Outcome outcome, Optional<String> error, Instant startedAt,
                     long wallNanos, long cpuNanos, Headers headers, Props props, Keys keys, Hash bodyHash, long bodySize,
                     Optional<BlobKey> bodyKey, Map<String, String> versions) {
-        this(messageId, flow, step, attempt, stepName, outcome, error, startedAt, wallNanos, cpuNanos, headers, props, keys, bodyHash, bodySize,
+        this(messageId, flow, step, attempt, stepPath, outcome, error, startedAt, wallNanos, cpuNanos, headers, props, keys, bodyHash, bodySize,
                 bodyKey, versions, StepLog.EMPTY);
     }
 
@@ -98,10 +99,10 @@ public record Snapshot(String messageId, String flow, int step, int attempt, Str
      *
      * @since 0.1
      */
-    public Snapshot(String messageId, String flow, int step, String stepName, Outcome outcome, Optional<String> error, Instant startedAt,
+    public Snapshot(String messageId, String flow, int step, String stepPath, Outcome outcome, Optional<String> error, Instant startedAt,
                     long wallNanos, long cpuNanos, Headers headers, Props props, Keys keys, Hash bodyHash, long bodySize,
                     Optional<BlobKey> bodyKey, Map<String, String> versions) {
-        this(messageId, flow, step, attemptOf(props), stepName, outcome, error, startedAt, wallNanos, cpuNanos, headers, props, keys, bodyHash, bodySize,
+        this(messageId, flow, step, attemptOf(props), stepPath, outcome, error, startedAt, wallNanos, cpuNanos, headers, props, keys, bodyHash, bodySize,
                 bodyKey, versions, StepLog.EMPTY);
     }
 

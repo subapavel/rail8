@@ -184,7 +184,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             if ("senders".equals(key)) throw new IllegalArgumentException("from.senders: who may send to a flow is not supported yet; remove it");
             if (!SENDER_KEYS.contains(key)) throw new IllegalArgumentException("from." + key + ": a sender takes adapter, connection, settings and schedule");
         }
-        return new AdapterUse(AdapterUse.SENDER, string(from, "from.adapter", "adapter"), connection(from, "from.connection"), Direction.IN,
+        return new AdapterUse(AdapterUse.SENDER, AdapterUse.SENDER, string(from, "from.adapter", "adapter"), connection(from, "from.connection"), Direction.IN,
                 settings(from, "from"), OptionalLong.empty(), schedule(from));
     }
 
@@ -206,7 +206,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     private static void sendStep(StepConfig step) {
         if (!"to".equals(step.type())) return;
         Map<String, Object> config = step.config();
-        String at = "step '" + step.name() + "'";
+        String at = "step '" + step.label() + "'";
         for (String key : ENDPOINT_KEYS) {
             if (config.containsKey(key)) {
                 throw new IllegalArgumentException(at + " " + key + ": a flow of schemaVersion 2 names its receiver's adapter and connection, not an endpoint");
@@ -276,8 +276,8 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
 
     /** The send of the step {@code step}, a {@code to} of this flow of {@code schemaVersion: 2}, as {@link #sends()} lists it. */
     AdapterUse send(StepConfig step) {
-        String at = "step '" + step.name() + "'";
-        return new AdapterUse(step.name(), string(step.config(), at + " adapter", "adapter"), connection(step.config(), at + " connection"),
+        String at = "step '" + step.label() + "'";
+        return new AdapterUse(step.path(), step.label(), string(step.config(), at + " adapter", "adapter"), connection(step.config(), at + " connection"),
                 Direction.OUT, settings(step.config(), at), maxReply(step.config(), at), Optional.empty());
     }
 
@@ -541,7 +541,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             StepConfig step = new StepConfig(run.size() + 1, w.type(), prefix + w.id(), labels, w.retryable(), w.config());
             if (run.size() == MAX_STEPS) {
                 throw new IllegalArgumentException("a flow runs at most " + MAX_STEPS + " steps once its processes are expanded; " + w.path()
-                        + " ('" + step.name() + "') would be one more");
+                        + " ('" + step.label() + "') would be one more");
             }
             run.add(step);
         }

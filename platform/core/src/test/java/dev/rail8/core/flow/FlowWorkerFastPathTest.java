@@ -81,7 +81,7 @@ class FlowWorkerFastPathTest {
     static final Buffer ORDER = Buffer.buffer("<order id=\"1\"/>");
     static final Duration LEASE = Duration.ofSeconds(30);
     static final Duration TICK = Duration.ofSeconds(1);
-    static final Map<String, Object> OUTCOME = Map.of("type", "outcome", "id", TestIds.next());
+    static final Map<String, Object> OUTCOME = Map.of("type", "outcome", "id", TestIds.named("outcome"));
     static final Map<String, Object> TO_PARTNER = DeliveryTest.TO_PARTNER;
     /** What the cases here run: the gate, the outcome the message's header asks for, the partner. */
     static final List<Map<String, Object>> STEPS = List.of(RunGate.STEP, OUTCOME, TO_PARTNER);

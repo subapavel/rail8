@@ -56,8 +56,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FlowRunStopTest {
 
     static final Duration LEASE = Duration.ofSeconds(30);
-    static final Map<String, Object> PROBE = Map.of("type", "probe", "id", TestIds.next());
-    static final Map<String, Object> TO = Map.of("type", "to", "id", TestIds.next(), "name", "partner", "endpoint", "partner");
+    static final Map<String, Object> PROBE = Map.of("type", "probe", "id", TestIds.named("probe"));
+    static final Map<String, Object> TO = Map.of("type", "to", "id", TestIds.named("partner"), "name", "partner", "endpoint", "partner");
     static final Map<String, EndpointConfig> ENDPOINTS = Map.of("partner", new EndpointConfig("partner", URI.create("partner://p:1/in"), Map.of()));
     static final Actor ALICE = new Actor("alice", OptionalLong.empty(), "local", Optional.empty(), "127.0.0.1");
 
@@ -361,7 +361,7 @@ class FlowRunStopTest {
     @Test
     void aStepRetryNeitherWaitsNorTriesAgainOnceItsRunStopped() throws Exception {
         FlowBuilder b = builder();
-        Map<String, Object> flaky = Map.of("type", "flaky", "id", TestIds.next(), "retryable", true);
+        Map<String, Object> flaky = Map.of("type", "flaky", "id", TestIds.named("flaky"), "retryable", true);
         Map<String, Object> doc = DeliveryTest.flow("at-least-once", List.of(flaky, TO));
         doc.put("delivery", Map.of("mode", "at-least-once", "timeout", "1h"));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 4));

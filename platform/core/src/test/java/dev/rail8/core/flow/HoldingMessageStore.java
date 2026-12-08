@@ -89,7 +89,7 @@ final class HoldingMessageStore implements MessageStore {
     public Future<Void> record(Snapshot snapshot) {
         Objects.requireNonNull(snapshot, "snapshot");
         synchronized (this) {
-            recorded.merge(snapshot.stepName(), 1, Integer::sum);
+            recorded.merge(TestIds.names(snapshot), 1, Integer::sum);
             if (throwNext != null) {
                 RuntimeException failure = throwNext;
                 throwNext = null;

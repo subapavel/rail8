@@ -17,7 +17,7 @@ final class RenumberedIngress implements World {
 
     @Override public Intake intake(Intake sim) {
         return (arrived, s, flow, partitionKey, keepInput, abandoned, holds) -> sim.save(arrived,
-                new Snapshot(s.messageId(), s.flow(), 1, s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(),
+                new Snapshot(s.messageId(), s.flow(), 1, s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(),
                         s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions()),
                 flow, partitionKey, keepInput, abandoned, holds);
     }

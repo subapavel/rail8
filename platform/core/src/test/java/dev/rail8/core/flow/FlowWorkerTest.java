@@ -89,17 +89,17 @@ class FlowWorkerTest {
     static final Duration TICK = Duration.ofSeconds(1);
     static final Map<String, Object> TO_PARTNER = DeliveryTest.TO_PARTNER;
     /** A step that throws an {@link Error}: no parking catches it, so the item is left to its lease (D-049 c). */
-    static final Map<String, Object> CRASH = Map.of("type", "crash", "id", TestIds.next());
+    static final Map<String, Object> CRASH = Map.of("type", "crash", "id", TestIds.named("crash"));
     /** A step that hands on a new body written into {@link World#stepBodies}, a store the test makes refuse persists (P1-09j). */
-    static final Map<String, Object> REWRITE = Map.of("type", "rewrite", "id", TestIds.next());
+    static final Map<String, Object> REWRITE = Map.of("type", "rewrite", "id", TestIds.named("rewrite"));
     /** A step that is not deterministic: each run hands on a body of its own bytes ({@code <run n='k'/>}), written into {@link World#stepBodies} (FIX-35). */
-    static final Map<String, Object> STAMP = Map.of("type", "stamp", "id", TestIds.next());
+    static final Map<String, Object> STAMP = Map.of("type", "stamp", "id", TestIds.named("stamp"));
     /**
      * A step that is not deterministic and hands on a body stored by the testkit's {@code FakeRuntime.store} — under the key the
      * envelope it is given names for the next step (D-066) — each run with bytes of its own ({@code <store n='k'/>}); the key of
      * every body it wrote in {@link World#storedKeys}, the attempt prop each run saw in {@link World#seenAttempts} (P1-09k1).
      */
-    static final Map<String, Object> STORE = Map.of("type", "store", "id", TestIds.next());
+    static final Map<String, Object> STORE = Map.of("type", "store", "id", TestIds.named("store"));
 
     World w;
     Logs logs;
@@ -1156,7 +1156,7 @@ class FlowWorkerTest {
         Parked p = w.parkedRow();
         assertEquals(in.id(), p.messageId());
         assertEquals(1, p.step(), "parked at step 1");
-        assertEquals("gate", p.stepName());
+        assertEquals("gate", TestIds.names(p));
         assertTrue(p.error().contains("AttemptsExhaustedException"), p.error());
         assertEquals(in.body().key(), p.bodyKey(), "the ingress envelope, rebuilt, by reference");
         assertEquals(Map.of("flow", "orders@0.1.0"), p.versions(), "parked under the flow's versions");
@@ -1244,7 +1244,7 @@ class FlowWorkerTest {
     /** A flow keyed by the {@code x-customer} header, delivered to the partner. */
     FlowDefinition keyed() {
         Map<String, Object> doc = flow(4, List.of(
-                Map.of("type", "extractKey", "id", "a00005", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"), TO_PARTNER));
+                Map.of("type", "extractKey", "id", TestIds.named("key"), "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"), TO_PARTNER));
         doc.put("partitionBy", "customer");
         return FlowDefinition.from(doc);
     }
@@ -1372,7 +1372,7 @@ class FlowWorkerTest {
         Parked p = w.parkedRow();
         assertEquals(in.id(), p.messageId());
         assertEquals(1, p.step(), "parked at step 1");
-        assertEquals("gate", p.stepName());
+        assertEquals("gate", TestIds.names(p));
         assertTrue(p.error().contains("AttemptsExhaustedException") && p.error().contains("claimed " + (maxAttempts + 2) + " times"),
                 "exhausted, counting the attempts kept through the release: " + p.error());
         assertEquals(in.body().key(), p.bodyKey(), "the ingress envelope, rebuilt, by reference");
@@ -1539,7 +1539,7 @@ class FlowWorkerTest {
         Parked p = w.parkedRow();
         assertEquals(in.id(), p.messageId());
         assertEquals(1, p.step(), "parked at step 1");
-        assertEquals("rewrite", p.stepName());
+        assertEquals("rewrite", TestIds.names(p));
         assertEquals(in.body().key(), p.bodyKey(), "the ingress, by reference");
         assertEquals(Optional.of(maxAttempts), p.props().get(Envelope.ATTEMPT), "after its last attempt");
         assertTrue(w.rt.blobs().persisted(in.body().key()), "the ingress body is durable");
@@ -1589,7 +1589,7 @@ class FlowWorkerTest {
         Parked p = w.parkedRow();
         assertEquals(in.id(), p.messageId());
         assertEquals(1, p.step(), "parked at step 1");
-        assertEquals("stamp", p.stepName());
+        assertEquals("stamp", TestIds.names(p));
         assertEquals(in.body().key(), p.bodyKey(), "the ingress, by reference: never the step body whose durable bytes are attempt 1's");
         assertEquals(Optional.of(2), p.props().get(Envelope.ATTEMPT));
         assertTrue(w.rt.blobs().persisted(in.body().key()), "the ingress body is durable");
@@ -1621,7 +1621,7 @@ class FlowWorkerTest {
         assertEquals(List.of(1, 2, 3), w.claimedAttempts(), "fixture: the item's three claims are attempts 1, 2 and 3");
         assertEquals(List.of(Optional.empty(), Optional.of(2), Optional.of(3)), w.seenAttempts,
                 "the first claim runs as no attempt in particular, every later one carries the claim's attempt");
-        List<Snapshot> rows = w.store.timeline(in.id()).await().stream().filter(s -> "store".equals(s.stepName())).toList();
+        List<Snapshot> rows = w.store.timeline(in.id()).await().stream().filter(s -> "store".equals(TestIds.names(s))).toList();
         // FIX-175 (P2) changed this expectation: each attempt keeps its own row of the step (one row per (id, step, attempt))
         assertEquals(List.of(1, 2, 3), rows.stream().map(Snapshot::attempt).toList(), "fixture: one row per step and attempt: " + rows);
         BlobKey rowKey = rows.get(0).bodyKey().orElseThrow();
@@ -1647,7 +1647,7 @@ class FlowWorkerTest {
 
     /** The step names of {@code messageId}'s rows in the store, in step order. */
     List<String> rowNames(String messageId) {
-        return w.store.timeline(messageId).await().stream().map(Snapshot::stepName).toList();
+        return w.store.timeline(messageId).await().stream().map(TestIds::names).toList();
     }
 
     /**
@@ -1727,7 +1727,7 @@ class FlowWorkerTest {
     @Test
     void aRerunOfAStampingNextKeyStepKeepsItsBodyUnderItsOwnKeyAndParksTheIngress() throws Exception {
         int maxAttempts = 2;
-        Map<String, Object> stampNext = Map.of("type", "stamp-next", "id", "a00006", "name", "stamp");
+        Map<String, Object> stampNext = Map.of("type", "stamp-next", "id", TestIds.named("stamp"), "name", "stamp");
         Map<String, Object> crashFirst = Map.of("type", "crash-first", "id", "a00007");
         FlowDefinition def = FlowDefinition.from(flow(4, List.of(stampNext, crashFirst, TO_PARTNER)));
         FlowBuilder b = w.builder();
@@ -1748,14 +1748,14 @@ class FlowWorkerTest {
         assertNotEquals(w.stamped.get(0), w.stamped.get(1), "fixture: the rerun stamped other bytes");
         Parked p = w.parkedRow();
         assertEquals(1, p.step(), "parked at step 1, by the ingress (CORE-14a P6)");
-        assertEquals("stamp", p.stepName());
+        assertEquals("stamp", TestIds.names(p));
         assertEquals(in.body().key(), p.bodyKey());
         assertEquals(Optional.of(2), p.props().get(Envelope.ATTEMPT), "with the attempt it failed at");
         assertTrue(w.stepBodies.persisted(rerun), "the rerun's trail made its body durable under its attempt's key");
         assertEquals(w.stamped.get(1), w.stepBodies.read(rerun).await());
         assertEquals(0, w.rows.size(), "parked: the item is completed");
         assertEquals(List.of(1, 2), w.claimedAttempts());
-        Snapshot stampRow = w.store.timeline(in.id()).await().stream().filter(s -> "stamp".equals(s.stepName())).findFirst().orElseThrow();
+        Snapshot stampRow = w.store.timeline(in.id()).await().stream().filter(s -> "stamp".equals(TestIds.names(s))).findFirst().orElseThrow();
         assertEquals(Optional.of(first), stampRow.bodyKey(), "the stamp row is the first run's");
         assertEquals(w.rt.hasher().hashOf(w.stamped.get(0)), stampRow.bodyHash(), "fixture: it describes the first run's bytes");
         assertTrue(w.stepBodies.persisted(first), "and they are durable");
@@ -1773,7 +1773,7 @@ class FlowWorkerTest {
     @Test
     void aPartnerFailingWithACheckedExceptionIsRetriedThenParksTheIngress() throws Exception {
         int retries = 2;
-        Map<String, Object> doc = flow(4, List.of(STAMP, Map.of("type", "to", "id", "a00008", "name", "partner", "endpoint", "partner", "retryable", true)));
+        Map<String, Object> doc = flow(4, List.of(STAMP, Map.of("type", "to", "id", TestIds.named("partner"), "name", "partner", "endpoint", "partner", "retryable", true)));
         doc.put("retry", Map.of("attempts", retries, "initial", "100ms", "max", "2s"));
         FlowDefinition def = FlowDefinition.from(doc);
         List<Duration> retryWaits = new CopyOnWriteArrayList<>();
@@ -1804,7 +1804,7 @@ class FlowWorkerTest {
         assertEquals(1, rows.size(), "one DLQ row after the retries: " + rows + "; sends " + w.partner.sent().size() + "; logs " + logs.all());
         Parked p = rows.get(0);
         assertEquals(1, p.step(), "parked at step 1 (CORE-14a P6)");
-        assertEquals("stamp", p.stepName(), "the first step's name");
+        assertEquals("stamp", TestIds.names(p), "the first step's name");
         assertEquals(in.body().key(), p.bodyKey(), "by the ingress");
         assertEquals(Optional.of(1), p.props().get(Envelope.ATTEMPT), "with the attempt it failed at");
         assertTrue(p.error().contains("ConnectException"), "the partner's failure is the row's error: " + p.error());
@@ -1824,7 +1824,7 @@ class FlowWorkerTest {
      */
     @Test
     void anInterruptedExceptionFromARetryableStepIsNeitherRetriedNorParkedAndTheRunsThreadKeepsTheInterrupt() throws Exception {
-        Map<String, Object> doc = flow(4, List.of(Map.of("type", "to", "id", "a00009", "name", "partner", "endpoint", "partner", "retryable", true)));
+        Map<String, Object> doc = flow(4, List.of(Map.of("type", "to", "id", TestIds.named("partner"), "name", "partner", "endpoint", "partner", "retryable", true)));
         doc.put("retry", Map.of("attempts", 2, "initial", "100ms", "max", "2s"));
         FlowDefinition def = FlowDefinition.from(doc);
         List<Duration> retryWaits = new CopyOnWriteArrayList<>();
@@ -1896,7 +1896,7 @@ class FlowWorkerTest {
         until(() -> w.queue.completes().size() == 1, () -> "the item completed");
         BlobKey stepBody = BlobKey.body(id, 2);   // rewrite is step 2, after the gate
         assertEquals(List.of(in.body().key(), stepBody), w.stepBodies.persists(), "the trail persisted the step body in the same store, never the ingress");
-        Snapshot gateRow = w.store.timeline(id).await().stream().filter(s -> "gate".equals(s.stepName())).findFirst().orElseThrow();
+        Snapshot gateRow = w.store.timeline(id).await().stream().filter(s -> "gate".equals(TestIds.names(s))).findFirst().orElseThrow();
         assertEquals(Optional.of(in.body().key()), gateRow.bodyKey(), "the gate's row shows the ingress and keeps its key: it is durable");
     }
 
@@ -1939,7 +1939,7 @@ class FlowWorkerTest {
         assertEquals(Optional.of(1), p.props().get(Envelope.ATTEMPT), "with the attempt it failed at");
         assertEquals(0, w.rows.size(), "parked: the item is completed");
         assertEquals(List.of(stepBody), w.stepBodies.persists(), "the rewritten body persisted once in total, by the trail");
-        Snapshot rewriteRow = w.store.timeline(in.id()).await().stream().filter(s -> "rewrite".equals(s.stepName())).findFirst().orElseThrow();
+        Snapshot rewriteRow = w.store.timeline(in.id()).await().stream().filter(s -> "rewrite".equals(TestIds.names(s))).findFirst().orElseThrow();
         assertEquals(Optional.of(stepBody), rewriteRow.bodyKey(), "the rewrite row keeps its key: it is durable");
         assertEquals(List.of(), logs.at(Level.WARNING, in.id()), "no persist failed, no row went metadata-only");
     }

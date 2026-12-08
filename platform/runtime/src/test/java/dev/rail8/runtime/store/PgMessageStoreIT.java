@@ -130,7 +130,7 @@ class PgMessageStoreIT {
             "cause", Map.of("namespace", "component", "code", "auth", "template", "auth failed", "values", Map.of(), "refs", Map.of()));
 
     static Snapshot phrased(Snapshot s, Map<String, Object> phrase) {
-        return new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
+        return new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
                 s.cpuNanos(), s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions(), s.log(), phrase);
     }
 
@@ -187,7 +187,7 @@ class PgMessageStoreIT {
                 new StepLog.Line(Instant.parse("2026-01-01T00:00:01.123456789Z"), System.Logger.Level.INFO, "partner.client", "signed 18 bytes for Zürich", Optional.empty()),
                 new StepLog.Line(Instant.parse("2026-01-01T00:00:01.2Z"), System.Logger.Level.WARNING, "partner.client", "the partner said \"no\"",
                         Optional.of("java.lang.IllegalStateException: 503 from partner"))), 3);
-        store.record(new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
+        store.record(new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
                 s.cpuNanos(), s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions(), log)).await();
         store.record(snap("m-log", 0, "ingress", Snapshot.Outcome.OK, Optional.empty(), Keys.empty(), Optional.empty())).await();
         List<Snapshot> t = store.timeline("m-log").await();
@@ -222,14 +222,14 @@ class PgMessageStoreIT {
 
     /** {@code s} as a rerun's row: its props carry {@link Envelope#ATTEMPT} {@code attempt} and its body key the attempt's suffix (Envelope#nextKey). */
     static Snapshot withAttempt(Snapshot s, int attempt) {
-        return new Snapshot(s.messageId(), s.flow(), s.step(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(), s.headers(),
+        return new Snapshot(s.messageId(), s.flow(), s.step(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(), s.headers(),
                 s.props().with(Envelope.ATTEMPT, attempt), s.keys(), s.bodyHash(), s.bodySize(),
                 s.bodyKey().map(k -> new BlobKey(k.messageId(), k.step(), k.part() + "~" + attempt)), s.versions());
     }
 
     /** Each row as {@code "<attempt> <step> <name>"}. */
     static List<String> rows(List<Snapshot> timeline) {
-        return timeline.stream().map(s -> s.attempt() + " " + s.step() + " " + s.stepName()).toList();
+        return timeline.stream().map(s -> s.attempt() + " " + s.step() + " " + s.stepPath()).toList();
     }
 
     /**

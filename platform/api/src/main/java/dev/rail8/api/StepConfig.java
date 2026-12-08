@@ -51,9 +51,17 @@ public record StepConfig(int index, String type, String path, List<Label> labels
         }
     }
 
-    /** The step's labels as one text, each {@link Label#text()} joined by {@code /}: what its rows of the history are named. */
+    /**
+     * The step's labels as one text, each {@link Label#text()} joined by {@code /}: what the admin API gives as a step's
+     * {@code name} beside its {@code path} and {@code labels}, until no reader takes the name any more.
+     */
     public String name() {
         return labels.stream().map(Label::text).collect(Collectors.joining("/"));
+    }
+
+    /** The step's labels as people read them, each {@link Label#text()} joined by {@code " › "}: {@code Enrich › Add region}. */
+    public String label() {
+        return labels.stream().map(Label::text).collect(Collectors.joining(" › "));
     }
 
     /** The value under {@code key} when it is a non-empty string. */
@@ -66,6 +74,9 @@ public record StepConfig(int index, String type, String path, List<Label> labels
         return string(key).orElseThrow(() -> new IllegalArgumentException(this + ": '" + key + "' must be a non-empty string"));
     }
 
-    /** {@code step '<name>' (step <index>, <type>)}: the step's name and number in the run, the way every build error names a step. */
-    @Override public String toString() { return "step '" + name() + "' (step " + index + ", " + type + ")"; }
+    /**
+     * {@code step '<label>' (step <index>, <type>)}: the step's {@link #label()}, its number in the run and its type, the way every
+     * build error, failure text and log line names a step.
+     */
+    @Override public String toString() { return "step '" + label() + "' (step " + index + ", " + type + ")"; }
 }

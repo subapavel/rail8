@@ -172,7 +172,7 @@ public abstract class IntakeContract {
     }
 
     static List<String> stepNames(List<Snapshot> rows) {
-        return rows.stream().map(Snapshot::stepName).toList();
+        return rows.stream().map(Snapshot::stepPath).toList();
     }
 
     // --- cases

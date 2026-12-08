@@ -129,9 +129,9 @@ class ConnectionSendTest {
     void aFlowOfSchemaVersionTwoReadsItsSenderAndItsSendSteps() {
         FlowDefinition def = FlowDefinition.from(doc(Map.of("adapter", "sftp", "connection", "billing/sftp", "settings", Map.of("dir", "/inbox")),
                 List.of(send(Map.of("settings", Map.of("path", "/invoices"), "maxReplyBytes", 10)))));
-        assertEquals(Optional.of(new AdapterUse("from", "sftp", Optional.of("billing/sftp"), Direction.IN, Map.of("dir", "/inbox"), OptionalLong.empty(), Optional.empty())), def.sender());
+        assertEquals(Optional.of(new AdapterUse("from", "from", "sftp", Optional.of("billing/sftp"), Direction.IN, Map.of("dir", "/inbox"), OptionalLong.empty(), Optional.empty())), def.sender());
         assertEquals("demo/invoices/from", def.fromEndpoint(), "a name no endpoint file has");
-        assertEquals(List.of(new AdapterUse("partner", "partner", Optional.of("acme/erp/rest"), Direction.OUT, Map.of("path", "/invoices"), OptionalLong.of(10), Optional.empty())), def.sends());
+        assertEquals(List.of(new AdapterUse("a00001", "partner", "partner", Optional.of("acme/erp/rest"), Direction.OUT, Map.of("path", "/invoices"), OptionalLong.of(10), Optional.empty())), def.sends());
         assertEquals(List.of(), def.referencedEndpoints());
         assertEquals(2, def.uses().size());
     }
@@ -207,7 +207,7 @@ class ConnectionSendTest {
         assertEquals("partner", call.step());
         assertTrue(partner.built.isEmpty(), "the node builds the connection's producers, never the step");
         List<Snapshot> rows = store.timeline(in.id()).await();
-        Snapshot partnerRow = rows.stream().filter(s -> s.stepName().equals("partner")).findFirst().orElseThrow();
+        Snapshot partnerRow = rows.stream().filter(s -> s.stepPath().equals("a00001")).findFirst().orElseThrow();
         assertEquals("acme/erp/rest", partnerRow.versions().get(FlowBuilder.CONNECTION), "the history names the connection's key");
     }
 
@@ -256,7 +256,7 @@ class ConnectionSendTest {
         NackException failed = assertInstanceOf(NackException.class, failureOf(run(once, second)));
         assertTrue(failed.retryable());
         assertEquals("connection 'acme/erp/rest' cannot serve the send: stopped by ops at 2026-11-26T10:00:00Z", failed.reason());
-        Snapshot row = store.timeline(second.id()).await().stream().filter(s -> s.stepName().equals("partner")).findFirst().orElseThrow();
+        Snapshot row = store.timeline(second.id()).await().stream().filter(s -> s.stepPath().equals("a00001")).findFirst().orElseThrow();
         assertEquals(Snapshot.Outcome.FAILED, row.outcome());
         assertEquals("acme/erp/rest", row.versions().get(FlowBuilder.CONNECTION));
         assertTrue(row.error().orElseThrow().contains("stopped by ops"), row.error().toString());

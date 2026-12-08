@@ -674,7 +674,7 @@ public final class FlowBuilder {
         String required = step.requireString("required");
         Predicate<Envelope> holds = predicate(step, required, resources);
         return Stage.of(e -> {
-            if (!holds.test(e)) throw new ValidationFailedException(step.name(), required);
+            if (!holds.test(e)) throw new ValidationFailedException(step.label(), required);
             return e;
         });
     }
@@ -702,7 +702,7 @@ public final class FlowBuilder {
     /** The send step {@code step} of the flow of {@code schemaVersion: 2} {@code flow} as written; empty for one of {@code schemaVersion: 1}. */
     private static AdapterUse use(FlowDefinition flow, StepConfig step) {
         if (flow.sender().isPresent()) return flow.send(step);
-        return new AdapterUse(step.name(), "", Optional.empty(), Direction.OUT, Map.of(), java.util.OptionalLong.empty(), Optional.empty());
+        return new AdapterUse(step.path(), step.label(), "", Optional.empty(), Direction.OUT, Map.of(), java.util.OptionalLong.empty(), Optional.empty());
     }
 
     /**
@@ -1062,7 +1062,7 @@ public final class FlowBuilder {
         static Unrouted of(StepConfig step, String code, String what, Object... pairs) {
             Object[] all = new Object[pairs.length + 6];
             all[0] = "step";
-            all[1] = step.name();
+            all[1] = step.label();
             all[2] = "index";
             all[3] = step.index();
             all[4] = "type";

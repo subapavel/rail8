@@ -95,7 +95,7 @@ class FlowBuilderSecretsTest {
     }
 
     static Map<String, Object> step(String type, String name, Object key) {
-        return Map.of("type", type, "id", TestIds.next(), "name", name, "key", key);
+        return Map.of("type", type, "id", TestIds.named(name), "name", name, "key", key);
     }
 
     FlowBuilder builder(StepFactory... factories) {
