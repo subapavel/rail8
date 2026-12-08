@@ -37,7 +37,6 @@ class HttpAdapterTextsTest {
                 Map.entry("path-unparsable", setting + "does not parse joined to the url: {path}"),
                 Map.entry("path-leaves-url", setting + "leaves the url's path: {path}"),
                 Map.entry("request-timed-out", "HTTP request to {connection} timed out"),
-                Map.entry("connection-failed", "HTTP connection to {connection} failed"),
                 Map.entry("request-cut", "deadline passed: the HTTP request to {connection} was cut"),
                 Map.entry("status", "HTTP {status}"),
                 Map.entry("status-from", "HTTP {status} from {connection}")), HttpAdapter.DESCRIPTION.phrases());

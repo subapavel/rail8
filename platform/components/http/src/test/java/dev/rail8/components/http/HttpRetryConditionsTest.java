@@ -1,6 +1,7 @@
 package dev.rail8.components.http;
 
 import dev.rail8.api.Envelope;
+import dev.rail8.api.Fault;
 import dev.rail8.api.Headers;
 import dev.rail8.api.NackException;
 import dev.rail8.api.adapter.RetryCondition;
@@ -9,6 +10,7 @@ import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.http.HttpClosedException;
 import io.vertx.core.http.HttpServer;
 import io.vertx.core.net.NetServer;
 import org.jspecify.annotations.Nullable;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.net.ServerSocket;
+import java.net.SocketException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,7 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The retry condition each failed send of an http connection carries: every non-2xx answer meets {@code status} with its
  * code, a 503 or 429 as the cause of the retryable Nack; a {@code timeoutMs} expiry meets {@code timeout}; a partner nobody
- * listens for, or one that closes the connection, meets {@code connection}, as a retryable Nack. A 2xx answer never fails.
+ * listens for, or one that closes the connection, meets {@code connection} and otherwise fails as the client's own failure
+ * did before retry conditions: no Nack, no Fault, the same text. A 2xx answer never fails.
  */
 @Timeout(60)
 class HttpRetryConditionsTest {
@@ -133,7 +138,7 @@ class HttpRetryConditionsTest {
     }
 
     @Test
-    void aPartnerNobodyListensForOrThatClosesTheConnectionMeetsTheConnectionCondition() throws Exception {
+    void aPartnerNobodyListensForOrThatClosesTheConnectionMeetsTheConnectionConditionAndFailsAsTheClientDid() throws Exception {
         int closed;
         try (ServerSocket socket = new ServerSocket(0)) {
             closed = socket.getLocalPort();
@@ -142,11 +147,15 @@ class HttpRetryConditionsTest {
         sockets.add(closing);
         for (String url : List.of("http://127.0.0.1:" + closed + "/in", "http://127.0.0.1:" + closing.actualPort() + "/in")) {
             Throwable failure = sent(Map.of("url", url)).cause();
-            NackException nack = assertInstanceOf(NackException.class, failure, url);
-            assertTrue(nack.retryable(), url);
-            assertEquals("HTTP connection to partner failed", nack.reason(), url);
-            RetryCondition.Met met = met(failure);
-            assertEquals("connection", met == null ? null : met.condition(), url);
+            assertFalse(failure instanceof NackException, "no Nack, as before retry conditions: " + failure);
+            assertFalse(failure instanceof Fault, "no Fault, as before retry conditions: " + failure);
+            Throwable client = failure.getCause();
+            assertTrue(client instanceof SocketException || client instanceof HttpClosedException, url + ": the client's own failure beneath: " + client);
+            assertEquals(client.toString(), failure.toString(), "read as the client's failure: " + url);
+            assertEquals(client.getMessage(), failure.getMessage(), url);
+            assertEquals(500, HttpAdapter.status(null, failure), "a sync sender is answered as before: " + url);
+            RetryCondition.Met met = assertInstanceOf(RetryCondition.Met.class, failure, url);
+            assertEquals("connection", met.condition(), url);
             assertEquals(OptionalLong.empty(), met.code(), url);
         }
     }
