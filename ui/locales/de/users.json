@@ -12,6 +12,7 @@
   "users.ceiling.default": "Standardlaufzeit eines neuen Tokens",
   "users.ceiling.failed": "Die Obergrenze wurde nicht geändert",
   "users.ceiling.hint": "Sie gilt für die ganze Installation. Eine niedrigere Obergrenze gilt auch für bestehende Tokens: Ein älterer Token wird ab der nächsten Anfrage abgewiesen. Ein neuer Token gilt standardmäßig {days} Tage, oder bis zur Obergrenze, wenn sie niedriger ist.",
+  "users.ceiling.lower": "Eine niedrigere Obergrenze gilt auch für bestehende Tokens: Ein älterer Token wird ab der nächsten Anfrage abgewiesen.",
   "users.ceiling.max": "Längste Laufzeit eines Tokens",
   "users.ceiling.reading": "Die Obergrenze wird gelesen",
   "users.ceiling.title": "Obergrenze der Laufzeit eines Tokens",

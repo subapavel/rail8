@@ -209,7 +209,10 @@ describe('the Tokens screen', () => {
     await button('Change…').click();
     await expect.element(dialog().getByLabelText('Longest life of a token')).toHaveValue('365');
     await expect.element(button('Save')).toBeDisabled();
+    const warning = 'A lower ceiling holds for live tokens too: a token older than it is refused from the next request on.';
+    expect(dialog().getByText(warning).elements()).toHaveLength(0);
     await dialog().getByLabelText('Longest life of a token').fill('30');
+    await expect.element(dialog().getByRole('alert').getByText(warning)).toBeVisible();
     await opened(button('Save'));
     await button('Save').click();
     await expect.element(page.getByText('A token lives at most 30 days')).toBeVisible();

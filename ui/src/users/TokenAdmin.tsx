@@ -131,7 +131,10 @@ export function TokenAdmin({ api }: { api: TokensApi }) {
   );
 }
 
-/** The ceiling, 1 to 365 days, from `ceiling` as it is now; Save sends it, and a refusal shows in the node's words. */
+/**
+ * The ceiling, 1 to 365 days, from `ceiling` as it is now; a lower one warns that it holds for live tokens too. Save sends
+ * it, and a refusal shows in the node's words.
+ */
 function CeilingDialog({ api, ceiling, onClose }: { api: TokensApi; ceiling: Ceiling; onClose: (changed: Ceiling | null) => void }) {
   const [maxDays, setMaxDays] = useState<number | null>(ceiling.maxDays);
   const [sending, setSending] = useState(false);
@@ -167,6 +170,7 @@ function CeilingDialog({ api, ceiling, onClose }: { api: TokensApi; ceiling: Cei
     >
       <Flex vertical gap="middle">
         {refused !== null && <Alert type="error" showIcon title={t('users.ceiling.failed')} description={refused} />}
+        {maxDays !== null && maxDays < ceiling.maxDays && <Alert type="warning" showIcon title={t('users.ceiling.lower')} />}
         <Form layout="vertical">
           <Form.Item
             label={t('users.ceiling.max')}

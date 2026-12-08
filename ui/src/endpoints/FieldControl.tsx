@@ -18,7 +18,7 @@ export interface FieldControlProps {
   onInvalid: (invalid: boolean) => void;
   /** What the check finds wrong with the option, or undefined. */
   problem?: string;
-  /** More to say under the field, after its help text. */
+  /** More to say under the field, above the problem the check finds. */
   note?: ReactNode;
   /**
    * How a choice shows. `true`: a choice of up to three options, counting "Not set", as a segmented control, a longer one
