@@ -22,7 +22,8 @@ a step is drawn and edited, and what its coming changes.
 ## Rules
 
 - The editor lays out the diagram when a flow opens. Resizing or folding its frame changes the view
-  for the current tab. The flow file stores only the flow definition.
+  for the current tab. The flow file stores only the flow definition. A folded frame is as high as its
+  title and description, and its sender and receivers stand centred on it.
 - Opening a file never changes it. The file is written only by Save, and only with what `edit` made of
   it.
 - An edit changes only what it edits. Every other byte of the file stays as it was: comments, blank
