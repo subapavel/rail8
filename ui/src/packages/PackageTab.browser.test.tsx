@@ -171,6 +171,8 @@ describe('the tab of a package', () => {
     // the action that applies now is the one primary button
     await expect.element(button('Commit…')).toHaveClass(/ant-btn-primary/);
     await expect.element(button('Deploy…')).not.toHaveClass(/ant-btn-primary/);
+    // and it is the last button of the row
+    expect(button('Deploy…').element().compareDocumentPosition(button('Commit…').element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     root?.unmount();
     document.body.innerHTML = '';
 
@@ -179,6 +181,7 @@ describe('the tab of a package', () => {
     await expect.element(page.getByRole('table', { name: 'Artifacts' })).toBeVisible();
     await expect.element(button('Deploy…')).toHaveClass(/ant-btn-primary/);
     await expect.element(button('Commit…')).not.toHaveClass(/ant-btn-primary/);
+    expect(button('Commit…').element().compareDocumentPosition(button('Deploy…').element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await page.getByRole('tab', { name: 'Changes (0)' }).click();
     await expect.element(page.getByText('No file differs from the last commit.')).toBeVisible();
   });

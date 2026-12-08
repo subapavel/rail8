@@ -199,8 +199,18 @@ export function PackageTab({ api, repository, now, open, writable, pane: first, 
     { key: 'refresh', icon: 'refresh', label: t('packages.refresh'), refused: null, run: refresh },
     ...remote.actions.map((action) => ({ ...action, icon: action.key, refused: action.refused ?? (remote.running === null ? null : '') })),
   ];
-  // the action that applies now is the page's primary one, the other a quiet text button
-  const main = refused === null ? 'commit' : 'deploy';
+  // the action that applies now is the page's primary one, last in the row, the other a quiet text button; none before the package is read
+  const main = state === null ? null : refused === null ? 'commit' : 'deploy';
+  const deployButton = (
+    <RefusableButton key="deploy" type={main === 'deploy' ? 'primary' : 'text'} icon="deploy" refused={undeployable} onClick={() => state?.head && setDeploying(state.head)}>
+      {t('packages.deploy.open')}
+    </RefusableButton>
+  );
+  const commitButton = (
+    <RefusableButton key="commit" type={main === 'commit' ? 'primary' : 'text'} icon="commit" refused={refused} onClick={() => setCommitting(true)}>
+      {t('packages.commit.open')}
+    </RefusableButton>
+  );
   const deployed = state === null || readable !== true ? null : deployedStatus(texts, state);
   const description = state?.package?.description;
 
@@ -286,16 +296,11 @@ export function PackageTab({ api, repository, now, open, writable, pane: first, 
               trigger={['click']}
               menu={{ items: itemsOf(more), onClick: ({ key }) => more.find((action) => action.key === key)?.run() }}
             >
-              <Button type="text" icon={<ActionIcon name="more" />} loading={remote.running !== null}>
+              <Button type="text" icon={<ActionIcon name="more" />}>
                 {t('packages.more')}
               </Button>
             </Dropdown>
-            <RefusableButton type={main === 'deploy' ? 'primary' : 'text'} icon="deploy" refused={undeployable} onClick={() => state?.head && setDeploying(state.head)}>
-              {t('packages.deploy.open')}
-            </RefusableButton>
-            <RefusableButton type={main === 'commit' ? 'primary' : 'text'} icon="commit" refused={refused} onClick={() => setCommitting(true)}>
-              {t('packages.commit.open')}
-            </RefusableButton>
+            {main === 'deploy' ? [commitButton, deployButton] : [deployButton, commitButton]}
           </Flex>
         }
         content={

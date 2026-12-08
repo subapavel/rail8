@@ -377,7 +377,6 @@ body {
 .rail8-header .ant-breadcrumb li:last-child { flex: none; max-width: 100%; }
 .rail8-header .ant-breadcrumb li a { display: inline; }
 .rail8-header .ant-breadcrumb li.ant-breadcrumb-separator { flex: none; overflow: visible; }
-/* a note in a page's row of actions, such as why one is disabled, on a line of its own above the actions */
 /* the one line of a detail page's description under its title */
 .rail8-head-line.ant-typography {
   margin-bottom: 0;
