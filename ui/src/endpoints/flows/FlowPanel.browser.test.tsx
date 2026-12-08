@@ -286,3 +286,21 @@ describe("a step's properties", () => {
     await expect.element(rows.nth(2).getByRole('button', { name: 'Move up', exact: true })).toHaveTextContent('Move up');
   });
 });
+
+describe('a field that names an endpoint or a process', () => {
+  const endpoints = [
+    { id: 'orders-in', path: 'orders/endpoints/orders-in.yaml', scheme: 'http', direction: 'in' as const, address: '/orders' },
+    { id: 'erp-out', path: 'orders/endpoints/erp-out.yaml', scheme: 'http', direction: 'out' as const, address: 'https://erp.example' },
+  ];
+
+  test('is a select even with few to choose from, never a segmented control', async () => {
+    stepPanel(v1('  - { type: to, name: erp, endpoint: erp-out }\n'), 'erp', { endpoints });
+    await expect.element(page.getByRole('combobox', { name: 'Endpoint', exact: true })).toBeVisible();
+    expect(page.getByRole('radiogroup').elements()).toHaveLength(0);
+  });
+
+  test("of the flow's own settings is a select too", async () => {
+    panel({ endpoints }, v1('  - { type: to, endpoint: erp-out }\n'));
+    await expect.element(page.getByRole('combobox', { name: 'Inbound endpoint', exact: true })).toBeVisible();
+  });
+});
