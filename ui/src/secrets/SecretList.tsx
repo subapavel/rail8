@@ -2,7 +2,7 @@ import { ProCard, ProTable } from '@ant-design/pro-components';
 import { Alert, App, Button, Descriptions, Flex, Table, Typography } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { EmptyList } from '../EmptyList';
-import { instant, useText } from '../language';
+import { instant, instantInTwo, useText } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
 import { ActionIcon, KindWord, RowActions, StateTag, UserName, type KindName } from '../rows';
@@ -225,8 +225,8 @@ function CertificateEnd({ entry }: { entry: SecretEntry }) {
   const texts = useText();
   const facts = entry.keyPair;
   if (facts?.certificate === undefined || facts.notAfter === undefined) return null;
-  // the tag breaks between its words, never inside the date
-  const at = instant(texts, facts.notAfter).replaceAll(' ', '\u00a0');
+  // the tag breaks between its words and between the date and the time, never inside either
+  const at = instantInTwo(texts, facts.notAfter);
   return (
     <div className="rail8-wrap">
       {facts.certificate === 'ended' ? (

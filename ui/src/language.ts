@@ -158,7 +158,22 @@ export const labelKey = (label: Label): string => (typeof label === 'string' ? l
 export function instant({ intl }: Texts, iso: string): string {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return iso;
-  return `${intl.formatDate(at, { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'UTC' })} UTC`;
+  return `${intl.formatDate(at, MINUTES)} UTC`;
+}
+
+const MINUTES: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'UTC' };
+
+/**
+ * An instant as {@link instant} shows it, its date and its time each kept on one line by no-break spaces, such as
+ * `20. 11. 2026` and `9:00 UTC`: a line may break only between them.
+ */
+export function instantInTwo({ intl }: Texts, iso: string): string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return iso;
+  const parts = intl.formatDateToParts(at, MINUTES);
+  const hour = parts.findIndex((part) => part.type === 'hour');
+  const whole = (shown: Intl.DateTimeFormatPart[]) => shown.map((part) => part.value).join('').replaceAll(' ', '\u00a0');
+  return `${whole(parts.slice(0, hour - 1))}${parts[hour - 1]!.value}${whole([...parts.slice(hour), { type: 'literal', value: ' UTC' }])}`;
 }
 
 /**
