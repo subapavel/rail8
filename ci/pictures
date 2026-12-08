@@ -13,7 +13,7 @@ set -euo pipefail
 
 frame=docs/ui/frame
 
-usage() { sed -n '4,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { echo "usage: ci/pictures publish <remote> <folder> | ci/pictures delete <remote> <branch>" >&2; exit 2; }
 
 publish() {
   local remote=$1 taken=$2
@@ -23,9 +23,18 @@ publish() {
   git -C "$work" init -q
   mkdir -p "$work/$frame"
   cp -R "$taken/." "$work/$frame/"
-  if [ ! -d "$taken/pro" ] && git -C "$work" fetch -q --depth 1 "$remote" refs/heads/pictures 2> /dev/null \
-    && git -C "$work" cat-file -e "FETCH_HEAD:$frame/pro" 2> /dev/null; then
-    git -C "$work" checkout -q FETCH_HEAD -- "$frame/pro"
+  if [ ! -d "$taken/pro" ]; then
+    # 2: no branch yet, nothing to carry over; any other failure stops, so a network error never drops pro/
+    local found=0
+    git ls-remote --exit-code --heads "$remote" refs/heads/pictures > /dev/null || found=$?
+    case $found in
+      0) git -C "$work" fetch -q --depth 1 "$remote" refs/heads/pictures
+         if git -C "$work" cat-file -e "FETCH_HEAD:$frame/pro" 2> /dev/null; then
+           git -C "$work" checkout -q FETCH_HEAD -- "$frame/pro"
+         fi ;;
+      2) ;;
+      *) echo "ci/pictures: could not read the branch pictures, nothing published" >&2; exit 1 ;;
+    esac
   fi
   cat > "$work/README.md" <<'EOF'
 # The pictures of the Rail8 UI

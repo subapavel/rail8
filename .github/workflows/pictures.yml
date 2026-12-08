@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pictures
+  group: pictures-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
