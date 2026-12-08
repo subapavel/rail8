@@ -1,5 +1,36 @@
 # Bench results — Phase 2 (P2-08), Phase 1 (gate P1-10, P1-01, P1-02) and Phase 0 (gate, spikes, baselines)
 
+## The feed of message history to ClickHouse: the node bench's feed scenario — PostgreSQL 17.12 native, cloud VM, 4 vCPU
+
+Date 2026-12-08, commit 7fa230e with a clean tree. The http `ack` at c=64, 20 000 messages after 1 000 warm-up, its node's feed
+in five states: off (no ClickHouse); healthy (clickhouse/clickhouse-server:25.8.33.6 in Docker on the same machine); refused (a
+port nothing listens on); silent (a listener that takes each connection and never answers); waiting (healthy, with 2 000 000
+rows of history written before the node starts). Three rounds, each starting one state later, so no state always runs first;
+each state is judged by the median of its rounds against the median of the off rounds. The catch-up rate is the default,
+10 000 rows a second. ClickHouse shares the 4 vCPU with the node and Postgres, so part of what the waiting state costs is the
+two sharing a machine, not the feed.
+
+```sh
+BENCH_MACHINE="cloud session, 4 vCPU" BENCH_SCENARIOS=feed bench/run.sh
+```
+
+| state | msg/s, median (spread) | p50 ms, median (spread) | p99 ms, median (spread) | against off: msg/s / p50 / p99 |
+|---|---|---|---|---|
+| off | 2 245 (6.7 %) | 26.89 (4.8 %) | 62.76 (17.7 %) | |
+| healthy | 2 250 (4.4 %) | 26.96 (1.8 %) | 61.86 (13.6 %) | +0.2 % / +0.2 % / −1.4 % |
+| refused | 2 256 (15.7 %) | 26.60 (16.2 %) | 63.07 (15.9 %) | +0.5 % / −1.1 % / +0.5 % |
+| silent | 2 223 (11.1 %) | 27.17 (10.0 %) | 60.39 (18.4 %) | −1.0 % / +1.0 % / −3.8 % |
+| 2 M waiting | 2 151 (5.9 %) | 27.71 (6.7 %) | 68.07 (6.0 %) | −4.2 % / +3.0 % / +8.5 % |
+
+The spread is the highest minus the lowest of a state's three rounds over its median. The 2 000 000 waiting rows shipped in
+199.3 s in each round; the measured window (about 9 s) lies inside that drain. The waiting runs' slowest message took 312, 92
+and 450 ms (off: 84 to 92 ms).
+
+Before the catch-up rate, the feed shipped a backlog as fast as it could read it: 2 000 000 rows in 48 to 51 s, and the waiting
+state ran 17.5 to 25.7 % below off in msg/s, its p99 28 to 39 % above, over the gate's 20 %. Three alternating rounds of off and
+waiting at other rates, the round's own time not yet taken off the pause: 40 000 rows a second drained in 93 s, 20 000 in 140 s,
+10 000 in 241 s; with it taken off, 20 000 drained in 100 s at −17.5 % msg/s (median of three), and 10 000 in 199 s at −4.8 %.
+
 ## An input that receives on one node at a time: the node bench's exclusive scenarios — PostgreSQL 17.12 native, cloud VM, 4 vCPU @ 2.10 GHz
 
 Date 2026-12-05, commit e2388ac with a clean tree, two rounds one after the other. The bench's own adapter `feed` is an
