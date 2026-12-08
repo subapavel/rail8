@@ -120,9 +120,9 @@ export function SecretList({ api }: { api: SecretsApi }) {
                 </Flex>
               ),
             },
-            { title: t('secrets.kind'), dataIndex: 'kind', className: 'rail8-nowrap', render: (_, entry) => <KindWord kind={KIND_ICONS[entry.kind]} text={kindWords(texts, entry.kind)} /> },
+            { title: t('secrets.kind'), dataIndex: 'kind', render: (_, entry) => <KindWord kind={KIND_ICONS[entry.kind]} text={kindWords(texts, entry.kind)} /> },
             { title: t('secrets.scope'), dataIndex: 'scope', className: 'rail8-nowrap', render: (_, entry) => (entry.scope === 'installation' ? t('secrets.scope.installation') : entry.scope) },
-            { title: t('secrets.usedBy'), key: 'usedBy', render: (_, entry) => <UsedBy usedBy={entry.usedBy} users={entry.users} /> },
+            { title: t('secrets.usedBy'), key: 'usedBy', className: 'rail8-wrap', render: (_, entry) => <UsedBy usedBy={entry.usedBy} users={entry.users} /> },
             {
               title: t('secrets.state'),
               key: 'state',
@@ -225,13 +225,16 @@ function CertificateEnd({ entry }: { entry: SecretEntry }) {
   const texts = useText();
   const facts = entry.keyPair;
   if (facts?.certificate === undefined || facts.notAfter === undefined) return null;
-  const at = instant(texts, facts.notAfter);
+  // the tag breaks between its words, never inside the date
+  const at = instant(texts, facts.notAfter).replaceAll(' ', '\u00a0');
   return (
-    facts.certificate === 'ended' ? (
-      <StateTag status="error" text={texts.t('secrets.certificate.ended', { at })} />
-    ) : (
-      <StateTag status="warning" text={texts.t('secrets.certificate.ending', { at })} />
-    )
+    <div className="rail8-wrap">
+      {facts.certificate === 'ended' ? (
+        <StateTag status="error" text={texts.t('secrets.certificate.ended', { at })} />
+      ) : (
+        <StateTag status="warning" text={texts.t('secrets.certificate.ending', { at })} />
+      )}
+    </div>
   );
 }
 
