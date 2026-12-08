@@ -110,7 +110,8 @@ const menu = (page: Page, name: string) => page.getByRole('navigation', { name: 
 async function openDemo(page: Page) {
   await menu(page, 'Packages');
   await shown(page).getByRole('table', { name: 'Packages' }).getByRole('button', { name: 'demo', exact: true }).click();
-  await expect(shown(page).getByRole('heading', { level: 1, name: 'demo' })).toBeVisible();
+  // the head names the package by the title its package.yaml gives
+  await expect(shown(page).getByRole('heading', { level: 1, name: 'Demo invoices and orders' })).toBeVisible();
 }
 
 for (const [start, make, how] of [

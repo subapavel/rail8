@@ -1,15 +1,27 @@
+import { useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { ApiClient } from './api/client';
 import { fakeApiClient } from './api/fake/fake-api';
-import { NewMapping } from './NewMapping';
+import { NewMappingDialog } from './NewMapping';
 import { helpOf } from '../help-test';
 import { opened } from '../motion-test';
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
 let consoleError: ReturnType<typeof vi.spyOn>;
+
+/** New mapping, as a menu of the tree offers it: a button that opens the dialog, which goes on its close. */
+function NewMapping(props: Omit<Parameters<typeof NewMappingDialog>[0], 'onClose'>) {
+  const [creating, setCreating] = useState(false);
+  return (
+    <>
+      <button onClick={() => setCreating(true)}>New mapping</button>
+      {creating && <NewMappingDialog {...props} onClose={() => setCreating(false)} />}
+    </>
+  );
+}
 
 /** New mapping in the folder `folder`, in its folder `within` when one is chosen, telling `onCreated` and `openMapping` what it made. */
 function render(api: ApiClient, openMapping: (id: string) => void = () => undefined, onCreated: () => void = () => undefined, folder = 'mappings', within?: string) {

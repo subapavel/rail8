@@ -378,9 +378,9 @@ body {
 .rail8-header .ant-breadcrumb li a { display: inline; }
 .rail8-header .ant-breadcrumb li.ant-breadcrumb-separator { flex: none; overflow: visible; }
 /* a note in a page's row of actions, such as why one is disabled, on a line of its own above the actions */
-.rail8-toolbar-note {
-  flex-basis: 100%;
-  text-align: end;
+/* the one line of a detail page's description under its title */
+.rail8-head-line.ant-typography {
+  margin-bottom: 0;
 }
 /* every card on a page is raised off it by a soft shadow */
 .rail8-panel .ant-card {

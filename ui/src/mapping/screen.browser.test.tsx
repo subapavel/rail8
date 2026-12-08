@@ -42,7 +42,8 @@ function Mappings({ api, open, folder, within }: { api: ApiClient; open: (screen
   const [kind] = useState(() => mappingKind(api, memoryBrowserState()));
   const [ids, setIds] = useState<string[]>([]);
   useEffect(() => void api.listMappings().then(({ mappings }) => setIds(mappings.map(({ id }) => id))), [api]);
-  const New = kind.New!;
+  const New = kind.New!.Dialog;
+  const [creating, setCreating] = useState(false);
   return (
     <Flex gap="small" wrap>
       {ids.map((id) => (
@@ -50,7 +51,8 @@ function Mappings({ api, open, folder, within }: { api: ApiClient; open: (screen
           {id.slice(id.lastIndexOf('/') + 1)}
         </Button>
       ))}
-      <New folder={folder} within={within} open={open} onCreated={() => {}} />
+      <Button onClick={() => setCreating(true)}>New mapping</Button>
+      {creating && <New folder={folder} within={within} open={open} onCreated={() => {}} onClose={() => setCreating(false)} />}
     </Flex>
   );
 }

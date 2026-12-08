@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Change } from './api';
-import { ADDRESS_REFUSALS, artifactsOf, chosenPaths, cloneSourceOf, discardBodyOf, MAX_ADDRESS, MAX_CHOSEN } from './rules';
+import { ADDRESS_REFUSALS, artifactsOf, chosenPaths, cloneSourceOf, discardBodyOf, MAX_ADDRESS, MAX_CHOSEN, manifestOf } from './rules';
 
 describe('the address rule of Get a package', () => {
   test.each([
@@ -242,5 +242,14 @@ describe('the artifacts of a package', () => {
       { path: 'demo/nested/out.xsd', kind: 'file' },
       { path: 'demo/outside.xsd', kind: 'file' },
     ]);
+  });
+});
+
+describe('what a package.yaml gives', () => {
+  test('its name, title, version and description, and leaves out a title or a description that is no text', () => {
+    expect(manifestOf('schemaVersion: 1\nkind: package\ntitle: Order intake\nname: orders\nversion: 1.2.0\ndescription: From the shop.\n')).toEqual({
+      package: { name: 'orders', title: 'Order intake', version: '1.2.0', description: 'From the shop.' },
+    });
+    expect(manifestOf('name: orders\ntitle: 12\nversion: 1.0.0\ndescription: [a]\n')).toEqual({ package: { name: 'orders', version: '1.0.0' } });
   });
 });
