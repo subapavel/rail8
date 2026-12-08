@@ -111,8 +111,6 @@ const only = (kind) => (page) => shown(page).getByRole('radiogroup').getByText(n
 /** Closes the folder `name` of the tree of the shown tab. */
 const fold = (name) => (page) =>
   tree(page).getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) }).getByRole('button', { name: /collapse/i }).click();
-/** Scrolls the shown tab until the row of the tree named `name` is in view. */
-const scrollTo = (name) => (page) => tree(page).getByText(name, { exact: true }).scrollIntoViewIfNeeded();
 /** Opens Quick open with Ctrl+K and types `text` into it. */
 const quick = (text) => async (page) => {
   await page.keyboard.press('Control+k');
