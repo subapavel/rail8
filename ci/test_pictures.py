@@ -107,6 +107,12 @@ class PicturesTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(self.remote_git("rev-parse", "pictures").strip(), before)
 
+    def test_publish_without_pro_stops_when_the_branch_cannot_be_read(self):
+        result = self.run_script("publish", str(self.dir / "unreachable.git"), str(self.taken("first", {"home-light.png": "1"})))
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("could not read the branch pictures", result.stderr)
+
     def test_publish_leaves_every_other_branch(self):
         self.publish(self.taken("first", {"home-light.png": "1"}))
 
