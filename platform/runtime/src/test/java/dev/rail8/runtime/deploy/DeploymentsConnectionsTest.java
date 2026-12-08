@@ -217,7 +217,7 @@ class DeploymentsConnectionsTest {
         deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
 
         assertEquals(List.of(new ConnectionUse("erp", "erp/orders", "from", "acme/erp/inbox", Doors.SCHEME, "in", false, Optional.empty()),
-                new ConnectionUse("erp", "erp/orders", "send", "acme/erp/rest", Doors.SCHEME, "out", false, Optional.empty())),
+                new ConnectionUse("erp", "erp/orders", "a00001", "acme/erp/rest", Doors.SCHEME, "out", false, Optional.empty())),
                 within(pool.connectionUses(), "uses"));
         assertEquals(Optional.of(env.current().generation()), pool.configGeneration("erp"));
 
@@ -309,12 +309,12 @@ class DeploymentsConnectionsTest {
                  "instanceName": "ACME-ERP-DEV",
                  "connections": [
                    {"key": "acme/erp/rest", "name": "REST API", "description": null, "adapter": "rec", "state": "set",
-                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "send"}]},
+                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "send", "path": "a00001", "labels": [{"name": "send", "type": "to"}]}]},
                    {"key": "acme/erp/files", "name": null, "description": null, "adapter": "rec", "state": "missing",
-                    "flows": [{"flow": {"id": "erp/invoices", "title": "Flow invoices"}, "package": {"name": "erp", "title": "Package erp", "repository": "erp"}, "step": "send"}]},
+                    "flows": [{"flow": {"id": "erp/invoices", "title": "Flow invoices"}, "package": {"name": "erp", "title": "Package erp", "repository": "erp"}, "step": "send", "path": "a00001", "labels": [{"name": "send", "type": "to"}]}]},
                    {"key": "acme/erp/inbox", "name": null, "description": null, "adapter": "rec", "state": "stopped",
-                    "flows": [{"flow": {"id": "erp/invoices", "title": "Flow invoices"}, "package": {"name": "erp", "title": "Package erp", "repository": "erp"}, "step": "from"},
-                              {"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "from"}]}]}
+                    "flows": [{"flow": {"id": "erp/invoices", "title": "Flow invoices"}, "package": {"name": "erp", "title": "Package erp", "repository": "erp"}, "step": "from", "path": "from", "labels": null},
+                              {"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "from", "path": "from", "labels": null}]}]}
                 """);
         assertEquals(new JsonObject().put("environment", "dev")
                 .put("parties", new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").put("description", "The customer.")))
@@ -501,7 +501,7 @@ class DeploymentsConnectionsTest {
         deploy(PackageDraft.of("erp", "1.0.1"));   // the flow retires
         assertEquals(List.of("erp/orders"), within(pool.read(), "the pool").marked(), "fixture: the flow is marked");
 
-        assertEquals(List.of("erp/orders erp/orders from acme/erp/inbox", "erp/orders erp/orders send acme/erp/rest"),
+        assertEquals(List.of("erp/orders erp/orders a00001 acme/erp/rest", "erp/orders erp/orders from acme/erp/inbox"),
                 within(pool.connectionUses(), "uses").stream().map(u -> u.deployment() + " " + u.flow() + " " + u.step() + " " + u.connection())
                         .sorted().toList());
     }

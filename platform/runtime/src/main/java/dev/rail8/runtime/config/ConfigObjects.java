@@ -2013,7 +2013,9 @@ public final class ConfigObjects implements ConfigStore {
     private static void adapterDiffers(Evaluation e, Ref ref, String adapter) {
         for (ConfigRows.Use u : e.uses()) {
             if (u.adapter().equals(adapter)) continue;
-            String step = u.labels() == null ? u.step().equals(AdapterUse.SENDER) ? AdapterUse.SENDER : "step " + u.step() : "step '" + StepChains.label(u.labels()) + "'";
+            // a use the deploy wrote no labels for, as one recorded before them, names its step as it was recorded
+            String step = u.step().equals(AdapterUse.SENDER) ? AdapterUse.SENDER
+                    : "step '" + (u.labels() == null ? u.step() : StepChains.label(u.labels())) + "'";
             throw new ConfigRefusal(409, RefusalCode.ADAPTER_DIFFERS, ref + " takes the adapter " + adapter + ", but the flow " + u.flow() + " "
                     + step + " uses it with the adapter " + u.adapter(), values(ref).put("adapter", adapter).put("deployed", u.adapter()));
         }
