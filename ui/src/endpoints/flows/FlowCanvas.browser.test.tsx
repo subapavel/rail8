@@ -149,6 +149,39 @@ steps:
   }
 });
 
+it('draws a send that waits for its receiver as the synchronous send, and one that hands the message over as the asynchronous one', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const flow = view(`schemaVersion: 2
+kind: flow
+title: Invoices
+id: invoices
+from: { adapter: http, settings: { address: /in } }
+steps:
+  - { type: to, id: a00031, name: partner, adapter: http, connection: acme/erp/rest }
+  - { type: to, id: a00032, name: archive, adapter: direct, settings: { address: /archive } }
+`, { endpoints: [], steps: [], flows: [{ path: 'demo/flows/archive.yaml', id: 'archive', mode: 'at-least-once', address: '/archive' }] }, en);
+  const icon = (label: string) => host.querySelector<HTMLElement>(`.flow-tile[aria-label="Inspect ${label}"] .flow-step-icon`)!.innerHTML;
+  const drawn = (type: string, handsOver?: boolean) => {
+    const holder = document.createElement('span');
+    holder.innerHTML = stepIcon(type, handsOver);
+    return holder.innerHTML;
+  };
+  try {
+    root.render(<Rail8Theme>{() => <ReactFlowProvider>
+      <div style={{ width: '1000px', height: '600px' }}><FlowCanvas view={flow} selected={null} onSelect={vi.fn()} /></div>
+    </ReactFlowProvider>}</Rail8Theme>);
+    await expect.element(page.getByRole('button', { name: 'Inspect partner', exact: true })).toBeVisible();
+    expect(icon('partner')).toBe(drawn('to'));
+    expect(icon('archive')).toBe(drawn('to', true));
+    expect(drawn('to', true)).not.toBe(drawn('to'));
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+});
+
 it('folds, inspects and resizes the real flow, and marks an insertion edge for simulation', async () => {
   const host = document.createElement('div');
   Object.assign(host.style, { width: '1080px', height: '480px' });

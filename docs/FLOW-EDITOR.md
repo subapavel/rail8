@@ -358,7 +358,8 @@ preview and markers are local to the open editor. Preparing an input does not ex
 - **A send that waits, and one that hands over.** A send waits for its receiver and goes on with the
   reply where the adapter gives one; a dashed line runs back beside its line, into the step. A call of
   a flow whose delivery mode is not `sync` hands the message over and goes on at once: its line has no
-  way back. The line's tooltip says which. This holds in schemaVersion 1 as well, on the line to the
+  way back, and its tile shows the asynchronous send instead of the synchronous one. The line's tooltip
+  says which. This holds in schemaVersion 1 as well, on the line to the
   receiver's box.
 - **`filter`.** A node with a `next` edge down and an `ends` edge to an end node beside it.
 - **`split`.** An `each` edge into a frame around the rest of its list, titled "each part of <xpath>".
