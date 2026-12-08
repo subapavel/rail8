@@ -79,6 +79,7 @@ the emergency key may not. It joins this table, and the enum, when it is built.
 | `message.cancel` | `POST /admin/dlq/{id}/cancel`, `POST /admin/messages/{id}/cancel` | operator |
 | `work.release` | `POST /admin/work/{seq}/release` | operator |
 | `work.discard` | `POST /admin/work/{seq}/discard` | operator |
+| `feed.repair` | `POST /admin/feed/{stream}/rebuild`, `/admin/feed/{stream}/renumber`, `/admin/feed/{stream}/skip`: `skip` drops the rows ClickHouse refuses from the message history in ClickHouse for good | operator |
 | `deployment.read` | `GET /admin/packages`, `/admin/pool/packages`, `/admin/nodes`, `/admin/flows`, `/admin/flows/{flow}/cpu`, `/admin/targets`, `/admin/components`, `/admin/components/{scheme}/texts/{language}`, `/admin/steps`, `/admin/modules` | developer, operator |
 | `deployment.uses` | `GET /admin/systems`: the deployed systems and connections, the flows that use them, and their parties; `GET /admin/components`, `/admin/components/{scheme}/texts/{language}`: the adapters with their forms and titles, and their translations, never a value | developer, operator, connection-administrator, party-administrator |
 | `package.deploy` | `POST /admin/deploy`, the check (`?check=true`) and the deploy alike | developer |
@@ -550,6 +551,8 @@ moved earlier, expired by the node's clock or not.
 - `user.roles` carries `{added, removed, self}`, so assigning oneself the message bodies role is marked.
 - A release of a held item (`work.release`) and an undeploy (`undeploy`) are audited too. They join the deploy, the
   discard, the retry and the cancel, which already are.
+- A repair of the feed (`feed.repair`) is audited in the transaction that makes it, with subject `feed/<stream>` and
+  `{stream, call, remote}`; a `skip` adds `rows`, the rows it dropped.
 
 **A view of a body** is written before any byte of the body is sent. When that row cannot be written, the answer is 503.
 During the bridge, a view with the shared token or on the open loopback API is written too, with its `via`.

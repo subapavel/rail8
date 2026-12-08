@@ -25,6 +25,7 @@ public enum Action {
     MESSAGE_CANCEL("message.cancel", Who.ROLES, false, false, true, OPERATOR),
     WORK_RELEASE("work.release", Who.ROLES, false, false, true, OPERATOR),
     WORK_DISCARD("work.discard", Who.ROLES, false, false, true, OPERATOR),
+    FEED_REPAIR("feed.repair", Who.ROLES, false, false, false, OPERATOR),
     DEPLOYMENT_READ("deployment.read", Who.ROLES, false, false, true, DEVELOPER, OPERATOR),
     DEPLOYMENT_USES("deployment.uses", Who.ROLES, false, false, true, DEVELOPER, OPERATOR, CONNECTION_ADMINISTRATOR, PARTNER_ADMINISTRATOR),
     PACKAGE_DEPLOY("package.deploy", Who.ROLES, false, false, true, DEVELOPER),

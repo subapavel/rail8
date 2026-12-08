@@ -47,6 +47,7 @@ export const AUDIT_ACTIONS: readonly string[] = [
   'message.cancel',
   'work.release',
   'work.discard',
+  'feed.repair',
   'deploy',
   'undeploy',
   'config.consent',
@@ -86,6 +87,7 @@ const SINGLE_SUBJECTS: Record<string, string> = {
   'config/mocks': 'audit.subject.mocks',
   'config/import': 'audit.subject.import',
   'secret-store': 'audit.subject.secretStore',
+  'feed/history': 'audit.subject.messageHistory',
 };
 
 /**
