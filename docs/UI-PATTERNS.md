@@ -294,10 +294,11 @@ colours from tokens only, so it needs nothing of its own for the dark theme.
 `npm run pictures` in `ui/` takes each scene of the frame over fake data, at 1440×900 and 1920×1080, in both themes,
 into `docs/ui/frame/`; `npm run pictures -- --pro` also takes the matching pages of the Pro demo into
 `docs/ui/frame/pro/`. git ignores that folder: no picture of a screen is committed to `main`, so only the current
-version of each picture is kept. The current set is the branch `pictures`, which holds one commit and is written over
-after a merge that changes a screen; the table below links to it. A change to a screen adds its scene to the script and
-shows its pictures in the pull request: the session pushes them as one commit to a branch of its own,
-`pictures-<the pull request's branch>`, links them from the pull request, and the branch is removed after the merge.
+version of each picture is kept. The current set is the branch `pictures`, which holds one commit; the table below
+links to it. The workflow `pictures` writes it over after a push to `main` that changes `ui/`, and carries the last
+`pro/` over unless it is started by hand with `pro`. A change to a screen adds its scene to the script and shows its
+pictures in the pull request: the session pushes them as one commit to a branch of its own, `pictures-<the pull
+request's branch>`, links them from the pull request, and the workflow `pictures-cleanup` deletes that branch when the pull request closes.
 
 | Scene | Rail8 | Ant Design Pro |
 | --- | --- | --- |

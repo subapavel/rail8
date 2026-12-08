@@ -23,7 +23,8 @@ change touches. Everything in the repository is in English, except the UI's tran
   React Flow for graphical editors). Look up each component and pattern with the antd tools (skill
   `antd`, its MCP server) before writing it. A pull request that adds or changes a screen carries
   its pictures in both themes, and the session has looked at them. Pictures are never committed to `main`: the pull
-  request links them on a branch `pictures-<its branch>` of one commit.
+  request links them on a branch `pictures-<its branch>` of one commit, which the session pushes; workflows write the
+  branch `pictures` over after the merge and delete `pictures-<its branch>` when the pull request closes.
 - UI browser tests: a click into a dialog, menu, list or confirmation comes after `await opened(...)` of
   that element (`ui/src/motion-test.ts`); while it opens its content moves, and a click can be lost.
   A flaky test gets its cause fixed, never a longer wait.

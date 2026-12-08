@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# ci/pictures: writes the UI's pictures to the branches of a git remote that hold them; the workflows `pictures` and
+# `pictures-cleanup` run it with the repository's own token.
+#
+#   ci/pictures publish <remote> <folder>   writes the branch `pictures` over with one new commit without a parent:
+#                                           the folder's files under docs/ui/frame/ and README.md at the root. When
+#                                           the folder has no pro/, the branch's last pro/ is carried over.
+#   ci/pictures delete <remote> <branch>    deletes the branch <branch> when it exists; <branch> must be
+#                                           `pictures-<a pull request's branch>`, and any other name is refused
+#
+# Exits 0 when done, 1 when refused or failed, 2 on a usage error.
+set -euo pipefail
+
+frame=docs/ui/frame
+
+usage() { sed -n '4,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+publish() {
+  local remote=$1 taken=$2
+  compgen -G "$taken/*.png" > /dev/null || { echo "ci/pictures: no picture in $taken, nothing published" >&2; exit 1; }
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  git -C "$work" init -q
+  mkdir -p "$work/$frame"
+  cp -R "$taken/." "$work/$frame/"
+  if [ ! -d "$taken/pro" ] && git -C "$work" fetch -q --depth 1 "$remote" refs/heads/pictures 2> /dev/null \
+    && git -C "$work" cat-file -e "FETCH_HEAD:$frame/pro" 2> /dev/null; then
+    git -C "$work" checkout -q FETCH_HEAD -- "$frame/pro"
+  fi
+  cat > "$work/README.md" <<'EOF'
+# The pictures of the Rail8 UI
+
+The current pictures of the screens, taken by `npm run pictures` in `ui/` on `main`. This branch holds one commit and is
+written over by the workflow `pictures` after a push to `main` that changes `ui/`.
+EOF
+  git -C "$work" add -A
+  git -C "$work" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+    commit -q -m "The current pictures of the UI's screens"
+  git -C "$work" push -q --force "$remote" HEAD:refs/heads/pictures
+}
+
+delete() {
+  local remote=$1 branch=$2
+  if [[ $branch != pictures-?* ]] || ! git check-ref-format "refs/heads/$branch"; then
+    echo "ci/pictures: refused to delete '$branch': only a branch pictures-<a pull request's branch> is deleted" >&2
+    exit 1
+  fi
+  if git ls-remote --exit-code --heads "$remote" "refs/heads/$branch" > /dev/null; then
+    git push -q "$remote" --delete "refs/heads/$branch"
+  else
+    echo "ci/pictures: no branch $branch, nothing to delete"
+  fi
+}
+
+[ $# = 3 ] || usage
+case $1 in
+  publish) publish "$2" "$3" ;;
+  delete) delete "$2" "$3" ;;
+  *) usage ;;
+esac

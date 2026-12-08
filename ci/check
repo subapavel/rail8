@@ -34,6 +34,8 @@ ci/check <area> [arguments] | ci/check <area> <area>...
   stack                deploy/compose (Docker): up, /health, bootstrap, the deploy one-shot, an invoice answered
   quickstart           docs/QUICKSTART.md's commands (Docker): node and UI, the demo deployed, messages found through the UI
   adapter-kit          docs/ADAPTERS.md's commands (Docker): a new adapter built, tested, run with bin/run-adapter, a message found; in Kotlin and Groovy built and tested
+The UI's pictures: a session pushes its pull request's to pictures-<its branch>; the workflows write the branch pictures
+over after a push to main that changes ui/, and delete pictures-<branch> when its pull request closes (ci/pictures).
 EOF
 }
 
@@ -136,7 +138,7 @@ background() {
 
 check_guard() {
   python3 -m unittest ci.test_check ci.test_change_guard ci.test_coverage_check ci.test_comment_only_check ci.test_fork_kill_check \
-    ci.test_name_guard ci.test_site
+    ci.test_name_guard ci.test_pictures ci.test_site
   python3 ci/change_guard.py --base "${1:-origin/main}"
   python3 ci/name_guard.py
 }
