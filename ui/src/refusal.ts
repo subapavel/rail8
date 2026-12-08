@@ -95,4 +95,5 @@ export const NOT_TRANSLATED: ReadonlySet<string> = new Set([
   'node-refused', // the node's own text, which came without a code
   'clone-cleanup-failed', // its text carries the error of the system
   'new-package-cleanup-failed', // its text carries the error of the system
+  'git-failed', // its text carries git's error
 ]);
