@@ -289,12 +289,80 @@ body {
 }
 /* Like Colony: the side menu and the header are surfaces parted from the page by a line, and every card is raised by
    the look's soft shadow over its thin line */
-.rail8-app[data-look='colony'] .ant-pro-layout .ant-pro-sider {
+.rail8-app.rail8-look-colony .ant-pro-layout .ant-pro-sider {
   border-inline-end: var(--ant-line-width) solid var(--ant-color-border);
 }
-.rail8-app[data-look='colony'] .ant-pro-layout .ant-layout-header.ant-pro-layout-header {
+/* Like Colony: the header beside the side menu holds the menu's toggle, the breadcrumb and, at its end, the actions */
+.rail8-app.rail8-look-colony .rail8-frame .ant-pro-layout-content {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.rail8-app.rail8-look-colony .rail8-frame .ant-pro-layout-content > :is(.rail8-tabs, .rail8-empty) {
+  flex: auto;
+  height: auto;
+  min-height: 0;
+}
+.rail8-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ant-margin-sm);
+  height: var(--rail8-header-height);
+  padding-inline: var(--ant-padding);
+  background: var(--ant-color-bg-container);
   border-block-end: var(--ant-line-width) solid var(--ant-color-border);
 }
-.rail8-app[data-look='colony'] .rail8-panel .ant-card {
+.rail8-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ant-margin-xs);
+  margin-inline-start: auto;
+}
+.rail8-app.rail8-look-colony .rail8-panel .ant-card {
   box-shadow: var(--rail8-card-shadow);
+}
+/* Like Colony: the first row of the side menu holds the mark and the name, parted from the menu by a line */
+.rail8-app.rail8-look-colony .ant-pro-sider-logo {
+  height: var(--rail8-header-height);
+  padding-block: 0;
+  padding-inline: var(--ant-padding-lg);
+  border-block-end: var(--ant-line-width) solid var(--ant-color-split);
+}
+.rail8-app.rail8-look-colony .rail8-brand img {
+  width: calc(var(--ant-size-lg) + var(--ant-size-xxs));
+  height: calc(var(--ant-size-lg) + var(--ant-size-xxs));
+}
+/* the header's left side: the menu's toggle, then the shown tab's breadcrumb */
+/* the page's title: 24 px, semibold, tight, a little apart from what follows */
+.rail8-app.rail8-look-colony .ant-page-header-heading-title {
+  font-size: var(--ant-font-size-heading-3);
+  font-weight: var(--ant-font-weight-strong);
+  line-height: 1.3;
+  margin-block-end: var(--ant-margin-xxs);
+}
+.rail8-app.rail8-look-colony :is(h1, h2, h3, h4) {
+  line-height: 1.3;
+}
+/* the content stays readable on very wide screens */
+.rail8-app.rail8-look-colony .rail8-panel .ant-pro-page-container {
+  max-width: 1600px;
+  margin-inline: auto;
+}
+/* Colony's tight letter spacing, digits of equal width in tables, its focus ring and its thin scroll bars */
+.rail8-app.rail8-look-colony {
+  letter-spacing: -0.011em;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ant-color-border) transparent;
+}
+.rail8-app.rail8-look-colony * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ant-color-border) transparent;
+}
+.rail8-app.rail8-look-colony .ant-table-cell {
+  font-variant-numeric: tabular-nums;
+}
+.rail8-app.rail8-look-colony :focus-visible {
+  outline: 2px solid var(--ant-color-info);
+  outline-offset: 2px;
 }

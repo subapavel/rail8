@@ -1,6 +1,6 @@
-import { AppstoreOutlined, CloseOutlined, EllipsisOutlined, FileTextOutlined, MoonOutlined, PushpinFilled, SearchOutlined, SunOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, CloseOutlined, EllipsisOutlined, FileTextOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MoonOutlined, PushpinFilled, SearchOutlined, SunOutlined } from '@ant-design/icons';
 import { ProLayout, RouteContext, type ProLayoutProps } from '@ant-design/pro-components';
-import { Button, Dropdown, Empty, Tabs, theme, Tooltip, type BreadcrumbProps, type MenuProps } from 'antd';
+import { Breadcrumb, Button, Dropdown, Empty, Tabs, theme, Tooltip, Typography, type BreadcrumbProps, type MenuProps } from 'antd';
 import {
   cloneElement,
   Suspense,
@@ -23,10 +23,14 @@ import { SessionActions, SessionPrompt, useAccess } from './SessionGate';
 import { groupedScreens, RegisteredScreens, WORKSPACE, type Find, type Screen } from './screens';
 import { closedBy, closeTab, isPinned, noTabs, openTab, pinTab, unpinTab, type CloseCommand } from './tabs';
 import { LOOK, lookTheme } from './looks';
+
 import { Rail8Theme, useRail8Mode } from './theme';
 import { UnsavedDialog } from './UnsavedDialog';
 import { RegisteredWorkingFiles, workingFileRegistry, WorkingTab } from './workingFiles';
 import { WorkspaceQuickOpen } from './WorkspaceQuickOpen';
+
+/** Whether the frame is drawn like Colony's. */
+const COLONY = LOOK === 'colony';
 
 export interface ShellProps {
   /** The screens the navigation lists, in its order. */
@@ -246,13 +250,41 @@ export function Shell({ screens, start, find }: ShellProps) {
     setMenu(id);
   };
 
+  /** The buttons at the end of the header: quick open, the language, the theme and the session. */
+  const activeScreen = tabs.active === null ? undefined : screenOf(tabs.active);
+
+  const actions = (dark: boolean, toggle: () => void) => [
+    <Button
+      key="quick-open"
+      size="small"
+      aria-label={t('frame.quickOpen')}
+      aria-keyshortcuts="Control+K Meta+K"
+      title={t('frame.quickOpen.shortcut')}
+      icon={<SearchOutlined />}
+      onClick={() => setQuickOpen(true)}
+    >
+      {t('frame.quickOpen')}
+      {COLONY && <Typography.Text keyboard type="secondary">Ctrl K</Typography.Text>}
+    </Button>,
+    <LanguageSwitch key="language" />,
+    <Button
+      key="theme"
+      size="small"
+      type="text"
+      icon={dark ? <SunOutlined /> : <MoonOutlined />}
+      aria-label={t(dark ? 'frame.theme.light' : 'frame.theme.dark')}
+      onClick={toggle}
+    />,
+    <SessionActions key="session" />,
+  ];
+
   return (
     <Rail8Theme>
       {(dark, toggle) => (
         <RegisteredScreens.Provider value={screens}>
           <Frame
             className="rail8-frame"
-            layout="mix"
+            layout={COLONY ? 'side' : 'mix'}
             fixSiderbar
             breakpoint={false}
             disableMobile
@@ -260,6 +292,19 @@ export function Shell({ screens, start, find }: ShellProps) {
             onCollapse={setCollapsed}
             title="Rail8"
             logo={<img src={`${import.meta.env.BASE_URL}${dark ? 'rail8-mark-dark.svg' : 'rail8.svg'}`} alt="" />}
+            // Like Colony, the side menu runs the full height with the logo in its first row. ProLayout draws no header beside
+            // a full-height menu, so the frame's first child is the header.
+            {...(COLONY
+              ? {
+                  menuHeaderRender: (logo: ReactNode) => (
+                    <span className="rail8-brand">
+                      {logo}
+                      {!collapsed && <span>Rail8</span>}
+                    </span>
+                  ),
+                  collapsedButtonRender: false as const,
+                }
+              : {})}
             headerTitleRender={(logo) => (
               <span
                 className="rail8-brand"
@@ -273,29 +318,7 @@ export function Shell({ screens, start, find }: ShellProps) {
               </span>
             )}
             pageTitleRender={false}
-            actionsRender={() => [
-              <Button
-                key="quick-open"
-                size="small"
-                aria-label={t('frame.quickOpen')}
-                aria-keyshortcuts="Control+K Meta+K"
-                title={t('frame.quickOpen.shortcut')}
-                icon={<SearchOutlined />}
-                onClick={() => setQuickOpen(true)}
-              >
-                {t('frame.quickOpen')}
-              </Button>,
-              <LanguageSwitch key="language" />,
-              <Button
-                key="theme"
-                size="small"
-                type="text"
-                icon={dark ? <SunOutlined /> : <MoonOutlined />}
-                aria-label={t(dark ? 'frame.theme.light' : 'frame.theme.dark')}
-                onClick={toggle}
-              />,
-              <SessionActions key="session" />,
-            ]}
+            {...(COLONY ? {} : { actionsRender: () => actions(dark, toggle) })}
             menu={{ type: 'group' }}
             route={{
               path: '/',
@@ -339,7 +362,7 @@ export function Shell({ screens, start, find }: ShellProps) {
               </span>
             )}
             menuContentRender={(_, dom) => <nav aria-label={t('frame.screens')}>{dom}</nav>}
-            collapsedButtonRender={(folded, dom) => {
+            collapsedButtonRender={COLONY ? false : (folded, dom) => {
               const label = t(folded ? 'frame.menu.expand' : 'frame.menu.collapse');
               return cloneElement(dom as ReactElement<HTMLAttributes<HTMLElement>>, {
                 role: 'button',
@@ -356,6 +379,21 @@ export function Shell({ screens, start, find }: ShellProps) {
               });
             }}
           >
+            {COLONY && (
+              <header className="rail8-header">
+                <Button
+                  type="text"
+                  aria-label={t(collapsed ? 'frame.menu.expand' : 'frame.menu.collapse')}
+                  aria-expanded={!collapsed}
+                  aria-keyshortcuts="Control+B Meta+B"
+                  title={t('frame.menu.shortcut', { action: t(collapsed ? 'frame.menu.expand' : 'frame.menu.collapse') })}
+                  icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                  onClick={() => setCollapsed(!collapsed)}
+                />
+                {activeScreen && <Breadcrumb aria-label={t('frame.breadcrumb')} items={breadcrumbOf(activeScreen)} />}
+                <div className="rail8-header-actions">{actions(dark, toggle)}</div>
+              </header>
+            )}
             {tabs.active === null ? (
               <div className="rail8-empty">
                 <Empty description={<><h1>{t('frame.noScreen')}</h1>{t('frame.noScreen.hint')}</>} />
@@ -495,7 +533,7 @@ function Frame(props: ProLayoutProps) {
         sider: look.sider,
         header: { ...look.header, heightLayoutHeader: shell?.headerHeight ?? token.sizeXXL },
         pageContainer: {
-          paddingBlockPageContainerContent: token.paddingXL,
+          paddingBlockPageContainerContent: COLONY ? token.paddingLG : token.paddingXL,
           paddingInlinePageContainerContent: token.paddingLG,
         },
       }}
@@ -508,5 +546,6 @@ function TabRoute({ breadcrumb, children }: { breadcrumb: BreadcrumbProps['items
   const route = useContext(RouteContext);
   const { t } = useText();
   const trail: BreadcrumbProps & AriaAttributes = { items: breadcrumb, 'aria-label': t('frame.breadcrumb') };
-  return <RouteContext.Provider value={{ ...route, breadcrumb: trail }}>{children}</RouteContext.Provider>;
+  // Like Colony, the breadcrumb is the header's, not the page's.
+  return <RouteContext.Provider value={{ ...route, breadcrumb: COLONY ? { items: [] } : trail }}>{children}</RouteContext.Provider>;
 }

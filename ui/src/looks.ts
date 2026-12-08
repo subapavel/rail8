@@ -8,7 +8,7 @@ import '@fontsource-variable/source-code-pro';
 import '@fontsource-variable/ibm-plex-sans';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
-import { BRAND_BLUE, BRAND_BLUE_DARK } from './brand';
+import { BRAND_BLUE, BRAND_BLUE_DARK, FONT_CODE, FONT_TEXT, FRAME_DARK, FRAME_LIGHT } from './brand';
 
 /** The looks the exploration compares: today's, and three new ones made of tokens and fonts alone. */
 export type Look = 'today' | 'colony' | 'crisp' | 'warm' | 'dense';
@@ -192,29 +192,26 @@ function dense(dark: boolean): LookTheme {
 }
 
 /**
- * Like Colony: Colony's surfaces, lines, text colours, radii, shadow and sizes, from its tokens: a light grey page with
- * white raised cards that carry a soft shadow, a white side menu and header parted by lines, Inter, the default (not
- * compact) density, and tables with a sunken header.
+ * Like Colony: Colony's theme and frame, from its sources. A light cool page with white surfaces: the side menu, the
+ * header and the cards, which carry a soft shadow and 10 px corners; Inter; the default (not compact) density; tables
+ * with a sunken header and no column splits; muted status colours. Rail8's own blue stays the primary colour, and the
+ * few of Colony's text and status colours that fall below WCAG AA are darkened until they pass.
  */
 function colony(dark: boolean): LookTheme {
-  const c = dark
-    ? { bg: '#14161b', surface: '#1b1e25', raised: '#21252d', sunken: '#171a20', border: '#2c313b', text: '#e9ecf2', secondary: '#b3bac6', tertiary: '#8f97a6', muted: '#6b7382', selected: '#1a2a40' }
-    : { bg: '#f7f8fa', surface: '#ffffff', raised: '#ffffff', sunken: '#f1f3f6', border: '#e3e6ec', text: '#1c2230', secondary: '#545c6b', tertiary: '#687080', muted: '#8a92a1', selected: '#e8f1fc' };
-  const shadow = dark
-    ? '0 1px 2px rgb(0 0 0 / 30%), 0 6px 16px -8px rgb(0 0 0 / 55%)'
-    : '0 1px 2px rgb(28 34 48 / 5%), 0 6px 16px -8px rgb(28 34 48 / 14%)';
+  const c = dark ? FRAME_DARK : FRAME_LIGHT;
+  const shadow = c.shadow;
   const blue = dark ? BRAND_BLUE_DARK : BRAND_BLUE;
   return {
     compact: false,
     token: {
-      fontFamily: '"Inter Variable", Inter, "Segoe UI", sans-serif',
-      fontFamilyCode: FONTS.crisp.code,
+      fontFamily: FONT_TEXT,
+      fontFamilyCode: FONT_CODE,
       fontSize: 14,
       fontWeightStrong: 600,
-      borderRadiusXS: 4,
-      borderRadiusSM: 4,
       borderRadius: 6,
       borderRadiusLG: 10,
+      motionDurationMid: '0.18s',
+      motionEaseOut: 'cubic-bezier(0.22, 0.61, 0.36, 1)',
       colorText: c.text,
       colorTextHeading: c.text,
       colorTextSecondary: c.secondary,
@@ -229,19 +226,37 @@ function colony(dark: boolean): LookTheme {
       colorFillAlter: c.sunken,
       colorBorder: c.border,
       colorBorderSecondary: c.border,
-      colorSplit: c.border,
-      ...STATES[dark ? 'dark' : 'light'],
+      colorSplit: c.soft,
+      colorSuccess: c.success,
+      colorSuccessBg: c.successBg,
+      colorSuccessBorder: c.successBg,
+      colorWarning: c.warning,
+      colorWarningBg: c.warningBg,
+      colorWarningBorder: c.warningBg,
+      colorError: c.error,
+      colorErrorBg: c.errorBg,
+      colorErrorBorder: c.errorBg,
+      boxShadowSecondary: shadow,
       boxShadowTertiary: shadow,
     },
     components: {
-      Card: { headerFontSize: 15 },
-      Table: { headerBg: c.sunken, headerColor: c.secondary, headerSplitColor: 'transparent', borderColor: c.border, rowHoverBg: c.sunken },
-      Tabs: { itemSelectedColor: blue, inkBarColor: blue },
+      Layout: { bodyBg: c.bg, headerBg: c.surface, siderBg: c.surface, headerHeight: 60, headerPadding: '0 16px' },
+      Menu: { itemBorderRadius: 6, itemMarginInline: 8, activeBarWidth: 0 },
+      Card: { borderRadiusLG: 10 },
+      Table: { headerBg: c.sunken, headerSplitColor: 'transparent', borderColor: c.soft, rowHoverBg: c.sunken },
     },
     frame: {
       bgLayout: c.bg,
       header: { colorBgHeader: c.surface },
-      sider: { colorMenuBackground: c.surface, colorBgMenuItemSelected: c.selected, colorTextMenuSelected: blue, colorTextMenu: c.secondary, colorTextMenuTitle: c.tertiary, colorMenuItemDivider: c.border, colorBgMenuItemHover: c.sunken },
+      sider: {
+        colorMenuBackground: c.surface,
+        colorBgMenuItemSelected: c.selected,
+        colorTextMenuSelected: blue,
+        colorTextMenu: c.secondary,
+        colorTextMenuTitle: c.tertiary,
+        colorMenuItemDivider: c.soft,
+        colorBgMenuItemHover: c.sunken,
+      },
     },
     shell: { siderWidth: 232, headerHeight: 60, cardShadow: shadow },
   };

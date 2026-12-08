@@ -80,7 +80,7 @@ export function Rail8Theme({ children }: { children: (dark: boolean, toggle: () 
         components: {
           ...look.components,
           Typography: { titleMarginTop: 0, ...look.components?.Typography },
-          Layout: { headerHeight: 52 },
+          Layout: { headerHeight: 52, ...look.components?.Layout },
           Table: { ...(look.compact === false ? {} : { cellPaddingBlockSM: ROW_PADDING }), ...look.components?.Table },
           ...SEEDS[mode].components,
         },
@@ -90,8 +90,7 @@ export function Rail8Theme({ children }: { children: (dark: boolean, toggle: () 
       button={{ loadingIcon: <LoadingOutlined /> }}
     >
       <App
-        className="rail8-app"
-        data-look={LOOK}
+        className={`rail8-app rail8-look-${LOOK}`}
         style={{
           colorScheme: mode,
           ['--rail8-heading-font' as string]: look.headingFont,
