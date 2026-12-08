@@ -158,7 +158,10 @@ services:
       # with pg-data
       - rail8-data:/var/lib/rail8
       # RAIL8_STACK_REPO names a bare copy of the history under test (ci/check stack makes one); by default this checkout
-      - ${RAIL8_STACK_REPO:-../..}:/repos/rail8:ro
+      - type: bind
+        source: ${RAIL8_STACK_REPO:-../..}
+        target: /repos/rail8
+        read_only: true
     depends_on:
       netns:
         condition: service_healthy
