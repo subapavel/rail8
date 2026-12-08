@@ -84,6 +84,7 @@ class WebhookPluginIT {
     Map<String, String> env(int adminPort, int httpPort, Path plugins) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");
+        env.put("RAIL8_INSTALLATION", "test");
         GitRepos.with(env);   // the test JVM's package repositories, which its deploys commit to
         env.put("RAIL8_NODE_ID", "webhook-plugin-it");
         env.put("RAIL8_ADMIN_PORT", String.valueOf(adminPort));

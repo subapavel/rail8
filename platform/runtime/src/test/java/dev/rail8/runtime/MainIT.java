@@ -121,6 +121,7 @@ class MainIT {
     Map<String, String> env(int adminPort) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "main-it");
         env.put("RAIL8_ADMIN_PORT", String.valueOf(adminPort));
         env.put("RAIL8_PEER_PORT", "0");   // any free port: test JVMs run side by side

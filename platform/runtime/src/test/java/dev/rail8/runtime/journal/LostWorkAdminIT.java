@@ -123,7 +123,7 @@ class LostWorkAdminIT {
     void wire() throws Exception {
         pool.query("truncate work, audit").execute().await();
         rows = new PgWorkQueue(pool);
-        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), store, new InMemoryDlq(), rt.blobs(),
+        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), store, new InMemoryDlq(), rt.blobs(),
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.empty(), rows, workers, signals);
         port = server.start(vertx).await(10, TimeUnit.SECONDS);
     }

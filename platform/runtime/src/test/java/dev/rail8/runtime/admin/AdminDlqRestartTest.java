@@ -142,6 +142,7 @@ class AdminDlqRestartTest {
     void wire() throws Exception {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-a");
         env.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         rt.withComponent(doors);
@@ -160,7 +161,7 @@ class AdminDlqRestartTest {
                 .worker(orders(), Path.of(""), "node-a", new WorkerPolicy(Duration.ofSeconds(30), Duration.ofDays(7)));
         worker.start();
         WorkSignals signals = (target, flow) -> announced.add(target + " " + flow);
-        admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.empty()), store, dlq, rt.blobs(), new AdminServer.HealthProbe(Map.of(), () -> 0L),
+        admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.empty(), new AdminServer.Identity("test", "node-1")), store, dlq, rt.blobs(), new AdminServer.HealthProbe(Map.of(), () -> 0L),
                 Optional.of(deployments), queue, acts, Optional.empty(), workers, signals);
         port = admin.start(vertx).await(10, TimeUnit.SECONDS);
     }
@@ -375,7 +376,7 @@ class AdminDlqRestartTest {
     @Test
     void aRetryNeedsTheToken() throws Exception {
         String token = "s3cret-token";
-        AdminServer guarded = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(token)), store, dlq, rt.blobs(),
+        AdminServer guarded = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(token), new AdminServer.Identity("test", "node-1")), store, dlq, rt.blobs(),
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.of(deployments), queue, acts, Optional.empty(), workers,
                 (target, flow) -> announced.add(target + " " + flow));
         int guardedPort = guarded.start(vertx).await(10, TimeUnit.SECONDS);

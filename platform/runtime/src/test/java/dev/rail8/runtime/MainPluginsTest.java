@@ -32,7 +32,7 @@ class MainPluginsTest {
     @TempDir Path dir;
 
     Map<String, String> env(Path plugins, Map<String, String> more) {
-        Map<String, String> env = new HashMap<>(Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "plugins-test", "RAIL8_DATA_DIR",
+        Map<String, String> env = new HashMap<>(Map.of("RAIL8_ENV", "dev", "RAIL8_INSTALLATION", "test", "RAIL8_NODE_ID", "plugins-test", "RAIL8_DATA_DIR",
                 dir.resolve("data").toString(), "RAIL8_PLUGINS", plugins.toString()));
         env.putAll(more);
         return env;

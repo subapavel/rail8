@@ -77,6 +77,7 @@ class DeploymentsFoldersTest {
     Deployments deploymentsAt(Path dataDir) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-1");
         env.put("RAIL8_DATA_DIR", dataDir.toString());
         env.put("RAIL8_STOP_DEADLINE", "PT5S");

@@ -86,7 +86,7 @@ class DeploymentsListenerEdgeTest {
 
     @BeforeEach
     void wire() {
-        Map<String, String> env = Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-1").toString(),
+        Map<String, String> env = Map.of("RAIL8_ENV", "dev", "RAIL8_INSTALLATION", "test", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-1").toString(),
                 "RAIL8_BLOB_DURABLE_MAX", "4096", "RAIL8_ADMIN_PORT", Integer.toString(DeploymentsListenerTest.ADMIN_PORT));
         Map<String, Component> byScheme = Map.of(Doors.SCHEME, doors, NullAnswer.SCHEME, nul);
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), byScheme);

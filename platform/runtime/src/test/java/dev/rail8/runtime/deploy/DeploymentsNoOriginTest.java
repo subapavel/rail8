@@ -50,6 +50,7 @@ class DeploymentsNoOriginTest {
     Deployments node(String env) {
         Map<String, String> vars = new HashMap<>();
         vars.put("RAIL8_ENV", env);
+        vars.put("RAIL8_INSTALLATION", "test");
         vars.put("RAIL8_NODE_ID", "node-1");
         vars.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         vars.put("RAIL8_STOP_DEADLINE", "PT37S");

@@ -45,7 +45,7 @@ import java.util.stream.Collectors;
  */
 final class Validate {
 
-    /** The node id of the dry build's configuration: a DNS label, named nowhere in the output. */
+    /** The node id of the dry build's configuration, and its installation's name: a DNS label, named nowhere in the output. */
     private static final String NODE_ID = "rail8-validate";
 
     private Validate() {}
@@ -143,7 +143,7 @@ final class Validate {
     private static DryBuild dryBuild(String name, Path dir, String env, List<Dependencies.Found> closure, Plugins plugins) throws IOException {
         Path data = Files.createTempDirectory("rail8-validate-");
         try {
-            NodeConfig config = NodeConfig.from(Map.of("RAIL8_ENV", env, "RAIL8_NODE_ID", NODE_ID, "RAIL8_DATA_DIR", data.toString()))
+            NodeConfig config = NodeConfig.from(Map.of("RAIL8_ENV", env, "RAIL8_INSTALLATION", NODE_ID, "RAIL8_NODE_ID", NODE_ID, "RAIL8_DATA_DIR", data.toString()))
                     .withSecrets(Secrets.placeholder());   // no secret off the node: references are syntax-checked, resolved to the placeholder
             FakeRuntime rt = FakeRuntime.create();
             Vertx vertx = Vertx.vertx();

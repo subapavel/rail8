@@ -106,7 +106,7 @@ class AdminServerTlsTest extends AdminAccessFixture {
     void aPlainBindOffLoopbackRefusesLoginsAndSessionsButNotTheKey() throws Exception {
         String root = root();
         logged.clear();
-        int plain = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY)));
+        int plain = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY), new AdminServer.Identity("test", "node-1")));
 
         Answer login = send(plain, "POST", "/admin/sessions", Optional.empty(), loginBody("root"));
         assertEquals(403, login.status(), login.body());
@@ -128,7 +128,7 @@ class AdminServerTlsTest extends AdminAccessFixture {
     void aSessionIsRefusedByItsCredentialsFormBeforeTheStoreIsAsked() throws Exception {
         String root = root();
         assertEquals(204, send(key, "POST", "/admin/me/logout", Optional.of(root), null).status());
-        int plain = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY)));
+        int plain = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY), new AdminServer.Identity("test", "node-1")));
 
         Answer ended = send(plain, "GET", "/admin/me", Optional.of(root), null);
         Answer lowerCase = send(plain, "GET", "/admin/me", Optional.empty(), null, Map.of("Authorization", "bearer  " + root));
@@ -146,7 +146,7 @@ class AdminServerTlsTest extends AdminAccessFixture {
     void aNamedTokenIsRefusedByItsFormBeforeTheStoreIsAsked() throws Exception {
         String ci = technical(root(), "ci-deploy", "operator");
         String unknown = "rail8t_0123456789abcdef_" + "x".repeat(43);
-        int plain = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY)));
+        int plain = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY), new AdminServer.Identity("test", "node-1")));
 
         Answer issued = send(plain, "GET", "/admin/me", Optional.of(ci), null);
         Answer neverIssued = send(plain, "GET", "/admin/me", Optional.of(unknown), null);
@@ -161,15 +161,15 @@ class AdminServerTlsTest extends AdminAccessFixture {
 
     @Test
     void aHostNameBindRefusesLoginsAsAnyBindButALoopbackLiteral() {
-        assertTrue(new AdminServer.Config("localhost", 0, Optional.of(KEY)).refusesLogins(), "a host name may resolve to any address");
-        assertTrue(new AdminServer.Config("::", 0, Optional.of(KEY)).refusesLogins());
-        assertFalse(new AdminServer.Config("127.0.0.1", 0, Optional.of(KEY)).refusesLogins());
-        assertFalse(new AdminServer.Config("::1", 0, Optional.of(KEY)).refusesLogins());
+        assertTrue(new AdminServer.Config("localhost", 0, Optional.of(KEY), new AdminServer.Identity("test", "node-1")).refusesLogins(), "a host name may resolve to any address");
+        assertTrue(new AdminServer.Config("::", 0, Optional.of(KEY), new AdminServer.Identity("test", "node-1")).refusesLogins());
+        assertFalse(new AdminServer.Config("127.0.0.1", 0, Optional.of(KEY), new AdminServer.Identity("test", "node-1")).refusesLogins());
+        assertFalse(new AdminServer.Config("::1", 0, Optional.of(KEY), new AdminServer.Identity("test", "node-1")).refusesLogins());
     }
 
     @Test
     void aLoginIsRefusedBeforeItsBodyIsRead() throws Exception {
-        int plain = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY)));
+        int plain = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY), new AdminServer.Identity("test", "node-1")));
 
         Answer login = send(plain, "POST", "/admin/sessions", Optional.empty(), "x".repeat(AdminServer.LOGIN_BODY_MAX + 1));
 
@@ -181,7 +181,7 @@ class AdminServerTlsTest extends AdminAccessFixture {
     void offTakesLoginsAndSessionsOnAPlainBindAndWarns() throws Exception {
         String root = root();
         logged.clear();
-        int off = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY), Optional.empty(), true));
+        int off = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY), Optional.empty(), true, new AdminServer.Identity("test", "node-1")));
 
         Answer login = send(off, "POST", "/admin/sessions", Optional.empty(), loginBody("root"));
         assertEquals(201, login.status(), login.body());
@@ -195,7 +195,7 @@ class AdminServerTlsTest extends AdminAccessFixture {
     void aCertificateServesHttpsOnlyAndTakesLogins() throws Exception {
         String root = root();
         logged.clear();
-        int secured = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY), Optional.of(certificate), false));
+        int secured = start(new AdminServer.Config("0.0.0.0", 0, Optional.of(KEY), Optional.of(certificate), false, new AdminServer.Identity("test", "node-1")));
 
         HttpResponse<String> live = trusting.send(HttpRequest.newBuilder(URI.create("https://localhost:" + secured + "/live")).build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -215,7 +215,7 @@ class AdminServerTlsTest extends AdminAccessFixture {
 
     @Test
     void healthNamesTheCertificateFromFourteenDaysBeforeItsExpiryOn() throws Exception {
-        int secured = start(new AdminServer.Config("127.0.0.1", 0, Optional.of(KEY), Optional.of(certificate), false));
+        int secured = start(new AdminServer.Config("127.0.0.1", 0, Optional.of(KEY), Optional.of(certificate), false, new AdminServer.Identity("test", "node-1")));
         Instant notAfter = certificate.notAfter();
 
         rt.clock().set(notAfter.minus(Duration.ofDays(15)));
@@ -239,7 +239,7 @@ class AdminServerTlsTest extends AdminAccessFixture {
 
     @Test
     void aLoopbackBindWithoutACertificateStartsWithoutAWarning() throws Exception {
-        start(new AdminServer.Config("127.0.0.1", 0, Optional.empty()));
+        start(new AdminServer.Config("127.0.0.1", 0, Optional.empty(), new AdminServer.Identity("test", "node-1")));
 
         assertEquals(List.of(), warnings());
     }
@@ -247,7 +247,7 @@ class AdminServerTlsTest extends AdminAccessFixture {
     @Test
     void offWithACertificateIsRefused() {
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> new AdminServer.Config("0.0.0.0", 8081, Optional.of(KEY), Optional.of(certificate), true));
+                () -> new AdminServer.Config("0.0.0.0", 8081, Optional.of(KEY), Optional.of(certificate), true, new AdminServer.Identity("test", "node-1")));
 
         assertEquals("RAIL8_ADMIN_TLS=off and a certificate (RAIL8_ADMIN_TLS_CERT and RAIL8_ADMIN_TLS_KEY) are both set: the admin API serves"
                 + " HTTPS with the certificate, or plain HTTP with off", refused.getMessage());
@@ -255,9 +255,9 @@ class AdminServerTlsTest extends AdminAccessFixture {
 
     @Test
     void itsTextShowsTheCertificateNeverTheToken() {
-        String text = new AdminServer.Config("0.0.0.0", 8081, Optional.of(KEY), Optional.of(certificate), false).toString();
+        String text = new AdminServer.Config("0.0.0.0", 8081, Optional.of(KEY), Optional.of(certificate), false, new AdminServer.Identity("test", "node-1")).toString();
 
         assertTrue(text.startsWith("Config[host=0.0.0.0, port=8081, token=Optional[***], tls=Optional[ServerCertificate[RAIL8_ADMIN_TLS_CERT="), text);
-        assertTrue(text.endsWith("], tlsOff=false]"), text);
+        assertTrue(text.endsWith("], tlsOff=false, identity=Identity[installation=test, node=node-1]]"), text);
     }
 }

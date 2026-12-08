@@ -395,7 +395,7 @@ class JournalBlobStoreIT {
     void aStaleIndexEntryDoesNotAnswerTheAdminRead() throws Exception {
         JournalWorld a = world("node-a");
         Buffer bytes = bytes(2_000, 71);
-        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of("t0ken")), a.messages, a.dlq, a.blobs,
+        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of("t0ken"), new AdminServer.Identity("test", "node-1")), a.messages, a.dlq, a.blobs,
                 new AdminServer.HealthProbe(Map.of(), () -> 0L));
         HttpClientAgent client = vertx.createHttpClient();
         try {

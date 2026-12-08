@@ -36,7 +36,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A node's whole configuration, read from its environment. Every key has a default except {@code RAIL8_ENV};
+ * A node's whole configuration, read from its environment. Every key has a default except {@code RAIL8_ENV} and {@code RAIL8_INSTALLATION};
  * every refusal is an {@link IllegalArgumentException} whose message names the key. No {@code toString} here carries a secret:
  * {@link Pg} and {@link AdminServer.Config} redact the password and the token, {@link Cache} prints of
  * the Valkey URI its scheme, host, port and database only, {@link Secrets} names its variables only, {@link MasterKeySource} names
@@ -46,7 +46,8 @@ import java.util.regex.Pattern;
  * @param env {@code RAIL8_ENV}, required
  * @param admin {@code RAIL8_ADMIN_HOST} (127.0.0.1), {@code RAIL8_ADMIN_PORT} (8081, 0 binds any free port), {@code RAIL8_ADMIN_TOKEN};
  *              {@code RAIL8_ADMIN_TLS_CERT} and {@code RAIL8_ADMIN_TLS_KEY}, the PEM files of the listener's certificate and key,
- *              read now ({@link ServerCertificate#fromEnv}); {@code RAIL8_ADMIN_TLS}, {@code off} or not set
+ *              read now ({@link ServerCertificate#fromEnv}); {@code RAIL8_ADMIN_TLS}, {@code off} or not set; and who answers there:
+ *              {@code RAIL8_INSTALLATION}, required, the installation's name ({@link AdminServer.Identity}), and the node id
  * @param dataDir {@code RAIL8_DATA_DIR} (/var/lib/rail8): the spool lives under it
  * @param stopDeadline {@code RAIL8_STOP_DEADLINE}, ISO-8601, not negative (PT10S)
  * @param maxPackageBytes {@code RAIL8_MAX_PACKAGE_BYTES}, 1 byte to 1 GiB (64 MiB)
@@ -129,6 +130,9 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
      * wait queue 1 to 65536 callers: an in-process {@link Pg} is held to the ranges the env reader names.
      */
     public NodeConfig {
+        if (!admin.identity().node().equals(nodeId)) {
+            throw new IllegalArgumentException("the admin port answers as the node " + admin.identity().node() + ", not as this node " + nodeId);
+        }
         Objects.requireNonNull(secrets, "secrets");
         Objects.requireNonNull(cache, "cache");
         Objects.requireNonNull(retention, "retention");
@@ -768,13 +772,18 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
             throw new IllegalArgumentException("RAIL8_NODE_ID (else $HOSTNAME) must be a DNS label of at most 63 lower-case letters, digits and inner dashes, was "
                     + (nodeId == null ? "absent" : "'" + nodeId + "'"));
         }
+        String installation = env.get("RAIL8_INSTALLATION");
+        if (installation == null || !AdminServer.Identity.INSTALLATION.matcher(installation).matches()) {
+            throw new IllegalArgumentException("RAIL8_INSTALLATION must name the installation: lower-case letters, digits and dashes, a letter or a"
+                    + " digit first, at most 63, was " + (installation == null ? "absent" : "'" + installation + "'"));
+        }
         String adminTls = env.getOrDefault("RAIL8_ADMIN_TLS", "");
         if (!adminTls.isEmpty() && !adminTls.equals("off")) {
             throw new IllegalArgumentException("RAIL8_ADMIN_TLS must be off or not set, was '" + adminTls + "'");
         }
         AdminServer.Config admin = new AdminServer.Config(env.getOrDefault("RAIL8_ADMIN_HOST", "127.0.0.1"),
                 (int) number(env, "RAIL8_ADMIN_PORT", 8081, 0, 65535), Optional.ofNullable(env.get("RAIL8_ADMIN_TOKEN")),
-                ServerCertificate.fromEnv(env, "RAIL8_ADMIN_TLS"), adminTls.equals("off"));
+                ServerCertificate.fromEnv(env, "RAIL8_ADMIN_TLS"), adminTls.equals("off"), new AdminServer.Identity(installation, nodeId));
         String pgHost = env.getOrDefault("RAIL8_PG_HOST", "localhost");
         int poolSize = (int) number(env, "RAIL8_PG_POOL_SIZE", 21, 2, 1024);
         int intakePoolSize = (int) number(env, "RAIL8_PG_POOL_INTAKE", Pg.intakeDefault(poolSize), 1, 1023);

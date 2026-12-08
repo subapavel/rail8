@@ -119,6 +119,7 @@ class SecretsTest {
         String value = "s3cr3t-value-0815";
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-1");
         env.put("RAIL8_DATA_DIR", "/tmp/rail8-secrets-test");
         env.put("RAIL8_SECRET_PARTNER_TOKEN", value);

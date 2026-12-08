@@ -99,6 +99,7 @@
   "refusal.not-set": "Připojení {key} nemá nic v platnosti.",
   "refusal.not-utf-8": "Tělo požadavku není UTF-8.",
   "refusal.nothing-to-consent": "Koncept {key} nepotřebuje souhlas.",
+  "refusal.other-installation": "Uzel slouží jiné instalaci.",
   "refusal.package-folder-unreadable": "Balíček {package} nelze načíst.",
   "refusal.package-invalid": "Balíček {package} je neplatný: {count, plural, one {# problém} few {# problémy} many {# problému} other {# problémů}}.",
   "refusal.package-name-invalid": "Soubor package.yaml repozitáře {repository} na commitu {commit} neuvádí platný název balíčku: {name}.",

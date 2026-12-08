@@ -90,7 +90,7 @@ class AdminServerCancelTest {
     }
 
     void start(Optional<String> token) throws Exception {
-        admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, token), new InMemoryMessageStore(), dlq, rt.blobs(),
+        admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, token, new AdminServer.Identity("test", "node-1")), new InMemoryMessageStore(), dlq, rt.blobs(),
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.empty(), rows, acts, Optional.empty(), new Workers(), signals);
         port = admin.start(vertx).await(10, TimeUnit.SECONDS);
     }

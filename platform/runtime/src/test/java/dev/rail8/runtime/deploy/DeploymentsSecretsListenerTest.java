@@ -51,6 +51,7 @@ class DeploymentsSecretsListenerTest {
     Deployments node(boolean host) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-1");
         env.put("RAIL8_DATA_DIR", tmp.resolve("node-1").toString());
         env.put("RAIL8_ADMIN_PORT", "8181");

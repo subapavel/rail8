@@ -295,6 +295,7 @@ class NodeTakeoverLedgerIT {
         int admin = freePort();
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         GitRepos.with(env);   // shared: B and A's restart restore the package from its commit there
         env.put("RAIL8_NODE_ID", id);
         env.put("RAIL8_ADMIN_PORT", String.valueOf(admin));

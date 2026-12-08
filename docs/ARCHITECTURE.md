@@ -297,6 +297,7 @@ Postgres 17 or newer: it bounds a transaction of the `inputs` table with `transa
 | `message_phrases` | the phrase of a failed step that carries one, beside its row of `messages`: namespace, the adapter's scheme for a component's phrase, code, template, values, references and cause, at most 8 KiB. A batch with no such failure writes nothing here. The timeline and `GET /admin/dlq` carry it as `phrase` beside the English `error`, with one `names` table at the answer's top level for the references it holds |
 | `dlq` | parked messages, by reference, each with the phrase of its failure when it carries one |
 | `body_refs`, `journal_segments`, `journal_keys`, `journal_nodes`, `journal_losses` | where each durable body is, the journal files, their wrapped encryption keys, and losses an operator accepted |
+| `installation` | the name of the installation the database serves, written by the first node that starts over it |
 | `nodes` | node membership and leases, and what each node holds of the configuration of the environment: the generation and stamp it read, in which epoch, when, and the objects it left out; only the admin API's answers read those columns |
 | `inputs` | the right to receive on an input that runs on one node at a time: one row per place, held by one incarnation of one node under a token from the sequence `input_holdings`, never given twice; a join of the same node id frees the old incarnation's holdings after its lease end, and after such a forced handoff, or a holder released by a peer, the next holder first waits out the old holder's fence on its own monotonic clock. A lasting connection and a legacy polling consumer hold their input here (part 6) |
 | `deployments` | which commit of which repository each package runs, its content digest and the pins of its dependencies |
@@ -1709,6 +1710,14 @@ On `127.0.0.1:8081` by default; without `RAIL8_ADMIN_TOKEN` it may only listen o
 `/admin` request but the login carries `Authorization: Bearer <credential>`: a user's session or
 named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.md`:
 
+- Every answer of the port, refusals and `/live` among them, says who answers: `Rail8-Installation`
+  (the installation's name), `Rail8-Node` (the node's id in the pool) and `Rail8-Admin-Contract`
+  (an integer, raised when a route changes so that an older caller no longer fits; a node keeps
+  answering the previous number's callers for one release). The number is 1.
+- A caller may name the installation it means in `Rail8-Installation`. A request that carries
+  another name, in any copy of the header, is 421 `other-installation` before its credential, its
+  body or its path is read, the login included. A request that names none is served as before.
+
 - With `RAIL8_ADMIN_TLS_CERT` and `RAIL8_ADMIN_TLS_KEY`, absolute paths of PEM files (each at most
   64 KiB, read once at the start), the port serves HTTPS only: the certificate file holds the
   server's certificate first, then its chain in order, and the key, PKCS#8, PKCS#1 or SEC1 without a
@@ -1870,6 +1879,13 @@ Configuration is by environment variables `RAIL8_*`; `RAIL8_ENV` is required, an
 than `dev` or `ci` is a deployed environment with stricter rules (a deploy only of a commit
 reachable from `RAIL8_GIT_REF` and never one with no origin, a connection mocked only where the
 environment's configuration allows mocks, and by default a synchronous Postgres standby).
+
+`RAIL8_INSTALLATION`, the installation's name, is required too: lower-case letters, digits and
+dashes, a letter or a digit first, at most 63 (`[a-z0-9][a-z0-9-]{0,62}`). An installation is one
+pool of nodes with its database. The first node that starts over a database writes the name into
+its table `installation`; a node whose name differs from the one the database records does not
+start, and its one line names both. A database serves the installation it records and no other:
+taking a copy of a database into another installation is not built.
 
 ### The node's secrets
 

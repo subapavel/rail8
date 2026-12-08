@@ -96,6 +96,7 @@ class DeploymentsListenerTest {
     Map<String, String> env(String nodeId) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", nodeId);
         env.put("RAIL8_DATA_DIR", tmp.resolve(nodeId).toString());
         env.put("RAIL8_STOP_DEADLINE", "PT37S");

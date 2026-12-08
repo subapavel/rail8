@@ -212,6 +212,7 @@ class DeploymentsPoolIT {
             this.epoch = join(id);
             Map<String, String> e = new HashMap<>();
             e.put("RAIL8_ENV", "dev");
+            e.put("RAIL8_INSTALLATION", "test");
             e.put("RAIL8_NODE_ID", id);
             e.put("RAIL8_DATA_DIR", tmp.resolve(id).toString());
             e.put("RAIL8_STOP_DEADLINE", STOP_DEADLINE.toString());

@@ -576,6 +576,16 @@ outlives the messages. The node's retention job deletes, in its batches:
 - ended sessions, devices and tokens that expired or were revoked longer ago than that;
 - `login_limits` rows without a failure for 24 hours.
 
+## Which installation answers
+
+- Every answer of the admin port, refusals and `/live` among them, carries `Rail8-Installation` (the installation's
+  name, `RAIL8_INSTALLATION`), `Rail8-Node` (the node's id in the pool) and `Rail8-Admin-Contract` (the number of the
+  admin API's contract).
+- A request may name the installation it means in `Rail8-Installation`. A node of another name answers 421
+  `other-installation` before it reads a credential or a body, the login included. A request that names none is served
+  as before.
+- A database serves the installation whose name it records: a node of another name does not start over it.
+
 ## Encryption on the admin port
 
 - The admin listener takes a certificate and its key, `RAIL8_ADMIN_TLS_CERT` and `RAIL8_ADMIN_TLS_KEY` (PEM files),

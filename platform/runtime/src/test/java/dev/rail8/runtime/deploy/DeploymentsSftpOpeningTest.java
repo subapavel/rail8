@@ -81,6 +81,7 @@ class DeploymentsSftpOpeningTest {
         repos = new GitRepos(tmp.resolve("repos"));
         Map<String, String> env = new HashMap<>(KEY);
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-1");
         env.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         env.put("RAIL8_GIT_BASE", repos.base().toString());

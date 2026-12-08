@@ -129,6 +129,7 @@ final class AdminPgFixture implements AutoCloseable {
         worker = builder.worker(flow(), NO_FILES, "w-" + NODE, new WorkerPolicy(Duration.ofSeconds(30), Duration.ofSeconds(1)));
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", NODE);
         env.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         deployments = new Deployments(NodeConfig.from(env), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), rt.timer(), List.of(probe()), List.of(),
@@ -138,7 +139,7 @@ final class AdminPgFixture implements AutoCloseable {
                 .flow("orders", "1.0.0", "at-least-once", "orders-in", 65_536, new JsonArray().add(new JsonObject().put("type", "probe").put("name", "probe")));
         OnVirtualThread.call(() -> deployments.deploy("shop", shop.folderIn(tmp.resolve("folders"))));
         // the audit's rows of a body view, by the node's clock, sort with those of a retry and a cancel, by Postgres's: the system clock
-        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, blobs,
+        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), messages, dlq, blobs,
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.of(deployments), queue, new PgFailedMessages(pool, queue), Optional.empty(),
                 list, new Workers(), WorkSignals.NONE, AdminServer.Modules.NONE,
                 new PgAccess(pool, Clock.systemUTC(), new Argon2id(new SecureRandom()), new HashPlaces(), new SecureRandom(), Optional.of(TOKEN)));

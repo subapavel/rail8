@@ -187,7 +187,9 @@ class NodeIT {
     Map<String, String> env(String rail8Env) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", rail8Env);
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-it");
+        env.put("RAIL8_INSTALLATION", "it");
         env.put("RAIL8_ADMIN_PORT", "0");
         env.put("RAIL8_PEER_PORT", "0");   // any free port: test JVMs run side by side
         env.put("RAIL8_HTTP_PORT", "0");   // the node's HTTP port on any free port too
@@ -484,11 +486,11 @@ class NodeIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"RAIL8_ENV", "RAIL8_ADMIN_PORT"})
+    @ValueSource(strings = {"RAIL8_ENV", "RAIL8_ADMIN_PORT", "RAIL8_INSTALLATION"})
     void mainRunRefusesABadConfigWithExitTwo(String bad) throws Exception {
         Map<String, String> env = env("ci");
-        if (bad.equals("RAIL8_ENV")) env.remove("RAIL8_ENV");
-        else env.put(bad, "not-a-port");
+        if (bad.equals("RAIL8_ADMIN_PORT")) env.put(bad, "not-a-port");
+        else env.remove(bad);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream err = new PrintStream(bytes, true, StandardCharsets.UTF_8);
         int code = OnVirtualThread.call(() -> Main.run(env, err));
@@ -497,6 +499,43 @@ class NodeIT {
         assertEquals(1, lines.size(), "one line on stderr, no stack trace: " + lines);
         assertTrue(lines.get(0).contains(bad), "the line names the key: " + lines.get(0));
         assertEquals(0, connections(), "the refused node never connected to its database");
+    }
+
+    /**
+     * The first start over a database writes the installation's name into it; a start of the same name starts again, and a start of
+     * another name does not: its one line names both, the record stays, and nothing it opened is left open.
+     */
+    @Test
+    void aDatabaseServesTheInstallationItRecords() throws Exception {
+        Map<String, String> env = env("ci");
+        node = start(env, ctx -> List.of());
+        assertEquals(List.of("it"), installations(), "the first start recorded its installation");
+        OnVirtualThread.call(() -> { node.close(); return null; });
+        node = start(env, ctx -> List.of());
+        assertEquals(List.of("it"), installations(), "a start of the same name starts and records nothing more");
+        OnVirtualThread.call(() -> { node.close(); return null; });
+        node = null;
+
+        env.put("RAIL8_INSTALLATION", "other");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream err = new PrintStream(bytes, true, StandardCharsets.UTF_8);
+        int code = OnVirtualThread.call(() -> Main.run(env, err));
+        List<String> lines = bytes.toString(StandardCharsets.UTF_8).lines().toList();
+        assertEquals(1, code, "a node of another name does not start: " + lines);
+        assertEquals(1, lines.size(), "one line on stderr: " + lines);
+        assertTrue(lines.get(0).contains("'other'") && lines.get(0).contains("'it'"), "the line names both names: " + lines.get(0));
+        assertEquals(List.of("it"), installations(), "the database still records its own installation");
+        until(() -> connections() == 0, "the refused start closed what it opened");
+    }
+
+    /** The installation names the case database records. */
+    List<String> installations() throws SQLException {
+        try (Connection c = DriverManager.getConnection(url, pg.getUsername(), pg.getPassword());
+             Statement s = c.createStatement(); java.sql.ResultSet rows = s.executeQuery("select name from installation")) {
+            List<String> names = new ArrayList<>();
+            while (rows.next()) names.add(rows.getString(1));
+            return names;
+        }
     }
 
     // --- The node's Valkey keeps only the cache of custom code; the input a polling flow receives on is held in Postgres.

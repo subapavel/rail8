@@ -82,6 +82,7 @@ class NodeReplEpochIT {
     Map<String, String> env(String id) throws Exception {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", id);
         env.put("RAIL8_ADMIN_PORT", "0");
         env.put("RAIL8_DATA_DIR", Files.createDirectories(data.resolve(id)).toString());

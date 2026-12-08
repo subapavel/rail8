@@ -100,6 +100,7 @@ class DeploymentsHashTest {
         int n = nodes.size() + 1;
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-" + n);
         env.put("RAIL8_DATA_DIR", tmp.resolve("node-" + n).toString());
         env.put("RAIL8_STOP_DEADLINE", "PT5S");
@@ -387,7 +388,7 @@ class DeploymentsHashTest {
     void getFlowsShowsHashAndState() throws Exception {
         Deployments node = node();
         Vertx vertx = Vertx.vertx();
-        AdminServer admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), new InMemoryMessageStore(), new InMemoryDlq(),
+        AdminServer admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), new InMemoryMessageStore(), new InMemoryDlq(),
                 rt.blobs(), new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.of(node));
         try (HttpClient http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofSeconds(5)).build()) {
             int port = admin.start(vertx).await(10, TimeUnit.SECONDS);

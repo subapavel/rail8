@@ -41,6 +41,7 @@ class NodeConfigTest {
     static Map<String, String> minimal() {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-1");
         return env;
     }
@@ -54,12 +55,12 @@ class NodeConfigTest {
 
     @Test
     void defaults() {
-        NodeConfig c = NodeConfig.from(Map.of("RAIL8_ENV", "dev", "HOSTNAME", "node-1"));
+        NodeConfig c = NodeConfig.from(Map.of("RAIL8_ENV", "dev", "RAIL8_INSTALLATION", "test", "HOSTNAME", "node-1"));
         assertAll(
                 () -> assertEquals("node-1", c.nodeId(), "the node id defaults to $HOSTNAME"),
                 () -> assertEquals("dev", c.env()),
                 () -> assertFalse(c.deployed(), "dev is not deployed"),
-                () -> assertEquals(new AdminServer.Config("127.0.0.1", 8081, Optional.empty()), c.admin(), "loopback, 8081, no token"),
+                () -> assertEquals(new AdminServer.Config("127.0.0.1", 8081, Optional.empty(), new AdminServer.Identity("test", "node-1")), c.admin(), "loopback, 8081, no token"),
                 () -> assertEquals(Path.of("/var/lib/rail8"), c.dataDir()),
                 () -> assertEquals(Duration.ofSeconds(10), c.stopDeadline()),
                 () -> assertEquals(64 * MIB, c.maxPackageBytes()),
@@ -73,6 +74,7 @@ class NodeConfigTest {
         env.put("RAIL8_NODE_ID", "edge-7");
         env.put("HOSTNAME", "build-host");
         env.put("RAIL8_ENV", "prod");
+        env.put("RAIL8_INSTALLATION", "acme-prod");
         env.put("RAIL8_ADMIN_HOST", "0.0.0.0");
         env.put("RAIL8_ADMIN_PORT", "9443");
         env.put("RAIL8_ADMIN_TOKEN", "s3cret");
@@ -95,7 +97,7 @@ class NodeConfigTest {
                 () -> assertEquals("edge-7", c.nodeId(), "RAIL8_NODE_ID wins over $HOSTNAME"),
                 () -> assertEquals("prod", c.env()),
                 () -> assertTrue(c.deployed(), "prod is deployed"),
-                () -> assertEquals(new AdminServer.Config("0.0.0.0", 9443, Optional.of("s3cret")), c.admin(), "a non-loopback bind with its token"),
+                () -> assertEquals(new AdminServer.Config("0.0.0.0", 9443, Optional.of("s3cret"), new AdminServer.Identity("acme-prod", "edge-7")), c.admin(), "a non-loopback bind with its token"),
                 () -> assertEquals(Path.of("/srv/rail8"), c.dataDir()),
                 () -> assertEquals(Duration.ofSeconds(90), c.stopDeadline(), "ISO-8601"),
                 () -> assertEquals(MIB, c.maxPackageBytes()),
@@ -430,7 +432,7 @@ class NodeConfigTest {
     void cpuSamplingIsOffByDefault() {
         assertEquals(Optional.empty(), NodeConfig.from(minimal()).cpuSampling(), "absent: off");
         assertEquals(Optional.empty(), NodeConfig.from(with(minimal(), "RAIL8_CPU_SAMPLING", "off")).cpuSampling(), "off");
-        NodeConfig built = new NodeConfig("node-1", "ci", new AdminServer.Config("127.0.0.1", 0, Optional.empty()), Path.of("/tmp/rail8"),
+        NodeConfig built = new NodeConfig("node-1", "ci", new AdminServer.Config("127.0.0.1", 0, Optional.empty(), new AdminServer.Identity("test", "node-1")), Path.of("/tmp/rail8"),
                 Duration.ofSeconds(10), 64 * MIB, new NodeConfig.Pg("localhost", 5432, "rail8", "rail8", "", 16),
                 new NodeConfig.Blobs(8 * MIB, MIB, 256 * MIB, MIB), Secrets.fromEnv(Map.of()), NodeConfig.Cache.DEFAULTS,
                 new Retention.Config(Duration.ofDays(7), Duration.ofHours(1), 1000));

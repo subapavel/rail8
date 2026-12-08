@@ -104,7 +104,8 @@ import java.util.function.Supplier;
  * (from {@code RAIL8_JOURNAL_KEY_FILE}, {@code RAIL8_JOURNAL_KEY} or the opted-in generated one; none refuses the start, so a
  * keyless node migrates nothing). It then checks its durability profile ({@code RAIL8_PG_DURABILITY},
  * {@link PgDurability}) in one read on the intake pool before it migrates, so a refused node leaves its database untouched, migrates the
- * database, opens the body journal in {@code RAIL8_JOURNAL_DIR}
+ * database, writes its {@code RAIL8_INSTALLATION} into it when the database records none yet and refuses to start when it records
+ * another name, the message naming both, opens the body journal in {@code RAIL8_JOURNAL_DIR}
  * (every {@code journal_keys} row unwrapped under the master key, then its {@code LOCK}, its identity and its segment rows), opens
  * the peer link's listener on {@code RAIL8_PEER_BIND}:{@code RAIL8_PEER_PORT} (other nodes READ this journal's records
  * through it, under the master key's proof), joins the membership as a new incarnation of its node id with the link's address
@@ -331,6 +332,8 @@ public final class Node implements AutoCloseable {
             // the durability profile before the migration: a refused node leaves its database untouched
             List<String> durability = PgDurability.check(intakePool, pg.durability());   // on the sessions that commit the saves
             Migrations.migrate(jdbcUrl(pg), pg.user(), pg.password());
+            // the installation the database serves, before the journal opens and the node joins: a node of another name stops here
+            Installation.claim(pool, config.admin().identity().installation());
             JournalKeys keys = JournalKeys.load(pool, master);
             Journal opened = Journal.open(config.journal(), clock, timer, keys, JournalFiles.real(), new PgSegmentRows(intakePool), UUID::randomUUID);
             journal = opened;   // its segment rows on the intake pool: a save's persist waits for them, never for the work pool
