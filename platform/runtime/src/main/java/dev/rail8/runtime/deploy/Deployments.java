@@ -3622,6 +3622,11 @@ public final class Deployments {
         return problems;
     }
 
+    /** The step labels documents of {@code flows}, each under the commit it was built from, the empty one for a deploy with no origin. */
+    private static List<StepLabels> labels(List<Flow> flows) {
+        return flows.stream().filter(f -> f.recipe() != null).map(f -> StepLabels.of(f.recipe().def(), f.flow().commit().orElse(""))).toList();
+    }
+
     /**
      * A builder over {@code endpoints} that stamps every message with {@code package=<name>@<version>} and, when given, {@code commit};
      * it marks the steps with StepEvents only when the node samples CPU time, and its {@code to}
@@ -3629,11 +3634,6 @@ public final class Deployments {
      * ({@code RAIL8_RETRIES_*}) when a flow names no {@code delivery.retries}. The steps of one type share the node's cache with
      * that type's steps in the package's other flows and versions; each flow's build sets its secrets ({@link #flow}).
      */
-    /** The step labels documents of {@code flows}, each under the commit it was built from: empty for a deploy with no origin. */
-    private static List<StepLabels> labels(List<Flow> flows) {
-        return flows.stream().filter(f -> f.recipe() != null).map(f -> StepLabels.of(f.recipe().def(), f.flow().commit().orElse(""))).toList();
-    }
-
     private FlowBuilder builder(String name, String version, Optional<String> commit, Map<String, EndpointConfig> endpoints) {
         Map<String, String> versions = new HashMap<>();
         versions.put("package", name + "@" + version);

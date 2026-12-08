@@ -68,7 +68,7 @@ public final class Parking {
                     failure.addSuppressed(parkFailure);
                     throw failure;
                 }
-                throw new ParkedException(parked, failure);
+                throw new ParkedException(parked, step.toString(), failure);
             }
         };
     }
