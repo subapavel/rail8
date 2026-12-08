@@ -46,10 +46,12 @@
 }
 .flow-boundary-header .ant-btn { pointer-events: auto; }
 .flow-boundary-header > div { flex: 1; min-width: 0; }
-.flow-boundary-title { display: flex; align-items: center; gap: 8px; }
-.flow-boundary-title .ant-btn { font-size: 14px; font-weight: 650; }
+/* a title too long for the frame is cut, and the count of steps keeps its one line beside it */
+.flow-boundary-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.flow-boundary-title .ant-btn { flex: 0 1 auto; min-width: 0; font-size: 14px; font-weight: 650; }
+.flow-boundary-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .flow-boundary-title > span, .flow-boundary-header p { color: var(--ant-color-text-secondary); }
-.flow-boundary-title > span { font-size: 11px; }
+.flow-boundary-title > span { flex: none; white-space: nowrap; font-size: 11px; }
 .flow-boundary-header p, .flow-participant small {
   margin: 2px 0 0 5px;
   overflow: hidden;

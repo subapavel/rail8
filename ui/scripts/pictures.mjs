@@ -333,6 +333,8 @@ const SCENES = {
     (page) => page.getByText('musí být jedna z hodnot', { exact: false }).first().scrollIntoViewIfNeeded()],
   'flow-adapter-send': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Inspect partner'), press('Maximize properties')],
   'flow-adapter-send-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), speak('Čeština'), press('Upravit'), press('Prohlédnout partner'), press('Maximalizovat vlastnosti')],
+  'flow-folded': [...creditNotes, press('Collapse flow')],
+  'flow-folded-cs': [...creditNotes, speak('Čeština'), press('Sbalit tok')],
   'flow-mapping-step': [...creditNotes, press('Inspect toPartnerFormat'), press('Maximize properties')],
   'flow-mapping-step-cs': [...creditNotes, speak('Čeština'), press('Prohlédnout toPartnerFormat'), press('Maximalizovat vlastnosti')],
   'flow-script-step': [...creditNotes, press('Inspect addTotals'), press('Maximize properties'), tab('Processing')],

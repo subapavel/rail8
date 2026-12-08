@@ -76,7 +76,7 @@ const SEED: Seed = {
         'billing/invoices/folder.yaml': 'schemaVersion: 1\nkind: folder\nnamespace: urn:acme:orders:billing:invoices\n',
         'billing/invoices/invoice-out.yaml': INVOICE_OUT,
         'billing/credit-notes/credit-note-out.yaml': flow(
-          'Credit notes to the partner',
+          'Credit notes to the partner, mapped and totalled first',
           'credit-note-out',
           'orders-in',
           '  - type: mapping\n    id: a00008\n    name: toPartnerFormat\n    mapping: credit-note-to-partner\n  - type: jq\n    id: a00004\n    name: addTotals\n    filter: .total = (.lines | map(.amount) | add)\n    recording: { level: errors }\n  - type: to\n    id: a00005\n    name: partner\n    endpoint: partner-domestic\n',
