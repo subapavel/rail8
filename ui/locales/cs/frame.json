@@ -136,6 +136,7 @@
   "frame.quickOpen": "Rychle otevřít",
   "frame.quickOpen.find": "Najít obrazovku, kartu nebo artefakt",
   "frame.quickOpen.found": "{kind} · {place}",
+  "frame.quickOpen.key": "Ctrl K",
   "frame.quickOpen.more": "{count, plural, one {Odpovídá ještě #: napište víc z názvu.} few {Odpovídají ještě #: napište víc z názvu.} many {Odpovídá ještě #: napište víc z názvu.} other {Odpovídá ještě #: napište víc z názvu.}}",
   "frame.quickOpen.none": "Nic neodpovídá",
   "frame.quickOpen.placeholder": "Najít obrazovku, kartu nebo artefakt…",

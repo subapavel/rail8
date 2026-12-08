@@ -4,6 +4,8 @@ body {
 .rail8-app {
   min-height: 100dvh;
   background: var(--ant-color-bg-layout);
+  /* Inter's tight letter spacing */
+  letter-spacing: -0.011em;
 }
 .rail8-brand {
   display: inline-flex;
@@ -14,8 +16,8 @@ body {
   color: var(--ant-color-text);
 }
 .rail8-brand img {
-  width: var(--ant-size-xl);
-  height: var(--ant-size-xl);
+  width: calc(var(--ant-size-lg) + var(--ant-size-xxs));
+  height: calc(var(--ant-size-lg) + var(--ant-size-xxs));
 }
 /* the menu's groups are parted by a line, and none follows the last group */
 .rail8-frame nav[aria-label='Screens'] .ant-menu > .ant-menu-item-divider:last-child {
@@ -27,10 +29,18 @@ body {
   flex: auto;
   min-width: 0;
 }
+/* beside the full-height side menu: the header, then the tabs, which fill the rest of the window */
 .rail8-frame .ant-pro-layout-content {
-  height: calc(100dvh - var(--ant-size-xxl));
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
   min-height: 0;
   padding: 0;
+}
+.rail8-frame .ant-pro-layout-content > :is(.rail8-tabs, .rail8-empty) {
+  flex: auto;
+  height: auto;
+  min-height: 0;
 }
 .rail8-tabs.ant-tabs {
   height: 100%;
@@ -282,4 +292,68 @@ body {
   text-align: end;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+/* the side menu is a white surface parted from the page by a line; its first row holds the mark and the name */
+.rail8-frame .ant-pro-sider {
+  border-inline-end: var(--ant-line-width) solid var(--ant-color-border);
+}
+.rail8-frame .ant-pro-sider-logo {
+  height: var(--rail8-header-height);
+  padding-block: 0;
+  padding-inline: var(--ant-padding-lg);
+  border-block-end: var(--ant-line-width) solid var(--ant-color-split);
+}
+/* the header beside the side menu: the menu's toggle, the shown tab's breadcrumb and, at its end, the actions */
+.rail8-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ant-margin-sm);
+  height: var(--rail8-header-height);
+  padding-inline: var(--ant-padding);
+  background: var(--ant-color-bg-container);
+  border-block-end: var(--ant-line-width) solid var(--ant-color-border);
+}
+.rail8-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ant-margin-xs);
+  margin-inline-start: auto;
+}
+/* a note in a page's row of actions, such as why one is disabled, on a line of its own above the actions */
+.rail8-toolbar-note {
+  flex-basis: 100%;
+  text-align: end;
+}
+/* every card on a page is raised off it by a soft shadow */
+.rail8-panel .ant-card {
+  box-shadow: var(--rail8-card-shadow);
+}
+/* the page's title: the third heading's size, semibold, a little apart from what follows */
+.rail8-app .ant-page-header-heading-title {
+  font-size: var(--ant-font-size-heading-3);
+  font-weight: var(--ant-font-weight-strong);
+  line-height: 1.3;
+  margin-block-end: var(--ant-margin-xxs);
+}
+.rail8-app :is(h1, h2, h3, h4, .ant-page-header-heading-title, .ant-card-head-title) {
+  line-height: 1.3;
+}
+/* the content stays readable on very wide screens */
+.rail8-panel .ant-pro-page-container {
+  max-width: 1600px;
+  margin-inline: auto;
+}
+/* thin scroll bars, digits of equal width in tables and a focus ring */
+.rail8-app,
+.rail8-app * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ant-color-border) transparent;
+}
+.rail8-app .ant-table-cell {
+  font-variant-numeric: tabular-nums;
+}
+.rail8-app :focus-visible {
+  outline: 2px solid var(--ant-color-info);
+  outline-offset: 2px;
 }

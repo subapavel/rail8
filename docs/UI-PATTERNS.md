@@ -4,7 +4,7 @@ How a screen of the Rail8 UI (`ui/`) looks and behaves. The frame and the pages 
 [Advanced Profile](https://preview.pro.ant.design/profile/advanced) and
 [Search Table](https://preview.pro.ant.design/list/table-list) are the reference, and the pictures in `docs/ui/frame/`
 show both side by side. Every component is antd 6 or ProComponents v3, every size and colour a design token, in the
-compact size and in both themes.
+default size and in both themes.
 
 ## What a screen shows
 
@@ -22,18 +22,21 @@ what to create first.
 
 `ui/src/Shell.tsx` draws the frame with ProLayout; screens never draw it.
 
-- **Header**, 48 px high: the mark and the name at the left; at the right Quick open (Ctrl+K or ⌘K), the language
-  switch, the theme switch, and room for the user. Quick open finds a screen, an open tab, and, once something is
-  typed, an artifact of the working folder by its name or its package's name: a flow, an endpoint, a mapping or a test,
-  each shown with its kind and package and opening in its tab under the breadcrumb it has when it is opened from its
-  package.
-- **Side menu**, fixed under the header: the screens of the registry in their groups (Overview, Monitor, Design), each
-  with its icon. Its control at the edge, or Ctrl+B or ⌘B, collapses it to the icons, each with its name as a tooltip.
-  Below 1280 px wide it collapses by itself; from 1280 px the frame keeps its shape.
+- **Side menu**, 232 px wide, the full height of the window and fixed: a white surface parted from the page by a line.
+  Its first row, as high as the header, holds the mark and the name. Under it the screens of the registry in their
+  groups (Overview, Monitor, Design), each with its icon; the shown screen's item is marked in the primary colour on a
+  light blue. The header's toggle, or Ctrl+B or ⌘B, collapses it to the icons, each with its name as a tooltip. Below
+  1280 px wide it collapses by itself; from 1280 px the frame keeps its shape.
+- **Header**, 60 px high, beside the side menu: a white surface parted from the page by a line. At its left the menu's
+  toggle and the shown tab's breadcrumb: the screen's group, the screens it was opened from, each a link back, and its
+  own title. At its right Quick open with its key (Ctrl+K or ⌘K), the language switch, the theme switch and the user.
+  Quick open finds a screen, an open tab, and, once something is typed, an artifact of the working folder by its name
+  or its package's name: a flow, an endpoint, a mapping or a test, each shown with its kind and package and opening in
+  its tab under the breadcrumb it has when it is opened from its package.
 - **Workspace tabs**, in a row of their own under the header: one tab per open screen, with its menu (close, close
   others, close to the left or right, close all but pinned, pin), the list of hidden tabs, the unsaved-changes question
   and the keyboard.
-- **Content**, the rest: the shown tab's page on the layout background.
+- **Content**, the rest: the shown tab's page on the light grey page background, at most 1600 px wide and centred.
 
 A module adds screens through its `module.tsx` and opens tabs with the `open` its screen's `render` gets; the frame does
 the rest. The menu lists the screens of whole lists, such as Packages, never one per kind of artifact: an artifact's
@@ -43,11 +46,10 @@ menu marks Packages while it is shown.
 ## A page
 
 Every screen but a canvas renders inside `Page` (`ui/src/Page.tsx`), which is ProComponents' PageContainer with the
-title as the page's heading of level 1. A canvas draws its own frame and puts `TabBreadcrumb`, from the same file, above
-its heading. The frame gives a page:
-
-- the **breadcrumb**: the screen's group, the screens it was opened from, each a link back, and its own title;
-- the **gutter**: `paddingLG` at the sides (16 px in the compact size), `paddingXL` above the header block.
+title as the page's heading of level 1: 24 px, semibold. A canvas draws its own frame. A page whose heading names what
+it read, such as a flow's title, puts `TabBreadcrumb last={…}`, from the same file, to end the header's breadcrumb with
+that name in place of the tab's title. The frame gives a page the **gutter**: `paddingLG` (24 px) at the sides, above
+the header block and below the body.
 
 A page uses PageContainer's own slots and nothing beside them:
 
@@ -129,11 +131,12 @@ needs every pixel. Their toolbar and panes are their own.
 - A card holds one table, one description list or one form.
 - Cards stack with `Flex vertical gap="large"`.
 - Headings take the font of the card's title: `workspace.css` resets their margin and size.
+- A card on a page has 10 px corners and is raised off the page by a soft shadow.
 
 ## Tables
 
-- `size="small"`; the theme pads its cells by `paddingSM`, so a row stands as tall as a control, and a row shows its
-  hover background.
+- `size="small"`; the header is sunken, no line parts the columns, digits are of equal width, and a row shows its
+  sunken hover background.
 - The table takes the card's whole width. The column that tells rows apart most, such as a description or the users of
   a secret, takes what the others leave and wraps; a column of short content (a kind, a state, a date with its user,
   the actions) keeps to one line (class `rail8-nowrap`) or gets a `width`. No column is so narrow that a date or a word
@@ -222,13 +225,18 @@ an icon alone, and means the same on every screen. The icons of the states are t
 
 ## Sizes, spacing and colour
 
-- Every size, gap and colour is a token: `theme.useToken()` in code, `var(--ant-…)` in CSS. The compact size sets them
-  on an 8 px unit.
+- Every size, gap and colour is a token: `theme.useToken()` in code, `var(--ant-…)` in CSS. The default size sets them
+  on an 8 px unit, with 14 px text.
+- The text is Inter and code is JetBrains Mono, both bundled with the UI (`@fontsource-variable`), so every machine
+  shows the same faces. Corners are 6 px, 10 px on cards. A focused control shows a ring in the primary colour.
 - Cards and other blocks stand 16 px apart: `Flex gap="large"`, or the `marginLG` gutter of a `Row`.
-- The theme's seeds are the mark's colours, from `ui/src/brand.ts`: `colorPrimary` and `colorInfo` are the mark's blue in
-  the light mode and its blue on a dark ground in the dark mode, so links, info and the primary colour are one blue; each
-  mode derives the rest from it. In the dark mode a primary button's text is the mark's ink, because white is too faint
-  on that light blue. That file holds the colours and nothing else.
+- The theme's colours come from `ui/src/brand.ts`: `colorPrimary` and `colorInfo` are the mark's blue in the light
+  mode and its blue on a dark ground in the dark mode, so links, info and the primary colour are one blue. In the dark
+  mode a primary button's text is the mark's ink, because white is too faint on that light blue. The frame's palette of
+  each mode, `FRAME_LIGHT` and `FRAME_DARK`, sets the page, the white (or, in the dark, raised) surfaces on it, the
+  sunken fills, the lines, four steps of text and the muted states. That file holds the colours and nothing else.
+- Every text passes WCAG AA (4.5 : 1) on every background it stands on, in both themes; `theme.browser.test.tsx`
+  checks the theme's pairs. Only a disabled control's text is fainter.
 - `ci/change_guard.py` rejects a hard-coded colour on a changed line anywhere but `ui/src/brand.ts`.
 
 ## Texts and languages
@@ -263,7 +271,7 @@ browser; without a choice the UI follows the browser's languages.
 
 ## Both themes
 
-`Rail8Theme` applies the light or the dark algorithm with the compact one; the header's switch changes it. A screen reads
+`Rail8Theme` applies the light or the dark algorithm with the frame's palette of that mode; the header's switch changes it. A screen reads
 colours from tokens only, so it needs nothing of its own for the dark theme.
 
 ## Pictures

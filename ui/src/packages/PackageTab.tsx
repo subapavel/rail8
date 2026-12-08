@@ -211,7 +211,8 @@ export function PackageTab({ api, repository, now, open, writable, pane: first =
         extra={
           <Flex gap="small" align="center" wrap justify="flex-end">
             {refused !== null && state !== null && (
-              <Typography.Text type="secondary" id={refusedId}>
+              // the reason takes a line of its own above the buttons, which stay in one row
+              <Typography.Text type="secondary" id={refusedId} className="rail8-toolbar-note">
                 {refused}
               </Typography.Text>
             )}

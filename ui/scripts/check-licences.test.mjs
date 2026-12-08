@@ -29,6 +29,8 @@ test('no license field fails and names the package', () => {
 });
 test('AND needs every alternative allowed', () => failsNaming('and', 'and-pkg'));
 test('OR passes if any alternative is allowed', () => passes('or'));
+test('a bundled font under OFL-1.1 passes', () => passes('font'));
+test('OFL-1.1 on a package that is not a font fails', () => failsNaming('ofl-not-font', 'ofl-pkg'));
 test('an excepted package passes', () => passes('excepted', 'exceptions.json'));
 test('the same package fails without the exception', () => failsNaming('excepted', 'excepted-pkg'));
 test('an exception covers a dev dependency only: as a non-dev dependency it fails', () => {
