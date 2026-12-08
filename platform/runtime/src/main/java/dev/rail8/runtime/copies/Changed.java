@@ -26,10 +26,11 @@ public record Changed(Optional<CopyState> state, boolean created, Optional<Saved
      * What a save left.
      *
      * @param tag the path's tag at work after it: git's blob id, empty for no file
+     * @param rev the copy's revision after it: the one the save wrote, or the one it found when the path already held the bytes
      * @param changed the copy's changed paths
      * @param bytes the bytes of the copy's changed files
      */
-    public record Saved(Optional<String> tag, int changed, long bytes) {
+    public record Saved(Optional<String> tag, long rev, int changed, long bytes) {
         public Saved {
             Objects.requireNonNull(tag, "tag");
         }

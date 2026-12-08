@@ -57,6 +57,7 @@ public enum Action {
     COPY_LIST("copy.list", Who.ROLES, true, false, false, DEVELOPER, ADMINISTRATOR),
     COPY_READ("copy.read", Who.ROLES, true, false, false, DEVELOPER),
     COPY_WRITE("copy.write", Who.ROLES, true, false, false, DEVELOPER),
+    COPY_ADMINISTER("copy.administer", Who.ROLES, true, false, false, ADMINISTRATOR),
     SELF_READ("self.read", Who.EVERY, false, true, false),
     SELF_PASSWORD("self.password", Who.PERSON, true, false, false),
     SELF_LOGOUT("self.logout", Who.SESSION, true, false, false),

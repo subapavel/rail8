@@ -103,6 +103,9 @@ public final class CopiesCache {
 
     /** The longest path of a working copy's file, in bytes. */
     public static final int MAX_PATH_BYTES = 512;
+    /** What a walk of a history found: the commit, not the commit, or {@link #MAX_WALK} commits without it. */
+    public enum History { IN, NOT_IN, PAST_THE_LIMIT }
+
     /** What an entry of a tree is. */
     public enum Kind { FILE, FOLDER, LINK, SUBMODULE }
 
@@ -163,6 +166,7 @@ public final class CopiesCache {
     }
 
     private final GitSettings settings;
+    /** The folder of this base's repositories: {@code <dir>/<16 hex digits of SHA-256 of the base>}. */
     private final Path dir;
     private final long maxBytes;
     private final Clock clock;
@@ -184,7 +188,8 @@ public final class CopiesCache {
 
     /**
      * @param settings the {@code RAIL8_GIT_*} settings: the base, the package's folder and the timeout
-     * @param dir the copies' own directory, made when it is missing; never the deploy's cache
+     * @param dir the copies' own directory, made when it is missing; never the deploy's cache. The repositories of the base lie in
+     *            a folder of it named by the first 16 hexadecimal digits of the SHA-256 of the base as {@link #base} writes it
      * @param maxBytes the most the cache may hold
      * @param clock the node's clock: when a repository was last used, and when a pause ends
      * @param timer the node's timer, on which each fetch's {@code RAIL8_GIT_TIMEOUT} runs
@@ -199,7 +204,7 @@ public final class CopiesCache {
     CopiesCache(GitSettings settings, Path dir, long maxBytes, Clock clock, Timer timer, Supplier<Optional<SecretStore.Held>> credentials,
                 SSLSocketFactory tls) {
         this.settings = Objects.requireNonNull(settings, "settings");
-        this.dir = Objects.requireNonNull(dir, "dir");
+        this.dir = Objects.requireNonNull(dir, "dir").resolve(namespace(settings.base().toString()));
         if (maxBytes <= 0) throw new IllegalArgumentException("maxBytes must be positive, was " + maxBytes);
         this.maxBytes = maxBytes;
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -207,6 +212,26 @@ public final class CopiesCache {
         this.credentials = Objects.requireNonNull(credentials, "credentials");
         this.tls = Objects.requireNonNull(tls, "tls");
         IsolatedJGit.install();
+    }
+
+    /** The base the repositories are read from, as {@code RAIL8_GIT_BASE} names it once made canonical. */
+    public String base() {
+        return settings.base().toString();
+    }
+
+    /** The package's folder in each repository, {@code RAIL8_GIT_PATH}; empty for the root. */
+    public String folder() {
+        return settings.path();
+    }
+
+    /** The folder of the cache's directory that holds the repositories of {@code base}: 16 hexadecimal digits of its SHA-256. */
+    static String namespace(String base) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(base.getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest, 0, 8);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("the JDK has no SHA-256", e);
+        }
     }
 
     /** Git's id of {@code bytes} as a blob: the id a file of that content has in every commit. */
@@ -375,11 +400,17 @@ public final class CopiesCache {
     /**
      * Whether {@code commit} is {@code tip} or in its history, walking at most {@link #MAX_WALK} commits.
      *
-     * @return false for a commit the walk did not meet within that bound, and for an id the cache does not hold as a commit
+     * @return {@link History#IN}; {@link History#NOT_IN} for a commit the whole history does not hold, and for an id the cache does
+     *         not hold as a commit; {@link History#PAST_THE_LIMIT} when the walk ended at its bound without meeting it
      * @throws GitFailure when the cache lacks {@code tip} ({@link Reason#NOT_FOUND}) or part of its history
      *                    ({@link Reason#HISTORY_INCOMPLETE})
      */
-    public boolean inHistory(String repository, String tip, String commit) throws GitFailure {
+    public History inHistory(String repository, String tip, String commit) throws GitFailure {
+        return inHistory(repository, tip, commit, MAX_WALK);
+    }
+
+    /** {@link #inHistory(String, String, String)}, walking at most {@code limit} commits. */
+    History inHistory(String repository, String tip, String commit, int limit) throws GitFailure {
         Requests.repository(repository);
         String from = Requests.commit(tip);
         String sought = Requests.commit(commit);
@@ -391,10 +422,11 @@ public final class CopiesCache {
             }
             ObjectId id = ObjectId.fromString(sought);
             int walked = 0;
-            for (var next = walk.next(); next != null && walked < MAX_WALK; next = walk.next(), walked++) {
-                if (next.equals(id)) return true;
+            for (var next = walk.next(); next != null; next = walk.next()) {
+                if (walked++ == limit) return History.PAST_THE_LIMIT;
+                if (next.equals(id)) return History.IN;
             }
-            return false;
+            return History.NOT_IN;
         } catch (MissingObjectException e) {
             throw new GitFailure(Reason.HISTORY_INCOMPLETE, repository, from);
         } catch (IOException e) {
@@ -408,7 +440,7 @@ public final class CopiesCache {
         state.lock();
         try {
             if (using.containsKey(repository)) return;
-            FileUtils.delete(repositoryDir(repository).toFile(), FileUtils.RECURSIVE | FileUtils.SKIP_MISSING);
+            delete(repository);
             lastUsed.remove(repository);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -438,10 +470,15 @@ public final class CopiesCache {
         return Optional.empty();
     }
 
+    /** Whether {@code name} is a branch's full name a fetch takes: {@code refs/heads/…}, a valid ref, at most 200 bytes. */
+    public static boolean isBranch(String name) {
+        return name != null && name.startsWith(Constants.R_HEADS) && Repository.isValidRefName(name)
+                && name.getBytes(StandardCharsets.UTF_8).length <= MAX_BRANCH_BYTES;
+    }
+
     /** {@code name} when it is a branch's full name: {@code refs/heads/…}, a valid ref, at most 200 bytes. */
     private static String branch(String name) {
-        if (name == null || !name.startsWith(Constants.R_HEADS) || !Repository.isValidRefName(name)
-                || name.getBytes(StandardCharsets.UTF_8).length > MAX_BRANCH_BYTES) {
+        if (!isBranch(name)) {
             throw new IllegalArgumentException("a branch is named by its full name under refs/heads/ of at most " + MAX_BRANCH_BYTES + " bytes");
         }
         return name;
@@ -495,13 +532,27 @@ public final class CopiesCache {
         }
     }
 
+    /** The file the cache writes into each repository it makes: it deletes no folder without it. */
+    static final String MARKER = "rail8-copies";
+
+    /** Deletes the repository {@code name} when the cache made it: its folder holds {@link #MARKER}. */
+    private void delete(String name) throws IOException {
+        Path folder = repositoryDir(name);
+        if (Files.isRegularFile(folder.resolve(MARKER), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            FileUtils.delete(folder.toFile(), FileUtils.RECURSIVE | FileUtils.SKIP_MISSING);
+        }
+    }
+
     private Path repositoryDir(String name) {
         return dir.resolve(name + ".git");
     }
 
     private Repository openRepository(String name) throws IOException {
         Repository repository = new FileRepositoryBuilder().setGitDir(repositoryDir(name).toFile()).setBare().build();
-        if (!repository.getObjectDatabase().exists()) repository.create(true);
+        if (!repository.getObjectDatabase().exists()) {
+            repository.create(true);
+            Files.writeString(repositoryDir(name).resolve(MARKER), "made by the working copies' cache of a Rail8 node\n");
+        }
         return repository;
     }
 
@@ -554,7 +605,7 @@ public final class CopiesCache {
                 for (Path repository : repositories) {
                     String file = repository.getFileName().toString();
                     String name = file.substring(0, file.length() - ".git".length());
-                    if (!using.containsKey(name)) names.add(name);
+                    if (!using.containsKey(name) && Files.isRegularFile(repository.resolve(MARKER), java.nio.file.LinkOption.NOFOLLOW_LINKS)) names.add(name);
                 }
             } catch (NoSuchFileException e) {
                 return false;
@@ -562,7 +613,7 @@ public final class CopiesCache {
             Optional<String> oldest = names.stream()
                     .min(Comparator.comparing((String name) -> lastUsed.getOrDefault(name, Instant.MIN)).thenComparing(Comparator.naturalOrder()));
             if (oldest.isEmpty()) return false;
-            FileUtils.delete(repositoryDir(oldest.get()).toFile(), FileUtils.RECURSIVE | FileUtils.SKIP_MISSING);
+            delete(oldest.get());
             lastUsed.remove(oldest.get());
             return true;
         } catch (IOException e) {
@@ -656,7 +707,7 @@ public final class CopiesCache {
     /** Deletes a repository a failed fetch made. */
     private void drop(String repository) {
         try {
-            FileUtils.delete(repositoryDir(repository).toFile(), FileUtils.RECURSIVE | FileUtils.SKIP_MISSING);
+            delete(repository);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

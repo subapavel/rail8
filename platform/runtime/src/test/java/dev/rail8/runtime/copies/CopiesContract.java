@@ -94,8 +94,12 @@ abstract class CopiesContract {
     }
 
     @AfterEach
-    void close() {
-        made.forEach(RowCopies::close);
+    void close() throws CopyRefused {
+        try {
+            assertPoolHoldsTheRows();
+        } finally {
+            made.forEach(RowCopies::close);
+        }
     }
 
     // --- nodes
@@ -104,20 +108,52 @@ abstract class CopiesContract {
         return CopiesLimits.defaults(CopiesLimits.DEFAULT_POOL_BYTES);
     }
 
-    RowCopies node(String name, CopiesLimits limits, Optional<String> branch, String folder) {
+    /** A node over the shared rows that sets nothing of the pool. */
+    RowCopies bare(String name, CopiesLimits limits, String folder) {
         GitSettings settings = new GitSettings(host.base(), folder, Optional.empty(), GitSettings.TIMEOUT_DEFAULT, GitSettings.MAX_BYTES_DEFAULT);
         CopiesCache cache = new CopiesCache(settings, temp.resolve("node-" + name), 1L << 30, clock, timer, Optional::empty);
-        RowCopies node = new RowCopies(rows(), cache, branch, limits, clock, timer);
+        RowCopies node = new RowCopies(rows(), cache, limits, clock, timer);
         made.add(node);
         return node;
     }
 
-    RowCopies node(String name, CopiesLimits limits) {
-        return node(name, limits, Optional.of(MAIN), "");
+    /** A node over the shared rows; the first one of a case sets the pool open on {@link #MAIN} with its base and folder. */
+    RowCopies node(String name, CopiesLimits limits, String folder) throws CopyRefused {
+        RowCopies node = bare(name, limits, folder);
+        if (node.read(carol, new Query.Pool()).pool().isEmpty()) set(node, PoolState.State.OPEN, MAIN);
+        return node;
     }
 
-    RowCopies node(String name) {
+    RowCopies node(String name, CopiesLimits limits) throws CopyRefused {
+        return node(name, limits, "");
+    }
+
+    RowCopies node(String name) throws CopyRefused {
         return node(name, limits());
+    }
+
+    /** Sets the pool from {@code node}: its base and folder, with {@code state} and {@code branch}. */
+    PoolState set(RowCopies node, PoolState.State state, String branch) throws CopyRefused {
+        PoolState now = node.read(carol, new Query.Pool());
+        return node.configure(carol, REMOTE, new PoolState.Setting(state, now.nodeBase(), now.nodeFolder(), branch));
+    }
+
+    /** The pool's row holds what the copies' rows hold: their number and their bytes. */
+    void assertPoolHoldsTheRows() throws CopyRefused {
+        rows().read(r -> {
+            r.pool().ifPresent(pool -> {
+                List<CopyRows.CopyRow> all = r.copies(Optional.empty(), Optional.empty(), Optional.empty(), 2000);
+                assertEquals(all.size(), pool.copies(), "copy_pool.copies");
+                assertEquals(all.stream().mapToLong(CopyRows.CopyRow::bytes).sum(), pool.bytes(), "copy_pool.bytes");
+                for (CopyRows.CopyRow row : all) assertEquals(r.files(row.id()).stream().mapToLong(CopyRows.FileRow::size).sum(), row.bytes());
+            });
+            return null;
+        });
+    }
+
+    /** The audit rows of the copies themselves, without the pool's. */
+    List<JsonObject> copyAudit() {
+        return audit().stream().filter(row -> row.getString("action").startsWith("copy.")).toList();
     }
 
     // --- helpers
@@ -144,11 +180,27 @@ abstract class CopiesContract {
     }
 
     static String text(Copies node, Caller caller, long copy, Rev rev, String path) throws CopyRefused {
-        return node.read(caller, new Query.File(copy, rev, path)).text().orElseThrow();
+        return node.read(caller, file(copy, rev, path)).content().text().orElseThrow();
+    }
+
+    static Query.File file(long copy, Rev rev, String path) {
+        return new Query.File(copy, rev, path, OptionalLong.empty());
+    }
+
+    static Query.Files files(long copy, Rev rev, Optional<Rev> against) {
+        return new Query.Files(copy, rev, against, OptionalLong.empty(), Optional.empty());
+    }
+
+    static Query.Texts texts(long copy, Rev rev, List<String> paths) {
+        return new Query.Texts(copy, rev, paths, OptionalLong.empty());
+    }
+
+    static Query.All all(Optional<String> repository, Optional<String> owner) {
+        return new Query.All(repository, owner, Optional.empty());
     }
 
     static Map<String, String> work(Copies node, Caller caller, long copy) throws CopyRefused {
-        return listed(node.read(caller, new Query.Files(copy, new Rev.Work(), Optional.empty())));
+        return listed(node.read(caller, files(copy, new Rev.Work(), Optional.empty())));
     }
 
     static Map<String, String> listed(Listing listing) {
@@ -192,12 +244,13 @@ abstract class CopiesContract {
         assertEquals(java.util.OptionalInt.of(0), state.behind());
         assertEquals(List.of(), state.changes());
         assertEquals(0, state.bytes());
+        assertEquals(0, state.rev());
 
         Changed again = node("b").change(alice, REMOTE, new Change.Open("orders"));
         assertFalse(again.created());
         assertEquals(state.id(), again.state().orElseThrow().id());
 
-        List<JsonObject> rows = audit();
+        List<JsonObject> rows = copyAudit();
         assertEquals(1, rows.size());
         assertEquals("copy.open", rows.get(0).getString("action"));
         assertEquals("copy/" + state.id(), rows.get(0).getString("subject"));
@@ -207,17 +260,16 @@ abstract class CopiesContract {
     }
 
     @Test
-    void opensOnTheBranchTheNodeIsGivenOrTheOneHeadNames() throws Exception {
+    void opensOnThePoolsBranch() throws Exception {
         String release = host.commitTexts("orders", "release", Map.of("package.yaml", PACKAGE + "release: true\n"));
+        RowCopies a = node("a");
+        set(a, PoolState.State.OPEN, "refs/heads/release");
 
-        long copy = open(node("a", limits(), Optional.of("refs/heads/release"), ""), alice, "orders");
+        long copy = open(a, alice, "orders");
         CopyState state = node("b").read(alice, new Query.State(copy));
         assertEquals("refs/heads/release", state.branch());
         assertEquals(release, state.head());
-
-        CopyState byHead = node("c", limits(), Optional.empty(), "").change(bob, REMOTE, new Change.Open("orders")).state().orElseThrow();
-        assertEquals(MAIN, byHead.branch());
-        assertEquals(first, byHead.head());
+        refused(422, "invalid", () -> set(a, PoolState.State.OPEN, "main"));
     }
 
     @Test
@@ -230,18 +282,20 @@ abstract class CopiesContract {
         refused(422, "invalid", () -> a.change(alice, REMOTE, new Change.Open("../orders")));
         assertFalse(Files.exists(temp.resolve("node-a").resolve("notes.git")), "the cache keeps nothing of a repository that holds no package");
         assertFalse(Files.exists(temp.resolve("node-a").resolve("missing.git")));
-        refused(404, "no-package", () -> node("p", limits(), Optional.of(MAIN), "pkg").change(alice, REMOTE, new Change.Open("orders")));
-        assertEquals(List.of(), audit());
+        RowCopies p = bare("p", limits(), "pkg");
+        set(p, PoolState.State.OPEN, MAIN);
+        refused(404, "no-package", () -> p.change(alice, REMOTE, new Change.Open("orders")));
+        assertEquals(List.of(), copyAudit());
     }
 
     @Test
     void readsBelowThePackageFolderOnly() throws Exception {
         String commit = host.commitTexts("nested", "main", Map.of("pkg/package.yaml", PACKAGE, "pkg/flows/in.yaml", FLOW, "README.md", "outside\n"));
-        RowCopies a = node("a", limits(), Optional.of(MAIN), "pkg");
+        RowCopies a = node("a", limits(), "pkg");
         long copy = open(a, alice, "nested");
 
         assertEquals(Map.of("package.yaml", id(PACKAGE), "flows/in.yaml", id(FLOW)), work(a, alice, copy));
-        refused(404, "no-path", () -> a.read(alice, new Query.File(copy, new Rev.Work(), "README.md")));
+        refused(404, "no-path", () -> a.read(alice, file(copy, new Rev.Work(), "README.md")));
         write(a, alice, copy, "flows/out.yaml", Optional.empty(), "flow: out\n");
         assertEquals(host.indexAfter("nested", commit, "pkg", story("flows/out.yaml", "flow: out\n")), work(a, alice, copy));
     }
@@ -263,14 +317,14 @@ abstract class CopiesContract {
 
         assertEquals(host.indexAfter("orders", first, "", story), work(a, alice, copy));
         assertEquals(host.indexAfter("orders", first, "", story), work(b, bob, copy));
-        assertEquals(new Changed.Saved(Optional.of(id(PACKAGE + "version: 2\n")), 4, last.bytes()), last);
+        assertEquals(new Changed.Saved(Optional.of(id(PACKAGE + "version: 2\n")), 4, 4, last.bytes()), last);
         CopyState state = b.read(bob, new Query.State(copy));
         assertEquals(Map.of("flows/in.yaml", CopyState.How.MODIFIED, "flows/new/out.yaml", CopyState.How.ADDED, "maps/a.json", CopyState.How.DELETED,
                 "package.yaml", CopyState.How.MODIFIED), state.changes().stream().collect(Collectors.toMap(CopyState.FileChange::path, CopyState.FileChange::change)));
         assertEquals("flow: changed\n", text(b, bob, copy, new Rev.Work(), "flows/in.yaml"));
         assertEquals(FLOW, text(b, bob, copy, new Rev.Head(), "flows/in.yaml"));
         assertEquals(FLOW, text(b, bob, copy, new Rev.At(first), "flows/in.yaml"));
-        refused(404, "no-path", () -> b.read(bob, new Query.File(copy, new Rev.Work(), "maps/a.json")));
+        refused(404, "no-path", () -> b.read(bob, file(copy, new Rev.Work(), "maps/a.json")));
         long bytes = "flow: changed\n".length() + "flow: out\n".length() + (PACKAGE + "version: 2\n").length();
         assertEquals(bytes, state.bytes());
 
@@ -289,10 +343,10 @@ abstract class CopiesContract {
 
         write(a, alice, copy, "flows/in.yaml", Optional.of(id(FLOW)), "flow: changed\n");
         Changed.Saved back = write(a, alice, copy, "flows/in.yaml", Optional.of(id("flow: changed\n")), FLOW);
-        assertEquals(new Changed.Saved(Optional.of(id(FLOW)), 0, 0), back);
+        assertEquals(new Changed.Saved(Optional.of(id(FLOW)), 2, 0, 0), back);
         write(a, alice, copy, "flows/new.yaml", Optional.empty(), "x\n");
         Changed.Saved gone = save(a, alice, copy, "flows/new.yaml", Optional.of(id("x\n")), Optional.empty());
-        assertEquals(new Changed.Saved(Optional.empty(), 0, 0), gone);
+        assertEquals(new Changed.Saved(Optional.empty(), 4, 0, 0), gone);
         assertEquals(List.of(), a.read(alice, new Query.State(copy)).changes());
         assertEquals(host.indexAfter("orders", first, "", Map.of()), work(a, alice, copy));
     }
@@ -321,7 +375,7 @@ abstract class CopiesContract {
             refused(422, "bad-path", () -> write(a, alice, copy, path, Optional.empty(), "x\n"));
         }
         write(a, alice, copy, "a".repeat(512), Optional.empty(), "x\n");
-        refused(422, "bad-path", () -> a.read(alice, new Query.File(copy, new Rev.Work(), "../x.yaml")));
+        refused(422, "bad-path", () -> a.read(alice, file(copy, new Rev.Work(), "../x.yaml")));
     }
 
     @Test
@@ -350,13 +404,13 @@ abstract class CopiesContract {
         RowCopies a = node("a");
         long copy = open(a, alice, "orders");
 
-        Listing.Entry link = a.read(alice, new Query.Files(copy, new Rev.Head(), Optional.empty())).entries().stream()
+        Listing.Entry link = a.read(alice, files(copy, new Rev.Head(), Optional.empty())).entries().stream()
                 .filter(e -> e.path().equals("flows/current")).findFirst().orElseThrow();
         assertEquals(Optional.of(Listing.Kind.LINK), link.kind());
         assertEquals(commit, a.read(alice, new Query.State(copy)).head());
-        refused(422, "not-a-file", () -> a.read(alice, new Query.File(copy, new Rev.Work(), "flows/current")));
+        refused(422, "not-a-file", () -> a.read(alice, file(copy, new Rev.Work(), "flows/current")));
         refused(422, "not-a-file", () -> write(a, alice, copy, "flows/current", Optional.of(link.tag().orElseThrow()), "x\n"));
-        refused(404, "no-path", () -> a.read(alice, new Query.File(copy, new Rev.Head(), "flows")));
+        refused(404, "no-path", () -> a.read(alice, file(copy, new Rev.Head(), "flows")));
     }
 
     @Test
@@ -368,10 +422,10 @@ abstract class CopiesContract {
 
         assertEquals(second, a.read(alice, new Query.State(copy)).head());
         assertEquals(FLOW, text(node("b"), alice, copy, new Rev.At(first), "flows/in.yaml"));
-        refused(404, "no-commit", () -> a.read(alice, new Query.File(copy, new Rev.At(other), "flows/in.yaml")));
-        refused(404, "no-commit", () -> a.read(alice, new Query.File(copy, new Rev.At("0".repeat(40)), "flows/in.yaml")));
-        refused(422, "invalid", () -> a.read(alice, new Query.File(copy, new Rev.At("first"), "flows/in.yaml")));
-        Listing changed = a.read(alice, new Query.Files(copy, new Rev.Head(), Optional.of(new Rev.At(first))));
+        refused(404, "no-commit", () -> a.read(alice, file(copy, new Rev.At(other), "flows/in.yaml")));
+        refused(404, "no-commit", () -> a.read(alice, file(copy, new Rev.At("0".repeat(40)), "flows/in.yaml")));
+        refused(422, "invalid", () -> a.read(alice, file(copy, new Rev.At("first"), "flows/in.yaml")));
+        Listing changed = a.read(alice, files(copy, new Rev.Head(), Optional.of(new Rev.At(first))));
         assertEquals(Map.of("flows/in.yaml", id("flow: second\n")), listed(changed));
     }
 
@@ -382,26 +436,27 @@ abstract class CopiesContract {
         write(a, alice, copy, "flows/in.yaml", Optional.of(id(FLOW)), "flow: changed\n");
         save(a, alice, copy, "maps/a.json", Optional.of(id("{}\n")), Optional.empty());
 
-        Listing differ = a.read(alice, new Query.Files(copy, new Rev.Work(), Optional.of(new Rev.Head())));
+        Listing differ = a.read(alice, files(copy, new Rev.Work(), Optional.of(new Rev.Head())));
         assertEquals(List.of(new Listing.Entry("flows/in.yaml", Optional.of(Listing.Kind.FILE), Optional.of(id("flow: changed\n")), 14),
                 new Listing.Entry("maps/a.json", Optional.empty(), Optional.empty(), 0)), differ.entries());
-        assertFalse(differ.truncated());
+        assertEquals(Optional.empty(), differ.next());
+        assertEquals(2, differ.at());
+        assertEquals(first, differ.commit());
     }
 
     @Test
     void readsManyFilesInOneBoundedAnswer() throws Exception {
-        RowCopies a = node("a", new CopiesLimits(20, 1000, 1000, 32L << 20, CopiesLimits.DEFAULT_POOL_BYTES, 120, 16L << 20, 32L << 20, 400, 2,
-                Duration.ofSeconds(2), 2, Duration.ofSeconds(5)));
+        RowCopies a = node("a", answering(400));
         long copy = open(a, alice, "orders");
         write(a, alice, copy, "flows/in.yaml", Optional.of(id(FLOW)), "flow: changed\n");
 
-        Contents read = a.read(alice, new Query.Texts(copy, new Rev.Work(), List.of("flows/in.yaml", "missing.yaml", "package.yaml", "maps/a.json")));
+        Contents read = a.read(alice, texts(copy, new Rev.Work(), List.of("flows/in.yaml", "missing.yaml", "package.yaml", "maps/a.json")));
         assertEquals(List.of("flows/in.yaml", "package.yaml"), read.files().stream().map(Contents.File::path).toList());
         assertEquals("flow: changed\n", read.files().get(0).content().text().orElseThrow());
         assertEquals(id(PACKAGE), read.files().get(1).content().tag());
         assertEquals(List.of("maps/a.json"), read.rest());
 
-        Contents atHead = a.read(alice, new Query.Texts(copy, new Rev.Head(), List.of("flows/in.yaml")));
+        Contents atHead = a.read(alice, texts(copy, new Rev.Head(), List.of("flows/in.yaml")));
         assertEquals(FLOW, atHead.files().get(0).content().text().orElseThrow());
     }
 
@@ -415,18 +470,18 @@ abstract class CopiesContract {
 
         refused(403, "not-owner", () -> write(a, bob, copy, "flows/in.yaml", Optional.of(id("flow: alice\n")), "flow: bob\n"));
         refused(403, "not-owner", () -> a.change(bob, REMOTE, new Change.Discard(copy, first, List.of())));
-        refused(403, "not-owner", () -> a.change(bob, REMOTE, new Change.Remove(copy, new Seen("alice", first, 1, 0))));
+        refused(403, "not-owner", () -> a.change(bob, REMOTE, new Change.Remove(copy, new Seen("alice", 1))));
         assertEquals("flow: alice\n", text(a, bob, copy, new Rev.Work(), "flows/in.yaml"));
         refused(404, "no-copy", () -> a.read(bob, new Query.State(copy + 100)));
         refused(404, "no-copy", () -> write(a, alice, copy + 100, "x.yaml", Optional.empty(), "x\n"));
 
-        assertEquals(1, a.read(carol, new Query.All(Optional.empty(), Optional.empty())).copies().size());
-        forbidden("not-allowed", () -> a.read(carol, new Query.File(copy, new Rev.Work(), "flows/in.yaml")));
+        assertEquals(1, a.read(carol, all(Optional.empty(), Optional.empty())).copies().size());
+        forbidden("not-allowed", () -> a.read(carol, file(copy, new Rev.Work(), "flows/in.yaml")));
         forbidden("not-allowed", () -> a.change(carol, REMOTE, new Change.Open("orders")));
-        forbidden("not-allowed", () -> a.read(olga, new Query.All(Optional.empty(), Optional.empty())));
+        forbidden("not-allowed", () -> a.read(olga, all(Optional.empty(), Optional.empty())));
         forbidden("session-required", () -> a.read(aliceToken, new Query.State(copy)));
         forbidden("session-required", () -> write(a, aliceToken, copy, "flows/in.yaml", Optional.of(id("flow: alice\n")), "x\n"));
-        forbidden("not-allowed", () -> a.read(Caller.emergencyKey(), new Query.All(Optional.empty(), Optional.empty())));
+        forbidden("not-allowed", () -> a.read(Caller.emergencyKey(), all(Optional.empty(), Optional.empty())));
     }
 
     @Test
@@ -438,17 +493,17 @@ abstract class CopiesContract {
         long billing = open(a, alice, "billing");
         write(a, bob, bobs, "flows/in.yaml", Optional.of(id(FLOW)), "flow: bob\n");
 
-        CopyList all = a.read(carol, new Query.All(Optional.empty(), Optional.empty()));
+        CopyList all = a.read(carol, all(Optional.empty(), Optional.empty()));
         assertEquals(List.of(billing, mine, bobs), all.copies().stream().map(i -> i.state().id()).toList());
         assertEquals(List.of(0, 0, 1), all.copies().stream().map(CopyList.Item::changed).toList());
         assertTrue(all.copies().stream().allMatch(i -> i.state().changes().isEmpty()));
 
-        CopyList orders = a.read(alice, new Query.All(Optional.of("orders"), Optional.empty()));
+        CopyList orders = a.read(alice, all(Optional.of("orders"), Optional.empty()));
         assertEquals(List.of(mine, bobs), orders.copies().stream().map(i -> i.state().id()).toList());
         assertEquals(List.of(new CopyState.FileChange("flows/in.yaml", CopyState.How.MODIFIED, Optional.empty(), 10)),
                 orders.copies().get(1).state().changes());
         assertEquals(List.of(mine, billing).stream().sorted().toList(),
-                a.read(alice, new Query.All(Optional.empty(), Optional.of("alice"))).copies().stream().map(i -> i.state().id()).sorted().toList());
+                a.read(alice, all(Optional.empty(), Optional.of("alice"))).copies().stream().map(i -> i.state().id()).sorted().toList());
     }
 
     // --- discard, remove
@@ -474,15 +529,17 @@ abstract class CopiesContract {
         long copy = open(a, alice, "orders");
         write(a, alice, copy, "flows/in.yaml", Optional.of(id(FLOW)), "flow: changed\n");
 
-        CopyRefused stale = refused(412, "changed", () -> a.change(alice, REMOTE, new Change.Remove(copy, new Seen("alice", first, 0, 0))));
+        CopyRefused stale = refused(412, "changed", () -> a.change(alice, REMOTE, new Change.Remove(copy, new Seen("alice", 0))));
         assertEquals("copy", stale.values().get("key"));
-        assertEquals(1, stale.values().get("changed"));
-        Changed removed = a.change(alice, REMOTE, new Change.Remove(copy, new Seen("alice", first, 1, 0)));
+        assertEquals(1L, stale.values().get("rev"));
+        assertEquals(1, stale.current().orElseThrow().changes().size());
+        refused(412, "changed", () -> a.change(alice, REMOTE, new Change.Remove(copy, new Seen("bob", 1))));
+        Changed removed = a.change(alice, REMOTE, new Change.Remove(copy, new Seen("alice", 1)));
         assertEquals(Optional.empty(), removed.state());
         refused(404, "no-copy", () -> a.read(alice, new Query.State(copy)));
         JsonObject row = audit().get(audit().size() - 1);
         assertEquals("copy.remove", row.getString("action"));
-        assertEquals(new JsonObject().put("repository", "orders").put("owner", "alice").put("head", first).put("changed", 1).put("ahead", 0)
+        assertEquals(new JsonObject().put("repository", "orders").put("owner", "alice").put("head", first).put("rev", 1).put("changed", 1)
                 .put("remote", REMOTE), row.getJsonObject("detail"));
         assertTrue(open(a, alice, "orders") != copy, "a copy opened after a removal is a new one");
     }
@@ -490,9 +547,20 @@ abstract class CopiesContract {
     // --- the limits at their edges
 
     static CopiesLimits limits(int copiesOfPerson, int copiesOfPool, int changedPaths, long copyBytes, long poolBytes, int saves, long bytesPerMinute,
+                               long poolPerMinute, long poolPerHour) {
+        return new CopiesLimits(copiesOfPerson, copiesOfPool, changedPaths, copyBytes, poolBytes, saves, bytesPerMinute, poolPerMinute, poolPerHour,
+                4L << 20, 2, Duration.ofSeconds(2), 16, 2, Duration.ofSeconds(5), 16);
+    }
+
+    static CopiesLimits limits(int copiesOfPerson, int copiesOfPool, int changedPaths, long copyBytes, long poolBytes, int saves, long bytesPerMinute,
                                long poolPerMinute) {
-        return new CopiesLimits(copiesOfPerson, copiesOfPool, changedPaths, copyBytes, poolBytes, saves, bytesPerMinute, poolPerMinute, 4L << 20, 2,
-                Duration.ofSeconds(2), 2, Duration.ofSeconds(5));
+        return limits(copiesOfPerson, copiesOfPool, changedPaths, copyBytes, poolBytes, saves, bytesPerMinute, poolPerMinute, 256L << 20);
+    }
+
+    /** The starting limits with answers of at most {@code bytes}. */
+    static CopiesLimits answering(long bytes) {
+        return new CopiesLimits(20, 1000, 1000, 32L << 20, CopiesLimits.DEFAULT_POOL_BYTES, 120, 16L << 20, 32L << 20, 256L << 20, bytes, 2,
+                Duration.ofSeconds(2), 16, 2, Duration.ofSeconds(5), 16);
     }
 
     @Test
@@ -548,7 +616,6 @@ abstract class CopiesContract {
         RowCopies a = node("a", limits(20, 1000, 1000, 32L << 20, 8, 120, 16L << 20, 32L << 20));
         long copy = open(a, alice, "orders");
         write(a, alice, copy, "one.yaml", Optional.empty(), "12345678");
-        clock.advance(CopiesLimits.POOL_BYTES_READ);
 
         CopyRefused full = refused(409, "copies-full", () -> write(a, alice, copy, "two.yaml", Optional.empty(), "1"));
         assertEquals("bytes", full.values().get("limit"));
@@ -557,7 +624,7 @@ abstract class CopiesContract {
     }
 
     @Test
-    void takesTheSavesOfACopyAtItsRateAndSaysWhenToSaveAgain() throws Exception {
+    void takesTheSavesOfAPersonAtTheirRateAndSaysWhenToSaveAgain() throws Exception {
         RowCopies a = node("a", limits(20, 1000, 1000, 32L << 20, 1L << 30, 2, 16L << 20, 32L << 20));
         RowCopies b = node("b", limits(20, 1000, 1000, 32L << 20, 1L << 30, 2, 16L << 20, 32L << 20));
         long copy = open(a, alice, "orders");
@@ -572,7 +639,7 @@ abstract class CopiesContract {
     }
 
     @Test
-    void takesTheSavedBytesOfACopyAtItsRate() throws Exception {
+    void takesTheSavedBytesOfAPersonAtTheirRate() throws Exception {
         RowCopies a = node("a", limits(20, 1000, 1000, 32L << 20, 1L << 30, 120, 10, 32L << 20));
         long copy = open(a, alice, "orders");
         write(a, alice, copy, "one.yaml", Optional.empty(), "12345");
@@ -590,10 +657,10 @@ abstract class CopiesContract {
         long mine = open(a, alice, "orders");
         long bobs = open(b, bob, "orders");
         write(a, alice, mine, "one.yaml", Optional.empty(), "123456");
-        clock.advance(CopiesLimits.POOL_RATE_READ);
+        clock.advance(Duration.ofSeconds(15));
 
         CopyRefused pool = refused(429, "too-fast", () -> write(b, bob, bobs, "one.yaml", Optional.empty(), "123456"));
-        assertEquals(OptionalLong.of(CopiesLimits.POOL_RATE_READ.toSeconds()), pool.retryAfter());
+        assertEquals(OptionalLong.of(45), pool.retryAfter());
         write(b, bob, bobs, "one.yaml", Optional.empty(), "1234");
         clock.advance(Duration.ofMinutes(1));
         write(b, bob, bobs, "two.yaml", Optional.empty(), "123456");
@@ -610,8 +677,8 @@ abstract class CopiesContract {
         host.commitTexts("orders", "main", Map.of("package.yaml", "name: orders\nrewritten: true\n"));
         RowCopies b = node("b");
 
-        refused(409, "base-gone", () -> b.read(alice, new Query.File(copy, new Rev.Head(), "package.yaml")));
-        refused(409, "base-gone", () -> b.read(alice, new Query.Files(copy, new Rev.Work(), Optional.empty())));
+        refused(409, "base-gone", () -> b.read(alice, file(copy, new Rev.Head(), "package.yaml")));
+        refused(409, "base-gone", () -> b.read(alice, files(copy, new Rev.Work(), Optional.empty())));
         assertEquals("flow: changed\n", text(b, alice, copy, new Rev.Work(), "flows/in.yaml"));
         write(b, alice, copy, "flows/in.yaml", Optional.of(id("flow: changed\n")), "flow: again\n");
         refused(409, "base-gone", () -> write(b, alice, copy, "flows/new.yaml", Optional.empty(), "x\n"));
@@ -640,6 +707,236 @@ abstract class CopiesContract {
         refused(409, "copy-full", () -> write(a, alice, copy, "two.yaml", Optional.empty(), "2\n"));
         refused(412, "changed", () -> a.change(alice, REMOTE, new Change.Discard(copy, first, List.of(new SeenPath("one.yaml", Optional.empty())))));
         assertEquals(before, a.read(alice, new Query.State(copy)));
-        assertArrayEquals("1\n".getBytes(StandardCharsets.UTF_8), a.read(alice, new Query.File(copy, new Rev.Work(), "one.yaml")).bytes());
+        assertArrayEquals("1\n".getBytes(StandardCharsets.UTF_8), a.read(alice, file(copy, new Rev.Work(), "one.yaml")).content().bytes());
+    }
+
+    // --- the pool's row
+
+    @Test
+    void copiesAreOffUntilAnAdministratorSetsThePool() throws Exception {
+        RowCopies a = bare("a", limits(), "");
+
+        refused(404, "copies-off", () -> a.read(alice, all(Optional.empty(), Optional.empty())));
+        refused(404, "copies-off", () -> a.change(alice, REMOTE, new Change.Open("orders")));
+        refused(404, "copies-off", () -> a.read(alice, new Query.State(1)));
+        assertEquals(Optional.empty(), a.read(alice, new Query.Pool()).pool());
+        forbidden("not-allowed", () -> a.configure(alice, REMOTE, new PoolState.Setting(PoolState.State.OPEN, host.base().toString(), "", MAIN)));
+
+        PoolState set = set(a, PoolState.State.OPEN, MAIN);
+        PoolState.Pool pool = set.pool().orElseThrow();
+        assertEquals(PoolState.State.OPEN, pool.state());
+        assertEquals(MAIN, pool.branch());
+        assertEquals("carol", pool.setBy());
+        assertEquals(0, pool.copies());
+        JsonObject row = audit().get(audit().size() - 1);
+        assertEquals("copies.pool-set", row.getString("action"));
+        assertEquals(new JsonObject().put("state", "open").put("base", set.nodeBase()).put("folder", "").put("branch", MAIN).put("remote", REMOTE),
+                row.getJsonObject("detail"));
+        open(a, alice, "orders");
+        assertEquals(1, a.read(bob, new Query.Pool()).pool().orElseThrow().copies());
+    }
+
+    @Test
+    void aClosedPoolOpensAndSavesNothingAndStillReadsDiscardsAndRemoves() throws Exception {
+        RowCopies a = node("a");
+        long copy = open(a, alice, "orders");
+        write(a, alice, copy, "x.yaml", Optional.empty(), "x\n");
+        write(a, alice, copy, "y.yaml", Optional.empty(), "y\n");
+        set(a, PoolState.State.CLOSED, MAIN);
+
+        refused(409, "copies-closed", () -> a.change(bob, REMOTE, new Change.Open("orders")));
+        refused(409, "copies-closed", () -> write(a, alice, copy, "z.yaml", Optional.empty(), "z\n"));
+        assertFalse(a.change(alice, REMOTE, new Change.Open("orders")).created(), "a closed pool still answers the copy one has");
+        assertEquals("x\n", text(a, alice, copy, new Rev.Work(), "x.yaml"));
+        assertEquals(2L, write(a, alice, copy, "x.yaml", Optional.of("0".repeat(40)), "x\n").rev(), "a save that changes nothing is no write");
+        a.change(alice, REMOTE, new Change.Discard(copy, first, List.of(new SeenPath("x.yaml", Optional.of(id("x\n"))))));
+        assertEquals(2, a.read(alice, new Query.Pool()).pool().orElseThrow().bytes());
+        a.change(alice, REMOTE, new Change.Remove(copy, new Seen("alice", 3)));
+        assertEquals(0, a.read(alice, new Query.Pool()).pool().orElseThrow().copies());
+    }
+
+    @Test
+    void aNodeOfAnotherBaseOrFolderAnswersNoCopy() throws Exception {
+        RowCopies a = node("a");
+        long copy = open(a, alice, "orders");
+        RowCopies p = bare("p", limits(), "pkg");
+
+        CopyRefused differs = refused(409, "origin-differs", () -> p.read(alice, new Query.State(copy)));
+        assertEquals("", differs.values().get("folder"));
+        refused(409, "origin-differs", () -> p.read(alice, all(Optional.empty(), Optional.empty())));
+        refused(409, "origin-differs", () -> p.read(alice, file(copy, new Rev.Work(), "package.yaml")));
+        refused(409, "origin-differs", () -> p.change(alice, REMOTE, new Change.Open("orders")));
+        refused(409, "origin-differs", () -> write(p, alice, copy, "x.yaml", Optional.empty(), "x\n"));
+        refused(409, "origin-differs", () -> p.change(alice, REMOTE, new Change.Remove(copy, new Seen("alice", 0))));
+        assertTrue(p.originDiffers());
+        assertFalse(a.originDiffers());
+        assertEquals("pkg", p.read(alice, new Query.Pool()).nodeFolder());
+
+        refused(409, "pool-in-use", () -> set(p, PoolState.State.OPEN, MAIN));
+        refused(422, "invalid", () -> p.configure(carol, REMOTE, new PoolState.Setting(PoolState.State.OPEN, "file:///elsewhere", "pkg", MAIN)));
+        refused(422, "invalid", () -> a.configure(carol, REMOTE, new PoolState.Setting(PoolState.State.OPEN, a.read(carol, new Query.Pool()).nodeBase(),
+                "pkg", MAIN)));
+        a.change(alice, REMOTE, new Change.Remove(copy, new Seen("alice", 0)));
+        set(p, PoolState.State.OPEN, MAIN);
+        refused(409, "origin-differs", () -> a.read(alice, all(Optional.empty(), Optional.empty())));
+    }
+
+    // --- revisions
+
+    @Test
+    void aSaveOfTheBytesAlreadyThereWritesNothingWhateverItSaw() throws Exception {
+        RowCopies a = node("a");
+        long copy = open(a, alice, "orders");
+        write(a, alice, copy, "flows/in.yaml", Optional.of(id(FLOW)), "flow: changed\n");
+        CopyState before = a.read(alice, new Query.State(copy));
+        clock.advance(Duration.ofMinutes(5));
+
+        Changed.Saved same = write(a, alice, copy, "flows/in.yaml", Optional.of(id(FLOW)), "flow: changed\n");
+        assertEquals(new Changed.Saved(Optional.of(id("flow: changed\n")), 1, 1, 14), same);
+        assertEquals(new Changed.Saved(Optional.of(id(PACKAGE)), 1, 1, 14), write(a, alice, copy, "package.yaml", Optional.empty(), PACKAGE));
+        assertEquals(new Changed.Saved(Optional.empty(), 1, 1, 14), save(a, alice, copy, "absent.yaml", Optional.of(id("x")), Optional.empty()));
+        refused(422, "bad-path", () -> write(a, alice, copy, "../package.yaml", Optional.empty(), PACKAGE));
+        assertEquals(before, a.read(alice, new Query.State(copy)));
+    }
+
+    @Test
+    void everyChangeRaisesTheRevisionAndAReadOfWorkAtAnotherIsMoved() throws Exception {
+        RowCopies a = node("a");
+        long copy = open(a, alice, "orders");
+        write(a, alice, copy, "flows/in.yaml", Optional.of(id(FLOW)), "flow: one\n");
+        FileRead read = a.read(bob, new Query.File(copy, new Rev.Work(), "flows/in.yaml", OptionalLong.of(1)));
+        assertEquals(1, read.at());
+        assertEquals(first, read.commit());
+
+        write(a, alice, copy, "flows/in.yaml", Optional.of(id("flow: one\n")), "flow: two\n");
+        CopyRefused moved = refused(409, "moved", () -> a.read(bob, new Query.File(copy, new Rev.Work(), "flows/in.yaml", OptionalLong.of(1))));
+        assertEquals(2L, moved.values().get("rev"));
+        refused(409, "moved", () -> a.read(bob, new Query.Texts(copy, new Rev.Work(), List.of("flows/in.yaml"), OptionalLong.of(1))));
+        refused(409, "moved", () -> a.read(bob, new Query.Files(copy, new Rev.Work(), Optional.empty(), OptionalLong.of(1), Optional.empty())));
+        assertEquals(FLOW, a.read(bob, new Query.File(copy, new Rev.Head(), "flows/in.yaml", OptionalLong.of(1))).content().text().orElseThrow(),
+                "a read of a commit stands on no revision");
+        a.change(alice, REMOTE, new Change.Discard(copy, first, List.of(new SeenPath("flows/in.yaml", Optional.of(id("flow: two\n"))))));
+        assertEquals(3, a.read(bob, new Query.State(copy)).rev());
+        assertEquals(3, a.read(bob, texts(copy, new Rev.Work(), List.of("package.yaml"))).at());
+    }
+
+    @Test
+    void pagesAListingByItsCursorAtOneRevision() throws Exception {
+        Map<String, String> many = new TreeMap<>();
+        for (int i = 0; i < 12; i++) many.put("flows/f" + i + ".yaml", "f" + i + "\n");
+        host.commitTexts("orders", "main", many);
+        RowCopies a = node("a", answering(600));
+        long copy = open(a, alice, "orders");
+
+        for (Rev rev : List.of(new Rev.Work(), new Rev.Head())) {
+            Map<String, String> paged = new TreeMap<>();
+            Optional<String> after = Optional.empty();
+            int pages = 0;
+            do {
+                Listing page = a.read(alice, new Query.Files(copy, rev, Optional.empty(), OptionalLong.empty(), after));
+                page.entries().forEach(e -> paged.put(e.path(), e.tag().orElseThrow()));
+                after = page.next();
+                pages++;
+            } while (after.isPresent());
+            assertTrue(pages > 2, "pages: " + pages);
+            assertEquals(work(node("b"), alice, copy), paged);
+        }
+
+        Optional<String> next = a.read(alice, files(copy, new Rev.Work(), Optional.empty())).next();
+        Optional<String> atHead = a.read(alice, files(copy, new Rev.Head(), Optional.empty())).next();
+        write(a, alice, copy, "flows/f0.yaml", Optional.of(id("f0\n")), "changed\n");
+        refused(409, "moved", () -> a.read(alice, new Query.Files(copy, new Rev.Work(), Optional.empty(), OptionalLong.empty(), next)));
+        a.read(alice, new Query.Files(copy, new Rev.Head(), Optional.empty(), OptionalLong.empty(), atHead));
+        refused(422, "invalid", () -> a.read(alice, new Query.Files(copy, new Rev.Work(), Optional.empty(), OptionalLong.empty(), Optional.of("%%"))));
+    }
+
+    @Test
+    void pagesTheListByItsCursorWithTheSums() throws Exception {
+        host.commitTexts("billing", "main", Map.of("package.yaml", "name: billing\n"));
+        RowCopies a = node("a", answering(600));
+        List<Long> made = new ArrayList<>();
+        for (Caller who : List.of(alice, bob)) {
+            for (String repository : List.of("orders", "billing")) made.add(open(a, who, repository));
+        }
+        write(a, bob, made.get(2), "x.yaml", Optional.empty(), "12345");
+
+        List<Long> paged = new ArrayList<>();
+        Optional<String> after = Optional.empty();
+        CopyList page;
+        do {
+            page = a.read(carol, new Query.All(Optional.empty(), Optional.empty(), after));
+            page.copies().forEach(i -> paged.add(i.state().id()));
+            after = page.next();
+        } while (after.isPresent());
+        assertEquals(List.of(made.get(1), made.get(3), made.get(0), made.get(2)), paged);
+        assertEquals(Map.of("orders", 5L, "billing", 0L), page.bytesByRepository());
+        assertEquals(5, page.bytes());
+        assertEquals(4, page.count());
+        assertEquals(limits().poolBytes(), page.caps().poolBytes());
+    }
+
+    // --- the installation's limits, exact on every node
+
+    @Test
+    void twoNodesAtTheCapPassExactlyOneOfTwoSaves() throws Exception {
+        RowCopies a = node("a", limits(20, 1000, 1000, 32L << 20, 10, 120, 16L << 20, 32L << 20));
+        RowCopies b = node("b", limits(20, 1000, 1000, 32L << 20, 10, 120, 16L << 20, 32L << 20));
+        long mine = open(a, alice, "orders");
+        long bobs = open(b, bob, "orders");
+        write(a, alice, mine, "one.yaml", Optional.empty(), "1234");
+
+        for (int round = 0; round < 5; round++) {
+            String path = "p" + round + ".yaml";
+            java.util.concurrent.CompletableFuture<Object> left = java.util.concurrent.CompletableFuture.supplyAsync(() -> attempt(a, alice, mine, path),
+                    java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+            java.util.concurrent.CompletableFuture<Object> right = java.util.concurrent.CompletableFuture.supplyAsync(() -> attempt(b, bob, bobs, path),
+                    java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+            List<Object> both = List.of(left.get(), right.get());
+            assertEquals(1, both.stream().filter(Changed.Saved.class::isInstance).count(), both.toString());
+            assertEquals("copies-full", both.stream().filter(CopyRefused.class::isInstance).map(o -> ((CopyRefused) o).code().code()).findFirst().orElseThrow());
+            assertEquals(10, a.read(carol, new Query.Pool()).pool().orElseThrow().bytes());
+            assertPoolHoldsTheRows();
+            Changed.Saved passed = (Changed.Saved) both.stream().filter(Changed.Saved.class::isInstance).findFirst().orElseThrow();
+            long whose = left.get() == passed ? mine : bobs;
+            (whose == mine ? a : b).change(whose == mine ? alice : bob, REMOTE, new Change.Discard(whose, first,
+                    List.of(new SeenPath(path, passed.tag()))));
+        }
+    }
+
+    /** A save of six bytes at {@code path}: what it answered, or its refusal. */
+    private static Object attempt(Copies node, Caller caller, long copy, String path) {
+        try {
+            return write(node, caller, copy, path, Optional.empty(), "123456");
+        } catch (CopyRefused refused) {
+            return refused;
+        }
+    }
+
+    @Test
+    void takesTheSavedBytesOfThePoolAtItsHourlyRate() throws Exception {
+        RowCopies a = node("a", limits(20, 1000, 1000, 32L << 20, 1L << 30, 120, 16L << 20, 32L << 20, 10));
+        long copy = open(a, alice, "orders");
+        write(a, alice, copy, "one.yaml", Optional.empty(), "123456");
+        clock.advance(Duration.ofMinutes(30));
+
+        CopyRefused hour = refused(429, "too-fast", () -> write(a, alice, copy, "two.yaml", Optional.empty(), "123456"));
+        assertEquals("bytes an hour of the pool", hour.values().get("limit"));
+        assertEquals(OptionalLong.of(1800), hour.retryAfter());
+        clock.advance(Duration.ofMinutes(30));
+        write(a, alice, copy, "two.yaml", Optional.empty(), "123456");
+    }
+
+    @Test
+    void aPersonsRateOutlivesTheRemovalOfTheirCopy() throws Exception {
+        RowCopies a = node("a", limits(20, 1000, 1000, 32L << 20, 1L << 30, 2, 16L << 20, 32L << 20));
+        long copy = open(a, alice, "orders");
+        write(a, alice, copy, "one.yaml", Optional.empty(), "1\n");
+        write(a, alice, copy, "two.yaml", Optional.empty(), "2\n");
+        a.change(alice, REMOTE, new Change.Remove(copy, new Seen("alice", 2)));
+        long again = open(a, alice, "orders");
+
+        refused(429, "too-fast", () -> write(a, alice, again, "one.yaml", Optional.empty(), "1\n"));
+        long bobs = open(a, bob, "orders");
+        write(a, bob, bobs, "one.yaml", Optional.empty(), "1\n");
     }
 }

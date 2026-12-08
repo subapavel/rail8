@@ -325,7 +325,17 @@ public enum RefusalCode {
     /** 429: saves come faster than {@code limit} takes; the next is taken after {@code seconds}. */
     TOO_FAST("too-fast"),
     /** 502: the git host could not be read, or the copies' git cache is full. */
-    GIT_FAILED("git-failed");
+    GIT_FAILED("git-failed"),
+    /** 409: the copies are closed: nothing opens a copy or saves into one; reads, discards and removals go on. */
+    COPIES_CLOSED("copies-closed"),
+    /** 409: the node's {@code RAIL8_GIT_BASE} or {@code RAIL8_GIT_PATH} is not the copies' {@code base} or {@code folder}. */
+    ORIGIN_DIFFERS("origin-differs"),
+    /** 409: the copy changed since the read it continues: it is at {@code rev} now. */
+    MOVED("moved"),
+    /** 409: the walk of the history of the copy's head or upstream ended at its bound of {@code max} commits before {@code commit}. */
+    HISTORY_LIMIT("history-limit"),
+    /** 409: {@code copies} copies stand on the base and folder the change would replace. */
+    POOL_IN_USE("pool-in-use");
 
     private final String code;
 

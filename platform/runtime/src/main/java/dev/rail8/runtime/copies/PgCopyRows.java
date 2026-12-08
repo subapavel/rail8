@@ -30,18 +30,21 @@ import java.util.Optional;
  */
 final class PgCopyRows implements CopyRows {
 
-    /** The advisory lock of opens, a class of its own among the node's advisory locks. */
-    private static final int OPEN_LOCK = 298;
-
-    private static final String COPY = "select c.id, c.repository, c.owner_id, u.name, u.blocked_at is not null, c.branch, c.head, c.fork, c.upstream,"
-            + " c.fetched_at, c.ahead, c.changed, c.bytes, c.rate_from, c.rate_saves, c.rate_bytes, hf.name, hb.name, c.handed_at, c.created_at,"
-            + " c.touched_at from copies c join users u on u.id = c.owner_id left join users hf on hf.id = c.handed_from"
-            + " left join users hb on hb.id = c.handed_by";
+    private static final String COPY = "select c.id, c.repository, c.owner_id, u.name, u.blocked_at is not null, c.branch, c.head, c.upstream,"
+            + " c.fetched_at, c.rev, c.changed, c.bytes, hf.name, hb.name, c.handed_at, c.created_at, c.touched_at from copies c"
+            + " join users u on u.id = c.owner_id left join users hf on hf.id = c.handed_from left join users hb on hb.id = c.handed_by";
     private static final String BY_ID = COPY + " where c.id = $1";
     private static final String LOCK = COPY + " where c.id = $1 for update of c";
     private static final String OF = COPY + " where c.repository = $1 and c.owner_id = $2";
     private static final String LIST = COPY + " where ($1::text is null or c.repository = $1) and ($2::text is null or u.name = $2)"
-            + " order by c.repository, u.name, c.id limit $3";
+            + " and ($3::text is null or (c.repository collate \"C\", u.name collate \"C\", c.id) > ($3::text collate \"C\", $4::text collate \"C\", $5::bigint))"
+            + " order by c.repository collate \"C\", u.name collate \"C\", c.id limit $6";
+    private static final String BY_REPOSITORY = "select repository, sum(bytes)::bigint from copies group by repository";
+    private static final String POOL = "select p.state, p.base, p.folder, p.branch, p.set_by, u.name, p.set_at, p.copies, p.bytes, p.minute_from,"
+            + " p.minute_bytes, p.hour_from, p.hour_bytes from copy_pool p join users u on u.id = p.set_by";
+    private static final String LOCK_POOL = POOL + " for update of p";
+    private static final String MAKE_RATE = "insert into copy_rates (owner_id, minute_from) values ($1, $2) on conflict (owner_id) do nothing";
+    private static final String LOCK_RATE = "select owner_id, minute_from, saves, bytes from copy_rates where owner_id = $1 for update";
     private static final String FILE = "select copy_id, path, blob, base, coalesce(octet_length(content), 0) from copy_files";
     private static final String FILES = FILE + " where copy_id = $1 order by path collate \"C\"";
     private static final String FILES_OF = FILE + " where copy_id = any($1::bigint[]) order by copy_id, path collate \"C\"";
@@ -49,21 +52,21 @@ final class PgCopyRows implements CopyRows {
     private static final String FILES_UNDER = FILE + " where copy_id = $1 and starts_with(path, $2) order by path collate \"C\"";
     private static final String CONTENTS = "select path, content from copy_files where copy_id = $1 and path = any($2::text[]) and content is not null";
     private static final String COUNT_OF = "select count(*) from copies where owner_id = $1";
-    private static final String COUNT = "select count(*) from copies";
-    private static final String LOCK_OPENS = "select pg_advisory_xact_lock(" + OPEN_LOCK + ", 0)";
-    private static final String INSERT = "insert into copies (repository, owner_id, branch, head, fork, upstream, fetched_at, ahead, changed, bytes,"
-            + " rate_from, rate_saves, rate_bytes, created_at, touched_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)"
-            + " returning id";
+    private static final String INSERT = "insert into copies (repository, owner_id, branch, head, upstream, fetched_at, rev, changed, bytes, created_at,"
+            + " touched_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id";
     private static final String PUT = "insert into copy_files (copy_id, path, content, blob, base) values ($1, $2, $3, $4, $5)"
             + " on conflict (copy_id, path) do update set content = excluded.content, blob = excluded.blob, base = excluded.base";
     private static final String DELETE = "delete from copy_files where copy_id = $1 and path = $2";
-    private static final String UPDATE = "update copies set changed = $2, bytes = $3, rate_from = $4, rate_saves = $5, rate_bytes = $6, touched_at = $7"
-            + " where id = $1";
+    private static final String UPDATE = "update copies set rev = $2, changed = $3, bytes = $4, touched_at = $5 where id = $1";
+    private static final String UPDATE_RATE = "update copy_rates set minute_from = $2, saves = $3, bytes = $4 where owner_id = $1";
+    private static final String UPDATE_POOL = "update copy_pool set copies = $1, bytes = $2, minute_from = $3, minute_bytes = $4, hour_from = $5,"
+            + " hour_bytes = $6";
+    private static final String SET_POOL = "insert into copy_pool (state, base, folder, branch, set_by, set_at, minute_from, hour_from)"
+            + " values ($1, $2, $3, $4, $5, $6, $6, $6) on conflict (id) do update set state = excluded.state, base = excluded.base,"
+            + " folder = excluded.folder, branch = excluded.branch, set_by = excluded.set_by, set_at = excluded.set_at";
     private static final String REMOVE = "delete from copies where id = $1";
     private static final String AUDIT = "insert into audit (at, actor, action, subject, detail, user_id, via, credential)"
             + " values ($1, $2, $3, $4, $5, $6, $7, $8)";
-    private static final String TOTAL = "select coalesce(sum(bytes), 0)::bigint from copies";
-    private static final String SAVED = "select coalesce(sum(rate_bytes), 0)::bigint from copies where rate_from > $1";
 
     private final Pool pool;
     private final Clock clock;
@@ -85,24 +88,6 @@ final class PgCopyRows implements CopyRows {
     @Override
     public <T> T write(Work<Writer, T> work) throws CopyRefused {
         return transaction(false, connection -> work.run(new Statements(connection)));
-    }
-
-    @Override
-    public long totalBytes() throws CopyRefused {
-        try {
-            return onPool(pool.query(TOTAL).execute()).iterator().next().getLong(0);
-        } catch (Busy busy) {
-            throw CopyRefused.busy("with the database of working copies");
-        }
-    }
-
-    @Override
-    public long savedSince(Instant since) throws CopyRefused {
-        try {
-            return onPool(pool.preparedQuery(SAVED).execute(Tuple.of(time(since)))).iterator().next().getLong(0);
-        } catch (Busy busy) {
-            throw CopyRefused.busy("with the database of working copies");
-        }
     }
 
     private <T> T transaction(boolean readOnly, Work<SqlConnection, T> work) throws CopyRefused {
@@ -146,18 +131,6 @@ final class PgCopyRows implements CopyRows {
         }
     }
 
-    /** As {@link #awaited}, for a statement on the pool: a pool that gave no connection in time is {@link Busy} too. */
-    private static <T> T onPool(Future<T> future) {
-        try {
-            return awaited(future);
-        } catch (Busy busy) {
-            throw busy;
-        } catch (RuntimeException e) {
-            if (PgTx.refusedByThePool(e)) throw new Busy(e);
-            throw e;
-        }
-    }
-
     /** A statement or lock past its timeout, or a pool with no connection to give. */
     private static final class Busy extends RuntimeException {
         Busy(Throwable cause) {
@@ -176,9 +149,14 @@ final class PgCopyRows implements CopyRows {
 
     private static CopyRow copyRow(Row r) {
         return new CopyRow(r.getLong(0), r.getString(1), r.getLong(2), r.getString(3), r.getBoolean(4), r.getString(5), r.getString(6), r.getString(7),
-                r.getString(8), instant(r, 9), r.getInteger(10), r.getInteger(11), r.getLong(12), instant(r, 13), r.getInteger(14), r.getLong(15),
-                Optional.ofNullable(r.getString(16)), Optional.ofNullable(r.getString(17)), Optional.ofNullable(instant(r, 18)), instant(r, 19),
-                instant(r, 20));
+                instant(r, 8), r.getLong(9), r.getInteger(10), r.getLong(11), Optional.ofNullable(r.getString(12)), Optional.ofNullable(r.getString(13)),
+                Optional.ofNullable(instant(r, 14)), instant(r, 15), instant(r, 16));
+    }
+
+    private static PoolRow poolRow(Row r) {
+        PoolState.State state = PoolState.State.byId(r.getString(0)).orElseThrow(() -> new IllegalStateException("copy_pool.state " + r.getString(0)));
+        return new PoolRow(state, r.getString(1), r.getString(2), r.getString(3), r.getLong(4), r.getString(5), instant(r, 6), r.getInteger(7),
+                r.getLong(8), instant(r, 9), r.getLong(10), instant(r, 11), r.getLong(12));
     }
 
     private static FileRow fileRow(Row r) {
@@ -209,6 +187,16 @@ final class PgCopyRows implements CopyRows {
             return files;
         }
 
+        private Optional<PoolRow> pool(String sql) {
+            RowSet<Row> rows = run(sql, Tuple.tuple());
+            return rows.size() == 0 ? Optional.empty() : Optional.of(poolRow(rows.iterator().next()));
+        }
+
+        @Override
+        public Optional<PoolRow> pool() {
+            return pool(POOL);
+        }
+
         @Override
         public Optional<CopyRow> copy(long id) {
             return one(BY_ID, Tuple.of(id));
@@ -220,10 +208,20 @@ final class PgCopyRows implements CopyRows {
         }
 
         @Override
-        public List<CopyRow> copies(Optional<String> repository, Optional<String> owner, int limit) {
+        public List<CopyRow> copies(Optional<String> repository, Optional<String> owner, Optional<ListKey> after, int limit) {
             List<CopyRow> copies = new ArrayList<>();
-            for (Row row : run(LIST, Tuple.of(repository.orElse(null), owner.orElse(null), limit))) copies.add(copyRow(row));
+            Tuple values = Tuple.tuple().addString(repository.orElse(null)).addString(owner.orElse(null))
+                    .addString(after.map(ListKey::repository).orElse(null)).addString(after.map(ListKey::owner).orElse(null))
+                    .addLong(after.map(ListKey::id).orElse(null)).addInteger(limit);
+            for (Row row : run(LIST, values)) copies.add(copyRow(row));
             return copies;
+        }
+
+        @Override
+        public Map<String, Long> bytesByRepository() {
+            Map<String, Long> bytes = new HashMap<>();
+            for (Row row : run(BY_REPOSITORY, Tuple.tuple())) bytes.put(row.getString(0), row.getLong(1));
+            return bytes;
         }
 
         @Override
@@ -266,26 +264,27 @@ final class PgCopyRows implements CopyRows {
         }
 
         @Override
-        public int copies() {
-            return Math.toIntExact(run(COUNT, Tuple.tuple()).iterator().next().getLong(0));
-        }
-
-        @Override
         public Optional<CopyRow> lock(long id) {
             return one(LOCK, Tuple.of(id));
         }
 
         @Override
-        public void lockOpens() {
-            run(LOCK_OPENS, Tuple.tuple());
+        public RateRow lockRate(long owner, Instant now) {
+            run(MAKE_RATE, Tuple.of(owner, time(now)));
+            Row r = run(LOCK_RATE, Tuple.of(owner)).iterator().next();
+            return new RateRow(r.getLong(0), instant(r, 1), r.getInteger(2), r.getLong(3));
+        }
+
+        @Override
+        public Optional<PoolRow> lockPool() {
+            return pool(LOCK_POOL);
         }
 
         @Override
         public long insert(CopyRow row) {
             Tuple values = Tuple.tuple().addString(row.repository()).addLong(row.ownerId()).addString(row.branch()).addString(row.head())
-                    .addString(row.fork()).addString(row.upstream()).addOffsetDateTime(time(row.fetchedAt())).addInteger(row.ahead())
-                    .addInteger(row.changed()).addLong(row.bytes()).addOffsetDateTime(time(row.rateFrom())).addInteger(row.rateSaves())
-                    .addLong(row.rateBytes()).addOffsetDateTime(time(row.createdAt())).addOffsetDateTime(time(row.touchedAt()));
+                    .addString(row.upstream()).addOffsetDateTime(time(row.fetchedAt())).addLong(row.rev()).addInteger(row.changed())
+                    .addLong(row.bytes()).addOffsetDateTime(time(row.createdAt())).addOffsetDateTime(time(row.touchedAt()));
             return run(INSERT, values).iterator().next().getLong(0);
         }
 
@@ -301,7 +300,22 @@ final class PgCopyRows implements CopyRows {
 
         @Override
         public void update(CopyRow row) {
-            run(UPDATE, Tuple.of(row.id(), row.changed(), row.bytes(), time(row.rateFrom()), row.rateSaves(), row.rateBytes(), time(row.touchedAt())));
+            run(UPDATE, Tuple.of(row.id(), row.rev(), row.changed(), row.bytes(), time(row.touchedAt())));
+        }
+
+        @Override
+        public void update(RateRow row) {
+            run(UPDATE_RATE, Tuple.of(row.ownerId(), time(row.minuteFrom()), row.saves(), row.bytes()));
+        }
+
+        @Override
+        public void update(PoolRow row) {
+            run(UPDATE_POOL, Tuple.of(row.copies(), row.bytes(), time(row.minuteFrom()), row.minuteBytes(), time(row.hourFrom()), row.hourBytes()));
+        }
+
+        @Override
+        public void set(PoolRow row) {
+            run(SET_POOL, Tuple.of(row.state().id(), row.base(), row.folder(), row.branch(), row.setBy(), time(row.setAt())));
         }
 
         @Override

@@ -8,13 +8,16 @@ import java.util.Objects;
  *
  * @param files the files read, in the order asked
  * @param rest the paths that did not fit the answer, in the order asked
+ * @param at the copy's revision they were read at
+ * @param commit the commit the rev named: head for {@code work}; a next call of another rev names it
  * @since 0.1
  */
-public record Contents(List<File> files, List<String> rest) {
+public record Contents(List<File> files, List<String> rest, long at, String commit) {
 
     public Contents {
         files = List.copyOf(files);
         rest = List.copyOf(rest);
+        Objects.requireNonNull(commit, "commit");
     }
 
     /** One file read. */

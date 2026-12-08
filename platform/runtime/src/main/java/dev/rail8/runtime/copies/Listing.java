@@ -7,14 +7,18 @@ import java.util.Optional;
 /**
  * The files of a copy at a rev.
  *
- * @param entries by path in git's order
- * @param truncated whether the answer's room ended the listing
+ * @param entries by path
+ * @param next where the next page starts when the answer's room ended this one; empty for the last page
+ * @param at the copy's revision the listing was read at
+ * @param commit the commit the rev named: head for {@code work}; a next call of another rev names it
  * @since 0.1
  */
-public record Listing(List<Entry> entries, boolean truncated) {
+public record Listing(List<Entry> entries, Optional<String> next, long at, String commit) {
 
     public Listing {
         entries = List.copyOf(entries);
+        Objects.requireNonNull(next, "next");
+        Objects.requireNonNull(commit, "commit");
     }
 
     /** What an entry is: a file, or a link or a submodule, which a copy carries and does not change. */

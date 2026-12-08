@@ -17,19 +17,18 @@ import java.util.OptionalInt;
  * @param head the commit it stands on
  * @param upstream the branch's commit at its last fetch
  * @param fetchedAt when it last fetched
- * @param ahead its own commits
+ * @param rev its revision: one more with every change of it
  * @param behind the commits of upstream that head lacks; empty where they cannot be counted
  * @param bytes the content of its changed files
  * @param idle whether nobody changed it for {@link #IDLE_AFTER}
  * @param touchedAt its last change
  * @param handed its last hand-over; empty for none
  * @param changes its changed paths by path; empty for a list's item
- * @param kept the paths its own commits changed, by path
  * @since 0.1
  */
 public record CopyState(long id, String repository, String owner, boolean ownerBlocked, String branch, String head, String upstream,
-                        Instant fetchedAt, int ahead, OptionalInt behind, long bytes, boolean idle, Instant touchedAt,
-                        Optional<Handed> handed, List<FileChange> changes, List<FileChange> kept) {
+                        Instant fetchedAt, long rev, OptionalInt behind, long bytes, boolean idle, Instant touchedAt,
+                        Optional<Handed> handed, List<FileChange> changes) {
 
     /** How long a copy nobody changed is listed as idle after. */
     public static final java.time.Duration IDLE_AFTER = java.time.Duration.ofDays(90);
@@ -45,7 +44,6 @@ public record CopyState(long id, String repository, String owner, boolean ownerB
         Objects.requireNonNull(touchedAt, "touchedAt");
         Objects.requireNonNull(handed, "handed");
         changes = List.copyOf(changes);
-        kept = List.copyOf(kept);
     }
 
     /** What happened to a path. */

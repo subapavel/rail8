@@ -42,6 +42,7 @@ import java.util.stream.Stream;
 import static dev.rail8.runtime.git.PackageRepositoriesContract.file;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -76,6 +77,57 @@ class CopiesCacheTest {
 
     private CopiesCache cache() {
         return cache("");
+    }
+
+    /** The folder of the cache's directory that holds the source's repositories. */
+    private Path repos() {
+        return temp.resolve("copies").resolve(CopiesCache.namespace(cache().base()));
+    }
+
+    @Test
+    void keepsTheRepositoriesOfEachBaseInAFolderOfItsOwn() throws Exception {
+        source.commit("orders", "main", Map.of("package.yaml", file("name: orders\n")));
+        GitSource other = new GitSource(temp.resolve("other"));
+        other.commit("orders", "main", Map.of("package.yaml", file("name: elsewhere\n")));
+        GitSettings elsewhere = new GitSettings(other.base(), "", Optional.empty(), GitSettings.TIMEOUT_DEFAULT, GitSettings.MAX_BYTES_DEFAULT);
+        CopiesCache second = new CopiesCache(elsewhere, temp.resolve("copies"), 1L << 30, clock, timer, Optional::empty);
+
+        cache().fetch("orders", Optional.of(MAIN));
+        second.fetch("orders", Optional.of(MAIN));
+
+        Path mine = repos();
+        Path theirs = temp.resolve("copies").resolve(CopiesCache.namespace(second.base()));
+        assertNotEquals(mine, theirs);
+        assertEquals(16, mine.getFileName().toString().length());
+        assertTrue(Files.isRegularFile(mine.resolve("orders.git").resolve(CopiesCache.MARKER)));
+        assertTrue(Files.isRegularFile(theirs.resolve("orders.git").resolve(CopiesCache.MARKER)));
+    }
+
+    @Test
+    void deletesNoFolderItDidNotMake() throws Exception {
+        Path stray = Files.createDirectories(repos().resolve("stray.git"));
+        Files.write(stray.resolve("kept"), new byte[2 << 20]);
+        source.commit("orders", "main", Map.of("package.yaml", file("name: orders\n")));
+        GitSettings settings = new GitSettings(source.base(), "", Optional.empty(), GitSettings.TIMEOUT_DEFAULT, GitSettings.MAX_BYTES_DEFAULT);
+        CopiesCache small = new CopiesCache(settings, temp.resolve("copies"), 1L << 20, clock, timer, Optional::empty);
+
+        small.forget("stray");
+        assertThrows(GitFailure.class, () -> small.fetch("orders", Optional.of(MAIN)));   // full: the stray folder is not the cache's to drop
+
+        assertTrue(Files.isRegularFile(stray.resolve("kept")));
+    }
+
+    @Test
+    void tellsAWalkThatEndedAtItsLimitFromAHistoryWithoutTheCommit() throws Exception {
+        String first = source.commit("orders", "main", Map.of("package.yaml", file("name: orders\n")));
+        source.commit("orders", "main", Map.of("package.yaml", file("name: orders 2\n")));
+        String third = source.commit("orders", "main", Map.of("package.yaml", file("name: orders 3\n")));
+        CopiesCache cache = cache();
+        cache.fetch("orders", Optional.of(MAIN));
+
+        assertEquals(CopiesCache.History.IN, cache.inHistory("orders", third, first, 3));
+        assertEquals(CopiesCache.History.PAST_THE_LIMIT, cache.inHistory("orders", third, first, 2));
+        assertEquals(CopiesCache.History.NOT_IN, cache.inHistory("orders", third, "0123456789abcdef0123456789abcdef01234567", 3));
     }
 
     @Test
@@ -229,7 +281,7 @@ class CopiesCacheTest {
         CopiesCache cache = cache();
         String absent = "0123456789abcdef0123456789abcdef01234567";
         assertEquals(Reason.NOT_FOUND, assertThrows(GitFailure.class, () -> cache.fill("orders", MAIN, absent)).reason());   // paused
-        Path making = Files.createDirectories(temp.resolve("copies").resolve("orders.git"));
+        Path making = Files.createDirectories(repos().resolve("orders.git"));
 
         assertEquals(Reason.NOT_FOUND, assertThrows(GitFailure.class, () -> cache.fill("orders", MAIN, absent)).reason());
         assertEquals(Reason.NOT_FOUND, assertThrows(GitFailure.class, () -> cache.tree("orders", absent)).reason());
@@ -243,10 +295,10 @@ class CopiesCacheTest {
         CopiesCache cache = cache();
 
         assertEquals(Reason.NOT_FOUND, assertThrows(GitFailure.class, () -> cache.fetch("absent", Optional.of(MAIN))).reason());
-        assertFalse(Files.exists(temp.resolve("copies").resolve("absent.git")));
+        assertFalse(Files.exists(repos().resolve("absent.git")));
         source.commit("orders", "main", Map.of("package.yaml", file("name: orders\n")));
         assertEquals(Reason.NOT_FOUND, assertThrows(GitFailure.class, () -> cache.fetch("orders", Optional.of("refs/heads/none"))).reason());
-        assertFalse(Files.exists(temp.resolve("copies").resolve("orders.git")));
+        assertFalse(Files.exists(repos().resolve("orders.git")));
     }
 
     @Test
@@ -264,7 +316,7 @@ class CopiesCacheTest {
         CopiesCache copies = cache();
         copies.fetch("orders", Optional.of(MAIN));
         String own;
-        try (Repository cached = new FileRepositoryBuilder().setGitDir(temp.resolve("copies").resolve("orders.git").toFile()).setBare().build();
+        try (Repository cached = new FileRepositoryBuilder().setGitDir(repos().resolve("orders.git").toFile()).setBare().build();
              ObjectInserter inserter = cached.newObjectInserter()) {
             CommitBuilder commit = new CommitBuilder();
             commit.setTreeId(inserter.insert(new org.eclipse.jgit.lib.TreeFormatter()));

@@ -106,6 +106,10 @@ the emergency key may not. It joins this table, and the enum, when it is built.
 | `config.consent` | `POST /admin/config/connections/{key}/-/consent`: a consent and its withdrawal | secret-administrator |
 | `config.import` | `POST /admin/config/import` | connection-administrator, party-administrator |
 | `config.parties` | `POST /admin/config/parties/-/create`, `/admin/config/parties/{key}/-/name`, `/admin/config/parties/{key}/-/remove`: a party's create, its name and description, and its removal | party-administrator |
+| `copy.list` | `GET /admin/copies`, `GET /admin/copies/-/pool`: the copies of the packages the caller may read, the sums and the bounds, and the copies' pool | developer logged in, administrator logged in |
+| `copy.read` | `GET /admin/copies/{id}`, `/admin/copies/{id}/files`, `/admin/copies/{id}/file`, `POST /admin/copies/{id}/read`: a copy of a package the caller may read | developer logged in |
+| `copy.write` | `POST /admin/copies`, `/admin/copies/{id}/-/save`, `/admin/copies/{id}/-/discard`, `/admin/copies/{id}/-/remove`: the caller's own copy | developer logged in |
+| `copy.administer` | `POST /admin/copies/-/pool`: whether copies are open, the git base and folder they read and their branch | administrator logged in |
 | `self.read` | `GET /admin/me` | every caller, the key included |
 | `self.password` | `POST /admin/me/password` | a person logged in |
 | `self.logout` | `POST /admin/me/logout` | a session |

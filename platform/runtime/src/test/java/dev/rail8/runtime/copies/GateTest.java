@@ -19,7 +19,7 @@ class GateTest {
 
     private final FakeClock clock = FakeClock.at(Instant.parse("2026-12-08T08:00:00Z"));
     private final FakeTimer timer = new FakeTimer(clock);
-    private final Gate gate = new Gate(2, Duration.ofSeconds(2), timer, "computing for working copies");
+    private final Gate gate = new Gate(2, 2, Duration.ofSeconds(2), timer, "computing for working copies");
 
     /** Enters on a thread of its own; answers once the caller waits on the timer. */
     private CompletableFuture<Gate.Permit> waiting() {
@@ -58,6 +58,21 @@ class GateTest {
         handed.close();
         assertEquals(1, gate.held());
         assertSame(Gate.Permit.class, gate.enter().getClass());
+    }
+
+    @Test
+    void aCallerPastTheQueueIsBusyAtOnce() throws Exception {
+        gate.enter();
+        gate.enter();
+        CompletableFuture<Gate.Permit> first = waiting();
+        CompletableFuture<Gate.Permit> second = waiting();
+        int pending = timer.pending();
+
+        CopyRefused busy = assertThrows(CopyRefused.class, gate::enter);
+
+        assertEquals("busy", busy.code().code());
+        assertEquals(pending, timer.pending());
+        assertEquals(false, first.isDone() || second.isDone());
     }
 
     @Test

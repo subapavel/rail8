@@ -60,7 +60,7 @@ class PgCopiesIT extends CopiesContract {
 
     @Override
     void empty() {
-        other.query("truncate audit, copy_files, copies, sessions, tokens, devices, role_assignments, login_limits, users restart identity cascade")
+        other.query("truncate audit, copy_files, copies, copy_rates, copy_pool, sessions, tokens, devices, role_assignments, login_limits, users restart identity cascade")
                 .execute().await();
         rows = new PgCopyRows(pool, clock);
     }

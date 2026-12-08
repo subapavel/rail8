@@ -38,18 +38,23 @@ final class MemoryCopyRows implements CopyRows {
 
     private record Stored(byte[] content, Optional<String> blob, Optional<String> base) {}
 
-    private record Tables(TreeMap<Long, CopyRow> copies, Map<Long, TreeMap<String, Stored>> files, List<JsonObject> audit, long next) {
+    private record Tables(TreeMap<Long, CopyRow> copies, Map<Long, TreeMap<String, Stored>> files, Optional<PoolRow> pool,
+                          Map<Long, RateRow> rates, List<JsonObject> audit, long next) {
         Tables copy() {
             Map<Long, TreeMap<String, Stored>> files = new HashMap<>();
             this.files.forEach((id, rows) -> files.put(id, new TreeMap<>(rows)));
-            return new Tables(new TreeMap<>(copies), files, new ArrayList<>(audit), next);
+            return new Tables(new TreeMap<>(copies), files, pool, new HashMap<>(rates), new ArrayList<>(audit), next);
+        }
+
+        Tables with(Optional<PoolRow> pool, long next) {
+            return new Tables(copies, files, pool, rates, audit, next);
         }
     }
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Map<Long, User> users = new HashMap<>();
     private final java.util.function.Supplier<Instant> clock;
-    private Tables tables = new Tables(new TreeMap<>(), new HashMap<>(), new ArrayList<>(), 1);
+    private Tables tables = new Tables(new TreeMap<>(), new HashMap<>(), Optional.empty(), new HashMap<>(), new ArrayList<>(), 1);
     private long nextUser = 1;
 
     MemoryCopyRows(java.util.function.Supplier<Instant> clock) {
@@ -110,21 +115,20 @@ final class MemoryCopyRows implements CopyRows {
         }
     }
 
-    @Override
-    public long totalBytes() {
+    /** The installation's pool row as a test sets it beside the seam, and the rate row of each person. */
+    Optional<PoolRow> pool() {
         lock.lock();
         try {
-            return tables.copies().values().stream().mapToLong(CopyRow::bytes).sum();
+            return tables.pool();
         } finally {
             lock.unlock();
         }
     }
 
-    @Override
-    public long savedSince(Instant since) {
+    Map<Long, RateRow> rates() {
         lock.lock();
         try {
-            return tables.copies().values().stream().filter(c -> c.rateFrom().isAfter(since)).mapToLong(CopyRow::rateBytes).sum();
+            return Map.copyOf(tables.rates());
         } finally {
             lock.unlock();
         }
@@ -141,9 +145,9 @@ final class MemoryCopyRows implements CopyRows {
         /** The row as it reads now: with its owner's name and block. */
         private CopyRow named(CopyRow row) {
             User owner = users.get(row.ownerId());
-            return new CopyRow(row.id(), row.repository(), row.ownerId(), owner.name(), owner.blocked(), row.branch(), row.head(), row.fork(),
-                    row.upstream(), row.fetchedAt(), row.ahead(), row.changed(), row.bytes(), row.rateFrom(), row.rateSaves(), row.rateBytes(),
-                    row.handedFrom(), row.handedBy(), row.handedAt(), row.createdAt(), row.touchedAt());
+            return new CopyRow(row.id(), row.repository(), row.ownerId(), owner.name(), owner.blocked(), row.branch(), row.head(), row.upstream(),
+                    row.fetchedAt(), row.rev(), row.changed(), row.bytes(), row.handedFrom(), row.handedBy(), row.handedAt(), row.createdAt(),
+                    row.touchedAt());
         }
 
         private TreeMap<String, Stored> of(long copy) {
@@ -158,6 +162,16 @@ final class MemoryCopyRows implements CopyRows {
             return files.entrySet().stream().sorted(Map.Entry.comparingByKey(CODE_POINTS)).map(e -> row(e.getKey(), e.getValue())).toList();
         }
 
+        private PoolRow named(PoolRow row) {
+            return new PoolRow(row.state(), row.base(), row.folder(), row.branch(), row.setBy(), users.get(row.setBy()).name(), row.setAt(),
+                    row.copies(), row.bytes(), row.minuteFrom(), row.minuteBytes(), row.hourFrom(), row.hourBytes());
+        }
+
+        @Override
+        public Optional<PoolRow> pool() {
+            return tables.pool().map(this::named);
+        }
+
         @Override
         public Optional<CopyRow> copy(long id) {
             return Optional.ofNullable(tables.copies().get(id)).map(this::named);
@@ -169,11 +183,21 @@ final class MemoryCopyRows implements CopyRows {
         }
 
         @Override
-        public List<CopyRow> copies(Optional<String> repository, Optional<String> owner, int limit) {
+        public List<CopyRow> copies(Optional<String> repository, Optional<String> owner, Optional<ListKey> after, int limit) {
+            Comparator<ListKey> order = Comparator.comparing(ListKey::repository, CODE_POINTS).thenComparing(ListKey::owner, CODE_POINTS)
+                    .thenComparingLong(ListKey::id);
             return tables.copies().values().stream().map(this::named)
                     .filter(c -> repository.map(c.repository()::equals).orElse(true) && owner.map(c.owner()::equals).orElse(true))
+                    .filter(c -> after.map(key -> order.compare(new ListKey(c.repository(), c.owner(), c.id()), key) > 0).orElse(true))
                     .sorted(Comparator.comparing(CopyRow::repository, CODE_POINTS).thenComparing(CopyRow::owner, CODE_POINTS).thenComparingLong(CopyRow::id))
                     .limit(limit).toList();
+        }
+
+        @Override
+        public Map<String, Long> bytesByRepository() {
+            Map<String, Long> bytes = new HashMap<>();
+            tables.copies().values().forEach(c -> bytes.merge(c.repository(), c.bytes(), Long::sum));
+            return bytes;
         }
 
         @Override
@@ -226,27 +250,27 @@ final class MemoryCopyRows implements CopyRows {
         }
 
         @Override
-        public int copies() {
-            return tables.copies().size();
-        }
-
-        @Override
         public Optional<CopyRow> lock(long id) {
             return copy(id);
         }
 
         @Override
-        public void lockOpens() {
-            // one lock guards every table
+        public RateRow lockRate(long owner, Instant now) {
+            return tables.rates().computeIfAbsent(owner, id -> new RateRow(id, now, 0, 0));
+        }
+
+        @Override
+        public Optional<PoolRow> lockPool() {
+            return pool();
         }
 
         @Override
         public long insert(CopyRow row) {
             long id = tables.next();
-            tables = new Tables(tables.copies(), tables.files(), tables.audit(), id + 1);
-            tables.copies().put(id, new CopyRow(id, row.repository(), row.ownerId(), row.owner(), false, row.branch(), row.head(), row.fork(),
-                    row.upstream(), row.fetchedAt(), row.ahead(), row.changed(), row.bytes(), row.rateFrom(), row.rateSaves(), row.rateBytes(),
-                    row.handedFrom(), row.handedBy(), row.handedAt(), row.createdAt(), row.touchedAt()));
+            tables = tables.with(tables.pool(), id + 1);
+            tables.copies().put(id, new CopyRow(id, row.repository(), row.ownerId(), row.owner(), false, row.branch(), row.head(), row.upstream(),
+                    row.fetchedAt(), row.rev(), row.changed(), row.bytes(), row.handedFrom(), row.handedBy(), row.handedAt(), row.createdAt(),
+                    row.touchedAt()));
             return id;
         }
 
@@ -264,8 +288,33 @@ final class MemoryCopyRows implements CopyRows {
 
         @Override
         public void update(CopyRow row) {
+            if (row.changed() < 0 || row.changed() > 1000 || row.bytes() < 0 || row.bytes() > 32L << 20) {
+                throw new IllegalStateException("a row the table refuses: " + row);
+            }
             CopyRow was = tables.copies().get(row.id());
-            tables.copies().put(row.id(), was.counted(row.changed(), row.bytes(), row.rateFrom(), row.rateSaves(), row.rateBytes(), row.touchedAt()));
+            tables.copies().put(row.id(), new CopyRow(was.id(), was.repository(), was.ownerId(), was.owner(), was.ownerBlocked(), was.branch(),
+                    was.head(), was.upstream(), was.fetchedAt(), row.rev(), row.changed(), row.bytes(), was.handedFrom(), was.handedBy(),
+                    was.handedAt(), was.createdAt(), row.touchedAt()));
+        }
+
+        @Override
+        public void update(RateRow row) {
+            tables.rates().put(row.ownerId(), row);
+        }
+
+        @Override
+        public void update(PoolRow row) {
+            if (row.copies() < 0 || row.copies() > 1000 || row.bytes() < 0) throw new IllegalStateException("a row the table refuses: " + row);
+            PoolRow was = tables.pool().orElseThrow();
+            tables = tables.with(Optional.of(was.counted(row.copies(), row.bytes(), row.minuteFrom(), row.minuteBytes(), row.hourFrom(),
+                    row.hourBytes())), tables.next());
+        }
+
+        @Override
+        public void set(PoolRow row) {
+            PoolRow was = tables.pool().orElse(row.counted(0, 0, row.setAt(), 0, row.setAt(), 0));
+            tables = tables.with(Optional.of(new PoolRow(row.state(), row.base(), row.folder(), row.branch(), row.setBy(), row.setByName(),
+                    row.setAt(), was.copies(), was.bytes(), was.minuteFrom(), was.minuteBytes(), was.hourFrom(), was.hourBytes())), tables.next());
         }
 
         @Override
