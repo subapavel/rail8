@@ -1,5 +1,8 @@
 import type { ThemeConfig } from 'antd';
 import '@fontsource-variable/inter';
+import '@fontsource-variable/open-sans';
+import '@fontsource-variable/geist';
+import '@fontsource-variable/source-sans-3';
 import '@fontsource-variable/onest';
 import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/nunito-sans';
@@ -33,6 +36,20 @@ const BACKGROUNDS: Record<string, Partial<typeof FRAME_LIGHT>> = {
 };
 const BACKGROUND = BACKGROUNDS[String(import.meta.env.VITE_RAIL8_BG ?? '')] ?? {};
 
+/**
+ * Other typefaces for look D, picked with VITE_RAIL8_FONT, each with the size and the tracking of body text and
+ * headings that suit it: 1 Open Sans, the open stand-in nearest to Segoe UI; 2 IBM Plex Sans; 3 Geist; 4 Source Sans 3.
+ */
+const TYPEFACES: Record<string, { family: string; size: number; tracking: string; headingTracking: string }> = {
+  '1': { family: '"Open Sans Variable", "Segoe UI", sans-serif', size: 14, tracking: '0', headingTracking: '-0.01em' }, // untranslated: the names of fonts
+  '2': { family: '"IBM Plex Sans Variable", "Segoe UI", sans-serif', size: 14, tracking: '0', headingTracking: '-0.005em' }, // untranslated: the names of fonts
+  '3': { family: '"Geist Variable", "Segoe UI", sans-serif', size: 14, tracking: '-0.005em', headingTracking: '-0.02em' }, // untranslated: the names of fonts
+  '4': { family: '"Source Sans 3 Variable", "Segoe UI", sans-serif', size: 15, tracking: '0', headingTracking: '-0.005em' }, // untranslated: the names of fonts
+};
+const TYPEFACE = TYPEFACES[String(import.meta.env.VITE_RAIL8_FONT ?? '')] ?? {
+  family: FONT_TEXT, size: 14, tracking: '-0.011em', headingTracking: '-0.011em',
+};
+
 /** The tokens of ProLayout's frame: its background, its side menu and its header. */
 export type FrameTokens = { bgLayout?: string; sider?: Record<string, string>; header?: Record<string, string> };
 
@@ -45,7 +62,7 @@ export type LookTheme = {
   /** Whether the look keeps the compact size; it does unless it says false. */
   compact?: boolean;
   /** The frame's own sizes and the cards' shadow, where the look changes them. */
-  shell?: { siderWidth: number; headerHeight: number; cardShadow: string; cardRing: string };
+  shell?: { siderWidth: number; headerHeight: number; cardShadow: string; cardRing: string; tracking: string; headingTracking: string };
 };
 
 /** Status colours whose text passes WCAG AA on their own tag background, for the cool looks. */
@@ -221,9 +238,9 @@ function colony(dark: boolean): LookTheme {
   return {
     compact: false,
     token: {
-      fontFamily: FONT_TEXT,
+      fontFamily: TYPEFACE.family,
       fontFamilyCode: FONT_CODE,
-      fontSize: 14,
+      fontSize: TYPEFACE.size,
       fontWeightStrong: 600,
       borderRadius: 6,
       borderRadiusLG: 10,
@@ -276,7 +293,7 @@ function colony(dark: boolean): LookTheme {
         colorBgMenuItemHover: c.sunken,
       },
     },
-    shell: { siderWidth: 232, headerHeight: 60, cardShadow: shadow, cardRing: c.ring },
+    shell: { siderWidth: 232, headerHeight: 60, cardShadow: shadow, cardRing: c.ring, tracking: TYPEFACE.tracking, headingTracking: TYPEFACE.headingTracking },
   };
 }
 

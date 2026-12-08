@@ -97,6 +97,8 @@ export function Rail8Theme({ children }: { children: (dark: boolean, toggle: () 
           ['--rail8-header-height' as string]: look.shell && `${look.shell.headerHeight}px`,
           ['--rail8-card-shadow' as string]: look.shell?.cardShadow,
           ['--rail8-card-ring' as string]: look.shell?.cardRing,
+          ['--rail8-tracking' as string]: look.shell?.tracking,
+          ['--rail8-heading-tracking' as string]: look.shell?.headingTracking,
         }}
       >
         <ModeContext.Provider value={mode}>{children(dark, toggle)}</ModeContext.Provider>

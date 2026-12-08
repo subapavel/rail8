@@ -345,8 +345,9 @@ body {
   line-height: 1.3;
   margin-block-end: var(--ant-margin-xxs);
 }
-.rail8-app.rail8-look-colony :is(h1, h2, h3, h4) {
+.rail8-app.rail8-look-colony :is(h1, h2, h3, h4, .ant-page-header-heading-title, .ant-card-head-title) {
   line-height: 1.3;
+  letter-spacing: var(--rail8-heading-tracking);
 }
 /* the content stays readable on very wide screens */
 .rail8-app.rail8-look-colony .rail8-panel .ant-pro-page-container {
@@ -355,7 +356,7 @@ body {
 }
 /* Colony's tight letter spacing, digits of equal width in tables, its focus ring and its thin scroll bars */
 .rail8-app.rail8-look-colony {
-  letter-spacing: -0.011em;
+  letter-spacing: var(--rail8-tracking);
   scrollbar-width: thin;
   scrollbar-color: var(--ant-color-border) transparent;
 }

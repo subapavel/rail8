@@ -10,7 +10,7 @@ export const BRAND_INK = '#151515';
 /** The light mode's surfaces, lines, text and states: the page, the panels on it and what sits in a panel. */
 export const FRAME_LIGHT = {
   bg: '#f7f8fa', surface: '#ffffff', raised: '#ffffff', sunken: '#f1f3f6', border: '#e3e6ec', soft: '#eef0f4',
-  text: '#1c2230', secondary: '#545c6b', tertiary: '#687080', muted: '#8a92a1', selected: '#e9f2ff',
+  text: '#1c2230', secondary: '#545c6b', tertiary: '#646c7c', muted: '#8a92a1', selected: '#e9f2ff',
   success: '#2a735a', successBg: '#e7f2ee', warning: '#8c6118', warningBg: '#f8f0de', error: '#c63a28', errorBg: '#fbedea',
   shadow: '0 1px 2px rgb(28 34 48 / 5%), 0 6px 16px -8px rgb(28 34 48 / 14%)',
   /** A line drawn around a card that has no border of its own, where the page is as light as the card; none here. */
