@@ -354,8 +354,10 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   const removeStep = (target: FlowNode | null) => {
     if (target?.kind === 'step' && target.locked === undefined) change(deleteStep(target.path));
   };
-  // the receiver of a send by prop chosen in the picture: its entry goes, and with the last entry the send
-  const destination = node !== null && node.kind === 'destination' && node.locked === undefined ? node : null;
+  // the receiver of a send by prop chosen in the picture: its entry goes, and with the last entry the send; neither when
+  // the editor does not change the send
+  const sendOf = (n: FlowNode) => picture.nodes.find((s) => s.kind === 'step' && s.id === pointer(n.path.slice(0, -2)));
+  const destination = node !== null && node.kind === 'destination' && node.locked === undefined && sendOf(node)?.locked === undefined ? node : null;
   const remove = () => {
     if (destination === null) return removeStep(step);
     const send = destination.path.slice(0, -2);
