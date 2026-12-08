@@ -101,6 +101,7 @@ class CallsBetweenFlowsIT {
     Node startNode() throws Exception {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");   // ci is no deployed environment: plain-http endpoints and manual deploys are allowed
+        env.put("RAIL8_INSTALLATION", "test");
         GitRepos.with(env);   // the test JVM's package repositories, which its deploys commit to
         env.put("RAIL8_NODE_ID", "node-calls");
         env.put("RAIL8_ADMIN_PORT", "0");

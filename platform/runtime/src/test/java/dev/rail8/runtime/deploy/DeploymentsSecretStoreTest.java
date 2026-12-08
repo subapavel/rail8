@@ -167,6 +167,7 @@ class DeploymentsSecretStoreTest {
             Map<String, String> env = new HashMap<>(KEY);
             env.putAll(variables);
             env.put("RAIL8_ENV", "dev");
+            env.put("RAIL8_INSTALLATION", "test");
             env.put("RAIL8_NODE_ID", id);
             env.put("RAIL8_DATA_DIR", tmp.resolve(id).toString());
             env.put("RAIL8_STOP_DEADLINE", "PT37S");

@@ -39,6 +39,7 @@ class SecretFilesTest {
     static Map<String, String> minimal() {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-1");
         return env;
     }

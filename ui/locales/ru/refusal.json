@@ -99,6 +99,7 @@
   "refusal.not-set": "У подключения {key} ничего не действует.",
   "refusal.not-utf-8": "Тело запроса не в UTF-8.",
   "refusal.nothing-to-consent": "Черновику {key} не нужно согласие.",
+  "refusal.other-installation": "Узел обслуживает другую установку.",
   "refusal.package-folder-unreadable": "Не удаётся прочитать пакет {package}.",
   "refusal.package-invalid": "Пакет {package} недействителен: {count, plural, one {# проблема} few {# проблемы} many {# проблем} other {# проблемы}}.",
   "refusal.package-name-invalid": "package.yaml репозитория {repository} на коммите {commit} не называет допустимое имя пакета: {name}.",

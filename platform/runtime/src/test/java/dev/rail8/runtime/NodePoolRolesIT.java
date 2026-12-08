@@ -120,6 +120,7 @@ class NodePoolRolesIT {
     Map<String, String> env() throws Exception {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");   // ci is no deployed environment: a plain-http endpoint is allowed
+        env.put("RAIL8_INSTALLATION", "test");
         GitRepos.with(env);   // the test JVM's package repositories, which its deploys commit to
         env.put("RAIL8_NODE_ID", NODE);
         env.put("RAIL8_ADMIN_PORT", "0");

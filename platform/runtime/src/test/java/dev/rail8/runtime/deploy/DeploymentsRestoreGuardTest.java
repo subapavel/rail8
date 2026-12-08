@@ -58,6 +58,7 @@ class DeploymentsRestoreGuardTest {
     Deployments node(String id, Doors doors) {
         Map<String, String> e = new HashMap<>();
         e.put("RAIL8_ENV", "dev");
+        e.put("RAIL8_INSTALLATION", "test");
         e.put("RAIL8_NODE_ID", id);
         e.put("RAIL8_DATA_DIR", tmp.resolve(id).toString());
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));

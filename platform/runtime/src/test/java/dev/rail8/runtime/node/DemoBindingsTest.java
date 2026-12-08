@@ -29,7 +29,7 @@ class DemoBindingsTest {
 
     @Test
     void noDemoEndpointUsesADefaultPortOfTheNode() throws IOException {
-        NodeConfig defaults = NodeConfig.from(Map.of("RAIL8_ENV", "dev", "HOSTNAME", "node-1"));
+        NodeConfig defaults = NodeConfig.from(Map.of("RAIL8_ENV", "dev", "RAIL8_INSTALLATION", "test", "HOSTNAME", "node-1"));
         int admin = defaults.admin().port();
         int peer = defaults.peer().port();
         int http = defaults.http().port();

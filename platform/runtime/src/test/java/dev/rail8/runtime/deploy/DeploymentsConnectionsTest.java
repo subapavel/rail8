@@ -120,6 +120,7 @@ class DeploymentsConnectionsTest {
         repos = new GitRepos(tmp.resolve("repos"));
         Map<String, String> variables = new HashMap<>(DeploymentsSecretStoreTest.KEY);
         variables.put("RAIL8_ENV", "dev");
+        variables.put("RAIL8_INSTALLATION", "test");
         variables.put("RAIL8_NODE_ID", id);
         variables.put("RAIL8_DATA_DIR", tmp.resolve(id).toString());
         variables.put("RAIL8_GIT_BASE", repos.base().toString());

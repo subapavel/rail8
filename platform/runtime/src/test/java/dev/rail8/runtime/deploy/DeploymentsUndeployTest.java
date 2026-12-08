@@ -129,6 +129,7 @@ class DeploymentsUndeployTest {
             this.data = data;
             Map<String, String> e = new HashMap<>();
             e.put("RAIL8_ENV", env);
+            e.put("RAIL8_INSTALLATION", "test");
             e.put("RAIL8_NODE_ID", id);
             e.put("RAIL8_DATA_DIR", data.toString());
             e.put("RAIL8_STOP_DEADLINE", "PT5S");

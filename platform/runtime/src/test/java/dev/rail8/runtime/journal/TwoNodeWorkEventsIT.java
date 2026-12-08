@@ -309,7 +309,7 @@ class TwoNodeWorkEventsIT {
         assertTrue(b.world.queue.hold(taken.get(0).seq(), taken.get(0).attempts()).await(), "fixture: held");
         b.started();   // its start claim finds the row held
 
-        AdminServer admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.empty()), a.world.messages, a.world.dlq, a.world.blobs,
+        AdminServer admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.empty(), new AdminServer.Identity("test", "node-1")), a.world.messages, a.world.dlq, a.world.blobs,
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.empty(), a.world.queue, a.workers, a.signals);
         admins.add(admin);
         int port = admin.start(vertx).await(10, TimeUnit.SECONDS);

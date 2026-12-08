@@ -98,6 +98,7 @@ class DeploymentsTargetsTest {
             doors.targets(cfg -> Optional.ofNullable(cfg.options().get("url")).map(String::valueOf));
             Map<String, String> e = new HashMap<>();
             e.put("RAIL8_ENV", "dev");
+            e.put("RAIL8_INSTALLATION", "test");
             e.put("RAIL8_NODE_ID", id);
             e.put("RAIL8_DATA_DIR", tmp.resolve(id).toString());
             e.put("RAIL8_STOP_DEADLINE", "PT37S");

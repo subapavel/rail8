@@ -193,7 +193,7 @@ class DeploymentsHeldInputTest {
             this.doors = polled.inner;
             long epoch = membership.join(id, NODE_LEASE).result();
             if (repos == null) repos = new GitRepos(tmp.resolve("repos"));
-            Map<String, String> env = repos.env(Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", id, "RAIL8_DATA_DIR", tmp.resolve("data-" + id).toString(),
+            Map<String, String> env = repos.env(Map.of("RAIL8_ENV", "dev", "RAIL8_INSTALLATION", "test", "RAIL8_NODE_ID", id, "RAIL8_DATA_DIR", tmp.resolve("data-" + id).toString(),
                     "RAIL8_BLOB_DURABLE_MAX", "4096", "RAIL8_STOP_DEADLINE", START_BOUND.toString(), "RAIL8_SECRETS_KEY",
                     DeploymentsSecretStoreTest.KEY.get("RAIL8_SECRETS_KEY")));
             secrets = new MemorySecretStores().start(id, env, rt.clock(), rt.timer());

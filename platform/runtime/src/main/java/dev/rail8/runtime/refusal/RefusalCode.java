@@ -12,6 +12,8 @@ public enum RefusalCode {
 
     // --- any route
 
+    /** 421: the request names, in {@code Rail8-Installation}, an installation other than the node's; nothing was read. */
+    OTHER_INSTALLATION("other-installation"),
     /** 400: the request does not have the form the route takes: a parameter that does not parse, a body of the wrong shape. */
     BAD_REQUEST("bad-request"),
     /** 404: no route answers the path. */

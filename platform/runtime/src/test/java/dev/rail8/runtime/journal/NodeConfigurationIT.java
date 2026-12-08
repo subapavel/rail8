@@ -76,7 +76,7 @@ class NodeConfigurationIT {
     }
 
     Map<String, String> env() {
-        return Map.ofEntries(Map.entry("RAIL8_ENV", "dev"), Map.entry("RAIL8_NODE_ID", NODE_ID), Map.entry("RAIL8_ADMIN_PORT", "0"),
+        return Map.ofEntries(Map.entry("RAIL8_ENV", "dev"), Map.entry("RAIL8_INSTALLATION", "test"), Map.entry("RAIL8_NODE_ID", NODE_ID), Map.entry("RAIL8_ADMIN_PORT", "0"),
                 Map.entry("RAIL8_PEER_PORT", "0"), Map.entry("RAIL8_HTTP_PORT", "0"), Map.entry("RAIL8_DATA_DIR", data.toString()),
                 Map.entry("RAIL8_PG_HOST", pg.getHost()), Map.entry("RAIL8_PG_PORT", String.valueOf(pg.getMappedPort(5432))),
                 Map.entry("RAIL8_PG_DATABASE", db.name()), Map.entry("RAIL8_PG_USER", pg.getUsername()),

@@ -43,6 +43,7 @@ class DeploymentsProducersEdgeTest {
         archives = tmp.resolve("archives");
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-1");
         env.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         env.put("RAIL8_BLOB_DURABLE_MAX", "4096");

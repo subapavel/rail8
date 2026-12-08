@@ -65,7 +65,7 @@ class NodeTest {
     @MethodSource("mocks")
     void startRefusesAMockComponentWhenDeployed(String variant, Supplier<Component> mock) throws Exception {
         NodeConfig config = NodeConfig.from(Map.of(
-                "RAIL8_ENV", "test", "RAIL8_NODE_ID", "node-1", "RAIL8_ADMIN_PORT", "0", "RAIL8_DATA_DIR", data.toString(),
+                "RAIL8_ENV", "test", "RAIL8_INSTALLATION", "test", "RAIL8_NODE_ID", "node-1", "RAIL8_ADMIN_PORT", "0", "RAIL8_DATA_DIR", data.toString(),
                 "RAIL8_PG_HOST", "127.0.0.1", "RAIL8_PG_PORT", String.valueOf(closedPort())));
         assertTrue(config.deployed(), "§11: test is a deployed environment");
         Component offender = mock.get();
@@ -87,7 +87,7 @@ class NodeTest {
     @ValueSource(strings = {"dev", "prod"})
     void twoComponentsWithOneSchemeAreRefused(String env) throws Exception {
         NodeConfig config = NodeConfig.from(Map.of(
-                "RAIL8_ENV", env, "RAIL8_NODE_ID", "node-1", "RAIL8_ADMIN_PORT", "0", "RAIL8_DATA_DIR", data.toString(),
+                "RAIL8_ENV", env, "RAIL8_INSTALLATION", "test", "RAIL8_NODE_ID", "node-1", "RAIL8_ADMIN_PORT", "0", "RAIL8_DATA_DIR", data.toString(),
                 "RAIL8_PG_HOST", "127.0.0.1", "RAIL8_PG_PORT", String.valueOf(closedPort())));
         Set<String> before = Set.copyOf(vertx.deploymentIDs());
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> OnVirtualThread.call(() -> Node.start(config, vertx,
@@ -103,7 +103,7 @@ class NodeTest {
     /** A node's environment over a Postgres port nothing listens on: a node that gets as far as Postgres fails with a refused connection. */
     static Map<String, String> closedPostgres(String env, Path data) throws IOException {
         Map<String, String> m = new java.util.HashMap<>(Map.of(
-                "RAIL8_ENV", env, "RAIL8_NODE_ID", "node-1", "RAIL8_ADMIN_PORT", "0", "RAIL8_DATA_DIR", data.toString(),
+                "RAIL8_ENV", env, "RAIL8_INSTALLATION", "test", "RAIL8_NODE_ID", "node-1", "RAIL8_ADMIN_PORT", "0", "RAIL8_DATA_DIR", data.toString(),
                 "RAIL8_PG_HOST", "127.0.0.1", "RAIL8_PG_PORT", String.valueOf(closedPort())));
         TestJournalKey.with(m);   // the master key is loaded before Postgres: a required configuration
         return m;

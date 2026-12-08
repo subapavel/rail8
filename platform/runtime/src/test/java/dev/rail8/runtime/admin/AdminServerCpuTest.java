@@ -106,6 +106,7 @@ class AdminServerCpuTest {
     void deploy() throws Exception {
         Map<String, String> e = new HashMap<>();
         e.put("RAIL8_ENV", "dev");
+        e.put("RAIL8_INSTALLATION", "test");
         e.put("RAIL8_NODE_ID", "node-1");
         e.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
@@ -151,7 +152,7 @@ class AdminServerCpuTest {
     }
 
     AdminServer.Config config() {
-        return new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN));
+        return new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1"));
     }
 
     /** A server with the deploy and work routes and, given one, the sampling aggregate. */

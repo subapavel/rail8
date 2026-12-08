@@ -154,6 +154,7 @@ class AdminServerDeployTest {
     Deployments deployments(String env) {
         Map<String, String> e = new HashMap<>();
         e.put("RAIL8_ENV", env);
+        e.put("RAIL8_INSTALLATION", "test");
         e.put("RAIL8_NODE_ID", "node-1");
         e.put("RAIL8_DATA_DIR", data.toString());
         e.put("RAIL8_MAX_PACKAGE_BYTES", Long.toString(MAX));
@@ -172,7 +173,7 @@ class AdminServerDeployTest {
     }
 
     int serve(Optional<Deployments> d) throws Exception {
-        return start(new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, rt.blobs(), probe(), d));
+        return start(new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), messages, dlq, rt.blobs(), probe(), d));
     }
 
     int start(AdminServer server) throws Exception {
@@ -1107,7 +1108,7 @@ class AdminServerDeployTest {
 
     @Test
     void withoutDeploymentsTheRoutesAre404() throws Exception {
-        int fiveArg = start(new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, rt.blobs(), probe()));
+        int fiveArg = start(new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), messages, dlq, rt.blobs(), probe()));
         int empty = serve(Optional.empty());
         for (int at : List.of(fiveArg, empty)) {
             assertError(404, request(at, HttpMethod.POST, "/admin/deploy", AUTH, body("shop", repos.commit(shop()))), "POST without Deployments");
@@ -1190,6 +1191,7 @@ class AdminServerDeployTest {
     Deployments deployments(Path dir, DeploymentStore rows, boolean git) {
         Map<String, String> e = new HashMap<>();
         e.put("RAIL8_ENV", "dev");
+        e.put("RAIL8_INSTALLATION", "test");
         e.put("RAIL8_NODE_ID", "node-1");
         e.put("RAIL8_DATA_DIR", dir.toString());
         e.put("RAIL8_MAX_PACKAGE_BYTES", Long.toString(MAX));

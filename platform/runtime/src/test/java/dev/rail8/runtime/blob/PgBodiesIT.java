@@ -217,7 +217,7 @@ class PgBodiesIT {
         messages.record(new Snapshot("m-admin", "invoice", 1, "map", Snapshot.Outcome.OK, Optional.empty(), at, 1L, 1L, Headers.empty(), Props.empty(),
                 Keys.empty(), body.hash(), body.size(), Optional.of(gone), Map.of())).await();
         String token = "pg-admin-token";
-        AdminServer admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(token)), messages, new InMemoryDlq(), s,
+        AdminServer admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(token), new AdminServer.Identity("test", "node-1")), messages, new InMemoryDlq(), s,
                 new AdminServer.HealthProbe(Map.of("postgres", () -> Future.succeededFuture(Health.up())), () -> 0L));
         int port = admin.start(vertx).await();
         HttpClientAgent client = vertx.createHttpClient();

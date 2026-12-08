@@ -153,7 +153,7 @@ class AdminServerTest {
     }
 
     int start(String host, Optional<String> token) throws Exception {
-        AdminServer server = new AdminServer(new AdminServer.Config(host, 0, token), messages, dlq, blobs, probe());
+        AdminServer server = new AdminServer(new AdminServer.Config(host, 0, token, new AdminServer.Identity("test", "node-1")), messages, dlq, blobs, probe());
         int bound = server.start(vertx).await(10, TimeUnit.SECONDS);
         started.add(server);
         assertTrue(bound > 0, "port 0 asks for any free port; start answers the one bound: " + bound);
@@ -927,7 +927,7 @@ class AdminServerTest {
     @Test
     void nonLoopbackBindWithoutTokenRefusesToStart() throws Exception {
         for (Optional<String> none : List.of(Optional.<String>empty(), Optional.of(""))) {
-            Throwable refused = assertThrows(IllegalArgumentException.class, () -> new AdminServer.Config("0.0.0.0", 0, none),
+            Throwable refused = assertThrows(IllegalArgumentException.class, () -> new AdminServer.Config("0.0.0.0", 0, none, new AdminServer.Identity("test", "node-1")),
                     "0.0.0.0 without a token (" + none + "): the Config refuses it");
             assertTrue(String.valueOf(refused.getMessage()).toLowerCase().contains("token"), "the refusal names the token: " + refused);
         }
@@ -941,17 +941,17 @@ class AdminServerTest {
 
     @Test
     void aHostNameIsNotLoopbackEvenLocalhost() {
-        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> new AdminServer.Config("localhost", 0, Optional.empty()),
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> new AdminServer.Config("localhost", 0, Optional.empty(), new AdminServer.Identity("test", "node-1")),
                 "only an IP literal is known to be loopback; where a name resolves is not known at configuration");
         assertTrue(refused.getMessage().contains("token"), refused.getMessage());
-        assertEquals("localhost", new AdminServer.Config("localhost", 0, Optional.of(TOKEN)).host(), "with a token any host binds");
-        assertEquals("::1", new AdminServer.Config("::1", 0, Optional.empty()).host(), "an IPv6 loopback literal needs no token");
-        assertEquals("127.0.0.1", new AdminServer.Config("127.0.0.1", 0, Optional.empty()).host());
+        assertEquals("localhost", new AdminServer.Config("localhost", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")).host(), "with a token any host binds");
+        assertEquals("::1", new AdminServer.Config("::1", 0, Optional.empty(), new AdminServer.Identity("test", "node-1")).host(), "an IPv6 loopback literal needs no token");
+        assertEquals("127.0.0.1", new AdminServer.Config("127.0.0.1", 0, Optional.empty(), new AdminServer.Identity("test", "node-1")).host());
     }
 
     @Test
     void stopBeforeStartAndASecondStopSucceed() throws Exception {
-        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, blobs, probe());
+        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), messages, dlq, blobs, probe());
         server.stop().await(10, TimeUnit.SECONDS);   // nothing started: nothing to do, no failure
         port = server.start(vertx).await(10, TimeUnit.SECONDS);
         assertEquals(200, get("/health", null).status(), "started after a stop before start");
@@ -1121,7 +1121,7 @@ class AdminServerTest {
     @Test
     void healthAndTheAdminApiShowTheCheckOfTheGitCredentials() throws Exception {
         AtomicReference<Optional<CredentialsCheck.Outcome>> git = new AtomicReference<>(Optional.empty());
-        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, blobs,
+        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), messages, dlq, blobs,
                 new AdminServer.HealthProbe(probe().checks(), writeFailures::get, List.of(), AdminServer.Readiness.ALWAYS, git::get));
         port = server.start(vertx).await(10, TimeUnit.SECONDS);
         started.add(server);
@@ -1199,7 +1199,7 @@ class AdminServerTest {
     /** A server with the token, the /health {@code checks} and the readiness inputs above. */
     void startWithReadiness(Map<String, Supplier<Future<Health>>> checks) throws Exception {
         AdminServer.Readiness readiness = new AdminServer.Readiness(input("lifecycle"), input("fence"), input("journal"), input("deployments"));
-        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, blobs,
+        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), messages, dlq, blobs,
                 new AdminServer.HealthProbe(checks, writeFailures::get, List.of(), readiness));
         port = server.start(vertx).await(10, TimeUnit.SECONDS);
         started.add(server);
