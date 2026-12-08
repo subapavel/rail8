@@ -95,6 +95,8 @@ public final class RetryCondition {
      * The condition a send's failure met: implemented by the failure, or by an exception in its cause chain, of a send that
      * failed with one of the adapter's conditions. The first one found in the chain counts. A refusal a
      * {@link dev.rail8.api.NackException} stands for carries it as the Nack's cause.
+     * Each failed send throws a new exception: the step's decision is kept with the exception object, so one instance thrown
+     * by two steps would carry the first step's decision.
      *
      * @since 0.5
      */

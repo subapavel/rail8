@@ -54,7 +54,6 @@ import io.vertx.core.http.PoolOptions;
 import io.vertx.core.http.RequestOptions;
 import org.jspecify.annotations.Nullable;
 
-import java.net.ConnectException;
 import java.net.SocketException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -554,8 +553,7 @@ public final class HttpAdapter implements Receives, Sends {
             if (failure instanceof TimeoutException || failure instanceof io.netty.channel.ConnectTimeoutException) {
                 return met(DESCRIPTION.say("request-timed-out", "connection", Ref.connection(name)), TIMEOUT_CONDITION);
             }
-            if (failure instanceof ConnectException || failure instanceof UnknownHostException || failure instanceof SocketException
-                    || failure instanceof HttpClosedException) {
+            if (failure instanceof SocketException || failure instanceof UnknownHostException || failure instanceof HttpClosedException) {
                 return new ConnectionFailed(failure);
             }
             return failure;
