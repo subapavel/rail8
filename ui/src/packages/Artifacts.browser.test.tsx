@@ -193,6 +193,26 @@ describe('the artifacts of a package', () => {
     expect(new Set(parts.map((part) => middle(part.element().getBoundingClientRect())))).toHaveLength(1);
   });
 
+  test('keep each row\'s action inside the table in Czech, beside a long route', async () => {
+    const preview = kinds();
+    preview.set('flow', kindOf('flow', { Preview: () => <span>Z Billing › SFTP outbox → extractKey → partner → Do ACME ERP (ACME Corporation) › REST API</span> }));
+    chooseLanguage('cs');
+    for (const [width, height] of [[1280, 800], [1440, 900]] as const) {
+      await page.viewport(width, height);
+      render(NESTED, preview);
+      await page.getByRole('table', { name: 'Balíčky' }).getByRole('button', { name: 'orders', exact: true }).click();
+      await page.getByRole('tab', { name: /^Artefakty \(\d+\)$/ }).click();
+      const table = page.getByRole('table', { name: 'Artefakty' });
+      const actions = table.getByRole('button', { name: /^Upravit složku/ });
+      await expect.element(actions.first()).toBeVisible();
+      const end = table.element().getBoundingClientRect().right;
+      for (const action of actions.elements()) expect(action.getBoundingClientRect().right, `${action.textContent} at ${width} px`).toBeLessThanOrEqual(end);
+      root?.unmount();
+      document.body.innerHTML = '';
+    }
+    await page.viewport(1280, 800);
+  });
+
   test('keep the folders closed while the tab lives, and Expand all opens them', async () => {
     render(NESTED);
     await openArtifacts('orders');

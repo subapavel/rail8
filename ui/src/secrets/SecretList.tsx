@@ -112,6 +112,7 @@ export function SecretList({ api }: { api: SecretsApi }) {
             {
               title: t('secrets.name'),
               dataIndex: 'name',
+              className: 'rail8-nowrap',
               render: (_, entry) => (
                 <Flex vertical gap="small" align="flex-start">
                   <Typography.Text>{entry.name}</Typography.Text>
@@ -226,13 +227,11 @@ function CertificateEnd({ entry }: { entry: SecretEntry }) {
   if (facts?.certificate === undefined || facts.notAfter === undefined) return null;
   const at = instant(texts, facts.notAfter);
   return (
-    <div className="rail8-wrap">
-      {facts.certificate === 'ended' ? (
-        <StateTag status="error" text={texts.t('secrets.certificate.ended', { at })} />
-      ) : (
-        <StateTag status="warning" text={texts.t('secrets.certificate.ending', { at })} />
-      )}
-    </div>
+    facts.certificate === 'ended' ? (
+      <StateTag status="error" text={texts.t('secrets.certificate.ended', { at })} />
+    ) : (
+      <StateTag status="warning" text={texts.t('secrets.certificate.ending', { at })} />
+    )
   );
 }
 

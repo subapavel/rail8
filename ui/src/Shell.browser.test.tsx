@@ -337,6 +337,28 @@ describe('Shell', () => {
     await expect.poll(crumbs).toEqual(['Design', 'Opener', 'Child']);
   });
 
+  test('a breadcrumb longer than the header shows the shown screen whole and cuts the crumbs before it short with an ellipsis', async () => {
+    const long = 'ACME ERP (ACME Corporation) › REST API over the partner gateway';
+    const child: Screen = { id: 'doc:child', title: 'Invoice out', render: () => <Page title="Invoice out">Child screen</Page> };
+    const middle: Screen = { id: 'doc:middle', title: `Where used: ${long}`, render: (open) => <Page title="Middle"><button onClick={() => open(child)}>Open child</button></Page> };
+    const opener: Screen = { id: 'opener', title: long, group: 'Configure', render: (open) => <button onClick={() => open(middle)}>Open middle</button> };
+    render([opener], 'opener');
+    await button('Open middle').click();
+    await button('Open child').click();
+    const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
+    const crumbs = () => trail.getByRole('listitem').elements();
+    await expect.poll(() => crumbs().map((crumb) => crumb.textContent)).toEqual(['Configure', long, `Where used: ${long}`, 'Invoice out']);
+    const header = trail.element().closest('header')!.getBoundingClientRect();
+    expect(trail.element().getBoundingClientRect().height).toBeLessThanOrEqual(header.height / 2);
+    const last = crumbs().at(-1)!;
+    expect(last.scrollWidth).toBeLessThanOrEqual(last.clientWidth);
+    for (const cut of crumbs().slice(1, -1)) {
+      expect(cut.scrollWidth).toBeGreaterThan(cut.clientWidth);
+      expect(getComputedStyle(cut).textOverflow).toBe('ellipsis');
+      expect(getComputedStyle(cut.querySelector('a')!).display).toBe('inline');
+    }
+  });
+
   test('a screen opened again from a screen it led to keeps the trail it had', async () => {
     const child: Screen = { id: 'doc:child', title: 'Child', render: (open) => <Page title="Child"><button onClick={() => open(grandchild)}>Open grandchild</button></Page> };
     const grandchild: Screen = { id: 'doc:grandchild', title: 'Grandchild', render: (open) => <Page title="Grandchild"><button onClick={() => open(child)}>Back to child</button></Page> };
