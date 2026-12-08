@@ -6,6 +6,8 @@ import dev.rail8.core.flow.RetryPolicy;
 import dev.rail8.ingress.ServerCertificate;
 import dev.rail8.runtime.admin.AdminServer;
 import dev.rail8.runtime.deploy.Secrets;
+import dev.rail8.runtime.feed.FeedConfig;
+import dev.rail8.runtime.feed.FeedOptions;
 import dev.rail8.runtime.secret.SecretStore;
 import dev.rail8.runtime.secret.StoreKey;
 import dev.rail8.runtime.git.GitSettings;
@@ -102,6 +104,12 @@ import java.util.regex.Pattern;
  *            are the secret store's {@code rail8.git}: {@code RAIL8_GIT_USER} and {@code RAIL8_GIT_TOKEN} are imported once, by the
  *            join of a store never written, and never read again. {@code rail8.git} is sent to an {@code https://} base only; on a
  *            {@code file://} base it is ignored with a WARNING
+ * @param feed the feed to ClickHouse, absent without {@code RAIL8_CLICKHOUSE_URL}: {@code RAIL8_CLICKHOUSE_URL}
+ *             ({@code http://host:8123/database} or {@code https://…}), {@code RAIL8_CLICKHOUSE_USER} ({@code default}),
+ *             {@code RAIL8_CLICKHOUSE_PASSWORD} (empty; also as {@code RAIL8_CLICKHOUSE_PASSWORD_FILE}),
+ *             {@code RAIL8_CLICKHOUSE_SSL_ROOT_CERT} (none), {@code RAIL8_FEED_INTERVAL} (PT0.05S to PT10S, PT0.2S),
+ *             {@code RAIL8_FEED_TIMEOUT} (PT1S to PT10M, PT30S) and {@code RAIL8_FEED_LAG_WARN} (PT1S to P1D, PT1M). Without it the
+ *             node ships no history and every reader reads Postgres
  * @since 0.1
  */
 public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline,
@@ -109,7 +117,7 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
                          Retention.Config retention, Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal,
                          MasterKeySource journalKey, SweepConfig journalSweep, IntakeGroup intakeGroup, Duration nodeLease,
                          Duration nodeLeaseRenew, RetryPolicy retries, PeerConfig peer, int journalCopies, Http http,
-                         Optional<GitSettings> git) {
+                         Optional<GitSettings> git, Optional<FeedConfig> feed) {
 
     /**
      * A journal record is held in memory whole, so the record max is at most the memory tier. The intake pool's share of the Postgres
@@ -197,6 +205,16 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
             throw new IllegalArgumentException("RAIL8_PG_IDLE_TIMEOUT " + pg.idleTimeout() + " must be from " + IDLE_TIMEOUT_MIN + " to " + IDLE_TIMEOUT_MAX
                     + ": the longest a pooled connection to Postgres goes without a byte read or written");
         }
+    }
+
+    /** A node without ClickHouse, as {@link #from} reads an env without {@code RAIL8_CLICKHOUSE_URL}. */
+    public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
+                      Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal, MasterKeySource journalKey, SweepConfig journalSweep,
+                      IntakeGroup intakeGroup, Duration nodeLease, Duration nodeLeaseRenew, RetryPolicy retries, PeerConfig peer, int journalCopies,
+                      Http http, Optional<GitSettings> git) {
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling, targets,
+                journal, journalKey, journalSweep, intakeGroup, nodeLease, nodeLeaseRenew, retries, peer, journalCopies, http, git, Optional.empty());
     }
 
     /** A node with no package repositories, as {@link #from} reads an env without {@code RAIL8_GIT_BASE}. */
@@ -312,7 +330,7 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
     public NodeConfig withSecrets(Secrets secrets) {
         return new NodeConfig(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention,
                 cpuSampling, targets, journal, journalKey, journalSweep, intakeGroup, nodeLease, nodeLeaseRenew, retries, peer, journalCopies, http,
-                git);
+                git, feed);
     }
 
     /**
@@ -779,7 +797,24 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
                 (int) number(env, "RAIL8_JOURNAL_COPIES", deployed(name) ? COPIES_MAX : 1, 1, COPIES_MAX),
                 new Http(env.getOrDefault("RAIL8_HTTP_HOST", Http.DEFAULTS.host()), (int) number(env, "RAIL8_HTTP_PORT", Http.DEFAULTS.port(), 0, 65535),
                         Optional.ofNullable(env.get("RAIL8_HTTP_ORIGIN"))),
-                git(env));
+                git(env), feed(env));
+    }
+
+    /** The {@code RAIL8_CLICKHOUSE_*} and {@code RAIL8_FEED_*} keys, absent without {@code RAIL8_CLICKHOUSE_URL}; no refusal shows a value. */
+    private static Optional<FeedConfig> feed(Map<String, String> env) {
+        String raw = env.get("RAIL8_CLICKHOUSE_URL");
+        if (raw == null) return Optional.empty();
+        URI url;
+        try {
+            url = new URI(raw);
+        } catch (URISyntaxException notAUri) {
+            throw new IllegalArgumentException("RAIL8_CLICKHOUSE_URL is refused: it is not a URI (the value is not shown)");
+        }
+        FeedOptions d = FeedOptions.DEFAULTS;
+        FeedOptions options = new FeedOptions(span(env, "RAIL8_FEED_INTERVAL", d.interval(), "PT0.05S", "PT10S"), d.lease(),
+                span(env, "RAIL8_FEED_TIMEOUT", d.timeout(), "PT1S", "PT10M"), span(env, "RAIL8_FEED_LAG_WARN", d.lagWarn(), "PT1S", "P1D"), d.gapMax());
+        return Optional.of(new FeedConfig(url, env.getOrDefault("RAIL8_CLICKHOUSE_USER", "default"), env.getOrDefault("RAIL8_CLICKHOUSE_PASSWORD", ""),
+                Optional.ofNullable(env.get("RAIL8_CLICKHOUSE_SSL_ROOT_CERT")).map(Path::of), options));
     }
 
     /**

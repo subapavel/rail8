@@ -33,6 +33,9 @@ import dev.rail8.runtime.db.Migrations;
 import dev.rail8.runtime.deploy.Deployments;
 import dev.rail8.runtime.deploy.PgDeploymentStore;
 import dev.rail8.runtime.git.CredentialsCheck;
+import dev.rail8.runtime.feed.Feed;
+import dev.rail8.runtime.feed.FeedConfig;
+import dev.rail8.runtime.feed.HttpFeedTarget;
 import dev.rail8.runtime.journal.Journal;
 import dev.rail8.runtime.journal.JournalFiles;
 import dev.rail8.runtime.journal.JournalKeys;
@@ -205,6 +208,8 @@ public final class Node implements AutoCloseable {
     private final Runnable closeWork;
     /** Tells the node's workers it closes past their drain: a settle that fails is given up, not sent again. */
     private final Runnable endResends;
+    /** Stops the feed of message history, then closes its target and its pool; nothing when no feed is configured. */
+    private final Runnable closeFeed;
     /** The {@code lifecycle} input of {@code /ready}: set once the start finished, cleared as the close's first act. */
     private final AtomicBoolean ready;
     /** The peer link: this node's reads of other nodes' journals and its listener for theirs. */
@@ -215,8 +220,8 @@ public final class Node implements AutoCloseable {
 
     private Node(Deployments deployments, SharedHttpPort http, NodeLease lease, PgMembership membership, Optional<CpuSampler> sampler, AdminServer admin,
                  int adminPort, Retention retention, SegmentSweeper sweeper, Journal journal, PgMessageStore messages, Pool intake, Pool pool,
-                 Pool access, Pool counts, Runnable closeValkey, Runnable closeSignals, Runnable closeWork, Runnable endResends, AtomicBoolean ready, PeerReads peerReads,
-                 PeerServer peerServer, VertxTimer timer) {
+                 Pool access, Pool counts, Runnable closeValkey, Runnable closeSignals, Runnable closeWork, Runnable endResends, Runnable closeFeed, AtomicBoolean ready,
+                 PeerReads peerReads, PeerServer peerServer, VertxTimer timer) {
         this.deployments = deployments;
         this.http = http;
         this.lease = lease;
@@ -236,6 +241,7 @@ public final class Node implements AutoCloseable {
         this.closeSignals = closeSignals;
         this.closeWork = closeWork;
         this.endResends = endResends;
+        this.closeFeed = closeFeed;
         this.ready = ready;
         this.peerReads = peerReads;
         this.peerServer = peerServer;
@@ -467,8 +473,10 @@ public final class Node implements AutoCloseable {
             // the segments no row pins go; its first pass an interval later, on a virtual thread of its own
             SegmentSweeper sweeper = new SegmentSweeper(opened, new PgSegmentRows(pool), intake::openSaves, config.journalSweep(), clock, timer);
             sweeper.start();
+            // the copy of message history to ClickHouse, when configured: on its own pool and its own threads, so no message waits on it
+            Runnable closeFeed = config.feed().map(f -> startFeed(vertx, pg, config.nodeId(), f, clock, timer, admin)).orElse(() -> { });
             Node node = new Node(restored, http, lease, membership, sampler, admin, port, retention, sweeper, opened, messages, intakePool, pool,
-                    accessPool, countsPool, closeValkey, closeSignals, closeWork, endResends, ready, peerReads, peerServer, timer);
+                    accessPool, countsPool, closeValkey, closeSignals, closeWork, endResends, closeFeed, ready, peerReads, peerServer, timer);
             ready.set(true);   // the start's last act: from here /ready may answer UP
             return node;
         } catch (Throwable failure) {
@@ -532,6 +540,32 @@ public final class Node implements AutoCloseable {
      * its own; a third count waits for a connection as a statement waits on any of the node's pools.
      */
     static final int COUNTS_POOL_SIZE = 2;
+
+    /** The connections of the feed's pool: one stream's round holds one, its lease renewal and {@code /health}'s status the others. */
+    static final int FEED_POOL_SIZE = 3;
+
+    /**
+     * Starts the feed of {@code config} on a pool of its own of {@link #FEED_POOL_SIZE} connections, hands it to {@code admin}, and
+     * returns what stops it: the feed first (its rounds end and its leases are given back), then its HTTP client, then its pool.
+     */
+    private static Runnable startFeed(Vertx vertx, NodeConfig.Pg pg, String nodeId, FeedConfig config, Clock clock, Timer timer, AdminServer admin) {
+        Pool feedPool = pool(vertx, pg, connectOptions(pg, "feed", nodeId), FEED_POOL_SIZE);
+        HttpFeedTarget target = new HttpFeedTarget(vertx, config, 1);
+        Feed feed = new Feed(feedPool, target, clock, timer, nodeId, List.of(Feed.HISTORY), config.options());
+        feed.start();
+        admin.feed(feed);
+        return () -> {
+            try {
+                feed.stop().await();
+            } finally {
+                try {
+                    target.close();
+                } finally {
+                    close(feedPool, "the feed pool", timer);
+                }
+            }
+        };
+    }
 
     /** The longest SQL text a connection caches prepared (characters): above the client's 2048, so the intake's KEEP (2514) is cached too. */
     static final int STATEMENT_CACHE_SQL_LIMIT = 8192;
@@ -663,7 +697,7 @@ public final class Node implements AutoCloseable {
 
     /**
      * Marks the node not ready ({@code /ready} 503 from here), then closes the deployments (every flow stopped, its lease released, deploys refused), then tells the workers it closes
-     * (a settle that fails from then on is given up, not sent again, and a try armed to be sent again is dropped), then the HTTP port, then stops the node lease and closes its connection, then the CPU sampler (if one runs), then stops the admin server, then closes the
+     * (a settle that fails from then on is given up, not sent again, and a try armed to be sent again is dropped), then the HTTP port, then stops the node lease and closes its connection, then the CPU sampler (if one runs), then stops the admin server, then the feed (when one is configured: its rounds, its HTTP client, its pool), then closes the
      * retention job (waits for its batch in flight), then the segment sweeper (waits for its pass in flight), then the work queue's
      * completion batch (waits until every completion handed over is answered), then the work events
      * (their listening connection; nothing sent from then on), then the peer link (its reads, then its listener), then closes the
@@ -701,21 +735,25 @@ public final class Node implements AutoCloseable {
                         admin.stop().await();
                     } finally {
                         try {
-                            retention.close().await();
+                            closeFeed.run();
                         } finally {
                             try {
-                                sweeper.close();   // waits for a pass in flight: before the journal and the pool it uses
+                                retention.close().await();
                             } finally {
                                 try {
-                                    closeWork.run();   // after the flows that complete, before the pool it deletes through
+                                    sweeper.close();   // waits for a pass in flight: before the journal and the pool it uses
                                 } finally {
                                     try {
-                                        closeSignals.run();   // after the flows that announce, before the pool it sends on
+                                        closeWork.run();   // after the flows that complete, before the pool it deletes through
                                     } finally {
                                         try {
-                                            closePeers(peerReads, peerServer);   // after the flows that read, before the journal it serves
+                                            closeSignals.run();   // after the flows that announce, before the pool it sends on
                                         } finally {
-                                            closeStores(journal, messages, intake, pool, access, counts, closeValkey, timer);
+                                            try {
+                                                closePeers(peerReads, peerServer);   // after the flows that read, before the journal it serves
+                                            } finally {
+                                                closeStores(journal, messages, intake, pool, access, counts, closeValkey, timer);
+                                            }
                                         }
                                     }
                                 }

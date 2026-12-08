@@ -24,7 +24,7 @@ import java.util.TreeMap;
 final class SecretFiles {
 
     /** The secret variables that have a file form read here. */
-    static final Set<String> NAMED = Set.of("RAIL8_PG_PASSWORD", "RAIL8_ADMIN_TOKEN", "RAIL8_VALKEY_URI",
+    static final Set<String> NAMED = Set.of("RAIL8_PG_PASSWORD", "RAIL8_ADMIN_TOKEN", "RAIL8_VALKEY_URI", "RAIL8_CLICKHOUSE_PASSWORD",
             "RAIL8_SECRETS_KEY", "RAIL8_SECRETS_KEY_PREVIOUS");
     /** The most bytes a secret file may hold. */
     static final long MAX_BYTES = SecretFile.MAX_BYTES;

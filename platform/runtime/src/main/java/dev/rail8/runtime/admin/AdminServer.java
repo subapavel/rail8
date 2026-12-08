@@ -56,6 +56,8 @@ import dev.rail8.runtime.config.ObjectNames;
 import dev.rail8.runtime.config.Ref;
 import dev.rail8.runtime.secret.SecretRefused;
 import dev.rail8.runtime.secret.SecretStore;
+import dev.rail8.runtime.feed.Feed;
+import dev.rail8.runtime.feed.FeedStatus;
 import dev.rail8.runtime.git.CredentialsCheck;
 import dev.rail8.runtime.pg.PgTx;
 import dev.rail8.runtime.plugin.ComponentTexts;
@@ -543,6 +545,7 @@ public final class AdminServer {
     private volatile Supplier<Future<Void>> undeploy = Future::succeededFuture;
     private volatile Router router;
     private volatile Optional<Configuration> configuration = Optional.empty();
+    private volatile Optional<Feed> feed = Optional.empty();
 
     /** The read API only: no deploy routes. */
     public AdminServer(Config config, MessageStore messages, Dlq dlq, BlobStore blobs, HealthProbe health) {
@@ -692,6 +695,12 @@ public final class AdminServer {
         return this;
     }
 
+    /** Shows {@code feed}'s streams in {@code /health} and {@code GET /admin/feed}; without it each stream reads {@code OFF}. */
+    public AdminServer feed(Feed feed) {
+        this.feed = Optional.of(Objects.requireNonNull(feed, "feed"));
+        return this;
+    }
+
     /**
      * Deploys the listening verticle; completes with the bound port (the actual one when configured 0). Once it listens, it logs
      * a WARNING for {@code RAIL8_ADMIN_TLS=off}, and one for a listener that refuses logins, sessions and named tokens.
@@ -791,6 +800,7 @@ public final class AdminServer {
             });
             admin.get("/admin/modules", Action.DEPLOYMENT_READ, (c, who) -> listed(modules));
             admin.get("/admin/git", Action.GIT_READ, (c, who) -> git());
+            admin.get("/admin/feed", Action.MESSAGE_READ, (c, who) -> feedStatus());
             admin.get("/admin/messages", Action.MESSAGE_READ, (c, who) -> search(c));
             admin.get("/admin/message-status-counts", Action.MESSAGE_READ, (c, who) -> statusCounts(c));
             admin.get("/admin/messages/:id", Action.MESSAGE_READ, (c, who) -> timeline(c));
@@ -1208,7 +1218,46 @@ public final class AdminServer {
         Optional<CredentialsCheck.Outcome> git = health.git().get();
         answer.put("git", new JsonObject().put("credentials", git.map(o -> o.state().name()).orElse(null))
                 .put("checkedAt", git.map(o -> o.checkedAt().toString()).orElse(null)));
+        answer.put("feed", feedHealth());
         return Json.of(up ? 200 : 503, answer);
+    }
+
+    /**
+     * The {@code feed} component of {@code /health}, one object a stream; it never turns {@code /health} to 503, since the node works
+     * without ClickHouse. The open {@code /health} shows no failure's text, which may quote rows ClickHouse refused: whether there is
+     * one ({@code failing}), its text is in {@code GET /admin/feed}. A status that cannot be read is {@code unread: true} in place of
+     * the streams.
+     */
+    private JsonObject feedHealth() {
+        List<FeedStatus> streams;
+        try {
+            streams = feedStreams();
+        } catch (RuntimeException unread) {
+            return new JsonObject().put("unread", true);
+        }
+        JsonObject answer = new JsonObject();
+        for (FeedStatus s : streams) {
+            answer.put(s.stream(), new JsonObject().put("state", s.state().name()).put("lagSeconds", s.lag().toSeconds()).put("waiting", s.waiting())
+                    .put("backfillDone", s.backfillDone()).put("dropped", s.dropped()).put("orphans", s.orphans())
+                    .put("blockedByPid", s.blockedByPid()).put("failing", s.error() != null));
+        }
+        return answer;
+    }
+
+    /** {@code GET /admin/feed}: where each stream of the feed stands, under {@code items}. */
+    private Reply feedStatus() {
+        JsonArray items = new JsonArray();
+        for (FeedStatus s : feedStreams()) {
+            items.add(new JsonObject().put("stream", s.stream()).put("state", s.state().name()).put("shipped", s.shipped()).put("waiting", s.waiting())
+                    .put("lagSeconds", s.lag().toSeconds()).put("backfillDone", s.backfillDone()).put("dropped", s.dropped()).put("orphans", s.orphans())
+                    .put("holder", s.holder()).put("shippedAt", s.shippedAt() == null ? null : s.shippedAt().toString())
+                    .put("blockedByPid", s.blockedByPid()).put("error", s.error()).put("errorAt", s.errorAt() == null ? null : s.errorAt().toString()));
+        }
+        return Json.of(200, new JsonObject().put("items", items));
+    }
+
+    private List<FeedStatus> feedStreams() {
+        return feed.map(f -> f.status().await()).orElseGet(() -> List.of(FeedStatus.off(Feed.HISTORY.name())));
     }
 
     /** {@code GET /admin/git}: the last check of the git credentials, every field null before the first. */

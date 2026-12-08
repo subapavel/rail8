@@ -1092,7 +1092,7 @@ class AdminServerTest {
         assertEquals(503, down.status(), down.body().toString());
         assertTrue(down.contentType().startsWith("application/json"), down.contentType());
         JsonObject d = down.json();
-        assertEquals(Set.of("status", "checks", "snapshotWriteFailures", "git"), d.fieldNames());
+        assertEquals(Set.of("status", "checks", "snapshotWriteFailures", "git", "feed"), d.fieldNames());
         assertEquals("DOWN", d.getString("status"));
         assertEquals(new JsonObject().put("postgres", "DOWN"), d.getJsonObject("checks"));
         assertEquals(3L, d.getLong("snapshotWriteFailures"));
@@ -1151,6 +1151,27 @@ class AdminServerTest {
             at = at.plusSeconds(900);
         }
         assertJsonError(401, get("/admin/git", null), "the admin route needs the token");
+    }
+
+    /**
+     * A node without ClickHouse: /health shows the feed's stream history OFF and stays 200 UP, and GET /admin/feed, behind the
+     * token, lists it OFF with nothing shipped.
+     */
+    @Test
+    void withoutClickHouseTheFeedReadsOff() throws Exception {
+        start();
+        Answer health = get("/health", null);
+        assertEquals(200, health.status(), health.body().toString());
+        assertEquals(new JsonObject().put("history", new JsonObject().put("state", "OFF").put("lagSeconds", 0L).put("waiting", 0L)
+                .put("backfillDone", false).put("dropped", 0L).put("orphans", 0L).putNull("blockedByPid").put("failing", false)),
+                health.json().getJsonObject("feed"));
+
+        Answer feed = get("/admin/feed", "Bearer " + TOKEN);
+        assertEquals(200, feed.status(), feed.body().toString());
+        assertEquals(new JsonObject().put("items", new JsonArray().add(new JsonObject().put("stream", "history").put("state", "OFF").put("shipped", 0L)
+                .put("waiting", 0L).put("lagSeconds", 0L).put("backfillDone", false).put("dropped", 0L).put("orphans", 0L).putNull("holder")
+                .putNull("shippedAt").putNull("blockedByPid").putNull("error").putNull("errorAt"))), feed.json());
+        assertJsonError(401, get("/admin/feed", null), "the admin route needs the token");
     }
 
     // --- FIX-144 (D-123): GET /live and GET /ready

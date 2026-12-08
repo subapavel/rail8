@@ -26,8 +26,7 @@ docker compose run --rm deploy                         # exits 0 after the demo 
 docker compose ps -a                                    # every service healthy, sftp-keys exited (0)
 curl localhost:8081/health
 curl -H "Authorization: Bearer $RAIL8_TOKEN" localhost:8081/admin/packages      # demo 0.1.0
-docker compose --profile history up -d clickhouse      # optional, nothing feeds it yet
-docker compose --profile history --profile kafka down -v   # stop, remove every volume
+docker compose --profile kafka down -v                 # stop, remove every volume
 ```
 
 Services: `rail8` (the node), `postgres`, `valkey`, `sftp` + `sftp-keys`,

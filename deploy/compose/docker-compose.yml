@@ -1,6 +1,6 @@
 # The gate stack, the demo the platform is accepted on: Postgres, Valkey and an SFTP server beside one Rail8 node,
 # the demo's partner echo and a one-shot that deploys examples/demo as committed at the checkout's HEAD; a one-shot (sftp-keys) makes the SFTP host key first. A demo stack,
-# not production: the node runs RAIL8_ENV=dev so the manual deploy and the file:// package repository are allowed. Kafka is the optional event-broker add-on, off by default: start it with --profile kafka; ClickHouse (--profile history) is present, not wired.
+# not production: the node runs RAIL8_ENV=dev so the manual deploy and the file:// package repository are allowed. Kafka is the optional event-broker add-on, off by default: start it with --profile kafka; ClickHouse receives the node's copy of message history.
 # Build the host jars first, from the repository's root: ./mvnw -B -ntp -q clean package -DskipTests -pl :rail8-node,:rail8-cli -am
 # Then, with the secret store's key exported as RAIL8_SECRETS_KEY:  RAIL8_ADMIN_TOKEN=$(bin/rail8 key new) docker compose up -d --build   (see README.md)
 services:
@@ -125,6 +125,10 @@ services:
       # TLS, so its plaintext link is written down here (D-124); a deployed node sets verify-full and RAIL8_PG_SSL_ROOT_CERT
       RAIL8_PG_SSL_MODE: disable
       RAIL8_VALKEY_URI: redis://valkey:6379
+      # the feed of message history to ClickHouse, over plain HTTP on the stack's own network; the node does not depend on the service
+      RAIL8_CLICKHOUSE_URL: http://clickhouse:8123/rail8
+      RAIL8_CLICKHOUSE_USER: rail8
+      RAIL8_CLICKHOUSE_PASSWORD: ${RAIL8_CLICKHOUSE_PASSWORD:-rail8}
       # the node's HTTP port, shared by every inbound HTTP endpoint, listens on the container's network as the admin API does
       RAIL8_HTTP_HOST: 0.0.0.0
       # the URL senders call that port at, through the port published above; the UI shows it before each endpoint's path
@@ -218,9 +222,13 @@ services:
         condition: service_healthy
 
   clickhouse:
-    # history store of a later phase; present, not wired, started only with --profile history
+    # the copy of message history the node's feed ships to; derived from Postgres, which stays the record. The node creates its
+    # tables and does not wait for this service: without it the node works and /health shows the feed DOWN
     image: clickhouse/clickhouse-server:25.8.33.6
-    profiles: ["history"]
+    environment:
+      CLICKHOUSE_DB: rail8
+      CLICKHOUSE_USER: rail8
+      CLICKHOUSE_PASSWORD: ${RAIL8_CLICKHOUSE_PASSWORD:-rail8}
     volumes:
       - clickhouse-data:/var/lib/clickhouse
     healthcheck:
