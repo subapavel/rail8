@@ -186,8 +186,9 @@ describe('the artifacts of a package', () => {
     render(NESTED);
     await page.getByRole('table', { name: 'Balíčky' }).getByRole('button', { name: 'orders', exact: true }).click();
     await page.getByRole('tab', { name: /^Artefakty \(\d+\)$/ }).click();
-    const parts = [page.getByRole('radiogroup', { name: 'Zobrazené druhy' }), page.getByRole('searchbox'), button('Rozbalit vše'), button('Sbalit vše')];
-    await expect.element(parts[3]).toBeVisible();
+    const collapse = button('Sbalit vše');
+    const parts = [page.getByRole('radiogroup', { name: 'Zobrazené druhy' }), page.getByRole('searchbox'), button('Rozbalit vše'), collapse];
+    await expect.element(collapse).toBeVisible();
     const middle = (box: DOMRect) => Math.round((box.top + box.bottom) / 2);
     expect(new Set(parts.map((part) => middle(part.element().getBoundingClientRect())))).toHaveLength(1);
   });
