@@ -1646,7 +1646,8 @@ class NodeIT {
         JsonArray labels = row.getJsonArray("labels");
         if (labels == null || labels.isEmpty()) return null;
         JsonObject own = labels.getJsonObject(labels.size() - 1);
-        return own.getString("name", own.getString("type"));
+        String name = own.getString("name");
+        return name != null ? name : own.getString("type");
     }
 
     /** The one message found by {@code invoiceId:4711}, once its six rows (ingress and five steps) are recorded. */
