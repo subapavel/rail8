@@ -87,6 +87,7 @@ public final class Feed {
             "message_rows", 20_000);
 
     private final Pool pool;
+    private final Pool builds;
     private final FeedTarget target;
     private final Clock clock;
     private final Timer timer;
@@ -103,6 +104,8 @@ public final class Feed {
 
     /**
      * @param pool    the feed's own pool, three connections: never the work pool, the intake's or the counts'
+     * @param builds  one connection for the builds of the feed's indexes, which may wait minutes on open transactions: no idle
+     *                timeout may close it while a build waits
      * @param target  ClickHouse
      * @param clock   the node's clock, for how long a round took: leases and ages are judged by the database's clock
      * @param timer   paces the rounds, the back-off and the renewal of the leases
@@ -110,8 +113,9 @@ public final class Feed {
      * @param streams the streams, each name once
      * @param options how the feed paces itself
      */
-    public Feed(Pool pool, FeedTarget target, Clock clock, Timer timer, String nodeId, List<FeedStream> streams, FeedOptions options) {
+    public Feed(Pool pool, Pool builds, FeedTarget target, Clock clock, Timer timer, String nodeId, List<FeedStream> streams, FeedOptions options) {
         this.pool = Objects.requireNonNull(pool, "pool");
+        this.builds = Objects.requireNonNull(builds, "builds");
         this.target = Objects.requireNonNull(target, "target");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.timer = Objects.requireNonNull(timer, "timer");
@@ -270,11 +274,11 @@ public final class Feed {
                     + "): nothing ships until it is dealt with");
             return Outcome.FAILED;
         }
-        if (!schemaApplied) applySchema();
         if (!indexed.contains(s.name())) {
-            if (!indexValid(s)) buildIndex(s);
+            if (!indexes(s)) return Outcome.IDLE;
             indexed.add(s.name());
         }
+        if (!schemaApplied) applySchema();
         String origin = where.origin();
         Outcome cursor = shipCursor(s, st, where, origin);
         if (cursor == Outcome.LOST || cursor == Outcome.FAILED) return cursor;
@@ -515,21 +519,32 @@ public final class Feed {
         return out;
     }
 
-    private boolean indexValid(FeedStream s) {
-        RowSet<Row> rows = pool.preparedQuery("select i.indisvalid from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname = $1")
-                .execute(Tuple.of(s.table() + "_tx")).await();
-        return rows.size() == 1 && rows.iterator().next().getBoolean("indisvalid");
-    }
-
     /**
-     * Builds the index on {@code tx} concurrently, on the feed's own connection, so no insert waits for it; an index a cut-short
-     * build left invalid is dropped first.
+     * Makes the stream's two indexes valid, each built concurrently on the build pool so no insert waits for it: {@code <table>_tx}
+     * over {@code tx}, which the cut, the reads of a range and the status use, and {@code <table>_untxed} over the key of the rows
+     * without {@code tx}, which the backfill walks; new rows carry {@code tx}, so they never enter it. An index a cut-short build
+     * left invalid is dropped and built again; one another session is still building is left to it.
+     *
+     * @return whether both are valid: false while another session builds one, and the round ships nothing until it is
      */
-    private void buildIndex(FeedStream s) {
-        String index = s.table() + "_tx";
-        pool.query("drop index concurrently if exists " + index).execute().await();
-        pool.query("create index concurrently " + index + " on " + s.table() + " (tx) where tx is not null").execute().await();
-        LOG.log(System.Logger.Level.INFO, "the feed built the index " + index + " for the stream " + s.name());
+    private boolean indexes(FeedStream s) {
+        String[][] all = {
+                {s.table() + "_tx", "(tx) where tx is not null"},
+                {s.table() + "_untxed", "(" + String.join(", ", s.key()) + ") where tx is null"}};
+        for (String[] index : all) {
+            Row state = pool.preparedQuery("select (select i.indisvalid from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname = $1) as valid,"
+                            + " exists (select 1 from pg_stat_progress_create_index p join pg_class c on c.oid = p.index_relid where c.relname = $1) as building")
+                    .execute(Tuple.of(index[0])).await().iterator().next();
+            if (Boolean.TRUE.equals(state.getBoolean("valid"))) continue;
+            if (state.getBoolean("building")) {
+                LOG.log(System.Logger.Level.INFO, "the feed waits for another session's build of the index " + index[0]);
+                return false;
+            }
+            builds.query("drop index concurrently if exists " + index[0]).execute().await();
+            builds.query("create index concurrently " + index[0] + " on " + s.table() + " " + index[1]).execute().await();
+            LOG.log(System.Logger.Level.INFO, "the feed built the index " + index[0] + " for the stream " + s.name());
+        }
+        return true;
     }
 
     // --- status
@@ -549,16 +564,21 @@ public final class Feed {
         return done.future();
     }
 
+    /** Whether the index named by the status's third parameter is valid; a scalar subquery, read once a statement. */
+    private static final String INDEXED = "coalesce((select i.indisvalid from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname = $3), false)";
+
     private FeedStatus status(FeedStream s) {
+        // until the index on tx is valid, the two reads of the stream's table would scan all of it: they are skipped
         RowSet<Row> rows = pool.preparedQuery("select f.*, now() as db_now,"
-                        + " (select count(*) from (select 1 from " + s.table() + " w where w.tx > f.shipped limit $2) c) as waiting,"
-                        + " (select w.created_at from " + s.table() + " w where w.tx > f.shipped order by w.tx limit 1) as oldest,"
+                        + " case when " + INDEXED + " then (select count(*) from (select 1 from " + s.table() + " w where w.tx > f.shipped limit $2) c)"
+                        + "   else 0 end as waiting,"
+                        + " case when " + INDEXED + " then (select w.created_at from " + s.table() + " w where w.tx > f.shipped order by w.tx limit 1) end as oldest,"
                         + " (select system_identifier from pg_control_system())::text || '/'"
                         + "   || substr(pg_walfile_name(pg_current_wal_insert_lsn()), 1, 8) as origin_now,"
                         + " pg_snapshot_xmin(pg_current_snapshot())::text::bigint as horizon,"
                         + " (select a.pid from pg_stat_activity a where a.backend_xid is not null order by age(a.backend_xid) desc limit 1) as oldest_pid"
                         + " from feed_streams f where f.stream = $1")
-                .execute(Tuple.of(s.name(), options.gapMax() + 1)).await();
+                .execute(Tuple.of(s.name(), options.gapMax() + 1, s.table() + "_tx")).await();
         if (rows.size() == 0) {
             return new FeedStatus(s.name(), FeedStatus.State.BEHIND, 0, 0, Duration.ZERO, false, 0, 0, null, null, null, "not started yet", null);
         }
