@@ -960,6 +960,14 @@ public final class AdminServer {
             mount(HttpMethod.POST, path, List.of(action), bodyMax, body);
         }
 
+        /**
+         * {@code POST path}, for a caller allowed {@code action}; {@code before} runs on the event loop after the door, and may
+         * answer the request itself; then its body, at most {@code bodyMax} bytes, is read.
+         */
+        void post(String path, Action action, int bodyMax, Handler<RoutingContext> before, Route body) {
+            mount(() -> router.route(HttpMethod.POST, path), List.of(action), bodyMax, Optional.of(before), body);
+        }
+
         /** {@code POST path}, for a caller allowed {@code either} or {@code or}; its body is read after the door. */
         void post(String path, Action either, Action or, int bodyMax, Route body) {
             mount(HttpMethod.POST, path, List.of(either, or), bodyMax, body);
@@ -982,20 +990,24 @@ public final class AdminServer {
          */
         void keyed(HttpMethod method, String path, Action action, int bodyMax, Route body) {
             String regex = "^" + Pattern.quote(path).replace("{key}", "\\E" + KEY + "\\Q") + "$";
-            mount(() -> router.routeWithRegex(method, regex).putMetadata(PATH, path), List.of(action), bodyMax, body);
+            mount(() -> router.routeWithRegex(method, regex).putMetadata(PATH, path), List.of(action), bodyMax, Optional.empty(), body);
         }
 
         private void mount(HttpMethod method, String path, List<Action> actions, int bodyMax, Route body) {
-            mount(() -> router.route(method, path), actions, bodyMax, body);
+            mount(() -> router.route(method, path), actions, bodyMax, Optional.empty(), body);
         }
 
         /**
-         * The door, then the route, each on a route {@code route} makes. A route that reads a body has the door on a route of its
-         * own just before it, as Vert.x runs a body handler only before the others of its route: the body is read into memory
-         * after the door, bounded, nothing written to disk.
+         * The door, then {@code before}, then the route, each on a route {@code route} makes. A route that reads a body has the door
+         * on a route of its own just before it, as Vert.x runs a body handler only before the others of its route: the body is read
+         * into memory after the door, bounded, nothing written to disk.
          */
-        private void mount(Supplier<io.vertx.ext.web.Route> route, List<Action> actions, int bodyMax, Route body) {
+        private void mount(Supplier<io.vertx.ext.web.Route> route, List<Action> actions, int bodyMax, Optional<Handler<RoutingContext>> before,
+                           Route body) {
             io.vertx.ext.web.Route mounted = route.get().putMetadata(ACTIONS, actions).handler(door(actions, bodyMax));
+            if (before.isPresent()) {
+                mounted = route.get().putMetadata(ACTIONS, actions).handler(before.get());
+            }
             if (bodyMax > 0) {
                 mounted = route.get().putMetadata(ACTIONS, actions).handler(BodyHandler.create(false).setBodyLimit(bodyMax));
             }
