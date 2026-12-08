@@ -24,7 +24,7 @@ what to create first.
 
 - **Side menu**, 232 px wide, the full height of the window and fixed: a white surface parted from the page by a line.
   Its head, as high as the header and the row of tabs together, so that its line continues the line under the tabs,
-  holds the large mark with the name beside it, at the icons' left edge. Under it the screens of the registry in their
+  holds the brand's large logo. Under it the screens of the registry in their
   groups (Overview, Monitor, Design), each with its icon; the shown screen's item is marked in the primary colour on a
   light blue. The header's toggle, or Ctrl+B or ⌘B, collapses it to the icons, each with its name as a tooltip: the
   mark alone in the head, the mark and the larger icons on the middle of the column, the shown screen's item a square,

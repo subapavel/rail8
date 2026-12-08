@@ -46,6 +46,10 @@ const closeItems: readonly { key: CloseCommand; text: string }[] = [
 /** Windows narrower than this show the menu collapsed to its icons when they open or shrink below it. */
 const narrow = '(max-width: 1279.98px)';
 
+/** The files of the brand's large logo, which heads the open menu, and of its small mark, which heads the folded one. */
+const LOGO = { light: 'rail8-logo.svg', dark: 'rail8-logo-dark.svg' };
+const MARK = { light: 'rail8.svg', dark: 'rail8-mark-dark.svg' };
+
 /** An open tab's screen, and the screens that led to it when another screen opened it, the first one first. */
 interface Opened {
   screen: Screen;
@@ -282,13 +286,7 @@ export function Shell({ screens, start, find }: ShellProps) {
             collapsed={collapsed}
             onCollapse={setCollapsed}
             title="Rail8"
-            // The open menu's head holds the brand's large logo, the folded menu's head the small mark.
-            logo={
-              <img
-                src={`${import.meta.env.BASE_URL}${collapsed ? (dark ? 'rail8-mark-dark.svg' : 'rail8.svg') : dark ? 'rail8-logo-dark.svg' : 'rail8-logo.svg'}`}
-                alt="Rail8"
-              />
-            }
+            logo={<img src={`${import.meta.env.BASE_URL}${(collapsed ? MARK : LOGO)[dark ? 'dark' : 'light']}`} alt="Rail8" />}
             // The side menu runs the full height with the logo in its head; the header beside it is the frame's first
             // child, as ProLayout draws none of its own beside a full-height menu.
             menuHeaderRender={(logo) => <span className="rail8-brand">{logo}</span>}

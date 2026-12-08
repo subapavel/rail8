@@ -101,7 +101,7 @@ describe('Shell', () => {
 
   test('starts with the Home screen of the application open in a tab', async () => {
     render(screens, screens[0]?.id);
-    await expect.element(page.getByRole('complementary').getByText('Rail8', { exact: true })).toBeVisible();
+    await expect.element(page.getByRole('complementary').getByRole('img', { name: 'Rail8' })).toBeVisible();
     await expect.element(tab('Home')).toHaveAttribute('aria-selected', 'true');
     await expect.element(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   });
@@ -551,7 +551,7 @@ describe('Shell', () => {
       }
     });
 
-    test('open, shows the large logo in a head as high as the header and the tabs, at the icons\' left edge', async () => {
+    test('open, shows the large logo in a head as high as the header and the tabs, its box starting at the icons\' left edge', async () => {
       await page.viewport(1440, 900);
       render(screens, screens[0]?.id);
       await expect.element(tab('Home')).toBeVisible();

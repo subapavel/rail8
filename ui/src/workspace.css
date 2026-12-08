@@ -307,7 +307,7 @@ body {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* the side menu is a white surface parted from the page by a line; its first row holds the mark and the name */
+/* the side menu is a white surface parted from the page by a line; its head holds the logo, or the mark when folded */
 .rail8-frame .ant-pro-sider {
   border-inline-end: var(--ant-line-width) solid var(--ant-color-border);
 }
