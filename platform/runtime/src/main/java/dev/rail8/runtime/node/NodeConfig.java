@@ -108,8 +108,10 @@ import java.util.regex.Pattern;
  *             ({@code http://host:8123/database} or {@code https://…}), {@code RAIL8_CLICKHOUSE_USER} ({@code default}),
  *             {@code RAIL8_CLICKHOUSE_PASSWORD} (empty; also as {@code RAIL8_CLICKHOUSE_PASSWORD_FILE}),
  *             {@code RAIL8_CLICKHOUSE_SSL_ROOT_CERT} (none), {@code RAIL8_FEED_INTERVAL} (PT0.05S to PT10S, PT0.2S),
- *             {@code RAIL8_FEED_TIMEOUT} (PT1S to PT10M, PT30S) and {@code RAIL8_FEED_LAG_WARN} (PT1S to P1D, PT1M). Without it the
- *             node ships no history and every reader reads Postgres
+ *             {@code RAIL8_FEED_TIMEOUT} (PT1S to PT10M, PT30S), {@code RAIL8_FEED_LAG_WARN} (PT1S to P1D, PT1M) and
+ *             {@code RAIL8_HISTORY_MAX_AGE} (P1D to P3660D, P31D; refused when shorter than {@code RAIL8_RETENTION_MAX_AGE}, since
+ *             ClickHouse holds the history after Postgres let it go). Without it the node ships no history and every reader reads
+ *             Postgres
  * @since 0.1
  */
 public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline,
@@ -797,11 +799,11 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
                 (int) number(env, "RAIL8_JOURNAL_COPIES", deployed(name) ? COPIES_MAX : 1, 1, COPIES_MAX),
                 new Http(env.getOrDefault("RAIL8_HTTP_HOST", Http.DEFAULTS.host()), (int) number(env, "RAIL8_HTTP_PORT", Http.DEFAULTS.port(), 0, 65535),
                         Optional.ofNullable(env.get("RAIL8_HTTP_ORIGIN"))),
-                git(env), feed(env));
+                git(env), feed(env, retention(env).maxAge()));
     }
 
     /** The {@code RAIL8_CLICKHOUSE_*} and {@code RAIL8_FEED_*} keys, absent without {@code RAIL8_CLICKHOUSE_URL}; no refusal shows a value. */
-    private static Optional<FeedConfig> feed(Map<String, String> env) {
+    private static Optional<FeedConfig> feed(Map<String, String> env, Duration retentionMaxAge) {
         String raw = env.get("RAIL8_CLICKHOUSE_URL");
         if (raw == null) return Optional.empty();
         URI url;
@@ -813,7 +815,11 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
         FeedOptions d = FeedOptions.DEFAULTS;
         FeedOptions options = new FeedOptions(span(env, "RAIL8_FEED_INTERVAL", d.interval(), "PT0.05S", "PT10S"), d.lease(),
                 span(env, "RAIL8_FEED_TIMEOUT", d.timeout(), "PT1S", "PT10M"), span(env, "RAIL8_FEED_LAG_WARN", d.lagWarn(), "PT1S", "P1D"), d.gapMax(),
-                number(env, "RAIL8_FEED_CATCH_UP", d.catchUp(), 1_000, 1_000_000));
+                number(env, "RAIL8_FEED_CATCH_UP", d.catchUp(), 1_000, 1_000_000), span(env, "RAIL8_HISTORY_MAX_AGE", d.historyMaxAge(), "P1D", "P3660D"));
+        if (options.historyMaxAge().compareTo(retentionMaxAge) < 0) {
+            throw new IllegalArgumentException("RAIL8_HISTORY_MAX_AGE is shorter than RAIL8_RETENTION_MAX_AGE (the values are not shown): "
+                    + "ClickHouse keeps the history after Postgres deletes it, so it keeps it at least as long");
+        }
         return Optional.of(new FeedConfig(url, env.getOrDefault("RAIL8_CLICKHOUSE_USER", "default"), env.getOrDefault("RAIL8_CLICKHOUSE_PASSWORD", ""),
                 Optional.ofNullable(env.get("RAIL8_CLICKHOUSE_SSL_ROOT_CERT")).map(Path::of), options));
     }

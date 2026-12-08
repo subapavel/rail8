@@ -1,6 +1,7 @@
 package dev.rail8.runtime.feed;
 
 import dev.rail8.api.Timer;
+import dev.rail8.core.audit.Actor;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.buffer.Buffer;
@@ -22,17 +23,21 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -44,10 +49,16 @@ import java.util.stream.Collectors;
  * the horizon, lowered before a row that waits for another; read it into memory, at most {@link #BATCH_BYTES}, whole transactions;
  * plan it as {@code pending}; insert it under a token named by the range; on success move {@code shipped} to its end. A crash, a
  * takeover or a failed insert leaves {@code pending}, and the next round sends exactly that range under the same token again, which
- * ClickHouse stores once. Rows from before the {@code tx} column existed are shipped once by a walk over the primary key.
+ * ClickHouse stores once. Rows from before the {@code tx} column existed are shipped once by a walk over the primary key. Every
+ * send renews the lease and reads the origin first. Rows ClickHouse refuses halve the range, down to the one transaction that
+ * {@code error} then names; {@link #skip} moves past it. One transaction above {@link #BATCH_BYTES} is sent alone in several bodies.
  *
- * <p>A changed origin (a promoted standby, a restore) stops the stream: nothing is shipped, the status says {@code RECOVERING} or
- * {@code RENUMBERED}, and {@code error} says why. Nothing on a message's thread calls this class or shares its connections.
+ * <p>A changed history (a promoted standby, a restore to a point in time, a move that keeps the counter, or ClickHouse holding a
+ * {@code tx} above what was shipped) starts the stream again: in one statement a new origin, a new epoch, no planned range and
+ * {@code undo_at}; once the lease and the insert's time-out have passed since by the database's clock, so that every send begun
+ * before has ended, the stream's {@code undo} removes from ClickHouse what the rows above {@code shipped} wrote (above what had
+ * shipped before a rebuild, when that is more), and those rows ship again. A database restored into a new cluster whose counter is behind {@code shipped} stops the stream until {@link #renumber}.
+ * Nothing on a message's thread calls this class or shares its connections.
  */
 public final class Feed {
 
@@ -64,12 +75,27 @@ public final class Feed {
     static final int FETCH = 500;
     /** The longest an error kept in {@code feed_streams} is. */
     static final int ERROR_MAX = 2_000;
+    /** How {@code error} starts when ClickHouse refuses one transaction: {@link #skip} moves past it only then. */
+    static final String REFUSED_TX = "ClickHouse refuses transaction ";
+    /** How {@code error} starts when ClickHouse refuses one row of the backfill: {@link #skip} moves past it only then. */
+    static final String REFUSED_ROW = "ClickHouse refuses the backfill's row ";
+    /** How long {@link #renumber} waits for the lock that changes the stream's table. */
+    static final Duration RENUMBER_LOCK = Duration.ofSeconds(2);
 
     /** The ClickHouse schema files, in order of their version. */
     static final List<String> SCHEMA = List.of("V1__history.sql", "V2__step_path.sql");
 
+    /** A table the schema creates, and the column of the message's arrival its time to live counts from. */
+    record Aged(String table, String column) {}
+
+    /** Every table the schema creates: each keeps a message's rows {@link FeedOptions#historyMaxAge()} after its arrival. */
+    static final List<Aged> AGED = List.of(new Aged("message_rows", "arrived_at"), new Aged("message_arrivals", "started_at"),
+            new Aged("message_attempts", "arrived_at"));
+
     private static final System.Logger LOG = System.getLogger(Feed.class.getName());
     private static final Pattern NAME = Pattern.compile("[a-z_][a-z0-9_]{0,62}");
+    /** Where ClickHouse's message names the row it refused, counted from 1. */
+    private static final Pattern AT_ROW = Pattern.compile("\\(at row (\\d+)\\)");
 
     /**
      * The arrival row of row {@code r}'s message, as the {@code from} and {@code where} of a subquery over the alias {@code a}: the
@@ -94,7 +120,12 @@ public final class Feed {
               'body_size', coalesce(r.body_size, 0), 'versions', r.versions::text, 'tx', coalesce(r.tx, 0))::text""".formatted(ARRIVAL),
             List.of("id", "step", "attempt"),
             "not (r.step = 0 and r.attempt = 1) and not exists (select 1 " + ARRIVAL + ")",
-            "message_rows", 20_000);
+            "message_rows",
+            List.of("alter table message_rows delete where tx > {shipped}", "alter table message_arrivals delete where tx > {shipped}",
+                    "alter table message_attempts delete where tx > {shipped}"),
+            List.of("alter table message_rows update tx = 0 where tx > 0", "alter table message_arrivals update tx = 0 where tx > 0",
+                    "alter table message_attempts update tx = 0 where tx > 0"),
+            20_000);
 
     private final Pool pool;
     private final Pool builds;
@@ -104,11 +135,15 @@ public final class Feed {
     private final String nodeId;
     private final Map<String, FeedStream> streams;
     private final FeedOptions options;
+    private final long batchBytes;
     private final SecureRandom random = new SecureRandom();
     private final AtomicBoolean stopping = new AtomicBoolean();
     private final List<Thread> loops = new ArrayList<>();
     private final Map<String, Promise<Void>> wakes = new LinkedHashMap<>();
-    private final Set<String> indexed = ConcurrentHashMap.newKeySet();
+    /** The streams whose ClickHouse this feed compared with what it shipped since it took their lease and Postgres last started. */
+    private final Set<String> checked = ConcurrentHashMap.newKeySet();
+    /** When the Postgres server this feed last talked to started; a new start (a restart, a restore) checks every stream again. */
+    private String started;
     private volatile boolean schemaApplied;
     private volatile Timer.Cancellable renewal;
 
@@ -124,6 +159,14 @@ public final class Feed {
      * @param options how the feed paces itself
      */
     public Feed(Pool pool, Pool builds, FeedTarget target, Clock clock, Timer timer, String nodeId, List<FeedStream> streams, FeedOptions options) {
+        this(pool, builds, target, clock, timer, nodeId, streams, options, BATCH_BYTES);
+    }
+
+    /** As the public constructor, with the most bytes of rows a batch holds in memory: a test's smaller bound. */
+    Feed(Pool pool, Pool builds, FeedTarget target, Clock clock, Timer timer, String nodeId, List<FeedStream> streams, FeedOptions options,
+         long batchBytes) {
+        if (batchBytes < 1) throw new IllegalArgumentException("batchBytes must be at least 1, was " + batchBytes);
+        this.batchBytes = batchBytes;
         this.pool = Objects.requireNonNull(pool, "pool");
         this.builds = Objects.requireNonNull(builds, "builds");
         this.target = Objects.requireNonNull(target, "target");
@@ -258,18 +301,29 @@ public final class Feed {
 
     // --- one round
 
-    /** The stream's row in {@code feed_streams} as the lease returned it. */
-    record State(long shipped, Long pending, String epoch, String origin, boolean backfillDone, String backfillKey, String backfillPending) {}
+    /**
+     * The stream's row in {@code feed_streams} as the lease returned it, with what the round needs to know beside it: whether the
+     * wait after a changed history is over, whether this node held a live lease before, whether both indexes are valid.
+     */
+    record State(long shipped, Long pending, String epoch, String origin, boolean backfillDone, String backfillKey, String backfillPending,
+                 OffsetDateTime undoAt, boolean waited, long rebuilt, boolean kept, boolean indexed) {}
 
-    /** Where the database stands. */
-    record Where(long horizon, String origin) {}
+    /** Where the database stands, and when its server started. */
+    record Where(long horizon, String origin, String started) {}
 
-    /** One batch read into memory: its rows, the end of its range, and how many of its rows ship without the row they waited for. */
-    record Batch(Buffer rows, long count, long hi, long orphans, String lastKey) {}
+    /**
+     * One batch read into memory: its rows, the end of its range, how many of its rows ship without the row they waited for, the
+     * key of its last row, its transactions and every row's key in order; {@code big} when its first transaction alone is above
+     * the bound (then it holds no rows), {@code more} when the bound cut it short.
+     */
+    record Batch(Buffer rows, long count, long hi, long orphans, String lastKey, List<Long> txs, List<String> keys, boolean big, boolean more) {}
+
+    /** A send that did not go: the round's outcome, and ClickHouse's refusal of the rows when that is why. */
+    private record NotSent(Outcome outcome, TargetFailure refusal) {}
 
     /** One round of the stream named {@code stream}, on the caller's thread, which may block: a test's. */
     Outcome round(String stream) {
-        return round(Objects.requireNonNull(streams.get(stream), stream));
+        return round(stream(stream));
     }
 
     /** One round of {@code s}, on the caller's thread, which may block: the loop's. */
@@ -277,24 +331,77 @@ public final class Feed {
         State st = lease(s);
         if (st == null) return Outcome.LOST;
         Where where = where();
+        synchronized (this) {
+            if (!where.started().equals(started)) {
+                started = where.started();
+                checked.clear();
+            }
+        }
+        if (!st.kept()) checked.remove(s.name());
         if (st.origin() == null) {
             if (!update(s, "origin = $3", "origin is null", where.origin())) return Outcome.LOST;
         } else if (!st.origin().equals(where.origin())) {
-            fail(s, "the database's history changed under the feed (origin " + st.origin() + ", now " + where.origin()
-                    + "): nothing ships until it is dealt with");
-            return Outcome.FAILED;
+            if (!sameSystem(st.origin(), where.origin()) && where.horizon() <= st.shipped()) {
+                fail(s, "the database was restored into a new cluster (origin " + st.origin() + ", now " + where.origin()
+                        + ") whose transaction ids are behind what the feed shipped: nothing ships until POST /admin/feed/" + s.name() + "/renumber");
+                return Outcome.FAILED;
+            }
+            return recover(s, st, where.origin(), "the database's history changed under the feed (origin " + st.origin() + ", now " + where.origin() + ")");
         }
-        if (!indexed.contains(s.name())) {
-            if (!indexes(s)) return Outcome.IDLE;
-            indexed.add(s.name());
-        }
+        if (!st.indexed() && !indexes(s)) return Outcome.IDLE;
         if (!schemaApplied) applySchema();
+        if (st.undoAt() == null && !checked.contains(s.name())) {
+            long known = Math.max(st.pending() != null ? st.pending() : st.shipped(), st.rebuilt());
+            long held = target.maxTx(s.target()).await();
+            if (held > known) {
+                return recover(s, st, where.origin(), "ClickHouse holds transaction " + held + ", above the " + known
+                        + " the feed shipped: the database was restored to an earlier state");
+            }
+            checked.add(s.name());
+        }
+        if (st.undoAt() != null) {
+            if (!st.waited()) return Outcome.IDLE;
+            for (String undo : s.undo()) {
+                // each statement under a lease just renewed: a node that lost the lease while a mutation ran sends no further one
+                // after another node has finished the undo and shipped again
+                State now = lease(s);
+                if (now == null || now.undoAt() == null || !now.undoAt().isEqual(st.undoAt()) || now.shipped() != st.shipped()) {
+                    return Outcome.LOST;
+                }
+                target.apply(List.of(undo.replace("{shipped}", Long.toString(undoneAbove(st))))).await();
+            }
+            if (!update(s, "undo_at = null, error = null, error_at = null", "undo_at = $3 and shipped = $4", st.undoAt(), st.shipped())) {
+                return Outcome.LOST;
+            }
+            checked.add(s.name());
+            return Outcome.FULL;   // the rows above shipped wait to ship again
+        }
         String origin = where.origin();
         Outcome cursor = shipCursor(s, st, where, origin);
         if (cursor == Outcome.LOST || cursor == Outcome.FAILED) return cursor;
         Outcome backfill = st.backfillDone() ? Outcome.IDLE : shipBackfill(s, st, origin);
         if (backfill == Outcome.LOST || backfill == Outcome.FAILED) return backfill;
         return cursor == Outcome.FULL || backfill == Outcome.FULL ? Outcome.FULL : Outcome.IDLE;
+    }
+
+    /**
+     * Starts the stream again after its history changed, in one statement: the database's origin, a new epoch, no planned range,
+     * {@code undo_at} now, and {@code why} in {@code error}. Nothing ships until the undo is done. {@code rebuilt} stays: it is in
+     * the restored row only when the rebuild came before the change, so every row at or below it had shipped before the rebuild
+     * and is history Postgres may no longer hold; the undo keeps it.
+     */
+    private Outcome recover(FeedStream s, State st, String origin, String why) {
+        LOG.log(System.Logger.Level.WARNING, "feed stream " + s.name() + ": " + why);
+        boolean done = update(s, "origin = $3, epoch = $4, pending = null, undo_at = now(), error = $5, error_at = now()",
+                "origin is not distinct from $6", origin, epoch(),
+                kept(why + ": the rows above " + undoneAbove(st) + " are removed from ClickHouse and shipped again"), st.origin());
+        checked.remove(s.name());
+        return done ? Outcome.IDLE : Outcome.LOST;
+    }
+
+    /** The undo removes the rows above this: what the stream shipped, or what it had shipped before a rebuild when that is more. */
+    private static long undoneAbove(State st) {
+        return Math.max(st.shipped(), st.rebuilt());
     }
 
     private Outcome shipCursor(FeedStream s, State st, Where where, String origin) {
@@ -310,65 +417,138 @@ public final class Feed {
             if (!update(s, "pending = $4", "shipped = $3 and pending is null", shipped, batch.hi())) return Outcome.LOST;
         }
         String token = s.name() + ":" + origin + ":" + st.epoch() + ":" + shipped + ":" + batch.hi();
-        if (batch.count() > 0 && !send(s, token, batch)) return Outcome.FAILED;
-        if (!update(s, "shipped = $4, pending = null, shipped_at = now(), error = null, error_at = null, orphans = orphans + $5",
-                "shipped = $3 and pending = $4", shipped, batch.hi(), batch.orphans())) {
+        long orphans = batch.orphans();
+        if (batch.big()) {
+            // one transaction above the bound: sent alone, in bodies cut between rows, each read anew so no read is open during a send;
+            // a body's token names its first and last row, so a body cut differently after rows were deleted is never taken for one sent
+            String from = null;
+            Batch part;
+            do {
+                part = read(s, partRange(s, from != null), from == null ? Tuple.of(batch.hi()) : Tuple.of(batch.hi(), from), null);
+                if (part.count() == 0) break;
+                NotSent no = send(s, st, origin, token + ":" + md5(part.keys().getFirst()) + ":" + md5(part.lastKey()), part.rows());
+                if (no != null) return no.refusal() == null ? no.outcome() : refusedTransaction(s, batch.hi(), part, no.refusal());
+                orphans += part.orphans();
+                from = part.lastKey();
+            } while (part.more());
+        } else if (batch.count() > 0) {
+            NotSent no = send(s, st, origin, token, batch.rows());
+            if (no != null) return no.refusal() == null ? no.outcome() : refused(s, shipped, batch, no.refusal());
+        }
+        if (!update(s, "shipped = $4, pending = null, shipped_at = now(), error = null, error_at = null, orphans = orphans + $5,"
+                        + " rebuilt = case when rebuilt <= $4 then 0 else rebuilt end",
+                "shipped = $3 and pending = $4", shipped, batch.hi(), orphans)) {
             return Outcome.LOST;
         }
-        return batch.count() >= s.batchRows() ? Outcome.FULL : Outcome.IDLE;
+        return batch.count() >= s.batchRows() || batch.more() ? Outcome.FULL : Outcome.IDLE;
+    }
+
+    /**
+     * ClickHouse refused rows of the planned range {@code (shipped, batch.hi]}: a range of several transactions is planned anew as
+     * its lower half, under a token of its own, and the next round sends that; one transaction stands, and {@code error} names it.
+     */
+    private Outcome refused(FeedStream s, long shipped, Batch batch, TargetFailure refusal) {
+        List<Long> txs = batch.txs();
+        if (txs.size() == 1) return refusedTransaction(s, batch.hi(), batch, refusal);
+        long lower = txs.get(txs.size() / 2 - 1);
+        boolean planned = update(s, "pending = $4, error = $5, error_at = now()", "shipped = $3 and pending = $6", shipped, lower,
+                kept("ClickHouse refuses rows of the transactions above " + shipped + " up to " + batch.hi() + ", now sent up to " + lower
+                        + " alone: " + message(refusal)), batch.hi());
+        return planned ? Outcome.IDLE : Outcome.LOST;
+    }
+
+    /** ClickHouse refused the one transaction {@code tx}, of whose rows {@code sent} were in the refused body: {@code error} names it. */
+    private Outcome refusedTransaction(FeedStream s, long tx, Batch sent, TargetFailure refusal) {
+        fail(s, REFUSED_TX + tx + " (row " + refusedRow(sent, refusal) + "): " + message(refusal));
+        return Outcome.FAILED;
+    }
+
+    /** The key of the row ClickHouse's message names in {@code sent}; the first row's when it names none. */
+    private static String refusedRow(Batch sent, TargetFailure refusal) {
+        Matcher at = AT_ROW.matcher(String.valueOf(refusal.getMessage()));
+        int row = at.find() ? Integer.parseInt(at.group(1)) : 1;
+        return sent.keys().get(row >= 1 && row <= sent.keys().size() ? row - 1 : 0);
     }
 
     private Outcome shipBackfill(FeedStream s, State st, String origin) {
         String from = st.backfillKey();
         Batch batch;
-        if (st.backfillPending() != null) {
-            batch = read(s, backfillRange(s, from != null, true), from == null ? Tuple.of(st.backfillPending()) : Tuple.of(st.backfillPending(), from), null);
+        String planned = st.backfillPending();
+        if (planned != null) {
+            batch = read(s, backfillRange(s, from != null, true), from == null ? Tuple.of(planned) : Tuple.of(planned, from), null);
         } else {
             batch = read(s, backfillRange(s, from != null, false) + " limit " + s.batchRows(), from == null ? Tuple.tuple() : Tuple.of(from), null);
             if (batch.count() == 0) {
                 return update(s, "backfill_done = true", "backfill_key is not distinct from $3 and backfill_pending is null", from)
                         ? Outcome.IDLE : Outcome.LOST;
             }
-            if (!update(s, "backfill_pending = $4", "backfill_key is not distinct from $3 and backfill_pending is null", from, batch.lastKey())) {
+            planned = batch.lastKey();
+            if (!update(s, "backfill_pending = $4", "backfill_key is not distinct from $3 and backfill_pending is null", from, planned)) {
                 return Outcome.LOST;
             }
         }
         if (batch.count() == 0) {   // the planned rows are gone (retention): move on
-            return update(s, "backfill_key = $3, backfill_pending = null", "backfill_pending = $3", st.backfillPending()) ? Outcome.FULL : Outcome.LOST;
+            return update(s, "backfill_key = $3, backfill_pending = null", "backfill_pending = $3", planned) ? Outcome.FULL : Outcome.LOST;
         }
-        String token = s.name() + ":" + origin + ":" + st.epoch() + ":b:" + md5(from == null ? "" : from);
-        if (!send(s, token, batch)) return Outcome.FAILED;
-        String done = st.backfillPending() != null ? st.backfillPending() : batch.lastKey();
+        String token = s.name() + ":" + origin + ":" + st.epoch() + ":b:" + md5(from == null ? "" : from) + ":" + md5(planned);
+        NotSent no = send(s, st, origin, token, batch.rows());
+        if (no != null) {
+            if (no.refusal() == null) return no.outcome();
+            if (batch.count() == 1) {
+                fail(s, REFUSED_ROW + planned + ": " + message(no.refusal()));
+                return Outcome.FAILED;
+            }
+            String lower = batch.keys().get((int) (batch.count() / 2) - 1);
+            return update(s, "backfill_pending = $4, error = $5, error_at = now()", "backfill_pending = $3", planned, lower,
+                    kept("ClickHouse refuses rows of the backfill up to " + planned + ", now sent up to " + lower + " alone: " + message(no.refusal())))
+                    ? Outcome.IDLE : Outcome.LOST;
+        }
         if (!update(s, "backfill_key = $3, backfill_pending = null, orphans = orphans + $4, error = null, error_at = null", "backfill_pending = $3",
-                done, batch.orphans())) {
+                planned, batch.orphans())) {
             return Outcome.LOST;
         }
         return Outcome.FULL;
     }
 
-    /** Takes or renews the lease of {@code s} by the database's clock; null when another node holds it. */
+    /**
+     * Takes or renews the lease of {@code s} by the database's clock; null when another node holds it. The answer says whether
+     * this node held a live lease before, whether the wait after a changed history is over, and whether both indexes are valid.
+     */
     private State lease(FeedStream s) {
         pool.preparedQuery("insert into feed_streams (stream, epoch) values ($1, $2) on conflict do nothing")
                 .execute(Tuple.of(s.name(), epoch())).await();
         RowSet<Row> rows = pool.preparedQuery("""
+                        with prev as (select holder = $2 and lease_until >= now() as kept from feed_streams where stream = $1)
                         update feed_streams set holder = $2, lease_until = now() + $3::bigint * interval '1 millisecond'
                          where stream = $1 and (holder = $2 or holder is null or lease_until < now())
-                        returning shipped, pending, epoch, origin, backfill_done, backfill_key, backfill_pending""")
-                .execute(Tuple.of(s.name(), nodeId, interval(options.lease()))).await();
+                        returning shipped, pending, epoch, origin, backfill_done, backfill_key, backfill_pending, undo_at, rebuilt,
+                                  coalesce(undo_at + $4::bigint * interval '1 millisecond' <= now(), false) as waited,
+                                  coalesce((select kept from prev), false) as kept,
+                                  (select count(*) from pg_index i join pg_class c on c.oid = i.indexrelid
+                                    where c.relname in ($5, $6) and i.indisvalid) = 2 as indexed""")
+                .execute(Tuple.of(s.name(), nodeId, interval(options.lease()), interval(options.lease().plus(options.timeout())),
+                        s.table() + "_tx", s.table() + "_untxed")).await();
         if (rows.size() == 0) return null;
         Row r = rows.iterator().next();
         return new State(r.getLong("shipped"), r.getLong("pending"), r.getString("epoch"), r.getString("origin"),
-                r.getBoolean("backfill_done"), r.getString("backfill_key"), r.getString("backfill_pending"));
+                r.getBoolean("backfill_done"), r.getString("backfill_key"), r.getString("backfill_pending"), r.getOffsetDateTime("undo_at"),
+                r.getBoolean("waited"), r.getLong("rebuilt"), r.getBoolean("kept"), r.getBoolean("indexed"));
     }
 
-    /** The horizon and the origin, in one statement. */
+    /** The horizon, the origin and when the server started, in one statement. */
     private Where where() {
         Row r = pool.query("""
                         select pg_snapshot_xmin(pg_current_snapshot())::text::bigint as horizon,
                                (select system_identifier from pg_control_system())::text || '/'
-                                 || substr(pg_walfile_name(pg_current_wal_insert_lsn()), 1, 8) as origin""")
+                                 || substr(pg_walfile_name(pg_current_wal_insert_lsn()), 1, 8) as origin,
+                               pg_postmaster_start_time()::text as started""")
                 .execute().await().iterator().next();
-        return new Where(r.getLong("horizon"), r.getString("origin"));
+        return new Where(r.getLong("horizon"), r.getString("origin"), r.getString("started"));
+    }
+
+    /** Whether two origins name one database system: their system identifiers, before the {@code /}, are the same. */
+    private static boolean sameSystem(String a, String b) {
+        return a.substring(0, a.indexOf('/')).equals(b.substring(0, b.indexOf('/')));
     }
 
     /**
@@ -392,14 +572,23 @@ public final class Feed {
         return " where r.tx > $1 and r.tx <= $2 order by r.tx, " + keyColumns(s);
     }
 
+    /** The rows of the one transaction {@code $1}, after the key {@code $2} when {@code from}, in the order of the key. */
+    private static String partRange(FeedStream s, boolean from) {
+        return " where r.tx = $1" + (from ? " and (" + keyColumns(s) + ") > " + typedKey(s, "$2") : "") + " order by " + keyColumns(s);
+    }
+
     private static String backfillRange(FeedStream s, boolean from, boolean upTo) {
         StringBuilder where = new StringBuilder(" where r.tx is null");
         String key = "(" + keyColumns(s) + ")";
-        String typed = "(select " + s.key().stream().map(k -> "k." + k).collect(Collectors.joining(", ")) + " from jsonb_populate_record(null::"
-                + s.table() + ", %s::text::jsonb) k)";
-        if (upTo) where.append(" and ").append(key).append(" <= ").append(typed.formatted("$1"));
-        if (from) where.append(" and ").append(key).append(" > ").append(typed.formatted(upTo ? "$2" : "$1"));
+        if (upTo) where.append(" and ").append(key).append(" <= ").append(typedKey(s, "$1"));
+        if (from) where.append(" and ").append(key).append(" > ").append(typedKey(s, upTo ? "$2" : "$1"));
         return where.append(" order by ").append(keyColumns(s)).toString();
+    }
+
+    /** The key in the JSON text of parameter {@code param} as a row of the key's own types, to compare with the key's columns. */
+    private static String typedKey(FeedStream s, String param) {
+        return "(select " + s.key().stream().map(k -> "k." + k).collect(Collectors.joining(", ")) + " from jsonb_populate_record(null::"
+                + s.table() + ", " + param + "::text::jsonb) k)";
     }
 
     private static String keyColumns(FeedStream s) {
@@ -407,19 +596,22 @@ public final class Feed {
     }
 
     /**
-     * Reads the rows {@code range} selects into one buffer, in a read-only transaction that ends before anything is sent. A cursor
-     * batch ends after the last transaction read whole once the next row would pass {@link #BATCH_BYTES}; a backfill batch after the
-     * last row. A first transaction or row above that bound fails the round.
+     * Reads the rows {@code range} selects into one buffer, in a read-only transaction that ends before anything is sent. With an
+     * {@code end}, a range of the cursor: the batch ends after the last transaction read whole once the next row would pass the
+     * batch's bytes, and a first transaction above them gives a batch that is {@code big} and holds no rows. Without, the batch
+     * ends after the last row that fits; a first row above the bound fails the round.
      */
     private Batch read(FeedStream s, String range, Tuple args, Long end) {
-        boolean backfill = end == null;
-        boolean truncated = false;
+        boolean whole = end != null;
+        boolean more = false, big = false;
         String sql = "select r.tx, " + s.json() + " as line, " + (s.holdBack() == null ? "false" : "(" + s.holdBack() + ")") + " as orphan, "
                 + "json_build_object(" + s.key().stream().map(k -> "'" + k + "', r." + k).collect(Collectors.joining(", ")) + ")::text as key"
                 + " from " + s.table() + " r" + range;
         Buffer rows = Buffer.buffer();
         long count = 0, orphans = 0, hi = 0;
         String lastKey = null;
+        List<Long> txs = new ArrayList<>();
+        List<String> keys = new ArrayList<>();
         // where the last whole transaction ends: the buffer's length, the rows and orphans in it, its tx
         int wholeBytes = 0;
         long wholeCount = 0, wholeOrphans = 0, wholeTx = 0;
@@ -435,24 +627,28 @@ public final class Feed {
                     for (Row r : cursor.read(FETCH).await()) {
                         long rowTx = r.getLong("tx") == null ? 0 : r.getLong("tx");
                         byte[] line = r.getString("line").getBytes(StandardCharsets.UTF_8);
-                        if (!backfill && rowTx != currentTx) {
+                        if (whole && rowTx != currentTx) {
                             wholeBytes = rows.length();
                             wholeCount = count;
                             wholeOrphans = orphans;
                             wholeTx = currentTx;
                             currentTx = rowTx;
+                            txs.add(rowTx);
                         }
-                        if ((long) rows.length() + line.length + 1 > BATCH_BYTES) {
-                            if (backfill ? count == 0 : wholeCount == 0) {
-                                throw new IllegalStateException("one " + (backfill ? "row" : "transaction") + " of " + s.name()
-                                        + " is above the batch's " + BATCH_BYTES + " bytes");
-                            }
-                            if (!backfill) {
+                        if ((long) rows.length() + line.length + 1 > batchBytes) {
+                            more = true;
+                            if (whole && wholeCount == 0) {
+                                big = true;
+                                hi = currentTx;
+                            } else if (whole) {
                                 rows = rows.slice(0, wholeBytes);
                                 count = wholeCount;
                                 orphans = wholeOrphans;
                                 hi = wholeTx;
-                                truncated = true;
+                                txs.removeLast();
+                                keys = new ArrayList<>(keys.subList(0, Math.toIntExact(wholeCount)));
+                            } else if (count == 0) {
+                                throw new IllegalStateException("one row of " + s.name() + " is above the batch's " + batchBytes + " bytes");
                             }
                             break read;
                         }
@@ -460,6 +656,7 @@ public final class Feed {
                         count++;
                         if (Boolean.TRUE.equals(r.getBoolean("orphan"))) orphans++;
                         lastKey = r.getString("key");
+                        keys.add(lastKey);
                     }
                 } while (cursor.hasMore());
                 cursor.close().await();
@@ -471,23 +668,43 @@ public final class Feed {
         } finally {
             conn.close().await();
         }
-        return new Batch(rows, count, backfill ? 0 : truncated ? hi : end, orphans, lastKey);
+        if (big) return new Batch(Buffer.buffer(), 0, hi, 0, null, List.of(hi), List.of(), true, true);
+        return new Batch(rows, count, !whole ? 0 : more ? hi : end, orphans, lastKey, txs, keys, false, more);
     }
 
-    /** Inserts the batch; on failure writes {@code error} and answers false. */
-    private boolean send(FeedStream s, String token, Batch batch) {
+    /**
+     * Inserts {@code rows} under {@code token}, after renewing the lease and reading the origin again: nothing is sent without the
+     * lease, with an origin other than {@code origin}, in an epoch other than the round's {@code st}, or while an undo waits. Null when the rows went. A failure other than a
+     * refusal of the rows is written to {@code error}; a refusal is the caller's to handle.
+     */
+    private NotSent send(FeedStream s, State round, String origin, String token, Buffer rows) {
+        State st = lease(s);
+        if (st == null || st.undoAt() != null || !round.epoch().equals(st.epoch()) || !origin.equals(st.origin())
+                || !origin.equals(where().origin())) {
+            return new NotSent(Outcome.LOST, null);
+        }
         try {
-            target.insert(s.target(), token, batch.rows()).await();
-            return true;
+            target.insert(s.target(), token, rows).await();
+            return null;
         } catch (RuntimeException failed) {
-            fail(s, failed.getMessage() == null ? failed.toString() : failed.getMessage());
-            return false;
+            TargetFailure t = failed instanceof TargetFailure f ? f : failed.getCause() instanceof TargetFailure f ? f : null;
+            if (t != null && t.refused()) return new NotSent(Outcome.FAILED, t);
+            fail(s, message(failed));
+            return new NotSent(Outcome.FAILED, null);
         }
     }
 
+    private static String message(Throwable failed) {
+        return failed.getMessage() == null ? failed.toString() : failed.getMessage();
+    }
+
     private void fail(FeedStream s, String error) {
-        String kept = error.length() > ERROR_MAX ? error.substring(0, ERROR_MAX) : error;
-        update(s, "error = $3, error_at = now()", "true", kept);
+        update(s, "error = $3, error_at = now()", "true", kept(error));
+    }
+
+    /** {@code error} cut to {@link #ERROR_MAX}. */
+    private static String kept(String error) {
+        return error.length() > ERROR_MAX ? error.substring(0, ERROR_MAX) : error;
     }
 
     /**
@@ -501,7 +718,10 @@ public final class Feed {
                 .execute(args).await().rowCount() == 1;
     }
 
-    /** Applies each ClickHouse schema file above the version the target records, in order, and records it. */
+    /**
+     * Applies each ClickHouse schema file above the version the target records, in order, and records it; then sets the time to
+     * live of every table to {@link FeedOptions#historyMaxAge()}, without rewriting a part: once a run of the feed.
+     */
     private void applySchema() {
         int version = target.schemaVersion().await();
         for (int i = version; i < SCHEMA.size(); i++) {
@@ -509,7 +729,14 @@ public final class Feed {
             statements.add("insert into schema_version values (" + (i + 1) + ", now())");
             target.apply(statements).await();
         }
+        target.apply(ttl(options.historyMaxAge())).await();
         schemaApplied = true;
+    }
+
+    /** The statements that make every table of the schema keep a message's rows {@code age} after its arrival, in whole days. */
+    static List<String> ttl(Duration age) {
+        return AGED.stream().map(a -> "alter table " + a.table() + " modify ttl toDateTime(" + a.column() + ") + toIntervalDay(" + age.toDays()
+                + ") settings materialize_ttl_after_modify = 0").toList();
     }
 
     /** The statements of a packaged schema file: separated by a {@code ;} at a line's end, comment lines left out. */
@@ -561,25 +788,37 @@ public final class Feed {
 
     /** Where each stream stands; one read of {@code feed_streams} and one bounded count a stream. Works on every node. */
     public Future<List<FeedStatus>> status() {
-        Promise<List<FeedStatus>> done = Promise.promise();
-        Thread.ofVirtual().name("rail8-feed-status").start(() -> {
-            try {
-                List<FeedStatus> all = new ArrayList<>();
-                for (FeedStream s : streams.values()) all.add(status(s));
-                done.complete(all);
-            } catch (RuntimeException failed) {
-                done.fail(failed);
-            }
+        return onThread("rail8-feed-status", () -> {
+            List<FeedStatus> all = new ArrayList<>();
+            for (FeedStream s : streams.values()) all.add(seen(s).status());
+            return all;
         });
-        return done.future();
     }
+
+    /**
+     * Where the stream named {@code stream} stands, as a reader needs it: one read of {@code feed_streams}, with the database's
+     * origin read in the same statement, and one count bounded by {@link FeedOptions#gapMax()} plus one. Works on every node.
+     */
+    public Future<Gap> gap(String stream) {
+        FeedStream s = stream(stream);
+        return onThread("rail8-feed-gap", () -> {
+            Seen seen = seen(s);
+            FeedStatus st = seen.status();
+            boolean usable = seen.indexed() && st.backfillDone() && st.waiting() <= options.gapMax()
+                    && st.state() != FeedStatus.State.RECOVERING && st.state() != FeedStatus.State.RENUMBERED;
+            return new Gap(st.shipped(), st.waiting(), seen.since(), usable, st.state());
+        });
+    }
+
+    /** A stream's status, the {@code created_at} of its oldest waiting row (null when none waits), and whether its index on tx is valid. */
+    private record Seen(FeedStatus status, Instant since, boolean indexed) {}
 
     /** Whether the index named by the status's third parameter is valid; a scalar subquery, read once a statement. */
     private static final String INDEXED = "coalesce((select i.indisvalid from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname = $3), false)";
 
-    private FeedStatus status(FeedStream s) {
+    private Seen seen(FeedStream s) {
         // until the index on tx is valid, the two reads of the stream's table would scan all of it: they are skipped
-        RowSet<Row> rows = pool.preparedQuery("select f.*, now() as db_now,"
+        RowSet<Row> rows = pool.preparedQuery("select f.*, now() as db_now, " + INDEXED + " as indexed,"
                         + " case when " + INDEXED + " then (select count(*) from (select 1 from " + s.table() + " w where w.tx > f.shipped limit $2) c)"
                         + "   else 0 end as waiting,"
                         + " case when " + INDEXED + " then (select w.created_at from " + s.table() + " w where w.tx > f.shipped order by w.tx limit 1) end as oldest,"
@@ -590,7 +829,8 @@ public final class Feed {
                         + " from feed_streams f where f.stream = $1")
                 .execute(Tuple.of(s.name(), options.gapMax() + 1, s.table() + "_tx")).await();
         if (rows.size() == 0) {
-            return new FeedStatus(s.name(), FeedStatus.State.BEHIND, 0, 0, Duration.ZERO, false, 0, 0, null, null, null, "not started yet", null);
+            return new Seen(new FeedStatus(s.name(), FeedStatus.State.BEHIND, 0, 0, Duration.ZERO, false, 0, 0, null, null, null, "not started yet", null),
+                    null, false);
         }
         Row r = rows.iterator().next();
         OffsetDateTime now = r.getOffsetDateTime("db_now");
@@ -601,9 +841,10 @@ public final class Feed {
         String originNow = r.getString("origin_now");
         FeedStatus.State state;
         Long blockedBy = null;
-        if (origin != null && !origin.equals(originNow)) {
-            boolean sameSystem = origin.substring(0, origin.indexOf('/')).equals(originNow.substring(0, originNow.indexOf('/')));
-            state = sameSystem || r.getLong("horizon") > shipped ? FeedStatus.State.RECOVERING : FeedStatus.State.RENUMBERED;
+        if (r.getOffsetDateTime("undo_at") != null) {
+            state = FeedStatus.State.RECOVERING;
+        } else if (origin != null && !origin.equals(originNow)) {
+            state = sameSystem(origin, originNow) || r.getLong("horizon") > shipped ? FeedStatus.State.RECOVERING : FeedStatus.State.RENUMBERED;
         } else if (r.getString("error") != null) {
             state = FeedStatus.State.DOWN;
         } else if (lag.compareTo(options.lagWarn()) > 0) {
@@ -614,9 +855,158 @@ public final class Feed {
         }
         OffsetDateTime shippedAt = r.getOffsetDateTime("shipped_at");
         OffsetDateTime errorAt = r.getOffsetDateTime("error_at");
-        return new FeedStatus(s.name(), state, shipped, r.getLong("waiting"), lag, r.getBoolean("backfill_done"), r.getLong("dropped"),
+        FeedStatus status = new FeedStatus(s.name(), state, shipped, r.getLong("waiting"), lag, r.getBoolean("backfill_done"), r.getLong("dropped"),
                 r.getLong("orphans"), r.getString("holder"), shippedAt == null ? null : shippedAt.toInstant(), blockedBy, r.getString("error"),
                 errorAt == null ? null : errorAt.toInstant());
+        return new Seen(status, oldest == null ? null : oldest.toInstant(), r.getBoolean("indexed"));
+    }
+
+    // --- the operator's calls
+
+    /**
+     * The audit row of an operator's call, in the statement of its change: a CTE {@code a} over the changed rows {@code f}, which
+     * return {@code stream}; {@code detail} adds to the detail's {@code stream}, {@code call} and {@code remote}; {@code $p} on are
+     * the actor's name, remote, user, way in and credential ({@link #actor}).
+     */
+    private static String audit(String call, String detail, int p) {
+        return "a as (insert into audit (at, actor, action, subject, detail, user_id, via, credential)"
+                + " select now(), $" + p + ", 'feed.repair', 'feed/' || f.stream, jsonb_build_object('stream', f.stream, 'call', '" + call + "'"
+                + detail + ", 'remote', $" + (p + 1) + "::text), $" + (p + 2) + ", $" + (p + 3) + ", $" + (p + 4) + " from f)";
+    }
+
+    /** {@code args} with the actor's name, remote, user, way in and credential added, as {@link #audit} reads them. */
+    private static Tuple actor(Tuple args, Actor by) {
+        return args.addValue(by.name()).addValue(by.remote()).addValue(by.userOrNull()).addValue(by.via()).addValue(by.credential().orElse(null));
+    }
+
+    /**
+     * Ships every row Postgres holds of the stream named {@code stream} again: {@code shipped} 0, no planned range, the backfill from
+     * its start, a new epoch. ClickHouse keeps what it holds, so {@code rebuilt} keeps the end of what had been shipped, and the
+     * check of ClickHouse's largest {@code tx} does not take those rows for a restore; it returns to 0 once {@code shipped} passes
+     * it again. Audited as {@code feed.repair} by {@code by}, in the same statement. Refused with {@link IllegalStateException} while
+     * the stream has not started, is {@code RECOVERING} or {@code RENUMBERED}.
+     */
+    public Future<Void> rebuild(String stream, Actor by) {
+        FeedStream s = stream(stream);
+        return onThread("rail8-feed-rebuild", () -> {
+            long n = pool.preparedQuery("with f as (update feed_streams set shipped = 0, pending = null, backfill_done = false, backfill_key = null,"
+                            + " backfill_pending = null, epoch = $2, rebuilt = greatest(rebuilt, coalesce(pending, shipped)), error = null, error_at = null"
+                            + " where stream = $1 and undo_at is null and origin = " + ORIGIN + " returning stream), "
+                            + audit("rebuild", "", 3) + " select count(*) from f")
+                    .execute(actor(Tuple.of(s.name(), epoch()), by)).await().iterator().next().getLong(0);
+            if (n != 1) throw new IllegalStateException("the stream " + s.name() + " has not started, or its history changed: it cannot be rebuilt now");
+            LOG.log(System.Logger.Level.WARNING, "feed stream " + s.name() + " is rebuilt: every row Postgres holds ships again");
+            return null;
+        });
+    }
+
+    /** The database's origin, as an SQL expression. */
+    private static final String ORIGIN = "((select system_identifier from pg_control_system())::text || '/'"
+            + " || substr(pg_walfile_name(pg_current_wal_insert_lsn()), 1, 8))";
+
+    /**
+     * After a restore into a new cluster ({@code RENUMBERED}): sets {@code tx} to 0 in every ClickHouse table the stream fills, so
+     * readers keep seeing those rows below {@code shipped}; then, in one transaction under a lock timeout of {@link #RENUMBER_LOCK},
+     * drops and adds the stream table's {@code tx} column with its default, which rewrites no row and leaves every row's {@code tx}
+     * null, starts the stream from 0 with the backfill from its start, a new epoch and the database's origin, and audits the call as
+     * {@code feed.repair} by {@code by}. Everything ships once more. Refused with {@link IllegalStateException} in every other state.
+     */
+    public Future<Void> renumber(String stream, Actor by) {
+        FeedStream s = stream(stream);
+        return onThread("rail8-feed-renumber", () -> {
+            RowSet<Row> rows = pool.preparedQuery("select origin, shipped, " + ORIGIN + " as origin_now,"
+                    + " pg_snapshot_xmin(pg_current_snapshot())::text::bigint as horizon from feed_streams where stream = $1").execute(Tuple.of(s.name())).await();
+            Row r = rows.size() == 0 ? null : rows.iterator().next();
+            String origin = r == null ? null : r.getString("origin");
+            if (origin == null || origin.equals(r.getString("origin_now")) || sameSystem(origin, r.getString("origin_now"))
+                    || r.getLong("horizon") > r.getLong("shipped")) {
+                throw new IllegalStateException("the stream " + s.name() + " is not RENUMBERED: nothing to renumber");
+            }
+            target.apply(s.renumber()).await();
+            SqlConnection conn = pool.getConnection().await();
+            try {
+                Transaction tx = conn.begin().await();
+                try {
+                    conn.query("set local lock_timeout = '" + RENUMBER_LOCK.toMillis() + "ms'").execute().await();
+                    conn.query("alter table " + s.table() + " drop column tx").execute().await();
+                    conn.query("alter table " + s.table() + " add column tx bigint").execute().await();
+                    conn.query("alter table " + s.table() + " alter column tx set default (pg_current_xact_id()::text::bigint)").execute().await();
+                    long n = conn.preparedQuery("with f as (update feed_streams set shipped = 0, pending = null, backfill_done = false, backfill_key = null,"
+                                    + " backfill_pending = null, epoch = $2, origin = " + ORIGIN + ", undo_at = null, rebuilt = 0, error = null, error_at = null"
+                                    + " where stream = $1 and origin = $3 returning stream), " + audit("renumber", "", 4) + " select count(*) from f")
+                            .execute(actor(Tuple.of(s.name(), epoch(), origin), by)).await().iterator().next().getLong(0);
+                    if (n != 1) throw new IllegalStateException("the stream " + s.name() + " changed while it was renumbered: try again");
+                    tx.commit().await();
+                } catch (RuntimeException failed) {
+                    tx.rollback().otherwiseEmpty().await();
+                    throw failed;
+                }
+            } finally {
+                conn.close().await();
+            }
+            LOG.log(System.Logger.Level.WARNING, "feed stream " + s.name() + " is renumbered: every row Postgres holds ships again");
+            return null;
+        });
+    }
+
+    /**
+     * Moves past the one transaction, or the one row of the backfill, that ClickHouse refuses and {@code error} names: {@code shipped}
+     * (or the backfill's place) moves past it, and its rows are added to {@code dropped}; audited as {@code feed.repair} by
+     * {@code by}, with the rows, in the same statement. Refused with {@link IllegalStateException} when the stream does not stand
+     * at such a refusal.
+     */
+    public Future<Void> skip(String stream, Actor by) {
+        FeedStream s = stream(stream);
+        return onThread("rail8-feed-skip", () -> {
+            RowSet<Row> at = pool.preparedQuery("select shipped, pending from feed_streams where stream = $1 and starts_with(error, $2)")
+                    .execute(Tuple.of(s.name(), REFUSED_TX)).await();
+            Row r = at.size() == 0 ? null : at.iterator().next();
+            if (r != null && r.getLong("pending") != null) {
+                // the rows of the planned range, on the index over tx: all of them are of the one transaction it ends with
+                long n = pool.preparedQuery("with n as (select count(*) as rows, min(r.tx) as low from " + s.table() + " r where r.tx > $3 and r.tx <= $4),"
+                                + " f as (update feed_streams set shipped = $4, pending = null, shipped_at = now(), dropped = dropped + (select rows from n),"
+                                + "   error = null, error_at = null"
+                                + "   where stream = $1 and shipped = $3 and pending = $4 and starts_with(error, $2) and (select low from n) = $4 returning stream), "
+                                + audit("skip", ", 'rows', (select rows from n)", 5) + " select count(*) from f")
+                        .execute(actor(Tuple.of(s.name(), REFUSED_TX, r.getLong("shipped"), r.getLong("pending")), by)).await().iterator().next().getLong(0);
+                if (n == 1) {
+                    LOG.log(System.Logger.Level.WARNING, "feed stream " + s.name() + ": transaction " + r.getLong("pending") + " ClickHouse refused is skipped");
+                    return null;
+                }
+            }
+            long n = pool.preparedQuery("with f as (update feed_streams set backfill_key = backfill_pending, backfill_pending = null, dropped = dropped + 1,"
+                            + " error = null, error_at = null where stream = $1 and backfill_pending is not null and starts_with(error, $2) returning stream), "
+                            + audit("skip", ", 'rows', 1", 3) + " select count(*) from f")
+                    .execute(actor(Tuple.of(s.name(), REFUSED_ROW), by)).await().iterator().next().getLong(0);
+            if (n != 1) throw new IllegalStateException("the stream " + s.name() + " does not stand at a transaction or a row ClickHouse refuses");
+            LOG.log(System.Logger.Level.WARNING, "feed stream " + s.name() + ": a row of the backfill ClickHouse refused is skipped");
+            return null;
+        });
+    }
+
+    /** Whether this feed has a stream named {@code name}. */
+    public boolean has(String name) {
+        return streams.containsKey(name);
+    }
+
+    /** The stream named {@code name}; {@link NoSuchElementException} when there is none. */
+    private FeedStream stream(String name) {
+        FeedStream s = streams.get(name);
+        if (s == null) throw new NoSuchElementException("no feed stream " + name);
+        return s;
+    }
+
+    /** Runs {@code work} on a virtual thread of its own, which may block; its result or its failure completes the future. */
+    private static <T> Future<T> onThread(String name, Callable<T> work) {
+        Promise<T> done = Promise.promise();
+        Thread.ofVirtual().name(name).start(() -> {
+            try {
+                done.complete(work.call());
+            } catch (Exception failed) {
+                done.fail(failed);
+            }
+        });
+        return done.future();
     }
 
     // --- helpers

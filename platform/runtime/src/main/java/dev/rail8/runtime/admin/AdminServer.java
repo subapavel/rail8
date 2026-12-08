@@ -809,6 +809,9 @@ public final class AdminServer {
             admin.get("/admin/modules", Action.DEPLOYMENT_READ, (c, who) -> listed(modules));
             admin.get("/admin/git", Action.GIT_READ, (c, who) -> git());
             admin.get("/admin/feed", Action.MESSAGE_READ, (c, who) -> feedStatus());
+            for (String call : List.of("rebuild", "renumber", "skip")) {
+                admin.post("/admin/feed/:stream/" + call, Action.FEED_REPAIR, (c, who) -> feedRepair(c, who, call));
+            }
             admin.get("/admin/messages", Action.MESSAGE_READ, (c, who) -> search(c));
             admin.get("/admin/message-status-counts", Action.MESSAGE_READ, (c, who) -> statusCounts(c));
             admin.get("/admin/messages/:id", Action.MESSAGE_READ, (c, who) -> timeline(c));
@@ -1250,6 +1253,30 @@ public final class AdminServer {
                     .put("blockedByPid", s.blockedByPid()).put("failing", s.error() != null));
         }
         return answer;
+    }
+
+    /**
+     * {@code POST /admin/feed/{stream}/rebuild}, {@code /renumber} and {@code /skip}: the operator's repair of a stream, audited as
+     * {@code feed.repair} in the transaction that makes it; 200 {@code {stream, call}} once it is done, 404 for a stream the feed
+     * does not have (every stream while the node has no ClickHouse), 409 when the stream does not stand where the call applies.
+     */
+    private Reply feedRepair(RoutingContext ctx, Caller who, String call) {
+        String stream = ctx.pathParam("stream");
+        Feed f = feed.orElse(null);
+        if (f == null || !f.has(stream)) {
+            return Json.of(404, error(RefusalCode.NO_FEED_STREAM, "no feed stream " + stream, Map.of("stream", stream)));
+        }
+        Actor by = who.acting(Action.FEED_REPAIR, PackageRef.ANY, remote(ctx));
+        try {
+            switch (call) {
+                case "rebuild" -> f.rebuild(stream, by).await();
+                case "renumber" -> f.renumber(stream, by).await();
+                default -> f.skip(stream, by).await();
+            }
+        } catch (IllegalStateException elsewhere) {
+            return Json.of(409, error(RefusalCode.FEED_STATE, elsewhere.getMessage(), Map.of("stream", stream, "call", call)));
+        }
+        return Json.of(200, new JsonObject().put("stream", stream).put("call", call));
     }
 
     /** {@code GET /admin/feed}: where each stream of the feed stands, under {@code items}. */

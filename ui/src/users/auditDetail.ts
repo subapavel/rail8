@@ -79,6 +79,11 @@ export function auditDetail(words: Texts, row: Pick<AuditRow, 'action' | 'detail
     case 'work.discard':
       if (text(d.messageId) !== undefined && flow !== undefined) say('audit.detail.messageOfFlow', { id: text(d.messageId)!, flow: flowWords(words, flow) });
       break;
+    case 'feed.repair':
+      if (d.call === 'rebuild') say('audit.detail.feedRebuild');
+      else if (d.call === 'renumber') say('audit.detail.feedRenumber');
+      else if (d.call === 'skip' && count(d.rows) !== undefined) say('audit.detail.feedSkip', { rows: count(d.rows)! });
+      break;
     case 'deploy':
       if (d.outcome === 'deployed') {
         if (text(d.package) !== undefined && text(d.version) !== undefined) say('audit.detail.deployed', { name: text(d.package)!, version: text(d.version)! });

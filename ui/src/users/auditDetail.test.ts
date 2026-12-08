@@ -95,6 +95,17 @@ describe('what an audit row records besides, in sentences', () => {
   });
 });
 
+describe('the repairs of the feed', () => {
+  test('names the stream by its title and says what the repair did, never a transaction or a key', () => {
+    expect(auditActionName(en, 'feed.repair')).toBe('Repaired the message history');
+    expect(auditSubject(en, 'feed/history')).toBe('Message history');
+    expect(detail('feed.repair', { stream: 'history', call: 'rebuild', remote: '10.0.4.7' })).toBe('Everything the database holds is sent to ClickHouse again. From 10.0.4.7.');
+    expect(detail('feed.repair', { stream: 'history', call: 'renumber' })).toBe('Renumbered after a restore into a new cluster: everything is sent to ClickHouse again.');
+    expect(detail('feed.repair', { stream: 'history', call: 'skip', rows: 2 })).toBe('2 rows ClickHouse refused are left out of the history for good.');
+    expect(detail('feed.repair', { stream: 'history', call: 'skip', rows: 1 })).toBe('1 row ClickHouse refused is left out of the history for good.');
+  });
+});
+
 describe('the subjects of the queue and the secret store', () => {
   test('names held or lost work by its message, and the secret store in words', () => {
     expect(auditSubject(en, 'work/991', { messageId: 'm-7f3a' })).toBe('Message m-7f3a');

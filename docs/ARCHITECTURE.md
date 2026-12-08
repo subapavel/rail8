@@ -379,8 +379,21 @@ node that holds the body (see part 6).
   ClickHouse deduplicates on, so a range sent again after a crash lands once. A row whose message's
   arrival row is not yet visible waits up to 60 s; one shipped without it counts in `orphans`. A
   failed insert retries the same range after a back-off from 1 s doubling to 60 s. Rows from before
-  the feed are shipped once, in key order. The feed keeps the system identifier and timeline it ships
-  from and stops shipping when they change (state `RECOVERING` or `RENUMBERED`). It is on when
+  the feed are shipped once, in key order. A transaction above 64 MiB goes in several inserts, each
+  under its own token. When ClickHouse refuses the rows themselves (not a password or a missing table),
+  the feed halves the range down to one transaction, or one row of the backfill, and `error` names it;
+  `POST /admin/feed/{stream}/skip` drops those rows from ClickHouse's history for good and counts them
+  in `dropped`, as retention does with rows it deletes before they ship. The feed keeps the system
+  identifier and timeline it ships from. When they change (a promoted standby, a restore to a point in
+  time; state `RECOVERING`) it waits until every insert begun before the change has landed, removes
+  from ClickHouse the rows above what it had shipped (`alter table … delete`; what it had shipped before
+  a rebuild stays, as Postgres may no longer hold it), and ships again from there
+  under a new epoch; a newly taken lease also checks that no transaction id in ClickHouse is above what
+  the feed knows it shipped. A restore into a new cluster whose transaction ids are behind (state
+  `RENUMBERED`) waits for `POST /admin/feed/{stream}/renumber`, which sets the `tx` of every row in
+  ClickHouse to 0 and ships every row Postgres holds again; `POST /admin/feed/{stream}/rebuild` ships
+  every row again. A reader merges ClickHouse's rows at or below `shipped` with Postgres's rows above
+  it only when the stream says that is exact: not during the backfill, a recovery, or with more than 200,000 rows waiting. It is on when
   `RAIL8_CLICKHOUSE_URL` names a server and database (`http://clickhouse:8123/rail8`), with
   `RAIL8_CLICKHOUSE_USER`, `RAIL8_CLICKHOUSE_PASSWORD` and, for https, `RAIL8_CLICKHOUSE_SSL_ROOT_CERT`;
   `RAIL8_FEED_INTERVAL` (200 ms), `RAIL8_FEED_TIMEOUT` (30 s) and `RAIL8_FEED_LAG_WARN` (1 min) tune
@@ -390,8 +403,8 @@ node that holds the body (see part 6).
   and one more for its two indexes on `messages`, which the holder builds concurrently before it ships:
   `messages_tx` over `tx` and `messages_untxed` over the key of the rows without `tx`. Until
   `messages_tx` is valid the stream ships nothing and its status counts nothing waiting. The node creates the tables in ClickHouse
-  (`message_rows`, and the per-message `message_arrivals` and `message_attempts` its views fill, kept 31
-  days). `/health` shows each stream under `feed` without turning 503; `GET /admin/feed` shows more.
+  (`message_rows`, and the per-message `message_arrivals` and `message_attempts` its views fill) and
+  keeps their rows `RAIL8_HISTORY_MAX_AGE` (31 days; never shorter than `RAIL8_RETENTION_MAX_AGE`). `/health` shows each stream under `feed` without turning 503; `GET /admin/feed` shows more.
   Kafka is not used: a flow asking for a Kafka queue is refused.
 
 ### Retention
@@ -1767,6 +1780,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET`, `POST /admin/modules/{module}/{path}` | the admin services of the node's modules (part 5) |
 | `GET /admin/git` | the node's last check of its git credentials: `credentials`, `repository`, `reason` (the formatter's text) and `checkedAt`, each null before the first (part 4) |
 | `GET /admin/feed` | where each stream of the feed of message history to ClickHouse stands: `state` (`OK`, `BEHIND`, `DOWN`, `RECOVERING`, `RENUMBERED`, or `OFF` without ClickHouse), `shipped`, `waiting`, `lagSeconds`, `backfillDone`, `dropped`, `orphans`, `holder`, `shippedAt`, `blockedByPid`, `error`, `errorAt` |
+| `POST /admin/feed/{stream}/rebuild`, `/renumber`, `/skip` | the repairs of a stream of the feed (action `feed.repair`): ship every row again, start over after a restore into a new cluster, drop the rows ClickHouse refuses; 404 `no-feed-stream`, 409 `feed-state` when the stream does not stand where the call needs it |
 | `POST /admin/sessions`; `GET /admin/me`, `POST /admin/me/password`, `POST /admin/me/logout` | the login; who the caller is and every action it may do, its own password change, its logout |
 | `GET /admin/users`, `GET /admin/users/{name}`, `POST /admin/users` | the users with their roles, who granted each, their block, live sessions and tokens; a new user |
 | `POST /admin/users/{name}/roles`, `/block`, `/unblock`, `/password-reset`, `/sessions/end` | roles changed by difference, a block, a reset to a first password, the end of every session of a user |

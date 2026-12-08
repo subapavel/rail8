@@ -1,5 +1,6 @@
 package dev.rail8.runtime.feed;
 
+import dev.rail8.core.audit.Actor;
 import dev.rail8.runtime.db.Migrations;
 import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeTimer;
@@ -28,7 +29,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +44,7 @@ import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -118,7 +126,7 @@ class FeedContractIT {
 
     static FeedStream history(int batchRows) {
         FeedStream h = Feed.HISTORY;
-        return new FeedStream(h.name(), h.table(), h.json(), h.key(), h.holdBack(), h.target(), batchRows);
+        return new FeedStream(h.name(), h.table(), h.json(), h.key(), h.holdBack(), h.target(), h.undo(), h.renumber(), batchRows);
     }
 
     /** Runs rounds until one finds nothing more to ship; fails when that takes more than 1 000. */
@@ -168,6 +176,41 @@ class FeedContractIT {
 
     List<String> shippedRows() {
         return target.rows("message_rows").stream().map(r -> r.getString("id") + "/" + r.getInteger("step") + "/" + r.getInteger("attempt")).toList();
+    }
+
+    static final Actor OPS = new Actor("ops", OptionalLong.of(7), "token", Optional.of("tok-1"), "203.0.113.9");
+
+    long txOf(String id) {
+        return one("select max(tx) from messages where id = '" + id + "'");
+    }
+
+    /** This database's origin with another timeline: as if the feed's row was written before a promotion. */
+    String otherTimeline() {
+        return db.query("select (select system_identifier from pg_control_system())::text || '/00000009'").execute().await().iterator().next().getString(0);
+    }
+
+    /** As if the lease, the insert's time-out and more had passed since the history changed. */
+    void passTheWait() {
+        db.query("update feed_streams set undo_at = undo_at - interval '1 day' where undo_at is not null").execute().await();
+    }
+
+    /** As if the holder's lease ran out: the next round takes it anew. */
+    void loseTheLease() {
+        db.query("update feed_streams set lease_until = now() - interval '1 second'").execute().await();
+    }
+
+    /** Where each row of messages lies, by its key: a rewritten row moves. */
+    List<String> places() {
+        return db.query("select id || '/' || step || '@' || ctid::text from messages order by id, step").execute().await().stream().map(r -> r.getString(0)).toList();
+    }
+
+    /** The last audit row: its actor, action, subject and call. */
+    List<String> audit() {
+        Row a = db.query("select actor, action, subject, detail->>'call' as call, detail->>'stream' as stream, user_id, via, credential, detail->>'remote' as remote"
+                + " from audit order by id desc limit 1").execute().await().iterator().next();
+        assertEquals(List.of("history", 7L, "token", "tok-1", "203.0.113.9"),
+                List.of(a.getString("stream"), a.getLong("user_id"), a.getString("via"), a.getString("credential"), a.getString("remote")));
+        return List.of(a.getString("actor"), a.getString("action"), a.getString("subject"), a.getString("call"));
     }
 
     static void until(BooleanSupplier condition, String what) {
@@ -280,7 +323,7 @@ class FeedContractIT {
     @Test
     void twoFeedsOnOneStreamLoseNothingAndShipEachRowOnce() throws Exception {
         FeedOptions instant = new FeedOptions(OPTIONS.interval(), Duration.ofMillis(1), OPTIONS.timeout(), OPTIONS.lagWarn(), OPTIONS.gapMax(),
-                OPTIONS.catchUp());
+                OPTIONS.catchUp(), OPTIONS.historyMaxAge());
         Feed a = feed("node-a", Feed.HISTORY, instant);
         Feed b = feed("node-b", Feed.HISTORY, instant);
         message(db, "m1");
@@ -364,7 +407,7 @@ class FeedContractIT {
     @Test
     void aStreamThatIsBehindShipsAtItsCatchUpRate() {
         for (String id : List.of("m1", "m2", "m3", "m4")) message(db, id);   // four transactions of two rows
-        FeedOptions slow = new FeedOptions(OPTIONS.interval(), OPTIONS.lease(), OPTIONS.timeout(), OPTIONS.lagWarn(), OPTIONS.gapMax(), 4);
+        FeedOptions slow = new FeedOptions(OPTIONS.interval(), OPTIONS.lease(), OPTIONS.timeout(), OPTIONS.lagWarn(), OPTIONS.gapMax(), 4, OPTIONS.historyMaxAge());
         Feed feed = feed("node-a", history(2), slow);
         started.add(feed);
         target.mode(FakeFeedTarget.Mode.HANG);
@@ -471,27 +514,483 @@ class FeedContractIT {
         assertEquals(List.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1"), shippedRows());
     }
 
+    /**
+     * A changed timeline (a promoted standby, a restore to a point in time) starts the stream again: RECOVERING with a new epoch
+     * and nothing sent while the wait runs; after it the undo removes from ClickHouse every row above {@code shipped}, and the
+     * rows Postgres holds above it ship again under tokens of the new history.
+     */
     @Test
-    void aChangedHistoryStopsTheStream() {
+    void aChangedTimelineRunsTheUndoDrawsANewEpochAndShipsAgain() {
         message(db, "m1");
         Feed feed = feed();
         drain(feed);
-        String origin = stream().getString("origin");
-        String system = origin.substring(0, origin.indexOf('/'));
-        db.preparedQuery("update feed_streams set origin = $1").execute(Tuple.of(system + "/00000009")).await();
-        message(db, "m2");
-        assertEquals(Feed.Outcome.FAILED, feed.round("history"));
-        assertEquals(1, target.inserts().size(), "nothing ships after a changed timeline");
-        FeedStatus recovering = feed.status().await().getFirst();
-        assertEquals(FeedStatus.State.RECOVERING, recovering.state());
-        assertTrue(recovering.error().contains("history changed"), recovering.error());
+        long kept = stream().getLong("shipped");
+        message(db, "lost");
+        drain(feed);
+        List<String> before = target.inserts().stream().map(FakeFeedTarget.Insert::token).toList();
+        // the standby never saw "lost": its feed_streams says shipped up to m1, under the timeline it then wrote
+        db.query("delete from messages where id = 'lost'").execute().await();
+        db.preparedQuery("update feed_streams set shipped = $1, origin = $2").execute(Tuple.of(kept, otherTimeline())).await();
+        String epoch = stream().getString("epoch");
 
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"));
+        FeedStatus recovering = feed.status().await().getFirst();
+        assertEquals(FeedStatus.State.RECOVERING, recovering.state(), recovering.toString());
+        assertTrue(recovering.error().contains("history changed"), recovering.error());
+        assertNotEquals(epoch, stream().getString("epoch"), "a new epoch");
+        assertFalse(feed.gap("history").await().usable(), "readers do not use the gap while it recovers");
+        message(db, "m2");
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"), "the wait is not over");
+        assertEquals(before.size(), target.inserts().size(), "nothing is sent during the wait");
+        assertEquals(List.of(), target.mutations());
+
+        passTheWait();
+        assertEquals(Feed.Outcome.FULL, feed.round("history"), "the undo, and the rows above shipped wait to ship again");
+        assertEquals(List.of("alter table message_rows delete where tx > " + kept), target.mutations(),
+                "the rows above shipped are removed; the fake fills no view, so only message_rows held any");
+        assertNull(stream().getValue("undo_at"));
+        assertNull(stream().getString("error"));
+        drain(feed);
+        assertEquals(List.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1"), shippedRows());
+        String now = stream().getString("epoch");
+        assertTrue(target.inserts().getLast().token().contains(":" + now + ":"), "the new history's token carries its epoch");
+        assertFalse(before.contains(target.inserts().getLast().token()), "no token of the earlier history");
+        assertEquals(FeedStatus.State.OK, feed.status().await().getFirst().state());
+    }
+
+    /** A send that left before the history changed and lands during the wait is removed by the undo, and its rows ship again. */
+    @Test
+    void aSendBegunBeforeAChangeLandsInsideTheWaitAndIsRemovedByTheUndo() throws Exception {
+        Feed feed = feed();
+        drain(feed);                               // the indexes and the schema
+        message(db, "m1");
+        target.mode(FakeFeedTarget.Mode.HANG);
+        CompletableFuture<Feed.Outcome> first = new CompletableFuture<>();
+        Thread.ofVirtual().start(() -> first.complete(feed.round("history")));
+        until(() -> target.hanging() == 1, "the send passed its checks and hangs");
+        db.preparedQuery("update feed_streams set origin = $1").execute(Tuple.of(otherTimeline())).await();
+        target.mode(FakeFeedTarget.Mode.OK);
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"), "the change is seen: the wait starts");
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"), "the wait holds");
+        assertEquals(0, target.mutations().size(), "no undo before the wait has passed");
+        target.releaseHung(true);                  // the earlier send lands now
+        assertEquals(Feed.Outcome.LOST, first.get(BOUND.toSeconds(), TimeUnit.SECONDS), "its confirm finds the plan gone");
+        assertEquals(List.of("m1/0/1", "m1/1/1"), shippedRows());
+        assertEquals(0, stream().getLong("shipped"));
+        passTheWait();
+        drain(feed);
+        assertEquals(List.of("m1/0/1", "m1/1/1"), shippedRows(), "removed by the undo, then shipped once again");
+        assertEquals(1, target.mutations().size());
+    }
+
+    /** A move that keeps the counter (another system identifier, its horizon above {@code shipped}) recovers with no operator. */
+    @Test
+    void aMoveThatKeepsTheCounterNeedsNoOperator() {
+        message(db, "m1");
+        Feed feed = feed();
+        drain(feed);
+        db.query("update feed_streams set origin = '1/00000001', shipped = 1").execute().await();
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"));
+        assertEquals(FeedStatus.State.RECOVERING, feed.status().await().getFirst().state());
+        passTheWait();
+        drain(feed);
+        assertEquals(List.of("m1/0/1", "m1/1/1"), shippedRows(), "the rows above 1 were removed and shipped again");
+        assertEquals(FeedStatus.State.OK, feed.status().await().getFirst().state());
+    }
+
+    /**
+     * A restore into a new cluster whose counter is behind {@code shipped} stops the stream RENUMBERED, the gap not usable, until
+     * {@code renumber}: ClickHouse's rows keep showing with {@code tx} 0, no row of {@code messages} is rewritten, and every row
+     * ships once more by the backfill while new rows ship by the cursor.
+     */
+    @Test
+    void aRestoreIntoANewClusterIsRenumberedAndRenumberRewritesNoRow() {
+        message(db, "m1");
+        message(db, "m2");
+        Feed feed = feed();
+        drain(feed);
+        List<String> places = places();
         db.query("update feed_streams set origin = '1/00000001', shipped = 4611686018427387904").execute().await();
         assertEquals(Feed.Outcome.FAILED, feed.round("history"));
-        assertEquals(FeedStatus.State.RENUMBERED, feed.status().await().getFirst().state(), "another system, its counter behind shipped");
-        db.query("update feed_streams set shipped = 1").execute().await();
-        assertEquals(FeedStatus.State.RECOVERING, feed.status().await().getFirst().state(), "another system, its counter past shipped");
-        assertEquals(1, target.inserts().size());
+        FeedStatus renumbered = feed.status().await().getFirst();
+        assertEquals(FeedStatus.State.RENUMBERED, renumbered.state());
+        assertTrue(renumbered.error().contains("POST /admin/feed/history/renumber"), renumbered.error());
+        assertFalse(feed.gap("history").await().usable());
+        assertThrows(IllegalStateException.class, () -> feed.rebuild("history", OPS).await(), "a rebuild is not the way out");
+
+        feed.renumber("history", OPS).await();
+        assertEquals(places, places(), "no row moved: none was rewritten");
+        assertEquals(0, one("select count(*) from messages where tx is not null"));
+        assertEquals(List.of(0L, 0L, 0L, 0L), target.rows("message_rows").stream().map(r -> r.getLong("tx")).toList(), "still below shipped");
+        assertEquals(List.of("alter table message_rows update tx = 0 where tx > 0"), target.mutations());
+        Row after = stream();
+        assertEquals(0, after.getLong("shipped"));
+        assertFalse(after.getBoolean("backfill_done"));
+        assertEquals(List.of("ops", "feed.repair", "feed/history", "renumber"), audit());
+        assertThrows(IllegalStateException.class, () -> feed.renumber("history", OPS).await(), "renumbered once");
+
+        message(db, "m3");
+        drain(feed);
+        assertEquals(1, one("select count(*) from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname = 'messages_tx' and i.indisvalid"));
+        assertEquals(Set.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1", "m3/0/1", "m3/1/1"), new HashSet<>(shippedRows()));
+        assertEquals(10, shippedRows().size(), "m1 and m2 once more beside their copies, m3 once");
+        assertTrue(feed.gap("history").await().usable());
+    }
+
+    /**
+     * A restore that keeps the origin is seen by ClickHouse's largest {@code tx} once the lease is newly taken: above what was
+     * shipped, the stream recovers and the undo removes the rows Postgres no longer holds. While the lease is kept nothing is asked.
+     */
+    @Test
+    void aRestoreThatKeepsTheOriginIsSeenWhenTheLeaseIsNewlyTaken() {
+        message(db, "m1");
+        Feed feed = feed();
+        drain(feed);
+        long kept = stream().getLong("shipped");
+        message(db, "lost");
+        drain(feed);
+        db.query("delete from messages where id = 'lost'").execute().await();
+        db.preparedQuery("update feed_streams set shipped = $1").execute(Tuple.of(kept)).await();
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"));
+        assertNull(stream().getValue("undo_at"), "the lease was kept: ClickHouse is not asked again");
+
+        loseTheLease();
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"));
+        FeedStatus recovering = feed.status().await().getFirst();
+        assertEquals(FeedStatus.State.RECOVERING, recovering.state());
+        assertTrue(recovering.error().contains("ClickHouse holds transaction"), recovering.error());
+        passTheWait();
+        drain(feed);
+        assertEquals(List.of("m1/0/1", "m1/1/1"), shippedRows());
+    }
+
+    /**
+     * A rebuild ships every row again; ClickHouse keeps holding the rows shipped before, so the check of its largest {@code tx} on
+     * a newly taken lease must not take them for a restore: every row stays, and {@code rebuilt} returns to 0 once shipped passes it.
+     */
+    @Test
+    void aRebuildShipsEverythingAgainAndANewlyTakenLeaseKeepsEveryRow() {
+        message(db, "m1");
+        message(db, "m2");
+        Feed feed = feed("node-a", history(2), OPTIONS);
+        drain(feed);
+        long end = stream().getLong("shipped");
+        feed.rebuild("history", OPS).await();
+        assertEquals(List.of(0L, end), List.of(stream().getLong("shipped"), stream().getLong("rebuilt")));
+        assertEquals(List.of("ops", "feed.repair", "feed/history", "rebuild"), audit());
+        loseTheLease();
+        assertEquals(Feed.Outcome.FULL, feed.round("history"), "m1 ships again");
+        assertNull(stream().getValue("undo_at"), "not taken for a restore");
+        assertEquals(end, stream().getLong("rebuilt"), "shipped has not passed it yet");
+        drain(feed);
+        assertEquals(List.of(), target.mutations(), "no row was removed");
+        assertEquals(8, shippedRows().size(), "every row twice");
+        assertEquals(List.of(end, 0L), List.of(stream().getLong("shipped"), stream().getLong("rebuilt")), "back to 0 once shipped passed it");
+    }
+
+    /**
+     * A restore to a point during a rebuild's catch-up, when ClickHouse already holds a transaction above both {@code shipped} and
+     * {@code rebuilt} of that point, still starts the undo; the undo removes only the rows above {@code rebuilt}, so a row that had
+     * shipped before the rebuild stays in ClickHouse though Postgres no longer holds it, and {@code rebuilt} stays.
+     */
+    @Test
+    void aRestoreDuringARebuildsCatchUpStillTriggersTheUndo() {
+        for (String id : List.of("m1", "m2", "m3", "gone")) message(db, id);
+        Feed feed = feed("node-a", history(2), OPTIONS);
+        drain(feed);
+        db.query("delete from messages where id = 'gone'").execute().await();   // as retention does, after it shipped
+        feed.rebuild("history", OPS).await();
+        assertEquals(Feed.Outcome.FULL, feed.round("history"));
+        Row point = stream();                      // the point the database is restored to
+        assertTrue(point.getLong("shipped") < txOf("m3") && point.getLong("rebuilt") >= txOf("m3"), "inside the catch-up");
+        drain(feed);
+        message(db, "lost");
+        drain(feed);
+        db.query("delete from messages where id = 'lost'").execute().await();
+        db.preparedQuery("update feed_streams set shipped = $1, rebuilt = $2, epoch = $3, backfill_done = $4")
+                .execute(Tuple.of(point.getLong("shipped"), point.getLong("rebuilt"), point.getString("epoch"), point.getBoolean("backfill_done"))).await();
+        loseTheLease();
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"));
+        FeedStatus recovering = feed.status().await().getFirst();
+        assertEquals(FeedStatus.State.RECOVERING, recovering.state());
+        assertTrue(recovering.error().contains("the rows above " + point.getLong("rebuilt") + " are removed"), recovering.error());
+        assertEquals(point.getLong("rebuilt"), stream().getLong("rebuilt"), "what had shipped before the rebuild is kept");
+        passTheWait();
+        drain(feed);
+        assertFalse(shippedRows().stream().anyMatch(r -> r.startsWith("lost/")), "the lost transaction's rows are gone");
+        assertEquals(Set.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1", "m3/0/1", "m3/1/1", "gone/0/1", "gone/1/1"), new HashSet<>(shippedRows()),
+                "the rows Postgres no longer holds stay");
+        message(db, "next");
+        drain(feed);
+        assertEquals(0, stream().getLong("rebuilt"), "back to 0 once shipped passed it");
+    }
+
+    /**
+     * Rows ClickHouse refuses halve the planned range down to the one transaction, whose id and row {@code error} names; the stream
+     * stands there, sending only that transaction, until {@code skip} moves past it and counts its rows in {@code dropped}.
+     */
+    @Test
+    void refusedRowsHalveTheRangeDownToOneTransactionAndSkipMovesPastIt() {
+        for (String id : List.of("m1", "m2", "m3", "m4")) message(db, id);
+        long bad = txOf("m3");
+        target.refuse(row -> row.getString("id").equals("m3"));
+        Feed feed = feed();
+        Feed.Outcome o = null;
+        for (int i = 0; i < 10 && o != Feed.Outcome.FAILED; i++) o = feed.round("history");
+        assertEquals(Feed.Outcome.FAILED, o);
+        assertEquals(List.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1"), shippedRows(), "the half before it went");
+        Row at = stream();
+        assertEquals(bad, at.getLong("pending"));
+        assertTrue(at.getString("error").startsWith("ClickHouse refuses transaction " + bad + " (row {\"id\" : \"m3\", \"step\" : 0, \"attempt\" : 1}): "),
+                at.getString("error"));
+        assertEquals(FeedStatus.State.DOWN, feed.status().await().getFirst().state());
+        assertEquals(Feed.Outcome.FAILED, feed.round("history"), "it stands there");
+        assertFalse(shippedRows().stream().anyMatch(r -> r.startsWith("m4/")), "m4 waits behind it");
+        long before = at.getLong("shipped");
+        db.preparedQuery("update feed_streams set shipped = $1").execute(Tuple.of(txOf("m1"))).await();
+        assertThrows(IllegalStateException.class, () -> feed.skip("history", OPS).await(), "the plan holds more than the refused transaction");
+        assertEquals(0, one("select count(*) from audit where action = 'feed.repair'"));
+        db.preparedQuery("update feed_streams set shipped = $1").execute(Tuple.of(before)).await();
+
+        feed.skip("history", OPS).await();
+        assertEquals(List.of(bad, 2L), List.of(stream().getLong("shipped"), stream().getLong("dropped")));
+        assertEquals(List.of("ops", "feed.repair", "feed/history", "skip"), audit());
+        assertEquals(2, one("select (detail->>'rows')::bigint from audit where action = 'feed.repair'"));
+        drain(feed);
+        assertEquals(List.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1", "m4/0/1", "m4/1/1"), shippedRows());
+        assertThrows(IllegalStateException.class, () -> feed.skip("history", OPS).await(), "nothing stands refused");
+    }
+
+    /** A row of the backfill ClickHouse refuses is found by halving, named, and skipped alone. */
+    @Test
+    void aRefusedRowOfTheBackfillIsSkippedAlone() {
+        db.query("insert into messages (id, step, attempt, flow, body_hash, tx) values ('o1', 0, 1, 'f', '\\x00'::bytea, null),"
+                + " ('o2', 0, 1, 'f', '\\x00'::bytea, null), ('o3', 0, 1, 'f', '\\x00'::bytea, null)").execute().await();
+        target.refuse(row -> row.getString("id").equals("o2"));
+        Feed feed = feed();
+        Feed.Outcome o = null;
+        for (int i = 0; i < 10 && o != Feed.Outcome.FAILED; i++) o = feed.round("history");
+        assertEquals(Feed.Outcome.FAILED, o);
+        assertTrue(stream().getString("error").startsWith("ClickHouse refuses the backfill's row {\"id\" : \"o2\""), stream().getString("error"));
+        feed.skip("history", OPS).await();
+        drain(feed);
+        assertEquals(List.of("o1/0/1", "o3/0/1"), shippedRows());
+        assertEquals(1, stream().getLong("dropped"));
+        assertTrue(stream().getBoolean("backfill_done"));
+    }
+
+    /** A wrong password and a missing table are ClickHouse's failures, not a refusal of the rows: retried as they are, never halved. */
+    @Test
+    void aWrongPasswordAndAMissingTableAreRetriedNeverHalved() {
+        Feed feed = feed();
+        drain(feed);
+        message(db, "m1");
+        message(db, "m2");
+        target.mode(FakeFeedTarget.Mode.WRONG_PASSWORD);
+        assertEquals(Feed.Outcome.FAILED, feed.round("history"));
+        assertEquals(Feed.Outcome.FAILED, feed.round("history"));
+        assertEquals(txOf("m2"), stream().getLong("pending"), "the range stands whole");
+        assertTrue(stream().getString("error").contains("516"), stream().getString("error"));
+        target.mode(FakeFeedTarget.Mode.OK);
+
+        FeedStream h = Feed.HISTORY;
+        Feed missing = new Feed(pool(3), pool(1), target, clock, timer, "node-a",
+                List.of(new FeedStream(h.name(), h.table(), h.json(), h.key(), h.holdBack(), "no_such_table", h.undo(), h.renumber(), h.batchRows())), OPTIONS);
+        assertEquals(Feed.Outcome.FAILED, missing.round("history"));
+        assertEquals(Feed.Outcome.FAILED, missing.round("history"));
+        assertEquals(txOf("m2"), stream().getLong("pending"), "the range stands whole");
+        assertTrue(stream().getString("error").contains("code 60"), stream().getString("error"));
+        drain(feed);
+        assertEquals(List.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1"), shippedRows());
+    }
+
+    /**
+     * One transaction above the batch's bytes goes alone in several bodies, each read anew and named by its first and last row;
+     * {@code shipped} moves only after the last. A failure in the middle sends the same bodies again, which ClickHouse stores once.
+     */
+    @Test
+    void aTransactionAboveTheBatchsBytesGoesInSeveralBodies() {
+        StringBuilder values = new StringBuilder();
+        for (int i = 1; i <= 10; i++) values.append(i == 1 ? "" : ", ").append("('big").append(i).append("', 0, 1, 'f', '\\x00'::bytea)");
+        db.query("insert into messages (id, step, attempt, flow, body_hash) values " + values).execute().await();
+        message(db, "after");
+        Feed feed = new Feed(pool(3), pool(1), target, clock, timer, "node-a", List.of(Feed.HISTORY), OPTIONS, 2_000);
+        drain(feed);                               // the indexes and the schema; and every row, once
+        List<FakeFeedTarget.Insert> big = target.inserts().stream().filter(i -> i.lines().getFirst().contains("\"big")).toList();
+        assertTrue(big.size() >= 3, "several bodies: " + big.size());
+        assertEquals(big.size(), big.stream().map(FakeFeedTarget.Insert::token).distinct().count(), "each body a token of its own");
+        String range = big.getFirst().token().substring(0, big.getFirst().token().length() - 66);
+        assertTrue(big.stream().allMatch(i -> i.token().startsWith(range) && i.token().matches(".*:[0-9a-f]{32}:[0-9a-f]{32}")), big.toString());
+        assertEquals(12, shippedRows().size());
+        assertEquals(12, new HashSet<>(shippedRows()).size(), "each row once");
+        assertEquals(txOf("after"), stream().getLong("shipped"));
+
+        // again, with the send failing after the second body landed
+        target = new FakeFeedTarget();
+        Feed again = new Feed(pool(3), pool(1), target, clock, timer, "node-b", List.of(Feed.HISTORY), OPTIONS, 2_000);
+        db.query("delete from feed_streams").execute().await();
+        target.mode(FakeFeedTarget.Mode.OK);
+        int[] sent = {0};
+        target.after(insert -> {
+            if (++sent[0] == 2) target.mode(FakeFeedTarget.Mode.FAIL_AFTER_APPLIED);
+        });
+        Feed.Outcome o;
+        do o = again.round("history"); while (o == Feed.Outcome.FULL);
+        assertEquals(Feed.Outcome.FAILED, o);
+        assertEquals(0, stream().getLong("shipped"), "not moved before the last body");
+        target.mode(FakeFeedTarget.Mode.OK);
+        target.after(insert -> { });
+        drain(again);
+        assertEquals(12, shippedRows().size(), "the bodies sent again were stored once");
+        assertEquals(txOf("after"), stream().getLong("shipped"));
+    }
+
+    /**
+     * Every body of a send renews the lease and reads the stream again first: once another node holds the lease, the origin has
+     * changed or the stream has a new epoch, no further body of the round leaves and the round is lost.
+     */
+    @Test
+    void noBodyLeavesWithoutTheLeaseTheOriginAndTheRoundsEpoch() {
+        Map<String, String> changes = new LinkedHashMap<>();
+        changes.put("another node holds the lease", "update feed_streams set holder = 'node-x', lease_until = now() + interval '1 hour'");
+        changes.put("the origin changed", "update feed_streams set origin = '" + otherTimeline() + "'");
+        changes.put("a new epoch", "update feed_streams set epoch = 'another'");
+        for (Map.Entry<String, String> change : changes.entrySet()) {
+            db.query("delete from feed_streams").execute().await();
+            db.query("delete from messages").execute().await();
+            target = new FakeFeedTarget();
+            Feed feed = new Feed(pool(3), pool(1), target, clock, timer, "node-a", List.of(Feed.HISTORY), OPTIONS, 2_000);
+            drain(feed);                           // the indexes and the schema
+            StringBuilder values = new StringBuilder();
+            for (int i = 1; i <= 10; i++) values.append(i == 1 ? "" : ", ").append("('big").append(i).append("', 0, 1, 'f', '\\x00'::bytea)");
+            db.query("insert into messages (id, step, attempt, flow, body_hash) values " + values).execute().await();
+            target.after(insert -> {
+                if (target.inserts().size() == 1) db.query(change.getValue()).execute().await();
+            });
+            assertEquals(Feed.Outcome.LOST, feed.round("history"), change.getKey());
+            assertEquals(1, target.inserts().size(), change.getKey() + ": no body after the change");
+            assertEquals(0, stream().getLong("shipped"), change.getKey());
+        }
+    }
+
+    /**
+     * The undo sends its statements one at a time, each under a lease just renewed: a node that lost the lease while one ran sends
+     * no further one, since the node that took the stream may have finished the undo and shipped again.
+     */
+    @Test
+    void anUndoStopsBetweenItsStatementsOnceTheLeaseIsLost() {
+        message(db, "m1");
+        Feed feed = feed();
+        drain(feed);
+        db.preparedQuery("update feed_streams set origin = $1").execute(Tuple.of(otherTimeline())).await();
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"));
+        passTheWait();
+        target.afterApplied(statement -> {
+            if (statement.contains(" delete where tx > ")) {
+                db.query("update feed_streams set holder = 'node-x', lease_until = now() + interval '1 hour'").execute().await();
+            }
+        });
+        assertEquals(Feed.Outcome.LOST, feed.round("history"));
+        assertEquals(1, target.applied().stream().filter(st -> st.contains(" delete where tx > ")).count(), "one statement, then no more");
+        assertEquals(FeedStatus.State.RECOVERING, feed.status().await().getFirst().state(), "the undo is the new holder's to finish");
+    }
+
+    /**
+     * What a reader is told of the gap: usable only once the backfill is done, while at most GAP_MAX rows wait, with its index
+     * valid, and not while the stream recovers or is renumbered; {@code since} is when the oldest waiting row was written.
+     */
+    @Test
+    void theGapIsUsableOnlyWhenARowsReaderCanTrustIt() {
+        FeedOptions small = new FeedOptions(OPTIONS.interval(), OPTIONS.lease(), OPTIONS.timeout(), OPTIONS.lagWarn(), 3, OPTIONS.catchUp(), OPTIONS.historyMaxAge());
+        db.query("insert into messages (id, step, attempt, flow, body_hash, tx) values ('old', 0, 1, 'f', '\\x00'::bytea, null)").execute().await();
+        Feed feed = feed("node-a", Feed.HISTORY, small);
+        assertThrows(NoSuchElementException.class, () -> feed.gap("nothing"));
+        assertFalse(feed.gap("history").await().usable(), "not started");
+        drain(feed);
+        Gap drained = feed.gap("history").await();
+        assertEquals(List.of(true, 0L, stream().getLong("shipped")), List.of(drained.usable(), drained.waiting(), drained.shipped()), drained.toString());
+        assertNull(drained.since());
+
+        db.query("update feed_streams set backfill_done = false").execute().await();
+        assertFalse(feed.gap("history").await().usable(), "the backfill is not done");
+        db.query("update feed_streams set backfill_done = true").execute().await();
+
+        message(db, "m1");
+        Gap two = feed.gap("history").await();
+        assertEquals(List.of(true, 2L), List.of(two.usable(), two.waiting()), two.toString());
+        assertEquals(one("select (extract(epoch from min(created_at)) * 1000000)::bigint from messages where id = 'm1'"),
+                two.since().getEpochSecond() * 1_000_000 + two.since().getNano() / 1_000, "since: the oldest waiting row's write");
+        message(db, "m2");
+        Gap many = feed.gap("history").await();
+        assertEquals(List.of(false, 4L), List.of(many.usable(), many.waiting()), "above GAP_MAX, counted up to one more: " + many);
+
+        drain(feed);
+        assertTrue(feed.gap("history").await().usable());
+        db.query("drop index messages_tx").execute().await();
+        assertFalse(feed.gap("history").await().usable(), "without its index");
+        drain(feed);
+        assertTrue(feed.gap("history").await().usable());
+        db.preparedQuery("update feed_streams set origin = $1").execute(Tuple.of(otherTimeline())).await();
+        Gap recovering = feed.gap("history").await();
+        assertEquals(List.of(false, FeedStatus.State.RECOVERING), List.of(recovering.usable(), recovering.state()));
+    }
+
+    /**
+     * The gap's promise under random interleavings of writers' commits, rounds that may fail after ClickHouse took the rows, and a
+     * reader: the rows Postgres holds above {@code shipped} and the rows ClickHouse holds at or below it are exactly the committed
+     * rows, each once.
+     */
+    @Test
+    void theGapHoldsUnderRandomInterleavings() {
+        for (long seed = 1; seed <= 4; seed++) {
+            Random random = new Random(seed);
+            db.query("truncate messages").execute().await();
+            db.query("delete from feed_streams").execute().await();
+            target = new FakeFeedTarget();
+            Feed feed = feed("node-" + seed, history(5), OPTIONS);
+            Pool writers = pool(3);
+            List<SqlConnection> openConnections = new ArrayList<>();
+            List<Transaction> open = new ArrayList<>();
+            List<List<String>> openIds = new ArrayList<>();
+            Set<String> committed = new HashSet<>();
+            int n = 0;
+            for (int step = 0; step < 120; step++) {
+                int what = random.nextInt(10);
+                if (what < 3 && open.size() < 3) {
+                    SqlConnection c = writers.getConnection().await();
+                    openConnections.add(c);
+                    open.add(c.begin().await());
+                    String id = "s" + seed + "-" + ++n;
+                    message(c, id);
+                    openIds.add(List.of(id + "/0/1", id + "/1/1"));
+                } else if (what < 5 && !open.isEmpty()) {
+                    int i = random.nextInt(open.size());
+                    open.remove(i).commit().await();
+                    openConnections.remove(i).close().await();
+                    committed.addAll(openIds.remove(i));
+                } else if (what < 6) {
+                    String id = "s" + seed + "-" + ++n;
+                    message(db, id);
+                    committed.addAll(List.of(id + "/0/1", id + "/1/1"));
+                } else if (what < 9) {
+                    target.mode(random.nextInt(5) == 0 ? FakeFeedTarget.Mode.FAIL_AFTER_APPLIED : FakeFeedTarget.Mode.OK);
+                    feed.round("history");
+                } else {
+                    long shipped = feed.gap("history").await().shipped();
+                    List<String> postgres = db.preparedQuery("select id || '/' || step || '/' || attempt from messages where tx > $1")
+                            .execute(Tuple.of(shipped)).await().stream().map(r -> r.getString(0)).toList();
+                    List<String> clickhouse = target.rows("message_rows").stream().filter(r -> r.getLong("tx") <= shipped)
+                            .map(r -> r.getString("id") + "/" + r.getInteger("step") + "/" + r.getInteger("attempt")).toList();
+                    List<String> both = new ArrayList<>(postgres);
+                    both.addAll(clickhouse);
+                    assertEquals(committed, new HashSet<>(both), "seed " + seed + " step " + step);
+                    assertEquals(committed.size(), both.size(), "each once: seed " + seed + " step " + step);
+                }
+            }
+            for (Transaction t : open) t.commit().await();
+            for (SqlConnection c : openConnections) c.close().await();
+            target.mode(FakeFeedTarget.Mode.OK);
+        }
     }
 
     @Test
@@ -591,8 +1090,12 @@ class FeedContractIT {
         assertTrue(applied.stream().anyMatch(s -> s.startsWith("create table if not exists message_rows")), applied.toString());
         assertTrue(applied.stream().anyMatch(s -> s.startsWith("create materialized view if not exists message_attempts_mv")), applied.toString());
         assertTrue(applied.stream().anyMatch(s -> s.startsWith("alter table message_rows rename column step_name to step_path")), applied.toString());
-        assertEquals("insert into schema_version values (2, now())", applied.getLast());
+        assertEquals("insert into schema_version values (2, now())", applied.get(applied.size() - Feed.AGED.size() - 1));
+        assertEquals(Feed.ttl(OPTIONS.historyMaxAge()), applied.subList(applied.size() - Feed.AGED.size(), applied.size()),
+                "then the history's age, on every table");
         drain(feed("node-b", Feed.HISTORY, OPTIONS));
-        assertEquals(applied, target.applied(), "a second node finds the version recorded");
+        List<String> again = new ArrayList<>(applied);
+        again.addAll(Feed.ttl(OPTIONS.historyMaxAge()));
+        assertEquals(again, target.applied(), "a second node finds the version recorded and sets the age again");
     }
 }

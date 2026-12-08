@@ -1,6 +1,8 @@
 package dev.rail8.runtime.feed;
 
+import dev.rail8.api.Timer;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClientAgent;
@@ -13,9 +15,12 @@ import io.vertx.core.net.PemTrustOptions;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -23,20 +28,26 @@ import java.util.stream.Collectors;
  * setting that decides whether it is synchronous and how it is cut into blocks, so a server profile cannot change them and a
  * repeated request carries the same tokens block by block. Success is status 200 without an {@code X-ClickHouse-Exception-Code}
  * header, after the whole body was sent; every other answer, a refused or broken connection and a time-out fail with
- * {@link TargetFailure}.
+ * {@link TargetFailure}. A mutation of {@link #apply} is submitted while rows match it and then polled in {@code system.mutations}.
  */
 public final class HttpFeedTarget implements FeedTarget, AutoCloseable {
 
     /** How much of ClickHouse's answer a failure's message keeps. */
     static final int MESSAGE_MAX = 2_000;
+    /** How often a running mutation is asked whether it is done. */
+    static final Duration POLL = Duration.ofMillis(200);
+    /** {@code alter table <t> delete where <c>} or {@code alter table <t> update <assignments> where <c>}: the table and the condition. */
+    private static final Pattern MUTATION = Pattern.compile("(?is)alter\\s+table\\s+([a-z_][a-z0-9_]*)\\s+(?:delete|update\\s.+?)\\s+where\\s+(.+)");
 
     private final HttpClientAgent client;
     private final FeedConfig config;
+    private final Timer timer;
     private final String base;
 
-    /** A client of {@code config}'s ClickHouse with at most {@code connections} connections. */
-    public HttpFeedTarget(Vertx vertx, FeedConfig config, int connections) {
+    /** A client of {@code config}'s ClickHouse with at most {@code connections} connections; {@code timer} paces the polls of a mutation. */
+    public HttpFeedTarget(Vertx vertx, FeedConfig config, int connections, Timer timer) {
         this.config = config;
+        this.timer = timer;
         HttpClientOptions options = new HttpClientOptions().setKeepAlive(true);
         if ("https".equals(config.url().getScheme())) {
             options.setSsl(true).setVerifyHost(true);
@@ -65,11 +76,45 @@ public final class HttpFeedTarget implements FeedTarget, AutoCloseable {
     }
 
     @Override public Future<Void> apply(List<String> statements) {
-        Future<Buffer> chain = Future.succeededFuture();
+        Future<Void> chain = Future.succeededFuture();
         for (String statement : statements) {
-            chain = chain.compose(done -> post(Map.of("wait_end_of_query", "1"), Buffer.buffer(statement)));
+            Matcher m = MUTATION.matcher(statement.strip());
+            long polls = Math.max(1, config.options().timeout().toMillis() / POLL.toMillis());
+            chain = chain.compose(done -> m.matches() ? mutate(statement, m.group(1), m.group(2), polls, false)
+                    : post(Map.of("wait_end_of_query", "1"), Buffer.buffer(statement)).mapEmpty());
         }
-        return chain.mapEmpty();
+        return chain;
+    }
+
+    /**
+     * Drives one mutation of {@code table} to its end: done when none of the table's mutations runs and no row matches
+     * {@code where}; submitted once while none runs and rows match; polled every {@link #POLL} while one runs, at most
+     * {@code polls} times more.
+     */
+    private Future<Void> mutate(String statement, String table, String where, long polls, boolean submitted) {
+        String check = "select (select count() from system.mutations where database = currentDatabase() and table = '" + table + "' and not is_done),"
+                + " (select count() from (select 1 from " + table + " where " + where + " limit 1)) format TabSeparated";
+        return post(Map.of(), Buffer.buffer(check)).compose(answer -> {
+            String[] counts = answer.toString(StandardCharsets.UTF_8).trim().split("\t");
+            boolean running = Long.parseLong(counts[0]) > 0;
+            boolean matching = Long.parseLong(counts[1]) > 0;
+            if (!running && !matching) return Future.succeededFuture();
+            if (!running && !submitted) {
+                return post(Map.of("mutations_sync", "0"), Buffer.buffer(statement)).compose(sent -> mutate(statement, table, where, polls, true));
+            }
+            if (!running) return Future.failedFuture(new TargetFailure("rows of " + table + " still match after its mutation ended: " + statement, 0));
+            if (polls <= 0) {
+                return Future.failedFuture(new TargetFailure("a mutation of " + table + " still runs after " + config.options().timeout(), 0));
+            }
+            Promise<Void> later = Promise.promise();
+            timer.schedule(POLL, later::complete);
+            return later.future().compose(waited -> mutate(statement, table, where, polls - 1, submitted));
+        });
+    }
+
+    @Override public Future<Long> maxTx(String table) {
+        return post(Map.of(), Buffer.buffer("select max(tx) from " + table + " format TabSeparated"))
+                .map(answer -> Long.parseUnsignedLong(answer.toString(StandardCharsets.UTF_8).trim()));
     }
 
     @Override public Future<Integer> schemaVersion() {

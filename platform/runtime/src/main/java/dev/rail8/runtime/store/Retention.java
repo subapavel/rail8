@@ -30,7 +30,8 @@ import java.util.Set;
  *   <li>{@code messages}, {@code message_keys} and {@code message_phrases}: a message with a scanned row older than the cutoff goes whole — every row of it,
  *       in that batch's transaction, those beyond the scan included — when no row of it is at or after the cutoff and no work row
  *       (held or not) and no DLQ row has its id; the key rows of the deleted rows' {@code keys} and the message's
- *       {@code message_phrases} rows go with them. A scanned row whose
+ *       {@code message_phrases} rows go with them; the deleted rows the feed's stream {@code history} had not shipped ({@code tx}
+ *       above its {@code shipped}, and above what it had shipped before a rebuild) are added to its {@code dropped}. A scanned row whose
  *       message stays is passed by the cursor and counted in {@link Run#kept}.</li>
  *   <li>{@code bodies} and {@code body_refs}, scanned as one keyset: a body or a kept ref older than the cutoff goes
  *       when no messages row and no work row has its message's id and no DLQ row's {@code body_key} names it (orphans included),
@@ -202,7 +203,10 @@ public final class Retention {
                        and not exists (select 1 from messages y where y.id = s.id and y.created_at >= $1)
                        and not exists (select 1 from work w where w.id = s.id)
                        and not exists (select 1 from dlq d where d.id = s.id)
-                     returning m.id, m.keys),
+                     returning m.id, m.keys, m.tx),
+                feed as (
+                    update feed_streams f set dropped = f.dropped + (select count(*) from gone g where g.tx > greatest(f.shipped, f.rebuilt))
+                     where f.stream = 'history' and exists (select 1 from gone g where g.tx > greatest(f.shipped, f.rebuilt))),
                 keys as (
                     delete from message_keys k using (select distinct g.id, e.key, e.value from gone g, jsonb_each_text(g.keys) e) x
                      where k.name = x.key and k.value = x.value and k.message_id = x.id

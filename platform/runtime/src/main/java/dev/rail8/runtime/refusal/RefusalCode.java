@@ -143,6 +143,10 @@ public enum RefusalCode {
     NO_HELD_WORK("no-held-work"),
     /** 404: no lost work item {@code seq}. */
     NO_LOST_WORK("no-lost-work"),
+    /** 404: the feed has no stream {@code stream}; with no ClickHouse it has none. */
+    NO_FEED_STREAM("no-feed-stream"),
+    /** 409: feed stream {@code stream} does not stand where {@code call} applies; the message says where it stands. */
+    FEED_STATE("feed-state"),
     /** 404: no DLQ row for message {@code id}. */
     NO_DLQ_ROW("no-dlq-row"),
     /** 404: no flow {@code flow} deployed on this node. */

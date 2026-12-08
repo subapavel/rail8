@@ -32,9 +32,16 @@ public record FeedStatus(String stream, State state, long shipped, long waiting,
         BEHIND,
         /** The last insert failed: ClickHouse is down, slow or refuses the rows; the feed retries after a back-off. */
         DOWN,
-        /** The database's history changed under the feed (a promoted standby, a restore to a point in time): nothing ships. */
+        /**
+         * The database's history changed under the feed (a promoted standby, a restore to a point in time): the feed waits
+         * until every send begun before the change has landed, removes from ClickHouse the rows above what it had shipped,
+         * and ships again from there.
+         */
         RECOVERING,
-        /** The database was restored into a new cluster whose transaction ids are behind {@code shipped}: nothing ships. */
+        /**
+         * The database was restored into a new cluster whose transaction ids are behind {@code shipped}: nothing ships until
+         * an operator calls {@code POST /admin/feed/{stream}/renumber}.
+         */
         RENUMBERED,
         /** The node has no ClickHouse: {@code RAIL8_CLICKHOUSE_URL} is not set. */
         OFF
