@@ -1,8 +1,10 @@
-import { QuestionCircleOutlined } from '@ant-design/icons';
 import { Form, Input, Segmented, Select } from 'antd';
 import { useId, useState, type ReactNode } from 'react';
+import { helpTip } from '../HelpTip';
 import { say, useText, type Texts } from '../language';
 import { KNOWN_TYPES, type SettingsField } from './settings';
+
+export { helpTip };
 
 export interface FieldControlProps {
   /** The field; a key of the file that no field describes comes as a field of no known type. */
@@ -16,15 +18,14 @@ export interface FieldControlProps {
   onInvalid: (invalid: boolean) => void;
   /** What the check finds wrong with the option, or undefined. */
   problem?: string;
-  /** More to say under the field, after its help text. */
+  /** More to say under the field, above the problem the check finds. */
   note?: ReactNode;
   /**
-   * How plainly the field shows. `true`: its help behind an icon by its label; a choice of up to three options, counting
-   * "Not set", as a segmented control, a longer one as a select; read-only, a choice as a select that does not open.
-   * `'select'`: the same, but a choice is always a select, for one that names objects. `false`, the default: as the
-   * endpoint form shows it.
+   * How a choice shows. `true`: a choice of up to three options, counting "Not set", as a segmented control, a longer one
+   * as a select. `'select'`, the default: always a select, as for one that names objects. Read-only, a choice is a
+   * select that does not open.
    */
-  plain?: boolean | 'select';
+  plain?: true | 'select';
 }
 
 const shown = (value: unknown) => (value === undefined || value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value));
@@ -44,26 +45,18 @@ function integer(text: string): unknown {
   return /^-?\d+$/.test(text.trim()) && Number.isSafeInteger(n) ? n : text;
 }
 
-/**
- * The tooltip of a field's label that holds its help text `help`, behind an icon named "About" the field's `label`; none
- * when the field has no help.
- */
-export function helpTip({ t }: Texts, label: string, help: string) {
-  if (help === '') return undefined;
-  return { title: help, icon: <QuestionCircleOutlined role="img" aria-label={t('endpoints.field.about', { name: label })} /> };
-}
 
 /** The most choices, leaving the option out among them, that a plain field offers as a segmented control. */
 const SEGMENTS = 3;
 
 /**
- * One option of an endpoint as a form group: its label, its help text below, and the problem the check finds. Read-only
- * it shows the value as text, a secret masked and a choice by its label. Editing, text and secrets are text inputs
- * (empty is not set), a whole number a text input that keeps what was typed, true or false and a choice a select with
- * "Not set", and a field of a type the form does not know a raw editor of its value as JSON. With `plain` the help and
- * the choices show as that prop says.
+ * One option of an endpoint as a form group: its label with its help text behind an icon, and below it the problem the
+ * check finds. Read-only it shows the value as text, a secret masked and a choice as a select that does not open.
+ * Editing, text and secrets are text inputs (empty is not set), a whole number a text input that keeps what was typed,
+ * true or false and a choice a select with "Not set", or a segmented control as `plain` says, and a field of a type the
+ * form does not know a raw editor of its value as JSON.
  */
-export function FieldControl({ field, value, readOnly, onChange, onInvalid, problem, note, plain = false }: FieldControlProps) {
+export function FieldControl({ field, value, readOnly, onChange, onInvalid, problem, note, plain = 'select' }: FieldControlProps) {
   const texts = useText();
   const { t } = texts;
   const id = `${useId()}-${field.name}`;
@@ -103,7 +96,7 @@ export function FieldControl({ field, value, readOnly, onChange, onInvalid, prob
         }}
       />
     );
-  } else if (plain !== false && choice && readOnly) {
+  } else if (choice && readOnly) {
     control = (
       <Select id={id} aria-label={label} aria-describedby={describedBy} aria-readonly status={status} open={false} value={shown(value)} options={options} />
     );
@@ -114,7 +107,7 @@ export function FieldControl({ field, value, readOnly, onChange, onInvalid, prob
         aria-label={label}
         readOnly
         type={field.type === 'secret' ? 'password' : 'text'}
-        value={field.type === 'choice' && typeof value === 'string' ? choiceLabel(value) : text}
+        value={text}
         placeholder={placeholder(texts, field) ?? t('endpoints.field.notSet')}
         aria-describedby={describedBy}
         aria-invalid={status === 'error'}
@@ -187,10 +180,9 @@ export function FieldControl({ field, value, readOnly, onChange, onInvalid, prob
       htmlFor={id}
       required={field.required}
       validateStatus={status}
-      {...(plain !== false ? { tooltip: helpTip(texts, label, say(texts, field.help)) } : {})}
+      tooltip={helpTip(texts, label, say(texts, field.help))}
       help={
         <div id={describedBy}>
-          {plain === false && <div>{say(texts, field.help)}</div>}
           {note !== undefined && <div>{note}</div>}
           {!known && <div>{t('endpoints.field.json')}</div>}
           {rawInvalid && <div>{t('endpoints.field.notJson')}</div>}

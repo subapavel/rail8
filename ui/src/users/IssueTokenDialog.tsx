@@ -1,5 +1,6 @@
 import { Alert, Button, Flex, Form, Input, InputNumber, Typography } from 'antd';
 import { useEffect, useState } from 'react';
+import { helpTip } from '../HelpTip';
 import { instant, useText } from '../language';
 import { MountedModal } from '../MountedModal';
 import { ReadSpinner } from '../ReadSpinner';
@@ -102,14 +103,21 @@ export function IssueTokenDialog({
           label={t('users.name')}
           htmlFor="rail8-new-token-name"
           required
+          tooltip={helpTip(texts, t('users.name'), t('users.token.name.help', { max: 64 }))}
           validateStatus={name === '' || NAME.test(name) ? undefined : 'error'}
-          help={t('users.token.name.help', { max: 64 })}
+          help={name === '' || NAME.test(name) ? undefined : t('users.token.name.help', { max: 64 })}
         >
-          <Input id="rail8-new-token-name" value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
+          <Input id="rail8-new-token-name" aria-label={t('users.name')} value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
         </Form.Item>
-        <Form.Item label={t('users.token.validFor')} htmlFor="rail8-new-token-days" required help={t('users.token.days.help', { max: maxDays })}>
+        <Form.Item
+          label={t('users.token.validFor')}
+          htmlFor="rail8-new-token-days"
+          required
+          tooltip={helpTip(texts, t('users.token.validFor'), t('users.token.days.help', { max: maxDays }))}
+        >
           <InputNumber<number>
             id="rail8-new-token-days"
+            aria-label={t('users.token.validFor')}
             min={1}
             max={maxDays}
             precision={0}
@@ -119,8 +127,14 @@ export function IssueTokenDialog({
           />
         </Form.Item>
         {password && (
-          <Form.Item label={t('users.token.password')} htmlFor="rail8-new-token-password" required help={t('users.token.password.help')} style={{ marginBottom: 0 }}>
-            <Input.Password id="rail8-new-token-password" value={given} autoComplete="current-password" onChange={(event) => setGiven(event.target.value)} />
+          <Form.Item
+            label={t('users.token.password')}
+            htmlFor="rail8-new-token-password"
+            required
+            tooltip={helpTip(texts, t('users.token.password'), t('users.token.password.help'))}
+            style={{ marginBottom: 0 }}
+          >
+            <Input.Password id="rail8-new-token-password" aria-label={t('users.token.password')} value={given} autoComplete="current-password" onChange={(event) => setGiven(event.target.value)} />
           </Form.Item>
         )}
       </Form>

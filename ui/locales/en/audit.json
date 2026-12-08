@@ -35,7 +35,6 @@
   "audit.action.work.release": "Released held work",
   "audit.anyAction": "Any action",
   "audit.anyUser": "Any user",
-  "audit.content": "Who did what on the installation, newest first. Export CSV saves every row the filters keep.",
   "audit.detail": "Detail",
   "audit.detail.allowed": "Allowed.",
   "audit.detail.allowedTo": "Allowed: {action}.",

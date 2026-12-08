@@ -1,7 +1,8 @@
 import { ReloadOutlined } from '@ant-design/icons';
 import { ProCard, ProTable } from '@ant-design/pro-components';
-import { Alert, App, Button, Descriptions, Flex, Form, InputNumber, Typography } from 'antd';
+import { Alert, App, Button, Descriptions, Flex, Form, InputNumber } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { helpTip } from '../HelpTip';
 import { useText } from '../language';
 import { MountedModal } from '../MountedModal';
 import { Page } from '../Page';
@@ -108,7 +109,7 @@ export function TokenAdmin({ api }: { api: TokensApi }) {
   }
 
   return (
-    <Page title={t('users.screen.tokens')} content={t('users.tokens.content', { days: EXPIRING_DAYS })}>
+    <Page title={t('users.screen.tokens')}>
       <Flex vertical gap="large">
         {refusal !== null && (
           <Alert type="error" showIcon closable={{ 'aria-label': t('users.dismiss') }} onClose={() => setRefusal(null)} title={t('users.token.notRevoked.one')} description={refusal} />
@@ -130,12 +131,16 @@ export function TokenAdmin({ api }: { api: TokensApi }) {
   );
 }
 
-/** The ceiling, 1 to 365 days, from `ceiling` as it is now; Save sends it, and a refusal shows in the node's words. */
+/**
+ * The ceiling, 1 to 365 days, from `ceiling` as it is now; a lower one warns that it holds for live tokens too. Save sends
+ * it, and a refusal shows in the node's words.
+ */
 function CeilingDialog({ api, ceiling, onClose }: { api: TokensApi; ceiling: Ceiling; onClose: (changed: Ceiling | null) => void }) {
   const [maxDays, setMaxDays] = useState<number | null>(ceiling.maxDays);
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
-  const { t } = useText();
+  const texts = useText();
+  const { t } = texts;
   const valid = maxDays !== null && maxDays >= 1 && maxDays <= CEILING_MAX && maxDays !== ceiling.maxDays;
 
   const save = async () => {
@@ -165,11 +170,24 @@ function CeilingDialog({ api, ceiling, onClose }: { api: TokensApi; ceiling: Cei
     >
       <Flex vertical gap="middle">
         {refused !== null && <Alert type="error" showIcon title={t('users.ceiling.failed')} description={refused} />}
-        <Typography.Text type="secondary">{t('users.ceiling.hint', { days: 90 })}</Typography.Text>
+        {maxDays !== null && maxDays < ceiling.maxDays && <Alert type="warning" showIcon title={t('users.ceiling.lower')} />}
         <Form layout="vertical">
-          <Form.Item label={t('users.ceiling.max')} htmlFor="rail8-token-ceiling" help={t('users.days.range', { max: CEILING_MAX })} style={{ marginBottom: 0 }}>
+          <Form.Item
+            label={t('users.ceiling.max')}
+            htmlFor="rail8-token-ceiling"
+            tooltip={helpTip(
+              texts,
+              t('users.ceiling.max'),
+              <Flex vertical gap="small">
+                <span>{t('users.days.range', { max: CEILING_MAX })}</span>
+                <span>{t('users.ceiling.hint', { days: 90 })}</span>
+              </Flex>,
+            )}
+            style={{ marginBottom: 0 }}
+          >
             <InputNumber<number>
               id="rail8-token-ceiling"
+              aria-label={t('users.ceiling.max')}
               min={1}
               max={CEILING_MAX}
               precision={0}

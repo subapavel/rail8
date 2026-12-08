@@ -2,6 +2,7 @@ import { PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, Form, Input, Space } from 'antd';
 import { useId, useState } from 'react';
 import type { NewArtifactProps } from '../artifacts';
+import { helpTip } from '../HelpTip';
 import { useText, type Texts } from '../language';
 import { MountedModal } from '../MountedModal';
 import { describeError, type ApiClient } from './api/client';
@@ -131,7 +132,6 @@ function NewMappingModal({ api, folder, within, onClose, onCreated }: { api: Api
       confirmLoading={pending}
       okButtonProps={{ 'aria-label': t('mapping.new.create'), form: ids.form, htmlType: 'submit', disabled: pending }}
     >
-      <p>{t('mapping.new.intro')}</p>
       {failure && <Alert type="error" showIcon title={<h3>{failure.title}</h3>} description={failure.detail} />}
       <Form colon={false} id={ids.form} layout="vertical" onFinish={() => void submit()}>
         {fields.map(({ id, label, value, change, error, hint }) => {
@@ -143,7 +143,7 @@ function NewMappingModal({ api, folder, within, onClose, onCreated }: { api: Api
               value={value}
               aria-required={id === ids.name}
               aria-invalid={!!error}
-              aria-describedby={id + '-help'}
+              aria-describedby={error ? id + '-help' : undefined}
               onChange={(event) => change(event.target.value)}
             />
           );
@@ -153,8 +153,9 @@ function NewMappingModal({ api, folder, within, onClose, onCreated }: { api: Api
               label={label}
               htmlFor={id}
               required={id === ids.name}
+              tooltip={helpTip(texts, label, hint)}
               validateStatus={error ? 'error' : undefined}
-              help={<span id={id + '-help'}>{error ?? hint}</span>}
+              help={error && <span id={id + '-help'}>{error}</span>}
             >
               {id === ids.pkg ? (
                 <Space.Compact block>

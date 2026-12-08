@@ -4,6 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import type { ApiClient } from './api/client';
 import { fakeApiClient } from './api/fake/fake-api';
 import { NewMapping } from './NewMapping';
+import { helpOf } from '../help-test';
 import { opened } from '../motion-test';
 
 let root: Root | undefined;
@@ -150,7 +151,7 @@ describe('the New mapping modal', () => {
 
     // 4,000 astral characters are 8,000 UTF-16 units and still allowed
     await field('Description').fill('😀'.repeat(4000));
-    await expect.element(helper('Up to 4,000 characters.')).toBeVisible();
+    await expect.element(await helpOf('About Description', 'Up to 4,000 characters.')).toBeVisible();
     await field('Description').fill('x'.repeat(4001));
 
     await expect.element(helper('Use at most 4,000 characters; this has 4,001.')).toBeVisible();

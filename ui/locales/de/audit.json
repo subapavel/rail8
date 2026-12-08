@@ -35,7 +35,6 @@
   "audit.action.work.release": "Angehaltene Arbeit freigegeben",
   "audit.anyAction": "Jede Aktion",
   "audit.anyUser": "Jeder Benutzer",
-  "audit.content": "Wer was in der Installation getan hat, neueste zuerst. CSV exportieren speichert jede Zeile, die die Filter behalten.",
   "audit.detail": "Detail",
   "audit.detail.allowed": "Erlaubt.",
   "audit.detail.allowedTo": "Erlaubt: {action}.",

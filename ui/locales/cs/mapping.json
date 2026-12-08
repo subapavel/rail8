@@ -52,7 +52,6 @@
   "mapping.new.description": "Popis",
   "mapping.new.description.hint": "{max, plural, one {Nejvýše # znak.} few {Nejvýše # znaky.} many {Nejvýše # znaku.} other {Nejvýše # znaků.}}",
   "mapping.new.description.tooLong": "Použijte nejvýše {max, number} znaků; tento text jich má {length, number}.",
-  "mapping.new.intro": "Jeho zdrojovou a cílovou zprávu zvolíte po vytvoření na kartě Signatura.",
   "mapping.new.name": "Název",
   "mapping.new.name.hint": "Název souboru mapování v jeho složce.",
   "mapping.new.name.invalid": "Použijte písmena, číslice, „.“, „_“ a „-“, nejvýše 64 znaků, ne „.“ na začátku.",

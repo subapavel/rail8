@@ -9,6 +9,7 @@ import { PackagesError, type PackagesApi } from './api';
 import { fakePackagesApi, type FakeState } from './fake';
 import { GIT_REFUSALS, NEW_PACKAGE_REFUSALS, REASONS } from './rules';
 import { packagesScreen } from './screen';
+import { helpOf } from '../help-test';
 import { opened } from '../motion-test';
 
 /** The fake world's seeded commits are made from 09:01 on 1 November 2026; deploys at 10:00 on 20 November. */
@@ -323,7 +324,8 @@ describe('New package', () => {
     open({ clones: [{ folder: 'billing' }] });
 
     await newButton().click();
-    await expect.element(dialog().getByText('A deployed environment needs the repository on the git host first', { exact: false })).toBeVisible();
+    await opened(create());
+    await expect.element(await helpOf('About Title', /A deployed environment needs the repository on the git host first/)).toBeVisible();
     expect(dialog().getByRole('textbox').elements()).toHaveLength(1);
     await expect.element(create()).toBeDisabled();
     await titleField().fill('x'.repeat(101));

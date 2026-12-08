@@ -11,6 +11,7 @@ import type { ApiClient } from './api/client';
 import { fakeApiClient } from './api/fake/fake-api';
 import { mappingKind } from './screen';
 import type { BrowserStateStore } from './studio/browser-state/browser-state';
+import { helpOf } from '../help-test';
 import { opened } from '../motion-test';
 
 let root: Root | undefined;
@@ -280,8 +281,8 @@ describe('New mapping and the studio in another language', () => {
 
     await page.getByRole('button', { name: 'Nové mapování' }).click();
     const dialog = page.getByRole('dialog', { name: 'Nové mapování' });
-    await expect.element(dialog.getByRole('textbox', { name: 'Popis' })).toBeVisible();
-    await expect.element(dialog).toMatchTextContent(/Nejvýše 4\s000 znaků\./);
+    await opened(dialog.getByRole('textbox', { name: 'Popis' }));
+    await expect.element(await helpOf('Nápověda: Popis', /Nejvýše 4\s000 znaků\./)).toBeVisible();
     await dialog.getByRole('textbox', { name: 'Název' }).fill('.bad');
     await expect.element(dialog).toMatchTextContent(/Použijte písmena, číslice/);
     await opened(dialog.getByRole('button', { name: 'Zavřít', exact: true }));

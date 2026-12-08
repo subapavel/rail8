@@ -52,7 +52,6 @@
   "mapping.new.description": "Description",
   "mapping.new.description.hint": "{max, plural, one {Up to # character.} other {Up to # characters.}}",
   "mapping.new.description.tooLong": "Use at most {max, number} characters; this has {length, number}.",
-  "mapping.new.intro": "Choose its source and target messages on the Signature tab once it is created.",
   "mapping.new.name": "Name",
   "mapping.new.name.hint": "The file name of the mapping in its folder.",
   "mapping.new.name.invalid": "Use letters, digits, \".\", \"_\" and \"-\", up to 64, not starting with \".\".",
