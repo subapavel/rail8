@@ -29,7 +29,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -832,6 +834,56 @@ class FeedContractIT {
         drain(again);
         assertEquals(12, shippedRows().size(), "the bodies sent again were stored once");
         assertEquals(txOf("after"), stream().getLong("shipped"));
+    }
+
+    /**
+     * Every body of a send renews the lease and reads the stream again first: once another node holds the lease, the origin has
+     * changed or the stream has a new epoch, no further body of the round leaves and the round is lost.
+     */
+    @Test
+    void noBodyLeavesWithoutTheLeaseTheOriginAndTheRoundsEpoch() {
+        Map<String, String> changes = new LinkedHashMap<>();
+        changes.put("another node holds the lease", "update feed_streams set holder = 'node-x', lease_until = now() + interval '1 hour'");
+        changes.put("the origin changed", "update feed_streams set origin = '" + otherTimeline() + "'");
+        changes.put("a new epoch", "update feed_streams set epoch = 'another'");
+        for (Map.Entry<String, String> change : changes.entrySet()) {
+            db.query("delete from feed_streams").execute().await();
+            db.query("delete from messages").execute().await();
+            target = new FakeFeedTarget();
+            Feed feed = new Feed(pool(3), pool(1), target, clock, timer, "node-a", List.of(Feed.HISTORY), OPTIONS, 2_000);
+            drain(feed);                           // the indexes and the schema
+            StringBuilder values = new StringBuilder();
+            for (int i = 1; i <= 10; i++) values.append(i == 1 ? "" : ", ").append("('big").append(i).append("', 0, 1, 'f', '\\x00'::bytea)");
+            db.query("insert into messages (id, step, attempt, flow, body_hash) values " + values).execute().await();
+            target.after(insert -> {
+                if (target.inserts().size() == 1) db.query(change.getValue()).execute().await();
+            });
+            assertEquals(Feed.Outcome.LOST, feed.round("history"), change.getKey());
+            assertEquals(1, target.inserts().size(), change.getKey() + ": no body after the change");
+            assertEquals(0, stream().getLong("shipped"), change.getKey());
+        }
+    }
+
+    /**
+     * The undo sends its statements one at a time, each under a lease just renewed: a node that lost the lease while one ran sends
+     * no further one, since the node that took the stream may have finished the undo and shipped again.
+     */
+    @Test
+    void anUndoStopsBetweenItsStatementsOnceTheLeaseIsLost() {
+        message(db, "m1");
+        Feed feed = feed();
+        drain(feed);
+        db.preparedQuery("update feed_streams set origin = $1").execute(Tuple.of(otherTimeline())).await();
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"));
+        passTheWait();
+        target.afterApplied(statement -> {
+            if (statement.contains(" delete where tx > ")) {
+                db.query("update feed_streams set holder = 'node-x', lease_until = now() + interval '1 hour'").execute().await();
+            }
+        });
+        assertEquals(Feed.Outcome.LOST, feed.round("history"));
+        assertEquals(1, target.applied().stream().filter(st -> st.contains(" delete where tx > ")).count(), "one statement, then no more");
+        assertEquals(FeedStatus.State.RECOVERING, feed.status().await().getFirst().state(), "the undo is the new holder's to finish");
     }
 
     /**

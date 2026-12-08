@@ -52,7 +52,7 @@
   "audit.detail.failures": "{failures, plural, one {# failure} other {# failures}} in a row.",
   "audit.detail.feedRebuild": "Everything the database holds is sent to ClickHouse again.",
   "audit.detail.feedRenumber": "Renumbered after a restore into a new cluster: everything is sent to ClickHouse again.",
-  "audit.detail.feedSkip": "{rows} rows ClickHouse refused are left out of the history for good.",
+  "audit.detail.feedSkip": "{rows, plural, one {# row ClickHouse refused is} other {# rows ClickHouse refused are}} left out of the history for good.",
   "audit.detail.firstPassword": "With a first password.",
   "audit.detail.flow": "Flow {flow}.",
   "audit.detail.fromEnvironment": "From the environment of {node}.",

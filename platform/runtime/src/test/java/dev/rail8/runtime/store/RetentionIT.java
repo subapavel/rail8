@@ -482,11 +482,11 @@ class RetentionIT {
                 "the two rows above shipped are added to the five, and shipped stays");
         assertEquals(0L, db.query("select dropped from feed_streams where stream = 'keys'").execute().await().iterator().next().getLong(0),
                 "another stream's count is its own");
-        db.query("update feed_streams set shipped = 9223372036854775807 where stream = 'history'").execute().await();
+        db.query("update feed_streams set shipped = 0, rebuilt = 9223372036854775807 where stream = 'history'").execute().await();
         message("m-old2", 0, cutoff.minus(DAY));
         run(job(1000));
         assertEquals(7L, db.query("select dropped from feed_streams where stream = 'history'").execute().await().iterator().next().getLong(0),
-                "a row that had shipped is not dropped");
+                "a row that had shipped before a rebuild is not dropped while the rebuild ships everything again");
     }
 
     @Test

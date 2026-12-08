@@ -102,6 +102,7 @@ describe('the repairs of the feed', () => {
     expect(detail('feed.repair', { stream: 'history', call: 'rebuild', remote: '10.0.4.7' })).toBe('Everything the database holds is sent to ClickHouse again. From 10.0.4.7.');
     expect(detail('feed.repair', { stream: 'history', call: 'renumber' })).toBe('Renumbered after a restore into a new cluster: everything is sent to ClickHouse again.');
     expect(detail('feed.repair', { stream: 'history', call: 'skip', rows: 2 })).toBe('2 rows ClickHouse refused are left out of the history for good.');
+    expect(detail('feed.repair', { stream: 'history', call: 'skip', rows: 1 })).toBe('1 row ClickHouse refused is left out of the history for good.');
   });
 });
 

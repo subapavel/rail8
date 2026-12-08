@@ -48,6 +48,7 @@ final class FakeFeedTarget implements FeedTarget {
     private final List<String> mutations = new ArrayList<>();
     private volatile Predicate<JsonObject> refusing = row -> false;
     private volatile Consumer<Insert> after = insert -> { };
+    private volatile Consumer<String> afterApplied = statement -> { };
     private int version;
 
     FakeFeedTarget(int window) {
@@ -70,6 +71,11 @@ final class FakeFeedTarget implements FeedTarget {
     /** From now on {@code then} sees each insert the target took (not one refused or for a missing table), after it was recorded. */
     void after(Consumer<Insert> then) {
         this.after = then;
+    }
+
+    /** From now on {@code then} sees each statement {@link #apply} ran, after it ran. */
+    void afterApplied(Consumer<String> then) {
+        this.afterApplied = then;
     }
 
     /** From now on an insert that holds a row {@code which} accepts is refused as a row of the wrong type. */
@@ -161,6 +167,7 @@ final class FakeFeedTarget implements FeedTarget {
             } else if (s.startsWith("insert into schema_version values (")) {
                 version = Integer.parseInt(s.replaceAll("\\D*(\\d+).*", "$1"));
             }
+            afterApplied.accept(s);
         }
         return Future.succeededFuture();
     }
