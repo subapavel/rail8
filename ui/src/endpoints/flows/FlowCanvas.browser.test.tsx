@@ -99,6 +99,89 @@ steps:
   }
 });
 
+it('holds a long title and the step count of a folded flow on one line each, inside its frame, in both layouts', async () => {
+  const flow = view(`schemaVersion: 1
+kind: flow
+title: Invoice to the partner, accepted first
+id: invoice
+from: { endpoint: invoices-in }
+steps:
+  - { type: filter, id: a00001, when: /invoice }
+  - { type: filter, id: a00002, when: /invoice }
+  - { type: filter, id: a00003, when: /invoice }
+  - { type: filter, id: a00004, when: /invoice }
+  - { type: to, id: a00005, endpoint: partner }
+`, { endpoints: [], flows: [], steps: [] }, en);
+  const title = 'Invoice to the partner, accepted first';
+  for (const direction of ['horizontal', 'vertical'] as const) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      root.render(<Rail8Theme>{() => <ReactFlowProvider>
+        <div style={{ width: '1000px', height: '600px' }}>
+          <FlowCanvas view={flow} selected={null} onSelect={vi.fn()} title={title} description="" direction={direction} onFlowSelect={vi.fn()} />
+        </div>
+      </ReactFlowProvider>}</Rail8Theme>);
+      await page.getByRole('button', { name: 'Collapse flow', exact: true }).click();
+      await expect.element(page.getByRole('button', { name: 'Expand flow', exact: true })).toBeVisible();
+      const frame = host.querySelector<HTMLElement>('.flow-boundary')!.getBoundingClientRect();
+      const name = host.querySelector<HTMLElement>('.flow-boundary-name')!;
+      const count = [...host.querySelectorAll<HTMLElement>('.flow-boundary-title > span')].find((e) => e.textContent === '5 steps')!;
+      const fold = page.getByRole('button', { name: 'Expand flow', exact: true }).element().getBoundingClientRect();
+      const line = (e: HTMLElement) => parseFloat(getComputedStyle(e).lineHeight) * 1.5;
+      for (const [what, e] of [['title', name], ['count', count]] as const) {
+        const box = e.getBoundingClientRect();
+        expect(box.right, `${direction}: the ${what} ends inside the frame`).toBeLessThanOrEqual(frame.right);
+        expect(box.height, `${direction}: the ${what} is one line`).toBeLessThan(line(e));
+      }
+      // a title too long for the frame is cut, and shown whole when pointed at
+      expect(name.scrollWidth, direction).toBeGreaterThan(name.clientWidth);
+      expect(getComputedStyle(name).textOverflow, direction).toBe('ellipsis');
+      expect(name.title, direction).toBe(title);
+      // the title stands beside the fold control, not below it
+      const box = name.getBoundingClientRect();
+      expect(Math.abs((box.top + box.bottom) / 2 - (fold.top + fold.bottom) / 2), direction).toBeLessThan(4);
+    } finally {
+      root.unmount();
+      host.remove();
+    }
+  }
+});
+
+it('draws a send that waits for its receiver as the synchronous send, and one that hands the message over as the asynchronous one', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const flow = view(`schemaVersion: 2
+kind: flow
+title: Invoices
+id: invoices
+from: { adapter: http, settings: { address: /in } }
+steps:
+  - { type: to, id: a00031, name: partner, adapter: http, connection: acme/erp/rest }
+  - { type: to, id: a00032, name: archive, adapter: direct, settings: { address: /archive } }
+`, { endpoints: [], steps: [], flows: [{ path: 'demo/flows/archive.yaml', id: 'archive', mode: 'at-least-once', address: '/archive' }] }, en);
+  const icon = (label: string) => host.querySelector<HTMLElement>(`.flow-tile[aria-label="Inspect ${label}"] .flow-step-icon`)!.innerHTML;
+  const drawn = (type: string, handsOver?: boolean) => {
+    const holder = document.createElement('span');
+    holder.innerHTML = stepIcon(type, handsOver);
+    return holder.innerHTML;
+  };
+  try {
+    root.render(<Rail8Theme>{() => <ReactFlowProvider>
+      <div style={{ width: '1000px', height: '600px' }}><FlowCanvas view={flow} selected={null} onSelect={vi.fn()} /></div>
+    </ReactFlowProvider>}</Rail8Theme>);
+    await expect.element(page.getByRole('button', { name: 'Inspect partner', exact: true })).toBeVisible();
+    expect(icon('partner')).toBe(drawn('to'));
+    expect(icon('archive')).toBe(drawn('to', true));
+    expect(drawn('to', true)).not.toBe(drawn('to'));
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+});
+
 it('folds, inspects and resizes the real flow, and marks an insertion edge for simulation', async () => {
   const host = document.createElement('div');
   Object.assign(host.style, { width: '1080px', height: '480px' });
@@ -262,6 +345,50 @@ it('names the sender and the receiver in the language the user chose', async () 
     await expect.element(page.getByRole('button', { name: 'Prohlédnout depot' })).toHaveTextContent('Příjemcedepot');
   } finally {
     chooseLanguage('en');
+    root.unmount();
+    host.remove();
+  }
+});
+
+it('makes a folded flow as high as its title and description, and centres its sender and receiver on it, in both layouts', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const flow = view(`schemaVersion: 1
+kind: flow
+title: Requests
+id: requests
+from: { endpoint: inbox }
+steps:
+  - type: to
+    id: a00004
+    endpoint: depot
+`, { endpoints: [], flows: [], steps: [] }, en);
+  const descriptions = ['', 'Check each order.', 'Check each order against the price list, the stock and the customer before it is sent on.'];
+  const centre = (box: DOMRect, vertical: boolean) => vertical ? box.left + box.width / 2 : box.top + box.height / 2;
+  try {
+    for (const direction of ['horizontal', 'vertical'] as const) for (const description of descriptions) {
+      root.render(<Rail8Theme>{() => <ReactFlowProvider>
+        <div style={{ width: '1080px', height: '480px' }}>
+          <FlowCanvas key={`${direction}:${description}`} view={flow} selected={null} onSelect={vi.fn()} title="Requests" description={description}
+            direction={direction} onFlowSelect={vi.fn()} onInsert={vi.fn()} onRangeChange={vi.fn()} />
+        </div>
+      </ReactFlowProvider>}</Rail8Theme>);
+      await page.getByRole('button', { name: 'Collapse flow', exact: true }).click();
+      await expect.element(page.getByRole('button', { name: 'Expand flow', exact: true })).toBeVisible();
+      const frame = () => host.querySelector('.flow-boundary')!;
+      const last = () => host.querySelector(description ? '.flow-boundary-header p' : '.flow-boundary-title')!;
+      // Below its last line the frame keeps only the header's padding and its own border.
+      await expect.poll(() => frame().getBoundingClientRect().bottom - last().getBoundingClientRect().bottom, { message: `${direction}: ${description}` })
+        .toBeLessThanOrEqual(11);
+      const vertical = direction === 'vertical';
+      const across = centre(frame().getBoundingClientRect(), vertical);
+      for (const end of ['inbox', 'depot']) {
+        const box = host.querySelector(`.react-flow__node:has([aria-label*="${end}"])`)!.getBoundingClientRect();
+        expect(Math.abs(centre(box, vertical) - across), `${direction}: ${description}: ${end}`).toBeLessThanOrEqual(1);
+      }
+    }
+  } finally {
     root.unmount();
     host.remove();
   }

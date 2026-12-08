@@ -22,7 +22,8 @@ a step is drawn and edited, and what its coming changes.
 ## Rules
 
 - The editor lays out the diagram when a flow opens. Resizing or folding its frame changes the view
-  for the current tab. The flow file stores only the flow definition.
+  for the current tab. The flow file stores only the flow definition. A folded frame is as high as its
+  title and description, and its sender and receivers stand centred on it.
 - Opening a file never changes it. The file is written only by Save, and only with what `edit` made of
   it.
 - An edit changes only what it edits. Every other byte of the file stays as it was: comments, blank
@@ -345,6 +346,22 @@ preview and markers are local to the open editor. Preparing an input does not ex
   is not known, or the adapter's flow form describes nothing, the settings are one raw editor. The UI
   calls the platform's adapters `direct`, `http` and `sftp` by titles of its own ("Direct call",
   "HTTP", "SFTP"), and any other adapter by its scheme.
+- **The adapter on the line.** In a flow of schemaVersion 2 the sender's adapter is the line from the
+  sender's box to the flow, and each `to`'s adapter is the line from that step to its receiver's box.
+  A `to` with neither a connection nor an address still has a box, named by its adapter or "no
+  receiver". The line carries the adapter's name as a button, which the keyboard reaches with Tab;
+  choosing it, or the box at its end, opens the line's properties: General (the adapter, the
+  connection, the settings no tab of the adapter's form holds, and the keys no field describes), then
+  each other tab of the adapter's form. A problem in those settings marks the line, not the step. The
+  step keeps General and Processing; the flow's own settings keep the rest of the flow. A step added as
+  a `to` opens its line, as the adapter is chosen first. The file keeps its form: the line is drawn from
+  the keys the sender and the `to` already hold, and it has no name of its own.
+- **A send that waits, and one that hands over.** A send waits for its receiver and goes on with the
+  reply where the adapter gives one; a dashed line runs back beside its line, into the step. A call of
+  a flow whose delivery mode is not `sync` hands the message over and goes on at once: its line has no
+  way back, and its tile shows the asynchronous send instead of the synchronous one. The line's tooltip
+  says which. This holds in schemaVersion 1 as well, on the line to the
+  receiver's box.
 - **`filter`.** A node with a `next` edge down and an `ends` edge to an end node beside it.
 - **`split`.** An `each` edge into a frame around the rest of its list, titled "each part of <xpath>".
   A split inside a process also frames the rest of each list that calls that process.

@@ -113,6 +113,41 @@ steps:
     expect(graph.nodes.find(n => n.role === 'sender')).toMatchObject({ label: 'A connection not read', detail: 'SFTP' });
   });
 
+  it('draws each adapter as the line between the flow and its system, and the reply of a send that waits for one', () => {
+    const picture = view(`schemaVersion: 2
+kind: flow
+title: Invoices
+id: invoices
+from: { adapter: sftp, connection: billing/sftp }
+steps:
+  - { type: to, id: a00009, name: partner, adapter: http, connection: acme/erp/rest }
+  - { type: to, id: a00010, name: archive, adapter: direct, settings: { address: /archive } }
+`, { endpoints: [], flows: [{ path: 'demo/flows/archive.yaml', id: 'archive', mode: 'at-least-once', address: '/archive' }], steps: [], ingress }, en);
+    const lines = (folded: boolean) => canvasGraph(picture, false, folded).edges.filter(e => e.line !== undefined)
+      .map(e => ({ source: e.source, target: e.target, line: e.line!.id, ...(e.waits === undefined ? {} : { waits: e.waits }) }));
+    expect(lines(false)).toEqual([
+      { source: '/from', target: '/steps/0', line: '/from' },
+      { source: '/steps/0', target: 'receiver:/steps/0', line: '/steps/0', waits: true },
+      { source: '/steps/1', target: 'receiver:/steps/1', line: '/steps/1', waits: false },
+    ]);
+    expect(lines(true)).toEqual([
+      { source: '/from', target: 'flow-frame', line: '/from' },
+      { source: 'flow-frame', target: 'receiver:/steps/0', line: '/steps/0', waits: true },
+      { source: 'flow-frame', target: 'receiver:/steps/1', line: '/steps/1', waits: false },
+    ]);
+    // a flow of schemaVersion 1 has no adapter on its lines, and still tells a send that waits for the reply
+    const old = canvasGraph(view(`schemaVersion: 1
+kind: flow
+title: Orders
+id: orders
+from: { endpoint: incoming }
+steps:
+  - { type: to, id: a00011, endpoint: erp }
+`, { endpoints: [], flows: [], steps: [] }, en), false, false).edges;
+    expect(old.filter(e => e.line !== undefined)).toEqual([]);
+    expect(old.filter(e => e.waits !== undefined).map(e => [e.source, e.waits])).toEqual([['/steps/0', true]]);
+  });
+
   it('draws a receiver by the name of its connection once the connections are read', () => {
     const systems = [{ key: 'acme/erp', name: 'erp', party: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] }];
     const picture = view(`schemaVersion: 2
@@ -125,6 +160,24 @@ steps:
 `, { endpoints: [], flows: [], steps: [], systems, ingress }, en);
     const receivers = canvasGraph(picture, false, false).nodes.filter(n => n.role === 'receiver').map(n => ({ label: n.label, detail: n.detail }));
     expect(receivers).toEqual([{ label: 'erp (acme) › rest', detail: 'HTTP' }]);
+  });
+
+  it('draws a receiver for a send of schemaVersion 2 with neither a connection nor an address, so that its line can be chosen', () => {
+    const picture = view(`schemaVersion: 2
+kind: flow
+title: Invoices
+id: invoices
+from: { adapter: http, settings: { address: /in } }
+steps:
+  - { type: to, id: a00012, name: partner, adapter: http }
+  - { type: to, id: a00013, name: unfinished }
+`, { endpoints: [], flows: [], steps: [], ingress }, en);
+    const graph = canvasGraph(picture, false, false);
+    expect(graph.nodes.filter(n => n.role === 'receiver').map(n => ({ label: n.label, detail: n.detail }))).toEqual([
+      { label: 'HTTP', detail: '' },
+      { label: 'no receiver', detail: '' },
+    ]);
+    expect(graph.edges.filter(e => e.target.startsWith('receiver:')).map(e => e.line?.id)).toEqual(['/steps/0', '/steps/1']);
   });
 });
 

@@ -27,6 +27,10 @@ export interface CanvasGraph {
 export interface CanvasEdge extends FlowEdge {
   /** The perpendicular boundary an intermediate delivery crosses to reach its receiver. */
   deliverySide?: number;
+  /** The sender or the send whose adapter this line between the flow and a system is. */
+  line?: FlowNode;
+  /** On the line to a receiver: true when the send waits for its partner and goes on with the reply, false when it hands the message over. */
+  waits?: boolean;
 }
 
 /**
@@ -41,7 +45,7 @@ export function canvasStructure(view: FlowView, revision: number): string {
 
 /**
  * What the node `n` sends to, when it sends: an endpoint by its id, a connection by its name with its adapter's title, or the
- * address a `direct` send of a flow of schemaVersion 2 calls.
+ * address a `direct` send of a flow of schemaVersion 2 calls, or what names the far end of the line of a send with neither.
  */
 function receiverOf(n: FlowNode): { name: string; detail: string } | undefined {
   if (n.kind === 'destination') return { name: n.label, detail: n.detail ?? '' };
@@ -52,10 +56,14 @@ function receiverOf(n: FlowNode): { name: string; detail: string } | undefined {
   if (typeof values.connection === 'string') return { name: n.connection ?? values.connection, detail: adapter };
   const settings = values.settings;
   const address = typeof settings === 'object' && settings !== null && !Array.isArray(settings) ? (settings as Record<string, unknown>).address : undefined;
-  return values.adapter === 'direct' && typeof address === 'string' ? { name: address, detail: adapter } : undefined;
+  if (values.adapter === 'direct' && typeof address === 'string') return { name: address, detail: adapter };
+  return n.line?.system === undefined ? undefined : { name: n.line.system, detail: '' };
 }
 
-/** Canvas coordinates are absolute. Only the final React Flow nodes use parent-relative coordinates. */
+/**
+ * Canvas coordinates are absolute. Only the final React Flow nodes use parent-relative coordinates.
+ * `size` is the frame's size the user chose; for a folded flow only its height counts, the height its title and description need.
+ */
 export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, size?: Size): CanvasGraph {
   const byId = new Map(view.nodes.map(n => [n.id, n]));
   const calls = new Map(view.edges.filter(e => e.kind === 'calls').map(e => [e.source, byId.get(e.target)]));
@@ -129,14 +137,16 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
   const { left, top, right, bottom } = roots.length ? bounds(roots) : { left: 0, top: 0, right: 0, bottom: 0 };
   const minimum = { width: Math.max(292, right - left + 54), height: Math.max(206, bottom - top + 103) };
   const width = folded ? 304 : Math.max(size?.width ?? 0, minimum.width);
-  const height = folded ? 82 : Math.max(size?.height ?? 0, minimum.height);
+  const height = folded ? size?.height ?? 82 : Math.max(size?.height ?? 0, minimum.height);
   for (const item of inside) {
     item.x += (width - (right - left)) / 2 - left;
     item.y += (height - (bottom - top) + 54) / 2 - top;
   }
   const nodes: CanvasItem[] = [{ id: FLOW_FRAME, role: 'frame', label: 'Flow', x: 0, y: 0, width, height }]; // untranslated: the frame shows the flow's own title, never this label
   if (!folded) nodes.push(...inside);
-  const edges: CanvasEdge[] = folded ? [] : view.edges.filter(e => e.kind !== 'calls' && !(terminal.size && e.target === '/steps#end'));
+  const senderLine = sender?.line === undefined ? {} : { line: sender };
+  const edges: CanvasEdge[] = folded ? [] : view.edges.filter(e => e.kind !== 'calls' && !(terminal.size && e.target === '/steps#end'))
+    .map(e => (e.source === sender?.id ? { ...e, ...senderLine } : e));
   if (!folded) edges.push(...processEntries);
   const firstEdge = sender && view.edges.find(e => e.source === sender.id);
   const first = firstEdge && inside.find(n => n.id === firstEdge.target);
@@ -148,7 +158,7 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
       x: vertical ? centre - SYSTEM.width / 2 : -GAP - SYSTEM.width,
       y: vertical ? -GAP - SYSTEM.height : centre - SYSTEM.height / 2,
     });
-    if (folded || !firstEdge) edges.push({ id: 'sender-to-frame', source: sender.id, target: FLOW_FRAME, kind: 'next' });
+    if (folded || !firstEdge) edges.push({ id: 'sender-to-frame', source: sender.id, target: FLOW_FRAME, kind: 'next', ...senderLine });
   }
   const straightCount = folded ? receivers.length : terminal.size;
   let straightIndex = 0;
@@ -174,7 +184,9 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
       item.y = vertical ? height + GAP : centre + offset - SYSTEM.height / 2;
     }
     nodes.push(item);
+    const sending = byId.get(source)!;
     edges.push({ id: `${source}->${item.id}#external`, source: folded ? FLOW_FRAME : source, target: item.id, kind: 'calls',
+      ...(sending.line === undefined ? {} : { line: sending }), waits: sending.handsOver !== true,
       ...(intermediate ? { deliverySide: vertical ? width : height } : {}),
       ...(!folded && end ? { label: endLabel, insertAt: end.insertAt } : {}),
     });
