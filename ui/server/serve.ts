@@ -101,7 +101,7 @@ export const TYPES: Readonly<Record<string, string>> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-/** This file's folder, `ui/server`, and the built screens beside it, `ui/dist`. */
+/** The running file's folder (`ui/server-build` when started by bin/rail8-ui, `ui/server` in tests) and the built screens, `ui/dist`. */
 export const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
 export const SCREENS_DIR = join(SERVER_DIR, '..', 'dist');
 
@@ -370,7 +370,11 @@ export async function serve(config: Config & { screens: ReadonlyMap<string, Scre
   const server = listenerOf(config.https, answer);
   const counted = refusalCounter(deps.log);
   server.on('clientError', (error: NodeJS.ErrnoException, socket: Socket) => {
-    if (error.code === 'ECONNRESET' || !socket.writable || answering.get(socket)?.headersSent) {
+    // a refusal follows a finished answer on a connection kept open; an answer on its way, or a connection that its
+    // answer or its request closes, ends without one
+    const last = answering.get(socket);
+    const onItsWay = last !== undefined && last.headersSent && !last.writableEnded;
+    if (error.code === 'ECONNRESET' || error.code === 'HPE_CLOSED_CONNECTION' || !socket.writable || onItsWay) {
       socket.destroy();
       return;
     }
