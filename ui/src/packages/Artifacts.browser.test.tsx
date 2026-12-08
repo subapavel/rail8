@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { ArtifactKinds, type ArtifactKind, type NewArtifactProps } from '../artifacts';
-import { say, textsIn } from '../language';
+import { msg, say, textsIn } from '../language';
 import { Page } from '../Page';
 import { Shell } from '../Shell';
 import { fakeStateOf, type Seed } from './contract/seed';
@@ -42,11 +42,28 @@ const DEMO_FILES: Record<string, string> = Object.fromEntries(
 /** The demo package, with a note that no artifact names. */
 const DEMO: Seed = { clones: [{ folder: 'demo', manifest: null, files: { ...DEMO_FILES, 'docs/notes.md': 'nobody names me\n' } }] };
 
-/** A New action as a module gives one: a button that names the folder it writes into and the folder within it it starts in. */
-const newOf = (word: string) =>
-  function New({ folder, within, onCreated }: NewArtifactProps) {
-    return <button onClick={onCreated}>{`New ${word} in ${folder} within ${within === undefined ? 'its own folder' : JSON.stringify(within)}`}</button>;
-  };
+/**
+ * A New action as a module gives one, named by its kind's real words: a dialog that names the folder it writes into and
+ * the folder within it it starts in, and whose Done tells `onCreated` and closes it.
+ */
+const newOf = (word: 'flow' | 'mapping'): ArtifactKind['New'] => ({
+  label: msg(word === 'flow' ? 'flows.new' : 'mapping.list.new'),
+  Dialog: function New({ folder, within, onCreated, onClose }: NewArtifactProps & { onClose: () => void }) {
+    return (
+      <div role="dialog" aria-label={`New ${word}`}>
+        <p>{`New ${word} in ${folder} within ${within === undefined ? 'its own folder' : JSON.stringify(within)}`}</p>
+        <button
+          onClick={() => {
+            onClose();
+            onCreated();
+          }}
+        >
+          Done
+        </button>
+      </div>
+    );
+  },
+});
 
 /** A kind as a module registers one, its tab titled by the kind and the path. */
 const kindOf = (kind: ArtifactKind['kind'], extra: Partial<ArtifactKind> = {}): ArtifactKind => ({
@@ -118,6 +135,36 @@ async function openArtifacts(repository: string) {
   await page.getByRole('tab', { name: /^Artifacts \(\d+\)$/ }).click();
 }
 
+/** Chooses `item` in the tree's Add menu, once the menu has opened. */
+async function add(item: string) {
+  await button('Add').click();
+  const entry = page.getByRole('menuitem', { name: item, exact: true });
+  await opened(entry);
+  await entry.click();
+}
+
+/** Expects New `word` of the Add menu to open its dialog writing into `where`, then closes the dialog with Done. */
+async function adds(word: 'flow' | 'mapping', where: string) {
+  await add(`New ${word}`);
+  const dialog = page.getByRole('dialog', { name: `New ${word}` });
+  await expect.element(dialog.getByText(`New ${word} in ${where}`)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+}
+
+/** The names of the items of the tree's Add menu, which it opens and then closes with Add again. */
+async function addItems() {
+  await button('Add').click();
+  // the menu shows after the side menu's in the page
+  const menu = page.getByRole('menu').last();
+  await opened(menu);
+  const names = menu.getByRole('menuitem').elements().map((item) => item.textContent);
+  await button('Add').click();
+  // once hidden, its items are no longer found by their role
+  await expect.element(page.getByRole('menuitem', { name: names[0]!, exact: true })).not.toBeInTheDocument();
+  return names;
+}
+
 const tree = () => page.getByRole('table', { name: 'Artifacts' });
 /** The row of the tree whose name is `name`. */
 const row = (name: string) => tree().getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) });
@@ -144,20 +191,21 @@ describe('the artifacts of a package', () => {
   test('write a new artifact into the folder chosen in the tree, and into its own folder when none is chosen', async () => {
     render(NESTED);
     await openArtifacts('orders');
-    await expect.element(button('New flow in orders within its own folder')).toBeVisible();
-    await expect.element(button('New mapping in orders within its own folder')).toBeVisible();
+    expect(await addItems()).toEqual(['New flow', 'New mapping', 'New folder…']);
+    await adds('flow', 'orders within its own folder');
+    await adds('mapping', 'orders within its own folder');
 
     await row('inbound').getByRole('button', { name: 'inbound', exact: true }).click();
     await expect.element(button('inbound')).toHaveAttribute('aria-pressed', 'true');
     await expect.element(page.getByText('New in billing/inbound/')).toBeVisible();
-    await expect.element(button('New flow in orders within "billing/inbound"')).toBeVisible();
-    await expect.element(button('New mapping in orders within "billing/inbound"')).toBeVisible();
+    await adds('flow', 'orders within "billing/inbound"');
+    await adds('mapping', 'orders within "billing/inbound"');
 
     await button('Choose no folder').click();
-    await expect.element(button('New flow in orders within its own folder')).toBeVisible();
+    await adds('flow', 'orders within its own folder');
     await row('billing').getByRole('button', { name: 'billing', exact: true }).click();
     await button('billing').click();
-    await expect.element(button('New flow in orders within its own folder')).toBeVisible();
+    await adds('flow', 'orders within its own folder');
   });
 
   test('filter by kind in one click and by text in names only', async () => {
@@ -181,13 +229,13 @@ describe('the artifacts of a package', () => {
     }
   });
 
-  test('keep their kinds, the filter and Expand all and Collapse all in one row', async () => {
+  test('keep Add, their kinds, the filter and Expand all and Collapse all in one row', async () => {
     chooseLanguage('cs');
     render(NESTED);
     await page.getByRole('table', { name: 'Balíčky' }).getByRole('button', { name: 'orders', exact: true }).click();
     await page.getByRole('tab', { name: /^Artefakty \(\d+\)$/ }).click();
     const collapse = button('Sbalit vše');
-    const parts = [page.getByRole('radiogroup', { name: 'Zobrazené druhy' }), page.getByRole('searchbox'), button('Rozbalit vše'), collapse];
+    const parts = [button('Přidat'), page.getByRole('radiogroup', { name: 'Zobrazené druhy' }), page.getByRole('searchbox'), button('Rozbalit vše'), collapse];
     await expect.element(collapse).toBeVisible();
     const middle = (box: DOMRect) => Math.round((box.top + box.bottom) / 2);
     expect(new Set(parts.map((part) => middle(part.element().getBoundingClientRect())))).toHaveLength(1);
@@ -233,7 +281,7 @@ describe('the artifacts of a package', () => {
     await openArtifacts('orders');
     await row('billing').getByRole('button', { name: /expand|collapse/i }).click();
     await row('billing').getByRole('button', { name: 'billing', exact: true }).click();
-    await button('New folder…').click();
+    await add('New folder…');
     const dialog = page.getByRole('dialog', { name: 'New folder' });
     await expect.element(dialog.getByText('orders/billing/')).toBeVisible();
     const name = dialog.getByRole('textbox', { name: 'Name' });
@@ -250,7 +298,7 @@ describe('the artifacts of a package', () => {
 
     await expect.element(dialog).not.toBeInTheDocument();
     await expect.element(button('outbound')).toHaveAttribute('aria-pressed', 'true');
-    await expect.element(button('New flow in orders within "billing/outbound"')).toBeVisible();
+    await adds('flow', 'orders within "billing/outbound"');
     await expect.element(tree().getByRole('row').filter({ hasText: 'outbound' })).toMatchTextContent(/Added/);
     await button('Edit folder billing/outbound…').click();
     await expect.element(page.getByRole('dialog', { name: 'Folder billing/outbound' }).getByRole('textbox', { name: 'Namespace' })).toHaveValue('urn:acme:billing:out');
@@ -288,7 +336,7 @@ describe('the artifacts of a package', () => {
     render({ ...NESTED, readOnly: true });
     await openArtifacts('orders');
     await expect.element(row('billing')).toBeVisible();
-    expect(page.getByRole('button', { name: /^New |^Edit folder/ }).elements()).toHaveLength(0);
+    expect(page.getByRole('button', { name: /^Add$|^New |^Edit folder/ }).elements()).toHaveLength(0);
     expect(page.getByRole('columnheader', { name: 'Action' }).elements()).toHaveLength(0);
   });
 
@@ -364,10 +412,11 @@ describe('a folder that is no package', () => {
     await expect.element(page.getByRole('heading', { level: 1, name: 'mappings' })).toBeVisible();
     const table = tree();
     await expect.poll(names).toEqual(['deep', '  order-total', 'order-id-copy']);
-    await expect.element(button('New mapping in mappings within ""')).toBeVisible();
+    await adds('mapping', 'mappings within ""');
     await row('deep').getByRole('button', { name: 'deep', exact: true }).click();
-    await expect.element(button('New mapping in mappings within "deep"')).toBeVisible();
-    expect(page.getByRole('button', { name: /^New flow|^New folder|^Edit folder/ }).elements()).toHaveLength(0);
+    await adds('mapping', 'mappings within "deep"');
+    expect(await addItems()).toEqual(['New mapping']);
+    expect(page.getByRole('button', { name: /^Edit folder/ }).elements()).toHaveLength(0);
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem');
     await expect.poll(() => crumbs.elements().map((crumb) => crumb.textContent)).toEqual(['Design', 'Packages', 'mappings']);
 
@@ -379,11 +428,11 @@ describe('a folder that is no package', () => {
     render({ plain: ['package', 'src'] });
     await openFolder('orders', 'package');
     await expect.element(page.getByRole('heading', { level: 1, name: 'package' })).toBeVisible();
-    await expect.element(button('New flow in package within "flows"')).toBeVisible();
+    await adds('flow', 'package within "flows"');
+    expect(await addItems()).toEqual(['New flow']);
     await expect.poll(names).toEqual(['endpoints', '  in', 'flows', '  orders']);
     await tree().getByRole('button', { name: 'in', exact: true }).click();
     await expect.element(page.getByText('The endpoint editor of package/endpoints/in.yaml')).toBeVisible();
-    expect(page.getByRole('button', { name: /^New mapping/ }).elements()).toHaveLength(0);
   });
 });
 

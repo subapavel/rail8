@@ -1,7 +1,6 @@
 import { Alert, App, Button, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { msg, say, useText, type Message, type Texts } from '../language';
-import { ActionIcon } from '../rows';
 import { useWorkingFiles } from '../workingFiles';
 import { PackagesError, type PackagesApi, type PackageState } from './api';
 import { phrasesOf } from './names';
@@ -27,7 +26,8 @@ function remoteRefused(texts: Texts, action: 'fetch' | 'pull' | 'push', writable
 
 /**
  * Fetch, Pull and Push of the package `repository`, whose state is `state`, and what the page shows of their outcome.
- * Each button is disabled, with the reason as its title, when its route would refuse it; one runs at a time. Pull is
+ * Each action carries its name, the reason its route would refuse it (null when it would not) and how to run it;
+ * `running` names the one under way, and one runs at a time. Pull is
  * refused while an open tab holds a file of the package with unsaved changes, which the page then names with Show tab;
  * after a pull, the tabs of the files it changed that have no unsaved changes read them again, every file of the
  * package when the pull could not name them. A success is a notification; a refusal stays above the page's sections,
@@ -102,14 +102,7 @@ export function useRemote(api: PackagesApi, repository: string, state: PackageSt
     });
   };
 
-  const button = (action: 'fetch' | 'pull' | 'push', label: string, onClick: () => void) => {
-    const refused = remoteRefused(texts, action, writable, state);
-    return (
-      <Button key={action} icon={<ActionIcon name={action} />} loading={running === action} disabled={refused !== null || (running !== null && running !== action)} title={refused ?? undefined} onClick={onClick}>
-        {label}
-      </Button>
-    );
-  };
+  const action = (key: 'fetch' | 'pull' | 'push', label: string, run: () => void) => ({ key, label, refused: remoteRefused(texts, key, writable, state), run });
 
   let alert: ReactNode = null;
   if (shown.kind === 'refused') {
@@ -145,7 +138,8 @@ export function useRemote(api: PackagesApi, repository: string, state: PackageSt
   }
 
   return {
-    buttons: [button('fetch', t('packages.fetch'), () => void fetch()), button('pull', t('packages.pull'), pull), button('push', t('packages.push'), push)],
+    actions: [action('fetch', t('packages.fetch'), () => void fetch()), action('pull', t('packages.pull'), pull), action('push', t('packages.push'), push)],
+    running,
     alert,
   };
 }

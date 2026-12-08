@@ -59,8 +59,8 @@ const COMMITS: { subject: string; files: Record<string, string | null>; author: 
  * dependencies, `customers` is pinned, `common` has moved since its pin, and `ledger` has no folder. The package
  * `customers` runs on the node one commit behind its `HEAD`, and two packages the node runs from other repositories pin
  * it: `billing` at the commit that runs, `shipping` one commit behind it. `common` runs nowhere, nor does `demo`, the
- * demo package as examples/demo holds it, in one commit, nor does `mapping-corpus`, the package of the studio's sample
- * mappings, whose mappings the pictures open from the folder `mappings`. Two folders are no package, and Packages does
+ * demo package as examples/demo holds it, in one commit; `mapping-corpus`, the package of the studio's sample mappings,
+ * whose mappings the pictures open from the folder `mappings`, runs at its `HEAD` on every node, with no change. Two folders are no package, and Packages does
  * not list them: `mappings`, which holds the fake mapping service's mappings, and `notes`.
  * The node's pool has three nodes: `node-b` still runs the commit before the pool's record of `orders`, as it could not
  * fetch the record's commit.
@@ -135,18 +135,21 @@ const SEED: Seed = {
   node: [
     { repository: 'orders', commit: 'Test the happy path of an order', dependencies: [{ name: 'common', repository: 'common', commit: 'c'.repeat(40), content: `sha256:${'4'.repeat(64)}` }] },
     { repository: 'customers', commit: CUSTOMER_COMMITS[1]! },
+    { repository: 'mapping-corpus', commit: 'The mapping corpus' },
     consumerOf('billing', 'b', CUSTOMER_COMMITS[1]!),
     consumerOf('shipping', 'e', CUSTOMER_COMMITS[0]!),
   ],
   pool: {
     records: [
       { repository: 'customers', commit: CUSTOMER_COMMITS[1]! },
+      { repository: 'mapping-corpus', commit: 'The mapping corpus' },
       { repository: 'orders', commit: 'Test the happy path of an order' },
     ],
     nodes: ['node-a', 'node-b', 'node-c'].map((node) => ({
       node,
       packages: [
         { repository: 'customers', commit: CUSTOMER_COMMITS[1]! },
+        { repository: 'mapping-corpus', commit: 'The mapping corpus' },
         node === 'node-b'
           ? { repository: 'orders', commit: 'Add the invoices flow', behind: ['the commit could not be fetched from the git host: connection timed out'] }
           : { repository: 'orders', commit: 'Test the happy path of an order' },

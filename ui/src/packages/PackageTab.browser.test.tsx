@@ -104,6 +104,17 @@ const dialog = () => page.getByRole('dialog', { name: 'Commit to main' });
 const box = (file: string) => dialog().getByRole('checkbox', { name: `Commit ${file}`, exact: true });
 const dialogRow = (file: string) => dialog().getByRole('row').filter({ hasText: file });
 const button = (name: string) => page.getByRole('button', { name, exact: true });
+/** The page's own Overview tab. */
+const overview = () => page.getByRole('tab', { name: 'Overview', exact: true });
+
+/** Chooses the item `name` of the head's More menu, once the menu has opened. */
+async function more(name: string) {
+  await button('More').click();
+  const item = page.getByRole('menuitem', { name: new RegExp(`^${name}`) });
+  await opened(item);
+  await item.click();
+}
+
 // the button's loading icon may still be leaving, and named, just after a commit
 const commitButton = () => dialog().getByRole('button', { name: /Commit$/ });
 
@@ -132,24 +143,47 @@ afterEach(() => {
 });
 
 describe('the tab of a package', () => {
-  test('opens from its row on the Packages screen with its branch, last commit, upstream and what the node runs, and no commit id or node address', async () => {
+  test('opens from its row with its title, version and one state in a light head, and its facts in Overview, with no commit id or node address', async () => {
     const { ids } = await openOrders({ clones: [{ folder: 'orders', commits: ['first', 'second'] }], node: [{ repository: 'orders', commit: 'first' }] });
 
     await expect.element(page.getByRole('tab', { name: /orders$/, selected: true })).toBeVisible();
     const tab = page.getByLabelText('orders', { exact: true });
     await expect.element(tab.getByText('1.0.0', { exact: true })).toBeVisible();
-    await expect.element(tab.getByText('Branch', { exact: true })).toBeVisible();
-    await expect.element(tab.getByText(/^secondSeed Author, /)).toBeVisible();
-    await expect.element(tab.getByText('No upstream')).toBeVisible();
-    await expect.element(tab.getByText('Deployed on this node')).toBeVisible();
-    await expect.element(tab.getByText('Behind 1')).toBeVisible();
+    await expect.element(tab.getByText('Behind 1', { exact: true })).toBeVisible();
+    expect(tab.element().querySelector('.ant-statistic')).toBeNull();
+
+    await overview().click();
+    const facts = page.getByLabelText('orders', { exact: true });
+    await expect.element(facts.getByText('Branch', { exact: true })).toBeVisible();
+    await expect.element(facts.getByText(/^secondSeed Author, /)).toBeVisible();
+    await expect.element(facts.getByText('No upstream')).toBeVisible();
+    await expect.element(facts.getByText('Deployed on this node')).toBeVisible();
+    await expect.element(facts.getByText('Changed files', { exact: true })).toBeVisible();
     for (const hidden of [ids.get('orders/first')!.slice(0, 7), ids.get('orders/second')!.slice(0, 7), '127.0.0.1']) expect(tab.element().textContent).not.toContain(hidden);
     await expect.element(page.getByRole('tab', { name: 'Changes (0)' })).toBeVisible();
-    await expect.element(page.getByText('No file differs from the last commit.')).toBeVisible();
     await expect.element(page.getByText('Uncommitted changes are never deployed.')).not.toBeInTheDocument();
   });
 
-  test('lists what each node of the pool runs among its facts', async () => {
+  test('opens on Changes while a file differs from the last commit, else on Artifacts, and on the tab it is asked for', async () => {
+    await openOrders({ clones: [{ folder: 'orders', edits: { 'a.txt': 'a\n' } }] });
+    await expect.element(page.getByRole('tab', { name: 'Changes (1)', selected: true })).toBeVisible();
+    await expect.element(changeRow('a.txt')).toBeVisible();
+    // the action that applies now is the one primary button
+    await expect.element(button('Commit…')).toHaveClass(/ant-btn-primary/);
+    await expect.element(button('Deploy…')).not.toHaveClass(/ant-btn-primary/);
+    root?.unmount();
+    document.body.innerHTML = '';
+
+    await openOrders({ clones: [{ folder: 'orders' }] });
+    await expect.element(page.getByRole('tab', { name: /^Artifacts \(\d+\)$/, selected: true })).toBeVisible();
+    await expect.element(page.getByRole('table', { name: 'Artifacts' })).toBeVisible();
+    await expect.element(button('Deploy…')).toHaveClass(/ant-btn-primary/);
+    await expect.element(button('Commit…')).not.toHaveClass(/ant-btn-primary/);
+    await page.getByRole('tab', { name: 'Changes (0)' }).click();
+    await expect.element(page.getByText('No file differs from the last commit.')).toBeVisible();
+  });
+
+  test('lists what each node of the pool runs in Overview, and a node behind the pool is one alert under the head on every tab', async () => {
     const { ids } = await openOrders({
       clones: [{ folder: 'orders', commits: ['first', 'second'] }],
       node: [{ repository: 'orders', commit: 'second' }],
@@ -157,16 +191,34 @@ describe('the tab of a package', () => {
         records: [{ repository: 'orders', commit: 'second' }],
         nodes: [
           { node: 'node-a', packages: [{ repository: 'orders', commit: 'second' }] },
-          { node: 'node-b', packages: [] },
+          { node: 'node-b', packages: [{ repository: 'orders', commit: 'first', behind: ['the commit could not be fetched'] }] },
         ],
       },
     });
 
     const tab = page.getByLabelText('orders', { exact: true });
-    await expect.element(tab.getByText('Nodes of the pool')).toBeVisible();
-    await expect.element(tab.getByText('Not running', { exact: true })).toBeVisible();
-    await expect.element(tab.getByText(/^Behind the pool's commit/)).toMatchTextContent("Behind the pool's commit: node-b");
+    const alert = () => tab.getByRole('alert');
+    for (const name of [/^Artifacts/, /^Changes/, /^History/, /^Dependencies/, /^Used by/, /^Overview/]) {
+      await tab.getByRole('tab', { name }).click();
+      await expect.element(alert()).toHaveLength(1);
+      await expect.element(alert().getByText("Behind the pool's commit: node-b", { exact: true })).toBeVisible();
+      await expect.element(alert().getByText('node-b: the commit could not be fetched', { exact: true })).toBeVisible();
+    }
+    const facts = page.getByLabelText('orders', { exact: true });
+    await expect.element(facts.getByText('Nodes of the pool')).toBeVisible();
+    await expect.element(facts.getByText('Behind 1', { exact: true })).toBeVisible();
     expect(tab.element().textContent).not.toContain(ids.get('orders/second')!.slice(0, 7));
+  });
+
+  test('a deploy that failed on the node is one alert under the head with its problems, and the state in the head says Failed', async () => {
+    await openOrders({ clones: [{ folder: 'orders' }], node: [{ repository: 'orders', commit: 'first', state: 'FAILED', problems: ['endpoint in: port 8080 is taken'] }] });
+
+    const tab = page.getByLabelText('orders', { exact: true });
+    await expect.element(tab.getByText('Failed', { exact: true })).toBeVisible();
+    await expect.element(tab.getByRole('alert').getByText('The deploy failed on this node', { exact: true })).toBeVisible();
+    await expect.element(tab.getByRole('alert').getByText('endpoint in: port 8080 is taken', { exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: /^History/ }).click();
+    await expect.element(tab.getByRole('alert')).toHaveLength(1);
   });
 
   test('shows why, in place of what the node runs, to a session that may not read deployments', async () => {
@@ -174,11 +226,10 @@ describe('the tab of a package', () => {
 
     const why = 'Needs the role developer or operator';
     const tab = page.getByLabelText('orders', { exact: true });
+    await overview().click();
     await expect.element(tab.getByText('Deployed on this node')).toBeVisible();
     await expect.element(tab.getByText(why)).toBeVisible();
     await expect.element(tab.getByText('Behind 1')).not.toBeInTheDocument();
-    await tab.getByText('-', { exact: true }).hover();
-    await expect.element(page.getByRole('tooltip')).toHaveTextContent(why);
 
     await page.getByRole('tab', { name: 'Packages' }).click();
     const row = page.getByRole('table', { name: 'Packages' }).getByRole('row').filter({ hasText: 'orders' });
@@ -354,7 +405,7 @@ describe('the tab of a package', () => {
     await expect.poll(() => tree.getByRole('row').elements().slice(1).map((row) => row.querySelector('td')?.textContent)).toEqual(['first.txt']);
   });
 
-  test("names the package in its header, with its version, and its description among its facts", async () => {
+  test('names the package by its title in its head, with its version and its description on one line, and the name only where no title exists', async () => {
     const { state } = fakeStateOf({
       clones: [{ folder: 'orders', manifest: 'schemaVersion: 1\nkind: package\ntitle: Order intake\nname: orders\nversion: 1.2.0\ndescription: Orders from the shop to the ERP.\n' }],
     });
@@ -364,10 +415,11 @@ describe('the tab of a package', () => {
     root.render(<Shell screens={[packagesScreen(fakePackagesApi(state, fakeLock()), () => NOW)]} start="packages" />);
     await page.getByRole('table', { name: 'Packages' }).getByRole('button', { name: 'orders', exact: true }).click();
 
-    await expect.element(page.getByRole('heading', { level: 1, name: 'orders' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { level: 1, name: 'Order intake' })).toBeVisible();
     const tab = page.getByLabelText('orders', { exact: true });
     await expect.element(tab.getByText('1.2.0', { exact: true })).toBeVisible();
-    await expect.element(tab.getByText('Orders from the shop to the ERP.', { exact: true })).toBeVisible();
+    await expect.element(tab.getByText('Orders from the shop to the ERP.', { exact: true }).first()).toBeVisible();
+    await expect.element(tab.getByText('Not running on this node', { exact: true })).toBeVisible();
   });
 
   test('lists the history with the commit the node runs, opens the files a commit changed, and pages to older commits', async () => {
@@ -641,6 +693,8 @@ describe('the tab of a package', () => {
       await openOrders(seed);
       await expect.element(button('Commit…')).toBeDisabled();
       await expect.element(button('Commit…')).toHaveAccessibleDescription(reason);
+      await button('Commit…').hover();
+      await expect.element(page.getByRole('tooltip').filter({ hasText: reason })).toBeVisible();
       root?.unmount();
       document.body.innerHTML = '';
     }
@@ -665,7 +719,7 @@ describe('the tab of a package', () => {
     const head = folder.commits.at(-1)!;
     folder.commits.push({ ...head, id: 'f'.repeat(40), parents: [head.id], subject: 'c51' });
     folder.head.commit = 'f'.repeat(40);
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await more('Refresh');
     await expect.element(rows().nth(0)).toMatchTextContent(/^c51/);
     release();
 
@@ -917,9 +971,10 @@ describe('the remote of a package', () => {
 
   test('Fetch brings the upstream’s commits and says how far behind the branch is, naming the upstream the shared repository', async () => {
     await openOrders(behind);
+    await overview().click();
     await expect.element(inTab().getByText('Up to date with the shared repository')).toBeVisible();
 
-    await button('Fetch').click();
+    await more('Fetch');
 
     await expect.element(page.getByText('Fetched the shared repository: 1 behind, 0 ahead')).toBeVisible();
     await expect.element(inTab().getByText('0 ahead of, 1 behind the shared repository')).toBeVisible();
@@ -930,7 +985,7 @@ describe('the remote of a package', () => {
     const { folder, ids } = await openOrders(behind);
     await openFlow(true);
 
-    await button('Pull').click();
+    await more('Pull');
 
     await expect.element(page.getByText('Save or discard the unsaved changes first')).toBeVisible();
     await expect.element(page.getByText(/A pull may change Flow orders in flows, which an open tab holds with unsaved changes; nothing was pulled\./)).toBeVisible();
@@ -948,7 +1003,7 @@ describe('the remote of a package', () => {
     const entered = new Promise<void>((done) => (gate.entered = done));
     gate.hold = true;
 
-    await button('Pull').click();
+    await more('Pull');
     await entered;
     const saved = save(FLOW_SAVED, tag);
     gate.release();
@@ -970,7 +1025,7 @@ describe('the remote of a package', () => {
 
     const saved = save(FLOW_SAVED, await tagOf(FLOW));
     await entered;
-    await button('Pull').click();
+    await more('Pull');
     gate.release();
 
     expect(await saved).toBe(200);
@@ -982,21 +1037,22 @@ describe('the remote of a package', () => {
 
   test('Push sends the branch’s commits, and a push the remote rejects says why with git’s lines', async () => {
     await openOrders({ clones: [{ folder: 'orders', commits: ['first', 'local'], upstream: { at: 'first' } }] });
+    await overview().click();
     await expect.element(inTab().getByText('1 ahead of, 0 behind the shared repository')).toBeVisible();
-    await button('Push').click();
+    await more('Push');
     await expect.element(page.getByText('Pushed to the shared repository')).toBeVisible();
     await expect.element(inTab().getByText('Up to date with the shared repository')).toBeVisible();
     root?.unmount();
     document.body.innerHTML = '';
 
     await openOrders({ clones: [{ folder: 'orders', commits: ['first', 'local'], upstream: { at: 'first', unfetched: ['second'] } }] });
-    await button('Push').click();
+    await more('Push');
     await expect.element(page.getByText('The push was refused')).toBeVisible();
     await expect.element(page.getByText('the remote rejected the push, as git says; nothing was pushed')).toBeVisible();
     await expect.element(page.getByLabelText('What git said')).toMatchTextContent(/\[rejected\] \(fetch first\)/);
   });
 
-  test('Fetch, Pull and Push are disabled with the reason while their routes would refuse them', async () => {
+  test('Fetch, Pull and Push are disabled in the More menu with the reason under each while their routes would refuse them', async () => {
     const cases: [Seed, string, string[]][] = [
       [{ readOnly: true, clones: [{ folder: 'orders', upstream: { at: 'first' } }] }, 'The server shows the working folder read-only (RAIL8_READ_ONLY is true).', ['Fetch', 'Pull', 'Push']],
       [{ clones: [{ folder: 'orders' }] }, 'The branch has no upstream: push it once in a terminal with git push -u <remote> <branch>.', ['Fetch', 'Pull', 'Push']],
@@ -1005,13 +1061,25 @@ describe('the remote of a package', () => {
     ];
     for (const [seed, reason, names] of cases) {
       await openOrders(seed);
+      await button('More').click();
+      await opened(page.getByRole('menuitem', { name: /^Refresh/ }));
+      await expect.element(page.getByRole('menuitem', { name: /^Refresh/ })).not.toHaveAttribute('aria-disabled', 'true');
       for (const name of names) {
-        await expect.element(button(name)).toBeDisabled();
-        await expect.element(button(name)).toHaveAttribute('title', reason);
+        const item = page.getByRole('menuitem', { name: new RegExp(`^${name}`) });
+        await expect.element(item).toHaveAttribute('aria-disabled', 'true');
+        await expect.element(item.getByText(reason, { exact: true })).toBeVisible();
       }
       root?.unmount();
       document.body.innerHTML = '';
     }
+  });
+
+  test('Refresh in the More menu reads the package again', async () => {
+    const { folder } = await openOrders({ clones: [{ folder: 'orders' }] });
+    await expect.element(page.getByRole('tab', { name: 'Changes (0)' })).toBeVisible();
+    folder.disk['b.txt'] = 'b\n';
+    await more('Refresh');
+    await expect.element(page.getByRole('tab', { name: 'Changes (1)' })).toBeVisible();
   });
 });
 

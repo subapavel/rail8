@@ -1,5 +1,4 @@
-import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Space } from 'antd';
+import { Alert, Form, Input, Space } from 'antd';
 import { useId, useState } from 'react';
 import type { NewArtifactProps } from '../artifacts';
 import { helpTip } from '../HelpTip';
@@ -32,42 +31,33 @@ function descriptionError(description: string, { t }: Texts): string | undefined
 }
 
 /**
- * New mapping, and the modal it opens: Name, Folder and Description, and no message choice; the messages are chosen
+ * The New mapping dialog, which its parent removes on `onClose`: Name, Folder and Description, and no message choice; the messages are chosen
  * on the Signature tab. The mapping goes in `folder`, in the folders typed below it, which start as `within`, else
  * `mappings`; its id is `folder`, those folders and the name. Each field says what it allows;
  * the service checks again, and its refusal (400, 409 `mapping-exists`) shows above the fields. Once the service
- * created it, `onCreated` is told, then `openMapping` is given its id.
+ * created it, it closes, `onCreated` is told, then `openMapping` is given its id.
  */
-export function NewMapping({ api, folder, within: chosen, onCreated, openMapping }: Pick<NewArtifactProps, 'folder' | 'within' | 'onCreated'> & {
+export function NewMappingDialog({ api, folder, within, onCreated, onClose, openMapping }: Pick<NewArtifactProps, 'folder' | 'within' | 'onCreated'> & {
   api: ApiClient;
+  onClose: () => void;
   openMapping: (id: string) => void;
 }) {
-  const within = chosen ?? 'mappings';
-  const [creating, setCreating] = useState(false);
-  const { t } = useText();
   return (
-    <>
-      <Button icon={<PlusOutlined aria-hidden />} onClick={() => setCreating(true)}>
-        {t('mapping.list.new')}
-      </Button>
-      {creating && (
-        <NewMappingModal
-          api={api}
-          folder={folder}
-          within={within}
-          onClose={() => setCreating(false)}
-          onCreated={(id) => {
-            setCreating(false);
-            onCreated();
-            openMapping(id);
-          }}
-        />
-      )}
-    </>
+    <NewMappingModal
+      api={api}
+      folder={folder}
+      within={within ?? 'mappings'}
+      onClose={onClose}
+      onCreated={(id) => {
+        onClose();
+        onCreated();
+        openMapping(id);
+      }}
+    />
   );
 }
 
-/** The modal of {@link NewMapping}, its folders below `folder` starting as `within`. */
+/** The modal of {@link NewMappingDialog}, its folders below `folder` starting as `within`. */
 function NewMappingModal({ api, folder, within, onClose, onCreated }: { api: ApiClient; folder: string; within: string; onClose: () => void; onCreated: (id: string) => void }) {
   const [name, setName] = useState('');
   const [pkg, setPkg] = useState(within);

@@ -10,7 +10,7 @@ import { FlowChange } from './flows/FlowChange';
 import { FlowPicture } from './flows/FlowPicture';
 import { FlowPreview, sharedReads } from './flows/FlowPreview';
 import type { FlowsApi } from './flows/api';
-import { NewFlow } from './flows/NewFlow';
+import { NewFlowDialog } from './flows/NewFlow';
 
 /**
  * The tab of one endpoint file: its id is `endpoint:` and the file's path, its title the endpoint's id. Closing it while
@@ -121,8 +121,8 @@ export function flowKinds(flows: FlowsApi, endpoints: EndpointsApi): ArtifactKin
   function FlowFilePreview(props: { folder: string; path: string; name: string }) {
     return <FlowPreview reads={reads} componentTexts={componentTexts} {...props} />;
   }
-  function NewFlowFile({ open, ...props }: NewArtifactProps) {
-    return <NewFlow api={flows} endpoints={endpoints} {...props} openFlow={(path, id) => open(flowTab(flows, endpoints, path, id))} />;
+  function NewFlowFile({ open, ...props }: NewArtifactProps & { onClose: () => void }) {
+    return <NewFlowDialog api={flows} endpoints={endpoints} {...props} openFlow={(path, id) => open(flowTab(flows, endpoints, path, id))} />;
   }
   return [
     {
@@ -130,7 +130,7 @@ export function flowKinds(flows: FlowsApi, endpoints: EndpointsApi): ArtifactKin
       open: (path, step) => flowTab(flows, endpoints, path, idOf(path), step),
       Change: FlowFileChange,
       Preview: FlowFilePreview,
-      New: NewFlowFile,
+      New: { label: msg('flows.new'), Dialog: NewFlowFile },
       list: async (signal) => listed('flow', await flows.list(signal)),
     },
     {

@@ -1,6 +1,6 @@
-import { FolderOpenOutlined, FolderOutlined, WarningOutlined } from '@ant-design/icons';
+import { DownOutlined, FolderOpenOutlined, FolderOutlined, PlusOutlined, WarningOutlined } from '@ant-design/icons';
 import { ProCard } from '@ant-design/pro-components';
-import { Button, Empty, Flex, Input, Segmented, Space, Table, Tag, theme, Tooltip, Typography } from 'antd';
+import { Button, Dropdown, Empty, Flex, Input, Segmented, Space, Table, Tag, theme, Tooltip, Typography } from 'antd';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ArtifactKinds } from '../artifacts';
 import { say, useText } from '../language';
@@ -41,12 +41,13 @@ function folderOfKey(nodes: readonly TreeNode[], key: string | null): FolderNode
  * folders nested, folders first, each holding its artifacts of every kind and every other file, each with the icon
  * and the word of its kind, its name (an artifact opens in its editor's tab when a module owns its kind), the small
  * picture its kind draws of it, such as a flow's route, when any kind draws one, and its change since the last commit; a file another artifact names lists that artifact by its kind, name and package. A folder
- * shows its name, and for a package what its rules refuse of it. Above the tree, a filter by kind and by text, and Expand all and Collapse all; the folders closed stay closed
- * while the tab lives, and a new folder shows, the folders that hold it opened. Choosing a folder's name chooses it for the New actions in the card's corner:
- * on a server that takes writes, each kind whose module can write a new one, among `creates` when it is given, writes
+ * shows its name, and for a package what its rules refuse of it. Above the tree, a filter by kind and by text, and Expand all and Collapse all, each its icon alone; the folders closed stay closed
+ * while the tab lives, and a new folder shows, the folders that hold it opened. Before the filter, on a server that takes
+ * writes, Add opens a menu of what it can write, each with its icon and its name, and choosing a folder's name chooses
+ * it for them, which a closable tag beside Add then names: each kind whose module can write a new one, among `creates` when it is given, writes
  * into the chosen folder; with none chosen, into its own folder in a package, and in a folder that is no package into
  * the folder its first artifact of that kind lies in; `onCreated` is told once it wrote one. With `folders`, as for a package,
- * New folder makes a folder in the chosen one, and each folder's Edit folder… sets its namespace and its description
+ * New folder, the menu's last item, makes a folder in the chosen one, and each folder's Edit folder… sets its namespace and its description
  * (see {@link FolderDialog}); `folders.onState` is told the package's state after a write. `select`, an artifact's path,
  * is chosen and shown when the tree is first drawn.
  */
@@ -70,6 +71,8 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const [chosen, setChosen] = useState<string | null>(select ?? null);
   const [dialog, setDialog] = useState<FolderDialogFor | null>(null);
+  // the kind whose New dialog the Add menu opened
+  const [adding, setAdding] = useState<string | null>(null);
   const table = useRef<HTMLDivElement>(null);
 
   const all = foldersOf(tree);
@@ -107,19 +110,27 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
     const first = artifacts.find((a) => a.kind === kind)?.path.slice(folder.length + 1);
     return first === undefined ? undefined : first.slice(0, Math.max(first.lastIndexOf('/'), 0));
   };
-  const extra = (
-    <Flex gap="small" align="center" wrap justify="flex-end">
-      {writable && target !== undefined && (
+  // what the Add menu writes, one item each: every kind's New, then New folder
+  const adds = [
+    ...News.map(({ kind: k, New }) => ({ key: k, icon: <KindIcon kind={k} />, label: say(texts, New!.label), add: () => setAdding(k) })),
+    ...(writable && folders !== undefined ? [{ key: 'folder', icon: <ActionIcon name="newFolder" />, label: t('packages.tree.newFolder'), add: () => setDialog({ under: within ?? '' }) }] : []),
+  ];
+  const Adding = adding === null ? undefined : kinds.get(adding)?.New?.Dialog;
+  const add = adds.length > 0 && (
+    <Flex gap="small" align="center">
+      <Dropdown trigger={['click']} menu={{ items: adds.map(({ key, icon, label }) => ({ key, icon, label })), onClick: ({ key }) => adds.find((one) => one.key === key)?.add() }}>
+        <Button icon={<PlusOutlined aria-hidden />}>
+          <Space size="small">
+            {t('packages.tree.add')}
+            <DownOutlined aria-hidden />
+          </Space>
+        </Button>
+      </Dropdown>
+      {target !== undefined && (
         <Tag closable={{ 'aria-label': t('packages.tree.unchoose') }} onClose={() => setChosen(null)}>
           {t('packages.tree.in', { folder: target.inside })}
         </Tag>
       )}
-      {writable && folders !== undefined && (
-        <Button icon={<ActionIcon name="newFolder" />} onClick={() => setDialog({ under: within ?? '' })}>
-          {t('packages.tree.newFolder')}
-        </Button>
-      )}
-      {News.map(({ kind: k, New }) => New && <New key={k} folder={folder} within={withinFor(k)} open={open} onCreated={onCreated} />)}
     </Flex>
   );
 
@@ -173,6 +184,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
     body = (
       <Flex vertical gap="middle" ref={table}>
         <Flex gap="small" align="center" wrap>
+          {add}
           <Segmented<KindFilter>
             aria-label={t('packages.tree.kinds')}
             value={kind}
@@ -183,12 +195,13 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
             }))}
           />
           <Input.Search allowClear aria-label={t('packages.tree.filter')} placeholder={t('packages.tree.filter')} value={text} onChange={(e) => setText(e.target.value)} style={{ width: token.controlHeight * 9 }} />
-          <Button icon={<ActionIcon name="expandAll" />} disabled={filtering} onClick={() => setClosed(new Set())}>
-            {t('packages.tree.expandAll')}
-          </Button>
-          <Button icon={<ActionIcon name="collapseAll" />} disabled={filtering} onClick={() => setClosed(new Set(all.map((f) => f.key)))}>
-            {t('packages.tree.collapseAll')}
-          </Button>
+          {/* the row holds Add, the kinds and the filter too: these two show their icons alone, named by their tooltips */}
+          <Tooltip title={t('packages.tree.expandAll')}>
+            <Button icon={<ActionIcon name="expandAll" />} aria-label={t('packages.tree.expandAll')} disabled={filtering} onClick={() => setClosed(new Set())} />
+          </Tooltip>
+          <Tooltip title={t('packages.tree.collapseAll')}>
+            <Button icon={<ActionIcon name="collapseAll" />} aria-label={t('packages.tree.collapseAll')} disabled={filtering} onClick={() => setClosed(new Set(all.map((f) => f.key)))} />
+          </Tooltip>
         </Flex>
         {filtering && shown.length === 0 ? (
           <Empty description={t('packages.tree.noMatch')} />
@@ -267,9 +280,10 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
 
   return (
     <>
-      <ProCard title={<h2>{t('packages.tree.title')}</h2>} headerBordered extra={extra}>
+      <ProCard title={<h2>{t('packages.tree.title')}</h2>} headerBordered>
         {body}
       </ProCard>
+      {adding !== null && Adding !== undefined && <Adding folder={folder} within={withinFor(adding)} open={open} onCreated={onCreated} onClose={() => setAdding(null)} />}
       {dialog !== null && folders !== undefined && (
         <FolderDialog
           api={folders.api}

@@ -48,6 +48,16 @@ const expand = (table, text) => (page) =>
   shown(page).getByRole('table', { name: table }).getByRole('row').filter({ hasText: text }).getByRole('button', { name: /expand row/i }).click();
 /** Presses the page's button `name`, in the shown tab or in a dialog. */
 const press = (name) => (page) => page.getByRole('button', { name, exact: true }).click();
+/** Opens the menu of the button `name` in the shown tab, such as More or Add, and waits until it has opened. */
+const open = (name) => async (page) => {
+  await shown(page).getByRole('button', { name, exact: true }).click();
+  await page.locator('.ant-dropdown:not(.ant-dropdown-hidden)').waitFor();
+};
+/** Chooses `item` in the menu of the button `name` in the shown tab. */
+const pickIn = (name, item) => async (page) => {
+  await open(name)(page);
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+};
 /** Collapses the side menu to its icons. */
 const collapse = (page) => page.getByRole('button', { name: 'Collapse menu' }).click();
 /** Opens the page again behind the session's gate, with `scene` as its `session` (out, first, in, none, admin, developer, secrets or failed). */
@@ -215,7 +225,17 @@ const SCENES = {
   'package-commit': [menu('Packages'), pkg('orders'), press('Commit…')],
   'package-discard': [menu('Packages'), pkg('orders'), pick('order-to-idoc.xsl in flows'), pick('Test legacy in tests'), pick('order-4711.xml in fixtures'), press('Discard changes…'), fill('Type 3 to discard 3 files. They cannot be brought back.', '3')],
   'package-discard-one': [menu('Packages'), pkg('orders'), pick('Mapping order-to-idoc in mappings'), press('Discard changes…')],
-  'package-push-refused': [menu('Packages'), pkg('orders'), press('Push')],
+  'package-push-refused': [menu('Packages'), pkg('orders'), pickIn('More', 'Push')],
+  'package-clean': [menu('Packages'), pkg('mapping-corpus')],
+  'package-clean-cs': [menu('Packages'), pkg('mapping-corpus'), speak('Čeština')],
+  'package-changes-cs': [menu('Packages'), pkg('orders'), speak('Čeština')],
+  'package-pool': [menu('Packages'), pkg('orders'), tab('Overview')],
+  'package-pool-cs': [menu('Packages'), pkg('orders'), speak('Čeština'), tab('Přehled')],
+  'package-undeployed': [menu('Packages'), pkg('common')],
+  'package-undeployed-cs': [menu('Packages'), pkg('common'), speak('Čeština')],
+  'package-more-cs': [menu('Packages'), pkg('orders'), speak('Čeština'), open('Další')],
+  'package-add': [menu('Packages'), pkg('orders'), tab('Artifacts'), open('Add')],
+  'package-add-cs': [menu('Packages'), pkg('orders'), speak('Čeština'), tab('Artefakty'), open('Přidat')],
   'packages-get': [menu('Packages'), press('Get a package…'), fill('Address', 'https://git.example.com/acme/invoices.git')],
   'packages-get-refused': [menu('Packages'), press('Get a package…'), fill('Address', 'https://git.example.com/acme/payroll.git'), press('Get')],
   'packages-got': [menu('Packages'), press('Get a package…'), fill('Address', 'https://git.example.com/acme/invoices.git'), press('Get')],
@@ -347,10 +367,10 @@ const SCENES = {
   'quick-open': [quick('order')],
   'quick-open-cs': [speak('Čeština'), quick('order')],
   folder: folder('mappings', 'order-id-copy'),
-  'folder-new-mapping': [...folder('mappings', 'order-id-copy'), press('New mapping')],
-  'package-new-flow': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-notes'), press('New flow'), fill('Title', 'Returns from the shop'), choose('Arrives at', 'orders-in'), list('Sends to')],
-  'package-new-flow-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-notes'), speak('Čeština'), press('Nový tok'), fill('Název', 'Vratky z e-shopu'), choose('Přichází na', 'orders-in'), list('Posílá na')],
-  'package-new-flow-none': [menu('Packages'), pkg('common'), tab('Artifacts'), press('New flow'), fill('Title', 'Returns from the shop')],
+  'folder-new-mapping': [...folder('mappings', 'order-id-copy'), pickIn('Add', 'New mapping')],
+  'package-new-flow': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-notes'), pickIn('Add', 'New flow'), fill('Title', 'Returns from the shop'), choose('Arrives at', 'orders-in'), list('Sends to')],
+  'package-new-flow-cs': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-notes'), speak('Čeština'), pickIn('Přidat', 'Nový tok'), fill('Název', 'Vratky z e-shopu'), choose('Přichází na', 'orders-in'), list('Posílá na')],
+  'package-new-flow-none': [menu('Packages'), pkg('common'), tab('Artifacts'), pickIn('Add', 'New flow'), fill('Title', 'Returns from the shop')],
   'flow-add-call': [menu('Packages'), pkg('orders'), tab('Artifacts'), (page) => tree(page).getByRole('button', { name: 'invoices', exact: true }).last().click(), press('Edit'), press('Add a step: After the step Send to an endpoint')],
   'flow-step-problems': [
     menu('Packages'), pkg('orders'), tab('Artifacts'), (page) => tree(page).getByRole('button', { name: 'invoices', exact: true }).last().click(), press('Edit'),

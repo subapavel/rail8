@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -11,7 +11,7 @@ import { filesScreen } from '../fake/files';
 import { DIRECT_FORMS, HTTP_FORMS, NAMES, SFTP_FORMS } from '../fake/forms';
 import { flowTab } from '../screen';
 import { FlowsError, type FlowFile, type FlowsApi } from './api';
-import { NewFlow } from './NewFlow';
+import { NewFlowDialog } from './NewFlow';
 import { opened } from '../../motion-test';
 import { chooseOption, expectOptions } from '../../select-test';
 import sftpInvoice from '../../../../examples/demo/flows/sftp-invoice.yaml?raw';
@@ -182,6 +182,17 @@ function Probe() {
 /** `screen` with the probe of the working files beside what it shows. */
 const probed = (screen: Screen): Screen => ({ ...screen, render: (open) => <><Probe />{screen.render(open)}</> });
 
+/** New flow, as a menu of the tree offers it: a button that opens the dialog, which goes on its close. */
+function NewFlowButton({ flows, endpoints, within, openFlow }: { flows: FlowsApi; endpoints: EndpointsApi; within?: string; openFlow: (path: string, id: string) => void }) {
+  const [creating, setCreating] = useState(false);
+  return (
+    <>
+      <button onClick={() => setCreating(true)}>New flow</button>
+      {creating && <NewFlowDialog api={flows} endpoints={endpoints} folder="demo" within={within} onCreated={() => {}} onClose={() => setCreating(false)} openFlow={openFlow} />}
+    </>
+  );
+}
+
 function render(flows: FlowsApi, endpoints: EndpointsApi = fakeEndpoints(), within?: string) {
   host = document.createElement('div');
   document.body.append(host);
@@ -190,7 +201,7 @@ function render(flows: FlowsApi, endpoints: EndpointsApi = fakeEndpoints(), with
   const files = filesScreen(
     () => flows.list(),
     tab,
-    (open) => <NewFlow api={flows} endpoints={endpoints} folder="demo" within={within} onCreated={() => {}} openFlow={(path, id) => open(tab(path, id))} />,
+    (open) => <NewFlowButton flows={flows} endpoints={endpoints} within={within} openFlow={(path, id) => open(tab(path, id))} />,
   );
   root.render(<Shell screens={[probed(files)]} start="files" />);
 }
