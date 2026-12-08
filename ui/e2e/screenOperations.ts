@@ -89,15 +89,15 @@ export const OPERATIONS: readonly Operation[] = [
   { name: 'messages.payload', request: (f) => get(`/admin/messages/${f.message}/steps/1/body?attempt=1`), action: 'message.body', allowed: 404 },
   { name: 'messages.restart', request: (f) => post(`/admin/dlq/${f.message}/retry`), action: 'message.retry', allowed: 404 },
   { name: 'messages.audit', request: (f) => get(`/admin/messages/${f.message}/audit`), action: 'message.read', allowed: 200 },
-  { name: 'messages.texts', request: () => get('/admin/components/rail8/texts/de'), action: 'deployment.read', allowed: 404 },
+  { name: 'messages.texts', request: () => get('/admin/components/rail8/texts/de'), action: 'deployment.read', allowed: 200 },
 
   { name: 'users.list', request: () => get('/admin/users'), action: 'user.read', allowed: 200 },
   { name: 'users.create', request: (f) => post('/admin/users', { name: f.made, kind: 'person', roles: [] }), action: 'user.create', allowed: 201 },
   { name: 'users.changeRoles', request: (f) => post(`/admin/users/${f.user}/roles`, { add: ['operator'], remove: [] }), action: 'roles.change', allowed: 200 },
-  { name: 'users.block', request: (f) => post(`/admin/users/${f.user}/block`), action: 'user.block', allowed: 204 },
-  { name: 'users.unblock', request: (f) => post(`/admin/users/${f.user}/unblock`), action: 'user.block', allowed: 204 },
+  { name: 'users.block', request: (f) => post(`/admin/users/${f.user}/block`), action: 'user.block', allowed: 200 },
+  { name: 'users.unblock', request: (f) => post(`/admin/users/${f.user}/unblock`), action: 'user.block', allowed: 200 },
   { name: 'users.resetPassword', request: (f) => post(`/admin/users/${f.user}/password-reset`), action: 'user.password-reset', allowed: 200 },
-  { name: 'users.endSessions', request: (f) => post(`/admin/users/${f.user}/sessions/end`), action: 'session.end', allowed: 204 },
+  { name: 'users.endSessions', request: (f) => post(`/admin/users/${f.user}/sessions/end`), action: 'session.end', allowed: 200 },
 
   { name: 'tokens.mine', request: () => get('/admin/me/tokens'), action: 'self.tokens', allowed: 200 },
   {
@@ -123,7 +123,7 @@ export const OPERATIONS: readonly Operation[] = [
 
   { name: 'systems.list', request: () => get('/admin/systems'), action: 'deployment.uses', allowed: 200 },
   { name: 'systems.adapters', request: () => get('/admin/components'), action: 'deployment.read', allowed: 200 },
-  { name: 'systems.texts', request: (f) => get(`/admin/components/${f.adapter}/texts/de`), action: 'deployment.read', allowed: 404 },
+  { name: 'systems.texts', request: (f) => get(`/admin/components/${f.adapter}/texts/de`), action: 'deployment.read', allowed: 200 },
   { name: 'systems.read', request: (f) => get(`/admin/config/systems/${f.system}`), action: 'config.read', allowed: 404 },
   {
     name: 'systems.createPartner',
