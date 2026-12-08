@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -200,7 +200,7 @@ describe('screensOf', () => {
 describe('the listener', () => {
   it("sets Node's parser limits, the connections, and needs no Host header", () => {
     const server = listenerOf({ kind: 'loopback' }, () => undefined);
-    expect([server.maxHeaderSize, server.headersTimeout, server.requestTimeout, server.keepAliveTimeout, server.maxConnections]).toEqual([16 * 1024, 10_000, 30_000, 65_000, 1_024]);
+    expect([(server as unknown as { maxHeaderSize: number }).maxHeaderSize, server.headersTimeout, server.requestTimeout, server.keepAliveTimeout, server.maxConnections]).toEqual([16 * 1024, 10_000, 30_000, 65_000, 1_024]);
     expect((server as unknown as { requireHostHeader: boolean }).requireHostHeader).toBe(false);
     expect(LIMITS.stopMs).toBe(10_000);
   });
@@ -235,21 +235,41 @@ describe('the listener', () => {
   });
 });
 
-/** The files of ui/server that serve.ts reaches: a literal list. */
-const REACHED = ['adminProxy.ts', 'places.ts', 'refusal.ts', 'serve.ts', 'served.ts', 'session.ts', 'uiPort.ts'];
+/** The files that `npm run build` compiles from ui/server and serve.js reaches: a literal list. */
+const REACHED = ['adminProxy.js', 'places.js', 'refusal.js', 'serve.js', 'served.js', 'session.js', 'uiPort.js'];
 
 /** The built-ins of Node they may import. */
 const BUILT_INS = ['node:crypto', 'node:fs', 'node:http', 'node:https', 'node:net', 'node:path', 'node:stream', 'node:stream/web', 'node:tls', 'node:url'];
 
-describe('what serve.ts reaches', () => {
-  it('is a literal list of files of ui/server and of built-ins of Node, never a process, a worker or a package', () => {
+let compiled: string | undefined;
+
+/** Compiles the server as `npm run build` does, once, into a folder of its own, and gives that folder. */
+function emitted(): string {
+  if (compiled === undefined) {
+    compiled = mkdtempSync(join(tmpdir(), 'rail8-server-build-'));
+    execFileSync(process.execPath, [join(ui, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(ui, 'tsconfig.server.json'), '--outDir', compiled]);
+  }
+  return compiled;
+}
+
+afterAll(() => {
+  if (compiled !== undefined) rmSync(compiled, { recursive: true, force: true });
+});
+
+/** The code of an emitted file without its comments. */
+function codeOf(name: string): string {
+  return readFileSync(join(emitted(), name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+}
+
+describe('what serve.js reaches', () => {
+  it('is a literal list of files compiled from ui/server and of built-ins of Node, never a process, a worker or a package', () => {
     const files = new Set<string>();
     const builtIns = new Set<string>();
     const walk = (name: string) => {
       if (files.has(name)) return;
       files.add(name);
-      const code = readFileSync(join(SERVER_DIR, name), 'utf8');
-      for (const [, imported] of code.matchAll(/^\s*(?:import|export)\b[^'"]*?\bfrom\s+'([^']+)'|^\s*import\s+'([^']+)'|\bimport\(\s*'([^']+)'\s*\)/gm).map((m) => [m[0], m[1] ?? m[2] ?? m[3]])) {
+      const code = codeOf(name);
+      for (const [, imported] of [...code.matchAll(/^\s*(?:import|export)\b[^'"]*?\bfrom\s+['"]([^'"]+)['"]|^\s*import\s+['"]([^'"]+)['"]/gm)].map((m) => [m[0], m[1] ?? m[2]])) {
         if (imported === undefined) continue;
         if (imported.startsWith('node:')) builtIns.add(imported);
         else if (imported.startsWith('./') && !imported.slice(2).includes('/')) walk(imported.slice(2));
@@ -257,25 +277,22 @@ describe('what serve.ts reaches', () => {
       }
       expect(code, name).not.toMatch(/\brequire\s*\(|\bimport\s*\(/);
     };
-    walk('serve.ts');
+    walk('serve.js');
     expect([...files].sort()).toEqual(REACHED);
+    expect(readdirSync(emitted()).sort()).toEqual(REACHED);
     expect([...builtIns].sort().filter((builtIn) => !BUILT_INS.includes(builtIn))).toEqual([]);
     expect(BUILT_INS).not.toContain('node:child_process');
     expect(BUILT_INS).not.toContain('node:worker_threads');
-  });
+  }, 60_000);
 
   it('keeps the handler free of the file system, the process, fetch and a listener', () => {
-    const code = readFileSync(join(SERVER_DIR, 'served.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
-    expect(code).not.toMatch(/node:fs|\bprocess\b|\bfetch\b|createServer|\.listen\(/);
-  });
+    expect(codeOf('served.js')).not.toMatch(/node:fs|\bprocess\b|\bfetch\b|createServer|\.listen\(/);
+  }, 60_000);
 
-  it('names the global fetch once, in its start', () => {
-    const named = REACHED.flatMap((name) => {
-      const code = readFileSync(join(SERVER_DIR, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1').replace(/typeof fetch/g, '');
-      return [...code.matchAll(/(?<![.\w])fetch\b/g)].map(() => name);
-    });
-    expect(named.filter((name) => name === 'serve.ts')).toEqual(['serve.ts']);
-  });
+  it('names the global fetch once, in its start; the shared files name it only as the default of a send that the start gives', () => {
+    const named = REACHED.flatMap((name) => [...codeOf(name).matchAll(/(?<![.\w'-])fetch\b.{0,12}/g)].map((found) => `${name}: ${found[0]}`));
+    expect(named).toEqual(['serve.js: fetch,', 'session.js: fetch) {', 'session.js: fetch;']);
+  }, 60_000);
 });
 
 describe('bin/rail8-ui', () => {
@@ -287,10 +304,10 @@ describe('bin/rail8-ui', () => {
     // the launcher, the files of the list and a page, laid out as in the repository
     tree = mkdtempSync(join(tmpdir(), 'rail8-launcher-'));
     mkdirSync(join(tree, 'bin'));
-    mkdirSync(join(tree, 'ui', 'server'), { recursive: true });
+    mkdirSync(join(tree, 'ui', 'server-build'), { recursive: true });
     mkdirSync(join(tree, 'ui', 'dist'));
     copyFileSync(join(repository, 'bin', 'rail8-ui'), join(tree, 'bin', 'rail8-ui'));
-    for (const name of REACHED) copyFileSync(join(SERVER_DIR, name), join(tree, 'ui', 'server', name));
+    for (const name of REACHED) copyFileSync(join(emitted(), name), join(tree, 'ui', 'server-build', name));
     copyFileSync(join(ui, 'package.json'), join(tree, 'ui', 'package.json'));
     writeFileSync(join(tree, 'ui', 'dist', 'index.html'), '<!doctype html><title>Rail8</title>');
   });
@@ -354,8 +371,8 @@ describe('bin/rail8-ui', () => {
     ['with reads of every file', ['--permission', '--allow-fs-read=*'], {}, "Node's permission model lets this server read every file"],
     ['with a NODE_ variable off the list', ['--permission', '--allow-fs-read=SERVER'], { NODE_OPTIONS: '--max-old-space-size=200' }, 'NODE_OPTIONS is set'],
   ])('refuses to start %s: one line on stderr, exit 1', async (_, flagsGiven, env, refused) => {
-    const server = join(tree, 'ui', 'server');
-    const args = [...flagsGiven.map((flag) => flag.replace('SERVER', server)), join(server, 'serve.ts')];
+    const server = join(tree, 'ui', 'server-build');
+    const args = [...flagsGiven.map((flag) => flag.replace('SERVER', server)), join(server, 'serve.js')];
     const ended = await run(process.execPath, args, { RAIL8_UI_ORIGIN: 'https://ui.example', RAIL8_UI_PORT: String(await freePort()), ...env });
     // Node may warn about a flag first; the server's refusal is one line of its own
     expect(ended).toEqual({ exit: 1, stderr: expect.stringContaining(refused) });
