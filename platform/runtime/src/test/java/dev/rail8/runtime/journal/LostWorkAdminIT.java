@@ -253,7 +253,7 @@ class LostWorkAdminIT {
         assertFalse(exists(head), "the lost row is gone");
 
         until(() -> !exists(next) && store.timeline(nextId).await().size() > 1, "the successor run to completion after the discard woke its flow");
-        List<String> steps = store.timeline(nextId).await().stream().map(Snapshot::stepName).toList();
+        List<String> steps = store.timeline(nextId).await().stream().map(Snapshot::stepPath).toList();
         assertEquals(Recorder.INGRESS, steps.getFirst(), "its run recorded after its ingress: " + steps);
         assertTrue(claimsDone.get() >= 2, "a claim after the start claim: the wake");
         assertEquals(List.of("node-b orders"), announced,

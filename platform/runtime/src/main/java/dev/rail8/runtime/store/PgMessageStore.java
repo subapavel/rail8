@@ -134,7 +134,7 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
      * member by them).
      */
     static long weight(Snapshot s) {
-        return utf8(s.messageId()) + utf8(s.flow()) + utf8(s.stepName()) + utf8(new JsonObject(new HashMap<>(s.headers().asMap())).encode())
+        return utf8(s.messageId()) + utf8(s.flow()) + utf8(s.stepPath()) + utf8(new JsonObject(new HashMap<>(s.headers().asMap())).encode())
                 + utf8(json(s.props().asMap()).encode()) + utf8(new JsonObject(new HashMap<>(s.keys().asMap())).encode())
                 + s.log().lines().stream().mapToLong(StepLog.Line::bytes).sum() + (s.phrase().isEmpty() ? 0 : utf8(new JsonObject(s.phrase()).encode()));
     }
@@ -166,7 +166,7 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
         List<Snapshot> out = new ArrayList<>(timeline.size());
         for (Snapshot s : timeline) {
             JsonObject phrase = s.outcome() == Snapshot.Outcome.FAILED ? byRow.get(s.step() + "#" + s.attempt()) : null;
-            out.add(phrase == null ? s : new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepName(), s.outcome(), s.error(), s.startedAt(),
+            out.add(phrase == null ? s : new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepPath(), s.outcome(), s.error(), s.startedAt(),
                     s.wallNanos(), s.cpuNanos(), s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions(), s.log(), plain(phrase)));
         }
         return List.copyOf(out);
@@ -265,7 +265,7 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
             ids[i] = s.messageId();
             steps[i] = s.step();
             flows[i] = s.flow();
-            names[i] = s.stepName();
+            names[i] = s.stepPath();
             outcomes[i] = s.outcome().name().toLowerCase(Locale.ROOT);
             errors[i] = s.error().orElse(null);
             started[i] = s.startedAt().atOffset(ZoneOffset.UTC);

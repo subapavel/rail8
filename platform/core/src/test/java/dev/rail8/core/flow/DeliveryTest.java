@@ -89,9 +89,9 @@ class DeliveryTest {
 
     static final Path NO_FILES = Path.of("");
     static final Buffer ORDER = Buffer.buffer("<order id=\"1\"/>");
-    static final Map<String, Object> TO_PARTNER = Map.of("type", "to", "id", TestIds.next(), "name", "partner", "endpoint", "partner");
+    static final Map<String, Object> TO_PARTNER = Map.of("type", "to", "id", TestIds.named("partner"), "name", "partner", "endpoint", "partner");
     /** The built-in {@code validate} over the test header language: the message needs an {@code id: 4711} header. */
-    static final Map<String, Object> VALIDATE = Map.of("type", "validate", "id", TestIds.next(), "language", "header", "required", "id=4711");
+    static final Map<String, Object> VALIDATE = Map.of("type", "validate", "id", TestIds.named("validate"), "language", "header", "required", "id=4711");
 
     final FakeRuntime rt = FakeRuntime.create();
     final RecordingComponent partner = new RecordingComponent("mock");
@@ -284,7 +284,7 @@ class DeliveryTest {
         assertEquals(in.id(), items.get(0).messageId());
         assertEquals("orders", items.get(0).flow());
         List<Snapshot> timeline = store.timeline(in.id()).await();
-        assertEquals(List.of("ingress"), timeline.stream().map(Snapshot::stepName).toList());
+        assertEquals(List.of("ingress"), timeline.stream().map(TestIds::names).toList());
         assertEquals(Optional.of(in.body().key()), timeline.get(0).bodyKey(), "the payload is kept although the flow records nothing");
         assertEquals(List.of(), partner.sent(), "nothing of the pipeline runs on the handler's thread");
     }
@@ -348,7 +348,7 @@ class DeliveryTest {
         List<Parked> parked = dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items();
         assertEquals(1, parked.size());
         assertEquals(in.id(), parked.get(0).messageId());
-        assertEquals("partner", parked.get(0).stepName());
+        assertEquals("partner", TestIds.names(parked.get(0)));
         assertEquals(0, queue.size());
     }
 
@@ -365,7 +365,7 @@ class DeliveryTest {
         assertEquals(ORDER.toString(), got.get(0).body().whole().toString(), "the body rebuilt from the store by its key");
         assertEquals("application/xml", got.get(0).headers().get(Envelope.H_CONTENT_TYPE), "the ingress headers rebuilt from the store");
         assertEquals(0, queue.size());
-        assertEquals(List.of("ingress", "partner"), store.timeline(in.id()).await().stream().map(Snapshot::stepName).toList());
+        assertEquals(List.of("ingress", "partner"), store.timeline(in.id()).await().stream().map(TestIds::names).toList());
     }
 
     @Test
@@ -520,7 +520,7 @@ class DeliveryTest {
         assertEquals(1, got.size(), "after the lease the message runs");
         assertEquals(in.id(), got.get(0).id());
         assertEquals(0, queue.size());
-        assertEquals(List.of("ingress", "partner"), store.timeline(in.id()).await().stream().map(Snapshot::stepName).toList());
+        assertEquals(List.of("ingress", "partner"), store.timeline(in.id()).await().stream().map(TestIds::names).toList());
     }
 
     @Test
@@ -676,7 +676,7 @@ class DeliveryTest {
     //     Delivery.sync(Admission, Pipeline, Timer) and Delivery.atMostOnce(Admission, Pipeline, Timer): the deadline's timer.
 
     static final Duration DEADLINE = Duration.ofSeconds(5);
-    static final Map<String, Object> PARK = Map.of("type", "park", "id", TestIds.next());
+    static final Map<String, Object> PARK = Map.of("type", "park", "id", TestIds.named("park"));
 
     /** Room for every case here: admission never refuses unless a case says so. */
     static Admission roomy() { return new Admission(8, 1 << 20); }
@@ -1178,7 +1178,7 @@ class DeliveryTest {
         Future<Ack> ack = delivery.apply(in);
         assertEquals(List.of(in.body().key()), own.persists(), "the ingress body is persisted under its own key");
         assertEquals(1, own.held());
-        assertEquals(List.of("ingress"), store.timeline(in.id()).await().stream().map(Snapshot::stepName).toList(),
+        assertEquals(List.of("ingress"), store.timeline(in.id()).await().stream().map(TestIds::names).toList(),
                 "the ingress snapshot is saved beside the persist, not after it");
         assertFalse(ack.isComplete(), "no ACK while the body is not durable, although the snapshot is saved");
         assertEquals(0, queue.size(), "nothing enqueued before the body and the snapshot are both durable");
@@ -1240,7 +1240,7 @@ class DeliveryTest {
         Envelope in = ingressInOwnStore(ORDER);
         own.hold();
         Future<Ack> ack = delivery.apply(in);
-        assertEquals(List.of("ingress"), store.timeline(in.id()).await().stream().map(Snapshot::stepName).toList(), "only the persist is pending");
+        assertEquals(List.of("ingress"), store.timeline(in.id()).await().stream().map(TestIds::names).toList(), "only the persist is pending");
         assertEquals(Duration.ofSeconds(2), rt.timer().nextDelay(), "the save timeout runs on the injected timer");
         rt.clock().advance(Duration.ofMillis(1999));
         assertFalse(ack.isComplete(), "not answered before the timeout");
@@ -1316,7 +1316,7 @@ class DeliveryTest {
     }
 
     List<String> rowNames(String messageId) {
-        return store.timeline(messageId).await().stream().map(dev.rail8.core.record.Snapshot::stepName).toList();
+        return store.timeline(messageId).await().stream().map(TestIds::names).toList();
     }
 
     @Test
@@ -1528,7 +1528,7 @@ class DeliveryTest {
         }
 
         List<String> rowNames(String messageId) {
-            return rows.timeline(messageId).await().stream().map(Snapshot::stepName).toList();
+            return rows.timeline(messageId).await().stream().map(TestIds::names).toList();
         }
 
         @Override public Future<List<Snapshot>> timeline(String messageId) { return rows.timeline(messageId); }
@@ -1635,7 +1635,7 @@ class DeliveryTest {
     }
 
     /** {@code extractKey} {@code key}: the partition key {@code orderId} from the header {@code x-order}. */
-    static final Map<String, Object> ORDER_KEY = Map.of("type", "extractKey", "id", TestIds.next(), "name", "key", "language", "header", "key", "orderId", "xpath", "x-order");
+    static final Map<String, Object> ORDER_KEY = Map.of("type", "extractKey", "id", TestIds.named("key"), "name", "key", "language", "header", "key", "orderId", "xpath", "x-order");
 
     @Test
     void anAtLeastOnceDeliverySavesOnceThroughItsIntake() {
@@ -1654,7 +1654,7 @@ class DeliveryTest {
         assertEquals("orders", save.flow());
         assertEquals("K-7", save.partitionKey(), "the partition key the flow's expression gave, evaluated before the save");
         assertEquals(in.id(), save.ingress().messageId());
-        assertEquals(Recorder.INGRESS, save.ingress().stepName(), "the ingress snapshot");
+        assertEquals(Recorder.INGRESS, save.ingress().stepPath(), "the ingress snapshot");
         assertEquals(0, save.ingress().step());
         assertEquals(Optional.of(in.body().key()), save.ingress().bodyKey(), "its payload kept although the flow records nothing");
         assertFalse(save.abandoned().isComplete(), "an undecided save is not abandoned");

@@ -228,7 +228,7 @@ public abstract class FailedMessagesContract {
         kept("u1");
         Parked p = ParkedRows.byTheWorker("u1", "t", 1);
         String error = "e".repeat(FailedMessages.ERROR_MAX + 10);
-        await(dlq().park(new Parked(p.messageId(), p.flow(), p.step(), p.stepName(), error, p.parkedAt(), p.headers(), p.props(), p.keys(),
+        await(dlq().park(new Parked(p.messageId(), p.flow(), p.step(), p.stepPath(), error, p.parkedAt(), p.headers(), p.props(), p.keys(),
                 p.bodyHash(), p.bodySize(), p.bodyKey(), p.versions(), p.partitionKey())));
 
         assertEquals(Optional.of(error.substring(0, FailedMessages.ERROR_MAX)), done(await(failed().cancel("u1", BY, Optional.empty()))).event().error());

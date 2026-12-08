@@ -42,7 +42,7 @@ class InMemoryMessageStoreTest {
         store.record(snap("m-2", 0, "ingress", Keys.empty())).await();
         List<Snapshot> timeline = store.timeline("m-1").await();
         assertEquals(List.of(0, 1, 2), timeline.stream().map(Snapshot::step).toList());
-        assertEquals("validate", timeline.get(1).stepName(), "a second snapshot for the same (id, step) is ignored, like ON CONFLICT DO NOTHING");
+        assertEquals("validate", timeline.get(1).stepPath(), "a second snapshot for the same (id, step) is ignored, like ON CONFLICT DO NOTHING");
         assertEquals(List.of(), store.timeline("nobody").await());
         assertEquals(4, store.size());
     }
@@ -51,13 +51,13 @@ class InMemoryMessageStoreTest {
     static Snapshot attempt(String id, int step, String name, int attempt) {
         Snapshot s = snap(id, step, name, Keys.empty());
         Props props = attempt >= 2 ? s.props().with(Envelope.ATTEMPT, attempt) : s.props();
-        return new Snapshot(s.messageId(), s.flow(), s.step(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(), s.headers(),
+        return new Snapshot(s.messageId(), s.flow(), s.step(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(), s.headers(),
                 props, s.keys(), s.bodyHash(), s.bodySize(), attempt >= 2 ? Optional.of(new BlobKey(id, step, "body~" + attempt)) : s.bodyKey(), s.versions());
     }
 
     /** Each row as {@code "<attempt> <step> <name>"}. */
     static List<String> rows(List<Snapshot> timeline) {
-        return timeline.stream().map(s -> s.attempt() + " " + s.step() + " " + s.stepName()).toList();
+        return timeline.stream().map(s -> s.attempt() + " " + s.step() + " " + s.stepPath()).toList();
     }
 
     /**
@@ -69,10 +69,10 @@ class InMemoryMessageStoreTest {
         assertEquals(1, snap("m-1", 0, "ingress", Keys.empty()).attempt(), "a first run's props carry no attempt: attempt 1");
         assertEquals(3, attempt("m-1", 1, "validate", 3).attempt());
         Snapshot ok = snap("m-1", 1, "validate", Keys.empty());
-        assertEquals(1, new Snapshot(ok.messageId(), ok.flow(), ok.step(), ok.stepName(), ok.outcome(), ok.error(), ok.startedAt(), ok.wallNanos(), ok.cpuNanos(),
+        assertEquals(1, new Snapshot(ok.messageId(), ok.flow(), ok.step(), ok.stepPath(), ok.outcome(), ok.error(), ok.startedAt(), ok.wallNanos(), ok.cpuNanos(),
                 ok.headers(), ok.props().with(Envelope.ATTEMPT, 1), ok.keys(), ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions()).attempt(), "an explicit 1 is 1");
         for (int below : new int[] {0, -1}) {
-            assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), ok.step(), ok.stepName(), ok.outcome(), ok.error(), ok.startedAt(),
+            assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), ok.step(), ok.stepPath(), ok.outcome(), ok.error(), ok.startedAt(),
                     ok.wallNanos(), ok.cpuNanos(), ok.headers(), ok.props().with(Envelope.ATTEMPT, below), ok.keys(), ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions()),
                     "attempt " + below + " is below 1");
         }
@@ -87,18 +87,18 @@ class InMemoryMessageStoreTest {
     void theCanonicalConstructorsAttemptIsAtLeastOneAndWinsOverTheProps() {
         Snapshot ok = snap("m-1", 1, "validate", Keys.empty());
         for (int below : new int[] {0, -1}) {
-            assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), ok.step(), below, ok.stepName(), ok.outcome(), ok.error(),
+            assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), ok.step(), below, ok.stepPath(), ok.outcome(), ok.error(),
                     ok.startedAt(), ok.wallNanos(), ok.cpuNanos(), ok.headers(), ok.props(), ok.keys(), ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions()),
                     "attempt " + below + " is below 1");
         }
-        Snapshot three = new Snapshot(ok.messageId(), ok.flow(), ok.step(), 3, ok.stepName(), ok.outcome(), ok.error(), ok.startedAt(), ok.wallNanos(), ok.cpuNanos(),
+        Snapshot three = new Snapshot(ok.messageId(), ok.flow(), ok.step(), 3, ok.stepPath(), ok.outcome(), ok.error(), ok.startedAt(), ok.wallNanos(), ok.cpuNanos(),
                 ok.headers(), ok.props().with(Envelope.ATTEMPT, 2), ok.keys(), ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions());
         assertEquals(3, three.attempt(), "the component, not the props' 2");
         Props notAnInt = new Props(Map.of(Envelope.ATTEMPT.name(), "x"));
-        Snapshot stored = new Snapshot(ok.messageId(), ok.flow(), ok.step(), 2, ok.stepName(), ok.outcome(), ok.error(), ok.startedAt(), ok.wallNanos(), ok.cpuNanos(),
+        Snapshot stored = new Snapshot(ok.messageId(), ok.flow(), ok.step(), 2, ok.stepPath(), ok.outcome(), ok.error(), ok.startedAt(), ok.wallNanos(), ok.cpuNanos(),
                 ok.headers(), notAnInt, ok.keys(), ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions());
         assertEquals(2, stored.attempt(), "props whose attempt is not an int do not refuse a given attempt");
-        assertEquals(new Snapshot(ok.messageId(), ok.flow(), ok.step(), 1, ok.stepName(), ok.outcome(), ok.error(), ok.startedAt(), ok.wallNanos(), ok.cpuNanos(),
+        assertEquals(new Snapshot(ok.messageId(), ok.flow(), ok.step(), 1, ok.stepPath(), ok.outcome(), ok.error(), ok.startedAt(), ok.wallNanos(), ok.cpuNanos(),
                 ok.headers(), ok.props(), ok.keys(), ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions()), ok, "no props attempt: the 16-arg row is attempt 1");
     }
 
@@ -147,7 +147,7 @@ class InMemoryMessageStoreTest {
 
     /** {@code s} as a row of {@code flow}. */
     static Snapshot inFlow(Snapshot s, String flow) {
-        return new Snapshot(s.messageId(), flow, s.step(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(), s.headers(),
+        return new Snapshot(s.messageId(), flow, s.step(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(), s.headers(),
                 s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions());
     }
 
@@ -208,18 +208,18 @@ class InMemoryMessageStoreTest {
     @Test
     void aSnapshotValidatesItsShape() {
         Snapshot ok = snap("m", 0, "ingress", Keys.empty());
-        assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), -1, ok.stepName(), ok.outcome(), ok.error(), ok.startedAt(), ok.wallNanos(), ok.cpuNanos(),
+        assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), -1, ok.stepPath(), ok.outcome(), ok.error(), ok.startedAt(), ok.wallNanos(), ok.cpuNanos(),
                 ok.headers(), ok.props(), ok.keys(), ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions()));
-        assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), 0, ok.stepName(), ok.outcome(), ok.error(), ok.startedAt(), -1, ok.cpuNanos(),
+        assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), 0, ok.stepPath(), ok.outcome(), ok.error(), ok.startedAt(), -1, ok.cpuNanos(),
                 ok.headers(), ok.props(), ok.keys(), ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions()), "wall time is never negative");
-        assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), 0, ok.stepName(), ok.outcome(), ok.error(), ok.startedAt(), 0, -2,
+        assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), 0, ok.stepPath(), ok.outcome(), ok.error(), ok.startedAt(), 0, -2,
                 ok.headers(), ok.props(), ok.keys(), ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions()), "cpu is a value or -1 (unknown)");
-        assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), 0, ok.stepName(), Snapshot.Outcome.FAILED, Optional.empty(), ok.startedAt(), 0, 0,
+        assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), 0, ok.stepPath(), Snapshot.Outcome.FAILED, Optional.empty(), ok.startedAt(), 0, 0,
                 ok.headers(), ok.props(), ok.keys(), ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions()), "a failure names its error");
         assertEquals(Snapshot.CPU_UNKNOWN, -1L);
-        assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), 0, ok.stepName(), ok.outcome(), ok.error(), ok.startedAt(), 0, 0,
+        assertThrows(IllegalArgumentException.class, () -> new Snapshot(ok.messageId(), ok.flow(), 0, ok.stepPath(), ok.outcome(), ok.error(), ok.startedAt(), 0, 0,
                 ok.headers(), ok.props(), ok.keys(), ok.bodyHash(), -1, ok.bodyKey(), ok.versions()), "a negative size is no size");
-        assertEquals(0L, new Snapshot(ok.messageId(), ok.flow(), 0, ok.stepName(), ok.outcome(), ok.error(), ok.startedAt(), 0, Snapshot.CPU_UNKNOWN,
+        assertEquals(0L, new Snapshot(ok.messageId(), ok.flow(), 0, ok.stepPath(), ok.outcome(), ok.error(), ok.startedAt(), 0, Snapshot.CPU_UNKNOWN,
                 ok.headers(), ok.props(), ok.keys(), ok.bodyHash(), 0, ok.bodyKey(), ok.versions()).bodySize(), "an empty body is legal");
     }
 
@@ -241,10 +241,10 @@ class InMemoryMessageStoreTest {
         assertEquals(50, saves.size());
         io.vertx.core.Future.join(new ArrayList<>(saves)).otherwiseEmpty().await(10, TimeUnit.SECONDS);
         assertTrue(saves.stream().allMatch(io.vertx.core.Future::succeeded), saves.toString());
-        for (int i = 0; i < 50; i++) assertEquals(List.of("ingress"), store.timeline("m-" + i).await().stream().map(Snapshot::stepName).toList(), "m-" + i + " landed");
+        for (int i = 0; i < 50; i++) assertEquals(List.of("ingress"), store.timeline("m-" + i).await().stream().map(Snapshot::stepPath).toList(), "m-" + i + " landed");
         assertEquals(50, store.size());
         assertEquals(50, store.findByKey("invoiceId", "4711", Optional.empty(), Page.MAX_LIMIT).await().items().size());
         rows.recordWaiting(snap("m-0", 0, "ingress-again", Keys.empty())).await();
-        assertEquals("ingress", store.timeline("m-0").await().getFirst().stepName(), "the first row per (id, step) wins, as with record");
+        assertEquals("ingress", store.timeline("m-0").await().getFirst().stepPath(), "the first row per (id, step) wins, as with record");
     }
 }

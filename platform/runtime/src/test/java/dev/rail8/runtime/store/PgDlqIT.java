@@ -129,7 +129,7 @@ class PgDlqIT {
         Parked back = rows.get(0);
         assertEquals("PT2S", back.props().asMap().get("odd"), "a prop that is not JSON-native comes back as its string form");
         Props expectedProps = Props.empty().with(new Key<String>("PARTNER"), "domestic").with(new Key<String>("odd"), "PT2S").with(new Key<Boolean>("flag"), true).with(new Key<Integer>("n"), 7);
-        assertEquals(new Parked(a.messageId(), a.flow(), a.step(), a.stepName(), a.error(), a.parkedAt(), a.headers(), expectedProps, a.keys(), a.bodyHash(), a.bodySize(), a.bodyKey(), a.versions()), back);
+        assertEquals(new Parked(a.messageId(), a.flow(), a.step(), a.stepPath(), a.error(), a.parkedAt(), a.headers(), expectedProps, a.keys(), a.bodyHash(), a.bodySize(), a.bodyKey(), a.versions()), back);
         assertEquals(Optional.of(back), dlq.get("m-1").await());
         assertEquals(Optional.empty(), dlq.get("m-9").await());
         dlq.remove("m-1").await();
@@ -148,7 +148,7 @@ class PgDlqIT {
         Map<String, Object> phrase = Map.of("namespace", "platform", "code", "retries-exhausted", "template", "message {message} was claimed",
                 "values", Map.of("message", "m-p"), "refs", Map.of());
         Parked p = parked("m-p", 1, Instant.parse("2026-01-01T00:00:01Z"));
-        Parked withPhrase = new Parked(p.messageId(), p.flow(), p.step(), p.stepName(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(),
+        Parked withPhrase = new Parked(p.messageId(), p.flow(), p.step(), p.stepPath(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(),
                 p.bodyHash(), p.bodySize(), p.bodyKey(), p.versions(), p.partitionKey(), phrase);
         dlq.park(withPhrase).await();
         dlq.park(parked("m-q", 1, Instant.parse("2026-01-01T00:00:02Z"))).await();

@@ -67,9 +67,9 @@ class FlowWorkerHandoffTest {
     static final String NODE = "w1";
     static final String FLOW = "orders";
     /** Throws an {@link Error} on a message's first run (no park catches it: the item is left to its lease); a rerun passes. */
-    static final Map<String, Object> CRASH_FIRST = Map.of("type", "crash-first", "id", TestIds.next());
+    static final Map<String, Object> CRASH_FIRST = Map.of("type", "crash-first", "id", TestIds.named("crash-first"));
     /** Records the run's thread ({@link World#probed}). */
-    static final Map<String, Object> PROBE = Map.of("type", "probe", "id", TestIds.next());
+    static final Map<String, Object> PROBE = Map.of("type", "probe", "id", TestIds.named("probe"));
 
     static WorkerPolicy policy() {
         return new WorkerPolicy(LEASE, TICK);

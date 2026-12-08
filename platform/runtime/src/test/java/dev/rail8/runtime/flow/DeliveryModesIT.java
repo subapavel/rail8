@@ -278,7 +278,7 @@ class DeliveryModesIT {
         String id = accepted();
         // no flush: what the 202 promised is already in the database
         List<Snapshot> timeline = store.timeline(id).await();
-        assertEquals(List.of("ingress"), timeline.stream().map(Snapshot::stepName).toList());
+        assertEquals(List.of("ingress"), timeline.stream().map(Snapshot::stepPath).toList());
         assertTrue(timeline.get(0).bodyKey().isPresent(), "the ingress row keeps the payload's key");
         List<WorkQueue.Item> claimed = queue.claim("probe", def.id(), 10, Duration.ofSeconds(30)).await();
         assertEquals(1, claimed.size());
@@ -296,7 +296,7 @@ class DeliveryModesIT {
         assertEquals(ORDER.toString(), got.get(0).body().whole().toString());
         assertEquals(List.of(), queue.claim("probe", def.id(), 10, Duration.ofSeconds(30)).await(), "the item is completed");
         store.flush().await();
-        assertEquals(Optional.of("partner"), store.timeline(id).await().stream().map(Snapshot::stepName).filter("partner"::equals).findFirst());
+        assertEquals(Optional.of("partner"), store.timeline(id).await().stream().map(Snapshot::stepPath).filter("partner"::equals).findFirst());
     }
 
     /**

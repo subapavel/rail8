@@ -41,12 +41,12 @@ public final class StepCpu {
      * One (flow, step) of the aggregate.
      *
      * @param step the step's number in its flow
-     * @param name the name the step last ran under
+     * @param path the step's path, the ids from the outermost call of a local process to it
      * @param executions the step events that arrived
      * @param samples the samples attributed to it
      * @param cpuNanos the sum of those samples' periods
      */
-    public record Row(int step, String name, long executions, long samples, long cpuNanos) {}
+    public record Row(int step, String path, long executions, long samples, long cpuNanos) {}
 
     /**
      * The matcher's counts. {@code samples = attributed + pending + unattributed + dropped}.
@@ -85,7 +85,7 @@ public final class StepCpu {
     /** One (flow, step)'s sums. */
     private static final class Sums {
         final int step;
-        String name;
+        String path;
         long executions;
         long samples;
         long cpuNanos;
@@ -150,8 +150,8 @@ public final class StepCpu {
     }
 
     /** A step of {@code flow} that ran on {@code thread} from {@code startNs} to {@code endNs}: one execution, and the samples it holds. */
-    public synchronized void step(long thread, long startNs, long endNs, String flow, int step, String name) {
-        Sums sums = executed(flow, step, name);
+    public synchronized void step(long thread, long startNs, long endNs, String flow, int step, String path) {
+        Sums sums = executed(flow, step, path);
         Lane lane = lanes.get(thread);
         if (lane != null) {
             for (Iterator<Pending> it = lane.pending.iterator(); it.hasNext(); ) {
@@ -170,8 +170,8 @@ public final class StepCpu {
     }
 
     /** A step of {@code flow} the recorder handed without its thread: one execution; it holds no sample and is not kept. */
-    public synchronized void stepWithoutThread(String flow, int step, String name) {
-        executed(flow, step, name);
+    public synchronized void stepWithoutThread(String flow, int step, String path) {
+        executed(flow, step, path);
     }
 
     /** A sample the recorder handed without its thread: counted, and unattributed at once — nothing is known of its thread. */
@@ -212,7 +212,7 @@ public final class StepCpu {
     /** The rows of {@code flow}, by CPU descending, equal CPU by step ascending; none for a flow no step of which arrived. */
     public synchronized List<Row> rows(String flow) {
         List<Row> rows = new ArrayList<>();
-        for (Sums s : flows.getOrDefault(flow, Map.of()).values()) rows.add(new Row(s.step, s.name, s.executions, s.samples, s.cpuNanos));
+        for (Sums s : flows.getOrDefault(flow, Map.of()).values()) rows.add(new Row(s.step, s.path, s.executions, s.samples, s.cpuNanos));
         rows.sort(BY_CPU);
         return List.copyOf(rows);
     }
@@ -236,8 +236,8 @@ public final class StepCpu {
         return found;
     }
 
-    /** One execution of (flow, step) under {@code name}: its sums, created within {@link Limits#maxRows()}; null past it. */
-    private Sums executed(String flow, int step, String name) {
+    /** One execution of (flow, step) under {@code path}: its sums, created within {@link Limits#maxRows()}; null past it. */
+    private Sums executed(String flow, int step, String path) {
         Map<Integer, Sums> steps = flows.get(flow);
         Sums sums = steps == null ? null : steps.get(step);
         if (sums == null && rowCount < limits.maxRows()) {
@@ -246,7 +246,7 @@ public final class StepCpu {
             rowCount++;
         }
         if (sums != null) {
-            sums.name = name;
+            sums.path = path;
             sums.executions++;
         }
         return sums;

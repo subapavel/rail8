@@ -150,6 +150,6 @@ class RetentionRetryIT {
 
     /** {@code id}'s rows in the store as {@code "<step name> <outcome>"}, in step order. */
     List<String> rowsOf(String id) {
-        return node.messages.timeline(id).await().stream().map(s -> s.stepName() + " " + s.outcome()).toList();
+        return node.messages.timeline(id).await().stream().map(s -> s.stepPath() + " " + s.outcome()).toList();
     }
 }

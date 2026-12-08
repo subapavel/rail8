@@ -408,7 +408,7 @@ class PartnerFailureParkIT {
         assertEquals(1, rows.size(), "one DLQ row after the retries: " + rows + "; " + seen);
         Parked parked = rows.get(0);
         assertEquals(id, parked.messageId(), seen);
-        assertEquals("stamp", parked.stepName(), "parked at the first step, by its name: " + parked + "; " + seen);
+        assertEquals("stamp", parked.stepPath(), "parked at the first step, by its name: " + parked + "; " + seen);
         assertEquals(1, parked.step(), "parked at the first step, by its index: " + parked + "; " + seen);
         assertEquals(Optional.of(1), parked.props().get(Envelope.ATTEMPT), "with the attempt it failed at: " + parked);
         assertFalse(parked.error().contains("AttemptsExhaustedException"), "the partner's failure, not the attempts bound: " + parked.error());

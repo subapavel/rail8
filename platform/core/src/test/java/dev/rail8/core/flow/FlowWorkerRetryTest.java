@@ -83,8 +83,8 @@ class FlowWorkerRetryTest {
     static final Duration LEASE = Duration.ofSeconds(30);
     /** The worker's reconciliation: longer than any case runs, so only its own wake claims a due retry. */
     static final Duration POLL = Duration.ofDays(7);
-    static final Map<String, Object> REWRITE = Map.of("type", "rewrite", "id", TestIds.next());
-    static final Map<String, Object> FAIL = Map.of("type", "fail", "id", TestIds.next());
+    static final Map<String, Object> REWRITE = Map.of("type", "rewrite", "id", TestIds.named("rewrite"));
+    static final Map<String, Object> FAIL = Map.of("type", "fail", "id", TestIds.named("fail"));
     static final Map<String, Object> VALIDATE = DeliveryTest.VALIDATE;
 
     /** A failure that says whose fault it is, with a cause. */
@@ -236,7 +236,7 @@ class FlowWorkerRetryTest {
         Parked p = all.get(0);
         assertEquals(in.id(), p.messageId(), "the message parked, under its own id");
         assertEquals(1, p.step(), "parked at step 1, not at the failing step");
-        assertEquals("rewrite", p.stepName());
+        assertEquals("rewrite", TestIds.names(p));
         assertEquals(in.body().key(), p.bodyKey(), "the ingress body, not the step's output");
         assertEquals(in.body().hash(), p.bodyHash());
         assertEquals(Optional.of(attempt), p.props().get(Envelope.ATTEMPT), "with the attempt it was parked after");
@@ -836,7 +836,7 @@ class FlowWorkerRetryTest {
 
     /** Each row of {@code id}'s timeline as {@code "<attempt> <step> <name> <outcome>"}. */
     List<String> rowsOf(String id) {
-        return w.store.timeline(id).await().stream().map(s -> s.attempt() + " " + s.step() + " " + s.stepName() + " " + s.outcome()).toList();
+        return w.store.timeline(id).await().stream().map(s -> s.attempt() + " " + s.step() + " " + TestIds.names(s) + " " + s.outcome()).toList();
     }
 
     /**

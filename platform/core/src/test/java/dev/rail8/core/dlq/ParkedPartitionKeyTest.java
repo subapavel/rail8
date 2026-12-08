@@ -24,7 +24,7 @@ class ParkedPartitionKeyTest {
     @Test
     void aNullKeyIsRefused() {
         Parked p = InMemoryDlqTest.parked("m-1", 1, java.time.Instant.EPOCH);
-        NullPointerException refused = assertThrows(NullPointerException.class, () -> new Parked(p.messageId(), p.flow(), p.step(), p.stepName(),
+        NullPointerException refused = assertThrows(NullPointerException.class, () -> new Parked(p.messageId(), p.flow(), p.step(), p.stepPath(),
                 p.error(), p.parkedAt(), p.headers(), Props.empty(), p.keys(), p.bodyHash(), p.bodySize(), p.bodyKey(), p.versions(), null));
         assertEquals("partitionKey", refused.getMessage());
     }
