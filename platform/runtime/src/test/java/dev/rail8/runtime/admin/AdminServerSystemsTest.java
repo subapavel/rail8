@@ -120,13 +120,13 @@ class AdminServerSystemsTest {
                 .await(20, TimeUnit.SECONDS);
     }
 
-    /** A pool whose uses name no system answers none, and no partner, naming its environment; without the token the route is 401. */
+    /** A pool whose uses name no system answers none, and no party, naming its environment; without the token the route is 401. */
     @Test
     void systemsRouteAnswersTheEnvironmentAndNeedsTheToken() throws Exception {
         int port = serve();
         Answer none = get(port, "/admin/systems", AUTH);
         assertJson(200, none, "GET /admin/systems");
-        assertEquals(new JsonObject("{\"environment\": \"dev\", \"partners\": [], \"systems\": []}"), none.json());
+        assertEquals(new JsonObject("{\"environment\": \"dev\", \"parties\": [], \"systems\": []}"), none.json());
         for (String auth : Arrays.asList(null, "Bearer wrong", TOKEN)) {
             assertUnauthenticated(get(port, "/admin/systems", auth), auth, "GET /admin/systems with Authorization " + auth);
         }
