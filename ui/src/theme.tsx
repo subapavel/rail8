@@ -88,7 +88,7 @@ function seeds(mode: Mode): Pick<NonNullable<ConfigProviderProps['theme']>, 'tok
     },
     components: {
       Typography: { titleMarginTop: 0 },
-      Layout: { bodyBg: c.bg, headerBg: c.surface, siderBg: c.surface, headerHeight: HEADER_HEIGHT, headerPadding: '0 16px' },
+      Layout: { bodyBg: c.bg, siderBg: c.surface },
       Menu: { itemBorderRadius: 6, itemMarginInline: 8, activeBarWidth: 0 },
       Table: { headerBg: c.sunken, headerSplitColor: 'transparent', borderColor: c.soft, rowHoverBg: c.sunken },
       ...(mode === 'dark' ? { Button: { primaryColor: BRAND_INK } } : {}),
@@ -96,12 +96,11 @@ function seeds(mode: Mode): Pick<NonNullable<ConfigProviderProps['theme']>, 'tok
   };
 }
 
-/** The tokens of ProLayout's frame in `mode`: the page behind it, the side menu and the header, white over the page. */
+/** The tokens of ProLayout's frame in `mode`: the page behind it and the side menu, white over the page. */
 export function frameTokens(mode: Mode) {
   const c = FRAME[mode];
   return {
     bgLayout: c.bg,
-    header: { colorBgHeader: c.surface },
     sider: {
       colorMenuBackground: c.surface,
       colorBgMenuItemSelected: c.selected,

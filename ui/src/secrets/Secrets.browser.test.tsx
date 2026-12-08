@@ -242,6 +242,34 @@ describe('the Secrets screen', () => {
     expect(rowOf('old.partner').element().querySelector('.ant-tag-error')).not.toBeNull();
   });
 
+  test('keeps each name and its certificate\'s end on one line in Czech', async () => {
+    const state = seed();
+    const facts = { algorithm: 'EC', size: 256, fingerprint: '00', subject: 'CN=x', issuer: 'CN=x' };
+    state.secrets.push({
+      entry: entry('old-partner.tls', 'key-pair', { keyPair: { ...facts, notAfter: '2026-11-20T12:00:00Z', certificate: 'ended' } }),
+      value: { kind: 'key-pair', privateKey: 'p', certificates: [] },
+    });
+    state.uses['old-partner.tls'] = [
+      { kind: 'connection', id: 'payments/bank/https', kinds: ['key-pair'] },
+      { kind: 'flow', id: 'orders/order-status-to-the-partner', kinds: ['key-pair'] },
+    ];
+    chooseLanguage('cs');
+    for (const [width, height] of [[1280, 800], [1440, 900]] as const) {
+      await page.viewport(width, height);
+      render(state);
+      const name = page.getByRole('table', { name: 'Tajemství' }).getByText('old-partner.tls', { exact: true });
+      await expect.element(name).toBeVisible();
+      const end = name.element().closest('tr')!.querySelector('.ant-tag')!;
+      // a flex item and a tag are one box however many lines they take: a second line shows in the height
+      for (const part of [name.element(), end]) {
+        expect(part.getBoundingClientRect().height, `${part.textContent} at ${width} px`).toBeLessThan(1.5 * parseFloat(getComputedStyle(part).lineHeight));
+      }
+      root?.unmount();
+      host?.remove();
+    }
+    await page.viewport(1280, 800);
+  });
+
   test('says when the store holds no secret and what a secret holds, offers New secret in the empty list to a secret administrator, and to no one else', async () => {
     const empty = { ...seed(), secrets: [], uses: {} };
     render(empty);

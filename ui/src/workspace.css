@@ -235,10 +235,6 @@ body {
   color: var(--ant-color-primary);
   flex: none;
 }
-/* tags whose long text breaks across lines, so that their column can be narrower than the text */
-.rail8-wrap .ant-tag {
-  white-space: normal;
-}
 /* a column whose cells keep to one line, as wide as their content */
 .ant-table-cell.rail8-nowrap {
   white-space: nowrap;
@@ -330,10 +326,13 @@ body {
   gap: var(--ant-margin-xs);
   margin-inline-start: auto;
 }
-/* a breadcrumb longer than its room stays on one line and cuts its last crumbs short, the actions keeping their room */
+/* a breadcrumb longer than its room stays on one line: the shown screen's crumb stays whole while it fits, and the
+   crumbs before it end in an ellipsis */
 .rail8-header .ant-breadcrumb { min-width: 0; overflow: hidden; }
 .rail8-header .ant-breadcrumb ol { flex-wrap: nowrap; }
 .rail8-header .ant-breadcrumb li { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail8-header .ant-breadcrumb li:last-child { flex: none; max-width: 100%; }
+.rail8-header .ant-breadcrumb li a { display: inline; }
 .rail8-header .ant-breadcrumb li.ant-breadcrumb-separator { flex: none; overflow: visible; }
 /* a note in a page's row of actions, such as why one is disabled, on a line of its own above the actions */
 .rail8-toolbar-note {
