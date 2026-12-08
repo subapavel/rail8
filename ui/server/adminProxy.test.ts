@@ -49,7 +49,7 @@ describe('nodeOf', () => {
     expect(() => nodeOf({ RAIL8_ADMIN_URL: 'http://node.example', RAIL8_ADMIN_TLS: '' })).toThrow(/is plain HTTP/);
   });
 
-  it('is the one place of the UI server that reads RAIL8_ADMIN_URL, so every call to the node takes its refusals', () => {
+  it('is the one place of the UI server that reads RAIL8_ADMIN_URL, so every call to the node takes its refusals; the server outside development names it and takes the node from it', () => {
     const ui = fileURLToPath(new URL('..', import.meta.url));
     const reading: string[] = [];
     const walk = (dir: string) => {
@@ -68,7 +68,8 @@ describe('nodeOf', () => {
     if (/\bRAIL8_ADMIN_URL\b/.test(readFileSync(join(ui, 'vite.config.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))) {
       reading.push('vite.config.ts');
     }
-    expect(reading).toEqual([join('server', 'adminProxy.ts')]);
+    expect(reading.sort()).toEqual([join('server', 'adminProxy.ts'), join('server', 'serve.ts')]);
+    expect(readFileSync(join(ui, 'server', 'serve.ts'), 'utf8')).toMatch(/\btarget = nodeOf\(env\)\.target;/);
   });
 });
 
@@ -165,9 +166,21 @@ describe('forward', () => {
     });
   });
 
-  it.each(['/admin/sessions', '/admin/sessions/x', '/admin//sessions', '/admin/%73essions', '/ADMIN/Sessions', '/admin/sessions?x=1',
-    '/admin/./sessions', '/admin/x/../sessions', '/admin/sessions/'])('refuses %s: no page script reaches the node\'s sessions', (url) => {
+  it.each(['/admin/sessions', '/admin/sessions/x', '/admin//sessions', '/admin/%73essions', '/admin/Sessions', '/admin/sessions?x=1',
+    '/admin/./sessions', '/admin/x/../sessions', '/admin/%2e/sessions', '/admin/sessions/'])('refuses %s: no page script reaches the node\'s sessions', (url) => {
     expect(forward(url, page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 403, code: 'sessions-refused' }) });
+  });
+
+  it.each(['/admin/..', '/admin/../x', '/admin/%2e%2e/x', '/admin/%2E%2e', '/admin/.%2e/live', '/admin/x/../../x', '/admin\\..\\x', '/ADMIN/me',
+    '/administration', '/x', '//node.example/admin/me'])('refuses %s, whose path does not resolve to /admin or under it, and sends nothing', (url) => {
+    expect(forward(url, page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 400, code: 'bad-path' }) });
+  });
+
+  it('builds the URL from the origin of the node alone, with or without a closing slash', () => {
+    for (const node of ['http://127.0.0.1:8081', 'http://127.0.0.1:8081/']) {
+      const decided = forward('/admin/me?x=1', page, { origins, target: node });
+      expect('url' in decided && decided.url.href).toBe('http://127.0.0.1:8081/admin/me?x=1');
+    }
   });
 
   it('sends exactly the URL it checked', () => {

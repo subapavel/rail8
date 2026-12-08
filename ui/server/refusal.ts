@@ -20,6 +20,11 @@ export const SERVER_CODES = [
   'too-large',
   'unsupported-media-type',
   'failed',
+  // the UI's server outside development
+  'no-working-folder',
+  'headers-too-large',
+  'request-timeout',
+  'node-timeout',
   // the working folder
   'bad-request',
   'no-workspace',
@@ -45,6 +50,19 @@ export const SERVER_CODES = [
   'no-route',
   'busy',
 ] as const;
+
+/** Where an answer that is one of the UI server's own refusals keeps its code; a `Symbol.for` key, so every copy of this file finds it. */
+const REFUSED = Symbol.for('rail8.refusal');
+
+/** Notes on `answer` that it is the UI server's own refusal of `code`, which its log counts. */
+export function markRefusal(answer: object, code: string): void {
+  (answer as Record<symbol, string>)[REFUSED] = code;
+}
+
+/** The code of the UI server's own refusal that `answer` carries, or undefined when it carries another answer. */
+export function refusalOf(answer: object): string | undefined {
+  return (answer as Record<symbol, string | undefined>)[REFUSED];
+}
 
 /** The body of a refusal: `{error, code, values}`, its English text, its code and the values the text names. */
 export function refusalBody(code: string, error: string, values: RefusalValues = {}): { error: string; code: string; values: RefusalValues } {

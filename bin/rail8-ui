@@ -1,0 +1,12 @@
+#!/bin/sh
+# rail8-ui: the UI's server outside development, ui/server/serve.ts over the screens built in ui/dist (cd ui && npm run
+# build). It runs under Node's permission model with reads only: of ui/server, of ui/dist, and of each file that
+# RAIL8_UI_TLS_CERT, RAIL8_UI_TLS_KEY and RAIL8_ADMIN_CA name. docs/UI-SERVER.md lists its variables.
+# Usage: RAIL8_UI_ORIGIN=https://ui.example bin/rail8-ui
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+set -- --permission "--allow-fs-read=$root/ui/server" "--allow-fs-read=$root/ui/dist"
+for file in "${RAIL8_UI_TLS_CERT:-}" "${RAIL8_UI_TLS_KEY:-}" "${RAIL8_ADMIN_CA:-}"; do
+  if [ -n "$file" ]; then set -- "$@" "--allow-fs-read=$file"; fi
+done
+exec node "$@" "$root/ui/server/serve.ts"

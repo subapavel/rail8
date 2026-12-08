@@ -49,6 +49,18 @@ class AdminServerUsersTest extends AdminAccessFixture {
     }
 
     @Test
+    void theLoginAnswersOnlyAtItsExactPathNotWithAParameterOfASegment() {
+        String first = person(root(), "alice", "operator");
+        String body = new JsonObject().put("name", "alice").put("password", first).encode();
+
+        Answer withParameter = send(key, "POST", "/admin/sessions;x", Optional.empty(), body);
+
+        assertRefused(401, "no-credential", withParameter);
+        assertTrue(audit("login").stream().noneMatch(row -> row.getString("subject").equals("user/alice")), store.audit().toString());
+        assertEquals(201, send(key, "POST", "/admin/sessions", Optional.empty(), body).status());
+    }
+
+    @Test
     void aLoginAnswersItsSessionAndWhoItIsAndOneRefusalForEveryReason() {
         String first = person(root(), "alice", "operator");
 
