@@ -71,6 +71,16 @@ describe('the operations on processes', () => {
     expect(refusal(() => addProcess(drawn, flow, 'enrich', 'validate'))).toBe('the flow has a process enrich already');
   });
 
+  it("gives a new process's step an id no step of the file has", () => {
+    const plain = 'schemaVersion: 1\nkind: flow\nid: plain\nsteps:\n  - type: to\n    id: aaaaaa\n    endpoint: partner-domestic\n';
+    let call = 0;
+    // the first 6 draws make aaaaaa, which the flow's step has
+    const draws = (bound: number) => (call++ >= 6 && bound === 26 ? 1 : 0);
+    expect(addProcess(view(plain, context, en), parse(plain) as Record<string, unknown>, 'audit', 'validate', draws)).toEqual([
+      { op: 'add', path: ['processes'], value: { audit: { steps: [{ type: 'validate', id: 'baaaaa' }] } } },
+    ]);
+  });
+
   it('delete a process no step calls, and processes with the last one; a called one is refused by edit', () => {
     expect(edit(text, ...deleteProcess(flow, 'spare'))).toBe(text.replace(/ {2}spare:\n[\s\S]*$/, ''));
     expect(refusal(() => edit(text, ...deleteProcess(flow, 'lines')))).toBe('process lines is still called by processes.enrich.steps[1]');

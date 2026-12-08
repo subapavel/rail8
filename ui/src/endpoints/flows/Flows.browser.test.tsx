@@ -461,6 +461,18 @@ describe('Editing a flow', () => {
     await button('Undo').click();
     await expect.element(button('Actions before first')).toHaveAttribute('title', 'Actions before first');
   });
+  test('Edit gives a step without an id one, as a change Save writes and Undo takes back', async () => {
+    const flows = fakeFlows({ 'demo/flows/invoice.yaml': invoice.replace('  - type: route\n    id: a00002\n', '  - type: route\n') });
+    await open(flows);
+    await expect.element(page.getByText('1 problem', { exact: true })).toBeVisible();
+    await button('Edit').click();
+    await expect.element(page.getByText(/^\d+ problems?$/)).not.toBeInTheDocument();
+    await button('Save').click();
+    // the id goes at the end of the step's keys
+    expect(givenIds(lastSave(flows), invoice)).toBe(invoice.replace('  - type: route\n    id: a00002\n', '  - type: route\n').replace('    otherwise: foreign\n', '    otherwise: foreign\n    id: new\n'));
+    await button('Undo').click();
+    await expect.element(page.getByText('1 problem', { exact: true })).toBeVisible();
+  });
   test('inserts after the selected step through the toolbar and can undo its removal', async () => {
     const flows = fakeFlows();
     await open(flows);
