@@ -136,6 +136,7 @@
   "frame.quickOpen": "Schnell öffnen",
   "frame.quickOpen.find": "Ansicht, Tab oder Artefakt suchen",
   "frame.quickOpen.found": "{kind} · {place}",
+  "frame.quickOpen.key": "Strg K",
   "frame.quickOpen.more": "{count, plural, one {# weiterer Treffer: Tippen Sie mehr vom Namen.} other {# weitere Treffer: Tippen Sie mehr vom Namen.}}",
   "frame.quickOpen.none": "Nichts passt",
   "frame.quickOpen.placeholder": "Ansicht, Tab oder Artefakt suchen…",

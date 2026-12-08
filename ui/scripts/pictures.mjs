@@ -84,7 +84,7 @@ const hoverEnd = (locate) =>
   Object.assign(
     async (page) => {
       const { width, height } = await locate(page).boundingBox();
-      await locate(page).hover({ position: { x: width - 16, y: height / 2 } });
+      await locate(page).hover({ position: { x: width - 32, y: height / 2 } });
       await page.getByRole('tooltip').waitFor();
     },
     { resting: true },

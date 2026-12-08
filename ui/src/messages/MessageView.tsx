@@ -344,7 +344,6 @@ function StepsTable({
       aria-label={t('messages.attempt.steps', { attempt })}
       size="small"
       pagination={false}
-      scroll={{ x: 'max-content' }}
       rowKey={(row) => keys.get(row) ?? ''}
       columns={columns}
       dataSource={rows}

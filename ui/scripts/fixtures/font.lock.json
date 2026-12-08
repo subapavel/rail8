@@ -1,0 +1,7 @@
+{
+  "lockfileVersion": 3,
+  "packages": {
+    "": { "name": "fixture" },
+    "node_modules/@fontsource-variable/inter": { "version": "5.2.8", "license": "OFL-1.1" }
+  }
+}

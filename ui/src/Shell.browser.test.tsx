@@ -101,7 +101,7 @@ describe('Shell', () => {
 
   test('starts with the Home screen of the application open in a tab', async () => {
     render(screens, screens[0]?.id);
-    await expect.element(page.getByRole('banner').getByText('Rail8', { exact: true })).toBeVisible();
+    await expect.element(page.getByRole('complementary').getByText('Rail8', { exact: true })).toBeVisible();
     await expect.element(tab('Home')).toHaveAttribute('aria-selected', 'true');
     await expect.element(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   });
@@ -256,15 +256,22 @@ describe('Shell', () => {
     expect(handed).toEqual(['first got Newer']);
   });
 
-  test('keeps the menu beside the screens and the tabs in a row of their own under the header', async () => {
+  test('keeps the menu the full height of the window, the header beside it, and the tabs in a row of their own under the header', async () => {
     render(two, 'first');
     await expect.element(tab('First')).toBeVisible();
-    const header = page.getByRole('banner').element().getBoundingClientRect();
+    const trail = page.getByRole('navigation', { name: 'Breadcrumb' }).element();
+    const header = trail.closest('header')!;
+    expect(header.contains(button('Quick open').element())).toBe(true);
+    expect(header.contains(button('Collapse menu').element())).toBe(true);
+    const bar = header.getBoundingClientRect();
     const menu = page.getByRole('complementary').element().getBoundingClientRect();
     const first = tab('First').element().getBoundingClientRect();
     const screen = page.getByText('First screen').element().getBoundingClientRect();
-    expect(menu.top).toBeGreaterThanOrEqual(header.bottom);
-    expect(first.top).toBeGreaterThanOrEqual(header.bottom);
+    expect(menu.top).toBe(0);
+    expect(menu.bottom).toBeGreaterThanOrEqual(window.innerHeight);
+    expect(bar.top).toBe(0);
+    expect(bar.left).toBeGreaterThanOrEqual(menu.right);
+    expect(first.top).toBeGreaterThanOrEqual(bar.bottom);
     expect(first.left).toBeGreaterThanOrEqual(menu.right);
     expect(screen.top).toBeGreaterThanOrEqual(first.bottom);
     expect(screen.left).toBeGreaterThanOrEqual(menu.right);

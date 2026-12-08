@@ -113,7 +113,8 @@ mutation tests, a second Postgres, Windows and performance are switched off for 
 - State whose loss loses messages lives in Postgres, never in a cache.
 - Clock, timers and ids are injected. Tests use a fake clock, never sleep.
 - Sizes are `long`. Every limit is finite.
-- Dependency licences: Apache 2.0, MIT, BSD, MPL 2.0, EPL only. SAP JCo is `provided` scope.
+- Dependency licences: Apache 2.0, MIT, BSD, MPL 2.0, EPL only, and OFL 1.1 for fonts the UI bundles, whose licence
+  files stay as their packages ship them. SAP JCo is `provided` scope.
 - Never weaken or skip a test to go green; never put a secret in the repository.
 - A security weakness goes to the parent session by message, and to no issue, pull request, commit
   or comment until its fix is merged; the fix's own text names what it changes, never the attack.
