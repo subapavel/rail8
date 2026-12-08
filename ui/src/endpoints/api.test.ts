@@ -78,9 +78,9 @@ describe('httpEndpointsApi', () => {
   test("shows a refusal in the UI's language by its code, and one of an unknown code in the server's English", async () => {
     await inLanguage('cs', async () => {
       const refused = { error: 'demo/x.yaml is not an endpoint file', code: 'not-endpoint-file', values: { path: 'demo/x.yaml' } };
-      await expect(httpEndpointsApi(async () => json(404, refused)).read('demo/x.yaml')).rejects.toEqual(new EndpointsError(404, 'demo/x.yaml není soubor koncového bodu.'));
+      await expect(httpEndpointsApi(async () => json(404, refused)).read('demo/x.yaml')).rejects.toEqual(new EndpointsError(404, 'demo/x.yaml není soubor koncového bodu.', 'not-endpoint-file'));
       const unknown = { error: 'the server says no', code: 'not-a-code-of-the-ui', values: {} };
-      await expect(httpEndpointsApi(async () => json(409, unknown)).read('demo/x.yaml')).rejects.toEqual(new EndpointsError(409, 'the server says no'));
+      await expect(httpEndpointsApi(async () => json(409, unknown)).read('demo/x.yaml')).rejects.toEqual(new EndpointsError(409, 'the server says no', 'not-a-code-of-the-ui'));
     });
   });
 
