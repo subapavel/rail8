@@ -58,7 +58,7 @@ class SchemasTest {
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: 1024 }
                 steps:
-                  - { type: to, name: out, endpoint: echo }
+                  - { type: to, id: a00001, name: out, endpoint: echo }
                 """));
         assertTrue(r.valid(), r.toString());
         assertTrue(r.problems().isEmpty());
@@ -81,7 +81,7 @@ class SchemasTest {
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: 1024 }
                 steps:
-                  - { type: to, name: out, adapter: http, connection: eshop/rest }
+                  - { type: to, id: a00002, name: out, adapter: http, connection: eshop/rest }
                 """;
         String pkg = "schemaVersion: 1\nkind: package\ntitle: \"%s\"\nname: p\nversion: 1.0.0\n";
 
@@ -109,8 +109,8 @@ class SchemasTest {
                 partitionBy: orderId
                 %s
                 steps:
-                  - { type: extractKey, name: key, language: header, key: orderId, xpath: x-order }
-                  - { type: to, name: out, endpoint: echo }
+                  - { type: extractKey, id: a00003, name: key, language: header, key: orderId, xpath: x-order }
+                  - { type: to, id: a00004, name: out, endpoint: echo }
                 """;
         Schemas.Report keyed = Schemas.FLOW.validate(Documents.yaml(flow.formatted("")));
         assertTrue(keyed.valid(), "a keyed flow without onFailure: " + keyed);
@@ -135,7 +135,7 @@ class SchemasTest {
                     delivery: { mode: %s, timeout: 30s }
                     limits: { maxBodyBytes: 1024 }
                     steps:
-                      - { type: to, name: out, endpoint: echo }
+                      - { type: to, id: a00005, name: out, endpoint: echo }
                     """.formatted(mode)));
             assertTrue(r.valid(), mode + ": " + r);
         }
@@ -154,7 +154,7 @@ class SchemasTest {
                 recording: { level: off, payload: metadata-only }
                 limits: { maxBodyBytes: 1024 }
                 steps:
-                  - { type: to, name: out, endpoint: echo }
+                  - { type: to, id: a00006, name: out, endpoint: echo }
                 """));
         assertTrue(r.valid(), r.toString());
     }
@@ -170,7 +170,7 @@ class SchemasTest {
                 from: { endpoint: http-in }
                 delivery: { mode: sync }
                 steps:
-                  - { type: to, name: out, endpoint: echo }
+                  - { type: to, id: a00007, name: out, endpoint: echo }
                 """));
         assertFalse(r.valid());
         assertTrue(r.problems().stream().anyMatch(p -> p.path().equals("") && p.message().contains("limits")), r.toString());
@@ -195,8 +195,8 @@ class SchemasTest {
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: 1024 }
                 steps:
-                  - { type: to, name: out, endpoint: echo }
-                  - { type: xslt, name: map }
+                  - { type: to, id: a00008, name: out, endpoint: echo }
+                  - { type: xslt, id: a00009, name: map }
                 """));
         assertFalse(r.valid());
         assertTrue(r.problems().stream().anyMatch(p -> p.path().startsWith("/steps/1")), r.toString());

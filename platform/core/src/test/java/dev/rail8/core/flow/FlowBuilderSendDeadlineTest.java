@@ -69,9 +69,9 @@ class FlowBuilderSendDeadlineTest {
 
     static final Instant T0 = FakeRuntime.T0;
     static final Duration LEASE = Duration.ofSeconds(30);   // the item lease
-    static final Map<String, Object> PROBE = Map.of("type", "probe", "name", "probe");
-    static final Map<String, Object> TO = Map.of("type", "to", "name", "partner", "endpoint", "partner", "retryable", true);
-    static final Map<String, Object> TICK = Map.of("type", "tick", "name", "slow");
+    static final Map<String, Object> PROBE = Map.of("type", "probe", "id", TestIds.next());
+    static final Map<String, Object> TO = Map.of("type", "to", "id", TestIds.next(), "name", "partner", "endpoint", "partner", "retryable", true);
+    static final Map<String, Object> TICK = Map.of("type", "tick", "id", TestIds.next(), "name", "slow");
     /** What {@link #TICK} takes of the message's time. */
     static final Duration TICKS = Duration.ofMillis(500);
     static final Map<String, EndpointConfig> ENDPOINTS = Map.of("partner", new EndpointConfig("partner", URI.create("partner://p:1/in"), Map.of()));
@@ -370,7 +370,7 @@ class FlowBuilderSendDeadlineTest {
         World w = new World(16);
         ClockFence fence = new ClockFence(w.rt.clock(), T0.plusSeconds(600));
         FlowBuilder b = w.builder(fence);
-        Map<String, Object> once = Map.of("type", "to", "name", "partner", "endpoint", "partner");
+        Map<String, Object> once = Map.of("type", "to", "id", "a00004", "name", "partner", "endpoint", "partner");
         FlowDefinition def = flow("sync", "500ms", List.of(TICK, once));   // the step before takes all of its 500 ms
 
         // the run's time limit fires as the step before takes the last of its time: the send's step does not start

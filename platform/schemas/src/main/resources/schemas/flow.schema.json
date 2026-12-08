@@ -72,7 +72,7 @@
     "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } },
     "processes": {
       "type": "object",
-      "description": "Local processes: named blocks of steps, each run inside the same message where a step of type process calls it, its steps numbered in run order and named <call>/<step>. A process may call another; one that calls itself, directly or through others, is refused when the flow loads. A process no step calls is allowed.",
+      "description": "Local processes: named blocks of steps, each run inside the same message where a step of type process calls it, its steps numbered in run order; a step's run path is the ids from the outermost call to it, joined by /. A process may call another; one that calls itself, directly or through others, is refused when the flow loads. A process no step calls is allowed.",
       "propertyNames": { "$ref": "#/$defs/stepName" },
       "additionalProperties": {
         "type": "object",
@@ -153,7 +153,7 @@
       "if": { "properties": { "type": { "const": "to" } } },
       "then": {
         "required": ["adapter"],
-        "propertyNames": { "enum": ["type", "name", "retryable", "recording", "adapter", "connection", "agreement", "by", "connections", "settings", "maxReplyBytes"] },
+        "propertyNames": { "enum": ["type", "id", "name", "retryable", "recording", "adapter", "connection", "agreement", "by", "connections", "settings", "maxReplyBytes"] },
         "properties": {
           "adapter": { "$ref": "#/$defs/adapter" },
           "connection": { "$ref": "#/$defs/connectionKey" },
@@ -170,6 +170,7 @@
     "duration": { "type": "string", "pattern": "^\\d+(ms|s|m|h)$" },
     "keyName": { "type": "string", "pattern": "^(?!rail8\\.)[A-Za-z][A-Za-z0-9_.-]*$", "description": "a key or prop name; one that starts with 'rail8.' is the platform's own and refused" },
     "stepName": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_-]*$", "maxLength": 64 },
+    "stepId": { "type": "string", "pattern": "^[a-z][a-z0-9]{5}$", "description": "The step's own id: made once by the editor when the step is created, never changed; unique in the flow file, the steps of its processes and its calls of them included (checked when the flow loads). A step's run path is built from these ids." },
     "recording": {
       "type": "object",
       "additionalProperties": false,
@@ -180,10 +181,12 @@
     },
     "step": {
       "type": "object",
-      "required": ["type"],
+      "required": ["type", "id"],
       "properties": {
         "type": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9-]*$", "description": "Step type. The schema knows the typed requirements of xslt, xsd, route, to, extractKey, validate, split and process; any other type passes here and is checked against its step's own configSchema at deploy time (an unknown type, e.g. a typo, fails there, not here)." },
-        "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_-]*$", "maxLength": 64, "not": { "const": "ingress" }, "description": "Step name (camelCase allowed): the step's label in a message's history and per-step timings, and what a search by step finds. Optional: a step without one is named after its type, a process call after the process it calls. Names, given or not, are unique in the flow's steps and in each process's (checked when the flow loads); ingress is the arrival's name and no step's." },
+        "id": { "$ref": "#/$defs/stepId" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^(?![\\s\\p{Z}])(?![\\s\\S]*[\\s\\p{Z}]$)(?![\\s\\S]*[\\p{Cc}\\p{Cf}\\p{Cs}])",
+          "description": "The step's name for people, under the rule of the flow's title: 1 to 100 characters, no space at either end, no control or format character. Optional, and need not be unique: a step is told apart by its id." },
         "retryable": { "type": "boolean" },
         "recording": { "$ref": "#/$defs/recording" }
       },
@@ -199,7 +202,7 @@
         { "if": { "properties": { "type": { "const": "xsd" } } }, "then": { "required": ["schema"], "properties": { "schema": { "type": "string", "minLength": 1, "description": "Path of the XSD file from the package root (D-078); an include or import inside it is relative to the including file. Stays inside the package." } } } },
         { "if": { "properties": { "type": { "const": "split" } } }, "then": { "required": ["xpath"], "properties": { "xpath": { "type": "string", "description": "Selects the parts; every selected node becomes a child message." } } } },
         { "if": { "properties": { "type": { "const": "process" } } },
-          "then": { "required": ["process"], "propertyNames": { "enum": ["type", "name", "process"] },
+          "then": { "required": ["process"], "propertyNames": { "enum": ["type", "id", "name", "process"] },
                     "properties": { "process": { "$ref": "#/$defs/stepName", "description": "The process of this flow file whose steps run here; the call takes no other key." } } } }
       ]
     }

@@ -64,7 +64,7 @@ class ExchangeCheckTest {
         doc.put("from", Map.of("endpoint", "in"));
         doc.put("delivery", Map.of("mode", mode));
         doc.put("limits", Map.of("maxBodyBytes", 4096));
-        doc.put("steps", List.of(Map.of("type", "filter", "name", "all", "expression", "true")));
+        doc.put("steps", List.of(Map.of("type", "filter", "id", "a00001", "name", "all", "expression", "true")));
         return FlowDefinition.from(doc);
     }
 

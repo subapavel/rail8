@@ -327,7 +327,7 @@ public abstract class IntakeContract {
         doc.put("from", Map.of("endpoint", "in"));
         doc.put("delivery", Map.of("mode", "at-least-once", "timeout", "1h"));
         doc.put("limits", Map.of("maxBodyBytes", FLOW_MAX, "maxInFlight", 2));
-        doc.put("steps", List.of(Map.of("type", "hold", "name", "hold")));
+        doc.put("steps", List.of(Map.of("type", "hold", "id", "a00001")));
         FlowDefinition def = FlowDefinition.from(doc);
         FlowWorker worker = new FlowBuilder(runtime, List.of(hold), List.of(), Map.of())
                 .recording(world.messages(), dev.rail8.core.record.Meter.system()).queue(queue).dlq(new InMemoryDlq()).workers(world.workers())

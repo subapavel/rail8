@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 final class RunGate implements StepFactory {
 
-    static final Map<String, Object> STEP = Map.of("type", "gate", "name", "gate");
+    static final Map<String, Object> STEP = Map.of("type", "gate", "id", TestIds.next());
 
     /** How long a held run waits for its release before it gives up (a leak bound, never a timing). */
     private static final long LEAK_BOUND_SECONDS = 60;

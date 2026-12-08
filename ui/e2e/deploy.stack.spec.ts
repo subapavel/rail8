@@ -36,6 +36,7 @@ const FILES: Record<string, string> = {
     '  maxBodyBytes: 1048576',
     'steps:',
     '  - type: jq',
+    '    id: a00001',
     '    name: greeting',
     `    filter: '{greeting: ("hello " + .name)}'`,
     '',

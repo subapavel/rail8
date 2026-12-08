@@ -12,6 +12,7 @@ import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
@@ -63,7 +64,7 @@ class JqPluginTest {
         StepFactory jq = steps.getFirst();
         StepResources resources = new StepResources(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), 64, Path.of("."));
         Envelope in = rt.ingress("f", Headers.empty(), Buffer.buffer(from)).advance();
-        return jq.create(new StepConfig(1, "jq", "count", false, Map.of("filter", JqStepFactoryTest.COUNT_DOWN)), resources)
+        return jq.create(new StepConfig(1, "jq", "a00001", List.of(new StepConfig.Label(Optional.of("count"), "jq", Optional.empty())), false, Map.of("filter", JqStepFactoryTest.COUNT_DOWN)), resources)
                 .apply(in, e -> e).body().whole().toString();
     }
 }

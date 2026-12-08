@@ -127,7 +127,7 @@ class RerunWindowIT {
         doc.put("from", Map.of("endpoint", "http-in"));
         doc.put("delivery", Map.of("mode", "at-least-once"));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 4));
-        doc.put("steps", List.of(Map.of("type", "to", "name", "partner", "endpoint", "partner")));
+        doc.put("steps", List.of(Map.of("type", "to", "id", "a00001", "name", "partner", "endpoint", "partner")));
         def = FlowDefinition.from(doc);
     }
 

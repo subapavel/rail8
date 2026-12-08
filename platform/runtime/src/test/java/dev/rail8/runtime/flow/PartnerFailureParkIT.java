@@ -194,8 +194,8 @@ class PartnerFailureParkIT {
         doc.put("delivery", Map.of("mode", "at-least-once"));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 4));
         doc.put("retry", Map.of("attempts", RETRIES, "initial", "100ms", "max", "2s"));
-        doc.put("steps", List.of(Map.of("type", "stamp", "name", "stamp"),
-                Map.of("type", "to", "name", "partner", "endpoint", "partner", "retryable", true)));
+        doc.put("steps", List.of(Map.of("type", "stamp", "id", "a00001"),
+                Map.of("type", "to", "id", "a00002", "name", "partner", "endpoint", "partner", "retryable", true)));
         return FlowDefinition.from(doc);
     }
 

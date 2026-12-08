@@ -1,20 +1,22 @@
 === add a validate step first
-{"op":"add","path":["steps",0],"value":{"type":"validate","name":"validate-2","required":"Amount > 0"}}
+{"op":"add","path":["steps",0],"value":{"type":"validate","id":"naaaaa","required":"Amount > 0"}}
 @@ line 27
 +  - type: validate
-+    name: validate-2
++    id: naaaaa
 +    required: Amount > 0
 
 === add a to step last
-{"op":"add","path":["steps",5],"value":{"type":"to","endpoint":"partner-domestic"}}
-@@ line 51
+{"op":"add","path":["steps",5],"value":{"type":"to","id":"naaaaa","endpoint":"partner-domestic"}}
+@@ line 54
 +  - type: to
++    id: naaaaa
 +    endpoint: partner-domestic
 
 === delete the first step
 {"op":"remove","path":["steps",0]}
 @@ line 27
 -  - type: xsd
+-    id: a00001
 -    name: validate
 -    schema: flows/invoice.xsd
 
@@ -22,14 +24,16 @@
 {"op":"move","from":["steps",4],"path":["steps",0]}
 @@ line 27
 +  - type: to
++    id: a00005
 +    name: partner
 +    retryable: true
 +    byProp: PARTNER
 +    endpoints:
 +      domestic: partner-domestic
 +      foreign: partner-foreign
-@@ line 44
+@@ line 46
 -  - type: to
+-    id: a00005
 -    name: partner
 -    retryable: true
 -    byProp: PARTNER
@@ -41,44 +45,46 @@
 {"op":"move","from":["steps",0],"path":["steps",4]}
 @@ line 27
 -  - type: xsd
+-    id: a00001
 -    name: validate
 -    schema: flows/invoice.xsd
-@@ line 51
+@@ line 54
 +  - type: xsd
++    id: a00001
 +    name: validate
 +    schema: flows/invoice.xsd
 
 === name the first step
 {"op":"replace","path":["steps",0,"name"],"value":"renamed"}
-@@ line 28
+@@ line 29
 -    name: validate
 +    name: renamed
 
 === take the name of the first step
 {"op":"remove","path":["steps",0,"name"]}
-@@ line 28
+@@ line 29
 -    name: validate
 
 === record all of the first step
 {"op":"add","path":["steps",0,"recording"],"value":{"level":"all"}}
-@@ line 30
+@@ line 31
 +    recording:
 +      level: all
 
 === write a note of several lines on the first step
 {"op":"add","path":["steps",0,"note"],"value":"first line\nsecond line\n"}
-@@ line 30
+@@ line 31
 +    note: |
 +      first line
 +      second line
 
 === write a note the node reads as true
 {"op":"add","path":["steps",0,"note"],"value":"yes"}
-@@ line 30
+@@ line 31
 +    note: "yes"
 
 === add a rule to the first route
 {"op":"add","path":["steps",2,"routes",1],"value":{"when":"true()","set":"other"}}
-@@ line 40
+@@ line 41
 +      - when: true()
 +        set: other

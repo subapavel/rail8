@@ -12,4 +12,4 @@ recording: { level: all, payload: keep }
 limits: { maxBodyBytes: 1048576 }
 retry: { attempts: 3, initial: 100ms, max: 2s }
 steps:
-  - { type: to, name: archive, retryable: true, endpoint: archive }
+  - { type: to, id: a00001, name: archive, retryable: true, endpoint: archive }

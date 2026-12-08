@@ -12,13 +12,16 @@ limits: { maxBodyBytes: 1048576 }
 steps:
   # before the first step
   - type: xsd # the type
+    id: a00001
     # between keys
     name: validate
     schema: flows/invoice.xsd
   # between steps
 
   - type: filter
+    id: a00002
     when: "/Invoice/Total > 0" # a quoted value
   - type: to
+    id: a00003
     endpoint: partner-domestic
 # at the end

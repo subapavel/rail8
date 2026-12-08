@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
@@ -26,7 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * package then holds no file of {@code kind: system}, its endpoint files are untouched, and it validates and passes its tests.
  * Outside the package, a folder of the configuration's import files for the base values and one for each environment an
  * override names, each a system and a connection per endpoint a flow sends through or polls, each with a name for people, its
- * instance name left to enter. A map of systems names a system's key and name. A problem writes nothing.
+ * instance name left to enter. A map of systems names a system's key and name. A problem writes nothing. A step of a flow it
+ * moves that has no id gets a new one, unique in its file; an id it has is kept.
  */
 class MigrateCommandTest {
 
@@ -71,13 +73,13 @@ class MigrateCommandTest {
         assertEquals(Map.of("adapter", "sftp", "connection", "sftp-inbox/sftp", "settings", Map.of("dir", "/inbox", "afterSuccess", "delete"),
                 "schedule", Map.of("every", "10s")), sftp.get("from"));
         Map<?, ?> send = (Map<?, ?>) ((List<?>) sftp.get("steps")).getLast();
-        assertEquals(Map.of("type", "to", "name", "partner", "retryable", true, "adapter", "http", "connection", "partner-domestic/http",
+        assertEquals(Map.of("type", "to", "id", "a00004", "name", "partner", "retryable", true, "adapter", "http", "connection", "partner-domestic/http",
                 "maxReplyBytes", 1048576), send);
         assertTrue(Files.readString(pkg.resolve("flows/sftp-invoice.yaml")).startsWith("# A file dropped in the SFTP inbox"), "comments kept");
 
         Map<String, Object> jq = yaml(pkg.resolve("flows/order-jq.yaml"));
         assertEquals(Map.of("adapter", "http", "settings", Map.of("address", "/order")), jq.get("from"));
-        assertEquals(Map.of("type", "to", "name", "partner", "adapter", "direct", "settings", Map.of("address", "/orders/partner")),
+        assertEquals(Map.of("type", "to", "id", "a00002", "name", "partner", "adapter", "direct", "settings", Map.of("address", "/orders/partner")),
                 ((List<?>) jq.get("steps")).getLast());
         assertEquals(Map.of("adapter", "direct", "settings", Map.of("address", "/orders/partner")), yaml(pkg.resolve("flows/order-partner.yaml")).get("from"));
         assertEquals(2, yaml(pkg.resolve("greeting/greet.yaml")).get("schemaVersion"));
@@ -117,6 +119,25 @@ class MigrateCommandTest {
         Ran tested = run("test", pkg.toString());
         assertEquals(0, tested.exit(), tested.toString());
         assertFalse(tested.out().contains("FAIL"), tested.toString());
+    }
+
+    @Test
+    void aStepWithoutAnIdGetsANewOneAndAStepWithOneKeepsIt() throws IOException {
+        Path pkg = pkg();
+        Path flow = pkg.resolve("flows/sftp-invoice.yaml");
+        Files.writeString(flow, Files.readString(flow).replace("    id: a00002\n", "").replace("    id: a00004\n", ""));
+
+        Ran ran = run("migrate", pkg.toString(), "--config", work.resolve("config").toString());
+
+        assertEquals(0, ran.exit(), ran.toString());
+        List<?> steps = (List<?>) yaml(flow).get("steps");
+        List<Object> ids = steps.stream().<Object>map(s -> ((Map<?, ?>) s).get("id")).toList();
+        assertEquals("a00001", ids.get(0));
+        assertEquals("a00003", ids.get(2));
+        assertTrue(ids.stream().allMatch(id -> id instanceof String text && text.matches("[a-z][a-z0-9]{5}")), "every step has an id: " + ids);
+        assertEquals(4, Set.copyOf(ids).size(), "each id once: " + ids);
+        assertEquals(List.of("type", "id", "key", "xpath"), List.copyOf(((Map<?, ?>) steps.get(1)).keySet()), "the id follows the type");
+        assertEquals(0, run("validate", pkg.toString()).exit());
     }
 
     @Test

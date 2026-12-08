@@ -83,8 +83,8 @@ class FlowWorkerRetryTest {
     static final Duration LEASE = Duration.ofSeconds(30);
     /** The worker's reconciliation: longer than any case runs, so only its own wake claims a due retry. */
     static final Duration POLL = Duration.ofDays(7);
-    static final Map<String, Object> REWRITE = Map.of("type", "rewrite", "name", "rewrite");
-    static final Map<String, Object> FAIL = Map.of("type", "fail", "name", "fail");
+    static final Map<String, Object> REWRITE = Map.of("type", "rewrite", "id", TestIds.next());
+    static final Map<String, Object> FAIL = Map.of("type", "fail", "id", TestIds.next());
     static final Map<String, Object> VALIDATE = DeliveryTest.VALIDATE;
 
     /** A failure that says whose fault it is, with a cause. */
@@ -810,7 +810,7 @@ class FlowWorkerRetryTest {
         w.partner.failNext(1, FlowWorkerRetryTest::downstream);
         FlowBuilder b = w.builder();
         Map<String, Object> doc = flow(retries(0, "1m"), List.of(
-                Map.of("type", "extractKey", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"), REWRITE, TO_PARTNER));
+                Map.of("type", "extractKey", "id", "a00003", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"), REWRITE, TO_PARTNER));
         doc.put("partitionBy", "customer");
         FlowDefinition def = FlowDefinition.from(doc);
         FlowWorker worker = w.started(b, def, "n1");

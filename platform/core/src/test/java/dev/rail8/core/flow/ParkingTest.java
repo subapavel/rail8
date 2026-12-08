@@ -77,7 +77,7 @@ class ParkingTest {
                 "delivery", Map.of("mode", mode), "limits", Map.of("maxBodyBytes", 4096), "steps", steps);
     }
 
-    static final List<Map<String, Object>> MARK_THEN_BOOM = List.of(Map.of("type", "mark", "name", "a"), Map.of("type", "boom", "name", "x"), Map.of("type", "mark", "name", "never"));
+    static final List<Map<String, Object>> MARK_THEN_BOOM = List.of(Map.of("type", "mark", "id", "a00001", "name", "a"), Map.of("type", "boom", "id", "a00002", "name", "x"), Map.of("type", "mark", "id", "a00003", "name", "never"));
 
     FlowBuilder builder(Dlq dlq) {
         FlowBuilder b = new FlowBuilder(rt.runtime(), factories, List.of(), Map.<String, EndpointConfig>of()).recording(store, () -> 0);
@@ -119,7 +119,7 @@ class ParkingTest {
         IllegalStateException atMostOnce = assertThrows(IllegalStateException.class, () -> builder(dlq).build(FlowDefinition.from(flow("at-most-once", MARK_THEN_BOOM)), Path.of("")).apply(in()));
         assertEquals("boom at x", atMostOnce.getMessage());
         assertEquals(List.of(), dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items());
-        Envelope fine = builder(dlq).build(FlowDefinition.from(flow("at-least-once", List.of(Map.of("type", "mark", "name", "a")))), Path.of("")).apply(in());
+        Envelope fine = builder(dlq).build(FlowDefinition.from(flow("at-least-once", List.of(Map.of("type", "mark", "id", "a00004", "name", "a")))), Path.of("")).apply(in());
         assertEquals("yes", fine.header("seen-a").orElseThrow(), "a message that goes through is never parked");
         assertEquals(List.of(), dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items());
     }
@@ -152,7 +152,7 @@ class ParkingTest {
     /** The flows' max body size in the P1-09j cases. */
     static final long MAX = 4096;
 
-    static final List<Map<String, Object>> REWRITE_THEN_BOOM = List.of(Map.of("type", "rewrite", "name", "r"), Map.of("type", "boom", "name", "x"));
+    static final List<Map<String, Object>> REWRITE_THEN_BOOM = List.of(Map.of("type", "rewrite", "id", "a00005", "name", "r"), Map.of("type", "boom", "id", "a00006", "name", "x"));
 
     /**
      * {@code rewrite}: hands on a new body, {@code <name/>}, written into {@code into} under the key of the step's output
@@ -185,7 +185,7 @@ class ParkingTest {
         return in.next(bodies.write(BlobKey.body(in.id(), 1), Buffer.buffer("<step-1/>"), MAX).await());
     }
 
-    static final StepConfig STEP_X = new StepConfig(2, "boom", "x", false, Map.of());
+    static final StepConfig STEP_X = new StepConfig(2, "boom", "a00001", List.of(new StepConfig.Label(Optional.of("x"), "boom", Optional.empty())), false, Map.of());
 
     /**
      * {@code doc} recorded metadata-only: no row keeps a body, so the recorder persists nothing (D-064: without a trail it
@@ -438,7 +438,7 @@ class ParkingTest {
     void aParkAtStepThreePersistsStepThreesInputKey() {
         HoldingBlobStore bodies = bodies();
         WatchingDlq dlq = new WatchingDlq(bodies);
-        List<Map<String, Object>> steps = List.of(Map.of("type", "rewrite", "name", "a"), Map.of("type", "rewrite", "name", "b"), Map.of("type", "boom", "name", "x"));
+        List<Map<String, Object>> steps = List.of(Map.of("type", "rewrite", "id", "a00007", "name", "a"), Map.of("type", "rewrite", "id", "a00008", "name", "b"), Map.of("type", "boom", "id", "a00009", "name", "x"));
         Pipeline p = builder(dlq, bodies).build(FlowDefinition.from(metadataOnly(flow("at-least-once", steps))), Path.of(""));
         Envelope in = ingressIn(bodies);   // every body of the message in one store: only the key tells them apart
         BlobKey stepThreesInput = BlobKey.body(in.id(), 2);

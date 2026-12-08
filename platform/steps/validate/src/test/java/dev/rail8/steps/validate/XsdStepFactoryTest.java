@@ -17,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
+import java.util.Optional;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -55,7 +56,7 @@ class XsdStepFactoryTest {
         return new StepResources(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), maxBodyBytes, baseDir);
     }
 
-    StepConfig step(String schema) { return new StepConfig(1, "xsd", "validate", false, Map.of("schema", schema)); }
+    StepConfig step(String schema) { return new StepConfig(1, "xsd", "a00001", List.of(new StepConfig.Label(Optional.of("validate"), "xsd", Optional.empty())), false, Map.of("schema", schema)); }
 
     Envelope invoice(String xml) { return rt.ingress("invoice-sync", Headers.empty().with("x-request-id", "r1"), Buffer.buffer(xml)); }
 
@@ -179,7 +180,7 @@ class XsdStepFactoryTest {
         assertSame(in, wrapper.apply(in, e -> e), "a schema next to the flow file includes its neighbours");
         Files.createDirectory(dir.resolve("adir.xsd"));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> factory.create(step("adir.xsd"), resources(dir, 1024))).getMessage().contains("cannot be read"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> factory.create(new StepConfig(1, "xsd", "x", false, Map.of()), resources(dir, 1024)))
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> factory.create(new StepConfig(1, "xsd", "a00002", List.of(new StepConfig.Label(Optional.of("x"), "xsd", Optional.empty())), false, Map.of()), resources(dir, 1024)))
                 .getMessage().contains("'schema'"));
     }
 

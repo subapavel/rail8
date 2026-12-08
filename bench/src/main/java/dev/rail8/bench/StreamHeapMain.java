@@ -279,8 +279,8 @@ public final class StreamHeapMain {
                 .put("from", new JsonObject().put("endpoint", "in")).put("delivery", new JsonObject().put("mode", "sync"))
                 .put("recording", new JsonObject().put("level", "all").put("payload", "keep"))
                 .put("limits", new JsonObject().put("maxBodyBytes", maxBodyBytes).put("maxInFlight", 4))
-                .put("steps", new JsonArray().add(new JsonObject().put("type", StreamCopy.TYPE).put("name", STEP))
-                        .add(new JsonObject().put("type", "to").put("name", "partner").put("endpoint", "partner")))));
+                .put("steps", new JsonArray().add(new JsonObject().put("type", StreamCopy.TYPE).put("id", "a00001").put("name", STEP))
+                        .add(new JsonObject().put("type", "to").put("id", "a00002").put("name", "partner").put("endpoint", "partner")))));
         return files;
     }
 

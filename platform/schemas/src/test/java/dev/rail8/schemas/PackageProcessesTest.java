@@ -33,7 +33,7 @@ class PackageProcessesTest {
                 from: { endpoint: in }
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: 1024 }
-                steps: [ { type: process, name: run, process: enrich }, { type: to, name: send, endpoint: partner } ]
+                steps: [ { type: process, id: a00001, name: run, process: enrich }, { type: to, id: a00002, name: send, endpoint: partner } ]
                 processes:
                   enrich:
                     steps: [ %s ]
@@ -52,14 +52,14 @@ class PackageProcessesTest {
 
     @Test
     void anEndpointAStepOfAProcessNamesMustBeInThePackage(@TempDir Path dir) throws IOException {
-        List<String> problems = load(dir, "{ type: to, name: copy, endpoint: nowhere }").problems();
+        List<String> problems = load(dir, "{ type: to, id: a00003, name: copy, endpoint: nowhere }").problems();
 
         assertTrue(problems.contains("flow 'orders' process 'enrich' step 'copy': endpoint 'nowhere' is not in this package"), "the line: " + problems);
     }
 
     @Test
     void aFileAStepOfAProcessNamesMustExist(@TempDir Path dir) throws IOException {
-        List<String> problems = load(dir, "{ type: xslt, name: map, stylesheet: flows/missing.xsl }").problems();
+        List<String> problems = load(dir, "{ type: xslt, id: a00004, name: map, stylesheet: flows/missing.xsl }").problems();
 
         assertTrue(problems.contains("flows/orders.yaml: flow 'orders' process 'enrich' step 'map' stylesheet 'flows/missing.xsl' does not exist"),
                 "the line: " + problems);
@@ -69,15 +69,15 @@ class PackageProcessesTest {
     void aYamlFileAStepOfAProcessNamesIsNoMisplacedDocument(@TempDir Path dir) throws IOException {
         write(dir, "flows/shape.yaml", "anything: without a kind\n");
 
-        Package pkg = load(dir, "{ type: xsd, name: check, schema: flows/shape.yaml }");
+        Package pkg = load(dir, "{ type: xsd, id: a00005, name: check, schema: flows/shape.yaml }");
 
         assertEquals(List.of(), pkg.problems(), "a file a process's step names is that step's file, not a document of no kind");
     }
 
     @Test
     void writtenStepsListsTheFlowsStepsThenEachProcesssStepsLabelledByTheirProcess() {
-        JsonObject flow = Documents.yaml(flowWithProcess("{ type: to, name: copy, endpoint: partner }")
-                + "  spare:\n    steps: [ { type: filter, name: keep, when: /a } ]\n");
+        JsonObject flow = Documents.yaml(flowWithProcess("{ type: to, id: a00006, name: copy, endpoint: partner }")
+                + "  spare:\n    steps: [ { type: filter, id: a00007, name: keep, when: /a } ]\n");
 
         List<String> labels = Package.writtenSteps(flow).stream().map(Package.WrittenStep::label).toList();
 

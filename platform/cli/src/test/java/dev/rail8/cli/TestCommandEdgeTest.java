@@ -242,8 +242,9 @@ class TestCommandEdgeTest {
                   maxInFlightBytes: 16777216
                 steps:
                   - type: slow
-                    name: slow
+                    id: a00001
                   - type: to
+                    id: a00002
                     name: partner
                     endpoint: partner
                 """);

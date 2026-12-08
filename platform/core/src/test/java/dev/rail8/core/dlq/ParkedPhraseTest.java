@@ -12,6 +12,7 @@ import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -19,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ParkedPhraseTest {
 
     final FakeRuntime rt = FakeRuntime.create();
-    final StepConfig step = new StepConfig(1, "send", "send", false, Map.of());
+    final StepConfig step = new StepConfig(1, "send", "a00001", List.of(new StepConfig.Label(Optional.of("send"), "send", Optional.empty())), false, Map.of());
 
     @Test
     void aParkedFailureKeepsItsPhraseBesideItsText() {

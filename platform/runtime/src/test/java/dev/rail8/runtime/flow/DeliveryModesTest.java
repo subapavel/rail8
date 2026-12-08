@@ -84,9 +84,9 @@ class DeliveryModesTest {
     /** The demo package's root: every step file reference is a path from it (D-078). */
     static final Path DEMO = Path.of("../../examples/demo");
     static final Buffer ORDER = Buffer.buffer("<order id=\"1\"/>");
-    static final Map<String, Object> TO_PARTNER = Map.of("type", "to", "name", "partner", "endpoint", "partner");
-    static final Map<String, Object> VALIDATE = Map.of("type", "xsd", "name", "validate", "schema", "flows/invoice.xsd");
-    static final Map<String, Object> MAP_FOR_PARTNER = Map.of("type", "xslt", "name", "toPartner", "stylesheet", "flows/invoice-to-partner.xsl");
+    static final Map<String, Object> TO_PARTNER = Map.of("type", "to", "id", "b00101", "name", "partner", "endpoint", "partner");
+    static final Map<String, Object> VALIDATE = Map.of("type", "xsd", "id", "b00102", "name", "validate", "schema", "flows/invoice.xsd");
+    static final Map<String, Object> MAP_FOR_PARTNER = Map.of("type", "xslt", "id", "b00103", "name", "toPartner", "stylesheet", "flows/invoice-to-partner.xsl");
 
     static Vertx vertx;
     static SharedHttpPort httpPort;
@@ -411,7 +411,7 @@ class DeliveryModesTest {
      */
     @Test
     void aRetryableSendRefusedAsInvalidIsTriedOnceByTheStepsRetryAndOnceByTheQueues() {
-        Map<String, Object> doc = flow("at-least-once", List.of(Map.of("type", "to", "name", "partner", "endpoint", "partner", "retryable", true)));
+        Map<String, Object> doc = flow("at-least-once", List.of(Map.of("type", "to", "id", "a00004", "name", "partner", "endpoint", "partner", "retryable", true)));
         doc.put("retry", Map.of("attempts", 3, "initial", "100ms", "max", "100ms"));
         FlowDefinition def = FlowDefinition.from(doc);
         FlowBuilder b = builder();

@@ -142,14 +142,14 @@ final class SimRun {
                 .queue(queue)
                 .intake(world.intake(new SimIntake(new SequentialIntake(store, queue), faults)));
         RetryPolicy retry = new RetryPolicy(config.retries(), config.retryInitial(), config.retryMax(), config.retryMultiplier());
-        StepConfig transform1 = new StepConfig(1, SimSteps.TRANSFORM, "transform", false, Map.of());
-        StepConfig transform2 = new StepConfig(2, SimSteps.TRANSFORM, "transform", false, Map.of());
+        StepConfig transform1 = new StepConfig(1, SimSteps.TRANSFORM, "a00001", List.of(new StepConfig.Label(Optional.of("transform"), SimSteps.TRANSFORM, Optional.empty())), false, Map.of());
+        StepConfig transform2 = new StepConfig(2, SimSteps.TRANSFORM, "a00002", List.of(new StepConfig.Label(Optional.of("transform"), SimSteps.TRANSFORM, Optional.empty())), false, Map.of());
         FlowDefinition sync = new FlowDefinition(SYNC, "1", "in", "sync", FlowDefinition.DEFAULT_SAVE_TIMEOUT, config.maxBodyBytes(),
                 Optional.of(config.syncMaxInFlight()), Optional.of(config.syncMaxInFlightBytes()), Optional.empty(), List.of(), retry,
                 RecordingPolicy.DEFAULT, List.of(transform1, to(2)));
         FlowDefinition alo = new FlowDefinition(ALO, "1", "in", "at-least-once", FlowDefinition.DEFAULT_SAVE_TIMEOUT, FlowDefinition.DEFAULT_TIMEOUT,
                 config.maxBodyBytes(), Optional.of(config.aloMaxInFlight()), Optional.of(config.aloMaxInFlightBytes()), Optional.of(KEY),
-                List.of(), retry, Optional.of(NO_RETRIES), RecordingPolicy.DEFAULT, List.of(new StepConfig(1, "extractKey", "key", false,
+                List.of(), retry, Optional.of(NO_RETRIES), RecordingPolicy.DEFAULT, List.of(new StepConfig(1, "extractKey", "a00003", List.of(new StepConfig.Label(Optional.of("key"), "extractKey", Optional.empty())), false,
                         Map.of("key", KEY, "xpath", KEY_HEADER, "language", SimSteps.LANGUAGE)), transform2, to(3)));
         entries = Map.of(SYNC, world.entry(SYNC, () -> builder.delivery(sync, BASE)), ALO, world.entry(ALO, () -> builder.delivery(alo, BASE)));
         WorkerPolicy policy = new WorkerPolicy(Duration.ofSeconds(30), Duration.ofSeconds(1));
@@ -157,7 +157,7 @@ final class SimRun {
     }
 
     private static StepConfig to(int index) {
-        return new StepConfig(index, "to", PARTNER, true, Map.of("endpoint", PARTNER));
+        return new StepConfig(index, "to", "a00004", List.of(new StepConfig.Label(Optional.of(PARTNER), "to", Optional.empty())), true, Map.of("endpoint", PARTNER));
     }
 
     private void tick(long t) throws InterruptedException {

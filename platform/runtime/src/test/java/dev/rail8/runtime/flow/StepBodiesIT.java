@@ -104,12 +104,12 @@ class StepBodiesIT {
     static Vertx vertx;
     static Pool admin;   // the test's own sessions: truncate, counts, rows as another session sees them, lease expiry
 
-    static final Map<String, Object> ONE = Map.of("type", "small", "name", "one");
-    static final Map<String, Object> TWO = Map.of("type", "large", "name", "two");
-    static final Map<String, Object> THREE = Map.of("type", "probe", "name", "three");
-    static final Map<String, Object> HUGE = Map.of("type", "above", "name", "huge");
-    static final Map<String, Object> STAMP = Map.of("type", "stamp", "name", "stamp");
-    static final Map<String, Object> CRASH_FIRST = Map.of("type", "crash-first", "name", "crash-first");
+    static final Map<String, Object> ONE = Map.of("type", "small", "id", "b00101", "name", "one");
+    static final Map<String, Object> TWO = Map.of("type", "large", "id", "b00102", "name", "two");
+    static final Map<String, Object> THREE = Map.of("type", "probe", "id", "b00103", "name", "three");
+    static final Map<String, Object> HUGE = Map.of("type", "above", "id", "b00104", "name", "huge");
+    static final Map<String, Object> STAMP = Map.of("type", "stamp", "id", "b00105");
+    static final Map<String, Object> CRASH_FIRST = Map.of("type", "crash-first", "id", "b00106");
 
     final FakeRuntime rt = FakeRuntime.create();
     final RecordingComponent partner = new RecordingComponent("mock");

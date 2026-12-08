@@ -16,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
+import java.util.Optional;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -51,7 +52,7 @@ class XsltStepFactoryTest {
         return new StepResources(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), maxBodyBytes, baseDir);
     }
 
-    StepConfig step(String stylesheet) { return new StepConfig(2, "xslt", "toPartner", false, Map.of("stylesheet", stylesheet)); }
+    StepConfig step(String stylesheet) { return new StepConfig(2, "xslt", "a00001", List.of(new StepConfig.Label(Optional.of("toPartner"), "xslt", Optional.empty())), false, Map.of("stylesheet", stylesheet)); }
 
     @Test
     void transformsTheBodyIntoTheNextStepsBodyWithTheOutputMethodsContentType() {
@@ -120,7 +121,7 @@ class XsltStepFactoryTest {
         Files.createDirectory(dir.resolve("adir.xsl"));
         IllegalArgumentException unreadable = assertThrows(IllegalArgumentException.class, () -> factory.create(step("adir.xsl"), resources(dir, 1024)));
         assertTrue(unreadable.getMessage().contains("cannot be read"), unreadable.getMessage());
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> factory.create(new StepConfig(1, "xslt", "x", false, Map.of()), resources(dir, 1024)))
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> factory.create(new StepConfig(1, "xslt", "a00002", List.of(new StepConfig.Label(Optional.of("x"), "xslt", Optional.empty())), false, Map.of()), resources(dir, 1024)))
                 .getMessage().contains("'stylesheet'"));
     }
 

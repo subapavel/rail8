@@ -7,7 +7,7 @@ version: 1.0.0
 from: { endpoint: e }
 delivery: { mode: sync }
 limits: { maxBodyBytes: 10 }
-steps: [ { type: process, process: enrich } ]
+steps: [ { type: process, id: a00001, process: enrich } ]
 processes:
   enrich:
-    steps: [ { type: extractKey, name: k, key: rail8.ref, xpath: /Order/Id } ]
+    steps: [ { type: extractKey, id: a00002, name: k, key: rail8.ref, xpath: /Order/Id } ]

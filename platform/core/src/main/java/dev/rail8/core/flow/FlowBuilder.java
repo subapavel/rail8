@@ -701,9 +701,7 @@ public final class FlowBuilder {
 
     /** The send step {@code step} of the flow of {@code schemaVersion: 2} {@code flow} as written; empty for one of {@code schemaVersion: 1}. */
     private static AdapterUse use(FlowDefinition flow, StepConfig step) {
-        for (AdapterUse use : flow.sends()) {
-            if (use.step().equals(step.name())) return use;
-        }
+        if (flow.sender().isPresent()) return flow.send(step);
         return new AdapterUse(step.name(), "", Optional.empty(), Direction.OUT, Map.of(), java.util.OptionalLong.empty(), Optional.empty());
     }
 

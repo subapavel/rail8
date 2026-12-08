@@ -21,7 +21,7 @@ from: { adapter: sftp, connection: billing/sftp }
 delivery: { mode: at-least-once }
 limits: { maxBodyBytes: 1048576 }
 steps:
-  - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
+  - { type: to, id: a00001, name: partner, adapter: http, connection: acme/erp/rest }
 `;
 
 const systems: ServedSystem[] = [
@@ -205,7 +205,7 @@ async function tabNames() {
 
 describe("a step's properties", () => {
   test('show its name and its kind in words, and the tabs General, its kind, Processing, on its kind', async () => {
-    stepPanel(v1('  - { type: mapping, name: toIdoc, mapping: orders/order-to-idoc }\n'), 'toIdoc');
+    stepPanel(v1('  - { type: mapping, id: a00002, name: toIdoc, mapping: orders/order-to-idoc }\n'), 'toIdoc');
     await expect.element(page.getByRole('heading', { name: 'toIdoc', level: 2 })).toBeVisible();
     await expect.element(page.getByText('Mapping', { exact: true }).first()).toBeVisible();
     expect(await tabNames()).toEqual(['General', 'Mapping', 'Processing']);
@@ -215,7 +215,7 @@ describe("a step's properties", () => {
   });
 
   test('of a script step name it in words', async () => {
-    stepPanel(v1('  - { type: jq, filter: . }\n'), 'jq');
+    stepPanel(v1('  - { type: jq, id: a00003, filter: . }\n'), 'jq script');
     expect(await tabNames()).toEqual(['General', 'jq script', 'Processing']);
     await expect.element(page.getByText('jq script', { exact: true }).first()).toBeVisible();
   });
@@ -238,12 +238,12 @@ describe("a step's properties", () => {
   });
 
   test('of a process call have no Processing tab', async () => {
-    stepPanel(`${v1('  - { type: process, process: enrich }\n')}processes:\n  enrich:\n    steps:\n      - { type: filter, when: "true()" }\n`, 'enrich');
+    stepPanel(`${v1('  - { type: process, id: a00004, process: enrich }\n')}processes:\n  enrich:\n    steps:\n      - { type: filter, id: a00005, when: "true()" }\n`, 'enrich');
     expect(await tabNames()).toEqual(['General', 'Process call']);
   });
 
   test('show a description behind a help icon, never under the field', async () => {
-    stepPanel(v1('  - { type: mapping, name: toIdoc, mapping: orders/order-to-idoc }\n'), 'toIdoc');
+    stepPanel(v1('  - { type: mapping, id: a00006, name: toIdoc, mapping: orders/order-to-idoc }\n'), 'toIdoc');
     await expect.element(page.getByRole('textbox', { name: 'Mapping', exact: true })).toBeVisible();
     expect(host!.textContent).not.toContain('The mapping to run.');
     await page.getByRole('img', { name: 'About Mapping', exact: true }).hover();
@@ -251,7 +251,7 @@ describe("a step's properties", () => {
   });
 
   test('offer a choice of two or three as a segmented control with its default in words, and a longer one as a select', async () => {
-    const change = stepPanel(v1('  - { type: mapping, name: toIdoc, mapping: m, recording: { level: errors } }\n'), 'toIdoc');
+    const change = stepPanel(v1('  - { type: mapping, id: a00010, name: toIdoc, mapping: m, recording: { level: errors } }\n'), 'toIdoc');
     await page.getByRole('tab', { name: 'Processing', exact: true }).click();
     const retryable = page.getByRole('radiogroup', { name: 'Retryable', exact: true });
     await expect.element(retryable.getByRole('radio', { name: 'Default: no', exact: true })).toBeChecked();
@@ -264,22 +264,21 @@ describe("a step's properties", () => {
   });
 
   test('read-only, still show a choice as a choice', async () => {
-    stepPanel(v1('  - { type: mapping, name: toIdoc, mapping: m, retryable: true, recording: { level: errors } }\n'), 'toIdoc', {}, false);
+    stepPanel(v1('  - { type: mapping, id: a00011, name: toIdoc, mapping: m, retryable: true, recording: { level: errors } }\n'), 'toIdoc', {}, false);
     await page.getByRole('tab', { name: 'Processing', exact: true }).click();
     await expect.element(page.getByRole('radiogroup', { name: 'Retryable', exact: true }).getByRole('radio', { name: 'Yes', exact: true })).toBeChecked();
     await expect.element(page.getByRole('combobox', { name: 'Recording level', exact: true })).toBeVisible();
     await expect.element(page.getByText('Failures only', { exact: true })).toBeVisible();
   });
 
-  test('say what is wrong with a name in words, never by a pattern', async () => {
-    stepPanel(v1('  - { type: mapping, name: Bad-Name, mapping: m }\n'), 'Bad-Name');
+  test('say what is wrong with a name in words', async () => {
+    stepPanel(v1("  - { type: mapping, id: a00007, name: 'Bad ', mapping: m }\n"), 'Bad ');
     await page.getByRole('tab', { name: 'General', exact: true }).click();
-    await expect.element(page.getByText('Start with a small letter, then use only letters, digits, - and _.', { exact: true }).first()).toBeVisible();
-    expect(host!.textContent).not.toContain('[a-z]');
+    await expect.element(page.getByText('The name starts or ends with a space', { exact: true }).first()).toBeVisible();
   });
 
   test("put a table row's actions beside it as icons with their names", async () => {
-    stepPanel(v1('  - type: route\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n      - { when: "b", set: y }\n'), 'route');
+    stepPanel(v1('  - type: route\n    id: a00009\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n      - { when: "b", set: y }\n'), 'Route');
     const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
     await expect.element(rows.nth(1).getByRole('button', { name: 'Move down', exact: true })).toHaveTextContent('Move down');
     await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toHaveTextContent('Remove');
@@ -294,13 +293,13 @@ describe('a field that names an endpoint or a process', () => {
   ];
 
   test('is a select even with few to choose from, never a segmented control', async () => {
-    stepPanel(v1('  - { type: to, name: erp, endpoint: erp-out }\n'), 'erp', { endpoints });
+    stepPanel(v1('  - { type: to, id: a00008, name: erp, endpoint: erp-out }\n'), 'erp', { endpoints });
     await expect.element(page.getByRole('combobox', { name: 'Endpoint', exact: true })).toBeVisible();
     expect(page.getByRole('radiogroup').elements()).toHaveLength(0);
   });
 
   test("of the flow's own settings is a select too", async () => {
-    panel({ endpoints }, v1('  - { type: to, endpoint: erp-out }\n'));
+    panel({ endpoints }, v1('  - { type: to, id: a00009, endpoint: erp-out }\n'));
     await expect.element(page.getByRole('combobox', { name: 'Inbound endpoint', exact: true })).toBeVisible();
   });
 });

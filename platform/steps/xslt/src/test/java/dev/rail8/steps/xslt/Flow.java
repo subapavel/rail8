@@ -14,6 +14,7 @@ import net.sf.saxon.lib.Logger;
 import net.sf.saxon.lib.ResourceResolver;
 
 import java.io.IOException;
+import java.util.Optional;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
@@ -136,7 +137,7 @@ final class Flow implements AutoCloseable {
         return new StepResources(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), 65536, dir, reads::add);
     }
 
-    static StepConfig step(String stylesheet) { return new StepConfig(2, "xslt", "map", false, Map.of("stylesheet", stylesheet)); }
+    static StepConfig step(String stylesheet) { return new StepConfig(2, "xslt", "a00001", List.of(new StepConfig.Label(Optional.of("map"), "xslt", Optional.empty())), false, Map.of("stylesheet", stylesheet)); }
 
     Stage build(String stylesheet) { return xslt.create(step(stylesheet), resources()); }
 

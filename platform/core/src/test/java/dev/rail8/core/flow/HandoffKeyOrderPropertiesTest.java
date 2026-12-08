@@ -114,8 +114,8 @@ class HandoffKeyOrderPropertiesTest {
                 .recording(store, Meter.system()).queue(queue).dlq(dlq).workers(workers)
                 .intake(new SequentialIntake(store, queue, workers, "w1"));
         List<Map<String, Object>> steps = List.of(
-                Map.of("type", "extractKey", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"),
-                Map.of("type", "keys", "name", "keys"), RunGate.STEP);
+                Map.of("type", "extractKey", "id", "a00001", "name", "key", "language", "header", "key", "customer", "xpath", "x-customer"),
+                Map.of("type", "keys", "id", "a00002"), RunGate.STEP);
         Map<String, Object> doc = FlowWorkerTest.flow(maxInFlight, steps);
         doc.put("partitionBy", "customer");
         FlowDefinition def = FlowDefinition.from(doc);

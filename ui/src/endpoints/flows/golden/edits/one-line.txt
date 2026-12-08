@@ -1,9 +1,9 @@
 === add a validate step first
-{"op":"add","path":["steps",0],"value":{"type":"validate","required":"Amount > 0"}}
+{"op":"add","path":["steps",0],"value":{"type":"validate","id":"naaaaa","required":"Amount > 0"}}
 refused: steps holds a list written on one line ([ … ]), which the editor does not change
 
 === add a to step last
-{"op":"add","path":["steps",2],"value":{"type":"to","name":"to-2","endpoint":"partner-domestic"}}
+{"op":"add","path":["steps",2],"value":{"type":"to","id":"naaaaa","endpoint":"partner-domestic"}}
 refused: steps holds a list written on one line ([ … ]), which the editor does not change
 
 === delete the first step
@@ -42,9 +42,9 @@ refused: steps holds a list written on one line ([ … ]), which the editor does
 refused: steps holds a list written on one line ([ … ]), which the editor does not change
 
 === add a step to the first process
-{"op":"add","path":["processes","enrich","steps",1],"value":{"type":"validate","required":"true()"}}
+{"op":"add","path":["processes","enrich","steps",1],"value":{"type":"validate","id":"naaaaa","required":"true()"}}
 @@ line 14
-+      - { type: validate, required: true() }
++      - { type: validate, id: naaaaa, required: true() }
 
 === rename the first process
 {"op":"move","from":["processes","enrich"],"path":["processes","renamed"]}

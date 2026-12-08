@@ -6,7 +6,7 @@ import { fakeWorld, type Build, type Seed, type World } from './seed';
 
 const ABSENT = '0123456789abcdef0123456789abcdef01234567';
 
-const FLOW = 'schemaVersion: 1\nkind: flow\nid: orders\nfrom: { endpoint: in }\nsteps:\n  - type: xslt\n    stylesheet: flows/orders.xsl\n';
+const FLOW = 'schemaVersion: 1\nkind: flow\nid: orders\nfrom: { endpoint: in }\nsteps:\n  - type: xslt\n    id: a00001\n    stylesheet: flows/orders.xsl\n';
 const ENDPOINT = (id: string) => `schemaVersion: 1\nkind: endpoint\nid: ${id}\nscheme: http\ndirection: in\n`;
 const TEST = 'schemaVersion: 1\nkind: test\nflow: orders\ncases:\n  - name: one\n    send: fixtures/order.json\n';
 const LARGE = `${'x'.repeat(1024 * 1024)}\n`;

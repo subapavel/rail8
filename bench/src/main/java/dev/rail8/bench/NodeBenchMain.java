@@ -785,9 +785,9 @@ public final class NodeBenchMain {
                 .put("config", new JsonObject().put("url", "http://127.0.0.1:" + echo + "/echo").put("maxBodyBytes", MAX_BODY_BYTES)
                         .put("poolSize", o.concurrency()))));
         JsonArray steps = new JsonArray();
-        if (o.step() == Step.XSLT) steps.add(new JsonObject().put("type", "xslt").put("name", "transform").put("stylesheet", "flows/transform.xsl"));
-        if (o.step() == Step.MAPPING) steps.add(new JsonObject().put("type", "mapping").put("name", "transform").put("mapping", "flows/transform.mapping.json"));
-        steps.add(new JsonObject().put("type", "to").put("name", "partner").put("endpoint", "partner"));
+        if (o.step() == Step.XSLT) steps.add(new JsonObject().put("type", "xslt").put("id", "a00001").put("name", "transform").put("stylesheet", "flows/transform.xsl"));
+        if (o.step() == Step.MAPPING) steps.add(new JsonObject().put("type", "mapping").put("id", "a00001").put("name", "transform").put("mapping", "flows/transform.mapping.json"));
+        steps.add(new JsonObject().put("type", "to").put("id", "a00002").put("name", "partner").put("endpoint", "partner"));
         files.put("flows/bench.yaml", yaml(flow(o, "bench", "in", steps)));
         if (exclusive(o.scenario())) {
             files.put("endpoints/feed.yaml", yaml(doc("endpoint").put("id", "feed").put("scheme", FeedAdapter.TYPE).put("direction", "in")

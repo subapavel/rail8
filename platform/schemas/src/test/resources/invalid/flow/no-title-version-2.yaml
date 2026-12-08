@@ -7,4 +7,4 @@ from: { adapter: http, settings: { address: /in } }
 delivery: { mode: sync }
 limits: { maxBodyBytes: 10 }
 steps:
-  - { type: to, name: out, adapter: http, connection: eshop/rest }
+  - { type: to, id: a00001, name: out, adapter: http, connection: eshop/rest }

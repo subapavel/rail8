@@ -118,9 +118,9 @@ export interface FlowNode {
   /** How many names it runs under. */
   runs: number;
   type?: string;
-  /** The step's name, else its default name. */
+  /** What people read: the step's name, else the process a call calls, else its kind. */
   label: string;
-  /** True when label is the default name: shown dimmed, never written. */
+  /** True when the step has no name of its own. */
   defaultName: boolean;
   detail?: string;
   /**
@@ -166,4 +166,6 @@ export interface FlowView {
   settings?: StepForm;
   /** Why the editor shows the flow read-only, when it does: a schemaVersion other than 1, or a list of steps on one line. */
   readOnly?: string;
+  /** The ids the steps of the file have, of the form of one, when the flow is drawn. */
+  ids?: ReadonlySet<string>;
 }

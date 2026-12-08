@@ -58,10 +58,10 @@ class FlowBuilderPartitionTest {
     static final Path NO_FILES = Path.of("");
     static final Buffer ORDER = Buffer.buffer("<order id=\"1\"/>");
     static final long TREE_LIMIT = FakeRuntime.DEFAULT_TREE_LIMIT;
-    static final Map<String, Object> TO_PARTNER = Map.of("type", "to", "name", "partner", "endpoint", "partner");
-    static final Map<String, Object> SPLIT = Map.of("type", "split", "name", "parts", "language", "header", "xpath", "lines");
-    static final Map<String, Object> MARK = Map.of("type", "mark", "name", "mark");
-    static final Map<String, Object> VALIDATE = Map.of("type", "validate", "name", "check", "language", "header", "required", "id=4711");
+    static final Map<String, Object> TO_PARTNER = Map.of("type", "to", "id", TestIds.next(), "name", "partner", "endpoint", "partner");
+    static final Map<String, Object> SPLIT = Map.of("type", "split", "id", TestIds.next(), "name", "parts", "language", "header", "xpath", "lines");
+    static final Map<String, Object> MARK = Map.of("type", "mark", "id", TestIds.next());
+    static final Map<String, Object> VALIDATE = Map.of("type", "validate", "id", TestIds.next(), "name", "check", "language", "header", "required", "id=4711");
 
     /** A language reading the header its expression names; counts the values it compiled. */
     static final class HeaderLanguage implements Expressions {
@@ -118,7 +118,7 @@ class FlowBuilderPartitionTest {
 
     /** {@code extractKey} {@code name}: key {@code key} from the header {@code x-<key>}, in {@code language}. */
     static Map<String, Object> extractKey(String name, String key, String language) {
-        return Map.of("type", "extractKey", "name", name, "language", language, "key", key, "xpath", "x-" + key);
+        return Map.of("type", "extractKey", "id", TestIds.next(), "name", name, "language", language, "key", key, "xpath", "x-" + key);
     }
 
     static Map<String, Object> extractKey(String name, String key) {
@@ -219,7 +219,7 @@ class FlowBuilderPartitionTest {
      */
     @Test
     void aCustomStepWithAKeyOptionSetsNoPartitionKey() {
-        Map<String, Object> keyedMark = Map.of("type", "mark", "name", "tagged", "key", "customer", "language", "header", "xpath", "x-region");
+        Map<String, Object> keyedMark = Map.of("type", "mark", "id", "a00006", "name", "tagged", "key", "customer", "language", "header", "xpath", "x-region");
         Delivery delivery = assertDoesNotThrow(() -> builder().delivery(atLeastOnce("customer", List.of(keyedMark, extractKey("key", "customer"), TO_PARTNER)),
                 NO_FILES), "a custom step with option key: customer beside the extractKey builds");
         Envelope in = ingress(Headers.empty().with("x-customer", "C-7").with("x-region", "EU"));

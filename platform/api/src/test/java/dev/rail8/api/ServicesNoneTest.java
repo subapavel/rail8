@@ -3,6 +3,8 @@ package dev.rail8.api;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.Optional;
+import java.util.List;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -27,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ServicesNoneTest {
 
-    static final StepConfig STEP = new StepConfig(1, "hmac-sign", "sign", false, Map.of("key", "secret://partner-hmac"));
+    static final StepConfig STEP = new StepConfig(1, "hmac-sign", "a00001", List.of(new StepConfig.Label(Optional.of("sign"), "hmac-sign", Optional.empty())), false, Map.of("key", "secret://partner-hmac"));
 
     static <T> T onVirtualThread(Callable<T> call) throws Exception {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {

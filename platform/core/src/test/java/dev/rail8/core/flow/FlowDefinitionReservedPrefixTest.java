@@ -20,6 +20,7 @@ class FlowDefinitionReservedPrefixTest {
     private static Map<String, Object> step(String type, Object... options) {
         Map<String, Object> s = new HashMap<>();
         s.put("type", type);
+        s.put("id", TestIds.next());
         for (int i = 0; i < options.length; i += 2) s.put((String) options[i], options[i + 1]);
         return s;
     }

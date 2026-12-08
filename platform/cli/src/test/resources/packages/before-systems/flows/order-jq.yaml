@@ -17,8 +17,10 @@ limits:
   maxBodyBytes: 1048576
 steps:
   - type: jq
+    id: a00001
     name: pick
     filter: '{orderId: .order.id, customer: .order.customer, total: (.items | map(.price * .qty) | add)}'
   - type: to
+    id: a00002
     name: partner
     endpoint: order-partner-call

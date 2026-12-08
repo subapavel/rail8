@@ -90,6 +90,9 @@ function hunk(before: string, after: string): string {
   return out;
 }
 
+/** The draws of the id of a step a golden pair adds: always the id naaaaa. */
+const fixed = (bound: number) => (bound === 26 ? 13 : 0);
+
 /** The edits each golden pair makes, built from the view as the screen builds them. */
 function cases(text: string): [string, Op[]][] {
   const drawn = view(text, demo, en);
@@ -98,8 +101,8 @@ function cases(text: string): [string, Op[]][] {
   const n = steps.length;
   const first = (isRecord(steps[0]) ? steps[0] : {}) as Record<string, unknown>;
   const list: [string, Op[]][] = [
-    ['add a validate step first', addStep(drawn, ['steps', 0], 'validate', { required: 'Amount > 0' }, ['required', 'language'])],
-    ['add a to step last', addStep(drawn, ['steps', n], 'to', { endpoint: 'partner-domestic' }, ['endpoint', 'byProp', 'endpoints'])],
+    ['add a validate step first', addStep(drawn, ['steps', 0], 'validate', { required: 'Amount > 0' }, ['required', 'language'], fixed)],
+    ['add a to step last', addStep(drawn, ['steps', n], 'to', { endpoint: 'partner-domestic' }, ['endpoint', 'byProp', 'endpoints'], fixed)],
     ['delete the first step', deleteStep(['steps', 0])],
     ['move the last step first', moveStep(['steps', n - 1], ['steps', 0])],
     ['move the first step last', moveStep(['steps', 0], ['steps', n - 1])],
@@ -112,15 +115,15 @@ function cases(text: string): [string, Op[]][] {
   const processes = isRecord(value.processes) ? Object.keys(value.processes) : [];
   if (processes.length > 0) {
     list.push(['move the first step into the first process', moveStep(['steps', 0], ['processes', processes[0]!, 'steps', 0])]);
-    list.push(['add a step to the first process', addStep(drawn, ['processes', processes[0]!, 'steps', 1], 'validate', { required: 'true()' })]);
+    list.push(['add a step to the first process', addStep(drawn, ['processes', processes[0]!, 'steps', 1], 'validate', { required: 'true()' }, [], fixed)]);
     const renamed = attempt(() => JSON.stringify(renameProcess(drawn, value, processes[0]!, 'renamed')));
     if (typeof renamed === 'string') list.push(['rename the first process', JSON.parse(renamed) as Op[]]);
   }
   if (value.schemaVersion === 2) {
     const named = NAMED_TO.fields.map((f) => f.name);
     const last = (isRecord(steps[n - 1]) ? steps[n - 1] : {}) as Record<string, unknown>;
-    list.push(['add a send by connection last', addStep(drawn, ['steps', n], 'to', { adapter: 'http', connection: 'acme/erp/rest' }, named)]);
-    list.push(['add a call of a flow last', addStep(drawn, ['steps', n], 'to', namedCall({ address: '/orders/partner' }), named)]);
+    list.push(['add a send by connection last', addStep(drawn, ['steps', n], 'to', { adapter: 'http', connection: 'acme/erp/rest' }, named, fixed)]);
+    list.push(['add a call of a flow last', addStep(drawn, ['steps', n], 'to', namedCall({ address: '/orders/partner' }), named, fixed)]);
     list.push(['choose another connection for the last step', setField(['steps', n - 1], last, 'connection', 'acme/erp/files', false)]);
     list.push(["set the sender's schedule", setField([], value, 'from.schedule.every', '30s', false)]);
     list.push(["take out the sender's schedule", setField([], value, 'from.schedule.every', undefined, false)]);
@@ -154,9 +157,9 @@ describe('edit, what it writes', () => {
   const flow = 'schemaVersion: 1\nkind: flow\nid: x\nfrom: { endpoint: http-in }\nsteps:\n  - type: to\n    endpoint: partner-domestic\n';
 
   it('takes a step with the comment lines directly above it, leaving one blank line of two', () => {
-    expect(edit(comments, { op: 'remove', path: ['steps', 1] })).toBe(comments.replace('  - type: filter\n    when: "/Invoice/Total > 0" # a quoted value\n', ''));
+    expect(edit(comments, { op: 'remove', path: ['steps', 1] })).toBe(comments.replace('  - type: filter\n    id: a00002\n    when: "/Invoice/Total > 0" # a quoted value\n', ''));
     expect(edit(comments, { op: 'remove', path: ['steps', 0] })).toBe(
-      comments.replace('  # before the first step\n  - type: xsd # the type\n    # between keys\n    name: validate\n    schema: flows/invoice.xsd\n', ''),
+      comments.replace('  # before the first step\n  - type: xsd # the type\n    id: a00001\n    # between keys\n    name: validate\n    schema: flows/invoice.xsd\n', ''),
     );
     expect(spanOf(comments, ['steps', 1])).toEqual({ start: comments.indexOf('  - type: filter'), end: comments.indexOf('  - type: to') });
     const spaced = 'kind: flow\nsteps:\n  - type: a\n\n  # b\n  - type: b\n\n  - type: c\n';
@@ -165,7 +168,7 @@ describe('edit, what it writes', () => {
 
   it('moves a step with its comments, re-indented when the lists are', () => {
     const out = edit(processes, { op: 'move', from: ['steps', 4], path: ['processes', 'spare', 'steps', 0] });
-    expect(out).toContain('  spare:\n    steps:\n      - type: to\n        name: hand-over\n        endpoint: order-partner-call\n      - type: xslt\n');
+    expect(out).toContain('  spare:\n    steps:\n      - type: to\n        id: a00005\n        name: hand-over\n        endpoint: order-partner-call\n      - type: xslt\n');
     expect(edit(out, { op: 'move', from: ['processes', 'spare', 'steps', 0], path: ['steps', 4] })).toBe(processes);
   });
 
@@ -201,7 +204,7 @@ describe('edit, what it writes', () => {
 
   it('changes a mapping key by key, so a new destination is one new line', () => {
     const out = edit(processes, { op: 'replace', path: ['steps', 2, 'endpoints'], value: { domestic: 'partner-domestic', foreign: 'partner-foreign', spare: 'partner-foreign', euro: 'partner-foreign' } });
-    expect(hunk(processes, out)).toBe('@@ line 27\n+      euro: partner-foreign\n');
+    expect(hunk(processes, out)).toBe('@@ line 30\n+      euro: partner-foreign\n');
   });
 
   it('renames a key in place by a move between two keys of one mapping, keeping its comment', () => {
@@ -264,10 +267,10 @@ describe('edit, what it refuses', () => {
     const anchors = fixture('anchors.yaml');
     expect(refusal(anchors, { op: 'remove', path: ['steps', 0] })).toBe('steps[0] holds an anchor (&check), which the editor does not change');
     expect(refusal(anchors, { op: 'replace', path: ['steps', 1, '<<'], value: 'x' })).toBe('steps[1] holds a merge key (<<), which the editor does not change');
-    expect(hunk(anchors, edit(anchors, { op: 'replace', path: ['steps', 1, 'name'], value: 'twice' }))).toBe('@@ line 15\n-    name: again\n+    name: twice\n');
+    expect(hunk(anchors, edit(anchors, { op: 'replace', path: ['steps', 1, 'name'], value: 'twice' }))).toBe('@@ line 17\n-    name: again\n+    name: twice\n');
     expect(refusal(anchors, { op: 'replace', path: ['steps', 2, 'stylesheet'], value: 'x' })).toBe('steps[2].stylesheet holds a tag (!!str), which the editor does not change');
     expect(refusal(anchors, { op: 'add', path: ['limits', 'maxInFlight'], value: 4 })).toBe('limits holds an anchor (&limits), which the editor does not change');
-    expect(edit(anchors, { op: 'remove', path: ['steps', 3] })).toBe(anchors.replace('  - type: to\n    endpoint: partner-domestic\n', ''));
+    expect(edit(anchors, { op: 'remove', path: ['steps', 3] })).toBe(anchors.replace('  - type: to\n    id: a00002\n    endpoint: partner-domestic\n', ''));
     const oneLine = fixture('one-line.yaml');
     expect(refusal(oneLine, { op: 'add', path: ['steps', 1], value: { type: 'to', endpoint: 'a' } })).toBe('steps holds a list written on one line ([ … ]), which the editor does not change');
     expect(refusal(oneLine, { op: 'remove', path: ['processes', 'enrich', 'steps', 1, 'stylesheet'] })).toBe(
@@ -325,24 +328,22 @@ describe('the operations the screen builds', () => {
   const text = readFileSync(join(fixtures, 'processes.yaml'), 'utf8');
   const drawn = view(text, demo, en);
 
-  it('adds a step with its keys in order, and a free name when its default is taken', () => {
-    expect(addStep(drawn, ['steps', 1], 'to', { recording: { level: 'all' }, endpoint: 'partner-domestic', retryable: true, extra: 1 }, ['byProp', 'endpoint'])).toEqual([
-      { op: 'add', path: ['steps', 1], value: { type: 'to', name: 'to-2', endpoint: 'partner-domestic', extra: 1, retryable: true, recording: { level: 'all' } } },
+  it('adds a step with its keys in order, a new id and no name of its own, though steps of its kind are in its list', () => {
+    expect(addStep(drawn, ['steps', 1], 'to', { recording: { level: 'all' }, endpoint: 'partner-domestic', retryable: true, extra: 1 }, ['byProp', 'endpoint'], fixed)).toEqual([
+      { op: 'add', path: ['steps', 1], value: { type: 'to', id: 'naaaaa', endpoint: 'partner-domestic', extra: 1, retryable: true, recording: { level: 'all' } } },
     ]);
-    expect(addStep(drawn, ['steps', 1], 'process', { process: 'lines' })).toEqual([{ op: 'add', path: ['steps', 1], value: { type: 'process', process: 'lines' } }]);
-    expect(addStep(drawn, ['processes', 'enrich', 'steps', 0], 'process', { process: 'lines' })).toEqual([
-      { op: 'add', path: ['processes', 'enrich', 'steps', 0], value: { type: 'process', name: 'lines-2', process: 'lines' } },
+    expect(addStep(drawn, ['processes', 'enrich', 'steps', 0], 'process', { process: 'lines' }, [], fixed)).toEqual([
+      { op: 'add', path: ['processes', 'enrich', 'steps', 0], value: { type: 'process', id: 'naaaaa', process: 'lines' } },
     ]);
-    expect(addStep(drawn, ['processes', 'lines', 'steps', 0], 'validate', { required: 'x' })).toEqual([
-      { op: 'add', path: ['processes', 'lines', 'steps', 0], value: { type: 'validate', name: 'validate-2', required: 'x' } },
-    ]);
-    expect(addStep(drawn, ['steps', 0], 'split', { name: 'mine', xpath: '/a' })).toEqual([{ op: 'add', path: ['steps', 0], value: { type: 'split', name: 'mine', xpath: '/a' } }]);
+    expect(addStep(drawn, ['steps', 0], 'split', { name: 'mine', xpath: '/a' }, [], fixed)).toEqual([{ op: 'add', path: ['steps', 0], value: { type: 'split', id: 'naaaaa', name: 'mine', xpath: '/a' } }]);
   });
 
-  it('cuts a default name so that its number fits in 64 characters', () => {
-    const long = 'a'.repeat(64);
-    const flow = `schemaVersion: 1\nkind: flow\nid: x\nfrom: { endpoint: http-in }\nsteps:\n  - type: ${long}\n  - type: ${long}\n    name: ${'a'.repeat(62)}-2\n`;
-    expect(addStep(view(flow, demo, en), ['steps', 2], long)).toEqual([{ op: 'add', path: ['steps', 2], value: { type: long, name: `${'a'.repeat(62)}-3` } }]);
+  it('gives a new step an id no step of the file has', () => {
+    const flow = 'schemaVersion: 1\nkind: flow\nid: x\nfrom: { endpoint: http-in }\nsteps:\n  - type: to\n    id: a00001\n    endpoint: a\nprocesses:\n  p:\n    steps:\n      - type: to\n        id: aaaaaa\n        endpoint: b\n';
+    let call = 0;
+    // the first 6 draws make aaaaaa, which the process's step has
+    const draws = (bound: number) => (call++ >= 6 && bound === 26 ? 1 : 0);
+    expect(addStep(view(flow, demo, en), ['steps', 1], 'xsd', {}, [], draws)).toEqual([{ op: 'add', path: ['steps', 1], value: { type: 'xsd', id: 'baaaaa' } }]);
   });
 
   it('moves and deletes a step by its path', () => {

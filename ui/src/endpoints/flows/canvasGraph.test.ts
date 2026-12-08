@@ -13,13 +13,16 @@ id: invoices
 from: { endpoint: incoming }
 steps:
   - type: split
+    id: a00001
     xpath: /items
   - type: process
+    id: a00002
     process: dispatch
 processes:
   dispatch:
     steps:
       - type: to
+        id: a00003
         endpoint: warehouse
 `, { endpoints: [], flows: [], steps: [] }, en);
 
@@ -72,6 +75,7 @@ id: dispatch
 from: { endpoint: in }
 steps:
   - type: to
+    id: a00004
     byProp: destination
     endpoints: { retail: sales, 'retail#receiver': wholesale }
 `, { endpoints: [], flows: [], steps: [] }, en);
@@ -100,8 +104,8 @@ title: Invoices
 id: invoices
 from: { adapter: sftp, connection: billing/sftp }
 steps:
-  - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
-  - { type: to, name: order, adapter: direct, settings: { address: /orders } }
+  - { type: to, id: a00006, name: partner, adapter: http, connection: acme/erp/rest }
+  - { type: to, id: a00008, name: order, adapter: direct, settings: { address: /orders } }
 `, { endpoints: [], flows: [{ path: 'demo/flows/orders.yaml', id: 'orders', title: 'Order intake', mode: 'sync', address: '/orders' }], steps: [], ingress }, en);
     const graph = canvasGraph(picture, false, false);
     const receivers = graph.nodes.filter(n => n.role === 'receiver').map(n => ({ label: n.label, detail: n.detail }));
@@ -117,7 +121,7 @@ title: Invoices
 id: invoices
 from: { adapter: http, settings: { address: /in } }
 steps:
-  - { type: to, name: partner, adapter: http, connection: acme/erp/rest }
+  - { type: to, id: a00007, name: partner, adapter: http, connection: acme/erp/rest }
 `, { endpoints: [], flows: [], steps: [], systems, ingress }, en);
     const receivers = canvasGraph(picture, false, false).nodes.filter(n => n.role === 'receiver').map(n => ({ label: n.label, detail: n.detail }));
     expect(receivers).toEqual([{ label: 'erp (acme) › rest', detail: 'HTTP' }]);
@@ -133,6 +137,7 @@ id: orders
 from: { endpoint: incoming }
 steps:
   - type: to
+    id: a00005
     endpoint: erp
 `, { endpoints: [], flows: [], steps: [] }, textsIn(language)), false, false).edges.flatMap(e => e.label ? [e.label] : []);
     expect(ending('en')).toEqual(['end']);

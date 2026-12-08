@@ -14,7 +14,8 @@ limits:
   maxInFlightBytes: 16777216
 steps:
   - type: drop
-    name: drop
+    id: a00001
   - type: to
+    id: a00002
     name: partner
     endpoint: partner

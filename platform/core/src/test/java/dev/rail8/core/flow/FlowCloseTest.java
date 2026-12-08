@@ -102,11 +102,11 @@ class FlowCloseTest {
 
     /** route (sets PARTNER), to partner, to audit, to byProp PARTNER → a | b: four producers per pipeline built. */
     static final List<Map<String, Object>> FOUR_PRODUCERS = List.of(
-            Map.of("type", "route", "name", "route", "language", "header", "prop", "PARTNER",
+            Map.of("type", "route", "id", "a00001", "language", "header", "prop", "PARTNER",
                     "routes", List.of(Map.of("when", "id=4711", "set", "a")), "otherwise", "b"),
-            Map.of("type", "to", "name", "toPartner", "endpoint", "partner"),
-            Map.of("type", "to", "name", "toAudit", "endpoint", "audit"),
-            Map.of("type", "to", "name", "toChosen", "byProp", "PARTNER", "endpoints", Map.of("a", "a", "b", "b")));
+            Map.of("type", "to", "id", "a00002", "name", "toPartner", "endpoint", "partner"),
+            Map.of("type", "to", "id", "a00003", "name", "toAudit", "endpoint", "audit"),
+            Map.of("type", "to", "id", "a00004", "name", "toChosen", "byProp", "PARTNER", "endpoints", Map.of("a", "a", "b", "b")));
 
     /** A flow file as core reads it: id {@code orders}, a 64 KiB body limit, the given steps. */
     static FlowDefinition flow(String mode, List<Map<String, Object>> steps) {
@@ -308,8 +308,8 @@ class FlowCloseTest {
     @EnumSource(Built.class)
     void aFlowThatDoesNotBuildClosesTheProducersItCreated(Built what) {
         List<Map<String, Object>> steps = List.of(
-                Map.of("type", "to", "name", "toPartner", "endpoint", "partner"),
-                Map.of("type", "frobnicate", "name", "f"));
+                Map.of("type", "to", "id", "a00005", "name", "toPartner", "endpoint", "partner"),
+                Map.of("type", "frobnicate", "id", "a00006", "name", "f"));
         FlowBuilder b = builder();
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> {
             switch (what) {

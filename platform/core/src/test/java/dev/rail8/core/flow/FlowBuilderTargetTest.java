@@ -198,7 +198,7 @@ class FlowBuilderTargetTest {
     }
 
     static Map<String, Object> sendStep(String endpoint, boolean retryable) {
-        return Map.of("type", "to", "name", "send", "endpoint", endpoint, "retryable", retryable);
+        return Map.of("type", "to", "id", TestIds.next(), "name", "send", "endpoint", endpoint, "retryable", retryable);
     }
 
     /** A flow {@code id} in {@code mode} with the given steps; retry 1 attempt after 1 s; room for 32 messages in flight. */
@@ -340,7 +340,7 @@ class FlowBuilderTargetTest {
         InMemoryDlq dlq = new InMemoryDlq();
         FlowBuilder b = builder().targets(targets).dlq(dlq);
         Pipeline holder = b.build(flow("holder", "sync", List.of(sendStep("a", false))), NO_FILES);
-        Pipeline queued = b.build(flow("queued", "at-least-once", List.of(Map.of("type", "mark", "name", "m"), sendStep("b", true))), NO_FILES);
+        Pipeline queued = b.build(flow("queued", "at-least-once", List.of(Map.of("type", "mark", "id", "a00002", "name", "m"), sendStep("b", true))), NO_FILES);
         partner.holdNext(1);
         CompletableFuture<Envelope> holding = run(holder, message("holder"));
         until(() -> partner.inFlight.get() == 1, () -> "the holder's send is out: " + partner.sentIds());
@@ -484,8 +484,8 @@ class FlowBuilderTargetTest {
         Targets targets = targets(rt, 1);
         FlowBuilder b = builder().targets(targets);
         Pipeline holder = b.build(flow("holder", "sync", List.of(sendStep("a", false))), NO_FILES);
-        Pipeline routed = b.build(flow("routed", "sync", List.of(Map.of("type", "choose", "name", "c"),
-                Map.of("type", "to", "name", "send", "byProp", "partner", "endpoints", Map.of("shared", "b", "fast", "fast")))), NO_FILES);
+        Pipeline routed = b.build(flow("routed", "sync", List.of(Map.of("type", "choose", "id", "a00003", "name", "c"),
+                Map.of("type", "to", "id", "a00004", "name", "send", "byProp", "partner", "endpoints", Map.of("shared", "b", "fast", "fast")))), NO_FILES);
         partner.holdNext(1);
         CompletableFuture<Envelope> holding = run(holder, message("holder"));
         until(() -> partner.inFlight.get() == 1, () -> "the holder's send is out: " + partner.sentIds());
@@ -508,7 +508,7 @@ class FlowBuilderTargetTest {
     void aDeliveryWaitsForTheTargetPermitAnotherFlowHoldsAndIsSentOnceItIsFree() throws Exception {
         Targets targets = targets(rt, 1);
         FlowBuilder b = builder().targets(targets);
-        Delivery delivery = b.delivery(flow("d", "sync", List.of(Map.of("type", "mark", "name", "m"), sendStep("b", false))), NO_FILES);
+        Delivery delivery = b.delivery(flow("d", "sync", List.of(Map.of("type", "mark", "id", "a00005", "name", "m"), sendStep("b", false))), NO_FILES);
         Pipeline holder = b.build(flow("holder", "sync", List.of(sendStep("a", false))), NO_FILES);
         partner.holdNext(1);
         Envelope held = message("holder");
@@ -541,7 +541,7 @@ class FlowBuilderTargetTest {
         Targets targets = targets(rt, 1);
         FlowBuilder b = builder().targets(targets).runs(HELD_BACK);   // the target's own refusal at the deadline, not the run's stop
         Pipeline holder = b.build(flow("holder", "sync", List.of(sendStep("a", false))), NO_FILES);
-        Delivery sync = b.delivery(flow("deadline", "sync", "2s", List.of(Map.of("type", "tick", "name", "slow"), sendStep("b", false))), NO_FILES);
+        Delivery sync = b.delivery(flow("deadline", "sync", "2s", List.of(Map.of("type", "tick", "id", "a00006", "name", "slow"), sendStep("b", false))), NO_FILES);
         partner.holdNext(1);
         CompletableFuture<Envelope> holding = run(holder, message("holder"));
         until(() -> partner.inFlight.get() == 1, () -> "the holder's send is out: " + partner.sentIds());
@@ -610,7 +610,7 @@ class FlowBuilderTargetTest {
         FlowBuilder b = builder().targets(targets);
         Pipeline holder = b.build(flow("holder", "sync", List.of(sendStep("a", false))), NO_FILES);
         // the run's time limit held back: what is tested is the hopped send's own wait
-        Pipeline hopping = b.runs(HELD_BACK).build(flow("hopping", "sync", "2s", List.of(Map.of("type", "hop", "name", "fork"), sendStep("b", false))), NO_FILES);
+        Pipeline hopping = b.runs(HELD_BACK).build(flow("hopping", "sync", "2s", List.of(Map.of("type", "hop", "id", "a00007", "name", "fork"), sendStep("b", false))), NO_FILES);
         partner.holdNext(1);
         CompletableFuture<Envelope> holding = run(holder, message("holder"));
         until(() -> partner.inFlight.get() == 1, () -> "the holder's send is out: " + partner.sentIds());
@@ -643,7 +643,7 @@ class FlowBuilderTargetTest {
     void anUnboundPipelineSendsToAFreeTargetAndGetsTheReply() throws Exception {
         Targets targets = targets(rt, 1);
         FlowBuilder b = builder().targets(targets);
-        Pipeline hopping = b.build(flow("hopping", "sync", "2s", List.of(Map.of("type", "hop", "name", "fork"), sendStep("b", false))), NO_FILES);
+        Pipeline hopping = b.build(flow("hopping", "sync", "2s", List.of(Map.of("type", "hop", "id", "a00008", "name", "fork"), sendStep("b", false))), NO_FILES);
         Envelope in = message("hopping");
 
         Envelope out = run(hopping, in).get(5, TimeUnit.SECONDS);

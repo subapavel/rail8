@@ -42,8 +42,8 @@ kind: flow
 id: invoice
 from: { endpoint: http-in }
 steps:
-  - { type: xsd, name: validate, schema: flows/invoice.xsd }
-  - { type: to, name: hand-over, endpoint: order-call }
+  - { type: xsd, id: a00001, name: validate, schema: flows/invoice.xsd }
+  - { type: to, id: a00002, name: hand-over, endpoint: order-call }
 `;
 
 const BILLING = `schemaVersion: 2
@@ -51,7 +51,7 @@ kind: flow
 id: billing
 from: { adapter: sftp, connection: billing/sftp }
 steps:
-  - { type: to, name: erp, adapter: http, connection: acme/erp/rest }
+  - { type: to, id: a00003, name: erp, adapter: http, connection: acme/erp/rest }
 `;
 
 const SYSTEMS = [
@@ -109,7 +109,7 @@ describe('the route of a flow', () => {
   });
 
   test('names each adapter by its title in the language shown, one without a title and one the node does not have by fixed words, never by its scheme', async () => {
-    const text = 'schemaVersion: 2\nkind: flow\nid: odd\nfrom: { adapter: direct }\nsteps:\n  - { type: to, name: a, adapter: mail }\n  - { type: to, name: b, adapter: ftp }\n';
+    const text = 'schemaVersion: 2\nkind: flow\nid: odd\nfrom: { adapter: direct }\nsteps:\n  - { type: to, id: a00004, name: a, adapter: mail }\n  - { type: to, id: a00005, name: b, adapter: ftp }\n';
     const texts = vi.fn(czech);
     show(preview(flowsOf({ 'demo/flows/odd.yaml': text }).api, 'demo/flows/odd.yaml', 'Odd', texts));
     await expect.element(page.getByRole('list', { name: 'Route of Odd' })).toBeVisible();

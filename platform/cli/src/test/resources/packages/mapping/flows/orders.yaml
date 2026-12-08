@@ -16,8 +16,10 @@ limits:
   maxBodyBytes: 1048576
 steps:
   - type: mapping
+    id: a00001
     name: toList
     mapping: mappings/orders-to-list.mapping.json
   - type: to
+    id: a00002
     name: partner
     endpoint: partner

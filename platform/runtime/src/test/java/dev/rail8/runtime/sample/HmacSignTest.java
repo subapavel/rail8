@@ -12,6 +12,8 @@ import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+import java.util.List;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
@@ -32,7 +34,7 @@ class HmacSignTest {
 
     final FakeRuntime rt = FakeRuntime.create();
     final FakeServices services = FakeServices.create(rt.clock()).secret(REFERENCE, "first-secret");
-    final StepConfig step = new StepConfig(1, HmacSign.TYPE, "sign", false, Map.of("key", REFERENCE));
+    final StepConfig step = new StepConfig(1, HmacSign.TYPE, "a00001", List.of(new StepConfig.Label(Optional.of("sign"), HmacSign.TYPE, Optional.empty())), false, Map.of("key", REFERENCE));
 
     static String expected(String secret, String day, String body) {
         byte[] dayKey = HmacSign.hmac(secret.getBytes(StandardCharsets.UTF_8), day);
@@ -66,7 +68,7 @@ class HmacSignTest {
 
     @Test
     void aKeyThatIsNotAReferenceIsRefused() {
-        StepConfig literal = new StepConfig(1, HmacSign.TYPE, "sign", false, Map.of("key", "plain-text-key"));
+        StepConfig literal = new StepConfig(1, HmacSign.TYPE, "a00002", List.of(new StepConfig.Label(Optional.of("sign"), HmacSign.TYPE, Optional.empty())), false, Map.of("key", "plain-text-key"));
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> new HmacSign().create(literal, rt.stepResources(Path.of("."), services)));
         assertTrue(e.getMessage().contains("step 'sign'") && !e.getMessage().contains("plain-text-key"), e.getMessage());

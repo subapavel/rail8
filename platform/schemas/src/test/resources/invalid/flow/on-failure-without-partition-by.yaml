@@ -9,4 +9,4 @@ delivery: { mode: at-least-once }
 limits: { maxBodyBytes: 10 }
 onFailure: park
 steps:
-  - { type: to, name: out, endpoint: e }
+  - { type: to, id: a00001, name: out, endpoint: e }
