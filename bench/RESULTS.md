@@ -1,5 +1,40 @@
 # Bench results — Phase 2 (P2-08), Phase 1 (gate P1-10, P1-01, P1-02) and Phase 0 (gate, spikes, baselines)
 
+## The feed of message history to ClickHouse, with the undo, the repairs, refused rows and multi-body sends — PostgreSQL 16.15 native, cloud VM, 4 vCPU
+
+Date 2026-12-08, the feed's step that undoes a changed history (commit 13e13ae with a clean tree for five rounds, d3af67f for three).
+The same scenario and states as below. Each run that ships now starts from an empty database in ClickHouse, as it starts from empty
+tables in Postgres: otherwise the rows left from the run before hold transaction ids above what the new run's feed shipped, and the
+feed rightly takes them for a database restored to an earlier state and removes them first. Five rounds, as the three below were
+noisier on this machine than earlier runs (its load average was 2.4 at rest):
+
+```sh
+BENCH_FEED_ROUNDS=5 BENCH_MACHINE="cloud session, 4 vCPU" BENCH_SCENARIOS=feed bench/run.sh
+```
+
+| state | msg/s, median (spread) | p50 ms, median (spread) | p99 ms, median (spread) | against off: msg/s / p50 / p99 |
+|---|---|---|---|---|
+| off | 2 490 (25.2 %) | 24.68 (27.1 %) | 54.42 (27.2 %) | |
+| healthy | 2 248 (8.1 %) | 26.56 (8.1 %) | 61.35 (12.6 %) | −9.7 % / +7.6 % / +12.7 % |
+| refused | 2 255 (19.9 %) | 26.64 (15.3 %) | 61.17 (24.0 %) | −9.4 % / +7.9 % / +12.4 % |
+| silent | 2 269 (14.1 %) | 25.81 (17.9 %) | 64.16 (9.9 %) | −8.9 % / +4.6 % / +17.9 % |
+| 2 M waiting | 2 171 (32.7 %) | 27.28 (25.0 %) | 66.51 (58.2 %) | −12.8 % / +10.5 % / +22.2 % |
+
+The 2 000 000 waiting rows shipped in 199.3 s in each round. Every state is within the gate. The healthy, refused and silent states
+lie within 1 % of each other, though refused and silent never ship a row; their distance from off is the off rounds' spread (2 123
+to 2 752 msg/s), not the feed. In absolute terms each state is where the runs below put it: healthy 2 248 msg/s against 2 250 and
+2 140. The three rounds before, on the same code but for the review's fixes, which change no step of a round that ships:
+
+| state | msg/s, median (spread) | p50 ms, median (spread) | p99 ms, median (spread) | against off: msg/s / p50 / p99 |
+|---|---|---|---|---|
+| off | 2 401 (3.4 %) | 25.23 (4.9 %) | 58.38 (3.6 %) | |
+| healthy | 2 198 (14.3 %) | 27.01 (10.5 %) | 63.38 (29.4 %) | −8.5 % / +7.1 % / +8.6 % |
+| refused | 2 005 (21.0 %) | 28.54 (16.3 %) | 76.44 (24.5 %) | −16.5 % / +13.1 % / +30.9 % |
+| silent | 1 944 (34.8 %) | 30.76 (26.1 %) | 75.24 (32.5 %) | −19.0 % / +21.9 % / +28.9 % |
+| 2 M waiting | 1 973 (23.0 %) | 30.93 (29.4 %) | 80.66 (32.7 %) | −17.8 % / +22.6 % / +38.2 % |
+
+Their rounds ranged from 1 874 to 2 552 msg/s within one state (silent), wider than any difference between states.
+
 ## The feed of message history to ClickHouse, rerun with the feed's second index — PostgreSQL 16.15 native, cloud VM, 4 vCPU
 
 Date 2026-12-08, commit 6536cad with a clean tree. The feed now also builds `messages_untxed`, a partial index over the key of
