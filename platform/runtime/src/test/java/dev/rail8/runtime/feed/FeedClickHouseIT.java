@@ -196,6 +196,46 @@ class FeedClickHouseIT {
         assertEquals(10, count("select count() from message_arrivals final"));
     }
 
+    /** The stream's undo, with {@code shipped} 6, removes the rows of transactions 7 to 10 from each of the three tables and no other. */
+    @Test
+    void theUndoRemovesExactlyTheRowsAboveShippedFromTheThreeTables() {
+        target.insert("message_rows", "t-1", Buffer.buffer(rows("m", 10).toString().replace("\"outcome\":\"ok\"", "\"outcome\":\"failed\""))).await();
+        for (String table : List.of("message_rows", "message_arrivals", "message_attempts")) assertEquals(10, count("select count() from " + table), table);
+        List<String> undo = Feed.HISTORY.undo().stream().map(u -> u.replace("{shipped}", "6")).toList();
+
+        target.apply(undo).await();
+
+        for (String table : List.of("message_rows", "message_arrivals", "message_attempts")) {
+            assertEquals("1,2,3,4,5,6", query("select arrayStringConcat(groupArray(toString(tx)), ',') from (select tx from " + table + " order by tx)"), table);
+        }
+        long submitted = count("select count() from system.mutations where database = currentDatabase()");
+        assertEquals(3, submitted, "one mutation a table");
+        target.apply(undo).await();
+        assertEquals(submitted, count("select count() from system.mutations where database = currentDatabase()"), "nothing matches: none is submitted again");
+    }
+
+    /**
+     * Every row stored twice, under two tokens, as after a rebuild: a count read with {@code final} counts each message once, a lookup
+     * by key with {@code limit 1 by} gives one row a key, and copies are neighbours in the order key, so a page that keeps one row
+     * of each key reads the same messages as from tables without copies.
+     */
+    @Test
+    void theReadersAnswerAlikeOnTablesThatHoldEachRowTwice() {
+        target.insert("message_rows", "t-1", rows("m", 30)).await();
+        target.insert("message_rows", "t-2", rows("m", 30)).await();
+        assertEquals(60, count("select count() from message_arrivals"), "each row twice");
+
+        assertEquals(30, count("select count() from message_arrivals final where tx <= 30 settings do_not_merge_across_partitions_select_final = 1"));
+        assertEquals("m-7/0/1", query("select id || '/' || toString(step) || '/' || toString(attempt) from message_rows where id = 'm-7'"
+                + " order by arrived_at limit 1 by id, step, attempt format TabSeparated"));
+        String page = query("select arrayStringConcat(groupArray(id), ',') from (select started_at, id from message_arrivals where tx <= 30"
+                + " order by started_at desc, id desc limit 20)");
+        List<String> kept = new ArrayList<>();
+        for (String id : page.split(",")) if (kept.isEmpty() || !kept.getLast().equals(id)) kept.add(id);
+        assertEquals(10, kept.size(), "twice the page's rows hold ten messages, each copy beside its twin: " + page);
+        assertEquals(10, kept.stream().distinct().count());
+    }
+
     @Test
     void theFeedCarriesAMessagesRowsIntoTheThreeTables() throws Exception {
         SharedPostgres pg = SharedPostgres.database();
