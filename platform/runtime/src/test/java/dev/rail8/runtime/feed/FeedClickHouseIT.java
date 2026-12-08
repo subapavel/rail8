@@ -186,6 +186,7 @@ class FeedClickHouseIT {
         target.insert("message_rows", "t-1", rows("m", 10)).await();
         target.insert("message_rows", "t-1", rows("m", 10)).await();
         assertEquals(10, count("select count() from message_rows"), "the same token stores nothing again");
+        assertEquals(10, count("select count() from message_arrivals"), "nor in the view's table");
 
         target.insert("message_rows", "t-2", rows("m", 10)).await();
 

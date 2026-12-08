@@ -121,6 +121,8 @@ class FeedMigrationIT {
         assertEquals(file, one("select pg_relation_filenode('messages')::bigint"), "the table was not rewritten");
         long rows = ROWS + written.get();
         assertEquals(rows, one("select count(*) from messages"));
+        assertEquals(ROWS, one("select count(*) from messages where id like 'old-%' and tx is null"),
+                "the rows from before the migration have no transaction: the backfill ships them, not one huge range");
         long grown = one("select pg_relation_size('messages')") - size;
         assertTrue(grown <= 2 * size * written.get() / ROWS + (1 << 20),
                 "the table grew by about the writers' rows, " + grown + " bytes for " + written.get() + " rows on " + size + " bytes for " + ROWS);
