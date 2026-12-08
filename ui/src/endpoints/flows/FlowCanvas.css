@@ -84,8 +84,10 @@
   background: var(--tile-paper);
   color: var(--tile-ink);
   box-shadow: var(--ant-box-shadow-tertiary);
-  font-size: 23px;
+  font-size: 26px;
 }
+.flow-step-icon { display: inline-flex; }
+.flow-step-icon svg { width: 1em; height: 1em; }
 .flow-tile:is([data-type="route"],[data-type="split"],[data-type="filter"]) { --tile-ink: var(--ant-color-warning-text); --tile-paper: var(--ant-color-warning-bg); }
 .flow-tile:is([data-type="mapping"],[data-type="xslt"],[data-type="extractKey"],[data-type="jq"]) { --tile-ink: var(--ant-purple-7); --tile-paper: var(--ant-purple-1); }
 .flow-tile:is([data-type="destination"],[data-type="to"]) { --tile-ink: var(--ant-color-success-text); --tile-paper: var(--ant-color-success-bg); }
