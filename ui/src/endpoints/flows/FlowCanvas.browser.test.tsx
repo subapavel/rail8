@@ -99,6 +99,56 @@ steps:
   }
 });
 
+it('holds a long title and the step count of a folded flow on one line each, inside its frame, in both layouts', async () => {
+  const flow = view(`schemaVersion: 1
+kind: flow
+title: Invoice to the partner, accepted first
+id: invoice
+from: { endpoint: invoices-in }
+steps:
+  - { type: filter, id: a00001, when: /invoice }
+  - { type: filter, id: a00002, when: /invoice }
+  - { type: filter, id: a00003, when: /invoice }
+  - { type: filter, id: a00004, when: /invoice }
+  - { type: to, id: a00005, endpoint: partner }
+`, { endpoints: [], flows: [], steps: [] }, en);
+  const title = 'Invoice to the partner, accepted first';
+  for (const direction of ['horizontal', 'vertical'] as const) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      root.render(<Rail8Theme>{() => <ReactFlowProvider>
+        <div style={{ width: '1000px', height: '600px' }}>
+          <FlowCanvas view={flow} selected={null} onSelect={vi.fn()} title={title} description="" direction={direction} onFlowSelect={vi.fn()} />
+        </div>
+      </ReactFlowProvider>}</Rail8Theme>);
+      await page.getByRole('button', { name: 'Collapse flow', exact: true }).click();
+      await expect.element(page.getByRole('button', { name: 'Expand flow', exact: true })).toBeVisible();
+      const frame = host.querySelector<HTMLElement>('.flow-boundary')!.getBoundingClientRect();
+      const name = host.querySelector<HTMLElement>('.flow-boundary-name')!;
+      const count = [...host.querySelectorAll<HTMLElement>('.flow-boundary-title > span')].find((e) => e.textContent === '5 steps')!;
+      const fold = page.getByRole('button', { name: 'Expand flow', exact: true }).element().getBoundingClientRect();
+      const line = (e: HTMLElement) => parseFloat(getComputedStyle(e).lineHeight) * 1.5;
+      for (const [what, e] of [['title', name], ['count', count]] as const) {
+        const box = e.getBoundingClientRect();
+        expect(box.right, `${direction}: the ${what} ends inside the frame`).toBeLessThanOrEqual(frame.right);
+        expect(box.height, `${direction}: the ${what} is one line`).toBeLessThan(line(e));
+      }
+      // a title too long for the frame is cut, and shown whole when pointed at
+      expect(name.scrollWidth, direction).toBeGreaterThan(name.clientWidth);
+      expect(getComputedStyle(name).textOverflow, direction).toBe('ellipsis');
+      expect(name.title, direction).toBe(title);
+      // the title stands beside the fold control, not below it
+      const box = name.getBoundingClientRect();
+      expect(Math.abs((box.top + box.bottom) / 2 - (fold.top + fold.bottom) / 2), direction).toBeLessThan(4);
+    } finally {
+      root.unmount();
+      host.remove();
+    }
+  }
+});
+
 it('folds, inspects and resizes the real flow, and marks an insertion edge for simulation', async () => {
   const host = document.createElement('div');
   Object.assign(host.style, { width: '1080px', height: '480px' });
