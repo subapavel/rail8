@@ -919,7 +919,12 @@ public final class AdminServer {
             });
             router = routes;
             HttpServerOptions plain = new HttpServerOptions().setHost(config.host()).setPort(config.port());
-            return vertx.createHttpServer(config.tls().map(c -> c.secure(plain)).orElse(plain)).requestHandler(req -> identified(req, routes)).listen()
+            return vertx.createHttpServer(config.tls().map(c -> c.secure(plain)).orElse(plain)).requestHandler(req -> identified(req, routes))
+                    // a request the parser refused (its line or its headers too long, or malformed) says who answers as well
+                    .invalidRequestHandler(req -> {
+                        whoAnswers(req.response());
+                        HttpServerRequest.DEFAULT_INVALID_REQUEST_HANDLER.handle(req);
+                    }).listen()
                     .map(listening -> server = listening);
         }
 
@@ -934,15 +939,20 @@ public final class AdminServer {
          * {@code routes}. A request that names this installation in each copy of the header, or names none, goes on.
          */
         private void identified(HttpServerRequest req, Router routes) {
-            Identity who = config.identity();
-            req.response().headers().set(INSTALLATION_HEADER, who.installation()).set(NODE_HEADER, who.node())
-                    .set(CONTRACT_HEADER, Integer.toString(ADMIN_CONTRACT));
-            if (req.headers().getAll(INSTALLATION_HEADER).stream().allMatch(who.installation()::equals)) {
+            whoAnswers(req.response());
+            if (req.headers().getAll(INSTALLATION_HEADER).stream().allMatch(config.identity().installation()::equals)) {
                 routes.handle(req);
             } else {
                 answer(req.response(), Json.of(421, error(RefusalCode.OTHER_INSTALLATION, "this node serves another installation, named in "
                         + INSTALLATION_HEADER + " on this answer", Map.of())));
             }
+        }
+
+        /** Names the installation, the node and the admin contract on {@code res}. */
+        private void whoAnswers(HttpServerResponse res) {
+            Identity who = config.identity();
+            res.headers().set(INSTALLATION_HEADER, who.installation()).set(NODE_HEADER, who.node())
+                    .set(CONTRACT_HEADER, Integer.toString(ADMIN_CONTRACT));
         }
 
         /**
