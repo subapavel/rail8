@@ -264,7 +264,7 @@ export function Shell({ screens, start, find }: ShellProps) {
       onClick={() => setQuickOpen(true)}
     >
       {t('frame.quickOpen')}
-      {COLONY && <Typography.Text keyboard type="secondary">Ctrl K</Typography.Text>}
+      {COLONY && <Typography.Text keyboard type="secondary">{t('frame.quickOpen.key')}</Typography.Text>}
     </Button>,
     <LanguageSwitch key="language" />,
     <Button

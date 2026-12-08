@@ -24,7 +24,7 @@ export const FRAME_DARK: typeof FRAME_LIGHT = {
 };
 
 /** The typeface of the text, bundled with the UI, and the faces that stand in while it loads. */
-export const FONT_TEXT = '"Inter Variable", Inter, -apple-system, "Segoe UI", Roboto, sans-serif';
+export const FONT_TEXT = '"Inter Variable", Inter, -apple-system, "Segoe UI", Roboto, sans-serif'; // untranslated: the names of fonts
 
 /** The typeface of values shown as code. */
-export const FONT_CODE = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Consolas, monospace';
+export const FONT_CODE = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Consolas, monospace'; // untranslated: the names of fonts
