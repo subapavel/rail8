@@ -684,8 +684,8 @@ class AdminServerDeployTest {
             JsonObject s = steps.getJsonObject(i);
             JsonArray labels = s.getJsonArray("labels");
             String names = labels == null ? "null" : labels.stream().map(l -> ((JsonObject) l).getString("name") + ":" + ((JsonObject) l).getString("type"))
-                    .collect(Collectors.joining(","));
-            lines.add("'" + s.getString("path") + "' " + s.getString("name") + " [" + names + "]");
+                    .collect(Collectors.joining(",", "[", "]"));
+            lines.add("'" + s.getString("path") + "' " + s.getString("name") + " " + names);
         }
         return lines;
     }
@@ -724,8 +724,8 @@ class AdminServerDeployTest {
                 "the first commit's rows keep the step's name after its rename and its deletion");
         assertEquals(List.of("'a00001' send [send:to]"), labelled(get("/admin/messages/m-2").json().getJsonArray("steps")),
                 "a row of the last commit reads the last commit's labels");
-        assertEquals(List.of("'' ingress null", "'partner' partner null"), labelled(get("/admin/messages/m-old").json().getJsonArray("steps")),
-                "a row whose commit has no document keeps the name it holds");
+        assertEquals(List.of("'ingress' ingress null", "'partner' partner null"), labelled(get("/admin/messages/m-old").json().getJsonArray("steps")),
+                "a row written before the paths, whose commit has no document, answers what it holds as its path and its name");
         assertEquals(List.of("'k3f9x2' fill [fill:sheet]"), labelled(get("/admin/dlq").json().getJsonArray("items")),
                 "a parked message names its step as the commit it ran with labelled it");
     }

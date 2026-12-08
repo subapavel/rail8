@@ -267,7 +267,7 @@ class AdminServerTest {
         JsonArray steps = t.getJsonArray("steps");
         assertEquals(4, steps.size(), "one entry per step, in step order");
         // FIX-175 (P3) changed this expectation: each step object gains its attempt (additive), 1 for a first run's rows
-        Set<String> fields = Set.of("step", "attempt", "name", "outcome", "error", "phrase", "startedAt", "wallNanos", "cpuNanos", "headers", "props", "keys", "body", "versions",
+        Set<String> fields = Set.of("step", "attempt", "path", "labels", "name", "outcome", "error", "phrase", "startedAt", "wallNanos", "cpuNanos", "headers", "props", "keys", "body", "versions",
                 "log");
         for (int i = 0; i < 4; i++) {
             JsonObject s = steps.getJsonObject(i);
@@ -985,7 +985,7 @@ class AdminServerTest {
                 Keys.empty().with("invoiceId", "4711"), new Hash("sha256-64", 9), 187, BlobKey.body("d-1", 2), Map.of("flow", "invoice-sync@0.1.0"));
         dlq.park(row).await();
         JsonObject item = admin("/admin/dlq").json().getJsonArray("items").getJsonObject(0);
-        assertEquals(Set.of("id", "flow", "step", "name", "error", "phrase", "parkedAt", "headers", "props", "keys", "body", "versions"), item.fieldNames());
+        assertEquals(Set.of("id", "flow", "step", "path", "labels", "name", "error", "phrase", "parkedAt", "headers", "props", "keys", "body", "versions"), item.fieldNames());
         assertNull(item.getValue("phrase"), "parked without a phrase");
         assertEquals("d-1", item.getString("id"));
         assertEquals("invoice-sync", item.getString("flow"));
