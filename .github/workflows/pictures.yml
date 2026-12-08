@@ -32,7 +32,8 @@ jobs:
     name: take the pictures
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # about 760 pictures: an hour on four cores
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
