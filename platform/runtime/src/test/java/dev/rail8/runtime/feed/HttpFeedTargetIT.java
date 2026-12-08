@@ -66,7 +66,7 @@ class HttpFeedTargetIT extends FeedTargetContract {
         database = "target_" + cases.incrementAndGet();
         target("default").apply(List.of("create database " + database)).await();
         target = target(database);
-        target.apply(Feed.statements("V1__history.sql")).await();
+        for (String file : Feed.SCHEMA) target.apply(Feed.statements(file)).await();
     }
 
     @AfterEach
