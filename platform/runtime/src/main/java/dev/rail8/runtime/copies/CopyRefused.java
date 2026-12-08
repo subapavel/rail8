@@ -106,6 +106,11 @@ public final class CopyRefused extends Exception {
                 Optional.of(now));
     }
 
+    /** 404: {@code id} names no copy. */
+    public static CopyRefused noCopyNamed(String id) {
+        return new CopyRefused(404, RefusalCode.NO_COPY, "there is no copy " + id, Map.of("copy", id));
+    }
+
     static CopyRefused noCopy(long copy) {
         return new CopyRefused(404, RefusalCode.NO_COPY, "there is no copy " + copy, Map.of("copy", copy));
     }

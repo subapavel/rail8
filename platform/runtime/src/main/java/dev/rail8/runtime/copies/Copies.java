@@ -41,4 +41,7 @@ public interface Copies {
      * @return the pool after it
      */
     PoolState configure(Caller caller, String remote, PoolState.Setting setting) throws CopyRefused;
+
+    /** Whether the pool's row names another git base or package folder than this node's: the node's health says so. */
+    boolean originDiffers() throws CopyRefused;
 }

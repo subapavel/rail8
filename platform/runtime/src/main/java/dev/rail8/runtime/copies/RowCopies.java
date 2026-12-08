@@ -161,8 +161,8 @@ final class RowCopies implements Copies, AutoCloseable {
 
     // --- the pool
 
-    /** Whether the pool's row names another git base or package folder than this node's. */
-    boolean originDiffers() throws CopyRefused {
+    @Override
+    public boolean originDiffers() throws CopyRefused {
         return rows.read(r -> r.pool().map(row -> !row.base().equals(cache.base()) || !row.folder().equals(cache.folder())).orElse(false));
     }
 

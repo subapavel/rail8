@@ -63,6 +63,16 @@ import dev.rail8.runtime.pg.PgTx;
 import dev.rail8.runtime.plugin.ComponentTexts;
 import dev.rail8.runtime.plugin.Plugins;
 import dev.rail8.runtime.queue.NotAdmittedException;
+import dev.rail8.runtime.copies.Budget;
+import dev.rail8.runtime.copies.Changed;
+import dev.rail8.runtime.copies.Content;
+import dev.rail8.runtime.copies.Copies;
+import dev.rail8.runtime.copies.CopyRefused;
+import dev.rail8.runtime.copies.PoolState;
+import dev.rail8.runtime.copies.Query;
+import dev.rail8.runtime.copies.Rev;
+import dev.rail8.runtime.copies.Seen;
+import dev.rail8.runtime.copies.SeenPath;
 import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.store.PgMessageList;
 import dev.rail8.runtime.store.StepLogJson;
@@ -89,6 +99,8 @@ import io.vertx.ext.web.RequestBody;
 import io.vertx.ext.web.RoutingContext;
 import io.vertx.ext.web.handler.BodyHandler;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.time.Clock;
@@ -107,6 +119,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.stream.Stream;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.SortedSet;
@@ -342,6 +355,12 @@ public final class AdminServer {
     static final int USERS_BODY_MAX = 4 * 1024;
     /** The largest body of a write of the configuration, in bytes: a save carries values of 64 KiB. */
     static final int CONFIG_BODY_MAX = 128 * 1024;
+    /** The longest body of a copies' route but the bulk read, the discard and the save. */
+    static final int COPIES_BODY_MAX = 64 * 1024;
+    /** The longest body of a copies' bulk read and discard: a thousand paths of the longest. */
+    static final int COPIES_READ_BODY_MAX = 1024 * 1024;
+    /** The longest body of a copies' save: a file of the largest as base64. */
+    static final int COPIES_SAVE_BODY_MAX = 1536 * 1024;
     /** The metadata of a route matched by a pattern: its path as the table of actions writes it, such as {@code /admin/config/connections/{key}}. */
     static final String PATH = "rail8.path";
     /**
@@ -546,6 +565,8 @@ public final class AdminServer {
     private volatile Router router;
     private volatile Optional<Configuration> configuration = Optional.empty();
     private volatile Optional<Feed> feed = Optional.empty();
+    private volatile Optional<Copies> copies = Optional.empty();
+    private final Budget budget = new Budget(Budget.DEFAULT_BYTES);
 
     /** The read API only: no deploy routes. */
     public AdminServer(Config config, MessageStore messages, Dlq dlq, BlobStore blobs, HealthProbe health) {
@@ -695,6 +716,12 @@ public final class AdminServer {
         return this;
     }
 
+    /** Serves the routes of {@code /admin/copies} from {@code copies}; without it they answer 404 {@code copies-off}. Called before {@link #start}. */
+    public AdminServer copies(Copies copies) {
+        this.copies = Optional.of(Objects.requireNonNull(copies, "copies"));
+        return this;
+    }
+
     /** Shows {@code feed}'s streams in {@code /health} and {@code GET /admin/feed}; without it each stream reads {@code OFF}. */
     public AdminServer feed(Feed feed) {
         this.feed = Optional.of(Objects.requireNonNull(feed, "feed"));
@@ -800,6 +827,82 @@ public final class AdminServer {
             });
             admin.get("/admin/modules", Action.DEPLOYMENT_READ, (c, who) -> listed(modules));
             admin.get("/admin/git", Action.GIT_READ, (c, who) -> git());
+            admin.get("/admin/copies", Action.COPY_LIST, (c, who) -> copied(() -> CopiesJson.list(copies().read(who, new Query.All(
+                    param(c, "repository"), param(c, "owner"), param(c, "after"))), param(c, "repository").isPresent())));
+            admin.post("/admin/copies", Action.COPY_WRITE, COPIES_BODY_MAX, budgeted(COPIES_BODY_MAX), (c, who) -> {
+                JsonObject o = object(c, "the body is {repository}", Set.of("repository"), Set.of());
+                Changed opened = copies().change(who, remote(c), new dev.rail8.runtime.copies.Change.Open(text(o, "repository", "repository is a string")));
+                return copiesAnswer(opened.created() ? 201 : 200, CopiesJson.state(opened.state().orElseThrow()));
+            });
+            admin.get("/admin/copies/-/pool", Action.COPY_LIST, (c, who) -> copied(() -> CopiesJson.pool(copies().read(who, new Query.Pool()))));
+            admin.post("/admin/copies/-/pool", Action.COPY_ADMINISTER, COPIES_BODY_MAX, budgeted(COPIES_BODY_MAX), (c, who) -> {
+                String shape = "the body is {state: open or closed, base, folder, branch}";
+                JsonObject o = object(c, shape, Set.of("state", "base", "folder", "branch"), Set.of());
+                PoolState.State state = PoolState.State.byId(text(o, "state", shape)).orElseThrow(() -> new Refused(shape));
+                return copied(() -> CopiesJson.pool(copies().configure(who, remote(c), new PoolState.Setting(state, text(o, "base", shape),
+                        text(o, "folder", shape), text(o, "branch", shape)))));
+            });
+            admin.get("/admin/copies/:id", Action.COPY_READ, (c, who) -> copied(() -> CopiesJson.state(copies().read(who, new Query.State(copyId(c))))));
+            admin.get("/admin/copies/:id/files", Action.COPY_READ, (c, who) -> {
+                Optional<Rev> against = param(c, "against").map(AdminServer::rev);
+                return copied(() -> CopiesJson.listing(copies().read(who, new Query.Files(copyId(c), rev(param(c, "rev").orElse("work")), against,
+                        at(param(c, "at")), param(c, "after")))));
+            });
+            admin.get("/admin/copies/:id/file", Action.COPY_READ, (c, who) -> {
+                String path = param(c, "path").orElseThrow(() -> new Refused("path is the file's path"));
+                return copied(() -> CopiesJson.file(copies().read(who, new Query.File(copyId(c), rev(param(c, "rev").orElse("work")), path,
+                        at(param(c, "at"))))));
+            });
+            admin.post("/admin/copies/:id/read", Action.COPY_READ, COPIES_READ_BODY_MAX, budgeted(COPIES_READ_BODY_MAX), (c, who) -> {
+                String shape = "the body is {rev, paths: [path], at?}";
+                JsonObject o = object(c, shape, Set.of("rev", "paths"), Set.of("at"));
+                List<String> paths = strings(o, "paths", shape);
+                OptionalLong at = o.getValue("at") == null ? OptionalLong.empty() : OptionalLong.of(number(o, "at", shape));
+                return copied(() -> CopiesJson.contents(copies().read(who, new Query.Texts(copyId(c), rev(text(o, "rev", shape)), paths, at))));
+            });
+            admin.post("/admin/copies/:id/-/save", Action.COPY_WRITE, COPIES_SAVE_BODY_MAX, budgeted(COPIES_SAVE_BODY_MAX), (c, who) -> {
+                String shape = "the body is {path, seen: tag or null, and one of text, base64 or delete: true}";
+                JsonObject o = object(c, shape, Set.of("path", "seen"), Set.of("text", "base64", "delete"));
+                if (Stream.of("text", "base64", "delete").filter(o::containsKey).count() != 1) throw new Refused(shape);
+                Optional<String> seen = o.getValue("seen") == null ? Optional.empty() : Optional.of(text(o, "seen", shape));
+                Optional<byte[]> bytes;
+                if (o.containsKey("delete")) {
+                    if (!Boolean.TRUE.equals(o.getValue("delete"))) throw new Refused(shape);
+                    bytes = Optional.empty();
+                } else if (o.containsKey("text")) {
+                    bytes = Optional.of(text(o, "text", shape).getBytes(StandardCharsets.UTF_8));
+                } else {
+                    try {
+                        bytes = Optional.of(Base64.getDecoder().decode(text(o, "base64", shape)));
+                    } catch (IllegalArgumentException notBase64) {
+                        throw new Refused("base64 is not base64");
+                    }
+                }
+                return copied(() -> {
+                    Optional<Content> content = bytes.isEmpty() ? Optional.empty() : Optional.of(Content.of(bytes.get()));
+                    dev.rail8.runtime.copies.Change.Save save = new dev.rail8.runtime.copies.Change.Save(copyId(c), text(o, "path", shape), seen, content);
+                    return CopiesJson.saved(copies().change(who, remote(c), save).saved().orElseThrow());
+                });
+            });
+            admin.post("/admin/copies/:id/-/discard", Action.COPY_WRITE, COPIES_READ_BODY_MAX, budgeted(COPIES_READ_BODY_MAX), (c, who) -> {
+                String shape = "the body is {head, paths: [{path, tag}]}";
+                JsonObject o = object(c, shape, Set.of("head", "paths"), Set.of());
+                if (!(o.getValue("paths") instanceof JsonArray listed)) throw new Refused(shape);
+                List<SeenPath> paths = new ArrayList<>();
+                for (Object item : listed) {
+                    if (!(item instanceof JsonObject p) || !p.fieldNames().equals(Set.of("path", "tag"))) throw new Refused(shape);
+                    paths.add(new SeenPath(text(p, "path", shape), p.getValue("tag") == null ? Optional.empty() : Optional.of(text(p, "tag", shape))));
+                }
+                dev.rail8.runtime.copies.Change.Discard discard = new dev.rail8.runtime.copies.Change.Discard(copyId(c), text(o, "head", shape), paths);
+                return copied(() -> CopiesJson.state(copies().change(who, remote(c), discard).state().orElseThrow()));
+            });
+            admin.post("/admin/copies/:id/-/remove", Action.COPY_WRITE, COPIES_BODY_MAX, budgeted(COPIES_BODY_MAX), (c, who) -> {
+                String shape = "the body is {owner, rev}";
+                JsonObject o = object(c, shape, Set.of("owner", "rev"), Set.of());
+                dev.rail8.runtime.copies.Change.Remove remove = new dev.rail8.runtime.copies.Change.Remove(copyId(c), new Seen(text(o, "owner", shape), number(o, "rev", shape)));
+                copies().change(who, remote(c), remove);
+                return NO_CONTENT;
+            });
             admin.get("/admin/feed", Action.MESSAGE_READ, (c, who) -> feedStatus());
             admin.get("/admin/messages", Action.MESSAGE_READ, (c, who) -> search(c));
             admin.get("/admin/message-status-counts", Action.MESSAGE_READ, (c, who) -> statusCounts(c));
@@ -1116,6 +1219,7 @@ public final class AdminServer {
         if (failure instanceof AccessRefused refused) return refusal(refused, ctx.request().path().startsWith(MODULES));
         if (failure instanceof SecretRefused refused) return Json.of(refused.status(), refused.body());
         if (failure instanceof ConfigRefusal refused) return Json.of(refused.status(), refused.body());
+        if (failure instanceof CopyRefused refused) return copyRefusal(refused);
         if (failure instanceof PgMessageList.CountEnded ended) {
             return Json.of(503, error(RefusalCode.COUNTS_ENDED, ended.getMessage(), Map.of("seconds", ended.timeout().toSeconds())));
         }
@@ -1231,6 +1335,7 @@ public final class AdminServer {
         answer.put("git", new JsonObject().put("credentials", git.map(o -> o.state().name()).orElse(null))
                 .put("checkedAt", git.map(o -> o.checkedAt().toString()).orElse(null)));
         answer.put("feed", feedHealth());
+        answer.put("copies", copiesHealth());
         return Json.of(up ? 200 : 503, answer);
     }
 
@@ -1256,6 +1361,20 @@ public final class AdminServer {
         return answer;
     }
 
+    /**
+     * The {@code copies} component of {@code /health}: {@code {state}}, {@code OFF} on a node that keeps none, {@code ORIGIN_DIFFERS}
+     * when the copies' pool names another git base or folder than this node's, {@code UNREAD} when that cannot be read, else
+     * {@code ON}. It never turns {@code /health} to 503: the copies serve development only.
+     */
+    private JsonObject copiesHealth() {
+        if (copies.isEmpty()) return new JsonObject().put("state", "OFF");
+        try {
+            return new JsonObject().put("state", copies.get().originDiffers() ? "ORIGIN_DIFFERS" : "ON");
+        } catch (CopyRefused | RuntimeException unread) {
+            return new JsonObject().put("state", "UNREAD");
+        }
+    }
+
     /** {@code GET /admin/feed}: where each stream of the feed stands, under {@code items}. */
     private Reply feedStatus() {
         JsonArray items = new JsonArray();
@@ -1270,6 +1389,119 @@ public final class AdminServer {
 
     private List<FeedStatus> feedStreams() {
         return feed.map(f -> f.status().await()).orElseGet(() -> List.of(FeedStatus.off(Feed.HISTORY.name())));
+    }
+
+    // --- the working copies
+
+    /** The node's copies: 404 {@code copies-off} when it keeps none. */
+    private Copies copies() throws CopyRefused {
+        return copies.orElseThrow(CopyRefused::off);
+    }
+
+    /** A copies' answer: what {@code answer} builds, its encoded bytes taken from the copies' budget until it is written. */
+    private Reply copied(CopiesAnswer answer) throws CopyRefused {
+        return copiesAnswer(200, answer.build());
+    }
+
+    private Reply copiesAnswer(int status, JsonObject body) throws CopyRefused {
+        Buffer encoded = body.toBuffer();
+        Budget.Taken taken = budget.take(encoded.length());
+        Json json = new Json(status, JSON, encoded, Map.of());
+        return res -> json.send(res).onComplete(done -> taken.close());
+    }
+
+    /** What a copies' route answers, built on the request's virtual thread. */
+    @FunctionalInterface
+    private interface CopiesAnswer {
+        JsonObject build() throws CopyRefused;
+    }
+
+    /**
+     * Takes a request body's bytes from the copies' budget after the door and before the body is read: its declared length, else
+     * {@code bodyMax}; given back when the request's answer ends. A budget without room is 503 {@code busy} at once, the body not read.
+     */
+    private Handler<RoutingContext> budgeted(int bodyMax) {
+        return ctx -> {
+            long bytes = bodyMax;
+            String length = ctx.request().getHeader(HttpHeaders.CONTENT_LENGTH);
+            if (length != null) {
+                try {
+                    bytes = Math.min(bodyMax, Math.max(0, Long.parseLong(length.trim())));
+                } catch (NumberFormatException notANumber) {
+                    bytes = bodyMax;
+                }
+            }
+            try {
+                Budget.Taken taken = budget.take(bytes);
+                ctx.addEndHandler(done -> taken.close());
+                ctx.next();
+            } catch (CopyRefused refused) {
+                refuse(ctx, copyRefusal(refused));
+            }
+        };
+    }
+
+    /**
+     * A refusal of the copies as the API answers it: {@code {error, code, values}}, a 429 with {@code Retry-After}, and a 412 of a
+     * removal with {@code state}, the copy as it is now.
+     */
+    private static Reply copyRefusal(CopyRefused refused) {
+        JsonObject body = error(refused.code(), refused.getMessage(), refused.values());
+        refused.current().ifPresent(state -> body.put("state", CopiesJson.state(state)));
+        Map<String, String> headers = new TreeMap<>();
+        refused.retryAfter().ifPresent(seconds -> headers.put("retry-after", Long.toString(seconds)));
+        return new Json(refused.status(), JSON, body.toBuffer(), headers);
+    }
+
+    /** The path parameter {@code id} as a copy's id: 404 {@code no-copy} for one that is not a number. */
+    private static long copyId(RoutingContext ctx) throws CopyRefused {
+        String id = ctx.pathParam("id");
+        try {
+            return Long.parseLong(id);
+        } catch (NumberFormatException notANumber) {
+            throw CopyRefused.noCopyNamed(id);
+        }
+    }
+
+    /** {@code work}, {@code head}, {@code upstream} or a commit's id. */
+    private static Rev rev(String rev) {
+        return switch (rev) {
+            case "work" -> new Rev.Work();
+            case "head" -> new Rev.Head();
+            case "upstream" -> new Rev.Upstream();
+            default -> new Rev.At(rev);
+        };
+    }
+
+    private static OptionalLong at(Optional<String> at) {
+        if (at.isEmpty()) return OptionalLong.empty();
+        try {
+            return OptionalLong.of(Long.parseLong(at.get()));
+        } catch (NumberFormatException notANumber) {
+            throw new Refused("at is a copy's revision, a number");
+        }
+    }
+
+    /** The query parameter {@code name}, empty when absent. */
+    private static Optional<String> param(RoutingContext ctx, String name) {
+        return Optional.ofNullable(ctx.queryParams().get(name));
+    }
+
+    /** The whole-number member {@code name} of {@code o}, else a 400 saying {@code shape}. */
+    private static long number(JsonObject o, String name, String shape) {
+        if (o.getValue(name) instanceof Number n && (n instanceof Integer || n instanceof Long)) return n.longValue();
+        throw new Refused(shape);
+    }
+
+    /** The member {@code name} of {@code o} as a list of strings, else a 400 saying {@code shape}. */
+    private static List<String> strings(JsonObject o, String name, String shape) {
+        if (!(o.getValue(name) instanceof JsonArray listed)) throw new Refused(shape);
+        List<String> strings = new ArrayList<>();
+        for (Object item : listed) {
+            if (!(item instanceof String text)) throw new Refused(shape);
+            strings.add(text);
+        }
+        return strings;
     }
 
     /** {@code GET /admin/git}: the last check of the git credentials, every field null before the first. */

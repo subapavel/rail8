@@ -191,9 +191,13 @@ abstract class AdminAccessFixture {
             if (during != null) during.run();
             return environment.notice();
         }, Optional.of(secrets)));
+        copies.ifPresent(server::copies);
         started.add(server);
         return server;
     }
+
+    /** The copies a test serves; empty for a node that keeps none. */
+    Optional<dev.rail8.runtime.copies.Copies> copies = Optional.empty();
 
     /** The views of a body in the audit. */
     long views() {

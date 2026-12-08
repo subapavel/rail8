@@ -82,7 +82,7 @@ public final class PgCopies implements Copies, AutoCloseable {
         return copies.configure(caller, remote, setting);
     }
 
-    /** Whether the copies' pool row names another git base or package folder than this node's, for the node's health. */
+    @Override
     public boolean originDiffers() throws CopyRefused {
         return copies.originDiffers();
     }
