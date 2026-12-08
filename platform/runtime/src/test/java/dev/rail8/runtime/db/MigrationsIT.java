@@ -84,7 +84,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * to 45, the table set unchanged. V46 adds {@code message_phrases}, a failed row's phrase, and {@code dlq.phrase}, the parked
  * failure's; the counts moved from 45 to 46, and the table set gained {@code message_phrases}. V47 renames the stored values of
  * the partner to the party: a role, the kind of configuration objects and the audit's action and subjects; the counts moved from
- * 46 to 47, the table set unchanged.
+ * 46 to 47, the table set unchanged. V48 adds {@code messages.tx}, the transaction that wrote a row, and {@code feed_streams}, how
+ * far each stream of the feed to ClickHouse has shipped; the counts moved from 47 to 48, and the table set gained {@code feed_streams}.
  */
 // the order that failed in P1-04 (FIX-5): the fresh case leaves V3 applied, the empty location then sees it as current and throws nothing
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -143,9 +144,9 @@ class MigrationsIT {
                 "journal_nodes", "journal_segments", "journal_losses", "nodes", "audit");
         assertTrue(java.util.Collections.disjoint(tables(), app), "fresh database has none of the application tables: " + tables());
         Migrations.Result first = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
-        assertEquals(47, first.migrationsExecuted(), "V1 to V47, each once");
-        assertEquals("47", first.schemaVersion());
-        assertEquals(Set.of("admin_bridge", "audit", "body_refs", "bodies", "config_history", "config_objects", "config_store", "deploy_pool", "deployed_flows", "deployment_connection_uses", "deployment_systems", "deployments", "devices", "dlq", "draining_flows", "flow_connection_uses", "flyway_schema_history", "inputs", "journal_keys", "journal_losses", "journal_nodes", "journal_segments", "node_flows", "node_reports", "ran",
+        assertEquals(48, first.migrationsExecuted(), "V1 to V48, each once");
+        assertEquals("48", first.schemaVersion());
+        assertEquals(Set.of("admin_bridge", "audit", "body_refs", "bodies", "config_history", "config_objects", "config_store", "deploy_pool", "deployed_flows", "deployment_connection_uses", "deployment_systems", "deployments", "devices", "dlq", "draining_flows", "feed_streams", "flow_connection_uses", "flyway_schema_history", "inputs", "journal_keys", "journal_losses", "journal_nodes", "journal_segments", "node_flows", "node_reports", "ran",
                 "login_limits", "message_keys", "message_phrases", "messages", "node_packages", "nodes", "retiring", "role_assignments", "secret_store", "secret_uses", "secrets", "sessions", "token_ceiling", "tokens", "users", "work"), tables(), "V11 dropped payloads (D-097); V12 added the journal's four tables (CORE-3 item 5); V13 journal_losses (CORE-4c3); V14 nodes (P2-15a); V16 audit (FIX-141)");
         Set<String> indexes = new TreeSet<>();
         for (Row r : pool.query("select indexname from pg_indexes where schemaname = 'public'").execute().await()) indexes.add(r.getString(0));
@@ -168,10 +169,10 @@ class MigrationsIT {
                 "V25: the operators' cancels by subject, for the status in the list: " + defs.get("audit_message_cancel"));
         assertBodiesTable();
         Migrations.Result second = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
-        assertEquals(0, second.migrationsExecuted(), "already at V47");
-        assertEquals("47", second.schemaVersion());
+        assertEquals(0, second.migrationsExecuted(), "already at V48");
+        assertEquals("48", second.schemaVersion());
         long applied = pool.query("select count(*) from flyway_schema_history where success").execute().await().iterator().next().getLong(0);
-        assertEquals(47, applied);
+        assertEquals(48, applied);
     }
 
     /**
@@ -233,8 +234,8 @@ class MigrationsIT {
                     .execute(io.vertx.sqlclient.Tuple.of(r[0], r[1], r[2], Integer.parseInt(r[3]))).await();
         }
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
-        assertEquals(43, r.migrationsExecuted(), "V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46 and V47 on top of V4");
-        assertEquals("47", r.schemaVersion());
+        assertEquals(44, r.migrationsExecuted(), "V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47 and V48 on top of V4");
+        assertEquals("48", r.schemaVersion());
         List<String> kept = new java.util.ArrayList<>();
         for (Row row : pool.query("select name, value, message_id, step from message_keys order by seq").execute().await()) {
             kept.add(row.getString(0) + "=" + row.getString(1) + " " + row.getString(2) + "@" + row.getInteger(3));
@@ -671,7 +672,7 @@ class MigrationsIT {
                 "a row inserted without an attempt is attempt 1: the same (id, step, attempt) as the V18 row");
         assertEquals("23505", sqlState(() -> pool.query("insert into messages(id, step, flow, body_hash, attempt) values ('m-old', 1, 'shop/orders', '\\x04', 2)").execute().await()),
                 "a second row of attempt 2");
-        assertEquals(Set.of("admin_bridge", "audit", "body_refs", "bodies", "config_history", "config_objects", "config_store", "deploy_pool", "deployed_flows", "deployment_connection_uses", "deployment_systems", "deployments", "devices", "dlq", "draining_flows", "flow_connection_uses", "flyway_schema_history", "inputs", "journal_keys", "journal_losses", "journal_nodes", "journal_segments", "node_flows", "node_reports", "ran",
+        assertEquals(Set.of("admin_bridge", "audit", "body_refs", "bodies", "config_history", "config_objects", "config_store", "deploy_pool", "deployed_flows", "deployment_connection_uses", "deployment_systems", "deployments", "devices", "dlq", "draining_flows", "feed_streams", "flow_connection_uses", "flyway_schema_history", "inputs", "journal_keys", "journal_losses", "journal_nodes", "journal_segments", "node_flows", "node_reports", "ran",
                 "login_limits", "message_keys", "message_phrases", "messages", "node_packages", "nodes", "retiring", "role_assignments", "secret_store", "secret_uses", "secrets", "sessions", "token_ceiling", "tokens", "users", "work"), tables(), "the table set of the latest version: V19 changed none");
     }
 
