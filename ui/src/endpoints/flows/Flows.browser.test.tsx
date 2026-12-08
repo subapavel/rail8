@@ -522,6 +522,12 @@ describe('Editing a flow', () => {
     await button('Save').click();
     expect(lastSave(flows)).toBe(invoice.replace(/ {2}- type: to\n[\s\S]*$/, ''));
   });
+  test('keeps a receiver of a send the editor does not change: its delete is disabled', async () => {
+    await open(fakeFlows({ 'demo/flows/invoice.yaml': invoice.replace('    name: partner\n', '    name: !!str partner\n') }));
+    await button('Edit').click();
+    await nodeOf('partner-domestic').click();
+    await expect.element(button('Delete selected')).toBeDisabled();
+  });
   test('adds a step of the type chosen where the button on an edge is pressed, and Save writes the text with the version it read', async () => {
     const flows = fakeFlows();
     await open(flows);
