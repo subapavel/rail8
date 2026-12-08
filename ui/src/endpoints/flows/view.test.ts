@@ -7,7 +7,8 @@ import { stringify } from 'yaml';
 import { workingFolderWrites } from '../../../server/workingFolder';
 import { flowFiles, type FlowFile } from '../files/flowFiles';
 import { BUILT_IN, type StepType } from './steps';
-import type { FlowContext, FlowView, Path, StepField } from './types';
+import type { FlowContext, FlowView, Path, StepField, ValueField } from './types';
+import type { RetryCondition } from '../api';
 import { MAX_NODES, onLine, pointer, problemPlace, view } from './view';
 import { textsIn } from '../../language';
 import { DIRECT_FORMS, HTTP_FORMS, NAMES, SFTP_FORMS } from '../fake/forms';
@@ -809,5 +810,83 @@ describe("the settings of a sender's and a receiver's adapter", () => {
     const czech = { language: 'cs', bundles: new Map([['direct', { 'direct.title': 'Přímé volání' }]]) };
     const translated = view(flow('{ adapter: direct, settings: { address: /x } }', '{ type: to, id: a00039, adapter: sftp }'), { ...titled, adapterTexts: czech }, textsIn('cs'));
     expect(translated.nodes.map((n) => n.detail)).toEqual(['Přímé volání · /x', 'SFTP', undefined]);
+  });
+});
+
+describe('which faults of a send are retried', () => {
+  const condition = (name: string, label: string, extra: Partial<RetryCondition> = {}): RetryCondition => ({
+    name, label, labelKey: `http.retry.${name}`, coded: false, min: null, max: null, byDefault: true, defaultCodes: null, ...extra,
+  });
+  const offered = [
+    condition('connection', 'Connection failed'),
+    condition('timeout', 'Timed out'),
+    condition('status', 'Status code', { coded: true, min: 100, max: 599, defaultCodes: '429,500-599' }),
+  ];
+  const ingress = { ...NAMING, adapters: { in: ['http'], out: ['direct', 'http'] }, forms: { http: HTTP_FORMS, direct: DIRECT_FORMS }, retryOn: { http: offered, direct: [] } };
+  const context: FlowContext = { ...demo, ingress };
+  const flow = (to: string, version = 2) =>
+    version === 2
+      ? `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: http, settings: { address: /in } }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`
+      : `schemaVersion: 1\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;
+  const send = (drawn: FlowView) => drawn.nodes.find((n) => n.id === '/steps/0')!;
+  const field = (drawn: FlowView, name: string) => send(drawn).form!.settings.fields.find((f) => f.name === name) as ValueField;
+  const listed = '[{ on: connection }, { on: timeout }, { on: status, codes: "429,500-599" }]';
+
+  it("offers the adapter's conditions, labelled in the UI's language, and sums the list up on the node", () => {
+    const drawn = view(flow(`{ type: to, id: a00050, adapter: http, connection: acme/erp/rest, retryOn: ${listed} }`), context, en);
+    expect(drawn.problems).toEqual([]);
+    expect(send(drawn).form!.retry!.offered.map((c) => [c.name, c.label])).toEqual([['connection', 'Connection failed'], ['timeout', 'Timed out'], ['status', 'Status code']]);
+    expect(send(drawn).form!.retry!.summary).toBe('Retries on: Connection failed, Timed out, and Status code 429,500-599');
+    const czech = { language: 'cs', bundles: new Map([['http', { 'http.retry.timeout': 'Vypršel čas' }]]) };
+    const translated = view(flow('{ type: to, id: a00051, adapter: http, connection: acme/erp/rest, retryOn: [{ on: timeout }] }'), { ...context, adapterTexts: czech }, textsIn('cs'));
+    expect(send(translated).form!.retry!.offered.map((c) => c.label)).toEqual(['Connection failed', 'Vypršel čas', 'Status code']);
+  });
+
+  it('sums up a send without a list as the earlier rules and an empty list as retrying nothing, and gives a send whose adapter offers none no chips', () => {
+    const earlier = view(flow('{ type: to, id: a00052, adapter: http, connection: acme/erp/rest }'), context, en);
+    expect(earlier.problems).toEqual([]);
+    expect(send(earlier).form!.retry).toEqual({ offered, summary: 'Retries by the earlier rules' });
+    expect(send(view(flow('{ type: to, id: a00053, adapter: http, connection: acme/erp/rest, retryOn: [] }'), context, en)).form!.retry!.summary).toBe('Retries no fault');
+    const direct = send(view(flow('{ type: to, id: a00054, adapter: direct, settings: { address: /orders/partner } }'), context, en));
+    expect(direct.form!.retry).toBeUndefined();
+  });
+
+  it('judges the list as the node does, and leaves one that cannot be chips to the raw editor', () => {
+    const unknown = view(flow('{ type: to, id: a00055, adapter: http, connection: acme/erp/rest, retryOn: [{ on: reset }] }'), context, en);
+    expect(unknown.problems).toEqual([{ path: ['steps', 0, 'retryOn', 0, 'on'], message: 'the adapter HTTP offers no condition reset' }]);
+    expect(send(unknown).form!.retry).toBeUndefined();
+    const direct = view(flow('{ type: to, id: a00056, adapter: direct, settings: { address: /orders/partner }, retryOn: [] }'), context, en);
+    expect(direct.problems).toEqual([{ path: ['steps', 0, 'retryOn'], message: 'the adapter Direct call offers no retry condition' }]);
+    const codes = view(flow('{ type: to, id: a00057, adapter: http, connection: acme/erp/rest, retryOn: [{ on: status, codes: "600" }] }'), context, en);
+    expect(codes.problems).toEqual([{ path: ['steps', 0, 'retryOn', 0, 'codes'], message: 'takes codes from 100 to 599, not 600' }]);
+    expect(send(codes).form!.retry).toBeDefined();
+  });
+
+  it('leaves retryOn to the raw editor, unjudged, while the node does not tell the conditions', () => {
+    const untold = { ...ingress, retryOn: undefined };
+    const drawn = view(flow('{ type: to, id: a00058, adapter: http, connection: acme/erp/rest, retryOn: [{ on: reset }] }'), { ...demo, ingress: untold }, en);
+    expect(drawn.problems).toEqual([]);
+    expect(send(drawn).form!.retry).toBeUndefined();
+  });
+
+  it('takes the conditions of the endpoints a send of schemaVersion 1 names', () => {
+    expect(send(view(flow('{ type: to, id: a00059, endpoint: partner-domestic }', 1), context, en)).form!.retry).toEqual({ offered, summary: 'Retries by the earlier rules' });
+    const byProp = view(flow('{ type: to, id: a00060, byProp: P, endpoints: { a: partner-domestic, b: order-partner-call } }', 1), context, en);
+    expect(send(byProp).form!.retry).toBeUndefined();
+    const listedByProp = view(flow('{ type: to, id: a00061, byProp: P, endpoints: { a: partner-domestic, b: order-partner-call }, retryOn: [] }', 1), context, en);
+    expect(listedByProp.problems).toEqual([{ path: ['steps', 0, 'retryOn'], message: 'the adapter Direct call offers no retry condition' }]);
+  });
+
+  it("gives a send the default list of the adapter first chosen for it, and a list the new adapter's", () => {
+    const defaults = [{ on: 'connection' }, { on: 'timeout' }, { on: 'status', codes: '429,500-599' }];
+    const fresh = view(flow('{ type: to, id: a00062 }'), context, en);
+    expect(field(fresh, 'adapter').alsoChanges!['http']).toEqual([{ op: 'add', path: ['steps', 0, 'retryOn'], value: defaults }]);
+    expect(field(fresh, 'adapter').alsoChanges!['direct']).toBeUndefined();
+    const listing = view(flow('{ type: to, id: a00063, adapter: http, retryOn: [] }'), context, en);
+    expect(field(listing, 'adapter').alsoChanges!['http']).toBeUndefined();
+    expect(field(listing, 'adapter').alsoChanges!['direct']).toEqual([{ op: 'remove', path: ['steps', 0, 'retryOn'] }]);
+    const v1 = view(flow('{ type: to, id: a00064 }', 1), context, en);
+    expect(field(v1, 'endpoint').alsoChanges!['partner-domestic']).toEqual([{ op: 'add', path: ['steps', 0, 'retryOn'], value: defaults }]);
+    expect(field(v1, 'endpoint').alsoChanges!['order-partner-call']).toBeUndefined();
   });
 });

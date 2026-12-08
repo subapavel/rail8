@@ -6,7 +6,8 @@ import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FI
 import { idsOf, isStepId } from './stepIds';
 import { adapterForm, checkSettings, settingsFields } from './adapterForm';
 import { adapterTitle, byTitle } from '../../adapterTitles';
-import { ENGLISH } from '../componentTexts';
+import { componentText, ENGLISH } from '../componentTexts';
+import { checkRetryOn, commonOf, retryOnFor, retrySummary } from './retryOn';
 import { inboundAddress } from '../inbound';
 import { say, type Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
@@ -482,6 +483,52 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     return endpoint;
   };
 
+  // the retry conditions a send with each adapter may list, by its scheme, labelled in the UI's language, as far as the node tells them
+  const told = context.ingress?.retryOn;
+  const conditionsOf = (scheme: string) =>
+    told?.[scheme]?.map((c) => ({ ...c, label: componentText(adapterTexts, scheme, c.labelKey, c.label) }));
+
+  /**
+   * The schemes of the adapters the send whose keys are `values` may send with: its adapter in a flow of schemaVersion 2,
+   * else the scheme of each endpoint it names. Undefined while an endpoint it names is not known.
+   */
+  const receiversOf = (values: Record<string, unknown>): string[] | undefined => {
+    if (named) return typeof values.adapter === 'string' ? [values.adapter] : [];
+    const ids = typeof values.endpoint === 'string' ? [values.endpoint] : isRecord(values.endpoints) ? Object.values(values.endpoints) : [];
+    const schemes = ids.map((id) => endpointOf(id)?.scheme);
+    return schemes.every((s) => s !== undefined) ? [...new Set(schemes)] : undefined;
+  };
+
+  /**
+   * The `retryOn` of the send whose keys are `values`, at `at`, as chips, with its problems: none while the node does not
+   * tell the conditions of each adapter it may send with.
+   */
+  const retryOf = (values: Record<string, unknown>, at: Path): StepForm['retry'] => {
+    const schemes = receiversOf(values);
+    if (schemes === undefined || schemes.length === 0 || schemes.some((s) => told?.[s] === undefined)) return undefined;
+    const adapters = schemes.map((s) => ({ name: title(s), offered: conditionsOf(s)! }));
+    const checked = checkRetryOn(texts, values.retryOn, [...at, 'retryOn'], adapters);
+    problems.push(...checked.problems);
+    const offered = commonOf(adapters.map((a) => a.offered));
+    if (!checked.chips || offered.length === 0) return undefined;
+    return { offered, summary: retrySummary(texts, offered, values.retryOn)! };
+  };
+
+  /**
+   * The operations that go with giving the send whose keys are `values`, at `at`, each receiver of `key` it may choose (`choices`,
+   * adapters or endpoints) that changes its `retryOn`, by that receiver.
+   */
+  const newReceivers = (values: Record<string, unknown>, at: Path, key: 'adapter' | 'endpoint', choices: readonly string[]) => {
+    const hadReceiver = values.adapter !== undefined || values.endpoint !== undefined || values.endpoints !== undefined;
+    return Object.fromEntries(
+      choices.flatMap((next) => {
+        const scheme = key === 'adapter' ? next : endpointOf(next)?.scheme;
+        const ops = next === values[key] ? [] : retryOnFor(at, values, hadReceiver, scheme === undefined ? undefined : told?.[scheme]);
+        return ops.length === 0 ? [] : [[next, ops]];
+      }),
+    );
+  };
+
   /** The form of a step, and its problems. */
   const formOf = (entry: Entry): StepForm | undefined => {
     if (entry.value === null || entry.type === undefined) return undefined;
@@ -493,11 +540,19 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const settings = settingsOf(fields, builtIn.rules);
       // a process call's keys are judged by the rules of calls above
       problems.push(...checkStep(texts, settings, values, entry.path, false, builtIn.check));
+      const retry = entry.type === 'to' ? retryOf(values, entry.path) : undefined;
+      const retrying = retry === undefined ? {} : { retry };
       if (builtIn === NAMED_TO) {
         checkNamed(values, entry.path, 'out');
         const own = adapterSettings(values, entry.path, 'out', settings.fields.find((f) => f.name === 'settings')!);
-        const fields = settings.fields.flatMap((f) => (f.name === 'settings' ? own.fields : [picked(f, 'out', values.adapter, values.connection)]));
-        return { path: entry.path, settings: { ...settings, fields, tabs: own.tabs ?? settings.tabs }, values, ...(own.strays === undefined ? {} : { strays: own.strays }) };
+        const fields = settings.fields.flatMap((f) =>
+          f.name === 'settings' ? own.fields : f.name === 'adapter' ? [{ ...picked(f, 'out', values.adapter, values.connection), alsoChanges: newReceivers(values, entry.path, 'adapter', context.ingress?.adapters?.out ?? []) } as StepField] : [picked(f, 'out', values.adapter, values.connection)],
+        );
+        return { path: entry.path, settings: { ...settings, fields, tabs: own.tabs ?? settings.tabs }, values, ...(own.strays === undefined ? {} : { strays: own.strays }), ...retrying };
+      }
+      if (entry.type === 'to') {
+        const fields = settings.fields.map((f) => (f.name === 'endpoint' ? ({ ...f, alsoChanges: newReceivers(values, entry.path, 'endpoint', outEndpoints) } as StepField) : f));
+        return { path: entry.path, settings: { ...settings, fields }, values, ...retrying };
       }
       return { path: entry.path, settings, values };
     }
@@ -625,7 +680,9 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
               };
         const n = node({
           ...base,
-          ...(form === undefined ? {} : { form: { path: form.path, settings: { ...form.settings, fields: form.settings.fields.map(hide) }, values: form.values } }),
+          ...(form === undefined
+            ? {}
+            : { form: { path: form.path, settings: { ...form.settings, fields: form.settings.fields.map(hide) }, values: form.values, ...(form.retry === undefined ? {} : { retry: form.retry }) } }),
           ...(line === undefined ? {} : { line }),
           ...(typeof detail === 'string' ? { detail: cut(detail) } : {}),
           ...(connection === undefined ? {} : { connection }),

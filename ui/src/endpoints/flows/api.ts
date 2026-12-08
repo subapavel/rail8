@@ -123,7 +123,8 @@ export function httpFlowsApi(send: typeof fetch = uiFetch): FlowsApi {
         const modes = Object.fromEntries(items.flatMap((c) => (c.receiveMode === undefined ? [] : [[c.scheme, c.receiveMode]])));
         const serving = (direction: 'in' | 'out') => items.filter((c) => c.settings.reach[direction] !== undefined).map((c) => c.scheme).sort();
         const forms = Object.fromEntries(items.map((c) => [c.scheme, c.settings]));
-        return { environment, httpOrigin, prefixes, modes, adapters: { in: serving('in'), out: serving('out') }, names: adapterNames(items), forms };
+        const retryOn = Object.fromEntries(items.flatMap((c) => (c.retryOn === undefined ? [] : [[c.scheme, c.retryOn]])));
+        return { environment, httpOrigin, prefixes, modes, adapters: { in: serving('in'), out: serving('out') }, names: adapterNames(items), forms, retryOn };
       } catch {
         return undefined;
       }
