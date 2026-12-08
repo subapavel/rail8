@@ -4031,7 +4031,7 @@ abstract class ConfigStoreContract {
         refused(412, "changed", () -> a.store.write(CONNECTIONS, erp, move(etag(a, other), Optional.empty())));
         for (Ref nowhere : List.of(Ref.partner("nobody"), initech)) {
             ConfigRefusal r = refused(() -> a.store.write(CONNECTIONS, erp, move(read, Optional.of(nowhere))));
-            assertEquals("422 invalid partner", r.status() + " " + r.code() + " " + r.values().getString("field"), nowhere.key());
+            assertEquals("422 invalid party", r.status() + " " + r.code() + " " + r.values().getString("field"), nowhere.key());
         }
 
         ConfigStore.ObjectView out = write(a, CONNECTIONS, erp, move(read, Optional.empty()));
@@ -4065,7 +4065,7 @@ abstract class ConfigStoreContract {
         for (Ref nowhere : List.of(Ref.partner("nobody"), initech)) {
             ConfigRefusal r = refused(() -> a.store.write(CONNECTIONS, people, new Change.SaveSystem(etag(a, people), "PEOPLE",
                     Optional.of("People"), Optional.of(nowhere.key()))));
-            assertEquals("422 invalid partner", r.status() + " " + r.code() + " " + r.values().getString("field"), nowhere.key());
+            assertEquals("422 invalid party", r.status() + " " + r.code() + " " + r.values().getString("field"), nowhere.key());
         }
         ConfigStore.ObjectView created = write(a, CONNECTIONS, people, new Change.SaveSystem(etag(a, people), "PEOPLE", Optional.of("People"),
                 Optional.of(acme.key())));
@@ -4075,7 +4075,7 @@ abstract class ConfigStoreContract {
                 Optional.of("people"), Optional.of(acme.key()))));
         ConfigRefusal later = refused(() -> a.store.write(CONNECTIONS, people, new Change.SaveSystem(created.etag(), "PEOPLE", Optional.empty(),
                 Optional.of(acme.key()))));
-        assertEquals("422 invalid partner", later.status() + " " + later.code() + " " + later.values().getString("field"), later.getMessage());
+        assertEquals("422 invalid party", later.status() + " " + later.code() + " " + later.values().getString("field"), later.getMessage());
         ConfigRefusal moved = refused(() -> a.store.write(CONNECTIONS, people, move(created.etag(), Optional.empty())));
         assertEquals("409 system-in-use", moved.status() + " " + moved.code(), "a later change of the partner is a move");
     }
@@ -4101,7 +4101,7 @@ abstract class ConfigStoreContract {
         refused(400, "bad-request", () -> a.store.write(BOTH, acme, new Change.Activate(removed.etag(), Optional.empty(), Optional.empty())));
         assertEquals("acme-2", partner(a, "ACME").key(), "the name is free, the key is not");
         ConfigRefusal back = refused(() -> a.store.write(CONNECTIONS, erp, new Change.SaveSystem(etag(a, erp), "ERP again")));
-        assertEquals("422 invalid partner", back.status() + " " + back.code() + " " + back.values().getString("field"), "no system comes back under a removed partner");
+        assertEquals("422 invalid party", back.status() + " " + back.code() + " " + back.values().getString("field"), "no system comes back under a removed partner");
     }
 
     @Test

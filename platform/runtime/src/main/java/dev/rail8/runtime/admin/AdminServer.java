@@ -368,6 +368,16 @@ public final class AdminServer {
             404, Map.entry(RefusalCode.NO_ROUTE, "no such route"), 405, Map.entry(RefusalCode.METHOD_NOT_ALLOWED, "method not allowed"),
             500, Map.entry(RefusalCode.INTERNAL_ERROR, "internal error"));
 
+    /** The path under which a party was once reached, which a 404 names beside the path that reaches it now. */
+    private static final String OLD_PARTIES = "/admin/config/partners";
+
+    /** The router's text for {@code status}: {@code text}, and for a path under {@link #OLD_PARTIES} where a party is now. */
+    private static String routerText(RoutingContext ctx, int status, String text) {
+        String path = ctx.request().path();
+        boolean old = path != null && (path.equals(OLD_PARTIES) || path.startsWith(OLD_PARTIES + "/"));
+        return status == 404 && old ? text + ": a party is at /admin/config/parties, not " + OLD_PARTIES : text;
+    }
+
     /**
      * Where the API listens, the token {@code /admin/**} needs and how the listener is encrypted. A blank token is no token; a
      * host that is not a loopback address literal (a host name included: where it resolves is not known here) without a token is
@@ -832,7 +842,7 @@ public final class AdminServer {
                 admin.post("/admin/messages/:id/cancel", Action.MESSAGE_CANCEL, CANCEL_BODY_MAX, (c, who) -> end(c, who, f));
             });
             ROUTER_ERRORS.forEach((status, reason) -> routes.errorHandler(status,
-                    ctx -> unrouted(ctx, status, Json.of(status, error(reason.getKey(), reason.getValue(), Map.of())))));
+                    ctx -> unrouted(ctx, status, Json.of(status, error(reason.getKey(), routerText(ctx, status, reason.getValue()), Map.of())))));
             // the door names the limit of its route's body; the login is the one route that reads a body without a door
             routes.errorHandler(413, ctx -> {
                 int max = Objects.requireNonNullElse(ctx.<Integer>get(BODY_MAX), LOGIN_BODY_MAX);
@@ -1765,8 +1775,8 @@ public final class AdminServer {
      * The routes of {@code /admin/config}: the environment and its switch of mocks, and for connections, systems and parties the
      * list, one object, its history, its create and each verb, a route of its own behind its action: a party's behind
      * {@code config.parties}, the others' behind theirs. A write answers the object as this node reads it once its own
-     * environment has read the store again. A path under {@code /admin/config/partners} is refused with a 404 naming the path
-     * under {@code /admin/config/parties}.
+     * environment has read the store again. The router's 404 of a path under {@code /admin/config/partners} names the
+     * path under {@code /admin/config/parties}.
      */
     private static void mountConfiguration(Admin admin, Configuration config) {
         admin.get("/admin/config", Action.CONFIG_READ, (c, who) -> Json.of(200, environment(config.store().overview())));
@@ -1787,10 +1797,6 @@ public final class AdminServer {
             return Json.of(200, new JsonObject().put("files", files).put("refused", refused));
         });
         admin.post("/admin/config/import", Action.CONFIG_IMPORT, IMPORT_BODY_MAX, (c, who) -> configImport(c, who, config));
-        for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.POST)) {
-            admin.call(method, "/admin/config/partners*", Action.CONFIG_READ, c -> refuse(c, Json.of(404, error(RefusalCode.NO_ROUTE,
-                    "no such route: a party is at /admin/config/parties, not /admin/config/partners", Map.of()))));
-        }
         for (Ref.Kind kind : Ref.Kind.values()) {
             String base = "/admin/config/" + kind.plural();
             boolean connection = kind == Ref.Kind.CONNECTION;
