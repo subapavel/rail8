@@ -65,7 +65,8 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>A fetch asks for the pool's ref ({@code RAIL8_GIT_REF}), or for every branch and tag when none is set, with their full
  *       history, then looks the commit up in the cache: a server need not serve a commit by its id. Each repository is fetched at
- *       most once for one deploy, so the pool ref's tip a commit is proved against is the one that fetch saw.</li>
+ *       most once for one deploy, so the pool ref's tip a commit is proved against is the one that fetch saw. No fetch asks for a
+ *       branch under {@link GitSettings#COPIES}, the working copies' saves, so a commit only they hold is not found.</li>
  *   <li>A commit the cache answers is kept by a reference of its own, {@code refs/rail8/kept/<id>}, so a force-push on the server
  *       or a cleanup of the cache never drops it. Its whole history must be in the cache: a source with a shallow history is
  *       refused as incomplete.</li>
@@ -371,8 +372,8 @@ public final class GitCache {
         }
 
         /**
-         * Fetches {@code repository} once for this session: the pool's ref, or every branch and tag, into the cache under the same
-         * names. Answers the refs the repository advertised.
+         * Fetches {@code repository} once for this session: the pool's ref, or every branch and tag but those under
+         * {@link GitSettings#COPIES}, into the cache under the same names. Answers the refs the repository advertised.
          */
         private Map<String, Ref> fetch(String repository, String target) throws GitFailure {
             Map<String, Ref> done = fetched.get(repository);
@@ -409,7 +410,10 @@ public final class GitCache {
                             wants.add(ref);
                         } else {
                             for (Ref ref : refs.values()) {
-                                if (ref.getName().startsWith(Constants.R_HEADS) || ref.getName().startsWith(Constants.R_TAGS)) wants.add(ref);
+                                String name = ref.getName();
+                                if ((name.startsWith(Constants.R_HEADS) || name.startsWith(Constants.R_TAGS)) && !name.startsWith(GitSettings.COPIES)) {
+                                    wants.add(ref);
+                                }
                             }
                         }
                         List<Ref> missing = new ArrayList<>();

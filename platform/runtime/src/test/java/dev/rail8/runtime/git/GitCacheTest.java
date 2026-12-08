@@ -5,10 +5,14 @@ import dev.rail8.runtime.secret.SecretStore;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
 import org.eclipse.jgit.internal.storage.file.GC;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -27,6 +31,7 @@ import java.util.logging.Logger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -95,6 +100,25 @@ class GitCacheTest extends PackageRepositoriesContract {
             assertFalse(warnings.getFirst().contains(TOKEN), warnings.getFirst());
         } finally {
             logger.removeHandler(capture);
+        }
+    }
+
+    /** A development node that names no ref takes in no object of a working copy's save, and no ref under refs/heads/rail8/. */
+    @Test
+    void fetchesNoObjectOfTheWorkingCopiesBranches() throws Exception {
+        String develop = git.commit("orders", "main", pkg("orders"));
+        git.branch("orders", "develop", develop);
+        git.branch("orders", "rail8/acme/ana", develop);
+        byte[] savedYaml = "name: orders\nsaved: true\n".getBytes(StandardCharsets.UTF_8);
+        String saved = git.commit("orders", "rail8/acme/ana", Map.of("package.yaml", new File(savedYaml)));
+
+        assertEquals(develop, cache(Options.defaults()).open().forDeploy("orders", "develop").id());
+        try (FileRepository cached = new FileRepository(temp.resolve("cache").resolve("orders.git").toFile());
+             ObjectInserter.Formatter ids = new ObjectInserter.Formatter()) {
+            assertTrue(cached.getObjectDatabase().has(ObjectId.fromString(develop)), "the shared branch's commit is fetched");
+            assertFalse(cached.getObjectDatabase().has(ObjectId.fromString(saved)), "the save's commit");
+            assertFalse(cached.getObjectDatabase().has(ids.idFor(Constants.OBJ_BLOB, savedYaml)), "the save's package.yaml");
+            assertNull(cached.exactRef("refs/heads/rail8/acme/ana"));
         }
     }
 

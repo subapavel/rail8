@@ -1060,13 +1060,16 @@ class AdminServerDeployTest {
         }, "orders is listed as before once its fresh consumer started");
     }
 
-    /** A repository or a commit off their rules is 400 naming the rule; a 100-character repository and a 40-hex commit deploy. */
+    /**
+     * A repository or a commit off their rules is 400 naming the rule, a ref under the working copies' refs/heads/rail8/ among them;
+     * a 100-character repository and a 40-hex commit deploy.
+     */
     @Test
     void aBadRepositoryOrCommitIs400() throws Exception {
         for (String repository : List.of("", ".", "..", "a/b", "shop!", "a".repeat(101))) {
             assertError(400, post(port, "", body(repository, "main")), "the repository '" + repository + "'");
         }
-        for (String commit : List.of("", "a..b", "refs/notes/x", "main~1", "r".repeat(300))) {
+        for (String commit : List.of("", "a..b", "refs/notes/x", "main~1", "r".repeat(300), "refs/heads/rail8/acme/main", "rail8/acme/main")) {
             assertError(400, post(port, "", body("shop", commit)), "the commit '" + commit + "'");
         }
         assertEquals(List.of(), doors.events(), "nothing was deployed");

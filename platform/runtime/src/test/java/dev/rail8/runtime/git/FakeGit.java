@@ -224,7 +224,7 @@ final class FakeGit implements PackageRepositoriesContract.Source {
                 wants.add(tip);
             } else {
                 at.refs.forEach((name, id) -> {
-                    if (name.startsWith("refs/heads/") || name.startsWith("refs/tags/")) wants.add(id);
+                    if ((name.startsWith("refs/heads/") || name.startsWith("refs/tags/")) && !name.startsWith(GitSettings.COPIES)) wants.add(id);
                 });
             }
             Map<String, FakeCommit> cached = cache.computeIfAbsent(repository, name -> new HashMap<>());
