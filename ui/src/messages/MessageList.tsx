@@ -1,5 +1,5 @@
 import { ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
-import { Alert, Badge, Button, DatePicker, Empty, Flex, Form, Input, Space, Typography } from 'antd';
+import { Alert, Badge, Button, DatePicker, Empty, Flex, Form, Input, Space, Typography, type GetProps } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { instant, msg, say, useText, type Message, type Texts } from '../language';
@@ -91,6 +91,26 @@ function intervalOf(ends: [Dayjs, Dayjs] | null | undefined): { from: Date; to: 
   return from < to ? { from, to } : null;
 }
 
+/**
+ * The two ends of an interval, in UTC to the minute, with `bound` below the calendar. The form passes `value` and
+ * `onChange`; the field turns red while its ends make no interval.
+ */
+function IntervalPicker({ bound, ...props }: GetProps<typeof DatePicker.RangePicker> & { bound: string }) {
+  return (
+    <DatePicker.RangePicker
+      {...props}
+      // an interval that ends where it starts is no interval
+      status={props.value != null && intervalOf(props.value as [Dayjs, Dayjs]) === null ? 'error' : undefined}
+      showTime={{ format: 'HH:mm' }}
+      format="YYYY-MM-DD HH:mm"
+      suffix="UTC"
+      // a day `MAX_DAYS` or more days from the other end is disabled, so an interval is always shorter than `MAX_DAYS` days
+      disabledDate={(day, { from }) => from !== undefined && Math.abs(day.startOf('day').diff(from.startOf('day'), 'day')) >= MAX_DAYS}
+      renderExtraFooter={() => <Typography.Text type="secondary">{bound}</Typography.Text>}
+    />
+  );
+}
+
 /** The query the filters name, over the range that ends at `now` or over the interval; null when the interval is none. */
 function queryOf(filters: Filters, now: Date): ListQuery | null {
   const range = filters.minutes === INTERVAL ? intervalOf(filters.interval) : { from: new Date(now.getTime() - filters.minutes * 60_000), to: now };
@@ -139,19 +159,9 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
       dataIndex: 'interval',
       hideInTable: true,
       search: interval,
-      dependencies: ['interval'],
-      formItemRender: (_, __, form) => (
-        <DatePicker.RangePicker
-          // an interval that ends where it starts is no interval
-          status={form.getFieldValue('interval') != null && intervalOf(form.getFieldValue('interval')) === null ? 'error' : undefined}
-          showTime={{ format: 'HH:mm' }}
-          format="YYYY-MM-DD HH:mm"
-          suffix="UTC"
-          // a day `MAX_DAYS` or more days from the other end is disabled, so an interval is always shorter than `MAX_DAYS` days
-          disabledDate={(day, { from }) => from !== undefined && Math.abs(day.startOf('day').diff(from.startOf('day'), 'day')) >= MAX_DAYS}
-          renderExtraFooter={() => <Typography.Text type="secondary">{t('messages.range.bound', { days: MAX_DAYS })}</Typography.Text>}
-        />
-      ),
+      // two cells of the filter's grid, so both ends show their date and time whole
+      colSize: 2,
+      formItemRender: () => <IntervalPicker bound={t('messages.range.bound', { days: MAX_DAYS })} />,
     },
     {
       title: t('messages.id'),
