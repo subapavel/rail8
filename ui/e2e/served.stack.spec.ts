@@ -11,18 +11,18 @@ const token = process.env.RAIL8_ADMIN_TOKEN ?? '';
 const run = (Number.MAX_SAFE_INTEGER - Date.now()).toString(36);
 const NAME = `e2e-${run}-served`;
 const PASSWORD = 'the person on the served UI chose this one';
-// every role a screen of the node asks for
-const ROLES = ['administrator', 'operator', 'secret-administrator', 'connection-administrator', 'party-administrator'];
+// the roles the other screens of the node ask for, which the administrator gives themselves on Users
+const ROLES = ['Operator', 'Secret administrator', 'Connection administrator', 'Party administrator'];
 // the screens that use only /session and /admin, in the navigation's words
 const SCREENS = ['Home', 'Messages', 'Users', 'Tokens', 'My tokens', 'Audit', 'Parties', 'Systems', 'Secrets'];
 
 let first = '';
 
-// The person, made with the emergency key as `rail8 user add` makes one: the node answers the first password once.
+// The administrator, made with the emergency key as `rail8 user add` makes one: the node answers the first password once.
 test.beforeAll(async ({ request }) => {
   const created = await request.post(`${admin}/admin/users`, {
     headers: { authorization: `Bearer ${token}` },
-    data: { name: NAME, kind: 'person', roles: ROLES },
+    data: { name: NAME, kind: 'person', roles: ['administrator'] },
   });
   expect(created.status(), await created.text()).toBe(201);
   first = ((await created.json()) as { firstPassword: string }).firstPassword;
@@ -53,6 +53,14 @@ test("serves the node's screens under the page's policy, logs in with the cookie
   ]);
 
   const menu = page.getByRole('navigation', { name: 'Screens' });
+  // the administrator's other roles, written through this server
+  await menu.getByRole('menuitem', { name: 'Users', exact: true }).click();
+  await shown(page).getByRole('table', { name: 'Users' }).getByRole('row').filter({ hasText: NAME }).getByRole('button', { name: 'Roles…', exact: true }).click();
+  const roles = page.getByRole('dialog', { name: `Roles of ${NAME}` });
+  for (const role of ROLES) await roles.getByLabel(role, { exact: true }).check();
+  await roles.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(`${NAME} gets Operator`)).toBeVisible();
+
   for (const name of SCREENS) {
     await menu.getByRole('menuitem', { name, exact: true }).click();
     await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveAttribute('aria-current', 'page');
