@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -268,6 +269,22 @@ public interface DeploymentStore {
     }
 
     /**
+     * The step labels documents of {@code keys} that are kept, by key; a key with none is absent. A store that keeps no labels
+     * answers none.
+     */
+    default Future<Map<StepLabels.Key, JsonObject>> stepLabels(Collection<StepLabels.Key> keys) {
+        return Future.succeededFuture(Map.of());
+    }
+
+    /**
+     * Writes each of {@code documents}, replacing the labels of a document of the same flow and commit and making it live: what
+     * a deploy with no origin writes, under the empty commit. A store that keeps no labels writes nothing.
+     */
+    default Future<Void> replaceStepLabels(List<StepLabels> documents) {
+        return Future.succeededFuture();
+    }
+
+    /**
      * The pool's lock, held: the one way to write records. Each write is one transaction that changes one record, raises the
      * generation by one and appends the write's audit row, and only while the generation is the one this lock read or last wrote:
      * otherwise it fails and writes nothing. A row that cannot be appended fails the write, and nothing of it is written.
@@ -342,8 +359,19 @@ public interface DeploymentStore {
         }
 
         /**
-         * Deletes the row of the package {@code name}, and no other, marking each flow it ran at-least-once with a copy of it and the
-         * row of each exclusive input of its flows gone, in one transaction with the undeploy's audit row: who undeployed ({@code by}, as {@link #audit} records it), the action
+         * As {@link #save(DeploymentRecord, Map, Configuration, List, Actor, JsonObject)}, and in the same transaction each of
+         * {@code labels} written when its flow and commit have no document, and made live when they have one, its labels kept: a
+         * commit's file fixes them. Every other live document of a flow of the package is retired. A store that keeps no labels
+         * saves without them.
+         */
+        default Future<Long> save(DeploymentRecord record, Map<String, Map<String, Set<Secret.Kind>>> uses, Configuration configuration,
+                                  List<Inputs.Placed> inputs, List<StepLabels> labels, Actor by, JsonObject detail) {
+            return save(record, uses, configuration, inputs, by, detail);
+        }
+
+        /**
+         * Deletes the row of the package {@code name}, and no other, marking each flow it ran at-least-once with a copy of it, the
+         * row of each exclusive input of its flows gone and each live step labels document of its flows retired, in one transaction with the undeploy's audit row: who undeployed ({@code by}, as {@link #audit} records it), the action
          * {@code undeploy}, the subject {@code package/<name>} and {@code detail}; answers the new generation, raised whether a row
          * was there or not. A failure is {@link RecordUnknown} when the delete may have landed; any other failure deleted nothing.
          *

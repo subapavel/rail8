@@ -296,7 +296,7 @@ class DeliveryModesIT {
         assertEquals(ORDER.toString(), got.get(0).body().whole().toString());
         assertEquals(List.of(), queue.claim("probe", def.id(), 10, Duration.ofSeconds(30)).await(), "the item is completed");
         store.flush().await();
-        assertEquals(Optional.of("partner"), store.timeline(id).await().stream().map(Snapshot::stepPath).filter("partner"::equals).findFirst());
+        assertEquals(Optional.of("a00001"), store.timeline(id).await().stream().map(Snapshot::stepPath).filter("a00001"::equals).findFirst());
     }
 
     /**
@@ -445,7 +445,7 @@ class DeliveryModesIT {
             delivery.stop(Duration.ofHours(1)).await(60, TimeUnit.SECONDS);   // every flight landed: every trail closed, its row writes settled
 
             Map<String, String> rows = new HashMap<>();
-            for (Row r : pool.query("select id, string_agg(step_name, ',' order by step) from messages group by id").execute().await()) {
+            for (Row r : pool.query("select id, string_agg(step_path, ',' order by step) from messages group by id").execute().await()) {
                 rows.put(r.getString(0), r.getString(1));
             }
             List<String> replied = new ArrayList<>();
@@ -458,9 +458,9 @@ class DeliveryModesIT {
             });
             assertEquals(200, answers.size(), "every request answered");
             assertEquals(List.of(), other, "every answer is a Reply or a retryable Nack");
-            List<String> repliedWithoutTimeline = replied.stream().filter(id -> !"ingress,partner".equals(rows.get(id))).sorted()
+            List<String> repliedWithoutTimeline = replied.stream().filter(id -> !",a00001".equals(rows.get(id))).sorted()
                     .map(id -> id + "=" + rows.get(id)).toList();
-            assertEquals(List.of(), repliedWithoutTimeline, "every answered message has its ingress and partner rows (" + replied.size() + " replied)");
+            assertEquals(List.of(), repliedWithoutTimeline, "every answered message has its arrival row and its row of the step to partner (" + replied.size() + " replied)");
             assertEquals(0, small.failed(), "no row write failed");
             assertEquals(List.of(), refused.stream().filter(rows::containsKey).toList(), "a refused request left no row");
             assertTrue(nacks.get() > 0, "fixture: admission refused while the rows waited for room, the permits held: replies " + replied.size());

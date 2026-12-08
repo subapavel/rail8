@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * it logged none) and {@code message_keys} (one row per (name, value,
  * message), numbered by {@code seq} in the order the message first carried the key — what {@link #findByKey} pages through
  * its {@code (name, value, seq)} index; the cursor is the page's last {@code seq}). {@link #findByStep} reads the
- * {@code (flow, step_name, started_at, id)} index backwards and passes over a row a later attempt of its message has at the same
+ * {@code (flow, step_path, started_at, id)} index backwards and passes over a row a later attempt of its message has at the same
  * step name; its cursor is the page's last start, in microseconds, and id. A failed row's phrase goes to {@code message_phrases}, in the
  * same transaction, from a batch that holds one only; a timeline that holds a failed row reads its phrases in a second query,
  * and one without reads only its rows. Reads are plain queries. A failed commit fails
@@ -60,7 +60,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class PgMessageStore implements MessageStore, AutoCloseable {
 
     private static final String INSERT_MESSAGES = """
-            insert into messages(id, step, flow, step_name, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash, hash_algorithm, body_key, body_size, versions, attempt, log)
+            insert into messages(id, step, flow, step_path, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash, hash_algorithm, body_key, body_size, versions, attempt, log)
             select * from unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::bigint[], $9::bigint[],
                                  $10::jsonb[], $11::jsonb[], $12::jsonb[], $13::bytea[], $14::text[], $15::text[], $16::bigint[], $17::jsonb[], $18::int[], $19::jsonb[])
             on conflict (id, step, attempt) do nothing""";
@@ -69,7 +69,7 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
     /** Only a batch that holds a failure with a phrase sends it. */
     private static final String INSERT_PHRASES = "insert into message_phrases(id, step, attempt, phrase) select * from unnest($1::text[], $2::int[], $3::int[], $4::jsonb[]) "
             + "on conflict (id, step, attempt) do nothing";
-    private static final String TIMELINE = "select id, step, attempt, flow, step_name, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash, hash_algorithm, body_key, body_size, versions, log "
+    private static final String TIMELINE = "select id, step, attempt, flow, step_path, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash, hash_algorithm, body_key, body_size, versions, log "
             + "from messages where id = $1 order by attempt, step";
     /** The phrases of a message's failures: read only for a timeline that holds a failed row. */
     private static final String PHRASES = "select step, attempt, phrase from message_phrases where id = $1";
@@ -86,12 +86,12 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
             + " join lateral (select flow from messages where id = k.message_id and step = k.step limit 1) m on true"
             + " where k.name = $1 and k.value = $2 and k.seq > $3 order by k.seq limit $4";
     /** The flow's messages with a row of the step, each at its row of the latest attempt that has one, newest first: {@code messages_flow_step}, read backwards. */
-    private static final String FIND_BY_STEP = "select m.id, m.started_at, m.flow from messages m where m.flow = $1 and m.step_name = $2 "
-            + "and not exists (select 1 from messages later where later.id = m.id and later.step_name = m.step_name and later.attempt > m.attempt) "
+    private static final String FIND_BY_STEP = "select m.id, m.started_at, m.flow from messages m where m.flow = $1 and m.step_path = $2 "
+            + "and not exists (select 1 from messages later where later.id = m.id and later.step_path = m.step_path and later.attempt > m.attempt) "
             + "order by m.started_at desc, m.id desc limit $3";
-    private static final String FIND_BY_STEP_AFTER = "select m.id, m.started_at, m.flow from messages m where m.flow = $1 and m.step_name = $2 "
+    private static final String FIND_BY_STEP_AFTER = "select m.id, m.started_at, m.flow from messages m where m.flow = $1 and m.step_path = $2 "
             + "and (m.started_at, m.id) < ($3, $4) "
-            + "and not exists (select 1 from messages later where later.id = m.id and later.step_name = m.step_name and later.attempt > m.attempt) "
+            + "and not exists (select 1 from messages later where later.id = m.id and later.step_path = m.step_path and later.attempt > m.attempt) "
             + "order by m.started_at desc, m.id desc limit $5";
     private static final Comparator<KeyRow> KEY_ORDER = Comparator.comparing(KeyRow::name).thenComparing(KeyRow::value).thenComparing(KeyRow::messageId);
 
@@ -343,7 +343,7 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
     private static Snapshot snapshot(Row r) {
         Long cpu = r.getLong("cpu_ns");
         // the attempt is the row's column, never its props' (a stored props attempt need not be an int)
-        return new Snapshot(r.getString("id"), r.getString("flow"), r.getInteger("step"), r.getInteger("attempt"), r.getString("step_name"),
+        return new Snapshot(r.getString("id"), r.getString("flow"), r.getInteger("step"), r.getInteger("attempt"), r.getString("step_path"),
                 Snapshot.Outcome.valueOf(r.getString("outcome").toUpperCase(Locale.ROOT)), Optional.ofNullable(r.getString("error")),
                 r.getOffsetDateTime("started_at").toInstant(), r.getLong("wall_ns"), cpu == null ? Snapshot.CPU_UNKNOWN : cpu,
                 new Headers(strings(r.getJsonObject("headers"))), new Props(r.getJsonObject("props").getMap()), new Keys(strings(r.getJsonObject("keys"))),

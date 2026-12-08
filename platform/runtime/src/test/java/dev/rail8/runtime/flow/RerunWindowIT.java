@@ -174,7 +174,7 @@ class RerunWindowIT {
     /** "attempt k outcome" of each {@code messages} row of the final step of {@code id}, by attempt, as the test's own session reads them. */
     static List<String> finalRows(String id) {
         List<String> out = new ArrayList<>();
-        for (Row r : admin.preparedQuery("select attempt, outcome from messages where id = $1 and step_name = 'partner' order by attempt")
+        for (Row r : admin.preparedQuery("select attempt, outcome from messages where id = $1 and step_path = 'a00001' order by attempt")
                 .execute(Tuple.of(id)).await()) {
             out.add("attempt " + r.getInteger(0) + " " + r.getString(1));
         }

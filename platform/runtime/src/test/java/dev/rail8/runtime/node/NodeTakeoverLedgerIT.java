@@ -80,7 +80,7 @@ class NodeTakeoverLedgerIT {
     static final String B = "node-b";
     static final String HOST_A = "127.0.0.2";
     static final String HOST_B = "127.0.0.3";
-    static final String FINAL = "step_name = 'partner' and outcome = 'ok'";
+    static final String FINAL = "step_path = 'a00001' and outcome = 'ok'";
     static final String TRIGGERS = """
             create table ledger_takes (n bigserial primary key, seq bigint not null, id text not null, prev_holder text, holder text,
                                        doubts int not null, at timestamptz not null);

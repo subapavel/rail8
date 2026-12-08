@@ -85,7 +85,7 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
 
     @Override
     protected DeploymentStore emptyStore() {
-        pool.query("truncate deployments, retiring, node_packages, deployment_connection_uses").execute().await();
+        pool.query("truncate deployments, retiring, node_packages, deployment_connection_uses, step_labels").execute().await();
         pool.query("delete from nodes").execute().await();
         pool.query("delete from work").execute().await();
         pool.query("delete from audit where action in ('deploy', 'undeploy')").execute().await();
@@ -123,6 +123,13 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
         } finally {
             lock.close().await();
         }
+    }
+
+    @Override
+    protected Optional<Boolean> retired(String flow, String commit) {
+        var rows = pool.preparedQuery("select retired_at is not null from step_labels where flow = $1 and commit = $2")
+                .execute(io.vertx.sqlclient.Tuple.of(flow, commit)).await();
+        return rows.size() == 0 ? Optional.empty() : Optional.of(rows.iterator().next().getBoolean(0));
     }
 
     @Override

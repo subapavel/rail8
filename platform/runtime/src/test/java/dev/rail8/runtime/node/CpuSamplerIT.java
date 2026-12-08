@@ -433,7 +433,8 @@ class CpuSamplerIT {
             assertTrue(before.platform() > 0, "the calibration's samples, taken on platform threads, are counted as platform samples — each sample's thread kind is "
                     + "the recorded thread's own: " + before);
 
-            Pipeline busyFlow = pipeline("cpu-busy", List.of(busy("busy", iterations)));
+            Map<String, Object> busyStep = busy("busy", iterations);
+            Pipeline busyFlow = pipeline("cpu-busy", List.of(busyStep));
             Map<Long, Long> carriersBefore = carrierCpu();
             run(busyFlow, "cpu-busy", MESSAGES);
             Map<Long, Long> carriersAfter = carrierCpu();
@@ -455,7 +456,7 @@ class CpuSamplerIT {
             System.out.printf("FIX-108 busy step: estimate/carriers %.3f, carriers/calibrated %.3f, estimate/calibrated %.3f, %s%n",
                     busy.cpuNanos() / (double) carriers, carriers / calibrated, busy.cpuNanos() / calibrated, seen);
             assertTrue(Math.abs(carriers - calibrated) <= 0.25 * calibrated, "witness: the carriers' CPU over the run is the work's: " + seen);
-            assertEquals("busy", busy.name());
+            assertEquals(busyStep.get("id"), busy.path(), "the row names its step by its path");
             assertEquals(MESSAGES, busy.executions(), "one execution per message: " + seen);
             assertTrue(busy.samples() >= 1_000, "the stated error holds from 1 000 samples: " + seen);
             long lost = after.lost() - before.lost();

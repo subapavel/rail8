@@ -9,7 +9,10 @@ import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -53,8 +56,13 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
     private final List<ConnectionUse> uses = new ArrayList<>();
     /** The generation of the configuration each package's last deploy checked, by name; guarded by {@code this}. */
     private final Map<String, Long> checked = new TreeMap<>();
+    /** The step labels documents, by flow and commit, each with whether it is retired; guarded by {@code this}. */
+    private final Map<StepLabels.Key, Labels> labels = new HashMap<>();
     /** The leases the listings are checked against; null: none. */
     private final InMemoryMembership membership;
+
+    /** One step labels document and whether it is retired. */
+    private record Labels(JsonObject labels, boolean retired) {}
 
     /** One node's rows: the epoch it wrote them under, and its packages. */
     private record Listing(long epoch, List<NodePackage> packages) {}
@@ -148,6 +156,27 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
     }
 
     @Override
+    public synchronized Future<Map<StepLabels.Key, JsonObject>> stepLabels(Collection<StepLabels.Key> keys) {
+        Map<StepLabels.Key, JsonObject> found = new HashMap<>();
+        for (StepLabels.Key key : keys) {
+            Labels kept = labels.get(key);
+            if (kept != null) found.put(key, kept.labels().copy());
+        }
+        return Future.succeededFuture(Map.copyOf(found));
+    }
+
+    @Override
+    public synchronized Future<Void> replaceStepLabels(List<StepLabels> documents) {
+        documents.forEach(d -> labels.put(d.key(), new Labels(d.labels().copy(), false)));
+        return Future.succeededFuture();
+    }
+
+    /** Whether the step labels document of {@code flow} and {@code commit} is kept and retired; empty when none is kept. */
+    public synchronized Optional<Boolean> retired(String flow, String commit) {
+        return Optional.ofNullable(labels.get(new StepLabels.Key(flow, commit))).map(Labels::retired);
+    }
+
+    @Override
     public Future<Void> audit(Actor by, String repository, JsonObject detail) {
         audited.add(new Audited(by.name(), "deploy", "repository/" + repository, detail.copy()));
         return Future.succeededFuture();
@@ -193,33 +222,41 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
 
         @Override
         public Future<Long> save(DeploymentRecord record, Actor by, JsonObject detail) {
-            return write(record.name(), record, null, null, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
+            return write(record.name(), record, null, null, null, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
         }
 
         @Override
         public Future<Long> save(DeploymentRecord record, Map<String, Map<String, Set<dev.rail8.api.Secret.Kind>>> secretUses, Configuration configuration,
                                  Actor by, JsonObject detail) {
-            return write(record.name(), record, configuration, null, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
+            return write(record.name(), record, configuration, null, null, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
         }
 
         @Override
         public Future<Long> save(DeploymentRecord record, Map<String, Map<String, Set<dev.rail8.api.Secret.Kind>>> secretUses, Configuration configuration,
                                  List<Inputs.Placed> inputs, Actor by, JsonObject detail) {
-            return write(record.name(), record, configuration, inputs, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
+            return write(record.name(), record, configuration, inputs, null, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
+        }
+
+        @Override
+        public Future<Long> save(DeploymentRecord record, Map<String, Map<String, Set<dev.rail8.api.Secret.Kind>>> secretUses, Configuration configuration,
+                                 List<Inputs.Placed> inputs, List<StepLabels> written, Actor by, JsonObject detail) {
+            return write(record.name(), record, configuration, inputs, written, new Audited(by.name(), "deploy", "repository/" + record.repository(), detail.copy()));
         }
 
         @Override
         public Future<Long> delete(String name, Actor by, JsonObject detail) {
-            return write(name, null, null, List.of(), new Audited(by.name(), "undeploy", "package/" + name, detail.copy()));
+            return write(name, null, null, List.of(), List.of(), new Audited(by.name(), "undeploy", "package/" + name, detail.copy()));
         }
 
         /**
          * Writes {@code record} as {@code name}'s row, or deletes the row when it is null, with its audit row {@code row}; with
          * {@code configuration}, the package's uses replaced with its own. A delete removes the package's uses; a save without a
          * configuration keeps them. The uses of a flow marked here stay under its qualified id. With {@code inputs} and a membership,
-         * the rows of the package's exclusive inputs written as the Postgres store writes them.
+         * the rows of the package's exclusive inputs written as the Postgres store writes them. With {@code written}, the step
+         * labels documents written or made live, and every other live one of a flow of the package retired.
          */
-        private Future<Long> write(String name, DeploymentRecord record, Configuration configuration, List<Inputs.Placed> inputs, Audited row) {
+        private Future<Long> write(String name, DeploymentRecord record, Configuration configuration, List<Inputs.Placed> inputs,
+                                   List<StepLabels> written, Audited row) {
             synchronized (InMemoryDeploymentStore.this) {
                 if (holder != this) return Future.failedFuture(new IllegalStateException("the pool's lock is no longer held"));
                 if (generation != read) return Future.failedFuture(new IllegalStateException("the pool's generation moved from " + read + " to " + generation));
@@ -248,6 +285,12 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
                 if (inputs != null && membership != null) {
                     membership.inputs().deploy(name + "/", inputs);
                     paused = membership.inputs().paused(name + "/");
+                }
+                if (written != null) {
+                    Set<StepLabels.Key> live = new HashSet<>();
+                    written.forEach(d -> live.add(d.key()));
+                    labels.replaceAll((key, kept) -> key.flow().startsWith(name + "/") && !live.contains(key) ? new Labels(kept.labels(), true) : kept);
+                    written.forEach(d -> labels.merge(d.key(), new Labels(d.labels().copy(), false), (kept, fresh) -> new Labels(kept.labels(), false)));
                 }
                 audited.add(row);
                 read = ++generation;
