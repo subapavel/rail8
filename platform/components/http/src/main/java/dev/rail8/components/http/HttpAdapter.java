@@ -110,7 +110,8 @@ import java.util.concurrent.TimeoutException;
  * with the response headers and the {@link #STATUS} prop), 503 and 429 fail with a retryable {@link NackException}, any other
  * non-2xx with {@link HttpStatusException}. Either failure names the status and the connection only; the response body is
  * read to its end and dropped. A connection that is refused, reset or closed before the answer, or whose host is unknown,
- * fails the send with a retryable {@link NackException} that names the connection only.
+ * fails the send with the client's own failure, carried so that it meets the {@code connection} condition: no Nack and no
+ * {@link dev.rail8.api.Fault}, so a step that lists no retry conditions answers and records it as before.
  *
  * <p><b>Retry conditions</b> a send step may list in its {@code retryOn}: {@code connection}, {@code timeout} and
  * {@code status}, which takes the status codes from 100 to 599; by default all three, {@code status} with
@@ -203,7 +204,6 @@ public final class HttpAdapter implements Receives, Sends {
             .phrase("path-leaves-url", REFUSED_SETTING + "leaves the url's path: {path}")
             .phrase("request-timed-out", "HTTP request to {connection} timed out")
             .phrase("request-cut", "deadline passed: the HTTP request to {connection} was cut")
-            .phrase("connection-failed", "HTTP connection to {connection} failed")
             .phrase("status", HttpStatusException.STATUS)
             .phrase("status-from", HttpStatusException.STATUS_FROM)
             .build();
@@ -545,27 +545,26 @@ public final class HttpAdapter implements Receives, Sends {
         }
 
         /**
-         * A {@code timeoutMs} (or connect timeout) expiry is the same retryable Nack as a cut send, and a refused, reset or
-         * closed connection or an unknown host a retryable Nack too, each naming the connection only and carrying the retry
-         * condition it met, {@code timeout} or {@code connection}, as its cause; any other failure as it is. A timeout keeps
-         * nothing of the client's failure, whose message names the request's path and query; a connection failure keeps it as
-         * the condition's cause, as it names the host and port only.
+         * A {@code timeoutMs} (or connect timeout) expiry is the same retryable Nack as a cut send, naming the connection only,
+         * its cause the {@code timeout} condition met, which keeps nothing of the client's failure: that names the request's
+         * path and query. A refused, reset or closed connection or an unknown host is the client's failure as it reads, carried
+         * as the {@code connection} condition met ({@link ConnectionFailed}). Any other failure as it is.
          */
         private Throwable classified(Throwable failure) {
             if (failure instanceof TimeoutException || failure instanceof io.netty.channel.ConnectTimeoutException) {
-                return met(DESCRIPTION.say("request-timed-out", "connection", Ref.connection(name)), TIMEOUT_CONDITION, null);
+                return met(DESCRIPTION.say("request-timed-out", "connection", Ref.connection(name)), TIMEOUT_CONDITION);
             }
             if (failure instanceof ConnectException || failure instanceof UnknownHostException || failure instanceof SocketException
                     || failure instanceof HttpClosedException) {
-                return met(DESCRIPTION.say("connection-failed", "connection", Ref.connection(name)), CONNECTION_CONDITION, failure);
+                return new ConnectionFailed(failure);
             }
             return failure;
         }
 
-        /** A retryable Nack of {@code reason}, its cause the condition {@code condition} met through {@code failure}, if kept. */
-        private static NackException met(Phrase reason, String condition, @Nullable Throwable failure) {
+        /** A retryable Nack of {@code reason}, its cause the condition {@code condition} met. */
+        private static NackException met(Phrase reason, String condition) {
             NackException nack = new NackException(reason, true);
-            nack.initCause(new ConditionMet(condition, failure));
+            nack.initCause(new ConditionMet(condition));
             return nack;
         }
 
@@ -675,12 +674,31 @@ public final class HttpAdapter implements Receives, Sends {
         private static final long serialVersionUID = 1L;
         private final String condition;
 
-        ConditionMet(String condition, @Nullable Throwable failure) {
-            super("the retry condition '" + condition + "' was met", failure);
+        ConditionMet(String condition) {
+            super("the retry condition '" + condition + "' was met");
             this.condition = condition;
         }
 
         @Override public String condition() { return condition; }
+    }
+
+    /**
+     * A connection that failed before the answer: the client's failure, its cause, as it reads (the same message and text,
+     * naming the host and port only), and the {@code connection} condition met. It is no Nack and no
+     * {@link dev.rail8.api.Fault}, so the step's answer and its record are those of the client's failure.
+     */
+    static final class ConnectionFailed extends RuntimeException implements RetryCondition.Met {
+        private static final long serialVersionUID = 1L;
+        private final String text;
+
+        ConnectionFailed(Throwable failure) {
+            super(failure.getMessage(), failure);
+            this.text = failure.toString();
+        }
+
+        @Override public String condition() { return CONNECTION_CONDITION; }
+
+        @Override public String toString() { return text; }
     }
 
     /** A send whose path the connection refuses: the flow's settings broke a rule, and the same send fails again. */

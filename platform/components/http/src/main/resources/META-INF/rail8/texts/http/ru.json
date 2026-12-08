@@ -20,7 +20,6 @@
   "http.phrase.request-cut": "срок истёк: HTTP-запрос к {connection} прерван",
   "http.phrase.status": "HTTP {status}",
   "http.phrase.status-from": "HTTP {status} от {connection}",
-  "http.phrase.connection-failed": "не удалось HTTP-соединение с {connection}",
   "http.retry.connection": "Сбой соединения",
   "http.retry.timeout": "Истекло время",
   "http.retry.status": "Код состояния"
