@@ -77,7 +77,7 @@ class ParkingTest {
                 "delivery", Map.of("mode", mode), "limits", Map.of("maxBodyBytes", 4096), "steps", steps);
     }
 
-    static final List<Map<String, Object>> MARK_THEN_BOOM = List.of(Map.of("type", "mark", "id", "a00001", "name", "a"), Map.of("type", "boom", "id", "a00002", "name", "x"), Map.of("type", "mark", "id", "a00003", "name", "never"));
+    static final List<Map<String, Object>> MARK_THEN_BOOM = List.of(Map.of("type", "mark", "id", TestIds.named("a"), "name", "a"), Map.of("type", "boom", "id", TestIds.named("x"), "name", "x"), Map.of("type", "mark", "id", TestIds.named("never"), "name", "never"));
 
     FlowBuilder builder(Dlq dlq) {
         FlowBuilder b = new FlowBuilder(rt.runtime(), factories, List.of(), Map.<String, EndpointConfig>of()).recording(store, () -> 0);
@@ -95,7 +95,7 @@ class ParkingTest {
         assertEquals(in.id(), parked.messageId());
         assertEquals("f", parked.flow());
         assertEquals(2, parked.step(), "the step that failed");
-        assertEquals("x", parked.stepName());
+        assertEquals("x", TestIds.names(parked));
         assertTrue(parked.error().contains("boom at x"), parked.error());
         assertEquals(FakeRuntime.T0, parked.parkedAt());
         assertEquals("yes", parked.headers().get("seen-a"), "the failed step's input: step a's output");
@@ -105,9 +105,11 @@ class ParkingTest {
         assertEquals(in.body().key(), parked.bodyKey(), "by reference, whatever the recording payload setting");
         assertEquals(Map.of("flow", "f@1.0.0"), parked.versions());
         assertTrue(e.getCause() instanceof IllegalStateException && e.getCause().getMessage().equals("boom at x"), "the failure travels as the cause");
+        assertEquals("message " + in.id() + " parked at step 'x' (step 2, boom): " + parked.error(), e.getMessage(),
+                "the step as people read it, never its id path");
         assertEquals(List.of(parked), dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items(), "durable before the exception surfaces");
         List<Snapshot> t = store.timeline(in.id()).await();
-        assertEquals(List.of("ingress", "a", "x"), t.stream().map(Snapshot::stepName).toList(), "the FAILED snapshot is recorded as well");
+        assertEquals(List.of("ingress", "a", "x"), t.stream().map(TestIds::names).toList(), "the FAILED snapshot is recorded as well");
         assertEquals(Snapshot.Outcome.FAILED, t.get(2).outcome());
     }
 
@@ -119,7 +121,7 @@ class ParkingTest {
         IllegalStateException atMostOnce = assertThrows(IllegalStateException.class, () -> builder(dlq).build(FlowDefinition.from(flow("at-most-once", MARK_THEN_BOOM)), Path.of("")).apply(in()));
         assertEquals("boom at x", atMostOnce.getMessage());
         assertEquals(List.of(), dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items());
-        Envelope fine = builder(dlq).build(FlowDefinition.from(flow("at-least-once", List.of(Map.of("type", "mark", "id", "a00004", "name", "a")))), Path.of("")).apply(in());
+        Envelope fine = builder(dlq).build(FlowDefinition.from(flow("at-least-once", List.of(Map.of("type", "mark", "id", TestIds.named("a"), "name", "a")))), Path.of("")).apply(in());
         assertEquals("yes", fine.header("seen-a").orElseThrow(), "a message that goes through is never parked");
         assertEquals(List.of(), dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items());
     }
@@ -152,7 +154,7 @@ class ParkingTest {
     /** The flows' max body size in the P1-09j cases. */
     static final long MAX = 4096;
 
-    static final List<Map<String, Object>> REWRITE_THEN_BOOM = List.of(Map.of("type", "rewrite", "id", "a00005", "name", "r"), Map.of("type", "boom", "id", "a00006", "name", "x"));
+    static final List<Map<String, Object>> REWRITE_THEN_BOOM = List.of(Map.of("type", "rewrite", "id", TestIds.named("r"), "name", "r"), Map.of("type", "boom", "id", TestIds.named("x"), "name", "x"));
 
     /**
      * {@code rewrite}: hands on a new body, {@code <name/>}, written into {@code into} under the key of the step's output
@@ -438,7 +440,7 @@ class ParkingTest {
     void aParkAtStepThreePersistsStepThreesInputKey() {
         HoldingBlobStore bodies = bodies();
         WatchingDlq dlq = new WatchingDlq(bodies);
-        List<Map<String, Object>> steps = List.of(Map.of("type", "rewrite", "id", "a00007", "name", "a"), Map.of("type", "rewrite", "id", "a00008", "name", "b"), Map.of("type", "boom", "id", "a00009", "name", "x"));
+        List<Map<String, Object>> steps = List.of(Map.of("type", "rewrite", "id", TestIds.named("a"), "name", "a"), Map.of("type", "rewrite", "id", TestIds.named("b"), "name", "b"), Map.of("type", "boom", "id", TestIds.named("x"), "name", "x"));
         Pipeline p = builder(dlq, bodies).build(FlowDefinition.from(metadataOnly(flow("at-least-once", steps))), Path.of(""));
         Envelope in = ingressIn(bodies);   // every body of the message in one store: only the key tells them apart
         BlobKey stepThreesInput = BlobKey.body(in.id(), 2);

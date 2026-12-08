@@ -149,7 +149,7 @@ public final class PgDlq implements Dlq {
     public static Object[] parkParams(Parked p) {
         BlobKey body = p.bodyKey();
         return new Object[] {
-                p.messageId(), p.flow(), p.stepName(), p.step(), p.error(), p.parkedAt().atOffset(ZoneOffset.UTC),
+                p.messageId(), p.flow(), p.stepPath(), p.step(), p.error(), p.parkedAt().atOffset(ZoneOffset.UTC),
                 new JsonObject(new HashMap<>(p.headers().asMap())), json(p.props().asMap()), new JsonObject(new HashMap<>(p.keys().asMap())),
                 PgMessageStore.bytes(p.bodyHash()), p.bodyHash().algorithm(), p.bodySize(), PgMessageStore.text(body), new JsonObject(new HashMap<>(p.versions())),
                 p.partitionKey().orElse(null), p.phrase().isEmpty() ? null : new JsonObject(p.phrase()), body.messageId(), body.step(), body.part()};

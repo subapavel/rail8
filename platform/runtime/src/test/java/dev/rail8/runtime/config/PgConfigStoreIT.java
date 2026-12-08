@@ -92,7 +92,7 @@ class PgConfigStoreIT extends ConfigStoreContract {
 
     @BeforeEach
     void empty() {
-        sql("truncate config_objects, config_history, deployment_connection_uses, secrets, secret_uses, audit, deployments, retiring, work cascade");
+        sql("truncate config_objects, config_history, deployment_connection_uses, secrets, secret_uses, audit, deployments, retiring, work, step_labels cascade");
         sql("delete from nodes");
         sql("update secret_store set generation = 0, stamp = 1");
         sql("update config_store set generation = 0, stamp = 1, mocks_allowed = false");
@@ -781,6 +781,26 @@ class PgConfigStoreIT extends ConfigStoreContract {
     static List<String> uses() {
         return sql("select deployment, flow, connection, adapter from deployment_connection_uses order by deployment, flow, connection").stream()
                 .map(r -> r.getString(0) + " " + r.getString(1) + " " + r.getString(2) + " " + r.getString(3)).toList();
+    }
+
+    /**
+     * A refusal names a use's step by its labels in its flow's live step labels document, from the outermost call to the step,
+     * over a retired document written later.
+     */
+    @Test
+    void aRefusalNamesTheUsesStepByItsLabels() {
+        Node a = node("a");
+        save(a, API, PLAIN);
+        use("billing/pull", "k3f9x2/m8q1ab", API.key(), "sftp", "out", false);
+        String chain = "[{\"name\": \"fetch\", \"type\": \"process\", \"process\": \"getFiles\"}, {\"name\": %s, \"type\": \"to\"}]";
+        sql("insert into step_labels (flow, commit, labels, written_at) values ('billing/pull', $1, $2::text::jsonb, now() - interval '1 day')",
+                "1".repeat(40), "{\"k3f9x2/m8q1ab\": " + chain.formatted("\"files\"") + "}");
+        sql("insert into step_labels (flow, commit, labels, written_at, retired_at) values ('billing/pull', $1, $2::text::jsonb, now(), now())",
+                "2".repeat(40), "{\"k3f9x2/m8q1ab\": " + chain.formatted("\"old\"") + "}");
+
+        ConfigRefusal refused = refused(() -> a.store.write(CONNECTIONS, API, new Change.Activate(etag(a, API), Optional.empty(), Optional.empty())));
+
+        assertTrue(refused.getMessage().endsWith("but the flow billing/pull step 'fetch › files' uses it with the adapter sftp"), refused.getMessage());
     }
 
     /**

@@ -42,7 +42,7 @@ import java.util.function.Consumer;
  * The node's CPU sampler: one on-disk JFR {@link Recording} of {@code jdk.CPUTimeSample} (throttle the period,
  * no stack trace), {@code jdk.CPUTimeSamplesLost}, the {@link StepEvent}s and its own cut marker, read in completed form and fed into
  * a {@link StepCpu}: each sample with its thread, whether that is virtual, its time and its own {@code samplingPeriod}; each step
- * event with its thread, start, end, flow, step and name; each lost count; and after each window the window's end
+ * event with its thread, start, end, flow, step and path; each lost count; and after each window the window's end
  * ({@link StepCpu#advance}).
  *
  * <p>Why completed recordings: a live stream hands some virtual-thread events without their thread, while the same chunk
@@ -226,11 +226,11 @@ public final class CpuSampler implements AutoCloseable {
      * {@code step}'s fields onto {@code cpu}: {@code thread} the event's Java thread id, null when the recorder handed it without
      * its thread — then the step counts its execution and is not kept (review r1).
      */
-    static void onStep(StepCpu cpu, Long thread, long startNs, long endNs, String flow, int step, String name) {
+    static void onStep(StepCpu cpu, Long thread, long startNs, long endNs, String flow, int step, String path) {
         if (thread == null) {
-            cpu.stepWithoutThread(flow, step, name);
+            cpu.stepWithoutThread(flow, step, path);
         } else {
-            cpu.step(thread, startNs, endNs, flow, step, name);
+            cpu.step(thread, startNs, endNs, flow, step, path);
         }
     }
 
@@ -348,8 +348,8 @@ public final class CpuSampler implements AutoCloseable {
         long start = nanos(step.getStartTime());
         String flow = step.getString("flow");
         int number = step.getInt("step");
-        String name = step.getString("name");
-        return new Read(end, into -> onStep(into, thread, start, end, flow, number, name));
+        String path = step.getString("path");
+        return new Read(end, into -> onStep(into, thread, start, end, flow, number, path));
     }
 
     private static Read sample(RecordedEvent sample) {

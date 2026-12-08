@@ -243,17 +243,17 @@ class FeedContractIT {
 
     @Test
     void aRowCarriesItsColumnsAndItsMessagesArrival() {
-        db.query("insert into messages (id, step, attempt, flow, step_name, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys,"
+        db.query("insert into messages (id, step, attempt, flow, step_path, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys,"
                 + " body_hash, hash_algorithm, body_key, body_size, versions, log) values"
-                + " ('m1', 0, 1, 'orders', 'in', 'ok', null, '2026-03-04T05:06:07.123456Z', 10, null, '{\"h\":\"1\"}', '{}', '{\"order\":\"4711\"}',"
+                + " ('m1', 0, 1, 'orders', '', 'ok', null, '2026-03-04T05:06:07.123456Z', 10, null, '{\"h\":\"1\"}', '{}', '{\"order\":\"4711\"}',"
                 + "  '\\xabcd'::bytea, 'sha256-64', null, 12, '{}', null),"
-                + " ('m1', 1, 1, 'orders', 'map', 'failed', 'boom', '2026-03-04T05:06:08Z', 20, 5, '{}', '{}', '{}',"
+                + " ('m1', 1, 1, 'orders', 'k3f9x2', 'failed', 'boom', '2026-03-04T05:06:08Z', 20, 5, '{}', '{}', '{}',"
                 + "  '\\x01'::bytea, 'sha256-64', 'k1', 34, '{\"m\":1}', '[\"line\"]')").execute().await();
         drain(feed());
         JsonObject step = target.rows("message_rows").get(1);
         assertEquals("2026-03-04 05:06:07.123456", step.getString("arrived_at"), "a later row carries its message's arrival");
         assertEquals("2026-03-04 05:06:08.000000", step.getString("started_at"));
-        assertEquals("map", step.getString("step_name"));
+        assertEquals("k3f9x2", step.getString("step_path"));
         assertEquals("failed", step.getString("outcome"));
         assertEquals("boom", step.getString("error"));
         assertEquals(5, step.getLong("cpu_ns"));
@@ -1089,7 +1089,8 @@ class FeedContractIT {
         List<String> applied = target.applied();
         assertTrue(applied.stream().anyMatch(s -> s.startsWith("create table if not exists message_rows")), applied.toString());
         assertTrue(applied.stream().anyMatch(s -> s.startsWith("create materialized view if not exists message_attempts_mv")), applied.toString());
-        assertEquals("insert into schema_version values (1, now())", applied.get(applied.size() - Feed.AGED.size() - 1));
+        assertTrue(applied.stream().anyMatch(s -> s.startsWith("alter table message_rows rename column if exists step_name to step_path")), applied.toString());
+        assertEquals("insert into schema_version values (2, now())", applied.get(applied.size() - Feed.AGED.size() - 1));
         assertEquals(Feed.ttl(OPTIONS.historyMaxAge()), applied.subList(applied.size() - Feed.AGED.size(), applied.size()),
                 "then the history's age, on every table");
         drain(feed("node-b", Feed.HISTORY, OPTIONS));

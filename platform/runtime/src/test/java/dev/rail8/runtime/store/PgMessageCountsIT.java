@@ -70,7 +70,7 @@ class PgMessageCountsIT {
     static final Duration HOUR = Duration.ofHours(1);
     static final Duration BOUND = Duration.ofSeconds(30);
     static final List<String> FLOWS = List.of("p/a", "p/b", "p/c");
-    static final List<String> STEPS = List.of("ingress", "map", "send");
+    static final List<String> STEPS = List.of("", "k3f9x2", "m8q1ab");
     static Vertx vertx;
 
     String database;
@@ -152,7 +152,7 @@ class PgMessageCountsIT {
 
         PgConnection writer = locker();
         writer.query("begin").execute().await();
-        writer.query("insert into messages(id, step, attempt, flow, step_name, outcome, started_at, body_hash) values ('open', 0, 1, 'p/b', 'ingress', 'ok', '"
+        writer.query("insert into messages(id, step, attempt, flow, step_path, outcome, started_at, body_hash) values ('open', 0, 1, 'p/b', '', 'ok', '"
                 + T0.plusSeconds(6) + "', '\\x00')").execute().await();
         writer.query("insert into work(id, flow, step) values ('open', 'p/b', 0)").execute().await();
         assertEquals(new Counts(tally(0, 1, 0, 0), Optional.empty()), list.counts(hour).await(), "an open writer's rows are not in the snapshot");
@@ -223,7 +223,7 @@ class PgMessageCountsIT {
         writer.query("begin").execute().await();
         writer.query("truncate messages").execute().await();
         for (int i = 0; i < 5; i++) {
-            writer.query("insert into messages(id, step, attempt, flow, step_name, outcome, started_at, body_hash) values ('new" + i + "', 0, 1, 'p/a', 'ingress', 'ok', '"
+            writer.query("insert into messages(id, step, attempt, flow, step_path, outcome, started_at, body_hash) values ('new" + i + "', 0, 1, 'p/a', '', 'ok', '"
                     + T0.plusSeconds(10 + i) + "', '\\x00')").execute().await();
         }
 
@@ -373,7 +373,7 @@ class PgMessageCountsIT {
 
     /**
      * {@code messages} random messages over the two hours from {@link #T0}, with every shape the status rules read: no arrival or a
-     * step 0 not named ingress, one to three attempts of one to three steps, failed steps (two in one attempt too), a park, a work
+     * step 0 under the name a row written before the paths holds, one to three attempts of one to three steps, failed steps (two in one attempt too), a park, a work
      * row of its flow or of another (two too), one or two cancels, keys; and cancels whose subject is no message.
      */
     private void history(Random random, int messages) {
@@ -391,7 +391,7 @@ class PgMessageCountsIT {
                 boolean fails = random.nextInt(3) == 0;
                 for (int step = 0; step < steps; step++) {
                     if (step == 0 && attempt == 1 && !arrival) continue;
-                    String name = step == 0 && random.nextInt(15) == 0 ? "start" : STEPS.get(step);
+                    String name = step == 0 && random.nextInt(15) == 0 ? "ingress" : STEPS.get(step);
                     boolean failed = fails && (step == steps - 1 || random.nextInt(4) == 0);
                     rows.add(Tuple.of(id, step, attempt, flow, name, failed ? "failed" : "ok", arrived.plusSeconds(attempt * 60L + step).atOffset(ZoneOffset.UTC)));
                 }
@@ -406,18 +406,18 @@ class PgMessageCountsIT {
             if (random.nextInt(2) == 0) keys.add(Tuple.of("k", String.valueOf(1 + random.nextInt(5)), id));
         }
         other.append("insert into audit(at, actor, action, subject, detail) values (now(), 'ops', 'message.cancel', 'deployment/m1', '{}'), (now(), 'ops', 'message.retry', 'message/m2', '{}');");
-        pool.preparedQuery("insert into messages(id, step, attempt, flow, step_name, outcome, started_at, body_hash) values ($1, $2, $3, $4, $5, $6, $7, '\\x00')")
+        pool.preparedQuery("insert into messages(id, step, attempt, flow, step_path, outcome, started_at, body_hash) values ($1, $2, $3, $4, $5, $6, $7, '\\x00')")
                 .executeBatch(rows).await();
         pool.preparedQuery("insert into message_keys(name, value, message_id, step) values ($1, $2, $3, 0)").executeBatch(keys).await();
         pool.query(other.toString()).execute().await();
     }
 
     private void insertArrival(String id, String flow, Instant at) {
-        insertRow(id, 0, 1, flow, "ingress", "ok", at);
+        insertRow(id, 0, 1, flow, "", "ok", at);
     }
 
     private void insertRow(String id, int step, int attempt, String flow, String name, String outcome, Instant at) {
-        pool.preparedQuery("insert into messages(id, step, attempt, flow, step_name, outcome, started_at, body_hash) values ($1, $2, $3, $4, $5, $6, $7, '\\x00')")
+        pool.preparedQuery("insert into messages(id, step, attempt, flow, step_path, outcome, started_at, body_hash) values ($1, $2, $3, $4, $5, $6, $7, '\\x00')")
                 .execute(Tuple.of(id, step, attempt, flow, name, outcome, at.atOffset(ZoneOffset.UTC))).await();
     }
 

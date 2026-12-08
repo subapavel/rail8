@@ -17,6 +17,7 @@ final class Worlds {
             case ReorderingFastPath.NAME -> new ReorderingFastPath();
             case DoubleAdmission.NAME -> new DoubleAdmission();
             case RenumberedIngress.NAME -> new RenumberedIngress();   // replayable, not pinned (P2-10a r2)
+            case MispathedIngress.NAME -> new MispathedIngress();   // replayable, not pinned
             case OverClaim.NAME -> new OverClaim();
             case KeyBlindClaim.NAME -> new KeyBlindClaim();
             default -> throw new IllegalArgumentException("no world named '" + name + "'; known: " + NAMES);

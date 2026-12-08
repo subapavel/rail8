@@ -213,7 +213,7 @@ class FlowWorkerRerunWindowTest {
 
         /** "attempt k OUTCOME" of each of the message's rows of the final step, in the timeline's order (attempt, step). */
         List<String> finalRows(String messageId) {
-            return messages.timeline(messageId).await().stream().filter(s -> FINAL.equals(s.stepName()))
+            return messages.timeline(messageId).await().stream().filter(s -> FINAL.equals(TestIds.names(s)))
                     .map(s -> "attempt " + s.attempt() + " " + s.outcome()).toList();
         }
 

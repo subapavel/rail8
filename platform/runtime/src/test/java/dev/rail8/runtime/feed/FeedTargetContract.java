@@ -37,7 +37,7 @@ abstract class FeedTargetContract {
         StringBuilder b = new StringBuilder();
         for (long tx : txs) {
             b.append(new JsonObject().put("id", "m" + tx).put("step", 0).put("attempt", 1).put("arrived_at", ARRIVED).put("flow", "f")
-                    .put("step_name", "ingress").put("outcome", "ok").put("error", "").put("started_at", ARRIVED).put("wall_ns", 0).put("cpu_ns", 0)
+                    .put("step_path", "").put("outcome", "ok").put("error", "").put("started_at", ARRIVED).put("wall_ns", 0).put("cpu_ns", 0)
                     .put("headers", "{}").put("props", "{}").put("keys", new JsonObject()).put("log", "").put("body_hash", "00")
                     .put("hash_algorithm", "sha256-64").put("body_key", "").put("body_size", 0).put("versions", "{}").put("tx", tx).encode()).append('\n');
         }

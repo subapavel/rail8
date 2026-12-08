@@ -892,7 +892,7 @@ class DeploymentsTest {
         assertFalse(timeline.isEmpty(), "fixture: the flow records its messages");
         for (Snapshot s : timeline) {
             assertEquals("shop/orders", s.flow());
-            assertEquals(Map.of("flow", "shop/orders@2.1.0", "package", "shop@1.0.0", "commit", shop.commit()), s.versions(), "snapshot " + s.stepName());
+            assertEquals(Map.of("flow", "shop/orders@2.1.0", "package", "shop@1.0.0", "commit", shop.commit()), s.versions(), "snapshot " + s.stepPath());
         }
 
         doors.partner().failNext(1, () -> new NackException("partner refused", false));   // CORE-14a: a final failure parks at once
@@ -912,7 +912,7 @@ class DeploymentsTest {
         List<Snapshot> noCommit = messages.timeline(n.id()).await();
         assertFalse(noCommit.isEmpty(), "fixture: the flow records its messages");
         for (Snapshot s : noCommit) {
-            assertEquals(Map.of("flow", "store/orders@2.1.0", "package", "store@3.0.0"), s.versions(), "without a commit there is no commit key: " + s.stepName());
+            assertEquals(Map.of("flow", "store/orders@2.1.0", "package", "store@3.0.0"), s.versions(), "without a commit there is no commit key: " + s.stepPath());
         }
     }
 

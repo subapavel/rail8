@@ -79,6 +79,7 @@ import dev.rail8.runtime.plugin.ComponentTexts;
 import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.secret.SecretStore;
 import dev.rail8.runtime.text.PhraseWire;
+import dev.rail8.runtime.text.StepChains;
 import dev.rail8.schemas.Package;
 import dev.rail8.schemas.Schemas;
 import io.vertx.core.Future;
@@ -1081,6 +1082,11 @@ public final class Deployments {
      * @param definition the definition it was built from
      */
     public record Running(DeployedFlow flow, FlowDefinition definition) {}
+
+    /** The step labels documents of {@code keys} the pool keeps, by key, read in one call; a key with none is absent. */
+    public Future<Map<StepLabels.Key, JsonObject>> stepLabels(Collection<StepLabels.Key> keys) {
+        return records.stepLabels(keys);
+    }
 
     /**
      * The flow {@code flowId} ({@code <package>/<flow>}) deployed here now, its record and its definition of one version; empty for
@@ -2442,7 +2448,8 @@ public final class Deployments {
                 Map<String, Map<String, Set<Secret.Kind>>> uses = uses(now);
                 DeploymentStore.Configuration configuration = checked.configuration();
                 List<Inputs.Placed> held = exclusive(now);
-                Future<Long> saved = armedFirst(() -> pool.save(saving, uses, configuration, held, from.by(), audited), recordWait(),
+                List<StepLabels> labels = labels(now);
+                Future<Long> saved = armedFirst(() -> pool.save(saving, uses, configuration, held, labels, from.by(), audited), recordWait(),
                         "the write of the deploy record did not complete within");
                 saved.otherwiseEmpty().await();
                 List<String> changed = saved.failed() && saved.cause() instanceof SecretUsesRefused refused ? refused.problems()
@@ -2469,6 +2476,13 @@ public final class Deployments {
                 record = saving;
                 applied = saved.result();
                 paused = pool.paused();   // the inputs whose pause the deploy kept, read in its save's own transaction
+            } else if (restoring == null) {   // a deploy with no origin: its flows' labels under the empty commit, replaced
+                Future<Void> labelled = records.replaceStepLabels(labels(now));
+                labelled.otherwiseEmpty().await();
+                if (labelled.failed()) {
+                    log(System.Logger.Level.WARNING, "package '" + name + "': the labels of its steps were not written; its history shows them by number: "
+                            + reason(labelled.cause()), labelled.cause());
+                }
             }
             String previous = null;   // the directory of the last other content the package ran: none on a first deploy
             if (running != null) {
@@ -3168,7 +3182,9 @@ public final class Deployments {
      * no row), and its instance name from this node's snapshot. A connection carries its name and description (null when the
      * store holds no row), its adapter (the one its uses name, else its row's), its state in this node's environment
      * ({@code set}, {@code mocked}, {@code stopped} or {@code missing}, never a value) and the flows that can reach it, each
-     * {@code {flow: {id, title}, package: {name, title, repository}, step}} ({@code from} for the sender), a title null for a flow
+     * {@code {flow: {id, title}, package: {name, title, repository}, step, path, labels}}: the step's path ({@code from} for the
+     * sender), its labels in the flow as it runs here and, as {@code step}, their texts joined by {@code /}; for the sender or a
+     * flow not deployed here the labels are null and {@code step} is the path. A title null for a flow
      * or package not deployed here, a repository null for a package not deployed here or deployed with no repository. {@code parties} are the listed systems' parties, with {@code everyRow} every party whose removal is
      * not in force, each with its description. Parties are sorted by name; systems by their party's name, those of no party
      * last, then by name; connections by name; names by their fold, a null name last, a key settling a tie. The names of what
@@ -3189,15 +3205,20 @@ public final class Deployments {
             p.title().ifPresent(title -> packageTitles.put(p.name(), title));
             p.repository().ifPresent(repository -> repositories.put(p.name(), repository));
         });
+        Map<String, Map<String, StepConfig>> steps = new HashMap<>();   // by flow id, then path: the steps of the flows deployed here
+        deployed.values().stream().flatMap(d -> d.flows().stream()).filter(f -> f.recipe() != null)
+                .forEach(f -> f.recipe().def().steps().forEach(step -> steps.computeIfAbsent(f.id(), k -> new HashMap<>()).put(step.path(), step)));
         Map<String, JsonArray> reaching = new HashMap<>();   // by connection key: the flows that can reach it
         Map<String, String> usedAdapters = new HashMap<>();   // by connection key
         read.result().stream().sorted(Comparator.comparing(DeploymentStore.ConnectionUse::flow).thenComparing(DeploymentStore.ConnectionUse::step))
                 .filter(u -> u.connection().lastIndexOf('/') > 0).forEach(u -> {
+                    StepConfig step = steps.getOrDefault(u.flow(), Map.of()).get(u.step());
                     reaching.computeIfAbsent(u.connection(), k -> new JsonArray()).add(new JsonObject()
                             .put("flow", new JsonObject().put("id", u.flow()).put("title", flowTitles.get(u.flow())))
                             .put("package", new JsonObject().put("name", u.deployment()).put("title", packageTitles.get(u.deployment()))
                                     .put("repository", repositories.get(u.deployment())))
-                            .put("step", u.step()));
+                            .put("step", step == null ? u.step() : step.name()).put("path", u.step())
+                            .put("labels", step == null ? null : StepChains.of(step)));
                     usedAdapters.putIfAbsent(u.connection(), u.adapter());
                 });
         Map<String, JsonObject> systems = new HashMap<>();   // by key: name, description, party
@@ -3610,6 +3631,11 @@ public final class Deployments {
             }
         }
         return problems;
+    }
+
+    /** The step labels documents of {@code flows}, each under the commit it was built from, the empty one for a deploy with no origin. */
+    private static List<StepLabels> labels(List<Flow> flows) {
+        return flows.stream().filter(f -> f.recipe() != null).map(f -> StepLabels.of(f.recipe().def(), f.flow().commit().orElse(""))).toList();
     }
 
     /**

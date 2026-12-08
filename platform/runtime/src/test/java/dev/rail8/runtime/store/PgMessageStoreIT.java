@@ -78,7 +78,7 @@ class PgMessageStoreIT {
                 .setDatabase(pg.getDatabaseName()).setUser(pg.getUsername()).setPassword(pg.getPassword()).setCachePreparedStatements(true);
         pool = PgBuilder.pool().connectingTo(connect).with(new PoolOptions().setMaxSize(8)).using(vertx).build();
         Migrations.Result r = Migrations.migrate(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
-        assertEquals("49", r.schemaVersion(), "V2 adds the snapshot columns, V3 the DLQ columns, V4 the work attempts, V5 the key sequence (P1-09a), V6 bodies (P1-09h), V7 deployments (P1-09c3, D-070), V8 processed_ids (P2-02D, D-084), V9 deployment dependencies (P2-02b, D-087), V10 the retention indexes (P2-07, D-088), V11 payloads dropped (P2-07c, D-097), V12 the body journal (CORE-4c1, D-105), V13 the journal losses (CORE-4c3), V14 the node lease (P2-15a), V15 the work key index (P2-16a), V16 the audit table (FIX-141), V17 work.max_attempts (CORE-14b), V18 nodes.peer_address (CORE-5a), V19 messages.attempt (FIX-175), V20 work.stopped_at, V21 work.cancel_audit, V22 processed_ids dropped, V23 messages.log, V24 the index messages_flow_step, V25 the indexes messages_arrivals and audit_message_cancel, V26 deployments from git, V27 the pool's generation, V28 the marks of retired flows, V29 the users, sessions and login limits, V30 the named tokens and their ceiling, V31 what each node of the pool runs, V32 the devices of the login limit, V33 the secret store, V34 the store as the only source, V35 the configuration store, V36 what each node holds of the configuration, V37 the indexes of the counts by status, V38 the record of what runs per flow, V39 the stored bodies of the configuration are objects, V40 every row of the configuration is one the store reads, V41 the token of a deploy's write + V42 the exclusive right to receive on an input, V43 the rounds of an input, V44 the tag of the row a fast path took, V45 the names of the configuration's objects, V46 the phrases of failures, V47 the party in place of the partner, V48 the feed's transaction column and streams, V49 the end of what the feed shipped before a rebuild");
+        assertEquals("50", r.schemaVersion(), "V2 adds the snapshot columns, V3 the DLQ columns, V4 the work attempts, V5 the key sequence (P1-09a), V6 bodies (P1-09h), V7 deployments (P1-09c3, D-070), V8 processed_ids (P2-02D, D-084), V9 deployment dependencies (P2-02b, D-087), V10 the retention indexes (P2-07, D-088), V11 payloads dropped (P2-07c, D-097), V12 the body journal (CORE-4c1, D-105), V13 the journal losses (CORE-4c3), V14 the node lease (P2-15a), V15 the work key index (P2-16a), V16 the audit table (FIX-141), V17 work.max_attempts (CORE-14b), V18 nodes.peer_address (CORE-5a), V19 messages.attempt (FIX-175), V20 work.stopped_at, V21 work.cancel_audit, V22 processed_ids dropped, V23 messages.log, V24 the index messages_flow_step, V25 the indexes messages_arrivals and audit_message_cancel, V26 deployments from git, V27 the pool's generation, V28 the marks of retired flows, V29 the users, sessions and login limits, V30 the named tokens and their ceiling, V31 what each node of the pool runs, V32 the devices of the login limit, V33 the secret store, V34 the store as the only source, V35 the configuration store, V36 what each node holds of the configuration, V37 the indexes of the counts by status, V38 the record of what runs per flow, V39 the stored bodies of the configuration are objects, V40 every row of the configuration is one the store reads, V41 the token of a deploy's write + V42 the exclusive right to receive on an input, V43 the rounds of an input, V44 the tag of the row a fast path took, V45 the names of the configuration's objects, V46 the phrases of failures, V47 the party in place of the partner, V48 the feed's transaction column and streams, V49 the end of what the feed shipped before a rebuild, V50 the step paths and their labels");
     }
 
     @AfterAll
@@ -130,7 +130,7 @@ class PgMessageStoreIT {
             "cause", Map.of("namespace", "component", "code", "auth", "template", "auth failed", "values", Map.of(), "refs", Map.of()));
 
     static Snapshot phrased(Snapshot s, Map<String, Object> phrase) {
-        return new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
+        return new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
                 s.cpuNanos(), s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions(), s.log(), phrase);
     }
 
@@ -187,7 +187,7 @@ class PgMessageStoreIT {
                 new StepLog.Line(Instant.parse("2026-01-01T00:00:01.123456789Z"), System.Logger.Level.INFO, "partner.client", "signed 18 bytes for Zürich", Optional.empty()),
                 new StepLog.Line(Instant.parse("2026-01-01T00:00:01.2Z"), System.Logger.Level.WARNING, "partner.client", "the partner said \"no\"",
                         Optional.of("java.lang.IllegalStateException: 503 from partner"))), 3);
-        store.record(new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
+        store.record(new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
                 s.cpuNanos(), s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions(), log)).await();
         store.record(snap("m-log", 0, "ingress", Snapshot.Outcome.OK, Optional.empty(), Keys.empty(), Optional.empty())).await();
         List<Snapshot> t = store.timeline("m-log").await();
@@ -222,14 +222,14 @@ class PgMessageStoreIT {
 
     /** {@code s} as a rerun's row: its props carry {@link Envelope#ATTEMPT} {@code attempt} and its body key the attempt's suffix (Envelope#nextKey). */
     static Snapshot withAttempt(Snapshot s, int attempt) {
-        return new Snapshot(s.messageId(), s.flow(), s.step(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(), s.headers(),
+        return new Snapshot(s.messageId(), s.flow(), s.step(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(), s.headers(),
                 s.props().with(Envelope.ATTEMPT, attempt), s.keys(), s.bodyHash(), s.bodySize(),
                 s.bodyKey().map(k -> new BlobKey(k.messageId(), k.step(), k.part() + "~" + attempt)), s.versions());
     }
 
     /** Each row as {@code "<attempt> <step> <name>"}. */
     static List<String> rows(List<Snapshot> timeline) {
-        return timeline.stream().map(s -> s.attempt() + " " + s.step() + " " + s.stepName()).toList();
+        return timeline.stream().map(s -> s.attempt() + " " + s.step() + " " + s.stepPath()).toList();
     }
 
     /**
@@ -286,7 +286,7 @@ class PgMessageStoreIT {
      */
     @Test
     void aStoredRowReadsWithItsColumnsAttemptWhateverItsPropsSay() {
-        String insert = "insert into messages(id, step, flow, step_name, outcome, props, body_hash, body_size, attempt) values ('m-x', $1, 'invoice-sync', $2, 'ok', $3::jsonb, "
+        String insert = "insert into messages(id, step, flow, step_path, outcome, props, body_hash, body_size, attempt) values ('m-x', $1, 'invoice-sync', $2, 'ok', $3::jsonb, "
                 + "'\\x0000000000000001'::bytea, 1, $4)";
         pool.preparedQuery(insert).execute(Tuple.of(1, "props-x", new io.vertx.core.json.JsonObject().put("attempt", "x"), 2)).await();
         pool.preparedQuery(insert).execute(Tuple.of(2, "props-5", new io.vertx.core.json.JsonObject().put("attempt", 5), 1)).await();

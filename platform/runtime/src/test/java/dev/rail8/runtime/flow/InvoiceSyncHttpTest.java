@@ -272,7 +272,7 @@ class InvoiceSyncHttpTest {
                 .map(MessageStore.Found::id).toList();
         assertEquals(1, ids.size(), "the message is on record by its business key");
         List<Snapshot> t = within(store.timeline(ids.get(0)), "the timeline read");
-        assertEquals(List.of("ingress", "validate", "extractKey", "route", "toPartner", "partner"), t.stream().map(Snapshot::stepName).toList());
+        assertEquals(List.of("", "a00001", "a00002", "a00003", "a00004", "a00005"), t.stream().map(Snapshot::stepPath).toList());
         assertEquals("r-42", t.get(0).headers().get("x-request-id"), "what arrived is what was recorded");
         assertEquals("200", String.valueOf(t.get(5).props().asMap().get("http.status")), "the partner's status on the reply snapshot");
     }
@@ -283,7 +283,7 @@ class InvoiceSyncHttpTest {
         assertEquals(422, a.status(), "an invalid input is the sender's fault, by kind");
         assertEquals("the message is invalid", a.body(), "the caller learns the kind of fault, not the flow's steps");
         List<Snapshot> t = within(store.timeline(a.messageId()), "the timeline read");
-        assertEquals("validate", t.getLast().stepName(), "the history of the message the answer names: " + t);
+        assertEquals("a00001", t.getLast().stepPath(), "the history of the message the answer names: " + t);
         assertTrue(t.getLast().error().orElse("").contains("validation failed at step 'validate'"), "the detail is in the history: " + t.getLast().error());
         assertEquals(List.of(), partnerSaw);
     }
@@ -311,7 +311,7 @@ class InvoiceSyncHttpTest {
         }
         for (Snapshot s : t) {
             for (String name : s.headers().asMap().keySet()) {
-                assertFalse(HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(Locale.ROOT)), "step " + s.stepName() + " records the header " + name);
+                assertFalse(HttpIngress.PROOF_HEADERS.contains(name.toLowerCase(Locale.ROOT)), "step " + s.stepPath() + " records the header " + name);
             }
         }
         assertTrue(partnerHeaders.contains("x-request-id: r-42"), "the flow forwards what it names: " + partnerHeaders);

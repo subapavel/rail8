@@ -83,7 +83,7 @@ class FeedClickHouseIT {
         database = "feed_" + cases.incrementAndGet();
         query("default", USER, PASSWORD, "create database " + database);
         target = target(USER, PASSWORD);
-        target.apply(Feed.statements("V1__history.sql")).await();
+        for (String file : Feed.SCHEMA) target.apply(Feed.statements(file)).await();
     }
 
     @AfterEach
@@ -128,13 +128,16 @@ class FeedClickHouseIT {
     /** When every row of {@link #rows} arrived: a row sent again carries the same arrival, as one read again from Postgres does. */
     static final String ARRIVED = Instant.now().toString();
 
+    /** How many mutations of the rows the database holds: the schema's rename of a column is listed as one too, and is not counted. */
+    static final String MUTATIONS = "select count() from system.mutations where database = currentDatabase() and command not ilike '%rename column%'";
+
     /** {@code n} rows of message_rows for messages {@code prefix-1} … as JSONEachRow, each an arrival row, arrived at {@link #ARRIVED}. */
     static Buffer rows(String prefix, int n) {
         StringBuilder b = new StringBuilder();
         String now = ARRIVED;
         for (int i = 1; i <= n; i++) {
             b.append("{\"id\":\"").append(prefix).append('-').append(i).append("\",\"step\":0,\"attempt\":1,\"arrived_at\":\"").append(now)
-                    .append("\",\"flow\":\"f\",\"step_name\":\"ingress\",\"outcome\":\"ok\",\"error\":\"\",\"started_at\":\"").append(now)
+                    .append("\",\"flow\":\"f\",\"step_path\":\"\",\"outcome\":\"ok\",\"error\":\"\",\"started_at\":\"").append(now)
                     .append("\",\"wall_ns\":0,\"cpu_ns\":0,\"headers\":\"{}\",\"props\":\"{}\",\"keys\":{},\"log\":\"\",\"body_hash\":\"00\",")
                     .append("\"hash_algorithm\":\"sha256-64\",\"body_key\":\"\",\"body_size\":0,\"versions\":\"{}\",\"tx\":").append(i).append("}\n");
         }
@@ -208,10 +211,10 @@ class FeedClickHouseIT {
         for (String table : List.of("message_rows", "message_arrivals", "message_attempts")) {
             assertEquals("1,2,3,4,5,6", query("select arrayStringConcat(groupArray(toString(tx)), ',') from (select tx from " + table + " order by tx)"), table);
         }
-        long submitted = count("select count() from system.mutations where database = currentDatabase()");
+        long submitted = count(MUTATIONS);
         assertEquals(3, submitted, "one mutation a table");
         target.apply(undo).await();
-        assertEquals(submitted, count("select count() from system.mutations where database = currentDatabase()"), "nothing matches: none is submitted again");
+        assertEquals(submitted, count(MUTATIONS), "nothing matches: none is submitted again");
     }
 
     /**

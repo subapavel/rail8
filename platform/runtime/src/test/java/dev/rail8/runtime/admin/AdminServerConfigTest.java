@@ -151,7 +151,7 @@ class AdminServerConfigTest extends AdminAccessFixture {
         Map<String, Object> phrase = Phrases.recorded(Stamps.stamp(new NackException(Phrase.of("refused", "{connection} and {other} refused in {system} for {flow}",
                 "connection", dev.rail8.api.text.Ref.connection("erp/rest-api"), "other", dev.rail8.api.text.Ref.connection("crm/api"),
                 "system", dev.rail8.api.text.Ref.system("erp"), "flow", dev.rail8.api.text.Ref.flow("shop/orders")), false), "web"));
-        messages.record(new Snapshot(failed.messageId(), failed.flow(), failed.step(), failed.attempt(), failed.stepName(), Snapshot.Outcome.FAILED,
+        messages.record(new Snapshot(failed.messageId(), failed.flow(), failed.step(), failed.attempt(), failed.stepPath(), Snapshot.Outcome.FAILED,
                 Optional.of("refused"), failed.startedAt(), failed.wallNanos(), failed.cpuNanos(), failed.headers(), failed.props(), failed.keys(), failed.bodyHash(),
                 failed.bodySize(), failed.bodyKey(), failed.versions(), failed.log(), phrase)).await();
         String operator = changed("ops", person(root, "ops", "operator"));

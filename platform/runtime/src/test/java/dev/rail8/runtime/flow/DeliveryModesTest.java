@@ -259,8 +259,8 @@ class DeliveryModesTest {
         return send(body, Map.of("content-type", "application/xml")).await();
     }
 
-    List<String> stepNames(String messageId) {
-        return store.timeline(messageId).await().stream().map(Snapshot::stepName).toList();
+    List<String> stepPaths(String messageId) {
+        return store.timeline(messageId).await().stream().map(Snapshot::stepPath).toList();
     }
 
     static void assertTextPlain(Answer a) {
@@ -392,7 +392,7 @@ class DeliveryModesTest {
         assertEquals(id, got.get(0).id());
         assertEquals(ORDER.toString(), got.get(0).body().whole().toString(), "the body rebuilt from the store by its key");
         assertEquals(0, queue.size(), "the item is completed");
-        assertEquals(List.of("ingress", "partner"), stepNames(id));
+        assertEquals(List.of("", "b00101"), stepPaths(id));
     }
 
     /** A send the partner refuses as invalid: a {@link Fault} of kind {@code INVALID}, the same message refused again however often. */
@@ -502,7 +502,7 @@ class DeliveryModesTest {
         started.remove(consumer);   // stopped here; the teardown does not stop it twice
         assertEquals(1, partner.sent().size(), "the cancelled message ran once, nothing after it");
         List<Snapshot> timeline = store.timeline(id).await();
-        assertEquals(List.of("ingress", "partner"), timeline.stream().map(Snapshot::stepName).toList());
+        assertEquals(List.of("", "b00101"), timeline.stream().map(Snapshot::stepPath).toList());
         assertEquals(Snapshot.Outcome.FAILED, timeline.get(1).outcome(), "the cancelled step is visible in the record: " + timeline.get(1));
     }
 

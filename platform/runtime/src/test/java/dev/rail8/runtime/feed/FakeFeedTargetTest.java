@@ -12,7 +12,7 @@ class FakeFeedTargetTest extends FeedTargetContract {
     @Override FeedTarget target() {
         if (target == null) {
             target = new FakeFeedTarget();
-            target.apply(Feed.statements("V1__history.sql")).await();
+            for (String file : Feed.SCHEMA) target.apply(Feed.statements(file)).await();
         }
         return target;
     }

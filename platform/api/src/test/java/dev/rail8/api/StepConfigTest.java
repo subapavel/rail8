@@ -47,7 +47,8 @@ class StepConfigTest {
                 new Label(Optional.empty(), "xslt", Optional.empty())), false, Map.of());
         assertEquals("Enrich customer/lookup/xslt", inner.name());
         assertEquals("m8q1ab/c2d3e4/q81mzc", inner.path());
-        assertEquals("step 'Enrich customer/lookup/xslt' (step 4, xslt)", inner.toString());
+        assertEquals("Enrich customer › lookup › xslt", inner.label(), "people read the chain with › between its labels");
+        assertEquals("step 'Enrich customer › lookup › xslt' (step 4, xslt)", inner.toString(), "a failure text names the step by its labels");
     }
 
     @Test

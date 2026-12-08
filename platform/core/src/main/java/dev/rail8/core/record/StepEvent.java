@@ -17,7 +17,7 @@ import java.util.Objects;
  * only when it samples CPU time ({@code RAIL8_CPU_SAMPLING}), so a recording on a node without sampling sees none. Such a flow commits one per step a message runs, on the message's thread, from the step's stage
  * being entered until it returns or throws — so it spans the rest of the pipeline (the events of one message nest, the innermost
  * is the step running) and the step's retry, numbering, recording and parking wrappers. It carries the flow, the step's number and
- * its name, never a message id. Disabled unless a recording enables it: the node's CPU sampler does, a {@code default} or
+ * its path, never a message id. Disabled unless a recording enables it: the node's CPU sampler does, a {@code default} or
  * {@code profile} recording does not. This class only defines and commits the event; {@link StepCpu} matches the events to
  * CPU-time samples.
  *
@@ -40,8 +40,8 @@ public final class StepEvent extends Event {
     @Label("Step")
     private int step;
 
-    @Label("Name")
-    private String name;
+    @Label("Path")
+    private String path;
 
     private StepEvent() {}
 
@@ -53,7 +53,7 @@ public final class StepEvent extends Event {
         Objects.requireNonNull(stage, "stage");
         Objects.requireNonNull(flow, "flow");
         int index = step.index();
-        String name = step.name();
+        String path = step.path();
         return (e, rest) -> {
             StepEvent event = new StepEvent();
             event.begin();
@@ -63,7 +63,7 @@ public final class StepEvent extends Event {
                 if (event.shouldCommit()) {
                     event.flow = flow;
                     event.step = index;
-                    event.name = name;
+                    event.path = path;
                     event.commit();
                 }
             }

@@ -111,9 +111,9 @@ class FlowBuilderTest {
         FlowBuilder builder = new FlowBuilder(rt.runtime(), List.of(factory("mark", s -> Stage.of(e -> e.withHeader("seen-" + s.name(), "step " + e.step())))), List.of(),
                 Map.of("partner", new EndpointConfig("partner", URI.create("echo://partner"), Map.of())));
         Map<String, Object> doc = new java.util.HashMap<>(flow(List.of(
-                Map.of("type", "mark", "id", "a00001", "name", "a"),
-                Map.of("type", "mark", "id", "a00002", "name", "b"),
-                Map.of("type", "to", "id", "a00003", "name", "send", "endpoint", "partner"))));
+                Map.of("type", "mark", "id", TestIds.named("a"), "name", "a"),
+                Map.of("type", "mark", "id", TestIds.named("b"), "name", "b"),
+                Map.of("type", "to", "id", TestIds.named("send"), "name", "send", "endpoint", "partner"))));
         doc.put("forwardHeaders", List.of("seen-a", "seen-b"));   // D-049 (e): a producer gets only the listed headers, whatever set them
         FlowDefinition def = FlowDefinition.from(doc);
         Pipeline p = builder.build(def, NO_FILES);
@@ -133,13 +133,13 @@ class FlowBuilderTest {
         FlowBuilder builder = new FlowBuilder(rt.runtime(), List.of(), List.of(), Map.of("partner", new EndpointConfig("partner", URI.create("echo://partner"), Map.of()),
                 "ftp", new EndpointConfig("ftp", URI.create("sftp://host"), Map.of())));
         IllegalArgumentException unknownType = assertThrows(IllegalArgumentException.class,
-                () -> builder.build(FlowDefinition.from(flow(List.of(Map.of("type", "xlst", "id", "a00004", "name", "map")))), NO_FILES));
+                () -> builder.build(FlowDefinition.from(flow(List.of(Map.of("type", "xlst", "id", TestIds.named("map"), "name", "map")))), NO_FILES));
         assertTrue(unknownType.getMessage().contains("xlst") && unknownType.getMessage().contains("map"), unknownType.getMessage());
         IllegalArgumentException unknownEndpoint = assertThrows(IllegalArgumentException.class,
-                () -> builder.build(FlowDefinition.from(flow(List.of(Map.of("type", "to", "id", "a00005", "name", "send", "endpoint", "nowhere")))), NO_FILES));
+                () -> builder.build(FlowDefinition.from(flow(List.of(Map.of("type", "to", "id", TestIds.named("send"), "name", "send", "endpoint", "nowhere")))), NO_FILES));
         assertTrue(unknownEndpoint.getMessage().contains("nowhere") && unknownEndpoint.getMessage().contains("send"), unknownEndpoint.getMessage());
         IllegalArgumentException unknownScheme = assertThrows(IllegalArgumentException.class,
-                () -> builder.build(FlowDefinition.from(flow(List.of(Map.of("type", "to", "id", "a00006", "name", "send", "endpoint", "ftp")))), NO_FILES));
+                () -> builder.build(FlowDefinition.from(flow(List.of(Map.of("type", "to", "id", TestIds.named("send"), "name", "send", "endpoint", "ftp")))), NO_FILES));
         assertTrue(unknownScheme.getMessage().contains("sftp"), unknownScheme.getMessage());
     }
 
@@ -152,7 +152,7 @@ class FlowBuilderTest {
         EchoComponent echo = new EchoComponent();
         rt.withComponent(echo);
         FlowBuilder builder = new FlowBuilder(rt.runtime(), List.of(), List.of(), Map.of("partner", new EndpointConfig("partner", URI.create("echo://partner"), Map.of())));
-        Map<String, Object> doc = new java.util.HashMap<>(flow(List.of(Map.of("type", "to", "id", "a00007", "name", "send", "endpoint", "partner"))));
+        Map<String, Object> doc = new java.util.HashMap<>(flow(List.of(Map.of("type", "to", "id", TestIds.named("send"), "name", "send", "endpoint", "partner"))));
         doc.put("delivery", Map.of("mode", "exactly-once"));
         FlowDefinition def = FlowDefinition.from(doc);
         assertEquals("exactly-once", def.deliveryMode(), "fixture: the definition carries the mode as written");
@@ -170,13 +170,13 @@ class FlowBuilderTest {
         FlowBuilder builder = new FlowBuilder(rt.runtime(), List.of(
                 factory("flaky", s -> Stage.of(e -> { if (flakyCalls.incrementAndGet() < 2) throw new IllegalStateException("once"); return e; })),
                 factory("plain", s -> Stage.of(e -> { plainCalls.incrementAndGet(); throw new IllegalStateException("always"); }))), List.of(), Map.of());
-        Pipeline retried = builder.build(FlowDefinition.from(flow(List.of(Map.of("type", "flaky", "id", "a00008", "name", "io", "retryable", true)))), NO_FILES);
+        Pipeline retried = builder.build(FlowDefinition.from(flow(List.of(Map.of("type", "flaky", "id", TestIds.named("io"), "name", "io", "retryable", true)))), NO_FILES);
         Envelope in = rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"));
         Thread t = Thread.ofVirtual().start(() -> retried.apply(in));
         // the run's time limit is pending throughout: a second task is the retry's wait, the earlier of the two
         while (t.isAlive()) { if (rt.timer().pending() > 1) rt.clock().advance(rt.timer().nextDelay()); Thread.onSpinWait(); Thread.yield(); }
         assertEquals(2, flakyCalls.get(), "failed once, retried once, succeeded");
-        Pipeline plain = builder.build(FlowDefinition.from(flow(List.of(Map.of("type", "plain", "id", "a00009", "name", "cpu")))), NO_FILES);
+        Pipeline plain = builder.build(FlowDefinition.from(flow(List.of(Map.of("type", "plain", "id", TestIds.named("cpu"), "name", "cpu")))), NO_FILES);
         assertThrows(IllegalStateException.class, () -> plain.apply(in));
         assertEquals(1, plainCalls.get(), "not retryable: one call, the failure surfaces");
     }
@@ -192,12 +192,12 @@ class FlowBuilderTest {
         FlowBuilder b2 = new FlowBuilder(rt.runtime(), List.of(factory("choose", s -> Stage.of(e -> e.withHeader("choice", (String) s.config().get("value")))), toProp), List.of(),
                 Map.of("dom", new EndpointConfig("dom", URI.create("echo://dom"), Map.of()), "for", new EndpointConfig("for", URI.create("echo://for"), Map.of())));
         Pipeline p = b2.build(FlowDefinition.from(flow(List.of(
-                Map.of("type", "choose", "id", "a00010", "name", "c", "value", "foreign"), Map.of("type", "to-prop", "id", "a00011", "name", "p"),
-                Map.of("type", "to", "id", "a00012", "name", "send", "byProp", "PARTNER", "endpoints", Map.of("domestic", "dom", "foreign", "for"))))), NO_FILES);
+                Map.of("type", "choose", "id", TestIds.named("c"), "name", "c", "value", "foreign"), Map.of("type", "to-prop", "id", TestIds.named("p"), "name", "p"),
+                Map.of("type", "to", "id", TestIds.named("send"), "name", "send", "byProp", "PARTNER", "endpoints", Map.of("domestic", "dom", "foreign", "for"))))), NO_FILES);
         assertEquals("for", p.apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"))).header("replied-by").orElseThrow());
         Pipeline bad = b2.build(FlowDefinition.from(flow(List.of(
-                Map.of("type", "choose", "id", "a00013", "name", "c", "value", "martian"), Map.of("type", "to-prop", "id", "a00014", "name", "p"),
-                Map.of("type", "to", "id", "a00015", "name", "send", "byProp", "PARTNER", "endpoints", Map.of("domestic", "dom"))))), NO_FILES);
+                Map.of("type", "choose", "id", TestIds.named("c"), "name", "c", "value", "martian"), Map.of("type", "to-prop", "id", TestIds.named("p"), "name", "p"),
+                Map.of("type", "to", "id", TestIds.named("send"), "name", "send", "byProp", "PARTNER", "endpoints", Map.of("domestic", "dom"))))), NO_FILES);
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> bad.apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"))));
         assertTrue(e.getMessage().contains("martian"), e.getMessage());
         // Map.of has no fixed iteration order: the first build resolved both endpoints (in either order), the second only 'dom'
@@ -219,8 +219,8 @@ class FlowBuilderTest {
                 Map.of("dom", new EndpointConfig("dom", URI.create("echo://dom"), Map.of("path", "/orders", "maxBodyBytes", 100, "host", "a")),
                         "for", new EndpointConfig("for", URI.create("echo://for"), Map.of("host", "b"))));
         Pipeline p = builder.build(FlowDefinition.from(flow(List.of(
-                Map.of("type", "choose", "id", "a00016", "name", "c"), Map.of("type", "to-prop", "id", "a00017", "name", "p"),
-                Map.of("type", "to", "id", "a00018", "name", "send", "byProp", "PARTNER", "endpoints", Map.of("domestic", "dom", "foreign", "for"))))), NO_FILES);
+                Map.of("type", "choose", "id", TestIds.named("c"), "name", "c"), Map.of("type", "to-prop", "id", TestIds.named("p"), "name", "p"),
+                Map.of("type", "to", "id", TestIds.named("send"), "name", "send", "byProp", "PARTNER", "endpoints", Map.of("domestic", "dom", "foreign", "for"))))), NO_FILES);
         assertEquals(2, echo.producers.size(), "one producer per choice, built at build time");
         assertEquals(java.util.Set.of("dom", "for"), java.util.Set.copyOf(echo.producersBuilt), "each built for the connection of its own endpoint");
 
@@ -238,7 +238,7 @@ class FlowBuilderTest {
     static final Duration LEASE = Duration.ofSeconds(30);
 
     static Map<String, Object> versionedFlow(String mode) {
-        Map<String, Object> doc = new java.util.HashMap<>(flow(List.of(Map.of("type", "mark", "id", "a00019", "name", "a"), Map.of("type", "partner", "id", "a00020", "name", "p"))));
+        Map<String, Object> doc = new java.util.HashMap<>(flow(List.of(Map.of("type", "mark", "id", TestIds.named("a"), "name", "a"), Map.of("type", "partner", "id", TestIds.named("p"), "name", "p"))));
         doc.put("delivery", Map.of("mode", mode));
         doc.put("limits", Map.of("maxBodyBytes", 4096, "maxInFlight", 4));
         return doc;
@@ -249,7 +249,7 @@ class FlowBuilderTest {
     }
 
     static void assertVersions(List<Snapshot> timeline, String what) {
-        for (Snapshot s : timeline) assertEquals(MERGED, s.versions(), what + ", snapshot of step " + s.step() + " (" + s.stepName() + ")");
+        for (Snapshot s : timeline) assertEquals(MERGED, s.versions(), what + ", snapshot of step " + s.step() + " (" + TestIds.names(s) + ")");
     }
 
     /**
@@ -282,7 +282,7 @@ class FlowBuilderTest {
         Envelope failing = rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"));
         assertThrows(ParkedException.class, () -> b.build(atLeastOnce, NO_FILES).apply(failing));
         Parked parkedByStep = dlq.get(failing.id()).await().orElseThrow(() -> new AssertionError("fixture: the failing step was parked"));
-        assertEquals("p", parkedByStep.stepName());
+        assertEquals("p", TestIds.names(parkedByStep));
         assertEquals(MERGED, parkedByStep.versions(), "the DLQ row of a failed step");
         assertVersions(store.timeline(failing.id()).await(), "parked message");
 
@@ -342,7 +342,7 @@ class FlowBuilderTest {
     };
 
     static FlowDefinition reading(String mode) {
-        Map<String, Object> doc = new java.util.HashMap<>(flow(List.of(Map.of("type", "reads", "id", "a00021", "name", "r", "file", "main.xsl", "include", "sub/lib.xsl"))));
+        Map<String, Object> doc = new java.util.HashMap<>(flow(List.of(Map.of("type", "reads", "id", TestIds.named("r"), "name", "r", "file", "main.xsl", "include", "sub/lib.xsl"))));
         doc.put("delivery", Map.of("mode", mode));
         return FlowDefinition.from(doc);
     }
@@ -391,7 +391,7 @@ class FlowBuilderTest {
     }
 
     static FlowDefinition probing(String mode, String file) {
-        Map<String, Object> doc = new java.util.HashMap<>(flow(List.of(Map.of("type", "probe-deps", "id", "a00022", "name", "p", "file", file))));
+        Map<String, Object> doc = new java.util.HashMap<>(flow(List.of(Map.of("type", "probe-deps", "id", TestIds.named("p"), "name", "p", "file", file))));
         doc.put("delivery", Map.of("mode", mode));
         return FlowDefinition.from(doc);
     }

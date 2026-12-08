@@ -129,7 +129,7 @@ class FlowBuilderStepEventTest {
     }
 
     static Map<String, Object> step(String type, String name) {
-        return Map.of("type", type, "id", TestIds.next(), "name", name);
+        return Map.of("type", type, "id", TestIds.named(name), "name", name);
     }
 
     static FlowDefinition flow(String id, String mode, List<Map<String, Object>> steps) {
@@ -211,11 +211,11 @@ class FlowBuilderStepEventTest {
 
     /** {@code (step, name)} of each event, in order. */
     static List<String> stepsOf(List<RecordedEvent> events) {
-        return events.stream().map(e -> e.getInt("step") + " " + e.getString("name")).toList();
+        return events.stream().map(e -> e.getInt("step") + " " + TestIds.names(e.getString("path"))).toList();
     }
 
     static String shown(RecordedEvent e) {
-        String what = e.getEventType().getName().equals(STEP_EVENT) ? "step " + e.getInt("step") + " " + e.getString("name") : "probe " + e.getString("label");
+        String what = e.getEventType().getName().equals(STEP_EVENT) ? "step " + e.getInt("step") + " " + TestIds.names(e.getString("path")) : "probe " + e.getString("label");
         return what + " [" + e.getStartTime() + ", " + e.getEndTime() + "]";
     }
 
@@ -257,8 +257,8 @@ class FlowBuilderStepEventTest {
         EventType type = events.get(0).getEventType();
         Map<String, String> fields = type.getFields().stream().filter(f -> !STANDARD_FIELDS.contains(f.getName()))
                 .collect(Collectors.toMap(ValueDescriptor::getName, ValueDescriptor::getTypeName));
-        assertEquals(Map.of("flow", "java.lang.String", "step", "int", "name", "java.lang.String"), fields,
-                "the event carries flow, step and name and nothing else — no message id");
+        assertEquals(Map.of("flow", "java.lang.String", "step", "int", "path", "java.lang.String"), fields,
+                "the event carries flow, step and path and nothing else — no message id");
         assertEquals(List.of("Rail8"), type.getCategoryNames());
     }
 

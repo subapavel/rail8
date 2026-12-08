@@ -69,9 +69,9 @@ class FlowWorkerLateSettleTest {
     static final Duration RETRY = Duration.ofMinutes(1);
     static final String NODE = "n-a";
     /** Fails, retryable, on a message's first run; a rerun passes. */
-    static final Map<String, Object> FAIL_FIRST = Map.of("type", "fail-first", "id", TestIds.next());
+    static final Map<String, Object> FAIL_FIRST = Map.of("type", "fail-first", "id", TestIds.named("fail-first"));
     /** Fails for good on every run. */
-    static final Map<String, Object> REFUSE = Map.of("type", "refuse", "id", TestIds.next());
+    static final Map<String, Object> REFUSE = Map.of("type", "refuse", "id", TestIds.named("refuse"));
     static final Actor BOB = new Actor("bob", OptionalLong.empty(), "local", Optional.empty(), "::1");
 
     final FakeRuntime rt = FakeRuntime.create();

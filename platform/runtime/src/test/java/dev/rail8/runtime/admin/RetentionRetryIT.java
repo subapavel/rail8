@@ -97,8 +97,8 @@ class RetentionRetryIT {
         // Wait for each message's exact, final rows — the delivery's ingress and the one step's run (OK for K, FAILED for X) — not
         // for "at least two": a late row written after the ageing below would be young, and X would then be kept for its age
         // rather than for its DLQ row. Every row of both is aged before the run; after it, X still holds exactly these rows.
-        List<String> kFinal = List.of("ingress OK", "probe OK");
-        List<String> xFinal = List.of("ingress OK", "probe FAILED");
+        List<String> kFinal = List.of("0 OK", "1 a00001 OK");
+        List<String> xFinal = List.of("0 OK", "1 a00001 FAILED");
         AdminPgFixture.until(() -> rowsOf(k).equals(kFinal) && rowsOf(x).equals(xFinal),
                 "fixture: the final rows of " + k + " " + kFinal + " and " + x + " " + xFinal + " are written");
         assertEquals(1, node.count("select count(*) from body_refs where message_id = $1 and step = 0 and part = 'body'", x), "fixture: X's ingress body is kept: its ref");
@@ -150,6 +150,6 @@ class RetentionRetryIT {
 
     /** {@code id}'s rows in the store as {@code "<step name> <outcome>"}, in step order. */
     List<String> rowsOf(String id) {
-        return node.messages.timeline(id).await().stream().map(s -> s.stepName() + " " + s.outcome()).toList();
+        return node.messages.timeline(id).await().stream().map(s -> (s.step() + " " + s.stepPath()).strip() + " " + s.outcome()).toList();
     }
 }

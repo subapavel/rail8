@@ -210,7 +210,7 @@ final class Oracle {
             }
             if (!s.calls.isEmpty()) {
                 count(Check.SNAPSHOT_PER_STEP, 1);
-                String got = records.recorded(s.id).stream().map(x -> x.step() + ":" + x.stepName() + ":" + x.outcome())
+                String got = records.recorded(s.id).stream().map(x -> x.step() + ":" + x.stepPath() + ":" + x.outcome())
                         .collect(Collectors.joining(","));
                 String expected = timeline(s);
                 if (!got.equals(expected)) fail(Check.SNAPSHOT_PER_STEP, s.id + ": expected " + expected + ", was " + got);
@@ -239,11 +239,11 @@ final class Oracle {
     }
 
     /**
-     * The timeline a message that ran leaves, its first run's, as the store keeps it: a snapshot per step, the last FAILED when
-     * no call of that run delivered — as none of a message did that the operator later retried.
+     * The timeline a message that ran leaves, its first run's, as the store keeps it: a snapshot per step, by its number and path,
+     * the last FAILED when no call of that run delivered — as none of a message did that the operator later retried.
      */
     private String timeline(Send s) {
-        String steps = SimRun.SYNC.equals(s.flow) ? "0:ingress:OK,1:transform:OK,2:partner:" : "0:ingress:OK,1:key:OK,2:transform:OK,3:partner:";
+        String steps = SimRun.SYNC.equals(s.flow) ? "0::OK,1:a00001:OK,2:a00004:" : "0::OK,1:a00003:OK,2:a00002:OK,3:a00004:";
         return steps + (s.retried == 0 && s.calls.contains(true) ? "OK" : "FAILED");
     }
 

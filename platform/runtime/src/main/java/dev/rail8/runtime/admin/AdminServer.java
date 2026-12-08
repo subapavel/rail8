@@ -49,6 +49,7 @@ import dev.rail8.runtime.deploy.DeployedPackage;
 import dev.rail8.runtime.deploy.DeploymentRecord;
 import dev.rail8.runtime.deploy.DeploymentStore;
 import dev.rail8.runtime.deploy.Deployments;
+import dev.rail8.runtime.deploy.StepLabels;
 import dev.rail8.runtime.deploy.UndeployResult;
 import dev.rail8.runtime.config.Change;
 import dev.rail8.runtime.config.ConfigRefusal;
@@ -68,6 +69,7 @@ import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.store.PgMessageList;
 import dev.rail8.runtime.store.StepLogJson;
 import dev.rail8.runtime.text.PhraseWire;
+import dev.rail8.runtime.text.StepChains;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
@@ -329,6 +331,12 @@ public final class AdminServer {
 
     /** How long before its {@code notAfter} the listener's certificate is named in the {@code notices} of {@code /health}. */
     static final Duration CERTIFICATE_NOTICE = Duration.ofDays(14);
+
+    /**
+     * The interim {@code name} of the arrival, step 0, which has no labels: what the UI reads until it reads {@code path} and
+     * {@code labels}.
+     */
+    static final String ARRIVAL_NAME = "ingress";
 
     /** The header a caller of the bridge declares its name in, for the audit row; and its length at most. */
     static final String ACTOR = "X-Rail8-Actor";
@@ -1320,7 +1328,8 @@ public final class AdminServer {
         Function<String, @Nullable Forms> forms = forms();
         JsonObject names = new JsonObject();
         JsonArray steps = new JsonArray();
-        for (Snapshot s : timeline) steps.add(step(s, forms, names));
+        Map<StepLabels.Key, JsonObject> labels = stepLabels(timeline.stream().map(s -> labelsKey(s.flow(), s.versions())).collect(Collectors.toSet()));
+        for (Snapshot s : timeline) steps.add(step(s, forms, names, labels));
         String flow = timeline.getFirst().flow();
         boolean child = timeline.stream().anyMatch(s -> s.props().get(Split.PARENT_ID).isPresent());
         Optional<Deployments.Running> running = deployments.flatMap(d -> d.running(flow));
@@ -1379,9 +1388,9 @@ public final class AdminServer {
         FlowDefinition def = running.definition();
         RecordingPolicy flowRecording = def.recording();
         RecordingPolicy arrival = "at-least-once".equals(f.delivery()) ? RecordingPolicy.DEFAULT : flowRecording;
-        JsonArray steps = new JsonArray().add(new JsonObject().put("step", 0).put("name", Recorder.INGRESS).put("recording", recording(arrival)));
+        JsonArray steps = new JsonArray().add(labelled(new JsonObject().put("step", 0), Recorder.INGRESS, null, ARRIVAL_NAME).put("recording", recording(arrival)));
         for (StepConfig step : def.steps()) {
-            steps.add(new JsonObject().put("step", step.index()).put("name", step.name())
+            steps.add(labelled(new JsonObject().put("step", step.index()), step.path(), StepChains.of(step), step.name())
                     .put("recording", recording(RecordingPolicy.from(step.config().get("recording"), flowRecording))));
         }
         String version = f.pkg() + "@" + f.packageVersion();
@@ -1549,9 +1558,32 @@ public final class AdminServer {
     private Reply dlq(RoutingContext ctx) {
         Function<String, @Nullable Forms> forms = forms();
         JsonObject names = new JsonObject();
-        JsonObject page = page(refusable(() -> dlq.list(after(ctx), limit(ctx)).await()), p -> parked(p, forms, names));
+        Page<Parked> rows = refusable(() -> dlq.list(after(ctx), limit(ctx)).await());
+        Map<StepLabels.Key, JsonObject> labels = stepLabels(rows.items().stream().map(p -> labelsKey(p.flow(), p.versions())).collect(Collectors.toSet()));
+        JsonObject page = page(rows, p -> parked(p, forms, names, labels));
         ObjectNames.name(names, labels(), titles());
         return Json.of(200, page.put("names", names));
+    }
+
+    /** The step labels documents of {@code keys}, read in one call; none when this node has no deployments. */
+    private Map<StepLabels.Key, JsonObject> stepLabels(Set<StepLabels.Key> keys) {
+        if (keys.isEmpty() || deployments.isEmpty()) return Map.of();
+        return deployments.get().stepLabels(keys).await();
+    }
+
+    /** The step labels document a row of {@code flow} that ran with {@code versions} reads: its flow's under its commit, empty for none. */
+    private static StepLabels.Key labelsKey(String flow, Map<String, String> versions) {
+        return new StepLabels.Key(flow, versions.getOrDefault("commit", ""));
+    }
+
+    /**
+     * {@code item} with a step's {@code path}, its {@code labels} ({@code chain}, null when no document has an entry for it) and
+     * its interim {@code name}: the labels' texts joined by {@code /}, else {@value #ARRIVAL_NAME} for the arrival, else
+     * {@code stored}, the name a row written before the paths holds.
+     */
+    private static JsonObject labelled(JsonObject item, String path, @Nullable JsonArray chain, String stored) {
+        String name = chain != null ? StepChains.name(chain) : path.isEmpty() ? ARRIVAL_NAME : stored;
+        return item.put("path", path).put("labels", chain).put("name", name);
     }
 
     /** The labels of the configuration's objects, read in one call; null when this node serves no configuration. */
@@ -2477,10 +2509,12 @@ public final class AdminServer {
         JsonObject answer = new JsonObject().put("flow", flow);
         if (sampling.isEmpty()) return Json.of(200, answer.put("sampling", "off").put("items", new JsonArray()));
         StepCpu cpu = sampling.get().cpu();
+        Map<String, JsonArray> chains = new HashMap<>();   // by path, from the flow as it runs now
+        deployments.running(flow).ifPresent(r -> r.definition().steps().forEach(step -> chains.put(step.path(), StepChains.of(step))));
         JsonArray items = new JsonArray();
         for (StepCpu.Row r : cpu.rows(flow)) {
-            items.add(new JsonObject().put("step", r.step()).put("name", r.name()).put("executions", r.executions()).put("samples", r.samples())
-                    .put("cpuNanos", r.cpuNanos()));
+            items.add(labelled(new JsonObject().put("step", r.step()), r.path(), chains.get(r.path()), r.path()).put("executions", r.executions())
+                    .put("samples", r.samples()).put("cpuNanos", r.cpuNanos()));
         }
         StepCpu.Totals t = cpu.totals();
         JsonObject totals = new JsonObject().put("samples", t.samples()).put("attributed", t.attributed()).put("pending", t.pending())
@@ -2781,11 +2815,9 @@ public final class AdminServer {
         return new JsonObject().put("items", items).put("next", page.next().orElse(null));
     }
 
-    private static JsonObject step(Snapshot s, Function<String, @Nullable Forms> forms, JsonObject names) {
-        return new JsonObject()
-                .put("step", s.step())
-                .put("attempt", s.attempt())
-                .put("name", s.stepName())
+    private static JsonObject step(Snapshot s, Function<String, @Nullable Forms> forms, JsonObject names, Map<StepLabels.Key, JsonObject> labels) {
+        JsonObject item = new JsonObject().put("step", s.step()).put("attempt", s.attempt());
+        return labelled(item, s.stepPath(), StepChains.at(labels.get(labelsKey(s.flow(), s.versions())), s.stepPath()), s.stepPath())
                 .put("outcome", s.outcome().name())
                 .put("error", s.error().orElse(null))
                 .put("phrase", phrase(s.phrase(), forms, names))
@@ -2810,12 +2842,9 @@ public final class AdminServer {
                 .put("keys", new JsonObject(new HashMap<>(m.keys())));
     }
 
-    private static JsonObject parked(Parked p, Function<String, @Nullable Forms> forms, JsonObject names) {
-        return new JsonObject()
-                .put("id", p.messageId())
-                .put("flow", p.flow())
-                .put("step", p.step())
-                .put("name", p.stepName())
+    private static JsonObject parked(Parked p, Function<String, @Nullable Forms> forms, JsonObject names, Map<StepLabels.Key, JsonObject> labels) {
+        JsonObject item = new JsonObject().put("id", p.messageId()).put("flow", p.flow()).put("step", p.step());
+        return labelled(item, p.stepPath(), StepChains.at(labels.get(labelsKey(p.flow(), p.versions())), p.stepPath()), p.stepPath())
                 .put("error", p.error())
                 .put("phrase", phrase(p.phrase(), forms, names))
                 .put("parkedAt", p.parkedAt().toString())

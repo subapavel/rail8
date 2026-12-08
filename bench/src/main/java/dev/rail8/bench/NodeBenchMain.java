@@ -219,6 +219,9 @@ public final class NodeBenchMain {
     /** How long the warm-up waits for the feed input's first generation: its holding is granted at the node's next tick. */
     static final Duration FEED_LIVE = Duration.ofSeconds(60);
 
+    /** The id of the flow's last step, {@code to partner}: the path its rows are recorded under. */
+    static final String PARTNER_STEP = "a00002";
+
     /** The flow's and the partner's max body. */
     static final long MAX_BODY_BYTES = 1024 * 1024;
     /** The size the generated invoice of the xslt and mapping steps grows to. */
@@ -716,8 +719,8 @@ public final class NodeBenchMain {
         static Drain prepare(Pool pool, int waiting) {
             if (waiting > 0) {
                 pool.query("do $$ begin for b in 0 .. " + ((waiting - 1) / WAITING_TX) + " loop"
-                        + " insert into messages (id, step, attempt, flow, body_hash, step_name)"
-                        + " select 'waiting-' || g, 0, 1, 'bench/waiting', '\\x00'::bytea, 'ingress'"
+                        + " insert into messages (id, step, attempt, flow, body_hash, step_path)"
+                        + " select 'waiting-' || g, 0, 1, 'bench/waiting', '\\x00'::bytea, ''"
                         + " from generate_series(b * " + WAITING_TX + " + 1, least((b + 1) * " + WAITING_TX + ", " + waiting + ")) g;"
                         + " commit; end loop; end $$").execute().await();
             }
@@ -787,7 +790,7 @@ public final class NodeBenchMain {
         JsonArray steps = new JsonArray();
         if (o.step() == Step.XSLT) steps.add(new JsonObject().put("type", "xslt").put("id", "a00001").put("name", "transform").put("stylesheet", "flows/transform.xsl"));
         if (o.step() == Step.MAPPING) steps.add(new JsonObject().put("type", "mapping").put("id", "a00001").put("name", "transform").put("mapping", "flows/transform.mapping.json"));
-        steps.add(new JsonObject().put("type", "to").put("id", "a00002").put("name", "partner").put("endpoint", "partner"));
+        steps.add(new JsonObject().put("type", "to").put("id", PARTNER_STEP).put("name", "partner").put("endpoint", "partner"));
         files.put("flows/bench.yaml", yaml(flow(o, "bench", "in", steps)));
         if (exclusive(o.scenario())) {
             files.put("endpoints/feed.yaml", yaml(doc("endpoint").put("id", "feed").put("scheme", FeedAdapter.TYPE).put("direction", "in")

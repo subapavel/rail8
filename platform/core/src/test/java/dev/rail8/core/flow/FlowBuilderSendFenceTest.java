@@ -61,8 +61,8 @@ class FlowBuilderSendFenceTest {
 
     static final Instant T0 = FakeRuntime.T0;
     static final Duration FENCE = Duration.ofSeconds(17);
-    static final Map<String, Object> ONCE = Map.of("type", "to", "id", TestIds.next(), "name", "partner", "endpoint", "partner");
-    static final Map<String, Object> TICK = Map.of("type", "tick", "id", TestIds.next(), "name", "slow");
+    static final Map<String, Object> ONCE = Map.of("type", "to", "id", TestIds.named("partner"), "name", "partner", "endpoint", "partner");
+    static final Map<String, Object> TICK = Map.of("type", "tick", "id", TestIds.named("slow"), "name", "slow");
     static final Map<String, EndpointConfig> ENDPOINTS = Map.of("partner", new EndpointConfig("partner", URI.create("partner://p:1/in"), Map.of()));
 
     final FakeRuntime rt = FakeRuntime.create();

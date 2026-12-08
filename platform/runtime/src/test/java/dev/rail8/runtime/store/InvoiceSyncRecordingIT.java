@@ -114,7 +114,7 @@ class InvoiceSyncRecordingIT {
         Envelope out = pipeline(flowDoc).apply(in);
         store.flush().await();
         List<Snapshot> t = store.timeline(in.id()).await();
-        assertEquals(List.of("ingress", "validate", "extractKey", "route", "toPartner", "partner"), t.stream().map(Snapshot::stepName).toList());
+        assertEquals(List.of("", "a00001", "a00002", "a00003", "a00004", "a00005"), t.stream().map(Snapshot::stepPath).toList());
         assertTrue(t.stream().allMatch(s -> s.outcome() == Snapshot.Outcome.OK && s.versions().equals(Map.of("flow", "invoice-sync@0.1.0"))));
         assertEquals(null, t.get(1).keys().get("invoiceId"), "no key before extractKey");
         assertEquals("4711", t.get(2).keys().get("invoiceId"));

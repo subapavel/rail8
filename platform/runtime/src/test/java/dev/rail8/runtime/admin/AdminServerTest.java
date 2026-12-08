@@ -267,7 +267,7 @@ class AdminServerTest {
         JsonArray steps = t.getJsonArray("steps");
         assertEquals(4, steps.size(), "one entry per step, in step order");
         // FIX-175 (P3) changed this expectation: each step object gains its attempt (additive), 1 for a first run's rows
-        Set<String> fields = Set.of("step", "attempt", "name", "outcome", "error", "phrase", "startedAt", "wallNanos", "cpuNanos", "headers", "props", "keys", "body", "versions",
+        Set<String> fields = Set.of("step", "attempt", "path", "labels", "name", "outcome", "error", "phrase", "startedAt", "wallNanos", "cpuNanos", "headers", "props", "keys", "body", "versions",
                 "log");
         for (int i = 0; i < 4; i++) {
             JsonObject s = steps.getJsonObject(i);
@@ -315,7 +315,7 @@ class AdminServerTest {
                 new StepLog.Line(T0.plusMillis(5), System.Logger.Level.INFO, "partner.client", "signed 18 bytes", Optional.empty()),
                 new StepLog.Line(T0.plusMillis(7), System.Logger.Level.WARNING, "partner.client", "the partner said no",
                         Optional.of("java.lang.IllegalStateException: 503 from partner"))), 3);
-        messages.record(new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
+        messages.record(new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
                 s.cpuNanos(), s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions(), log)).await();
 
         JsonObject shown = admin("/admin/messages/m-log").json().getJsonArray("steps").getJsonObject(0).getJsonObject("log");
@@ -985,7 +985,7 @@ class AdminServerTest {
                 Keys.empty().with("invoiceId", "4711"), new Hash("sha256-64", 9), 187, BlobKey.body("d-1", 2), Map.of("flow", "invoice-sync@0.1.0"));
         dlq.park(row).await();
         JsonObject item = admin("/admin/dlq").json().getJsonArray("items").getJsonObject(0);
-        assertEquals(Set.of("id", "flow", "step", "name", "error", "phrase", "parkedAt", "headers", "props", "keys", "body", "versions"), item.fieldNames());
+        assertEquals(Set.of("id", "flow", "step", "path", "labels", "name", "error", "phrase", "parkedAt", "headers", "props", "keys", "body", "versions"), item.fieldNames());
         assertNull(item.getValue("phrase"), "parked without a phrase");
         assertEquals("d-1", item.getString("id"));
         assertEquals("invoice-sync", item.getString("flow"));
@@ -1014,7 +1014,7 @@ class AdminServerTest {
         Snapshot failed = snapshot("m-ph", 1, "partner", Snapshot.Outcome.FAILED, Optional.of("dev.rail8.api.NackException: acme/erp/rest refused path"), 1L, 1L,
                 Headers.empty(), Keys.empty(), b, true);
         messages.record(ok).await();
-        messages.record(new Snapshot(failed.messageId(), failed.flow(), failed.step(), failed.attempt(), failed.stepName(), failed.outcome(), failed.error(),
+        messages.record(new Snapshot(failed.messageId(), failed.flow(), failed.step(), failed.attempt(), failed.stepPath(), failed.outcome(), failed.error(),
                 failed.startedAt(), failed.wallNanos(), failed.cpuNanos(), failed.headers(), failed.props(), failed.keys(), failed.bodyHash(), failed.bodySize(),
                 failed.bodyKey(), failed.versions(), failed.log(), recordedPhrase())).await();
         JsonObject t = admin("/admin/messages/m-ph").json();
@@ -1045,7 +1045,7 @@ class AdminServerTest {
     void aParkedFailuresPhraseIsOnItsItemAndItsReferencesInThePagesNames() throws Exception {
         start();
         Parked p = parked("d-ph", T0);
-        dlq.park(new Parked(p.messageId(), p.flow(), p.step(), p.stepName(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(), p.bodyHash(), p.bodySize(),
+        dlq.park(new Parked(p.messageId(), p.flow(), p.step(), p.stepPath(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(), p.bodyHash(), p.bodySize(),
                 p.bodyKey(), p.versions(), p.partitionKey(), recordedPhrase())).await();
         dlq.park(parked("d-plain", T0.plusSeconds(1))).await();
         JsonObject page = admin("/admin/dlq").json();
@@ -1068,7 +1068,7 @@ class AdminServerTest {
         int i = 0;
         for (Map<String, Object> phrase : List.of(recordedPhrase(), valuesNotAnObject, refWithoutKey, refWithoutKind)) {
             Parked p = parked("d-" + i, T0.plusSeconds(i++));
-            dlq.park(new Parked(p.messageId(), p.flow(), p.step(), p.stepName(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(), p.bodyHash(),
+            dlq.park(new Parked(p.messageId(), p.flow(), p.step(), p.stepPath(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(), p.bodyHash(),
                     p.bodySize(), p.bodyKey(), p.versions(), p.partitionKey(), phrase)).await();
         }
         Answer a = admin("/admin/dlq");
