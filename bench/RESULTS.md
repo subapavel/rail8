@@ -28,6 +28,13 @@ The rate and WAL a message fall and rise over the rounds as each database grows;
 judged. The bench shape writes 31 to 72 B less a message in every round; the invoice shape's median is 28 B less; the ten
 `to` shape's is 137 B (0.7 %) more, the shape the design expected to cost, with its sign changing across rounds.
 
+Verdict against the gate (at least as good). Not every median is above zero: the bench shape's paired median is −1.3 % in
+msg/s (8 283 against 7 746 by the side medians), the ten `to` shape writes 137 B (0.7 %) more a message, and `ack` is −0.6 %
+in msg/s with a p99 14 % higher. Each lies inside the paired rounds' own range (−11 to +14 %, −332 to +188 B, −4 to +10 %,
+−11 to +14 %), and the same measurements give the opposite sign in the other shapes and in the runs alone (+3 to +4 %); no
+difference larger than the noise was seen, and none can be told apart from it with these rounds. The one effect the
+design predicts, a few bytes more a row for a 2- or 3-character type, shows only in the ten `to` shape.
+
 ### The node bench: `NodeBenchMain`, http `sync` and `ack`, c=64
 
 Each commit built with `mvn -pl :rail8-bench -am package` in its own worktree, 20 000 messages after 1 000 of warm-up,
