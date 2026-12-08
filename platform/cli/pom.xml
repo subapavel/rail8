@@ -186,6 +186,11 @@
       <groupId>dev.rail8</groupId>
       <artifactId>rail8-component-mock</artifactId>
     </dependency>
+    <!-- rail8 migrate: the spans of a flow's and a test's YAML nodes, so it changes only the lines it moves -->
+    <dependency>
+      <groupId>org.yaml</groupId>
+      <artifactId>snakeyaml</artifactId>
+    </dependency>
     <!-- DeployCommandIT: a node in this JVM on a Testcontainers Postgres (-Pit) -->
     <dependency>
       <groupId>org.testcontainers</groupId>

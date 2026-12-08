@@ -125,7 +125,7 @@ public final class Plugins implements AutoCloseable {
     /** The most jars one plugin's directory may hold. */
     public static final int MAX_JARS = 512;
     /** The command line's own commands: a module of one of these names brings no command. */
-    public static final List<String> CLI_COMMANDS = List.of("validate", "test", "lock", "deploy", "config", "user", "bootstrap", "key", "new-adapter", "help");
+    public static final List<String> CLI_COMMANDS = List.of("validate", "test", "lock", "migrate", "deploy", "config", "user", "bootstrap", "key", "new-adapter", "help");
     /** The api of the plugins a node loads besides its own while the shipped components move onto the adapter contract. */
     static final String LEGACY_API = "0.4";
     /** The packages a plugin shares with the node, by name prefix: their classes and resources are the node's. */

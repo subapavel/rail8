@@ -680,13 +680,21 @@ The node reads both shapes while the steps land, and the last step removes the o
   one shape cannot name what belongs to the other.
 - From the step of the flow editor on, a deploy of a package that holds an endpoint file or a flow of `schemaVersion: 1`
   warns, naming each file and what replaces it.
-- `rail8 migrate` moves a package of one's own: it writes, beside the old files, flows and tests of `schemaVersion: 2`,
-  and, outside the package, a folder of the configuration's import files for each environment the endpoints' overrides
-  name: a system's file and a connection's file for each endpoint a flow sends through or polls, the connection's with
-  the split the node already makes of an endpoint's `config`; the instance names are entered in each environment. That folder is
-  imported and activated in an environment before the migrated package is deployed there, since the deploy checks the
-  environment. A system is named after its endpoint's id unless a map given to the command names its key. Secrets stay
-  `secret://` references. It deletes nothing; its author reviews the result and commits it.
+- `rail8 migrate` moves a package of one's own. Inside the package it rewrites each flow of `schemaVersion: 1` and its
+  tests at `schemaVersion: 2`, changing only the lines that name an endpoint, so every comment stays: each endpoint becomes
+  its adapter, the connection it becomes when its direction reaches one, and the settings in the flow, with the split the
+  node already makes of an endpoint's `config`; an out endpoint's `maxBodyBytes` becomes the step's `maxReplyBytes`; a
+  sender whose adapter receives in rounds takes the flow's `from.schedule`, else one round each 10 s. A test's mocks are
+  keyed by the connection's key, a call of another flow by `direct:<address>`. A flow whose send step chooses its receiver
+  by a prop is kept as it is, with its tests, and named, until a flow of `schemaVersion: 2` can choose one. Outside the
+  package it writes the configuration's import files: a folder `base` with the endpoints' values, and one for each
+  environment the endpoints' overrides name, each complete on its own, the base values with that environment's override.
+  Each holds a system's file and a connection's file for each endpoint a flow sends through or polls, each with a name for
+  people, the endpoint's id by default. A system's key is the endpoint's id unless a map given to the command names its key
+  and its name; the connection's key is the system's and the adapter's type. The instance name is left to enter in each
+  file. Secrets stay `secret://` references. It writes no file of `kind: system` and no party, and deletes nothing; a
+  problem writes nothing. Its author reviews the result, enters the instance names, imports and activates each folder in
+  its environment, since the deploy checks the environment, then commits and deploys the package.
 - Once the demo, the template and the documents are on the new shape, the last step removes `kind: endpoint`,
   `endpoint.schema.json`, flows of `schemaVersion: 1` and the endpoint form. A package that still holds them is refused,
   naming the file and what replaces it.
@@ -845,7 +853,9 @@ endpoint's do today. A flow's own `secret://` references in its steps' options d
   endpoint's id or URI changes.
 - The quickstart's configuration: `deploy/quickstart/configure` run twice activates once, and the demo's flows deploy
   against it.
-- `rail8 migrate` on the demo as it was before the second step: its result deploys and its tests pass.
+- `rail8 migrate` on the demo as it was before the second step: its package holds no system file, its tests pass, and once
+  the instance names are entered, its import files are imported and activated on a node that holds no other configuration
+  and the package deploys there.
 - `rail8 validate` offline with a key it cannot check, and no note for it; `rail8 test` with keyed mocks
   and `expect.sent.<key>.settings`.
 - The contract suite on every shipped adapter, the template and a fake adapter that breaks each rule of `Forms`.
