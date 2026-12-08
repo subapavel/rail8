@@ -95,7 +95,7 @@ class FeedMigrationIT {
     void theMigrationAndTheIndexBuildRunUnderWritersWithoutAFailedInsertOrARewrite() {
         db.query("insert into messages (id, step, attempt, flow, body_hash) select 'old-' || g, 0, 1, 'f', '\\x00'::bytea from generate_series(1, "
                 + ROWS + ") g").execute().await();
-        long file = one("select pg_relation_filenode('messages')");
+        long file = one("select pg_relation_filenode('messages')::bigint");
         long size = one("select pg_relation_size('messages')");
         startWriters();
         long before = written.get();
@@ -118,7 +118,7 @@ class FeedMigrationIT {
         }
 
         assertNull(failed.get(), "no insert failed: " + failed.get());
-        assertEquals(file, one("select pg_relation_filenode('messages')"), "the table was not rewritten");
+        assertEquals(file, one("select pg_relation_filenode('messages')::bigint"), "the table was not rewritten");
         long rows = ROWS + written.get();
         assertEquals(rows, one("select count(*) from messages"));
         long grown = one("select pg_relation_size('messages')") - size;
