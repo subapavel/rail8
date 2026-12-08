@@ -41,13 +41,16 @@
 # BENCH_RECORDING_LEVEL is set (an all and a none run never share a file); its summary prints the record's open fields, its
 # recording level and whether it settled (bench/RESULTS.md, "Harness: open loop (CORE-15)"). A run whose settle did not land
 # within PT10M writes its record and exits 4 (FIX-124), which stops the script as any non-zero exit does.
-# `feed` (needs Docker and Postgres): the http `ack` at c=64 five times, its node's feed of message history in each state: node-feed-off-c64
-# without ClickHouse; node-feed-healthy-c64 shipping to clickhouse/clickhouse-server:25.8.33.6 started with `docker run` on
-# 127.0.0.1:BENCH_CH_PORT (18123) with a database rail8; node-feed-refused-c64 to a port nothing listens on; node-feed-silent-c64 to a
-# listener that takes each connection and never answers (RAIL8_FEED_TIMEOUT PT30S, the default); node-feed-waiting-c64 to the
-# healthy ClickHouse with BENCH_FEED_WAITING (2000000) rows of history waiting when the node starts, its record's feedDrainSeconds the
-# time they took to ship (null: not within 5 minutes). Then each feed run is compared with node-feed-off-c64 in the band of
-# check_regression.py (msg/s more than 20 % lower, p50 or p99 more than 50 % higher fails), and a drain past 5 minutes fails.
+# `feed` (needs Docker and Postgres): the http `ack` at c=64 with its node's feed of message history in five states, in
+# BENCH_FEED_ROUNDS (3) rounds, each round starting one state later so none always runs first: node-feed-off-c64-<round> without
+# ClickHouse; node-feed-healthy-c64-<round> shipping to clickhouse/clickhouse-server:25.8.33.6 started with `docker run` on
+# 127.0.0.1:BENCH_CH_PORT (18123) with a database rail8; node-feed-refused-c64-<round> to a port nothing listens on;
+# node-feed-silent-c64-<round> to a listener that takes each connection and never answers (RAIL8_FEED_TIMEOUT PT30S, the default);
+# node-feed-waiting-c64-<round> to the healthy ClickHouse with BENCH_FEED_WAITING (2000000) rows of history waiting when the node
+# starts, its record's feedDrainSeconds the time they took to ship (null: not within 5 minutes). RAIL8_FEED_CATCH_UP, when set,
+# reaches the node. Then the median of each state's rounds is compared with the median of the off rounds in the band of
+# check_regression.py (msg/s more than 20 % lower, p50 or p99 more than 50 % higher fails), each state's spread (highest minus lowest
+# over the median) is printed, and a drain past 5 minutes fails.
 # CORE-15b: BENCH_IO_DEVICE (unset) names the block device of Postgres' data directory as /proc/diskstats lists it (--io-device,
 # the record's per-second `io` series); BENCH_PG_STATEMENTS=1 (unset/0: off) creates the pg_stat_statements extension in BENCH_DB
 # before the run (the server must preload it, shared_preload_libraries; a refusal is printed and the run goes on, its record
@@ -146,31 +149,45 @@ while True: threading.Thread(target=hold, args=(s.accept()[0],), daemon=True).st
     sleep 0.5
   done
   curl -sf "http://127.0.0.1:$port/ping" > /dev/null || { echo "ClickHouse ($image) did not answer on port $port" >&2; exit 5; }
+  local waiting="${BENCH_FEED_WAITING:-2000000}"
   unset RAIL8_CLICKHOUSE_URL BENCH_FEED_WAITING
   export RAIL8_CLICKHOUSE_USER=rail8 RAIL8_CLICKHOUSE_PASSWORD="$password"
-  run_node node-feed-off-c64 --scenario ack --concurrency 64
-  RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$port/rail8" run_node node-feed-healthy-c64 --scenario ack --concurrency 64
-  RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$refused/rail8" run_node node-feed-refused-c64 --scenario ack --concurrency 64
-  RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$silent/rail8" run_node node-feed-silent-c64 --scenario ack --concurrency 64
-  RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$port/rail8" BENCH_FEED_WAITING="${BENCH_FEED_WAITING:-2000000}" \
-    run_node node-feed-waiting-c64 --scenario ack --concurrency 64
-  python3 - <<'PY'
-import json, sys
+  local rounds="${BENCH_FEED_ROUNDS:-3}" states=(off healthy refused silent waiting) round shift state
+  for round in $(seq "$rounds"); do
+    for shift in 0 1 2 3 4; do
+      state="${states[$(( (round - 1 + shift) % 5 ))]}"
+      case "$state" in
+        off) run_node "node-feed-off-c64-$round" --scenario ack --concurrency 64 ;;
+        healthy) RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$port/rail8" run_node "node-feed-healthy-c64-$round" --scenario ack --concurrency 64 ;;
+        refused) RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$refused/rail8" run_node "node-feed-refused-c64-$round" --scenario ack --concurrency 64 ;;
+        silent) RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$silent/rail8" run_node "node-feed-silent-c64-$round" --scenario ack --concurrency 64 ;;
+        waiting) RAIL8_CLICKHOUSE_URL="http://127.0.0.1:$port/rail8" BENCH_FEED_WAITING="$waiting" \
+          run_node "node-feed-waiting-c64-$round" --scenario ack --concurrency 64 ;;
+      esac
+    done
+  done
+  BENCH_FEED_ROUNDS="$rounds" python3 - <<'PY'
+import json, os, statistics, sys
 sys.path.insert(0, "bench")
 from check_regression import THROUGHPUT_LIMIT, P99_LIMIT
-load = lambda n: json.load(open(f"bench/out/{n}.json"))
-off, problems = load("node-feed-off-c64"), []
-for name in ("node-feed-healthy-c64", "node-feed-refused-c64", "node-feed-silent-c64", "node-feed-waiting-c64"):
-    run = load(name)
-    drop = 100.0 * (off["throughputPerSecond"] - run["throughputPerSecond"]) / off["throughputPerSecond"]
-    rises = {m: 100.0 * (run[m] - off[m]) / off[m] for m in ("p50Ms", "p99Ms")}
-    print(f"{name} against node-feed-off-c64: msg/s {-drop:+.1f} %, p50 {rises['p50Ms']:+.1f} %, p99 {rises['p99Ms']:+.1f} %")
-    if drop > THROUGHPUT_LIMIT: problems.append(f"{name}: msg/s {drop:.1f} % below the feed off (limit {THROUGHPUT_LIMIT:.0f} %)")
+rounds = range(1, int(os.environ["BENCH_FEED_ROUNDS"]) + 1)
+runs = {s: [json.load(open(f"bench/out/node-feed-{s}-c64-{r}.json")) for r in rounds] for s in ("off", "healthy", "refused", "silent", "waiting")}
+median = lambda state, m: statistics.median(run[m] for run in runs[state])
+spread = lambda state, m: 100.0 * (max(run[m] for run in runs[state]) - min(run[m] for run in runs[state])) / median(state, m)
+problems = []
+for state in runs:
+    print(f"node-feed-{state}-c64: median of {len(rounds)} msg/s {median(state, 'throughputPerSecond'):.0f} (spread {spread(state, 'throughputPerSecond'):.1f} %),"
+          f" p50 {median(state, 'p50Ms'):.2f} ms (spread {spread(state, 'p50Ms'):.1f} %), p99 {median(state, 'p99Ms'):.2f} ms (spread {spread(state, 'p99Ms'):.1f} %)")
+for state in ("healthy", "refused", "silent", "waiting"):
+    drop = 100.0 * (median("off", "throughputPerSecond") - median(state, "throughputPerSecond")) / median("off", "throughputPerSecond")
+    rises = {m: 100.0 * (median(state, m) - median("off", m)) / median("off", m) for m in ("p50Ms", "p99Ms")}
+    print(f"node-feed-{state}-c64 against the feed off, medians: msg/s {-drop:+.1f} %, p50 {rises['p50Ms']:+.1f} %, p99 {rises['p99Ms']:+.1f} %")
+    if drop > THROUGHPUT_LIMIT: problems.append(f"node-feed-{state}-c64: msg/s {drop:.1f} % below the feed off (limit {THROUGHPUT_LIMIT:.0f} %)")
     for m, rise in rises.items():
-        if rise > P99_LIMIT: problems.append(f"{name}: {m} {rise:.1f} % above the feed off (limit {P99_LIMIT:.0f} %)")
-waiting = load("node-feed-waiting-c64")
-print(f"node-feed-waiting-c64: {waiting['feedWaiting']} rows waiting shipped in {waiting['feedDrainSeconds']} s")
-if waiting["feedDrainSeconds"] is None: problems.append("node-feed-waiting-c64: the waiting rows were not shipped within 5 minutes")
+        if rise > P99_LIMIT: problems.append(f"node-feed-{state}-c64: {m} {rise:.1f} % above the feed off (limit {P99_LIMIT:.0f} %)")
+for r, run in zip(rounds, runs["waiting"]):
+    print(f"node-feed-waiting-c64-{r}: {run['feedWaiting']} rows waiting shipped in {run['feedDrainSeconds']} s")
+    if run["feedDrainSeconds"] is None: problems.append(f"node-feed-waiting-c64-{r}: the waiting rows were not shipped within 5 minutes")
 for p in problems: print(f"FEED GATE: {p}", file=sys.stderr)
 sys.exit(1 if problems else 0)
 PY

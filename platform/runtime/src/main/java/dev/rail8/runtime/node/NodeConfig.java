@@ -812,7 +812,8 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
         }
         FeedOptions d = FeedOptions.DEFAULTS;
         FeedOptions options = new FeedOptions(span(env, "RAIL8_FEED_INTERVAL", d.interval(), "PT0.05S", "PT10S"), d.lease(),
-                span(env, "RAIL8_FEED_TIMEOUT", d.timeout(), "PT1S", "PT10M"), span(env, "RAIL8_FEED_LAG_WARN", d.lagWarn(), "PT1S", "P1D"), d.gapMax());
+                span(env, "RAIL8_FEED_TIMEOUT", d.timeout(), "PT1S", "PT10M"), span(env, "RAIL8_FEED_LAG_WARN", d.lagWarn(), "PT1S", "P1D"), d.gapMax(),
+                number(env, "RAIL8_FEED_CATCH_UP", d.catchUp(), 1_000, 1_000_000));
         return Optional.of(new FeedConfig(url, env.getOrDefault("RAIL8_CLICKHOUSE_USER", "default"), env.getOrDefault("RAIL8_CLICKHOUSE_PASSWORD", ""),
                 Optional.ofNullable(env.get("RAIL8_CLICKHOUSE_SSL_ROOT_CERT")).map(Path::of), options));
     }

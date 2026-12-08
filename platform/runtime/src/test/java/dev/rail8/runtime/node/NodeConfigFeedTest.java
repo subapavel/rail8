@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The {@code RAIL8_CLICKHOUSE_*} and {@code RAIL8_FEED_*} keys: without a URL the node has no feed; with one, the server and its
  * database as the URL's path, the user ({@code default} unless set), the password, the CA of an https server, and the feed's
- * interval, time-out and lag that warns, each within its range. No refusal repeats the URL, and the configuration's string never
+ * interval, time-out, lag that warns and catch-up rate, each within its range. No refusal repeats the URL, and the configuration's string never
  * shows the password.
  */
 class NodeConfigFeedTest {
@@ -53,11 +53,12 @@ class NodeConfigFeedTest {
         with(env, "RAIL8_FEED_INTERVAL", "PT1S");
         with(env, "RAIL8_FEED_TIMEOUT", "PT2M");
         with(env, "RAIL8_FEED_LAG_WARN", "PT5M");
+        with(env, "RAIL8_FEED_CATCH_UP", "20000");
         FeedConfig set = NodeConfig.from(env).feed().orElseThrow();
         FeedOptions d = FeedOptions.DEFAULTS;
         assertEquals(new FeedConfig(URI.create("https://history.example.com:8443/rail8_history"), "rail8", PASSWORD,
                 Optional.of(Path.of("/etc/rail8/clickhouse-ca.pem")),
-                new FeedOptions(Duration.ofSeconds(1), d.lease(), Duration.ofMinutes(2), Duration.ofMinutes(5), d.gapMax())), set);
+                new FeedOptions(Duration.ofSeconds(1), d.lease(), Duration.ofMinutes(2), Duration.ofMinutes(5), d.gapMax(), 20_000)), set);
         assertFalse(set.toString().contains(PASSWORD), set.toString());
         assertFalse(NodeConfig.from(env).toString().contains(PASSWORD), "the node's configuration does not show it either");
     }
@@ -74,8 +75,9 @@ class NodeConfigFeedTest {
 
     @ParameterizedTest
     @CsvSource({"RAIL8_FEED_INTERVAL, PT0.01S", "RAIL8_FEED_INTERVAL, PT11S", "RAIL8_FEED_TIMEOUT, PT0.5S", "RAIL8_FEED_TIMEOUT, PT11M",
-            "RAIL8_FEED_LAG_WARN, PT0.5S", "RAIL8_FEED_LAG_WARN, P2D", "RAIL8_FEED_INTERVAL, soon"})
-    void aSpanOutsideItsRangeIsRefusedNamingItsKey(String key, String value) {
+            "RAIL8_FEED_LAG_WARN, PT0.5S", "RAIL8_FEED_LAG_WARN, P2D", "RAIL8_FEED_INTERVAL, soon",
+            "RAIL8_FEED_CATCH_UP, 999", "RAIL8_FEED_CATCH_UP, 1000001", "RAIL8_FEED_CATCH_UP, fast"})
+    void aValueOutsideItsRangeIsRefusedNamingItsKey(String key, String value) {
         IllegalArgumentException e = refused(with(with(minimal(), "RAIL8_CLICKHOUSE_URL", "http://clickhouse:8123/rail8"), key, value));
         assertTrue(e.getMessage().contains(key), e.getMessage());
     }

@@ -13,11 +13,14 @@ import java.util.Objects;
  *                 waits for the batch in flight
  * @param lagWarn  above it a stream is {@code BEHIND} ({@code RAIL8_FEED_LAG_WARN}, PT1M)
  * @param gapMax   the rows above {@code shipped} that a status counts, at most; it counts up to this plus one
+ * @param catchUp  the most rows a second a stream ships while it is behind ({@code RAIL8_FEED_CATCH_UP}, 1 000 to 1 000 000,
+ *                 1 000 000 until measured): after a full round the loop pauses as long as its batch takes at this rate, so a backlog
+ *                 drains beside the messages instead of in front of them; a round that is not full waits the interval as before
  */
-public record FeedOptions(Duration interval, Duration lease, Duration timeout, Duration lagWarn, long gapMax) {
+public record FeedOptions(Duration interval, Duration lease, Duration timeout, Duration lagWarn, long gapMax, long catchUp) {
 
     public static final FeedOptions DEFAULTS = new FeedOptions(Duration.ofMillis(200), Duration.ofSeconds(10), Duration.ofSeconds(30),
-            Duration.ofMinutes(1), 200_000);
+            Duration.ofMinutes(1), 200_000, 1_000_000);
 
     public FeedOptions {
         positive(interval, "interval");
@@ -25,6 +28,7 @@ public record FeedOptions(Duration interval, Duration lease, Duration timeout, D
         positive(timeout, "timeout");
         positive(lagWarn, "lagWarn");
         if (gapMax < 1) throw new IllegalArgumentException("gapMax must be at least 1, was " + gapMax);
+        if (catchUp < 1) throw new IllegalArgumentException("catchUp must be at least 1, was " + catchUp);
     }
 
     private static void positive(Duration d, String name) {

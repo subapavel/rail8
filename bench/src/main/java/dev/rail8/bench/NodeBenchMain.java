@@ -681,7 +681,8 @@ public final class NodeBenchMain {
     }
 
     /** The keys of the node's feed of message history that the bench passes on from its own environment, when set. */
-    static final List<String> FEED_KEYS = List.of("RAIL8_CLICKHOUSE_URL", "RAIL8_CLICKHOUSE_USER", "RAIL8_CLICKHOUSE_PASSWORD", "RAIL8_FEED_TIMEOUT");
+    static final List<String> FEED_KEYS = List.of("RAIL8_CLICKHOUSE_URL", "RAIL8_CLICKHOUSE_USER", "RAIL8_CLICKHOUSE_PASSWORD", "RAIL8_FEED_TIMEOUT",
+            "RAIL8_FEED_CATCH_UP");
 
     /** The longest the feed may take to ship the rows that wait when the run starts. */
     static final Duration FEED_DRAIN_MAX = Duration.ofMinutes(5);
