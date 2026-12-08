@@ -50,7 +50,7 @@ class FeedMigrationIT {
         vertx = Vertx.vertx();
         pg = SharedPostgres.database();
         pg.start();
-        Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword()).locations(Migrations.LOCATION).target("46").load().migrate();
+        Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword()).locations(Migrations.LOCATION).target("47").load().migrate();
         db = PgBuilder.pool().connectingTo(new PgConnectOptions().setHost(pg.getHost()).setPort(pg.getMappedPort(5432))
                 .setDatabase(pg.getDatabaseName()).setUser(pg.getUsername()).setPassword(pg.getPassword()))
                 .with(new PoolOptions().setMaxSize(WRITERS + 4)).using(vertx).build();
