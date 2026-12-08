@@ -37,7 +37,7 @@ afterAll(() => {
 
 /** The permission model as the launcher sets it: reads of some paths only. */
 const reads: Permission = { has: (scope, reference) => scope === 'fs.read' && reference !== undefined };
-const flags = ['--permission', '--allow-fs-read=/srv/rail8/ui/server', '--allow-fs-read=/srv/rail8/ui/dist'];
+const flags = ['--permission', '--allow-fs-read=/srv/rail8/ui/server-build', '--allow-fs-read=/srv/rail8/ui/dist'];
 const origin = { RAIL8_UI_ORIGIN: 'https://ui.example' };
 
 function refusal(env: Record<string, string>, ...given: [permission?: Permission | undefined, execArgv?: readonly string[], version?: string]): string {
@@ -231,6 +231,24 @@ describe('the listener', () => {
     expect(log.map((line) => (JSON.parse(line) as { event: string }).event)).toEqual(['started', 'certificate-ends']);
     expect(JSON.parse(log[0]!)).toMatchObject({ https: 'certificate', origin: 'https://localhost:9443', node: new URL(node.origin).host });
     await running.close();
+    await node.close();
+  });
+
+  it("logs a WARNING at the start for each off and for a certificate that does not name the origin's host, and none else", async () => {
+    const node = await fakeNode();
+    const events = async (env: Record<string, string>) => {
+      const log: string[] = [];
+      const running = await serve(
+        { ...configOf(env, reads, flags, '22.19.0'), port: 0, node: node.origin, screens: new Map() },
+        { send: fetch, deadline: () => new AbortController().signal, timer: { after: () => () => undefined }, now: () => new Date(), log: (line) => log.push(line) },
+      );
+      await running.close();
+      return log.map((line) => JSON.parse(line) as { level: string; event: string }).map(({ level, event }) => `${level} ${event}`);
+    };
+    expect(await events({ RAIL8_UI_ORIGIN: 'https://localhost:9443' })).toEqual(['INFO started']);
+    expect(await events({ RAIL8_UI_ORIGIN: 'https://ui.example', RAIL8_UI_HOST: '0.0.0.0', RAIL8_UI_TLS: 'off' })).toEqual(['INFO started', 'WARNING tls-off']);
+    expect(await events({ RAIL8_UI_ORIGIN: 'https://localhost:9443', RAIL8_ADMIN_URL: 'http://node.example:8081', RAIL8_ADMIN_TLS: 'off' })).toEqual(['INFO started', 'WARNING admin-tls-off']);
+    expect(await events({ RAIL8_UI_ORIGIN: 'https://ui.example', RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: key })).toEqual(['INFO started', 'WARNING certificate-host']);
     await node.close();
   });
 });

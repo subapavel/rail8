@@ -144,6 +144,8 @@ const crumb = (name) => (page) => page.getByRole('navigation', { name: 'Breadcru
 const folder = (name, mapping) => [...found(mapping), crumb(name)];
 /** Opens the page again over a working folder that holds nothing. */
 const emptyFolder = (page) => page.goto(`${page.url().split('?')[0]}?workspace=empty`);
+/** Opens the page again on a server that has no working folder. */
+const noFolder = (page) => page.goto(`${page.url().split('?')[0]}?workspace=none`);
 /** Presses `action` in the row of the secret `name` on the Secrets screen. */
 const secret = (name, action) => (page) =>
   shown(page).getByRole('table', { name: 'Secrets' }).getByRole('row').filter({ hasText: name }).first().getByRole('button', { name: action, exact: true }).click();
@@ -213,6 +215,8 @@ const SCENES = {
   'packages-search': [menu('Packages'), fill('Search packages', 'order')],
   'packages-empty': [emptyFolder, menu('Packages')],
   'packages-empty-cs': [emptyFolder, menu('Packages'), speak('Čeština')],
+  'packages-server': [noFolder, menu('Packages')],
+  'packages-server-cs': [noFolder, menu('Packages'), speak('Čeština')],
   'package-changes': [menu('Packages'), pkg('orders'), expand('Changes', /^ordersin tests/)],
   'package-artifacts': [menu('Packages'), pkg('orders'), tab('Artifacts')],
   'package-history': [menu('Packages'), pkg('orders'), tab('History')],

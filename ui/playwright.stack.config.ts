@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import { deployPort, deployWorkspace, sessionPort, stackWorkspace } from './e2e/stack-workspace';
+import { deployPort, deployWorkspace, servedCertificates, servedPort, sessionPort, stackWorkspace } from './e2e/stack-workspace';
 import { uiPort } from './server/uiPort';
 
 // The @stack scenarios: the UI's development server, whose /api requests it answers itself over a working folder and the
@@ -8,8 +8,13 @@ import { uiPort } from './server/uiPort';
 // temporary copy of the mapping corpus that e2e/stack-setup.mjs prepares. The deploy scenario has a development server
 // of its own, on the next port, over the quickstart's working folder ~/rail8-workspace, the one the node deploys from.
 // The users scenario and the scenario of the quickstart's change of a mapping have one on the port after that, over the
-// quickstart's working folder too, started without a token, so that a person logs in.
+// quickstart's working folder too, started without a token, so that a person logs in. The served scenario has the UI's
+// server outside development on the port after that: built, started through bin/rail8-ui over HTTPS with a certificate
+// made as it starts, and with no variable but its own and PATH.
 const port = uiPort(process.env.RAIL8_UI_PORT);
+const admin = process.env.RAIL8_ADMIN_URL ?? 'http://127.0.0.1:8081';
+const certificate = `${servedCertificates}/certificate.pem`;
+const key = `${servedCertificates}/key.pem`;
 
 export default defineConfig({
   testDir: 'e2e',
@@ -38,6 +43,19 @@ export default defineConfig({
       url: `http://localhost:${sessionPort}/`,
       // blank is unset: without a token the server runs in session mode
       env: { RAIL8_WORKSPACE: deployWorkspace, RAIL8_ADMIN_TOKEN: '', RAIL8_TOKEN: '', RAIL8_UI_PORT: String(sessionPort) },
+      reuseExistingServer: false,
+    },
+    {
+      command: [
+        `rm -rf ${servedCertificates} && mkdir -p ${servedCertificates}`,
+        `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout ${key} -out ${certificate} 2> /dev/null`,
+        'npm run build',
+        `exec env -i PATH="$PATH" RAIL8_UI_ORIGIN=https://localhost:${servedPort} RAIL8_UI_PORT=${servedPort} RAIL8_UI_TLS_CERT=${certificate} RAIL8_UI_TLS_KEY=${key} RAIL8_ADMIN_URL=${admin} ../bin/rail8-ui`,
+      ].join(' && '),
+      url: `https://localhost:${servedPort}/live`,
+      ignoreHTTPSErrors: true,
+      // the build of the screens comes first
+      timeout: 300_000,
       reuseExistingServer: false,
     },
   ],
