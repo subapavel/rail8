@@ -520,7 +520,7 @@ describe('Editing a flow', () => {
     await button('Delete selected').click();
     await expect.element(nodeOf('hand-over')).not.toBeInTheDocument();
     await button('Save').click();
-    expect(lastSave(flows)).toBe(invoice.replace(/  - type: to\n[\s\S]*$/, ''));
+    expect(lastSave(flows)).toBe(invoice.replace(/ {2}- type: to\n[\s\S]*$/, ''));
   });
   test('adds a step of the type chosen where the button on an edge is pressed, and Save writes the text with the version it read', async () => {
     const flows = fakeFlows();
