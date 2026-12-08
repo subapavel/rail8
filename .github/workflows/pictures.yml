@@ -1,0 +1,82 @@
+# The current pictures of the UI's screens: after a push to main that changes ui/ or this publishing, and on demand,
+# takes them with `npm run pictures` and writes the branch `pictures` over with one new commit (ci/pictures publish). The Ant Design Pro
+# demo's pages under pro/ are carried over from the branch's last commit; a run started by hand with `pro` takes them
+# afresh from the public demo site.
+# Two jobs: the pictures are taken with a read-only token; only `publish`, which runs no code of the npm packages, may
+# write, and it writes the branch `pictures` only. A newer run cancels an older one, so the newest main wins.
+name: pictures
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ui/**'
+      - 'ci/pictures'
+      - '.github/workflows/pictures.yml'
+  workflow_dispatch:
+    inputs:
+      pro:
+        description: Take the Ant Design Pro demo's pages afresh (needs the public demo site)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pictures
+  cancel-in-progress: true
+
+jobs:
+  take:
+    name: take the pictures
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: npm ci and Chromium
+        working-directory: ui
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: npm run pictures
+        working-directory: ui
+        env:
+          PRO: ${{ inputs.pro && 'yes' || '' }}
+        run: npm run pictures -- --out "$RUNNER_TEMP/frame" ${PRO:+--pro}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frame
+          path: ${{ runner.temp }}/frame
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: write the branch pictures over
+    needs: take
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/pictures
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: frame
+          path: ${{ runner.temp }}/frame
+      - name: ci/pictures publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/pictures publish "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/frame"

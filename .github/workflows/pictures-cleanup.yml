@@ -1,0 +1,32 @@
+# When a pull request from this repository closes, merged or not, deletes the branch `pictures-<its branch>` that
+# showed its pictures, if there is one (ci/pictures delete, which refuses every other name). It runs main's copy of this
+# file and of ci/pictures and never checks out the pull request's code; pull requests from forks are skipped.
+name: pictures-cleanup
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  delete:
+    name: delete the pull request's pictures branch
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: ci/pictures
+          sparse-checkout-cone-mode: false
+      - name: ci/pictures delete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: ci/pictures delete "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "pictures-$HEAD_BRANCH"
