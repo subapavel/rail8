@@ -42,23 +42,25 @@ final class Requests {
 
     /**
      * The full names a ref the deploy names may stand for, in the order they are looked up: {@code HEAD}; a full name under
-     * {@code refs/heads/} or {@code refs/tags/}; or a short name, a branch before a tag. Refused in a deployed environment, where a
-     * deploy names a commit by its id only.
+     * {@code refs/heads/} or {@code refs/tags/}; or a short name, a branch before a tag. A ref whose branch would lie under
+     * {@link GitSettings#COPIES} is refused, as a full name or a short one. Refused in a deployed environment, where a deploy names
+     * a commit by its id only.
      */
     static List<String> ref(String ref, boolean deployed) {
         if (deployed) throw new IllegalArgumentException("a deployed environment takes a commit by its id of 40 hex digits only, never a ref");
         if (ref == null || ref.isEmpty() || ref.length() > REF_MAX) throw notARef();
         if (ref.equals(Constants.HEAD)) return List.of(Constants.HEAD);
         if (ref.startsWith(Constants.R_REFS)) {
-            if (!(ref.startsWith(Constants.R_HEADS) || ref.startsWith(Constants.R_TAGS)) || !Repository.isValidRefName(ref)) throw notARef();
+            if (!(ref.startsWith(Constants.R_HEADS) || ref.startsWith(Constants.R_TAGS)) || ref.startsWith(GitSettings.COPIES)
+                    || !Repository.isValidRefName(ref)) throw notARef();
             return List.of(ref);
         }
-        if (!Repository.isValidRefName(Constants.R_HEADS + ref)) throw notARef();
+        if ((Constants.R_HEADS + ref).startsWith(GitSettings.COPIES) || !Repository.isValidRefName(Constants.R_HEADS + ref)) throw notARef();
         return List.of(Constants.R_HEADS + ref, Constants.R_TAGS + ref);
     }
 
     private static IllegalArgumentException notARef() {
         return new IllegalArgumentException("a commit is named by its id of 40 hex digits, or in dev and ci by a ref: HEAD, a branch or tag"
-                + " name, or a full name under refs/heads/ or refs/tags/ of at most " + REF_MAX + " characters");
+                + " name, or a full name under refs/heads/ or refs/tags/ of at most " + REF_MAX + " characters, none under " + GitSettings.COPIES);
     }
 }

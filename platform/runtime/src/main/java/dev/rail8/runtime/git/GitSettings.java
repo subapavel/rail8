@@ -18,8 +18,8 @@ import java.util.Optional;
  *             not end in {@code /} is given one
  * @param path {@code RAIL8_GIT_PATH}: the package's folder in each repository, relative, its segments neither empty nor {@code .}
  *             nor {@code ..}; empty for the root
- * @param ref {@code RAIL8_GIT_REF}: a full branch or tag name ({@code refs/heads/…}, {@code refs/tags/…}), the same in every
- *            repository; when it is set, every commit a deploy fetches must be reachable from it
+ * @param ref {@code RAIL8_GIT_REF}: a full branch or tag name ({@code refs/heads/…}, {@code refs/tags/…}) outside
+ *            {@link #COPIES}, the same in every repository; when it is set, every commit a deploy fetches must be reachable from it
  * @param timeout {@code RAIL8_GIT_TIMEOUT}: the longest the fetches of one deploy, or of one package's restore, may take together,
  *                PT1S to PT10M
  * @param maxBytes {@code RAIL8_GIT_MAX_BYTES}: the largest the node's git cache may grow, 1 MiB to 64 GiB
@@ -31,6 +31,11 @@ import java.util.Optional;
 public record GitSettings(URI base, String path, Optional<String> ref, Duration timeout, long maxBytes, Duration checkEvery,
                           Duration checkTimeout) {
 
+    /**
+     * The branches of Rail8's working copies, {@code refs/heads/rail8/<installation>/…}: a node fetches none of them, whatever its
+     * settings, and takes no ref under them.
+     */
+    public static final String COPIES = "refs/heads/rail8/";
     /** {@code RAIL8_GIT_TIMEOUT} unset. */
     public static final Duration TIMEOUT_DEFAULT = Duration.ofSeconds(60);
     public static final Duration TIMEOUT_MIN = Duration.ofSeconds(1);
@@ -65,8 +70,9 @@ public record GitSettings(URI base, String path, Optional<String> ref, Duration 
             }
         }
         ref.ifPresent(name -> {
-            if (!(name.startsWith("refs/heads/") || name.startsWith("refs/tags/")) || !Repository.isValidRefName(name)) {
-                throw new IllegalArgumentException("RAIL8_GIT_REF must be a full branch or tag name such as refs/heads/release, was '" + name + "'");
+            if (!(name.startsWith("refs/heads/") || name.startsWith("refs/tags/")) || name.startsWith(COPIES) || !Repository.isValidRefName(name)) {
+                throw new IllegalArgumentException("RAIL8_GIT_REF must be a full branch or tag name outside " + COPIES + " such as refs/heads/release,"
+                        + " was '" + name + "'");
             }
         });
         if (timeout.compareTo(TIMEOUT_MIN) < 0 || timeout.compareTo(TIMEOUT_MAX) > 0) {

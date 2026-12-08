@@ -146,6 +146,19 @@ class NodeConfigGitTest {
         assertTrue(refused(env).getMessage().startsWith("RAIL8_GIT_REF must be a full branch or tag name"));
     }
 
+    /** The working copies' branches are no node's ref, in any environment. */
+    @ParameterizedTest(name = "RAIL8_GIT_REF={0}")
+    @ValueSource(strings = {"refs/heads/rail8/acme/main", "refs/heads/rail8/acme/ana/orders"})
+    void aRefUnderTheWorkingCopiesBranchesIsRefused(String ref) {
+        for (Map<String, String> env : List.of(with(minimal(), "RAIL8_GIT_BASE", "https://gitlab.example.com/"),
+                with(deployed(), "RAIL8_GIT_BASE", "https://gitlab.example.com/integration/"))) {
+            String refusal = refused(with(env, "RAIL8_GIT_REF", ref)).getMessage();
+            assertTrue(refusal.startsWith("RAIL8_GIT_REF must be a full branch or tag name outside refs/heads/rail8/"), refusal);
+        }
+        Map<String, String> named = with(with(minimal(), "RAIL8_GIT_BASE", "https://gitlab.example.com/"), "RAIL8_GIT_REF", "refs/heads/rail8");
+        assertEquals(Optional.of("refs/heads/rail8"), NodeConfig.from(named).git().orElseThrow().ref(), "a branch named rail8 lies outside it");
+    }
+
     @ParameterizedTest(name = "RAIL8_GIT_PATH={0}")
     @ValueSource(strings = {"/examples", "examples/", "../demo", "examples/../demo", "examples//demo", "./demo", "examples\\demo"})
     void aPathThatIsNotARelativeFolderIsRefused(String path) {

@@ -342,6 +342,24 @@ abstract class PackageRepositoriesContract {
         assertEquals(tagged, repositories.forDeploy("orders", tagged).id());
     }
 
+    /** A working copy's save, on a branch under {@code refs/heads/rail8/}, is neither fetched nor named; the shared branch deploys. */
+    @Test
+    void leavesTheWorkingCopiesBranchesOutWithoutAPoolRef() throws Exception {
+        String develop = source.commit("orders", "main", pkg("orders"));
+        source.branch("orders", "develop", develop);
+        source.branch("orders", "rail8/acme/ana", develop);
+        String saved = source.commit("orders", "rail8/acme/ana", Map.of("package.yaml", file("name: orders\nsaved: true\n")));
+
+        PackageRepositories repositories = cache(Options.defaults()).open();
+        assertEquals(develop, repositories.forDeploy("orders", "develop").id());
+        failure(Reason.NOT_FOUND, () -> repositories.forDeploy("orders", saved));
+        failure(Reason.NOT_FOUND, () -> repositories.recorded("orders", saved));
+        for (String ref : List.of("refs/heads/rail8/acme/ana", "rail8/acme/ana")) {
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> repositories.forDeploy("orders", ref), ref);
+            assertTrue(refused.getMessage().contains("none under refs/heads/rail8/"), refused.getMessage());
+        }
+    }
+
     @Test
     void answersNotFoundForACommitOrARepositoryTheSourceLacks() throws Exception {
         source.commit("orders", "main", pkg("orders"));
