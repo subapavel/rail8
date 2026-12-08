@@ -149,12 +149,12 @@ def condition(q: dict) -> str:
     """The list's condition W on the arrival rows m for q: its range, flow, key and step."""
     w = f"m.step = 0 and m.attempt = 1 and m.started_at >= {lit(q['from'])} and m.started_at < {lit(q['to'])}"
     if q.get("flow"):
-        w += f" and m.flow = {lit(q['flow'])} and m.step_name = 'ingress'"
+        w += f" and m.flow = {lit(q['flow'])}"
     if q.get("key"):
         name, value = q["key"]
         w += f" and exists (select 1 from message_keys k where k.name = {lit(name)} and k.value = {lit(value)} and k.message_id = m.id)"
     if q.get("step"):
-        w += f" and exists (select 1 from messages s where s.id = m.id and s.step_name = {lit(q['step'])})"
+        w += f" and exists (select 1 from messages s where s.id = m.id and s.step_path = {lit(q['step'])})"
     return w
 
 
@@ -205,7 +205,7 @@ def todays_sql(q: dict) -> str:
     """Main's statement of GET /admin/message-counts, an address the node no longer has: the range and the flow only."""
     w = f"m.step = 0 and m.attempt = 1 and m.started_at >= {lit(q['from'])} and m.started_at < {lit(q['to'])}"
     if q.get("flow"):
-        w += f" and m.flow = {lit(q['flow'])} and m.step_name = 'ingress'"
+        w += f" and m.flow = {lit(q['flow'])} and m.step_path = 'ingress'"
     return f"select a.status, count(*) as n from (select {STATUS} as status from messages m where {w}) a group by a.status"
 
 
@@ -316,7 +316,7 @@ STARTED = (f"case when n <= 1500000 then timestamptz {lit(WEEK_FROM)} + (n - 1) 
 def rows_sql(lo: int, hi: int, steps: str, attempt: int, failed_step: str, which: str = "true") -> str:
     """Inserts, for the messages n in lo..hi for which `which` holds, a row of each step in `steps` (a values list of
     (step, name)) at `attempt`, the step 2 row failed where `failed_step` holds; started and created 1 ms apart a step."""
-    return f"""insert into messages(id, step, flow, step_name, outcome, error, started_at, created_at, wall_ns, cpu_ns, headers, props, keys,
+    return f"""insert into messages(id, step, flow, step_path, outcome, error, started_at, created_at, wall_ns, cpu_ns, headers, props, keys,
                          body_hash, hash_algorithm, body_key, body_size, versions, attempt, log)
 select id, s.step, flow, s.name, case when s.step = 2 and ({failed_step}) then 'failed' else 'ok' end,
        case when s.step = 2 and ({failed_step}) then 'the partner answered 500' end,
@@ -449,7 +449,7 @@ INTAKE = """with g as materialized (
   from generate_series(1, 100)),
 k as (insert into message_keys(name, value, message_id, step) select 'order', g.id, g.id, 0 from g
       on conflict (name, value, message_id) do nothing)
-insert into messages(id, step, flow, step_name, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash,
+insert into messages(id, step, flow, step_path, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash,
                      hash_algorithm, body_key, body_size, versions, attempt, log)
 select g.id, s.step, g.flow, s.name, case when s.step = 2 and g.fail then 'failed' else 'ok' end,
        case when s.step = 2 and g.fail then 'the partner answered 500' end, g.t + s.step * interval '1 millisecond',

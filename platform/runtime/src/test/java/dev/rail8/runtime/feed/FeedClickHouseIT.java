@@ -83,7 +83,7 @@ class FeedClickHouseIT {
         database = "feed_" + cases.incrementAndGet();
         query("default", USER, PASSWORD, "create database " + database);
         target = target(USER, PASSWORD);
-        target.apply(Feed.statements("V1__history.sql")).await();
+        for (String file : Feed.SCHEMA) target.apply(Feed.statements(file)).await();
     }
 
     @AfterEach
