@@ -83,31 +83,39 @@ export function checkRetryOn(texts: Texts, value: unknown, at: Path, adapters: r
 }
 
 /**
- * The summary of `value`, the `retryOn` of a send whose adapter offers `offered`, in `texts`' language: the conditions it
- * lists, by their labels, each coded one with its codes; that no fault is retried; or, without a list, that the earlier
- * rules hold. Undefined while the list cannot be shown as chips.
+ * The summary of `value`, the `retryOn` of a send whose adapter offers `offered`, a list the chips show, in `texts`'
+ * language: the conditions it lists, by their labels, each coded one with its codes; that no fault is retried; or,
+ * without a list, that the earlier rules hold.
  */
-export function retrySummary(texts: Texts, offered: readonly RetryCondition[], value: unknown): string | undefined {
+export function retrySummary(texts: Texts, offered: readonly RetryCondition[], value: readonly RetryEntry[] | undefined): string {
   const { t } = texts;
   if (value === undefined) return t('flows.retry.summary.earlier');
-  if (!Array.isArray(value)) return undefined;
   if (value.length === 0) return t('flows.retry.summary.nothing');
-  const named = (value as RetryEntry[]).map((e) => {
-    const label = offered.find((c) => c.name === e.on)?.label ?? e.on;
+  const named = value.map((e) => {
+    const label = offered.find((c) => c.name === e.on)!.label;
     return e.codes === undefined ? label : `${label} ${e.codes}`;
   });
   return t('flows.retry.summary.on', { conditions: texts.intl.formatList(named, { type: 'conjunction' }) });
 }
 
 /**
- * The operations that go with a new receiver of the send at `step`, whose keys are `values`, an adapter that offers
- * `offered` (undefined while that is not known): a send that had no receiver gets the adapter's default list; a send
- * with a list gets the new adapter's default one, or loses its list when the adapter offers no condition; a send without
- * a list that had a receiver keeps the earlier rules.
+ * The operations that go with a new receiver of the send at `step`, whose keys are `values`, on `adapter`, by its name in
+ * `texts`' language and the conditions it offers (undefined while those are not known): a send that had no receiver gets
+ * the adapter's default list; a send keeps a list the adapter takes, gets the adapter's default one for a list it
+ * refuses, or loses its list when the adapter offers no condition; a send without a list that had a receiver keeps the
+ * earlier rules.
  */
-export function retryOnFor(step: Path, values: Record<string, unknown>, hadReceiver: boolean, offered: readonly RetryCondition[] | undefined): Op[] {
+export function retryOnFor(
+  texts: Texts,
+  step: Path,
+  values: Record<string, unknown>,
+  hadReceiver: boolean,
+  adapter: { name: string; offered: readonly RetryCondition[] } | undefined,
+): Op[] {
   const path = [...step, 'retryOn'];
-  if (offered === undefined) return [];
+  if (adapter === undefined) return [];
+  const { offered } = adapter;
   if (values.retryOn === undefined) return hadReceiver || offered.length === 0 ? [] : [{ op: 'add', path, value: defaultsOf(offered) }];
+  if (checkRetryOn(texts, values.retryOn, path, [adapter]).problems.length === 0) return [];
   return offered.length === 0 ? [{ op: 'remove', path }] : [{ op: 'replace', path, value: defaultsOf(offered) }];
 }

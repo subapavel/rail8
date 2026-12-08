@@ -7,7 +7,7 @@ import { idsOf, isStepId } from './stepIds';
 import { adapterForm, checkSettings, settingsFields } from './adapterForm';
 import { adapterTitle, byTitle } from '../../adapterTitles';
 import { componentText, ENGLISH } from '../componentTexts';
-import { checkRetryOn, commonOf, retryOnFor, retrySummary } from './retryOn';
+import { checkRetryOn, commonOf, retryOnFor, retrySummary, type RetryEntry } from './retryOn';
 import { inboundAddress } from '../inbound';
 import { say, type Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
@@ -511,7 +511,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     problems.push(...checked.problems);
     const offered = commonOf(adapters.map((a) => a.offered));
     if (!checked.chips || offered.length === 0) return undefined;
-    return { offered, summary: retrySummary(texts, offered, values.retryOn)! };
+    return { offered, summary: retrySummary(texts, offered, values.retryOn as RetryEntry[] | undefined) };
   };
 
   /**
@@ -523,7 +523,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     return Object.fromEntries(
       choices.flatMap((next) => {
         const scheme = key === 'adapter' ? next : endpointOf(next)?.scheme;
-        const ops = next === values[key] ? [] : retryOnFor(at, values, hadReceiver, scheme === undefined ? undefined : told?.[scheme]);
+        const offered = scheme === undefined ? undefined : conditionsOf(scheme);
+        const ops = next === values[key] || offered === undefined ? [] : retryOnFor(texts, at, values, hadReceiver, { name: title(scheme!), offered });
         return ops.length === 0 ? [] : [[next, ops]];
       }),
     );
