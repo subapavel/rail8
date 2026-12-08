@@ -172,13 +172,13 @@ create table config_store (
 
 -- One row per object: its version in force, its draft with the consent to it, and a connection's state.
 create table config_objects (
-    kind        text   not null check (kind in ('connection', 'system', 'partner')),
+    kind        text   not null check (kind in ('connection', 'system', 'party')),
     key         text   not null,
     name        text   not null check (char_length(name) between 1 and 100),
     name_fold   text   not null check (char_length(name_fold) between 1 and 400),
     description text   check (char_length(description) between 1 and 1000),
-    partner     text,                                             -- a system's partner: a partner's key, or null
-    scope       text   not null,                                  -- '' for a partner; a system's partner key or ''; a connection's system key
+    partner     text,                                             -- a system's party: a party's key, or null
+    scope       text   not null,                                  -- '' for a party; a system's party key or ''; a connection's system key
     incarnation bigint not null,
     revision    bigint not null check (revision >= 0),
     -- the version in force
@@ -203,7 +203,7 @@ create table config_objects (
     primary key (kind, key),
     check (kind = 'connection' and key ~ '^(?!(rail8|subscribers|by-agreement)/)[a-z][a-z0-9-]{0,63}(/[a-z][a-z0-9-]{0,63}){1,2}$'
         or kind = 'system' and key ~ '^(?!(rail8|subscribers|by-agreement)(/|$))[a-z][a-z0-9-]{0,63}(/[a-z][a-z0-9-]{0,63})?$'
-        or kind = 'partner' and key ~ '^(?!(rail8|subscribers|by-agreement)$)[a-z][a-z0-9-]{0,63}$'),
+        or kind = 'party' and key ~ '^(?!(rail8|subscribers|by-agreement)$)[a-z][a-z0-9-]{0,63}$'),
     check ((body is null) = (format is null)),
     check (body is null or jsonb_typeof(body) = 'object'),
     check (draft is null or jsonb_typeof(draft) = 'object'),
@@ -219,11 +219,11 @@ create table config_objects (
     check (consent_tag is null or consent_key_id is not null),
     check (kind = 'connection' or stopped_at is null),
     check (partner is null or kind = 'system'),
-    check (kind <> 'partner' or scope = '')
+    check (kind <> 'party' or scope = '')
 );
 -- A name is unique by its fold within its kind and scope until its removal is in force.
 create unique index config_objects_name_unique on config_objects (kind, scope, name_fold) where not (version > 0 and body is null);
--- The systems that name a partner, read by a partner's removal.
+-- The systems that name a party, read by a party's removal.
 create index config_objects_partner on config_objects (partner) where partner is not null;
 
 -- Each object's history. The row of an activation holds the body it put in force: these rows are the versions kept.
@@ -320,8 +320,8 @@ so a save carries a body of 64 KiB, and an import's at most 4 MiB.
 | `POST /admin/config/-/mocks` | `config.connections` | `{expect: true \| false, allowed, confirm?}` | allows or refuses mocks in the environment |
 | `GET /admin/config/connections?prefix&needs&after&limit` | `config.read` | | the list: key, adapter, state, version, whether a draft waits, whether it needs consent, the nodes behind; `needs=consent` or `needs=activation` narrows it |
 | `GET /admin/config/connections/{key}` | `config.read` | | one connection, as the screen shows it (below) |
-| `POST /admin/config/{parties\|systems\|connections}/-/create` | `config.parties`, else `config.connections` | party `{name, description?}`; system `{name, description?, partner?, instanceName}`; connection `{system, name, description?, adapter, values?, mock?}` | creates the object under a key the store picks (below); answers 201 with the object as a read shows it |
-| `POST /admin/config/{kind}/{key}/-/name` | as for create | `{expect, name?, description?, partner?}` | changes the name, the description and, for a system, its party at once (below) |
+| `POST /admin/config/{parties\|systems\|connections}/-/create` | `config.parties`, else `config.connections` | party `{name, description?}`; system `{name, description?, party?, instanceName}`; connection `{system, name, description?, adapter, values?, mock?}` | creates the object under a key the store picks (below); answers 201 with the object as a read shows it |
+| `POST /admin/config/{kind}/{key}/-/name` | as for create | `{expect, name?, description?, party?}` | changes the name, the description and, for a system, its party at once (below) |
 | `POST /admin/config/parties/{key}/-/remove` | `config.parties` | `{expect}` | removes the party at once |
 | `GET /admin/config/parties?prefix&after&limit`, `GET /admin/config/parties/{key}`, `GET …/-/history` | `config.read` | | the parties; they have no save, discard, consent, activate, stop or start: any other verb is 400 `bad-request` |
 | `POST /admin/config/connections/{key}/-/save` | `config.connections` | `{expect, name?, adapter, values, mock?}`, `{expect, removed: true}` or `{expect, fromVersion}` | writes the draft; creates the row when there is none |
@@ -331,7 +331,7 @@ so a save carries a body of 64 KiB, and an import's at most 4 MiB.
 | `POST /admin/config/connections/{key}/-/stop`, `/-/start` | `config.run` | `{expect: <run>}` | stops or starts it at once |
 | `GET /admin/config/connections/{key}/-/history?after&limit` | `config.read` | | its history, newest first, 50 a page, at most 500, with the changes of its secrets merged in |
 | `GET /admin/config/systems?prefix&after&limit`, `GET /admin/config/systems/{key}` | `config.read` | | the systems' instance names |
-| `POST /admin/config/systems/{key}/-/save`, `/-/discard`, `/-/activate`; `GET …/-/history` | as for connections | `{expect, name?, partner?, instanceName}` | the same, without consent, stop and start; a first save may state the party's key, which is no move |
+| `POST /admin/config/systems/{key}/-/save`, `/-/discard`, `/-/activate`; `GET …/-/history` | as for connections | `{expect, name?, party?, instanceName}` | the same, without consent, stop and start; a first save may state the party's key, which is no move |
 | `GET /admin/config/export?kind&prefix` | `config.read` | | `{files: [{path, text}]}`: every version in force |
 | `POST /admin/config/import?check=true` | `config.import` | `{scope: {kind?, prefix?}, files}` | the dry run |
 | `POST /admin/config/import` | `config.import` | `{scope, files, expect, note?}` | writes the drafts, all or none |
@@ -610,7 +610,7 @@ interface ConfigStore {                             // Postgres, or one in memor
     void holds(String node, long epoch, long generation, long stamp, Refused refused);
     Page<HistoryRow> history(Ref ref, OptionalLong after, int limit);
 }
-record Ref(Kind kind, String key) { enum Kind { CONNECTION, SYSTEM, PARTNER } }
+record Ref(Kind kind, String key) { enum Kind { CONNECTION, SYSTEM, PARTY } }
 ```
 
 - **Wake.** Each node listens on `rail8_config` on the connection it already holds for `LISTEN`. It reads
@@ -746,7 +746,7 @@ name: ACME
   package's system file. Each kind has its JSON Schema, `urn:rail8:schema:environment.<kind>:<n>`, in `rail8-schemas`;
   unknown keys are refused. A connection's `values` are checked by the adapter's form, not by the schema.
 - The old name `partner` is refused, each time with what to write instead: a file of the kind `environment.partner`, or
-  one with a member `partner`, is the problem `renamed`; a member `partner` or `partners` in a body of the admin API, and
+  one with a member `partner`, is the problem `renamed`; a member `partner` in a body of the admin API, and
   the export's or import's kind `partner`, are 400; a path under `/admin/config/partners` is 404 `no-route`; the role
   `partner-administrator` is no role.
 - A file holds no secret's value, no state (the stop, a sequence's current number), no revision, version, token, date
@@ -827,8 +827,8 @@ for a usage error. It never fills in an expected state, a confirmation or a dige
 
 | Command | Calls |
 | --- | --- |
-| `rail8 config get connection\|system\|partner <key>` | the read, printed as JSON with its `etag` and `run` |
-| `rail8 config list connection\|system\|partner [--prefix p]` | the list, page by page: one line per object, `name (key)`, and for a system with a party ` — ` and the party's name; the pages before a refusal are printed, and it reads at most 1,000 pages |
+| `rail8 config get connection\|system\|party <key>` | the read, printed as JSON with its `etag` and `run` |
+| `rail8 config list connection\|system\|party [--prefix p]` | the list, page by page: one line per object, `name (key)`, and for a system with a party ` — ` and the party's name; the pages before a refusal are printed, and it reads at most 1,000 pages |
 | `rail8 config export <dir> [--kind k] [--prefix p]` | the export, one file per object |
 | `rail8 config import <dir> [--kind k] [--prefix p] --check` | the dry run; prints it and its `expect` |
 | `rail8 config import <dir> [--kind k] [--prefix p] --expect <sha256> [--note text]` | the write of the drafts; prints each object's `etag` and draft |
