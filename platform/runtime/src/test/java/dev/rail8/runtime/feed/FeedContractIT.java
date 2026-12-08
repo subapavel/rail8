@@ -690,16 +690,19 @@ class FeedContractIT {
 
     /**
      * A restore to a point during a rebuild's catch-up, when ClickHouse already holds a transaction above both {@code shipped} and
-     * {@code rebuilt} of that point, still starts the undo.
+     * {@code rebuilt} of that point, still starts the undo; the undo removes only the rows above {@code rebuilt}, so a row that had
+     * shipped before the rebuild stays in ClickHouse though Postgres no longer holds it, and {@code rebuilt} stays.
      */
     @Test
     void aRestoreDuringARebuildsCatchUpStillTriggersTheUndo() {
-        for (String id : List.of("m1", "m2", "m3")) message(db, id);
+        for (String id : List.of("m1", "m2", "m3", "gone")) message(db, id);
         Feed feed = feed("node-a", history(2), OPTIONS);
         drain(feed);
+        db.query("delete from messages where id = 'gone'").execute().await();   // as retention does, after it shipped
         feed.rebuild("history", OPS).await();
         assertEquals(Feed.Outcome.FULL, feed.round("history"));
         Row point = stream();                      // the point the database is restored to
+        assertTrue(point.getLong("shipped") < txOf("m3") && point.getLong("rebuilt") >= txOf("m3"), "inside the catch-up");
         drain(feed);
         message(db, "lost");
         drain(feed);
@@ -708,12 +711,18 @@ class FeedContractIT {
                 .execute(Tuple.of(point.getLong("shipped"), point.getLong("rebuilt"), point.getString("epoch"), point.getBoolean("backfill_done"))).await();
         loseTheLease();
         assertEquals(Feed.Outcome.IDLE, feed.round("history"));
-        assertEquals(FeedStatus.State.RECOVERING, feed.status().await().getFirst().state());
-        assertEquals(0, stream().getLong("rebuilt"), "a recovery starts from what Postgres holds");
+        FeedStatus recovering = feed.status().await().getFirst();
+        assertEquals(FeedStatus.State.RECOVERING, recovering.state());
+        assertTrue(recovering.error().contains("the rows above " + point.getLong("rebuilt") + " are removed"), recovering.error());
+        assertEquals(point.getLong("rebuilt"), stream().getLong("rebuilt"), "what had shipped before the rebuild is kept");
         passTheWait();
         drain(feed);
         assertFalse(shippedRows().stream().anyMatch(r -> r.startsWith("lost/")), "the lost transaction's rows are gone");
-        assertEquals(Set.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1", "m3/0/1", "m3/1/1"), new HashSet<>(shippedRows()));
+        assertEquals(Set.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1", "m3/0/1", "m3/1/1", "gone/0/1", "gone/1/1"), new HashSet<>(shippedRows()),
+                "the rows Postgres no longer holds stay");
+        message(db, "next");
+        drain(feed);
+        assertEquals(0, stream().getLong("rebuilt"), "back to 0 once shipped passed it");
     }
 
     /**
