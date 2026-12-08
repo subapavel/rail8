@@ -21,8 +21,6 @@ import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevObject;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
-import org.eclipse.jgit.transport.CredentialItem;
-import org.eclipse.jgit.transport.CredentialsProvider;
 import org.eclipse.jgit.transport.FetchConnection;
 import org.eclipse.jgit.transport.Transport;
 import org.eclipse.jgit.transport.TransportHttp;
@@ -498,7 +496,7 @@ public final class GitCache {
 
             void configure(Transport transport) {
                 if (transport instanceof TransportHttp http) {
-                    transport.setCredentialsProvider(new Credentials(this));
+                    transport.setCredentialsProvider(new BaseCredentials(settings.base(), this::credentials));
                     GuardedHttps connections = new GuardedHttps(settings.base(), tls, bytes -> {
                         received = bytes;
                         if (over()) throw new IOException("the git cache is full");
@@ -612,46 +610,6 @@ public final class GitCache {
 
             @Override
             public void showDuration(boolean enabled) {}
-        }
-    }
-
-    /**
-     * The user and the token of one operation, for the base's scheme and host only: read from the store at the first request the
-     * host asks credentials for, after the check of its origin, and held by this operation's transport alone.
-     */
-    private final class Credentials extends CredentialsProvider {
-
-        private final Session.Fetch fetch;
-        private Optional<Secret.Credentials> pair;   // null until read
-
-        Credentials(Session.Fetch fetch) {
-            this.fetch = fetch;
-        }
-
-        @Override
-        public boolean isInteractive() {
-            return false;
-        }
-
-        @Override
-        public boolean supports(CredentialItem... items) {
-            for (CredentialItem item : items) {
-                if (!(item instanceof CredentialItem.Username || item instanceof CredentialItem.Password)) return false;
-            }
-            return true;
-        }
-
-        @Override
-        public synchronized boolean get(URIish uri, CredentialItem... items) {
-            if (!GuardedHttps.sameOrigin(settings.base(), uri.getScheme(), uri.getHost(), uri.getPort())) return false;
-            if (pair == null) pair = fetch.credentials();
-            if (pair.isEmpty()) return false;
-            for (CredentialItem item : items) {
-                if (item instanceof CredentialItem.Username user) user.setValue(pair.get().user());
-                else if (item instanceof CredentialItem.Password password) password.setValue(pair.get().password().toCharArray());
-                else return false;
-            }
-            return true;
         }
     }
 
