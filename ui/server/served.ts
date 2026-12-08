@@ -27,9 +27,12 @@ export const FIXED_HEADERS: Readonly<Record<string, string>> = {
   'cache-control': 'no-store',
 };
 
-/** The policy of the page, `index.html`, in place of the policy of {@link FIXED_HEADERS}. */
+/**
+ * The policy of the page, `index.html`, in place of the policy of {@link FIXED_HEADERS}. Scripts and requests are of
+ * its own origin alone; the build inlines its small fonts and images as `data:` URLs, and Ant Design writes inline styles.
+ */
 export const PAGE_POLICY =
-  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; " +
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; " +
   "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** The codes of refusals that are limits, which the log counts beside every 5xx of the server's own. */

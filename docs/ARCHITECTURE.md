@@ -1607,7 +1607,7 @@ no redirect; and the screens' files from memory, read at the start, `/` being `i
 are 404 `no-working-folder`, and the page reads that as no working folder. A target that is not the URL parser's own
 writing of itself is 400 `bad-path`. Every answer carries `nosniff`, `no-referrer`, a same-origin resource policy and a
 policy that lets nothing run, except the page, whose policy runs scripts and sends requests to its own origin alone and
-takes styles, images and fonts from it too, with inline styles and `data:` and `blob:` images. Every limit is a constant: 1,024 connections, a head of 16 KiB in 10 s, a request in 30 s, two pools of calls to
+takes styles, images and fonts from it too, with inline styles, `data:` fonts and `data:` and `blob:` images. Every limit is a constant: 1,024 connections, a head of 16 KiB in 10 s, a request in 30 s, two pools of calls to
 the node (16 for logins, 64 for the rest; a call waits 2 s for a place, then 503 `busy`), 16 MiB of large bodies held
 at once, read only after the node confirms the session, and 10 s for a call of the session routes and 660 s for one
 through the proxy (504 `node-timeout`). A failed call is answered 502 without the node's address or the failure's text,
