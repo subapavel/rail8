@@ -569,6 +569,8 @@ class FeedContractIT {
         db.preparedQuery("update feed_streams set origin = $1").execute(Tuple.of(otherTimeline())).await();
         target.mode(FakeFeedTarget.Mode.OK);
         assertEquals(Feed.Outcome.IDLE, feed.round("history"), "the change is seen: the wait starts");
+        assertEquals(Feed.Outcome.IDLE, feed.round("history"), "the wait holds");
+        assertEquals(0, target.mutations().size(), "no undo before the wait has passed");
         target.releaseHung(true);                  // the earlier send lands now
         assertEquals(Feed.Outcome.LOST, first.get(BOUND.toSeconds(), TimeUnit.SECONDS), "its confirm finds the plan gone");
         assertEquals(List.of("m1/0/1", "m1/1/1"), shippedRows());
@@ -733,6 +735,11 @@ class FeedContractIT {
         assertEquals(FeedStatus.State.DOWN, feed.status().await().getFirst().state());
         assertEquals(Feed.Outcome.FAILED, feed.round("history"), "it stands there");
         assertFalse(shippedRows().stream().anyMatch(r -> r.startsWith("m4/")), "m4 waits behind it");
+        long before = at.getLong("shipped");
+        db.preparedQuery("update feed_streams set shipped = $1").execute(Tuple.of(txOf("m1"))).await();
+        assertThrows(IllegalStateException.class, () -> feed.skip("history", OPS).await(), "the plan holds more than the refused transaction");
+        assertEquals(0, one("select count(*) from audit where action = 'feed.repair'"));
+        db.preparedQuery("update feed_streams set shipped = $1").execute(Tuple.of(before)).await();
 
         feed.skip("history", OPS).await();
         assertEquals(List.of(bad, 2L), List.of(stream().getLong("shipped"), stream().getLong("dropped")));
