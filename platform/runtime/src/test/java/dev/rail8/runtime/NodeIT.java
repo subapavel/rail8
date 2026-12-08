@@ -1636,15 +1636,17 @@ class NodeIT {
         }
     }
 
-    /** Each row as {@code "<step> <name>"}, the name of its own step from its labels. */
+    /** Each row as {@code "<step> <name>"}, its own step named as {@link #ownName} names it. */
     static List<String> stepNames(JsonArray steps) {
         return steps.stream().map(JsonObject.class::cast).map(s -> s.getInteger("step") + " " + ownName(s)).toList();
     }
 
-    /** The name of the row's own step: the last of its {@code labels}, or null when it has none. */
+    /** The row's own step as the last of its {@code labels} names it: its name, else its type; null when it has no labels. */
     static String ownName(JsonObject row) {
         JsonArray labels = row.getJsonArray("labels");
-        return labels == null || labels.isEmpty() ? null : labels.getJsonObject(labels.size() - 1).getString("name");
+        if (labels == null || labels.isEmpty()) return null;
+        JsonObject own = labels.getJsonObject(labels.size() - 1);
+        return own.getString("name", own.getString("type"));
     }
 
     /** The one message found by {@code invoiceId:4711}, once its six rows (ingress and five steps) are recorded. */

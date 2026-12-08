@@ -15,12 +15,13 @@ export const flowTitle = ({ t }: Texts, use: ConnectionUse): string => use.flow.
 
 /**
  * How a flow uses a connection, in words: as its sender, or at its step by its labels, the calls it runs inside first; at
- * a step, unnamed, when the node has no labels for it.
+ * a step, unnamed, when the node has no labels for it or its own label gives no words.
  */
 export function usedAs(texts: Texts, use: ConnectionUse): string {
   if (use.path === 'from') return texts.t('systems.use.sender');
-  if (use.labels === null || use.labels.length === 0) return texts.t('systems.use.unlabelled');
-  return texts.t('systems.use.step', { step: use.labels.map((label) => labelWords(texts, label)).join(' › ') });
+  const words = (use.labels ?? []).map((label) => labelWords(texts, label));
+  if (words.at(-1) == null) return texts.t('systems.use.unlabelled');
+  return texts.t('systems.use.step', { step: words.filter((word) => word !== null).join(' › ') });
 }
 
 /** Which flows use `connections` and how, as a sentence, for what the environment does not hold: `Used by Orders (At step send)`. */

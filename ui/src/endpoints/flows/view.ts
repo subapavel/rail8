@@ -60,8 +60,8 @@ interface StepList {
 }
 
 /**
- * A step entry as the rules of names and calls see it: `name` is what its runs are named by, its own name, else the
- * process it calls, else its type; `label` what people read, its own name, else the process it calls, else its kind.
+ * A step entry as the rules of names and calls see it: `label` is what people read, its own name, else the process it
+ * calls, else its kind.
  */
 interface Entry {
   path: Path;
@@ -297,30 +297,30 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
 
   // the paths each process runs under, as the node records them: the ids of the call chains that reach it, at most 8 deep,
   // no loop followed; a call without an id adds none
-  const runs = new Map<string | null, { count: number; names: string[] }>([[null, { count: 1, names: [''] }]]);
-  let layer = new Map<string | null, { count: number; names: string[] }>([[null, { count: 1, names: [''] }]]);
+  const runs = new Map<string | null, { count: number; paths: string[] }>([[null, { count: 1, paths: [''] }]]);
+  let layer = new Map<string | null, { count: number; paths: string[] }>([[null, { count: 1, paths: [''] }]]);
   for (let depth = 0; depth < MAX_NESTING; depth++) {
-    const next = new Map<string | null, { count: number; names: string[] }>();
+    const next = new Map<string | null, { count: number; paths: string[] }>();
     for (const [owner, reach] of layer) {
       for (const call of callsOf(owner)) {
         if (loops.has(pointer(call.path))) continue;
-        const to = next.get(call.calls!) ?? { count: 0, names: [] };
+        const to = next.get(call.calls!) ?? { count: 0, paths: [] };
         to.count += reach.count;
-        if (call.id !== undefined) for (const prefix of reach.names) if (to.names.length < MAX_RUNS_AS) to.names.push(`${prefix}${call.id}/`);
+        if (call.id !== undefined) for (const prefix of reach.paths) if (to.paths.length < MAX_RUNS_AS) to.paths.push(`${prefix}${call.id}/`);
         next.set(call.calls!, to);
       }
     }
     for (const [process, reach] of next) {
-      const all = runs.get(process) ?? { count: 0, names: [] };
+      const all = runs.get(process) ?? { count: 0, paths: [] };
       all.count += reach.count;
-      for (const name of reach.names) if (all.names.length < MAX_RUNS_AS) all.names.push(name);
+      for (const path of reach.paths) if (all.paths.length < MAX_RUNS_AS) all.paths.push(path);
       runs.set(process, all);
     }
     layer = next;
   }
   const runsOf = (entry: Entry) => {
-    const reach = runs.get(entry.owner) ?? { count: 0, names: [] };
-    return { runs: reach.count, runsAs: entry.id === undefined ? [] : reach.names.slice(0, MAX_RUNS_AS).map((prefix) => `${prefix}${entry.id}`) };
+    const reach = runs.get(entry.owner) ?? { count: 0, paths: [] };
+    return { runs: reach.count, runsAs: entry.id === undefined ? [] : reach.paths.slice(0, MAX_RUNS_AS).map((prefix) => `${prefix}${entry.id}`) };
   };
 
   // a process splits the rest of each list that calls it when its own list holds a split, or a call of one that does

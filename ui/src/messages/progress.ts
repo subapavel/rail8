@@ -54,13 +54,15 @@ export type Labelled = Pick<StepRecord, 'step' | 'labels'>;
 
 /**
  * A step's words in their parts: its own, and those of the calls of the processes it ran inside, outermost first. Step 0,
- * the arrival, is named in words; a step the node keeps no labels for, by its number.
+ * the arrival, is named in words; a step the node keeps no labels for, or whose labels give no words, by its number.
  */
 function stepParts(texts: Texts, { step, labels }: Labelled): { own: string; calls: string[] } {
   if (step === 0) return { own: texts.t('messages.step.arrival'), calls: [] };
-  if (labels === null || labels.length === 0) return { own: texts.t('messages.step.numbered', { step }), calls: [] };
-  const words = labels.map((label) => labelWords(texts, label));
-  return { own: words.at(-1)!, calls: words.slice(0, -1) };
+  const words = (labels ?? []).map((label) => labelWords(texts, label));
+  return {
+    own: words.at(-1) ?? texts.t('messages.step.numbered', { step }),
+    calls: words.slice(0, -1).filter((call) => call !== null),
+  };
 }
 
 /** The processes a step ran inside, as one name, outermost first; null for a step of the flow's own steps. */

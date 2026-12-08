@@ -103,6 +103,11 @@ describe('stepWords', () => {
   it('names a step the node keeps no labels for by its number', () => {
     expect(words(3, null)).toBe('Step 3');
   });
+
+  it('names an unnamed step of a type the UI has no title for, such as a plugin\'s, by its number, never by its type', () => {
+    expect(words(3, [{ name: null, type: 'acme.sign' }])).toBe('Step 3');
+    expect(words(3, [{ name: null, type: 'process', process: 'enrich' }, { name: null, type: 'acme.sign' }])).toBe('Step 3 (in process enrich)');
+  });
 });
 
 describe('account', () => {
