@@ -22,7 +22,12 @@ export function stepKind(texts: Texts, type: string, adapter?: string): string {
   return KINDS.has(type) ? texts.t(`flows.kind.${type}`) : type;
 }
 
-/** One label as a screen shows it: its name, else the process an unnamed call calls, else the title of its type. */
-export function labelWords(texts: Texts, label: StepLabel): string {
-  return label.name ?? label.process ?? stepKind(texts, label.type);
+/**
+ * One label as a screen shows it: its name, else the process an unnamed call calls, else the title of its type; null for
+ * an unnamed step of a type the UI has no title for, such as a plugin's, so a screen never shows a type's key.
+ */
+export function labelWords(texts: Texts, label: StepLabel): string | null {
+  if (label.name !== null) return label.name;
+  if (label.process !== undefined) return label.process;
+  return label.type === 'to' || KINDS.has(label.type) ? stepKind(texts, label.type) : null;
 }
