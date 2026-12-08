@@ -279,6 +279,9 @@ path by hand:
   from 2. The older step keeps its name, and its history rows stay findable. The default is cut so that
   the name fits in 64 characters.
 - **Moving and deleting a step.** A `move` or a `remove` of its path.
+- **Deleting a receiver** chosen in the picture. The receiver of a send, or of the flow a send calls, goes
+  with its send. The receiver of a send by prop is a `remove` of its entry in `endpoints`, and of the
+  whole send when it is the last entry.
 - **Setting a field.** Emptying an optional field removes its key. A required field keeps its key, and
   empty text is its value: a route's rule with `set: ""` sets the prop to empty.
 - **Renaming a process** (from the stage "the rest"). A `move` of its key within `processes`, which keeps
@@ -405,6 +408,8 @@ description stays as it is; these two types are the UI's own, for step forms onl
   and moved.
 - **`map`.** Rows of a key and its value, in the file's order, shown as a table. Each key is unique and
   matches `pattern`.
+
+A step needs at least one row of each such table: the only row's Remove is disabled and says so.
 
 A text field marked `emptyAllowed` takes empty text as a value, and the check accepts it there: a route's
 `set` and `otherwise` are such fields, as the node takes them empty.
