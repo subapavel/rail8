@@ -19,7 +19,8 @@ test('@stack folder, New mapping, Signature, a wire and a moved box on Definitio
   const mapping = 'mappings/e2e-journey';
   await openMappings(page);
 
-  await page.getByRole('button', { name: 'New mapping' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New mapping', exact: true }).click();
   const modal = page.getByRole('dialog', { name: 'New mapping' });
   await modal.getByRole('textbox', { name: 'Name' }).fill('e2e-journey');
   await expect(modal.getByRole('textbox', { name: 'Folder' })).toHaveValue('');

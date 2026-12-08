@@ -1,4 +1,5 @@
 import { createContext, type ComponentType } from 'react';
+import type { Message } from './language';
 import type { Screen } from './screens';
 
 /**
@@ -67,8 +68,11 @@ export interface ArtifactKind {
    * when the kind draws none. The rows of one list may read their files under `folder` together.
    */
   Preview?: ComponentType<{ folder: string; path: string; name: string }>;
-  /** The button that writes a new file of the kind, with the dialog it opens; absent when the kind has none. */
-  New?: ComponentType<NewArtifactProps>;
+  /**
+   * How a new file of the kind is written: the name of its item in the Add menu of a package's tree, and the dialog the
+   * item opens, which its parent removes on `onClose`; absent when the kind has none.
+   */
+  New?: { label: Message; Dialog: ComponentType<NewArtifactProps & { onClose: () => void }> };
   /**
    * Every file of the kind in the working folder, packages or not, sorted by path; absent when the kind is only ever
    * read through a package. It lists the files of the folders that are no package.

@@ -240,8 +240,9 @@ export function UpstreamFact({ state, at }: { state: PackageRow; at: Date }) {
 
 /**
  * The facts of a package, as the items of a description list labelled in `texts`' language: its description, on a row
- * of its own, when `package.yaml` gives one; what the node runs without its status, which the page shows apart, and
- * what each node of its pool runs.
+ * of its own, when `package.yaml` gives one; its repository, branch, last commit and upstream; what the node runs
+ * without its status, which the page's head shows; what each node of its pool runs; and how many files differ from
+ * the last commit.
  */
 export function factsOf({ t }: Texts, state: PackageState, at: Date): NonNullable<DescriptionsProps['items']> {
   const description = state.package?.description;
@@ -253,7 +254,47 @@ export function factsOf({ t }: Texts, state: PackageState, at: Date): NonNullabl
     { key: 'upstream', label: t('packages.upstream'), children: <UpstreamFact state={state} at={at} /> },
     { key: 'deployed', label: t('packages.deployedOn'), children: <DeployedFact state={state} at={at} withStatus={false} /> },
     ...(state.deployed.node === 'answered' && state.deployed.pool !== undefined ? [{ key: 'pool', label: t('packages.pool'), children: <PoolFact state={state} /> }] : []),
+    { key: 'changed', label: t('packages.changed'), children: state.changes.length },
   ];
+}
+
+/**
+ * The warning about what runs that needs action, as one alert: a deploy that failed on the node, with its problems,
+ * and the nodes of the pool that do not run its record of the package, each with why once a tick failed. Nothing when
+ * neither holds, or for a session that may not read deployments.
+ */
+export function DeployAlert({ state }: { state: PackageRow }) {
+  const readable = useMay('deployment.read');
+  const { t } = useText();
+  const deployed = state.deployed;
+  if (readable !== true || deployed.node === 'unreachable') return null;
+  const failed = deployed.relation !== 'none' && deployed.state === 'FAILED';
+  const pool = deployed.pool !== undefined && !('error' in deployed.pool) ? deployed.pool : null;
+  const behind = pool?.nodes.filter((n) => !n.follows) ?? [];
+  if (!failed && behind.length === 0) return null;
+  const nodes = behind.map((n) => n.node).join(', ');
+  const behindLine = behind.length === 0 ? null : pool?.record === null ? t('packages.pool.unrecorded', { nodes }) : t('packages.pool.behind', { nodes });
+  const lines = [
+    ...(failed ? deployed.problems : []),
+    ...(failed && behindLine !== null ? [behindLine] : []),
+    ...behind.flatMap((n) => n.behind.map((why) => `${n.node}: ${why}`)),
+  ];
+  return (
+    <Alert
+      type={failed ? 'error' : 'warning'}
+      showIcon
+      title={failed ? t('packages.alert.failed') : behindLine}
+      description={
+        lines.length > 0 && (
+          <Flex vertical>
+            {lines.map((line, n) => (
+              <span key={n}>{line}</span>
+            ))}
+          </Flex>
+        )
+      }
+    />
+  );
 }
 
 /** The warnings a package's state carries: an unreadable package.yaml and lists cut at their limit. */

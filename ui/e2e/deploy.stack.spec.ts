@@ -8,6 +8,8 @@ import { deployPort, deployWorkspace } from './stack-workspace';
 test.use({ viewport: { width: 1440, height: 900 }, baseURL: `http://localhost:${deployPort}` });
 
 const NAME = 'e2e-deploy';
+/** The title the package's package.yaml gives, which its tab's head shows. */
+const TITLE = 'Deploy scenario';
 const repository = join(deployWorkspace, NAME);
 const admin = process.env.RAIL8_ADMIN_URL ?? 'http://127.0.0.1:8081';
 const token = process.env.RAIL8_TOKEN ?? '';
@@ -16,7 +18,7 @@ const inbound = 'http://127.0.0.1:8080';
 
 /** The package's files: a sync flow behind its own HTTP endpoint, which answers with what its one jq step makes. */
 const FILES: Record<string, string> = {
-  'package.yaml': `schemaVersion: 1\nkind: package\ntitle: Deploy scenario\nname: ${NAME}\nversion: 0.1.0\ndescription: The deploy scenario's package.\ndependencies: []\n`,
+  'package.yaml': `schemaVersion: 1\nkind: package\ntitle: ${TITLE}\nname: ${NAME}\nversion: 0.1.0\ndescription: The deploy scenario's package.\ndependencies: []\n`,
   'endpoints/e2e-deploy-in.yaml': 'schemaVersion: 1\nkind: endpoint\nid: e2e-deploy-in\nscheme: http\ndirection: in\nconfig:\n  address: /e2e-deploy\n',
   'flows/greet.yaml': [
     'schemaVersion: 1',
@@ -69,7 +71,7 @@ test('@stack the real node: edit a flow, commit it, deploy the commit, and a mes
   // edit the flow, from the Artifacts of its package's tab: its jq step now says hi
   await page.getByRole('menuitem', { name: 'Packages' }).click();
   await page.getByRole('table', { name: 'Packages' }).getByRole('button', { name: NAME, exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
   await page.getByRole('tab', { name: /^Artifacts \(\d+\)$/ }).click();
   await page.getByRole('table', { name: 'Artifacts' }).getByRole('button', { name: 'greet', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'greet' })).toBeVisible();
@@ -81,7 +83,7 @@ test('@stack the real node: edit a flow, commit it, deploy the commit, and a mes
 
   // commit it and deploy the commit, in the package's tab: the check first, then the deploy
   await page.getByRole('tab', { name: NAME, exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
   await page.getByRole('button', { name: 'Commit…', exact: true }).click();
   const commit = page.getByRole('dialog', { name: 'Commit to main' });
   await commit.getByLabel('Message', { exact: true }).fill('Say hi');

@@ -59,9 +59,9 @@ A page uses PageContainer's own slots and nothing beside them:
 | Slot | Holds |
 | --- | --- |
 | `title` | the screen's or the object's name |
-| `tags` | a short state of the whole page, such as a version or Read-only |
-| `extra` | the page's actions, the main one last and primary |
-| `content` | a detail page's facts of its object; nothing on a list page |
+| `tags` | a short state of the whole page, such as a version and one state tag |
+| `extra` | the page's actions: a More menu first, the others as text buttons, the one that applies now last and primary |
+| `content` | a detail page's description on one line; nothing on a list page |
 | `extraContent` | the object's key state, at the right |
 | `tabList` | the page's own tabs, each with its count when it lists things |
 | children | the sections, one titled card each |
@@ -102,20 +102,27 @@ Reference: Pro's Search Table; in Rail8, Packages (`packages-*.png`, `packages-s
 
 Reference: Pro's Advanced Profile; in Rail8, a package's tab (`package-*.png`).
 
-- `Page` with the object's name as `title` and its version in `tags`.
-- A card of a kind of object that can be created has its New in `extra`, and shows on a server that takes writes even
-  while it is empty.
-- The actions in `extra`.
-- The facts in `content` as `Descriptions size="small" column={2}`.
-- The key state in `extraContent` as Statistics, a status with its dot.
-- The object's views in `tabList`. A view stays mounted once shown, so it keeps its open rows and the pages it read.
+- `Page` with the object's title (its name where it has none) as `title`, its version and one state tag in `tags`, the
+  tag's hint as its tooltip.
+- The description in `content`, one secondary line that ends in an ellipsis and shows the whole in a tooltip.
+- A few actions in `extra`: the rare ones as icon and text items of one More `Dropdown`, first; the others as text
+  buttons; the one that applies now last and primary. A disabled action says why in a tooltip, a disabled menu item
+  under its name.
+- An action that needs doing, such as a failed deploy or nodes behind the pool, is one `Alert` under the head, on every
+  tab.
+- The object's views in `tabList`, Overview first: one titled card of label–value rows,
+  `Descriptions colon={false}`, one column, two from `lg`. The page opens on the view that needs the user now, else on
+  the main list. A view stays mounted once shown, so it keeps its open rows and the pages it read.
+- A card of a kind of object that can be created has one Add `Dropdown` button, first in its row above the list, its
+  items built from one list of the kinds with each kind's icon and New text; it shows on a server that takes writes
+  even while the card is empty.
 - Below, the shown view's sections, each a titled card. Two cards stand side by side from the `xl` breakpoint on
   (`Row` with the `marginLG` gutter, `Col xs={24} xl={12}`).
 - Objects that live in folders, such as a package's artifacts, are one tree in one card: a `Table` with tree data,
   folders first, each row with its kind's icon and word. Above it, a `Segmented` filter by kind with each kind's count,
-  a search box that finds by the name of an artifact or a folder, and Expand all and Collapse all. Choosing a folder's name (a text `Button` with `aria-pressed`) chooses
-  it for the New actions in the card's `extra`, where a closable `Tag` names the chosen folder; the chosen row has the
-  primary background token.
+  a search box that finds by the name of an artifact or a folder, and Expand all and Collapse all as icon buttons with
+  tooltips. Choosing a folder's name (a text `Button` with `aria-pressed`) chooses it for the Add menu, beside which a
+  closable `Tag` names the chosen folder; the chosen row has the primary background token.
 - A route, such as a flow's in its row of the tree or the steps a message ran among its facts, is `RoutePicture`: one
   line of names that wraps where it must, an arrow between each two, where messages come from and where they go as
   tags, a failed step in the danger colour with the word failed. It shows names only, and at most six steps.
@@ -294,10 +301,11 @@ colours from tokens only, so it needs nothing of its own for the dark theme.
 `npm run pictures` in `ui/` takes each scene of the frame over fake data, at 1440×900 and 1920×1080, in both themes,
 into `docs/ui/frame/`; `npm run pictures -- --pro` also takes the matching pages of the Pro demo into
 `docs/ui/frame/pro/`. git ignores that folder: no picture of a screen is committed to `main`, so only the current
-version of each picture is kept. The current set is the branch `pictures`, which holds one commit and is written over
-after a merge that changes a screen; the table below links to it. A change to a screen adds its scene to the script and
-shows its pictures in the pull request: the session pushes them as one commit to a branch of its own,
-`pictures-<the pull request's branch>`, links them from the pull request, and the branch is removed after the merge.
+version of each picture is kept. The current set is the branch `pictures`, which holds one commit; the table below
+links to it. The workflow `pictures` writes it over after a push to `main` that changes `ui/`, and carries the last
+`pro/` over unless it is started by hand with `pro`. A change to a screen adds its scene to the script and shows its
+pictures in the pull request: the session pushes them as one commit to a branch of its own, `pictures-<the pull
+request's branch>`, links them from the pull request, and the workflow `pictures-cleanup` deletes that branch when the pull request closes.
 
 | Scene | Rail8 | Ant Design Pro |
 | --- | --- | --- |

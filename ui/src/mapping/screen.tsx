@@ -3,7 +3,7 @@ import type { Screen, UnsavedChanges } from '../screens';
 import { msg } from '../language';
 import type { ApiClient } from './api/client';
 import { MappingChange } from './changes/MappingChange';
-import { NewMapping } from './NewMapping';
+import { NewMappingDialog } from './NewMapping';
 import { Studio } from './studio/Studio';
 import type { BrowserStateStore } from './studio/browser-state/browser-state';
 import { KindIcon } from '../rows';
@@ -51,14 +51,14 @@ const idOf = (path: string) => path.replace(/\.mapping\.json$/, '');
  * it in edit mode on its Signature tab; the list is every mapping file of the working folder, as the service lists it.
  */
 export function mappingKind(api: ApiClient, browserState: BrowserStateStore): ArtifactKind {
-  function NewMappingFile({ open, ...props }: NewArtifactProps) {
-    return <NewMapping api={api} {...props} openMapping={(id) => open(mappingTab(api, browserState, id, { editing: true }))} />;
+  function NewMappingFile({ open, ...props }: NewArtifactProps & { onClose: () => void }) {
+    return <NewMappingDialog api={api} {...props} openMapping={(id) => open(mappingTab(api, browserState, id, { editing: true }))} />;
   }
   return {
     kind: 'mapping',
     open: (path) => mappingTab(api, browserState, idOf(path)),
     Change: MappingChange,
-    New: NewMappingFile,
+    New: { label: msg('mapping.list.new'), Dialog: NewMappingFile },
     list: async (signal) =>
       (await api.listMappings(signal)).mappings.map(({ id }) => ({ path: `${id}.mapping.json`, kind: 'mapping', id: id.slice(id.lastIndexOf('/') + 1) })),
   };

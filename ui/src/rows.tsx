@@ -92,10 +92,10 @@ const ACTION_ICONS = {
 /** The name of an action that has an icon. */
 export type ActionName = keyof typeof ACTION_ICONS;
 
-/** The icon of the action `name`, hidden from a screen reader: the action's text or its `aria-label` names it. */
-export function ActionIcon({ name }: { name: ActionName }) {
+/** The icon of the action `name`, hidden from a screen reader: the action's text or its `aria-label` names it. A menu that holds it gives it `className`, which sets its gap from the text. */
+export function ActionIcon({ name, className }: { name: ActionName; className?: string }) {
   const Icon = ACTION_ICONS[name];
-  return <Icon aria-hidden />;
+  return <Icon aria-hidden className={className} />;
 }
 
 /**
@@ -122,10 +122,10 @@ const KIND_ICONS = {
 /** The name of a kind of object that has an icon. */
 export type KindName = keyof typeof KIND_ICONS;
 
-/** The icon of the kind `kind`, hidden from a screen reader: the kind's word names it. */
-export function KindIcon({ kind }: { kind: KindName }) {
+/** The icon of the kind `kind`, hidden from a screen reader: the kind's word names it. A menu that holds it gives it `className`, which sets its gap from the text. */
+export function KindIcon({ kind, className }: { kind: KindName; className?: string }) {
   const Icon = KIND_ICONS[kind];
-  return <Icon aria-hidden />;
+  return <Icon aria-hidden className={className} />;
 }
 
 /** A kind of object as its icon and its word, `text`. */

@@ -1,9 +1,9 @@
-import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Modal, Select, Space } from 'antd';
-import { useId, useState } from 'react';
+import { Alert, Form, Input, Select, Space } from 'antd';
+import { useEffect, useId, useState } from 'react';
 import type { NewArtifactProps } from '../../artifacts';
 import type { EndpointsApi } from '../api';
 import { useText, type Texts } from '../../language';
+import { MountedModal } from '../../MountedModal';
 import { FlowsError, type FlowsApi } from './api';
 import { edit } from './edit';
 import { freshId, randomDraw, type Draw } from './stepIds';
@@ -62,14 +62,15 @@ export const newFlowText = (title: string, id: string, from: string, to: string,
   });
 
 /**
- * New flow, and the dialog it opens: the flow's title, its file's path within `folder`, made in the folder `within`,
+ * The New flow dialog, which its parent removes on `onClose`: the flow's title, its file's path within `folder`, made in the folder `within`,
  * else in `flows/`, from the id the title gives until the path is typed, and the endpoint it arrives at and the one its
  * step sends to, each chosen by name from the inbound and the outbound endpoints of `folder` that `endpoints` lists; a
  * package with none of one says to create one first. The id is the title's slug, made free of the ids of the flows
  * already in `folder`; the dialog reads both as it opens. Create writes a flow file that does not exist yet in
- * `folder`, then tells `onCreated` and opens it with `openFlow`.
+ * `folder`, then closes, tells `onCreated` and opens it with `openFlow`.
  */
-export function NewFlow({ api, endpoints, folder, within: chosen, onCreated, openFlow }: Pick<NewArtifactProps, 'folder' | 'within' | 'onCreated'> & {
+export function NewFlowDialog({ api, endpoints, folder, within: chosen, onCreated, onClose, openFlow }: Pick<NewArtifactProps, 'folder' | 'within' | 'onCreated'> & {
+  onClose: () => void;
   api: FlowsApi;
   endpoints: EndpointsApi;
   /** Opens the flow file at `path`, relative to the working folder, whose id is `id`. */
@@ -77,16 +78,16 @@ export function NewFlow({ api, endpoints, folder, within: chosen, onCreated, ope
 }) {
   const texts = useText();
   const { t } = texts;
-  const [draft, setDraft] = useState<Draft | null>(null);
+  // the folder within `folder` a new flow goes in, with its slash: the one chosen, its root for '', else flows/
+  const within = chosen === undefined ? 'flows/' : chosen === '' ? '' : `${chosen}/`;
+  const [draft, setDraft] = useState<Draft>({ path: within, pathTyped: false, title: '', from: '', to: '', taken: null, inbound: null, outbound: null });
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const ids = useId();
-  // the folder within `folder` a new flow goes in, with its slash: the one chosen, its root for '', else flows/
-  const within = chosen === undefined ? 'flows/' : chosen === '' ? '' : `${chosen}/`;
-  const wrong = draft === null ? {} : wrongOf(texts, draft);
-  const ready = draft !== null && draft.taken !== null && draft.from !== '' && draft.to !== '' && Object.keys(wrong).length === 0;
+  const wrong = wrongOf(texts, draft);
+  const ready = draft.taken !== null && draft.from !== '' && draft.to !== '' && Object.keys(wrong).length === 0;
   const create = async () => {
-    if (draft === null || !ready) return;
+    if (!ready) return;
     const path = `${folder}/${draft.path}`;
     const title = draft.title.trim();
     const id = idOf(draft);
@@ -94,7 +95,7 @@ export function NewFlow({ api, endpoints, folder, within: chosen, onCreated, ope
     setFailure(null);
     try {
       await api.save(path, newFlowText(title, id, draft.from, draft.to), null);
-      setDraft(null);
+      onClose();
       onCreated();
       openFlow(path, id);
     } catch (error) {
@@ -103,14 +104,13 @@ export function NewFlow({ api, endpoints, folder, within: chosen, onCreated, ope
       setCreating(false);
     }
   };
-  const open = () => {
-    setFailure(null);
-    setDraft({ path: within, pathTyped: false, title: '', from: '', to: '', taken: null, inbound: null, outbound: null });
+  // the endpoints and the flows of the folder, read as the dialog opens
+  useEffect(() => {
     endpoints.list().then(
       ({ items }) => {
         const mine = items.flatMap((item) => ('id' in item && item.path.startsWith(`${folder}/`) ? [item] : []));
         const named = (direction: 'in' | 'out') => mine.filter((e) => e.direction === direction).map((e) => e.id).sort((a, b) => a.localeCompare(b));
-        setDraft((d) => (d === null ? d : { ...d, inbound: named('in'), outbound: named('out') }));
+        setDraft((d) => ({ ...d, inbound: named('in'), outbound: named('out') }));
       },
       (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)),
     );
@@ -118,17 +118,16 @@ export function NewFlow({ api, endpoints, folder, within: chosen, onCreated, ope
       ({ items }) => {
         const ids = items.flatMap((item) => ('id' in item && item.path.startsWith(`${folder}/`) ? [item.id] : []));
         setDraft((d) => {
-          if (d === null) return d;
           const read = { ...d, taken: new Set(ids) };
           return d.pathTyped || d.title.trim() === '' ? read : { ...read, path: `${within}${idOf(read)}.yaml` };
         });
       },
       (error: unknown) => {
         setFailure(error instanceof Error ? error.message : String(error));
-        setDraft((d) => (d === null ? d : { ...d, taken: new Set() }));
+        setDraft((d) => ({ ...d, taken: new Set() }));
       },
     );
-  };
+  }, [api, endpoints, folder, within]);
   /** The choice of the endpoint `name`, among `names`, by name and searchable; with none to choose, it says to create one first. */
   const endpointField = (name: 'from' | 'to', names: readonly string[] | null, label: string, help: string, none: string) => {
     const empty = names !== null && names.length === 0;
@@ -143,15 +142,15 @@ export function NewFlow({ api, endpoints, folder, within: chosen, onCreated, ope
           placeholder={t('flows.new.endpoint')}
           loading={names === null && failure === null}
           disabled={empty}
-          value={draft?.[name] || undefined}
+          value={draft[name] || undefined}
           options={(names ?? []).map((n) => ({ value: n, label: n }))}
-          onChange={(value: string) => setDraft((d) => (d === null ? d : { ...d, [name]: value }))}
+          onChange={(value: string) => setDraft((d) => ({ ...d, [name]: value }))}
         />
       </Form.Item>
     );
   };
   const field = (name: Typed, label: string, help: string) => {
-    const issue = draft?.[name] ? wrong[name] : undefined;
+    const issue = draft[name] ? wrong[name] : undefined;
     const input = (
       <Input
         required
@@ -159,14 +158,12 @@ export function NewFlow({ api, endpoints, folder, within: chosen, onCreated, ope
         aria-label={label}
         aria-describedby={`${ids}-${name}-help`}
         aria-invalid={issue !== undefined}
-        value={draft?.[name] ?? ''}
+        value={draft[name]}
         onChange={({ target: { value: text } }) =>
           setDraft((d) =>
-            d === null
-              ? d
-              : name === 'title' && !d.pathTyped
-                ? { ...d, title: text, path: text.trim() === '' ? within : `${within}${idOf({ ...d, title: text })}.yaml` }
-                : { ...d, [name]: text, ...(name === 'path' ? { pathTyped: true } : {}) },
+            name === 'title' && !d.pathTyped
+              ? { ...d, title: text, path: text.trim() === '' ? within : `${within}${idOf({ ...d, title: text })}.yaml` }
+              : { ...d, [name]: text, ...(name === 'path' ? { pathTyped: true } : {}) },
           )
         }
       />
@@ -186,31 +183,22 @@ export function NewFlow({ api, endpoints, folder, within: chosen, onCreated, ope
   };
 
   return (
-    <>
-      <Button
-        icon={<PlusOutlined aria-hidden />}
-        onClick={open}
-      >
-        {t('flows.new')}
-      </Button>
-      <Modal
-        open={draft !== null}
-        title={t('flows.new')}
-        okText={t('flows.new.create')}
-        confirmLoading={creating}
-        okButtonProps={{ 'aria-label': t('flows.new.create'), 'aria-busy': creating, htmlType: 'submit', form: `${ids}-form`, disabled: creating || !ready }}
-        cancelButtonProps={{ disabled: creating }}
-        onCancel={() => !creating && setDraft(null)}
-      >
-        <p>{t('flows.new.hint')}</p>
-        <Form layout="vertical" id={`${ids}-form`} onFinish={() => void create()}>
-          {field('title', t('flows.new.title'), t('flows.new.title.help'))}
-          {field('path', t('flows.new.file'), t('flows.new.path.help'))}
-          {endpointField('from', draft?.inbound ?? null, t('flows.new.from'), t('flows.new.from.help'), t('flows.new.from.none'))}
-          {endpointField('to', draft?.outbound ?? null, t('flows.new.to'), t('flows.new.to.help'), t('flows.new.to.none'))}
-          {failure !== null && <Alert type="error" showIcon title={t('flows.new.failed')} description={failure} />}
-        </Form>
-      </Modal>
-    </>
+    <MountedModal
+      title={t('flows.new')}
+      okText={t('flows.new.create')}
+      confirmLoading={creating}
+      okButtonProps={{ 'aria-label': t('flows.new.create'), 'aria-busy': creating, htmlType: 'submit', form: `${ids}-form`, disabled: creating || !ready }}
+      cancelButtonProps={{ disabled: creating }}
+      onCancel={() => !creating && onClose()}
+    >
+      <p>{t('flows.new.hint')}</p>
+      <Form layout="vertical" id={`${ids}-form`} onFinish={() => void create()}>
+        {field('title', t('flows.new.title'), t('flows.new.title.help'))}
+        {field('path', t('flows.new.file'), t('flows.new.path.help'))}
+        {endpointField('from', draft.inbound, t('flows.new.from'), t('flows.new.from.help'), t('flows.new.from.none'))}
+        {endpointField('to', draft.outbound, t('flows.new.to'), t('flows.new.to.help'), t('flows.new.to.none'))}
+        {failure !== null && <Alert type="error" showIcon title={t('flows.new.failed')} description={failure} />}
+      </Form>
+    </MountedModal>
   );
 }
