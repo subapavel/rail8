@@ -119,6 +119,20 @@ const dialog = () => page.getByRole('dialog');
 /** The open dialog's button whose name ends with `name`: once it has been loading, antd keeps its hidden icon in the name. */
 const inDialog = (name: string) => dialog().getByRole('button', { name: new RegExp(`${name}$`) });
 
+/** The lines the text `part` of `element` takes, measured over its letters. */
+function linesOf(element: Element, part: string): number {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const at = node.textContent!.indexOf(part);
+    if (at === -1) continue;
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + part.length);
+    return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+  }
+  throw new Error(`no text ${part} in ${element.textContent}`);
+}
+
 /** Opens New secret, names it `name`, chooses `kind` and fills `fields` by their labels. */
 async function create(name: string, kind: string, fields: Record<string, string>) {
   await button('New secret').click();
@@ -263,12 +277,13 @@ describe('the Secrets screen', () => {
       // a flex item and a tag are one box however many lines they take: a further line shows in the height
       const lines = (part: Element) => part.getBoundingClientRect().height / parseFloat(getComputedStyle(part).lineHeight);
       expect(lines(name.element()), `old-partner.tls at ${width} px`).toBeLessThan(1.5);
-      // the certificate's end may take a second line, its date whole on one
-      expect(lines(end), `${end.textContent} at ${width} px`).toBeLessThan(2.5);
+      // the certificate's end may take more lines, its date and its time each whole on one
+      for (const whole of ['20.\u00a011.\u00a02026', '12:00\u00a0UTC']) expect(linesOf(end, whole), `${whole} at ${width} px`).toBe(1);
       // the table can grow wider than its card, which then cuts it off: the card's edge is the one that counts
       const card = page.getByRole('table', { name: 'Tajemství' }).element().closest('.ant-card')!.getBoundingClientRect();
       for (const action of page.getByRole('table', { name: 'Tajemství' }).getByRole('button', { name: /^(Přepsat|Smazat)/ }).elements()) {
-        expect(action.getBoundingClientRect().right, `${action.textContent} at ${width} px`).toBeLessThanOrEqual(card.right);
+        // with room to spare, so that other font metrics keep it inside too
+        expect(action.getBoundingClientRect().right + 16, `${action.textContent} at ${width} px`).toBeLessThanOrEqual(card.right);
       }
       root?.unmount();
       host?.remove();

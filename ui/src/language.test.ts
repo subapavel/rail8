@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse, TYPE, type MessageFormatElement } from '@formatjs/icu-messageformat-parser';
 import { describe, expect, test } from 'vitest';
-import { LANGUAGES, messagesOf, pickLanguage, preciseInstant, textsIn, textsOf } from './language';
+import { instant, instantInTwo, LANGUAGES, messagesOf, pickLanguage, preciseInstant, textsIn, textsOf } from './language';
 
 const files = import.meta.glob<Record<string, string>>('../locales/*/*.json', { eager: true, import: 'default' });
 const terms = import.meta.glob<string>('../locales/*/terms.md', { eager: true, query: '?raw', import: 'default' });
@@ -177,6 +177,18 @@ describe('textsIn', () => {
     expect(preciseInstant(textsIn('cs'), '2026-11-23T09:50:00Z')).toBe('23. 11. 2026 9:50:00,000 UTC');
     expect(preciseInstant(textsIn('de'), '2026-11-20T09:50:08.535050Z')).toBe('20.11.2026, 09:50:08,535 UTC');
     expect(preciseInstant(textsIn('en'), 'not a time')).toBe('not a time');
+  });
+
+  test('an instant in two keeps its date and its time each on one line, and reads as the instant does', () => {
+    const nb = '\u00a0';
+    expect(instantInTwo(textsIn('en'), '2026-11-23T09:50:00Z')).toBe(`Nov${nb}23,${nb}2026, 09:50${nb}UTC`);
+    expect(instantInTwo(textsIn('cs'), '2026-11-18T00:00:00Z')).toBe(`18.${nb}11.${nb}2026 0:00${nb}UTC`);
+    for (const language of LANGUAGES) {
+      const texts = textsIn(language);
+      const spaced = (text: string) => text.replace(/\s/g, ' ');
+      expect(spaced(instantInTwo(texts, '2026-11-20T09:50:00Z')), language).toBe(spaced(instant(texts, '2026-11-20T09:50:00Z')));
+    }
+    expect(instantInTwo(textsIn('en'), 'not a time')).toBe('not a time');
   });
 
   test('numbers and lists follow the language', () => {
