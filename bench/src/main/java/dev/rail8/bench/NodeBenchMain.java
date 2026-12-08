@@ -510,8 +510,10 @@ public final class NodeBenchMain {
         List<StepFactory> steps = new ArrayList<>(xml.steps());
         steps.add(new MappingStepFactory());
         FeedAdapter feed = new FeedAdapter();
+        Drain drain = config.feed().isPresent() ? Drain.prepare(pool, feedWaiting()) : null;
         Node node = Node.start(config, vertx, ctx -> List.of(AdapterComponent.begun(new HttpAdapter(), ctx), AdapterComponent.begun(feed, ctx)),
                 steps, xml.languages());
+        if (drain != null) drain.start();
         try {
             int admin = node.adminPort();
             h.deploy(admin, commit(repos, benchPackage(o, echo.actualPort())));
@@ -529,6 +531,8 @@ public final class NodeBenchMain {
                     : o.open() == null ? h.measure(warmedUp, admin, receipts::get) : h.open(warmedUp, admin, receipts);
             measured = window.put("warmupFailed", warmupFailed)   // settled too: the node stops with nothing in flight
                     .put("cpu", h.cpu(admin));
+            measured.put("feed", drain != null);
+            if (drain != null) measured.put("feedWaiting", drain.waiting()).put("feedDrainSeconds", drain.await());
         } finally {
             node.close();   // flushes the message store: its rows are in before the record is written
         }
@@ -665,11 +669,92 @@ public final class NodeBenchMain {
                 Map.entry("RAIL8_PG_PORT", String.valueOf(o.port())), Map.entry("RAIL8_PG_DATABASE", o.db()), Map.entry("RAIL8_PG_USER", o.user()),
                 Map.entry("RAIL8_PG_PASSWORD", o.password()), Map.entry("RAIL8_CPU_SAMPLING", o.cpuSampling()),
                 Map.entry("RAIL8_TARGET_LIMITS", "http://127.0.0.1:" + echo + "=" + (o.scenario() == Scenario.SYNC ? o.concurrency() : inFlight(o)))));
+        for (String key : FEED_KEYS) {
+            String value = System.getenv(key);
+            if (value != null) env.put(key, value);
+        }
         if (o.scenario() == Scenario.EXCLUSIVE_FENCED) {
             env.put("RAIL8_NODE_LEASE", FENCED_LEASE.toString());
             env.put("RAIL8_NODE_LEASE_RENEW", FENCED_LEASE.dividedBy(4).toString());
         }
         return NodeConfig.from(env);
+    }
+
+    /** The keys of the node's feed of message history that the bench passes on from its own environment, when set. */
+    static final List<String> FEED_KEYS = List.of("RAIL8_CLICKHOUSE_URL", "RAIL8_CLICKHOUSE_USER", "RAIL8_CLICKHOUSE_PASSWORD", "RAIL8_FEED_TIMEOUT");
+
+    /** The longest the feed may take to ship the rows that wait when the run starts. */
+    static final Duration FEED_DRAIN_MAX = Duration.ofMinutes(5);
+
+    /** {@code BENCH_FEED_WAITING}: the rows of history waiting for the feed when the node starts, 0 unless set. */
+    static int feedWaiting() {
+        String raw = System.getenv("BENCH_FEED_WAITING");
+        int waiting = raw == null ? 0 : Integer.parseInt(raw);
+        if (waiting < 0 || waiting > 10_000_000) throw new IllegalArgumentException("BENCH_FEED_WAITING must be 0 to 10000000, was '" + raw + "'");
+        return waiting;
+    }
+
+    /**
+     * The feed's drain of rows that wait when the node starts: written before it, in transactions of {@value #WAITING_TX} arrival
+     * rows of the flow {@code bench/waiting}, as the node's writer commits them; then, from the node's start, the feed's
+     * {@code shipped} read once a second until it reaches the highest transaction of those rows or {@link #FEED_DRAIN_MAX} passed.
+     */
+    static final class Drain {
+        static final int WAITING_TX = 1000;
+        private final Pool pool;
+        private final int waiting;
+        private final long target;
+        private final java.util.concurrent.CompletableFuture<Double> drained = new java.util.concurrent.CompletableFuture<>();
+
+        private Drain(Pool pool, int waiting, long target) {
+            this.pool = pool;
+            this.waiting = waiting;
+            this.target = target;
+        }
+
+        static Drain prepare(Pool pool, int waiting) {
+            if (waiting > 0) {
+                pool.query("do $$ begin for b in 0 .. " + ((waiting - 1) / WAITING_TX) + " loop"
+                        + " insert into messages (id, step, attempt, flow, body_hash, step_name)"
+                        + " select 'waiting-' || g, 0, 1, 'bench/waiting', '\\x00'::bytea, 'ingress'"
+                        + " from generate_series(b * " + WAITING_TX + " + 1, least((b + 1) * " + WAITING_TX + ", " + waiting + ")) g;"
+                        + " commit; end loop; end $$").execute().await();
+            }
+            Long max = pool.query("select max(tx) from messages").execute().await().iterator().next().getLong(0);
+            return new Drain(pool, waiting, max == null ? 0 : max);
+        }
+
+        int waiting() { return waiting; }
+
+        /** Starts reading {@code shipped} on a virtual thread of its own; nothing to read when no row waits. */
+        void start() {
+            if (waiting == 0) {
+                drained.complete(0.0);
+                return;
+            }
+            long started = System.nanoTime();
+            Thread.ofVirtual().name("node-bench-feed-drain").start(() -> {
+                try {
+                    while (System.nanoTime() - started < FEED_DRAIN_MAX.toNanos()) {
+                        Long shipped = pool.query("select max(shipped) from feed_streams where stream = 'history'").execute().await()
+                                .iterator().next().getLong(0);
+                        if (shipped != null && shipped >= target) {
+                            drained.complete((System.nanoTime() - started) / 1e9);
+                            return;
+                        }
+                        Thread.sleep(1000);
+                    }
+                    drained.complete(null);
+                } catch (Exception failed) {
+                    drained.completeExceptionally(failed);
+                }
+            });
+        }
+
+        /** Seconds from the node's start until the waiting rows were shipped; null when they were not within {@link #FEED_DRAIN_MAX}. */
+        Double await() throws Exception {
+            return drained.get();
+        }
     }
 
     /** An invoice of at least one line, grown by lines until it holds {@code atLeast} bytes. */

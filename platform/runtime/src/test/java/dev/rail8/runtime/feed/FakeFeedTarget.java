@@ -27,6 +27,7 @@ final class FakeFeedTarget implements FeedTarget {
 
     private final int window;
     private volatile Mode mode = Mode.OK;
+    private volatile boolean schemaDown;
     private final List<Insert> inserts = new ArrayList<>();
     private final Map<String, List<JsonObject>> tables = new LinkedHashMap<>();
     private final ArrayDeque<String> tokens = new ArrayDeque<>();
@@ -44,6 +45,11 @@ final class FakeFeedTarget implements FeedTarget {
 
     void mode(Mode mode) {
         this.mode = mode;
+    }
+
+    /** While {@code down}, reading and applying the schema fail as a refused connection does; inserts follow {@link #mode}. */
+    void schemaDown(boolean down) {
+        this.schemaDown = down;
     }
 
     @Override public synchronized Future<Void> insert(String table, String token, Buffer rows) {
@@ -92,6 +98,7 @@ final class FakeFeedTarget implements FeedTarget {
     }
 
     @Override public synchronized Future<Void> apply(List<String> statements) {
+        if (schemaDown) return Future.failedFuture(new TargetFailure("ClickHouse did not answer: connection refused", 0));
         applied.addAll(statements);
         for (String s : statements) {
             if (s.startsWith("insert into schema_version values (")) version = Integer.parseInt(s.replaceAll("\\D*(\\d+).*", "$1"));
@@ -100,6 +107,7 @@ final class FakeFeedTarget implements FeedTarget {
     }
 
     @Override public synchronized Future<Integer> schemaVersion() {
+        if (schemaDown) return Future.failedFuture(new TargetFailure("ClickHouse did not answer: connection refused", 0));
         return Future.succeededFuture(version);
     }
 
