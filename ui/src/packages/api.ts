@@ -464,6 +464,8 @@ export interface PackagesApi {
   pull(repository: string, body: RemoteBody): Promise<PullAnswer>;
   /** Pushes `HEAD`, as the commit the body names, to the upstream's branch of its remote; never forced. */
   push(repository: string, body: RemoteBody): Promise<PushAnswer>;
+  /** What the last pull into the package `repository` that git could not merge by itself found; absent where the server has no such route. */
+  conflicts?(repository: string): Promise<import('./conflicts').PullConflicts>;
   /**
    * Writes the `folder.yaml` of a folder of the package, making the folder and those above it when they are missing,
    * once it has checked under the working folder's lock that the file is still the one the author saw and that no other

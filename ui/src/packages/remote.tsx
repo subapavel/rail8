@@ -7,7 +7,12 @@ import { phrasesOf } from './names';
 import { BUSY } from './parts';
 
 /** What the last fetch, pull or push gave that the page shows: nothing, a refusal with git's lines, or files a pull is kept from. */
-type Shown = { kind: 'none' } | { kind: 'refused'; title: Message; error: string; output?: string } | { kind: 'unsaved'; paths: string[]; show: () => void };
+type Shown =
+  | { kind: 'none' }
+  | { kind: 'refused'; title: Message; error: string; output?: string }
+  | { kind: 'unsaved'; paths: string[]; show: () => void }
+  | { kind: 'conflicts'; count: number; branch: string; names: string }
+  | { kind: 'behind'; branch: string };
 
 /**
  * Why Fetch, Pull or Push is disabled for the package `state` on a server that takes writes when `writable`, in
@@ -33,7 +38,7 @@ function remoteRefused(texts: Texts, action: 'fetch' | 'pull' | 'push', writable
  * package when the pull could not name them. A success is a notification; a refusal stays above the page's sections,
  * with what git said, until it is dismissed or another action runs. Each answer's state is given to `onState`.
  */
-export function useRemote(api: PackagesApi, repository: string, state: PackageState | null, writable: boolean, onState: (next: PackageState | null) => void) {
+export function useRemote(api: PackagesApi, repository: string, state: PackageState | null, writable: boolean, onState: (next: PackageState | null) => void, onConflicts: () => void = () => {}) {
   const { notification } = App.useApp();
   const working = useWorkingFiles();
   const texts = useText();
@@ -51,6 +56,14 @@ export function useRemote(api: PackagesApi, repository: string, state: PackageSt
       notification.success({ key: `${action}:${repository}`, title: done, duration: 8, role: 'status', closable: { 'aria-label': dismiss } });
     } catch (error) {
       const refused = error instanceof PackagesError ? error : new PackagesError(0, String(error));
+      if (refused.code === 'pull-conflicts') {
+        setShown({ kind: 'conflicts', count: Number(refused.values.count), branch: String(refused.values.branch), names: String(refused.values.names) });
+        return;
+      }
+      if (refused.code === 'push-behind') {
+        setShown({ kind: 'behind', branch: String(refused.values.branch) });
+        return;
+      }
       setShown({ kind: 'refused', title, error: refused.message, ...(refused.output === undefined || refused.output === '' ? {} : { output: refused.output }) });
       if (refused.status === 412 || refused.status === 409) onState(null);
     } finally {
@@ -122,6 +135,32 @@ export function useRemote(api: PackagesApi, repository: string, state: PackageSt
             )}
           </>
         }
+      />
+    );
+  } else if (shown.kind === 'conflicts') {
+    alert = (
+      <Alert
+        type="warning"
+        showIcon
+        title={t('packages.pull.conflicts', { count: shown.count, branch: shown.branch })}
+        description={t('packages.pull.conflicts.description', { names: shown.names })}
+        closable={{ 'aria-label': t('packages.warning.dismiss'), onClose: () => setShown({ kind: 'none' }) }}
+        action={
+          <Button type="primary" onClick={onConflicts}>
+            {t('packages.pull.settle')}
+          </Button>
+        }
+      />
+    );
+  } else if (shown.kind === 'behind') {
+    alert = (
+      <Alert
+        type="warning"
+        showIcon
+        title={t('packages.push.behind', { branch: shown.branch })}
+        description={t('packages.push.behind.description')}
+        closable={{ 'aria-label': t('packages.warning.dismiss'), onClose: () => setShown({ kind: 'none' }) }}
+        action={<Button onClick={pull}>{t('packages.pull')}</Button>}
       />
     );
   } else if (shown.kind === 'unsaved') {

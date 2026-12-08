@@ -30,7 +30,7 @@ const INVOICE_FILES = {
   config: { host: 'sftp.partner.example', user: 'rail8', privateKey: 'secret://partner.private-key', hostKey: 'secret://partner.host-key', dir: '/outbox/invoices', glob: '*.xml', afterSuccess: 'move', moveTo: '/outbox/done' },
 };
 
-const ORDERS = `schemaVersion: 1
+export const ORDERS = `schemaVersion: 1
 kind: flow
 title: Orders
 id: orders

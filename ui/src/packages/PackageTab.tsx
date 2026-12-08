@@ -14,6 +14,7 @@ import { DeployDialog } from './DeployDialog';
 import { DiscardChangesDialog } from './DiscardChangesDialog';
 import { useHistory, usePackage } from './data';
 import { useRemote } from './remote';
+import { conflictsTab } from './conflictsScreen';
 import { UsedByCard } from './UsedBy';
 import { ArtifactTree } from './ArtifactTree';
 import { BUSY, ChangesTable, DeployAlert, deployedStatus, factsOf, HistoryTable, PackageAlerts } from './parts';
@@ -178,7 +179,7 @@ export function PackageTab({ api, repository, now, open, writable, pane: first, 
   const refused = commitRefused(texts, writable, state);
   const undeployable = deployRefused(texts, state);
   const onState = (next: PackageState | null) => (next === null ? refresh() : show(next));
-  const remote = useRemote(api, repository, state, writable, onState);
+  const remote = useRemote(api, repository, state, writable, onState, () => open(conflictsTab(api, repository)));
   const chosen = state === null ? [] : state.changes.filter((c) => c.index !== 'differs' && picked.includes(c.path));
   // the artifacts the Artifacts tab lists and counts: the package's settings are none, Overview shows them
   const listed = state === null ? [] : state.artifacts.filter((a) => a.kind !== 'package');

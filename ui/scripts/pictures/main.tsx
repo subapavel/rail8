@@ -24,6 +24,7 @@ import { pictureSecrets } from './secrets';
 import { pictureSystems } from './systems';
 import { pictureUsers } from './users';
 import { NOW, pictureWorld } from './world';
+import { conflicting } from './conflicts';
 
 // The application with every screen of its modules, for the pictures that scripts/pictures.mjs takes: Packages and
 // Quick open over the fake world of world.ts at a fixed time, its flows and endpoints opening over the folder of
@@ -67,7 +68,8 @@ const startRefused = (api: PackagesApi): PackagesApi => ({
 });
 const fakes: Record<string, Screen> = {
   // with ?deploy=refused, the node refuses every deploy for a flow that did not start
-  packages: packagesScreen(query.get('deploy') === 'refused' ? startRefused(world) : world, () => NOW),
+  // with ?pull=conflicts, the package orders and its shared repository have parted: a pull stops on conflicts, a push is refused
+  packages: packagesScreen(query.get('deploy') === 'refused' ? startRefused(world) : query.get('pull') === 'conflicts' ? conflicting(world) : world, () => NOW),
   // with ?counts=bound, ended or no-route, the node counts past its limit, its database ends the count, or it is older than the page
   messages: messagesScreen(pictureMessages((query.get('counts') ?? 'exact') as CountsAnswer), () => NOW),
   users: usersScreen(people.users, people.tokens),

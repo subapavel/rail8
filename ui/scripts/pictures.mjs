@@ -70,6 +70,12 @@ const counting = (answer) => (page) => page.goto(`${page.url().split('?')[0]}?co
 const detail = (name) => (page) => shown(page).getByRole('alert').getByRole('button', { name, exact: true }).click();
 /** Opens the page again over a working folder whose invoice files and invoice-out flow have settings that are not finished. */
 const unfinished = (page) => page.goto(`${page.url().split('?')[0]}?settings=unfinished`);
+/** Opens the page again over a package orders whose shared repository has parted from it: a pull stops on conflicts. */
+const parted = (page) => page.goto(`${page.url().split('?')[0]}?pull=conflicts`);
+/** Chooses `option` in the segmented choice labelled `label` in the shown tab. */
+const segment = (label, option) => (page) => shown(page).getByLabel(label, { exact: true }).getByText(option, { exact: true }).click();
+/** The pull into the package orders, stopped and opened on the screen that settles it. */
+const settling = [parted, menu('Packages'), pkg('orders'), pickIn('More', 'Pull'), press('Settle…')];
 /** Opens the page again over a node that refuses every deploy for a flow that did not start. */
 const refusing = (page) => page.goto(`${page.url().split('?')[0]}?deploy=refused`);
 /** Opens the page again with Home over a node that `answer` (empty or loading) describes. */
@@ -225,6 +231,21 @@ const SCENES = {
   'package-commit': [menu('Packages'), pkg('orders'), press('Commit…')],
   'package-discard': [menu('Packages'), pkg('orders'), pick('order-to-idoc.xsl in flows'), pick('Test legacy in tests'), pick('order-4711.xml in fixtures'), press('Discard changes…'), fill('Type 3 to discard 3 files. They cannot be brought back.', '3')],
   'package-discard-one': [menu('Packages'), pkg('orders'), pick('Mapping order-to-idoc in mappings'), press('Discard changes…')],
+  'pull-stopped': [parted, menu('Packages'), pkg('orders'), pickIn('More', 'Pull')],
+  'pull-settle-flow': [...settling],
+  'pull-settle-flow-steps': [...settling, segment('Take for Orders', 'Step by step'), segment('Take for validate', 'Theirs')],
+  'pull-settle-mapping': [...settling, press('order-to-idoc'), segment('Take for order-to-idoc', 'One by one'), segment('Take for ORDERS05 › E1EDK01 › BELNR', 'Mine')],
+  'pull-settle-file': [...settling, press('orders.xsl')],
+  'pull-settle-deleted': [...settling, press('legacy')],
+  'pull-settle-done': [
+    ...settling,
+    segment('Take for Orders', 'All mine'),
+    press('order-to-idoc'), segment('Take for order-to-idoc', 'All theirs'),
+    press('Package settings'), segment('Take for Package settings', 'All mine'),
+    press('orders.xsl'), segment('Take for orders.xsl', 'Mine'),
+    press('legacy'), segment('Take for legacy', 'Delete'),
+  ],
+  'push-behind': [parted, menu('Packages'), pkg('orders'), pickIn('More', 'Push')],
   'package-push-refused': [menu('Packages'), pkg('orders'), pickIn('More', 'Push')],
   'package-clean': [menu('Packages'), pkg('mapping-corpus')],
   'package-clean-cs': [menu('Packages'), pkg('mapping-corpus'), speak('Čeština')],
