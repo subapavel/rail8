@@ -85,7 +85,7 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
 
     @Override
     protected DeploymentStore emptyStore() {
-        pool.query("truncate deployments, retiring, node_packages, deployment_connection_uses").execute().await();
+        pool.query("truncate deployments, retiring, node_packages, deployment_connection_uses, step_labels").execute().await();
         pool.query("delete from nodes").execute().await();
         pool.query("delete from work").execute().await();
         pool.query("delete from audit where action in ('deploy', 'undeploy')").execute().await();
@@ -123,6 +123,13 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
         } finally {
             lock.close().await();
         }
+    }
+
+    @Override
+    protected Optional<Boolean> retired(String flow, String commit) {
+        var rows = pool.preparedQuery("select retired_at is not null from step_labels where flow = $1 and commit = $2")
+                .execute(io.vertx.sqlclient.Tuple.of(flow, commit)).await();
+        return rows.size() == 0 ? Optional.empty() : Optional.of(rows.iterator().next().getBoolean(0));
     }
 
     @Override
@@ -428,7 +435,7 @@ class PgDeploymentStoreIT extends DeploymentStoreContract {
 
             Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-            assertEquals("48", r.schemaVersion(), "the migrations after V26 applied over the V26 database");
+            assertEquals("49", r.schemaVersion(), "the migrations after V26 applied over the V26 database");
             PgDeploymentStore store = store(own, options);
             assertEquals(new DeploymentStore.Snapshot(0, List.of()), store.read().await(), "the row is deleted; the generation starts at 0");
             DeploymentRecord shop = record("shop", "1.0.0", C_1, SHA_1, AT);

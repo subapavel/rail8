@@ -57,11 +57,11 @@ class LedgerIT {
     static final SharedPostgres pg = SharedPostgres.database();
     static final AtomicInteger cases = new AtomicInteger();
     /** A final-step row: the bench flow's last step, {@code to partner}, recorded as done. */
-    static final String FINAL = "step_name = 'partner' and outcome = 'ok'";
+    static final String FINAL = "step_path = '" + NodeBenchMain.PARTNER_STEP + "' and outcome = 'ok'";
 
     /** {@link #FINAL} on the {@code messages} row named {@code alias}: in a self-join both rows have the columns. */
     static String finalRow(String alias) {
-        return alias + ".step_name = 'partner' and " + alias + ".outcome = 'ok'";
+        return alias + ".step_path = '" + NodeBenchMain.PARTNER_STEP + "' and " + alias + ".outcome = 'ok'";
     }
     /** Linux reports a child killed by signal 9 as 128 + 9. */
     static final int SIGKILLED = 137;

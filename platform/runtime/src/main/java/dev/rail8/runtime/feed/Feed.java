@@ -66,7 +66,7 @@ public final class Feed {
     static final int ERROR_MAX = 2_000;
 
     /** The ClickHouse schema files, in order of their version. */
-    static final List<String> SCHEMA = List.of("V1__history.sql");
+    static final List<String> SCHEMA = List.of("V1__history.sql", "V2__step_path.sql");
 
     private static final System.Logger LOG = System.getLogger(Feed.class.getName());
     private static final Pattern NAME = Pattern.compile("[a-z_][a-z0-9_]{0,62}");
@@ -86,7 +86,7 @@ public final class Feed {
     public static final FeedStream HISTORY = new FeedStream("history", "messages", """
             json_build_object('id', r.id, 'step', r.step, 'attempt', r.attempt,
               'arrived_at', to_char(coalesce((select a.started_at %s), r.started_at) at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'),
-              'flow', r.flow, 'step_name', r.step_name, 'outcome', r.outcome, 'error', coalesce(r.error, ''),
+              'flow', r.flow, 'step_path', r.step_path, 'outcome', r.outcome, 'error', coalesce(r.error, ''),
               'started_at', to_char(r.started_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'),
               'wall_ns', r.wall_ns, 'cpu_ns', coalesce(r.cpu_ns, 0),
               'headers', r.headers::text, 'props', r.props::text, 'keys', r.keys, 'log', coalesce(r.log::text, ''),

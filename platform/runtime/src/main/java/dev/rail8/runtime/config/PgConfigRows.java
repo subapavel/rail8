@@ -111,8 +111,8 @@ final class PgConfigRows implements ConfigRows {
     private static final String INPUTS = """
             select s.generation, s.stamp, s.mocks_allowed,
                    (select coalesce(json_agg(json_build_object('flow', flow, 'step', step, 'connection', connection, 'adapter', adapter,
-                                'direction', direction, 'address', address)), '[]'::json)
-                      from deployment_connection_uses
+                                'direction', direction, 'address', address, 'labels', (select l.labels -> u.step from step_labels l where l.flow = u.flow order by l.retired_at is not null, l.written_at desc limit 1))), '[]'::json)
+                      from deployment_connection_uses u
                      where case when $1 = 'connection' then connection = $2
                                 when $1 = 'system' then starts_with(connection, $2 || '/') and position('/' in substr(connection, length($2) + 2)) = 0
                                 else false end) as uses,
@@ -121,8 +121,9 @@ final class PgConfigRows implements ConfigRows {
                                 'tag', encode(tag, 'hex')) order by id desc), '[]'::json)
                       from config_history where kind = $1 and key = $2 and change = 'activate') as kept
               from config_store s""";
-    private static final String USES = "select flow, step, connection, adapter, direction, address from deployment_connection_uses"
-            + " where connection = $1 order by flow, step, direction";
+    private static final String USES = "select flow, step, connection, adapter, direction, address,"
+            + " (select l.labels -> u.step from step_labels l where l.flow = u.flow order by l.retired_at is not null, l.written_at desc limit 1) as labels"
+            + " from deployment_connection_uses u where connection = $1 order by flow, step, direction";
     private static final String AUDIT = "insert into audit (at, actor, action, subject, detail, user_id, via, credential)"
             + " values ($1, $2, $3, $4, $5, $6, $7, $8)";
     private static final String SECRET_ACTS = "select at, actor, action, subject from audit where action in ('secret.overwrite', 'secret.delete')"
@@ -406,7 +407,7 @@ final class PgConfigRows implements ConfigRows {
             for (Object o : r.getJsonArray(3)) {
                 JsonObject u = (JsonObject) o;
                 uses.add(new Use(u.getString("flow"), u.getString("step"), u.getString("connection"), u.getString("adapter"), u.getString("direction"),
-                        u.getBoolean("address")));
+                        u.getBoolean("address"), u.getJsonArray("labels")));
             }
             List<History> kept = new ArrayList<>();
             for (Object o : r.getJsonArray(4)) {
@@ -432,7 +433,7 @@ final class PgConfigRows implements ConfigRows {
         public List<Use> uses(String connectionKey) {
             List<Use> uses = new ArrayList<>();
             run(USES, Tuple.of(connectionKey)).forEach(r -> uses.add(new Use(r.getString(0), r.getString(1), r.getString(2), r.getString(3),
-                    r.getString(4), r.getBoolean(5))));
+                    r.getString(4), r.getBoolean(5), (JsonArray) r.getValue(6))));
             return uses;
         }
 

@@ -133,7 +133,7 @@ class FeedClickHouseIT {
         String now = ARRIVED;
         for (int i = 1; i <= n; i++) {
             b.append("{\"id\":\"").append(prefix).append('-').append(i).append("\",\"step\":0,\"attempt\":1,\"arrived_at\":\"").append(now)
-                    .append("\",\"flow\":\"f\",\"step_name\":\"ingress\",\"outcome\":\"ok\",\"error\":\"\",\"started_at\":\"").append(now)
+                    .append("\",\"flow\":\"f\",\"step_path\":\"\",\"outcome\":\"ok\",\"error\":\"\",\"started_at\":\"").append(now)
                     .append("\",\"wall_ns\":0,\"cpu_ns\":0,\"headers\":\"{}\",\"props\":\"{}\",\"keys\":{},\"log\":\"\",\"body_hash\":\"00\",")
                     .append("\"hash_algorithm\":\"sha256-64\",\"body_key\":\"\",\"body_size\":0,\"versions\":\"{}\",\"tx\":").append(i).append("}\n");
         }

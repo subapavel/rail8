@@ -92,7 +92,7 @@ public final class LedgerMain {
     /** The senders, the flow's in-flight limit and the partner's pool. */
     static final int CONCURRENCY = 8;
     /** A final-step row: the bench flow's last step, {@code to partner}, recorded as done. */
-    static final String FINAL = "step_name = 'partner' and outcome = 'ok'";
+    static final String FINAL = "step_path = '" + NodeBenchMain.PARTNER_STEP + "' and outcome = 'ok'";
     /** How long node 1 may take to serve {@code /health}. */
     static final Duration START = Duration.ofSeconds(60);
     /** How long node 2 may take to empty the work queue: what node 1 left leased waits for its lease first. */

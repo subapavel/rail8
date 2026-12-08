@@ -3,6 +3,7 @@ package dev.rail8.runtime.config;
 import dev.rail8.api.Secret;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import org.jspecify.annotations.Nullable;
 import io.vertx.sqlclient.SqlConnection;
 
 import java.time.Instant;
@@ -179,8 +180,18 @@ interface ConfigRows {
         }
     }
 
-    /** A deployed flow's use of a connection, as {@code deployment_connection_uses} holds it. */
-    record Use(String flow, String step, String connection, String adapter, String direction, boolean address) { }
+    /**
+     * A deployed flow's use of a connection, as {@code deployment_connection_uses} holds it: {@code step} is the step's path,
+     * {@code from} for the sender; {@code labels} its chain in the flow's live step labels document, else in its latest one, null
+     * when none has an entry for it.
+     */
+    record Use(String flow, String step, String connection, String adapter, String direction, boolean address, @Nullable JsonArray labels) {
+
+        /** A use whose labels are not known. */
+        Use(String flow, String step, String connection, String adapter, String direction, boolean address) {
+            this(flow, step, connection, adapter, direction, address, null);
+        }
+    }
 
     /** One act of the secret store on a name: {@code secret.overwrite} or {@code secret.delete}, by whom and when. */
     record SecretAct(Instant at, String actor, String action, String name) { }
