@@ -113,7 +113,7 @@ const newRow = (item: readonly StepField[]) => Object.fromEntries(item.filter((f
 
 /**
  * A list field as a table: one row per item, one column per field of an item. While the flow is edited a row's values
- * change in place, and a row is added at the end, moved up or down, and removed, but the last one.
+ * change in place, and a row is added at the end, moved up or down, and removed, but the last one: its Remove says why not.
  */
 function ListTable({
   field,
@@ -133,11 +133,14 @@ function ListTable({
   const items = Array.isArray(values[field.name]) ? (values[field.name] as unknown[]) : [];
   const step = at.slice(0, -1);
   const label = labelOf(texts, field);
-  // a row moves up but the first, down but the last, and is removed but the only one
+  // a row moves up but the first, down but the last, and is removed but the only one, whose Remove says why not
   const actions = (i: number): RowAction[] => [
     ...(i > 0 ? [{ key: 'up', icon: 'up' as const, label: t('flows.panel.up'), rare: true, run: () => void edit?.change(moveRow(at, i, i - 1)) }] : []),
     ...(i < items.length - 1 ? [{ key: 'down', icon: 'down' as const, label: t('flows.panel.down'), rare: true, run: () => void edit?.change(moveRow(at, i, i + 1)) }] : []),
-    ...(items.length > 1 ? [{ key: 'remove', icon: 'delete' as const, label: t('flows.panel.row.remove'), danger: true, run: () => void edit?.change(removeRow(at, i)) }] : []),
+    {
+      key: 'remove', icon: 'delete', label: t('flows.panel.row.remove'), danger: true, run: () => void edit?.change(removeRow(at, i)),
+      ...(items.length > 1 ? {} : { may: t('flows.panel.row.last') }),
+    },
   ];
   return (
     <Form.Item label={label} tooltip={helpTip(texts, label, say(texts, field.help))}>
@@ -230,7 +233,7 @@ function EntryKey({ field, name, taken, at, edit }: { field: Extract<StepField, 
 
 /**
  * A map field as a table: one row per entry, its key and its value. While the flow is edited an entry's value changes
- * in place, its key is renamed in place, and an entry is added at the end and removed, but the last one.
+ * in place, its key is renamed in place, and an entry is added at the end and removed, but the last one: its Remove says why not.
  */
 function MapTable({
   field,
@@ -285,14 +288,15 @@ function MapTable({
                 {
                   title: t('flows.panel.rowActions'),
                   key: 'actions',
-                  // an entry is removed but the only one
+                  // an entry is removed but the only one, whose Remove says why not
                   render: (_: unknown, row: { name: string }) => (
                     <RowActions
-                      actions={
-                        entries.length > 1
-                          ? [{ key: 'remove', icon: 'delete', label: t('flows.panel.row.remove'), danger: true, run: () => void edit.change(removeRow(at, row.name)) }]
-                          : []
-                      }
+                      actions={[
+                        {
+                          key: 'remove', icon: 'delete', label: t('flows.panel.row.remove'), danger: true, run: () => void edit.change(removeRow(at, row.name)),
+                          ...(entries.length > 1 ? {} : { may: t('flows.panel.row.last') }),
+                        },
+                      ]}
                     />
                   ),
                 },

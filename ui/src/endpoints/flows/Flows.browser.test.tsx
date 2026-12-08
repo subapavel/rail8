@@ -498,11 +498,29 @@ describe('Editing a flow', () => {
     await opened(page.getByRole('menuitem', { name: /^filter/ }));
     await page.getByRole('menuitem', { name: /^filter/ }).click();
     await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
-    await button('Delete selected step').click();
+    await button('Delete selected').click();
     await expect.element(nodeOf('Filter')).not.toBeInTheDocument();
     await button('Undo').click();
     await button('Save').click();
     expect(givenIds(lastSave(flows), invoice)).toBe(invoice.replace('  - type: route\n', '  - type: filter\n    id: new\n  - type: route\n'));
+  });
+  test('removes a receiver chosen in the picture with what names it: its entry in a send by prop, then the send with its last entry, and a send by its called flow', async () => {
+    const flows = fakeFlows();
+    await open(flows);
+    await button('Edit').click();
+    await nodeOf('partner-foreign').click();
+    await button('Delete selected').click();
+    await expect.element(nodeOf('partner-foreign')).not.toBeInTheDocument();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(invoice.replace('      foreign: partner-foreign\n', ''));
+    await nodeOf('partner-domestic').click();
+    await userEvent.keyboard('{Delete}');
+    await expect.element(nodeOf('partner')).not.toBeInTheDocument();
+    await nodeOf('Order intake').click();
+    await button('Delete selected').click();
+    await expect.element(nodeOf('hand-over')).not.toBeInTheDocument();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(invoice.replace(/  - type: to\n[\s\S]*$/, ''));
   });
   test('adds a step of the type chosen where the button on an edge is pressed, and Save writes the text with the version it read', async () => {
     const flows = fakeFlows();
