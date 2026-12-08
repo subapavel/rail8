@@ -104,7 +104,7 @@ public final class Feed {
     /**
      * @param pool    the feed's own pool, three connections: never the work pool, the intake's or the counts'
      * @param target  ClickHouse
-     * @param clock   the node's clock, for the log only: leases and ages are judged by the database's clock
+     * @param clock   the node's clock, for how long a round took: leases and ages are judged by the database's clock
      * @param timer   paces the rounds, the back-off and the renewal of the leases
      * @param nodeId  this node, the holder it writes into a lease
      * @param streams the streams, each name once
@@ -185,6 +185,7 @@ public final class Feed {
         Duration backoff = Duration.ZERO;
         while (!stopping.get()) {
             Outcome outcome;
+            long began = clock.millis();
             try {
                 outcome = round(s);
             } catch (RuntimeException failed) {
@@ -202,15 +203,15 @@ public final class Feed {
                 wait = backoff;
             } else {
                 backoff = Duration.ZERO;
-                wait = outcome == Outcome.FULL ? catchUpPause(s) : options.interval();
+                wait = outcome == Outcome.FULL ? catchUpPause(s, Duration.ofMillis(clock.millis() - began)) : options.interval();
             }
             if (!wait.isZero()) pause(s, wait);
         }
     }
 
-    /** After a full round: as long as a full batch of {@code s} takes at the catch-up rate. */
-    private Duration catchUpPause(FeedStream s) {
-        return Duration.ofNanos(Math.multiplyExact((long) s.batchRows(), 1_000_000_000L) / options.catchUp());
+    /** After a full round that took {@code took}: what is left of the time a full batch of {@code s} takes at the catch-up rate. */
+    private Duration catchUpPause(FeedStream s, Duration took) {
+        return max(Duration.ofNanos(Math.multiplyExact((long) s.batchRows(), 1_000_000_000L) / options.catchUp()).minus(took), Duration.ZERO);
     }
 
     /** Waits {@code wait} on the timer, or until the feed stops. */

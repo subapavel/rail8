@@ -337,17 +337,25 @@ class FeedContractIT {
     }
 
     /**
-     * While a stream is behind, each full round is followed by a pause as long as its batch takes at the catch-up rate; the round
-     * that finds the stream drained waits the interval.
+     * While a stream is behind, each full round is followed by a pause as long as its batch takes at the catch-up rate, less the
+     * time the round took; the round that finds the stream drained waits the interval.
      */
     @Test
     void aStreamThatIsBehindShipsAtItsCatchUpRate() {
-        for (String id : List.of("m1", "m2", "m3")) message(db, id);   // three transactions of two rows
+        for (String id : List.of("m1", "m2", "m3", "m4")) message(db, id);   // four transactions of two rows
         FeedOptions slow = new FeedOptions(OPTIONS.interval(), OPTIONS.lease(), OPTIONS.timeout(), OPTIONS.lagWarn(), OPTIONS.gapMax(), 4);
         Feed feed = feed("node-a", history(2), slow);
         started.add(feed);
+        target.mode(FakeFeedTarget.Mode.HANG);
         feed.start();
-        for (int sent = 1; sent <= 3; sent++) {
+        until(() -> target.hanging() == 1, "the first batch is in flight");
+        clock.advance(Duration.ofMillis(200));     // the round takes 200 ms
+        target.mode(FakeFeedTarget.Mode.OK);
+        target.releaseHung(true);
+        until(() -> stream().getLong("shipped") > 0 && timer.pending() == 2, "batch 1 went and the loop pauses");
+        assertEquals(Duration.ofMillis(300), timer.nextDelay(), "two rows at four a second, less the 200 ms the round took");
+        clock.advance(Duration.ofMillis(300));
+        for (int sent = 2; sent <= 4; sent++) {
             int n = sent;
             until(() -> target.inserts().size() == n && timer.pending() == 2, "batch " + n + " went and the loop pauses");
             assertEquals(Duration.ofMillis(500), timer.nextDelay(), "two rows at four a second");
@@ -355,8 +363,8 @@ class FeedContractIT {
         }
         until(() -> stream().getLong("shipped") > 0 && timer.pending() == 2 && timer.nextDelay().equals(OPTIONS.interval()),
                 "the drained stream waits the interval");
-        assertEquals(3, target.inserts().size());
-        assertEquals(List.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1", "m3/0/1", "m3/1/1"), shippedRows());
+        assertEquals(4, target.inserts().size());
+        assertEquals(List.of("m1/0/1", "m1/1/1", "m2/0/1", "m2/1/1", "m3/0/1", "m3/1/1", "m4/0/1", "m4/1/1"), shippedRows());
     }
 
     @Test
