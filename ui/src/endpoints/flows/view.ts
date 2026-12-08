@@ -11,7 +11,7 @@ import { inboundAddress } from '../inbound';
 import { say, type Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
 import { connectionName, systemTitle } from '../../systemNames';
-import type { FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, ServedSystems, StepField, StepForm } from './types';
+import type { AdapterLine, FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, ServedSystems, StepField, StepForm } from './types';
 import type { SettingsTab } from '../settings';
 
 /** The most nodes drawn, rules listed on a route's node, names listed in `runsAs`, processes inside each other, and the deepest path. */
@@ -37,6 +37,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export const pointer = (path: Path) => path.map((s) => `/${String(s).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 
 const within = (path: Path, prefix: Path) => prefix.length <= path.length && prefix.every((s, i) => path[i] === s);
+
+/** The keys of a send of schemaVersion 2 that are its adapter's, drawn on the line to its receiver. */
+const LINE_KEYS = ['adapter', 'connection', 'settings', 'maxReplyBytes'];
+
+/** Whether `problem` is in a place the adapter line of `node` holds. */
+export const onLine = (node: FlowNode, problem: FlowProblem) => node.line?.at.some((at) => within(problem.path, at)) ?? false;
+
+/** `field` kept in its form, checked, but not shown there: another form, such as an adapter's line, shows it. */
+const hide = (field: StepField): StepField => (field.type === 'list' || field.type === 'map' ? field : { ...field, hidden: true });
 
 /** Text for a node or a label, cut to `max` characters. */
 const cut = (text: string, max = 48) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -428,7 +437,21 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const ownFields = named
     ? flowFields.flatMap((f) => (f.name === 'from.settings' ? senderSettings!.fields : [f.name === 'from.schedule.every' && hideEvery ? { ...f, hidden: true as const } : picked(f, 'in', adapter, sender.connection)]))
     : flowFields;
-  const settings: StepForm = { path: [], settings: settingsOf(ownFields), values: flow, ...(senderSettings?.strays === undefined ? {} : { strays: senderSettings.strays }) };
+  // the sender's keys are its line's; the flow's own form keeps them hidden, so that their problems are named by their fields
+  const ofSender = (f: StepField) => named && f.name.startsWith('from.');
+  const senderLine: AdapterLine | undefined = named
+    ? {
+        ...(adapter === undefined ? {} : { adapter: title(adapter) }),
+        at: [['from']],
+        form: {
+          path: [],
+          settings: { ...settingsOf(ownFields.filter(ofSender)), ...(senderSettings?.tabs === undefined ? {} : { tabs: senderSettings.tabs }) },
+          values: flow,
+          ...(senderSettings?.strays === undefined ? {} : { strays: senderSettings.strays }),
+        },
+      }
+    : undefined;
+  const settings: StepForm = { path: [], settings: settingsOf(ownFields.map((f) => (ofSender(f) ? hide(f) : f))), values: flow };
   if (named) checkNamed(sender, ['from'], 'in');
   const endpointOf = (id: unknown) => (typeof id === 'string' ? context.endpoints.find((e) => e.id === id) : undefined);
 
@@ -590,8 +613,20 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         const connection = typeof value.connection === 'string' ? connectionOf(value.connection) : undefined;
         const adapterName = typeof value.adapter === 'string' ? title(value.adapter) : undefined;
         const detail = connection !== undefined ? `${connection} · ${adapterName ?? '?'}` : address === undefined ? adapterName : `${title('direct')} · ${address}`;
+        // the adapter's keys are the line's to the receiver; the step's form keeps them hidden
+        const line: AdapterLine | undefined =
+          form === undefined
+            ? undefined
+            : {
+                ...(adapterName === undefined ? {} : { adapter: adapterName }),
+                ...(connection === undefined && address === undefined ? { system: adapterName ?? t('flows.view.noReceiver') } : {}),
+                at: LINE_KEYS.map((key) => [...path, key]),
+                form,
+              };
         const n = node({
           ...base,
+          ...(form === undefined ? {} : { form: { path: form.path, settings: { ...form.settings, fields: form.settings.fields.map(hide) }, values: form.values } }),
+          ...(line === undefined ? {} : { line }),
           ...(typeof detail === 'string' ? { detail: cut(detail) } : {}),
           ...(connection === undefined ? {} : { connection }),
           ...(adapterName === undefined ? {} : { adapter: adapterName }),
@@ -681,6 +716,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       ...SIZE.flow,
     });
     edge(caller.id, n.id, 'calls', { label: t('flows.view.callsFlow', { title: called.title ?? t('flows.untitled') }) });
+    if (called.mode !== 'sync') caller.handsOver = true;
     return n;
   };
 
@@ -707,6 +743,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     path: ['from'],
     label: named ? fromLabel(from, connectionOf, title) ?? t('flows.view.noSender') : typeof from.endpoint === 'string' ? from.endpoint : t('flows.view.noFrom'),
     ...(named ? fromDetail(from, title) : inbound === undefined ? {} : { detail: arrival(inbound), opens: { endpoint: inbound.path } }),
+    ...(senderLine === undefined ? {} : { line: senderLine }),
     ...SIZE.from,
   });
   const main = lists.find((l) => l.owner === null && l.path.length === 1);

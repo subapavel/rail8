@@ -8,7 +8,7 @@ import { useText } from '../../language';
 import { ReadSpinner } from '../../ReadSpinner';
 import type { UnsavedChanges } from '../../screens';
 import { useWorkingFile } from '../../workingFiles';
-import { FlowCanvas } from './FlowCanvas';
+import { FlowCanvas, lineSelectionOf } from './FlowCanvas';
 import { FlowInspector, type InspectorView } from './FlowInspector';
 import { FlowPanel, type PanelEdit } from './FlowPanel';
 import { SimulationDialog } from './SimulationDialog';
@@ -20,7 +20,7 @@ import { addProcess, addStep, callable, insertPlace, callOf, callsOf, deleteProc
 import type { SimulationRange } from './simulationRange';
 import { BUILT_IN, NAMED_TO } from './steps';
 import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps, ServedSystems } from './types';
-import { pointer, problemPlace, view } from './view';
+import { onLine, pointer, problemPlace, view } from './view';
 import { adapterTextsOf } from './adapterForm';
 import { TabBreadcrumb } from '../../Page';
 import './flow-editor.css';
@@ -91,6 +91,8 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   // the read that ended last: while a later one is under way, Edit waits, so a working copy always starts from the text it saves over
   const [readFor, setReadFor] = useState(-1);
   const [selected, setSelected] = useState<Path | null>(null);
+  // whether the adapter line of the selected sender or send is chosen, rather than the node itself
+  const [lineOpen, setLineOpen] = useState(false);
   const [searchTarget, setSearchTarget] = useState<{ id: string; sequence: number }>();
   const [inspector, setInspector] = useState<InspectorView>('minimized');
   // the step still to be chosen once the flow is drawn
@@ -182,6 +184,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
     const chosen = at === undefined ? undefined : searchable.find((option) => pointer(option.path) === pointer(at.path));
     if (chosen !== undefined) {
       setSelected(chosen.path);
+      setLineOpen(false);
       setInspector((mode) => (mode === 'minimized' ? 'split' : mode));
       setSearchTarget((previous) => ({ id: chosen.value, sequence: (previous?.sequence ?? 0) + 1 }));
     }
@@ -280,10 +283,13 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   const calls = node === null ? undefined : picture.nodes.find((n) => n.id === `${node.id}#calls`);
   const canEdit = file.editable && picture.readable && picture.readOnly === undefined;
   const title = typeof value.title === 'string' && value.title.trim() !== '' ? value.title : t('flows.untitled');
-  const inspect = (at: Path | null) => {
+  const inspect = (at: Path | null, line = false) => {
     setSelected(at);
+    setLineOpen(line);
     setInspector((mode) => mode === 'minimized' ? 'split' : mode);
   };
+  // a sender of schemaVersion 2 is its adapter: the flow's own settings hold the rest
+  const lineChosen = node?.line !== undefined && (lineOpen || node.kind === 'from');
 
   /**
    * Applies `ops`, or the operations `ops` builds, to the working copy; a change of the field `key` right after another
@@ -338,7 +344,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   };
 
   // the step chosen, where it stands in its list, and how long that list is
-  const step = node !== null && node.kind === 'step' && typeof node.path.at(-1) === 'number' ? node : null;
+  const step = node !== null && !lineChosen && node.kind === 'step' && typeof node.path.at(-1) === 'number' ? node : null;
   const index = step === null ? -1 : (step.path.at(-1) as number);
   const length =
     step === null ? 0 : picture.nodes.filter((n) => n.kind === 'step' && n.path.length === step.path.length && n.path.slice(0, -1).every((s, i) => step.path[i] === s)).length;
@@ -352,7 +358,8 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   const add = (type: string) => {
     const at = adding;
     setAdding(null);
-    if (at !== null && change(addStep(picture, at, type))) inspect(at);
+    // a send opens its line: its adapter is chosen first
+    if (at !== null && change(addStep(picture, at, type))) inspect(at, type === 'to');
   };
   // a call of the flow `called` at `adding`: in a flow of schemaVersion 2, a send to the address it serves; else through
   // an endpoint, whose file is created first when the package has none, and the context read again so that the picture
@@ -438,7 +445,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
             if (step !== null) change(moveToList(picture, step.path, list));
           },
           renameProcess: (from, to) => {
-            if (change(() => renameProcess(picture, value, from, to))) setSelected(['processes', to, 'steps']);
+            if (change(() => renameProcess(picture, value, from, to))) inspect(['processes', to, 'steps']);
           },
           deleteProcess: (name) => change(deleteProcess(value, name)),
           addProcess: () => setNewProcess({ name: '', type: addable[0]?.type ?? 'to' }),
@@ -618,14 +625,14 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
       <FlowInspector
         mode={inspector}
         setMode={setInspector}
-        selection={node?.label ?? title}
+        selection={lineChosen ? (node!.line!.adapter ?? t('flows.canvas.line.none')) : (node?.label ?? title)}
         onFlowSelect={node === null ? undefined : () => inspect(null)}
         canvas={
           <div className="rail8-flow-graph" data-testid="flow-canvas" inert={inspector === 'maximized'} tabIndex={-1} onKeyDown={onKey}>
             <ReactFlowProvider>
               <FlowCanvas
                 view={picture}
-                selected={selected === null ? null : pointer(selected)}
+                selected={selected === null ? null : lineChosen ? lineSelectionOf(node!) : pointer(selected)}
                 inspectTarget={searchTarget?.id}
                 inspectSequence={searchTarget?.sequence}
                 layoutRevision={layoutRevision}
@@ -634,6 +641,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
                 {...(typeof value.description === 'string' ? { description: value.description } : {})}
                 onFlowSelect={() => inspect(null)}
                 onSelect={(n) => inspect(n.path)}
+                onSelectLine={(n) => inspect(n.path, true)}
                 {...(work === null ? {} : { onInsert: setAdding, onRemove: removeStep })}
               />
             </ReactFlowProvider>
@@ -645,9 +653,10 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
           place={(at) => problemPlace(picture, at, texts)}
           {...(picture.settings === undefined ? {} : { settings: picture.settings })}
           node={node}
+          line={lineChosen}
           {...(calls === undefined ? {} : { calls })}
           {...(lane === null ? {} : { laneCalls: callsOf(picture, lane.label) })}
-          problems={picture.problems}
+          problems={lineChosen ? picture.problems.filter((p) => onLine(node!, p)) : picture.problems.filter((p) => !picture.nodes.some((n) => onLine(n, p)))}
           endpointForm={endpointForm}
           openEndpoint={openEndpoint}
           openFlow={openFlow}
