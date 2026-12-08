@@ -50,6 +50,7 @@ const screens: readonly Screen[] = [
       </Allowed>
     ),
   },
+  { id: 'where-used', title: `Where used: ${'ACME ERP (ACME Corporation) › REST API › '.repeat(8)}invoices`, group: 'Configure', render: () => <p>Where used screen</p> },
 ];
 
 let root: Root | undefined;
@@ -99,6 +100,20 @@ describe('the session gate', () => {
     await button('Log out').click();
     await expect.poll(() => w.reloads()).toBe(1);
     expect(w.calls.at(-1)).toMatchObject({ url: '/session/end', init: { method: 'POST' } });
+  });
+
+  test('keeps a long breadcrumb, the name and Log out on one line in the header, the name and Log out whole', async () => {
+    render((url) => (url === '/session' ? json(200, ME) : new Response(null, { status: 204 })), 'where-used');
+    await expect.element(page.getByText('Where used screen')).toBeVisible();
+    const trail = page.getByRole('navigation', { name: 'Breadcrumb' }).element();
+    const header = trail.closest('header')!.getBoundingClientRect();
+    const name = page.getByText('anna', { exact: true }).element();
+    expect(trail.getBoundingClientRect().height).toBeLessThanOrEqual(header.height / 2);
+    expect(trail.getBoundingClientRect().right).toBeLessThanOrEqual(button('Quick open').element().getBoundingClientRect().left);
+    for (const whole of [name, button('Log out').element()]) {
+      expect(whole.getClientRects()).toHaveLength(1);
+      expect(whole.getBoundingClientRect().height).toBeLessThanOrEqual(header.height / 2);
+    }
   });
 
   test('shows no Log out in token mode', async () => {
