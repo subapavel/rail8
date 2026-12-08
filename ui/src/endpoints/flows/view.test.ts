@@ -8,7 +8,7 @@ import { workingFolderWrites } from '../../../server/workingFolder';
 import { flowFiles, type FlowFile } from '../files/flowFiles';
 import { BUILT_IN, type StepType } from './steps';
 import type { FlowContext, FlowView, Path, StepField } from './types';
-import { MAX_NODES, pointer, problemPlace, view } from './view';
+import { MAX_NODES, onLine, pointer, problemPlace, view } from './view';
 import { textsIn } from '../../language';
 import { DIRECT_FORMS, HTTP_FORMS, NAMES, SFTP_FORMS } from '../fake/forms';
 
@@ -50,7 +50,14 @@ const golden = (v: FlowView) =>
   [
     `readable: ${v.readable}`,
     'nodes:',
-    ...v.nodes.map((n) => `  ${JSON.stringify({ ...n, form: n.form === undefined ? undefined : { path: n.form.path, fields: n.form.settings.fields.map((f) => f.name), missing: n.form.missing } })}`),
+    ...v.nodes.map(
+      (n) =>
+        `  ${JSON.stringify({
+          ...n,
+          form: n.form === undefined ? undefined : { path: n.form.path, fields: n.form.settings.fields.map((f) => f.name), missing: n.form.missing },
+          line: n.line === undefined ? undefined : { adapter: n.line.adapter, at: n.line.at, fields: n.line.form.settings.fields.map((f) => f.name) },
+        })}`,
+    ),
     'edges:',
     ...v.edges.map((e) => `  ${JSON.stringify(e)}`),
     'problems:',
@@ -262,7 +269,8 @@ describe('view of a file it cannot draw', () => {
     const flow = (from: string) =>
       `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, id: a00016, adapter: http, connection: acme/erp/rest }\n`;
     const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', http: 'listens' } as const };
-    const every = (from: string, context: FlowContext = { ...demo, ingress }) => view(flow(from), context, en).settings!.settings.fields.find((f) => f.name === 'from.schedule.every');
+    const every = (from: string, context: FlowContext = { ...demo, ingress }) =>
+      view(flow(from), context, en).nodes.find((n) => n.id === '/from')!.line!.form.settings.fields.find((f) => f.name === 'from.schedule.every');
     expect(every('{ adapter: tick }')).toMatchObject({ type: 'text', label: { id: 'flows.field.flow.fromScheduleEvery' } });
     expect(every('{ adapter: tick }')).not.toHaveProperty('hidden');
     expect(every('{ adapter: http }')).toMatchObject({ hidden: true });
@@ -285,7 +293,7 @@ describe('view of a file it cannot draw', () => {
     ];
     type Pick = StepField & { choices: string[]; choiceLabels: Record<string, string>; choiceNotes?: Record<string, string>; pick: object };
     const connection = (drawn: FlowView, id: string | null, name = 'connection') =>
-      (id === null ? drawn.settings! : drawn.nodes.find((n) => n.id === id)!.form!).settings.fields.find((f) => f.name === name) as Pick;
+      drawn.nodes.find((n) => n.id === (id ?? '/from'))!.line!.form.settings.fields.find((f) => f.name === name) as Pick;
     const drawn = view(flow('acme/erp/rest'), { ...demo, systems }, en);
     const http = connection(drawn, '/steps/0');
     expect(http.choices.map((c) => http.choiceLabels[c])).toEqual(['ERP (ACME) › Invoices', 'Not set in this environment › Not set in this environment', 'Shop › Old API', 'Shop › Orders']);
@@ -344,9 +352,68 @@ describe('view of a file it cannot draw', () => {
     ]);
   });
 
+  it('puts the adapter of the sender and of each send of schemaVersion 2 on its line, with the keys and the problems that line holds', () => {
+    const ingress = { ...NAMING, modes: { sftp: 'rounds' as const }, adapters: { in: ['sftp'], out: ['direct', 'http'] }, forms: { http: HTTP_FORMS, sftp: SFTP_FORMS, direct: DIRECT_FORMS } };
+    const text = readFileSync(join(fixtures, 'named.yaml'), 'utf8').replace('settings: { path: /invoices }', 'settings: { path: /invoices, verb: POST }');
+    const drawn = view(text, { ...demo, ingress }, en);
+    const at = (id: string) => drawn.nodes.find((n) => n.id === id)!;
+    const fields = (form: { settings: { fields: StepField[] } }, shown: boolean) =>
+      form.settings.fields.filter((f) => (f.type === 'list' || f.type === 'map' || f.hidden !== true) === shown).map((f) => f.name);
+    // a send: its line holds the adapter, the connection, the adapter's settings and the largest reply, labelled by the adapter
+    const send = at('/steps/1');
+    expect(send.line).toMatchObject({ adapter: 'HTTP', at: [['steps', 1, 'adapter'], ['steps', 1, 'connection'], ['steps', 1, 'settings'], ['steps', 1, 'maxReplyBytes']] });
+    expect(fields(send.line!.form, true)).toEqual(['adapter', 'connection', 'settings.path', 'maxReplyBytes']);
+    expect(send.line!.form.strays).toEqual({ path: ['steps', 1, 'settings'], values: { verb: 'POST' } });
+    expect(drawn.problems.filter((p) => onLine(send, p)).map((p) => pointer(p.path))).toEqual(['/steps/1/settings/verb']);
+    // the sender: its line holds the sender's keys, which the flow's own settings keep hidden
+    const sender = at('/from');
+    expect(sender.line).toMatchObject({ adapter: 'SFTP', at: [['from']], form: { path: [] } });
+    expect(fields(sender.line!.form, true)).toEqual(['from.adapter', 'from.connection', 'from.settings.dir', 'from.settings.glob', 'from.settings.maxFilesPerPoll', 'from.settings.minAgeMs', 'from.settings.afterSuccess', 'from.settings.errorDir', 'from.schedule.every']);
+    expect(fields(drawn.settings!, true).filter((name) => name.startsWith('from'))).toEqual([]);
+    expect(drawn.settings!.strays).toBeUndefined();
+    expect(drawn.problems.filter((p) => onLine(sender, p)).map((p) => pointer(p.path))).toEqual(['/from/schedule/every']);
+    // a flow of schemaVersion 1 names its receivers by endpoint files, which hold their adapters
+    expect(view(readFileSync(join(fixtures, 'processes.yaml'), 'utf8'), demo, en).nodes.filter((n) => n.line !== undefined)).toEqual([]);
+  });
+
+  it('tells a send that hands the message over to a flow that does not reply from one that waits for the reply', () => {
+    const flows = [
+      { path: 'demo/flows/order-partner.yaml', id: 'order-partner', mode: 'sync' as const, address: '/orders/partner' },
+      { path: 'demo/flows/archive.yaml', id: 'archive', mode: 'at-least-once' as const, address: '/archive' },
+      { path: 'demo/flows/audit.yaml', id: 'audit', mode: 'at-most-once' as const, address: '/audit' },
+    ];
+    const named = view(
+      'schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: http }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n' +
+        '  - { type: to, id: a00050, name: partner, adapter: direct, settings: { address: /orders/partner } }\n' +
+        '  - { type: to, id: a00051, name: archive, adapter: direct, settings: { address: /archive } }\n' +
+        '  - { type: to, id: a00052, name: audit, adapter: direct, settings: { address: /audit } }\n' +
+        '  - { type: to, id: a00053, name: erp, adapter: http, connection: acme/erp/rest }\n',
+      { ...demo, flows },
+      en,
+    );
+    expect(named.nodes.filter((n) => n.kind === 'step').map((n) => [n.label, n.handsOver ?? false])).toEqual([['partner', false], ['archive', true], ['audit', true], ['erp', false]]);
+    const endpoints = [...demo.endpoints, { id: 'archive-call', path: 'demo/endpoints/archive-call.yaml', scheme: 'direct', direction: 'out' as const, address: '/archive' }];
+    const old = view(
+      'schemaVersion: 1\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n' +
+        '  - { type: to, id: a00054, name: call, endpoint: order-partner-call }\n' +
+        '  - { type: to, id: a00055, name: archive, byProp: WHERE, endpoints: { keep: archive-call, send: partner-domestic } }\n',
+      { ...demo, endpoints, flows },
+      en,
+    );
+    expect(old.nodes.filter((n) => n.kind === 'step' || n.kind === 'destination').map((n) => [n.label, n.handsOver ?? false])).toEqual([
+      ['call', false],
+      ['archive', false],
+      ['archive-call', true],
+      ['partner-domestic', false],
+    ]);
+  });
+
   it('draws a call of schemaVersion 2 to an address no flow serves, with the problem', () => {
     const text = 'schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: http }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, id: a00041, adapter: direct, settings: { address: /nowhere } }\n';
-    expect(view(text, demo, en).problems).toEqual([{ path: ['steps', 0], message: 'no flow serves the direct address /nowhere' }]);
+    const drawn = view(text, demo, en);
+    expect(drawn.problems).toEqual([{ path: ['steps', 0, 'settings', 'address'], message: 'no flow serves the direct address /nowhere' }]);
+    // the address is the adapter's setting: its problem marks the line to the receiver, not the step
+    expect(onLine(drawn.nodes.find((n) => n.id === '/steps/0')!, drawn.problems[0]!)).toBe(true);
   });
 
   it('draws a step that is no mapping in its place, locked', () => {
@@ -581,7 +648,8 @@ describe('names, never paths', () => {
       ],
     },
   ];
-  const fieldsOf = (drawn: FlowView, id: string | null) => (id === null ? drawn.settings! : drawn.nodes.find((n) => n.id === id)!.form!).settings.fields;
+  // the fields of the line of the sender (null) or of the send `id`
+  const fieldsOf = (drawn: FlowView, id: string | null) => drawn.nodes.find((n) => n.id === (id ?? '/from'))!.line!.form.settings.fields;
   const fieldOf = (drawn: FlowView, id: string | null, name: string) => fieldsOf(drawn, id).find((f) => f.name === name);
 
   it('lets the sender and each receiver of schemaVersion 2 choose an adapter the node serves and a connection of it, by name', () => {
@@ -634,7 +702,8 @@ describe("the settings of a sender's and a receiver's adapter", () => {
   const context: FlowContext = { ...demo, ingress };
   const flow = (from: string, to: string) =>
     `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;
-  const fieldsOf = (drawn: FlowView, id: string | null) => (id === null ? drawn.settings! : drawn.nodes.find((n) => n.id === id)!.form!).settings.fields;
+  // the fields of the line of the sender (null) or of the send `id`
+  const fieldsOf = (drawn: FlowView, id: string | null) => drawn.nodes.find((n) => n.id === (id ?? '/from'))!.line!.form.settings.fields;
   const shownOf = (drawn: FlowView, id: string | null) => fieldsOf(drawn, id).filter((f) => !('hidden' in f && f.hidden === true)).map((f) => f.name);
 
   it("puts the fields of the adapter's flow form, of its direction, in place of the raw settings, with no problem in the demo", () => {
@@ -647,7 +716,7 @@ describe("the settings of a sender's and a receiver's adapter", () => {
     // a field shown only for some value of another is hidden while that one has none of them
     expect(fieldsOf(drawn, null).find((f) => f.name === 'from.settings.moveTo')).toMatchObject({ hidden: true });
     expect(shownOf(drawn, '/steps/3')).toEqual(['adapter', 'connection', 'settings.path', 'maxReplyBytes']);
-    expect(drawn.nodes.find((n) => n.id === '/steps/3')!.form).not.toHaveProperty('strays');
+    expect(drawn.nodes.find((n) => n.id === '/steps/3')!.line!.form).not.toHaveProperty('strays');
   });
 
   it("shows the adapter's texts in the UI's language, in English where they have none", () => {
@@ -680,8 +749,8 @@ describe("the settings of a sender's and a receiver's adapter", () => {
       { path: ['steps', 0, 'settings', 'path'], message: 'must match /.*' },
       { path: ['steps', 0, 'settings', 'address'], message: "a send with the adapter 'HTTP' takes no such setting" },
     ]);
-    expect(drawn.settings!.strays).toEqual({ path: ['from', 'settings'], values: { adress: '/orders' } });
-    expect(drawn.nodes.find((n) => n.id === '/steps/0')!.form!.strays).toEqual({ path: ['steps', 0, 'settings'], values: { address: '/x' } });
+    expect(drawn.nodes.find((n) => n.id === '/from')!.line!.form.strays).toEqual({ path: ['from', 'settings'], values: { adress: '/orders' } });
+    expect(drawn.nodes.find((n) => n.id === '/steps/0')!.line!.form.strays).toEqual({ path: ['steps', 0, 'settings'], values: { address: '/x' } });
     expect(problemPlace(drawn, ['from', 'settings', 'adress'], en)).toBe('Flow, Sender settings');
 
     const sftp = (settings: string) => view(flow(`{ adapter: sftp, connection: billing/sftp, settings: ${settings} }`, '{ type: to, id: a00033, adapter: http, connection: acme/erp/rest }'), context, en);

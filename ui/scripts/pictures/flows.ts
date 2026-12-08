@@ -100,10 +100,35 @@ steps:
     adapter: http
     connection: acme/erp/rest
     settings: { path: /invoices }
+  - type: to
+    id: a00008
+    name: archive
+    adapter: direct
+    settings: { address: /archive }
+`;
+/** A flow of schemaVersion 2 that takes a message at its address, answers at once and keeps it in the archive later. */
+const ARCHIVE = `schemaVersion: 2
+kind: flow
+title: Archive
+id: archive
+version: 1.0.0
+from:
+  adapter: direct
+  settings: { address: /archive }
+delivery: { mode: at-least-once }
+limits: { maxBodyBytes: 1048576 }
+steps:
+  - type: to
+    id: a00009
+    name: store
+    adapter: http
+    connection: acme/erp/rest
+    settings: { path: /archive }
 `;
 const FLOWS: Record<string, string> = {
   'orders/flows/orders.yaml': ORDERS,
   'orders/flows/invoices.yaml': INVOICES,
+  'orders/flows/archive.yaml': ARCHIVE,
   'orders/billing/invoices/invoice-out.yaml': INVOICE_OUT,
 };
 /** The invoice-out flow with a sender's setting that is not finished: what becomes of a file is no choice the adapter has. */
@@ -117,6 +142,7 @@ const context: FlowFile['context'] = {
     { path: 'orders/flows/orders.yaml', id: 'orders', title: 'Orders', mode: 'sync', address: '/orders' },
     { path: 'orders/flows/invoices.yaml', id: 'invoices', title: 'Invoices', mode: 'at-least-once' },
     { path: 'orders/billing/invoices/invoice-out.yaml', id: 'invoice-out', title: 'Invoice out', mode: 'at-least-once' },
+    { path: 'orders/flows/archive.yaml', id: 'archive', title: 'Archive', mode: 'at-least-once', address: '/archive' },
   ],
   partial: false,
 };
