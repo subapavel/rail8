@@ -9,6 +9,8 @@ import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.schemas.Package;
 import dev.rail8.testkit.FakeRuntime;
+import io.vertx.core.json.JsonObject;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -107,6 +109,23 @@ class DeploymentsNoOriginTest {
             return null;
         });
         assertEquals(List.of(), restarted.packages(), "a restore installs nothing: there is no record");
+    }
+
+    /** A deploy with no origin writes each flow's step labels under the empty commit, live, as the flow it runs labels its steps. */
+    @Test
+    void aDeployWithNoOriginWritesItsFlowsStepLabelsUnderTheEmptyCommit() throws Exception {
+        Deployments node = node("dev");
+        Path folder = DeploymentsTest.shop("shop").folderIn(tmp.resolve("work"));
+
+        OnVirtualThread.call(() -> node.deploy("shop", folder));
+
+        List<StepLabels.Key> keys = node.flows().stream().map(f -> new StepLabels.Key(f.id(), "")).toList();
+        Map<StepLabels.Key, JsonObject> written = records.stepLabels(keys).await();
+        assertEquals(Set.copyOf(keys), written.keySet(), "one document a flow");
+        for (StepLabels.Key key : keys) {
+            assertEquals(StepLabels.of(node.definition(key.flow()).orElseThrow(), "").labels(), written.get(key), key.flow() + ": its steps' labels");
+            assertEquals(Optional.of(false), records.retired(key.flow(), ""), key.flow() + ": live");
+        }
     }
 
     @Test
