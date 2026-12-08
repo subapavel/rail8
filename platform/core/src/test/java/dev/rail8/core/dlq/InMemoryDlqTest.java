@@ -135,14 +135,14 @@ class InMemoryDlqTest {
     @Test
     void aParkedRowValidatesItsShape() {
         Parked ok = parked("m", 1, Instant.EPOCH);
-        assertThrows(IllegalArgumentException.class, () -> new Parked(ok.messageId(), ok.flow(), 0, ok.stepName(), ok.error(), ok.parkedAt(), ok.headers(), ok.props(), ok.keys(),
+        assertThrows(IllegalArgumentException.class, () -> new Parked(ok.messageId(), ok.flow(), 0, ok.stepPath(), ok.error(), ok.parkedAt(), ok.headers(), ok.props(), ok.keys(),
                 ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions()), "ingress never parks: step starts at 1");
-        assertThrows(NullPointerException.class, () -> new Parked(ok.messageId(), ok.flow(), 1, ok.stepName(), null, ok.parkedAt(), ok.headers(), ok.props(), ok.keys(),
+        assertThrows(NullPointerException.class, () -> new Parked(ok.messageId(), ok.flow(), 1, ok.stepPath(), null, ok.parkedAt(), ok.headers(), ok.props(), ok.keys(),
                 ok.bodyHash(), ok.bodySize(), ok.bodyKey(), ok.versions()));
-        assertThrows(IllegalArgumentException.class, () -> new Parked(ok.messageId(), ok.flow(), 1, ok.stepName(), ok.error(), ok.parkedAt(), ok.headers(), ok.props(), ok.keys(),
+        assertThrows(IllegalArgumentException.class, () -> new Parked(ok.messageId(), ok.flow(), 1, ok.stepPath(), ok.error(), ok.parkedAt(), ok.headers(), ok.props(), ok.keys(),
                 ok.bodyHash(), -1, ok.bodyKey(), ok.versions()));
         assertEquals("m", ok.messageId());
-        assertEquals(0L, new Parked(ok.messageId(), ok.flow(), 1, ok.stepName(), ok.error(), ok.parkedAt(), ok.headers(), ok.props(), ok.keys(),
+        assertEquals(0L, new Parked(ok.messageId(), ok.flow(), 1, ok.stepPath(), ok.error(), ok.parkedAt(), ok.headers(), ok.props(), ok.keys(),
                 ok.bodyHash(), 0, ok.bodyKey(), ok.versions()).bodySize(), "an empty body is legal");
     }
 }

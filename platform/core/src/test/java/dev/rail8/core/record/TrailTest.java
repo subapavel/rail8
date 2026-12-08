@@ -205,7 +205,7 @@ class TrailTest {
                 .build(FlowDefinition.from(doc), Path.of(""));
     }
 
-    static Map<String, Object> step(String type, String name) { return Map.of("type", type, "id", TestIds.next(), "name", name); }
+    static Map<String, Object> step(String type, String name) { return Map.of("type", type, "id", TestIds.named(name), "name", name); }
 
     /** A stage-0 envelope of flow {@code f}, its body {@code <in/>} in {@link #bodies}. */
     Envelope ingress() {

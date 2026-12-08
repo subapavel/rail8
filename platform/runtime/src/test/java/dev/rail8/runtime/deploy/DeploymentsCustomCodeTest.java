@@ -231,7 +231,7 @@ class DeploymentsCustomCodeTest {
                 sent.header(HmacSign.HEADER).orElseThrow());
         assertEquals("2026-01-01", sent.key(HmacSign.KEY).orElseThrow());
         List<Snapshot> history = messages.timeline(e.id()).await();
-        assertTrue(history.stream().anyMatch(s -> s.stepName().equals("sign") && s.outcome() == Snapshot.Outcome.OK), history.toString());
+        assertTrue(history.stream().anyMatch(s -> s.stepPath().equals("sign") && s.outcome() == Snapshot.Outcome.OK), history.toString());
         assertNotLogged(VALUE);
     }
 
@@ -242,7 +242,7 @@ class DeploymentsCustomCodeTest {
         Envelope e = rt.ingress("shop/orders", Headers.empty(), Buffer.buffer("<order id='4711'/>"));
         assertTrue(within(doors.door("shop/orders").deliver(e), "the answer") instanceof Ack.Reply);
 
-        Snapshot sign = messages.timeline(e.id()).await().stream().filter(s -> s.stepName().equals("sign")).findFirst().orElseThrow();
+        Snapshot sign = messages.timeline(e.id()).await().stream().filter(s -> s.stepPath().equals("sign")).findFirst().orElseThrow();
         assertEquals(new StepLog(List.of(new StepLog.Line(rt.clock().instant(), System.Logger.Level.INFO, HmacSign.class.getName(),
                 "signed 18 bytes with the key of 2026-01-01", Optional.empty())), 0), sign.log());
     }
@@ -254,7 +254,7 @@ class DeploymentsCustomCodeTest {
         Envelope e = rt.ingress("shop/orders", Headers.empty(), Buffer.buffer("<order/>"));
         assertTrue(within(doors.door("shop/orders").deliver(e), "the answer") instanceof Ack.Reply);
 
-        Snapshot tell = messages.timeline(e.id()).await().stream().filter(s -> s.stepName().equals("sign")).findFirst().orElseThrow();
+        Snapshot tell = messages.timeline(e.id()).await().stream().filter(s -> s.stepPath().equals("sign")).findFirst().orElseThrow();
         assertEquals(List.of(new StepLog.Line(rt.clock().instant(), System.Logger.Level.WARNING, "partner.client", "calling the partner with " + REFERENCE,
                 Optional.empty())), tell.log().lines());
     }

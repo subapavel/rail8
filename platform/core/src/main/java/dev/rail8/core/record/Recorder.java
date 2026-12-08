@@ -41,8 +41,8 @@ public final class Recorder {
 
     private static final System.Logger LOG = System.getLogger(Recorder.class.getName());
 
-    /** The name of step 0: {@code start(policy, INGRESS)} records what arrived. */
-    public static final String INGRESS = "ingress";
+    /** The path of step 0, the arrival, which has no id: {@code start(policy, INGRESS)} records what arrived. */
+    public static final String INGRESS = "";
 
     private final MessageStore store;
     private final Clock clock;
@@ -65,24 +65,24 @@ public final class Recorder {
         LineCapture.install();
     }
 
-    /** The stage that records the envelope a pipeline starts with (at its own step, under {@code name}) and hands it on unchanged; a start is an end of the timeline like ingress. */
-    public Stage start(RecordingPolicy policy, String name) {
-        Objects.requireNonNull(name, "name");
+    /** The stage that records the envelope a pipeline starts with (at its own step, under {@code path}) and hands it on unchanged; a start is an end of the timeline like ingress. */
+    public Stage start(RecordingPolicy policy, String path) {
+        Objects.requireNonNull(path, "path");
         return (e, rest) -> {
-            if (policy.records(0, false, Snapshot.Outcome.OK)) keep(startSnapshot(e, name, policy), e.body());
+            if (policy.records(0, false, Snapshot.Outcome.OK)) keep(startSnapshot(e, path, policy), e.body());
             return rest.apply(e);
         };
     }
 
     /**
-     * The snapshot {@link #start} records for {@code e}: at the envelope's own step, under {@code name}, now, the body's key kept
+     * The snapshot {@link #start} records for {@code e}: at the envelope's own step, under {@code path}, now, the body's key kept
      * as {@code policy} says. An at-least-once delivery saves the same row and waits for it before it acknowledges the
      * message, with the payload kept whatever the flow's recording level. It times nothing: wall 0 and CPU
      * {@link Snapshot#CPU_UNKNOWN}, so it never shows a measured-looking 0.
      */
-    public Snapshot startSnapshot(Envelope e, String name, RecordingPolicy policy) {
-        Objects.requireNonNull(name, "name");
-        return snapshot(e, e.step(), name, Snapshot.Outcome.OK, null, Map.of(), clock.instant(), 0, Snapshot.CPU_UNKNOWN, policy, StepLog.EMPTY, versions);
+    public Snapshot startSnapshot(Envelope e, String path, RecordingPolicy policy) {
+        Objects.requireNonNull(path, "path");
+        return snapshot(e, e.step(), path, Snapshot.Outcome.OK, null, Map.of(), clock.instant(), 0, Snapshot.CPU_UNKNOWN, policy, StepLog.EMPTY, versions);
     }
 
     /** {@code stage} (already numbered) recorded under {@code policy}; {@code last} marks the flow's final step. */
@@ -103,7 +103,8 @@ public final class Recorder {
         Objects.requireNonNull(step, "step");
         Objects.requireNonNull(policy, "policy");
         if (policy.level() == RecordingPolicy.Level.OFF) return stage;
-        String name = step.name();
+        String path = step.path();
+        String shown = step.toString();
         return (e, rest) -> {
             Instant started = clock.instant();
             long cpu0 = meter.cpuNanos();
@@ -114,7 +115,7 @@ public final class Recorder {
                 result = lines.during(() -> stage.apply(e, out -> {
                     if (!handedOn[0]) {
                         handedOn[0] = true;
-                        if (policy.records(step.index(), last, Snapshot.Outcome.OK)) record(out, step, name, Snapshot.Outcome.OK, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                        if (policy.records(step.index(), last, Snapshot.Outcome.OK)) record(out, step, path, Snapshot.Outcome.OK, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
                         else lines.seal();
                     }
                     return rest.apply(out);
@@ -122,32 +123,32 @@ public final class Recorder {
             } catch (Throwable failure) {   // checked ones too (an interrupted await throws InterruptedException undeclared) and Errors: recorded, then rethrown unchanged
                 if (!handedOn[0] && policy.records(step.index(), last, Snapshot.Outcome.FAILED)) {
                     try {
-                        record(e, step, name, Snapshot.Outcome.FAILED, failure.toString(), Phrases.recorded(failure), started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                        record(e, step, path, Snapshot.Outcome.FAILED, failure.toString(), Phrases.recorded(failure), started, cpu0, policy, lines.kept(scrubber), rowVersions);
                     } catch (Throwable recordingFailure) {   // the step's failure is what leaves, whatever recording did; a throwable cannot suppress itself
                         if (recordingFailure != failure) failure.addSuppressed(recordingFailure);
                         // The recording failure is deliberately NOT passed to the logger: a handler would have to format it (toString, stack), and
                         // formatting is what threw in the first place; nothing in this catch may be able to replace the original. The cost: this
                         // WARNING carries neither its message nor its stack, only its class, the message id and the step. A log handler that
                         // throws is not guarded here: the node's logging setup contains that for every logger.
-                        LOG.log(System.Logger.Level.WARNING, "Recorder: the FAILED row of message " + e.id() + " at step '" + name
-                                + "' was not recorded (" + recordingFailure.getClass().getName() + "); the step's own failure goes on unchanged");
+                        LOG.log(System.Logger.Level.WARNING, "Recorder: the FAILED row of message " + e.id() + " at " + shown
+                                + " was not recorded (" + recordingFailure.getClass().getName() + "); the step's own failure goes on unchanged");
                     }
                 }
                 throw failure;
             }
             if (!handedOn[0] && policy.records(step.index(), last, Snapshot.Outcome.FILTERED)) {
-                record(result, step, name, Snapshot.Outcome.FILTERED, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                record(result, step, path, Snapshot.Outcome.FILTERED, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
             }
             return result;
         };
     }
 
-    private void record(Envelope e, StepConfig step, String name, Snapshot.Outcome outcome, String error, Map<String, Object> phrase, Instant started, long cpu0,
+    private void record(Envelope e, StepConfig step, String path, Snapshot.Outcome outcome, String error, Map<String, Object> phrase, Instant started, long cpu0,
                         RecordingPolicy policy, StepLog log, Map<String, String> rowVersions) {
         long wall = Math.max(0, Duration.between(started, clock.instant()).toNanos());
         long cpu1 = meter.cpuNanos();
         long cpu = cpu0 == Snapshot.CPU_UNKNOWN || cpu1 == Snapshot.CPU_UNKNOWN ? Snapshot.CPU_UNKNOWN : Math.max(0, cpu1 - cpu0);
-        keep(snapshot(e, step.index(), name, outcome, error, phrase, started, wall, cpu, policy, log, rowVersions), e.body());
+        keep(snapshot(e, step.index(), path, outcome, error, phrase, started, wall, cpu, policy, log, rowVersions), e.body());
     }
 
     /** {@code s}, showing {@code body}, to the run's trail; without one, to a trail of its own, closed at once and not awaited. */
@@ -158,9 +159,9 @@ public final class Recorder {
         if (run.isEmpty()) trail.close();
     }
 
-    private Snapshot snapshot(Envelope e, int step, String name, Snapshot.Outcome outcome, String error, Map<String, Object> phrase, Instant started, long wall,
+    private Snapshot snapshot(Envelope e, int step, String path, Snapshot.Outcome outcome, String error, Map<String, Object> phrase, Instant started, long wall,
                               long cpu, RecordingPolicy policy, StepLog log, Map<String, String> versions) {
-        return new Snapshot(e.id(), e.flow(), step, Snapshot.attemptOf(e.props()), name, outcome, Optional.ofNullable(error), started, wall, cpu, e.headers(), e.props(), e.keys(),
+        return new Snapshot(e.id(), e.flow(), step, Snapshot.attemptOf(e.props()), path, outcome, Optional.ofNullable(error), started, wall, cpu, e.headers(), e.props(), e.keys(),
                 e.body().hash(), e.body().size(), policy.keepsBody() ? Optional.of(e.body().key()) : Optional.empty(), versions, log, phrase);
     }
 }

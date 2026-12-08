@@ -110,18 +110,18 @@ class RecorderLogTest {
                 .build(FlowDefinition.from(flow(Map.of("level", level), List.of(steps))), java.nio.file.Path.of(""));
     }
 
-    static Map<String, Object> step(String type, String name) { return Map.of("type", type, "id", TestIds.next(), "name", name); }
+    static Map<String, Object> step(String type, String name) { return Map.of("type", type, "id", TestIds.named(name), "name", name); }
 
     Envelope in() { return rt.ingress("f", Headers.empty(), Buffer.buffer("<order id='4711'/>")); }
 
     /** Each recorded step's name to the texts of its lines. */
     Map<String, List<String>> texts(Envelope in) {
         return store.timeline(in.id()).await().stream()
-                .collect(Collectors.toMap(Snapshot::stepName, s -> s.log().lines().stream().map(StepLog.Line::text).toList(), (a, b) -> a, java.util.LinkedHashMap::new));
+                .collect(Collectors.toMap(TestIds::names, s -> s.log().lines().stream().map(StepLog.Line::text).toList(), (a, b) -> a, java.util.LinkedHashMap::new));
     }
 
     Snapshot row(Envelope in, String name) {
-        return store.timeline(in.id()).await().stream().filter(s -> s.stepName().equals(name)).findFirst().orElseThrow();
+        return store.timeline(in.id()).await().stream().filter(s -> TestIds.names(s).equals(name)).findFirst().orElseThrow();
     }
 
     @Test
@@ -202,7 +202,7 @@ class RecorderLogTest {
 
     @Test
     void theTriesOfARetriedStepShareOneLog() throws Exception {
-        Map<String, Object> doc = flow(Map.of("level", "all"), List.of(Map.of("type", "flaky", "id", "a00002", "name", "io", "retryable", true)));
+        Map<String, Object> doc = flow(Map.of("level", "all"), List.of(Map.of("type", "flaky", "id", TestIds.named("io"), "name", "io", "retryable", true)));
         doc.put("retry", Map.of("attempts", 2, "initial", "10ms", "max", "20ms"));
         Pipeline p = new FlowBuilder(rt.runtime(), factories, List.of(), Map.<String, EndpointConfig>of()).recording(store, () -> 0)
                 .build(FlowDefinition.from(doc), java.nio.file.Path.of(""));
@@ -217,7 +217,7 @@ class RecorderLogTest {
     @Test
     void aRunOfAStepKeepsAtMostTheBoundInLinesAndCountsTheLinesItDropped() {
         Envelope in = in();
-        build("all", Map.of("type", "chatty", "id", "a00003", "name", "c", "lines", StepLog.MAX_LINES, "length", 1, "then", "one too many")).apply(in);
+        build("all", Map.of("type", "chatty", "id", TestIds.named("c"), "name", "c", "lines", StepLog.MAX_LINES, "length", 1, "then", "one too many")).apply(in);
         StepLog log = row(in, "c").log();
         assertEquals(StepLog.MAX_LINES, log.lines().size());
         assertEquals(1, log.dropped());
@@ -227,14 +227,14 @@ class RecorderLogTest {
     void aRunOfAStepKeepsAtMostTheBoundInBytesAndALaterLineThatFitsIsStillKept() {
         long perLine = StepLog.MAX_BYTES / 32;   // the logger "t" is one byte of it
         Envelope full = in();
-        build("all", Map.of("type", "chatty", "id", "a00004", "name", "c", "lines", 33, "length", perLine - 1, "then", "")).apply(full);
+        build("all", Map.of("type", "chatty", "id", TestIds.named("c"), "name", "c", "lines", 33, "length", perLine - 1, "then", "")).apply(full);
         StepLog log = row(full, "c").log();
         assertEquals(32, log.lines().size(), "32 lines of " + perLine + " bytes fill the bound exactly");
         assertEquals(StepLog.MAX_BYTES, log.lines().stream().mapToLong(StepLog.Line::bytes).sum());
         assertEquals(2, log.dropped(), "the 33rd long line, and the empty one after it: its logger's one byte does not fit");
 
         Envelope big = in();
-        build("all", Map.of("type", "chatty", "id", "a00005", "name", "c", "lines", 1, "length", StepLog.MAX_BYTES, "then", "small")).apply(big);
+        build("all", Map.of("type", "chatty", "id", TestIds.named("c"), "name", "c", "lines", 1, "length", StepLog.MAX_BYTES, "then", "small")).apply(big);
         assertEquals(List.of("small"), texts(big).get("c"), "a line is never cut: one too big for the bound is dropped whole, and the next one is kept");
         assertEquals(1, row(big, "c").log().dropped());
     }

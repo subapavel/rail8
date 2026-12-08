@@ -134,7 +134,7 @@ class DeliveryPartitionKeyTest {
     /** Saved as an accepted message is: the body persisted, the ingress snapshot recorded. */
     void saved(Envelope in) {
         assertTrue(own.persisted(in.body().key()), "the body is durable");
-        assertEquals(List.of("ingress"), store.timeline(in.id()).await().stream().map(Snapshot::stepName).toList(), "the ingress snapshot is recorded");
+        assertEquals(List.of("ingress"), store.timeline(in.id()).await().stream().map(TestIds::names).toList(), "the ingress snapshot is recorded");
     }
 
     /** Nothing of the message was saved or queued, and its permit is back. */

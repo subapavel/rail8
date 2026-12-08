@@ -315,7 +315,7 @@ class AdminServerTest {
                 new StepLog.Line(T0.plusMillis(5), System.Logger.Level.INFO, "partner.client", "signed 18 bytes", Optional.empty()),
                 new StepLog.Line(T0.plusMillis(7), System.Logger.Level.WARNING, "partner.client", "the partner said no",
                         Optional.of("java.lang.IllegalStateException: 503 from partner"))), 3);
-        messages.record(new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
+        messages.record(new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(),
                 s.cpuNanos(), s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions(), log)).await();
 
         JsonObject shown = admin("/admin/messages/m-log").json().getJsonArray("steps").getJsonObject(0).getJsonObject("log");
@@ -1014,7 +1014,7 @@ class AdminServerTest {
         Snapshot failed = snapshot("m-ph", 1, "partner", Snapshot.Outcome.FAILED, Optional.of("dev.rail8.api.NackException: acme/erp/rest refused path"), 1L, 1L,
                 Headers.empty(), Keys.empty(), b, true);
         messages.record(ok).await();
-        messages.record(new Snapshot(failed.messageId(), failed.flow(), failed.step(), failed.attempt(), failed.stepName(), failed.outcome(), failed.error(),
+        messages.record(new Snapshot(failed.messageId(), failed.flow(), failed.step(), failed.attempt(), failed.stepPath(), failed.outcome(), failed.error(),
                 failed.startedAt(), failed.wallNanos(), failed.cpuNanos(), failed.headers(), failed.props(), failed.keys(), failed.bodyHash(), failed.bodySize(),
                 failed.bodyKey(), failed.versions(), failed.log(), recordedPhrase())).await();
         JsonObject t = admin("/admin/messages/m-ph").json();
@@ -1045,7 +1045,7 @@ class AdminServerTest {
     void aParkedFailuresPhraseIsOnItsItemAndItsReferencesInThePagesNames() throws Exception {
         start();
         Parked p = parked("d-ph", T0);
-        dlq.park(new Parked(p.messageId(), p.flow(), p.step(), p.stepName(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(), p.bodyHash(), p.bodySize(),
+        dlq.park(new Parked(p.messageId(), p.flow(), p.step(), p.stepPath(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(), p.bodyHash(), p.bodySize(),
                 p.bodyKey(), p.versions(), p.partitionKey(), recordedPhrase())).await();
         dlq.park(parked("d-plain", T0.plusSeconds(1))).await();
         JsonObject page = admin("/admin/dlq").json();
@@ -1068,7 +1068,7 @@ class AdminServerTest {
         int i = 0;
         for (Map<String, Object> phrase : List.of(recordedPhrase(), valuesNotAnObject, refWithoutKey, refWithoutKind)) {
             Parked p = parked("d-" + i, T0.plusSeconds(i++));
-            dlq.park(new Parked(p.messageId(), p.flow(), p.step(), p.stepName(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(), p.bodyHash(),
+            dlq.park(new Parked(p.messageId(), p.flow(), p.step(), p.stepPath(), p.error(), p.parkedAt(), p.headers(), p.props(), p.keys(), p.bodyHash(),
                     p.bodySize(), p.bodyKey(), p.versions(), p.partitionKey(), phrase)).await();
         }
         Answer a = admin("/admin/dlq");

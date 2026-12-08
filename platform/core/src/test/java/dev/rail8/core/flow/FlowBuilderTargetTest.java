@@ -198,7 +198,7 @@ class FlowBuilderTargetTest {
     }
 
     static Map<String, Object> sendStep(String endpoint, boolean retryable) {
-        return Map.of("type", "to", "id", TestIds.next(), "name", "send", "endpoint", endpoint, "retryable", retryable);
+        return Map.of("type", "to", "id", TestIds.named("send"), "name", "send", "endpoint", endpoint, "retryable", retryable);
     }
 
     /** A flow {@code id} in {@code mode} with the given steps; retry 1 attempt after 1 s; room for 32 messages in flight. */
@@ -362,7 +362,7 @@ class FlowBuilderTargetTest {
 
         assertInstanceOf(ParkedException.class, failureOf(running), "retries spent: parked");
         Parked parked = dlq.get(in.id()).await().orElseThrow(() -> new AssertionError("no DLQ row for " + in.id()));
-        assertEquals("send", parked.stepName(), "parked at the to step");
+        assertEquals("send", TestIds.names(parked), "parked at the to step");
         assertEquals(2, parked.step());
         assertTrue(parked.error().contains(NackException.class.getName()) && parked.error().contains("busy"), parked.error());
         assertEquals(2, targets.of(SHARED).gauge().refused(), "both attempts refused");

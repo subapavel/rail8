@@ -162,7 +162,7 @@ public final class Trail {
         if (!durable) metadataOnly.incrementAndGet();
         return Future.<Void>future(done -> row.store().recordWaiting(s).onComplete(done))   // a store that throws: the same failed write
                 .onFailure(cause -> LOG.log(System.Logger.Level.WARNING, "message " + s.messageId() + " of flow " + s.flow() + ": the snapshot of step "
-                        + s.step() + " (" + s.stepName() + ") was not recorded (" + cause + ")"
+                        + s.step() + " (" + s.stepPath() + ") was not recorded (" + cause + ")"
                         + s.bodyKey().map(key -> "; its body " + key + " stays durable without a row").orElse(""), cause));
     }
 
@@ -181,7 +181,7 @@ public final class Trail {
     }
 
     private static Snapshot withoutBody(Snapshot s) {
-        return new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepName(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(),
+        return new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepPath(), s.outcome(), s.error(), s.startedAt(), s.wallNanos(), s.cpuNanos(),
                 s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), Optional.empty(), s.versions(), s.log(), s.phrase());
     }
 }

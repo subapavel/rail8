@@ -195,7 +195,7 @@ public final class Runs {
     static Stage guard(Stage stage, StepConfig step) {
         Objects.requireNonNull(stage, "stage");
         Objects.requireNonNull(step, "step");
-        String name = step.name();
+        String name = step.label();
         return (e, rest) -> {
             Run run = current();
             if (run == null) return stage.apply(e, rest);

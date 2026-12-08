@@ -80,7 +80,7 @@ public final class InMemoryMessageStore implements MessageStore {
         Optional<Passed> from = after.map(InMemoryMessageStore::passed);
         Map<String, Snapshot> latest = new HashMap<>();
         for (Snapshot s : rows.values()) {
-            if (s.flow().equals(flow) && s.stepName().equals(step)) latest.merge(s.messageId(), s, (a, b) -> b.attempt() > a.attempt() ? b : a);
+            if (s.flow().equals(flow) && s.stepPath().equals(step)) latest.merge(s.messageId(), s, (a, b) -> b.attempt() > a.attempt() ? b : a);
         }
         List<Passed> passed = latest.values().stream().map(s -> new Passed(s.startedAt(), s.messageId())).sorted(NEWEST_FIRST)
                 .filter(p -> from.isEmpty() || NEWEST_FIRST.compare(p, from.get()) > 0).toList();

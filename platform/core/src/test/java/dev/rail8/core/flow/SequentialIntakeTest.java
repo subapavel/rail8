@@ -109,7 +109,7 @@ class SequentialIntakeTest {
         assertEquals(1, queued.get(0).step(), "for step 1: the worker runs the pipeline after the ingress");
         assertEquals("K-7", queued.get(0).partitionKey(), "under the partition key it was given");
         assertTrue(own.persisted(in.body().key()), "the body is durable");
-        assertEquals(List.of(Recorder.INGRESS), store.timeline(in.id()).await().stream().map(Snapshot::stepName).toList(), "the ingress is recorded");
+        assertEquals(List.of(Recorder.INGRESS), store.timeline(in.id()).await().stream().map(Snapshot::stepPath).toList(), "the ingress is recorded");
 
         Envelope unkeyed = arrived();
         Future<String> unkeyedSave = done(intake.save(unkeyed, ingress(unkeyed), "orders", null, true, Promise.promise().future()));

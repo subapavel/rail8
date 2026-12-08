@@ -790,7 +790,7 @@ public final class FlowWorker {
         Envelope ingress;
         try {
             // the timeline is in attempt order: the first ingress row is attempt 1's, what arrived, never a later attempt's
-            Optional<Snapshot> in = store.timeline(id).await().stream().filter(s -> Recorder.INGRESS.equals(s.stepName())).findFirst();
+            Optional<Snapshot> in = store.timeline(id).await().stream().filter(s -> s.step() == 0).findFirst();
             if (in.isEmpty()) {
                 LOG.log(System.Logger.Level.WARNING, "message " + id + " of flow " + flow + " has no ingress snapshot to resume from; its item is completed");
                 return Verdict.COMPLETE;

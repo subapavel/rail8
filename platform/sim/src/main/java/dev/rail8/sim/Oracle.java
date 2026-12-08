@@ -210,7 +210,7 @@ final class Oracle {
             }
             if (!s.calls.isEmpty()) {
                 count(Check.SNAPSHOT_PER_STEP, 1);
-                String got = records.recorded(s.id).stream().map(x -> x.step() + ":" + x.stepName() + ":" + x.outcome())
+                String got = records.recorded(s.id).stream().map(x -> x.step() + ":" + x.stepPath() + ":" + x.outcome())
                         .collect(Collectors.joining(","));
                 String expected = timeline(s);
                 if (!got.equals(expected)) fail(Check.SNAPSHOT_PER_STEP, s.id + ": expected " + expected + ", was " + got);

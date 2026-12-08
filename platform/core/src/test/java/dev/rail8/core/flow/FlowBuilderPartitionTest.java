@@ -58,10 +58,10 @@ class FlowBuilderPartitionTest {
     static final Path NO_FILES = Path.of("");
     static final Buffer ORDER = Buffer.buffer("<order id=\"1\"/>");
     static final long TREE_LIMIT = FakeRuntime.DEFAULT_TREE_LIMIT;
-    static final Map<String, Object> TO_PARTNER = Map.of("type", "to", "id", TestIds.next(), "name", "partner", "endpoint", "partner");
-    static final Map<String, Object> SPLIT = Map.of("type", "split", "id", TestIds.next(), "name", "parts", "language", "header", "xpath", "lines");
-    static final Map<String, Object> MARK = Map.of("type", "mark", "id", TestIds.next());
-    static final Map<String, Object> VALIDATE = Map.of("type", "validate", "id", TestIds.next(), "name", "check", "language", "header", "required", "id=4711");
+    static final Map<String, Object> TO_PARTNER = Map.of("type", "to", "id", TestIds.named("partner"), "name", "partner", "endpoint", "partner");
+    static final Map<String, Object> SPLIT = Map.of("type", "split", "id", TestIds.named("parts"), "name", "parts", "language", "header", "xpath", "lines");
+    static final Map<String, Object> MARK = Map.of("type", "mark", "id", TestIds.named("mark"));
+    static final Map<String, Object> VALIDATE = Map.of("type", "validate", "id", TestIds.named("check"), "name", "check", "language", "header", "required", "id=4711");
 
     /** A language reading the header its expression names; counts the values it compiled. */
     static final class HeaderLanguage implements Expressions {
@@ -118,7 +118,7 @@ class FlowBuilderPartitionTest {
 
     /** {@code extractKey} {@code name}: key {@code key} from the header {@code x-<key>}, in {@code language}. */
     static Map<String, Object> extractKey(String name, String key, String language) {
-        return Map.of("type", "extractKey", "id", TestIds.next(), "name", name, "language", language, "key", key, "xpath", "x-" + key);
+        return Map.of("type", "extractKey", "id", TestIds.named(name), "name", name, "language", language, "key", key, "xpath", "x-" + key);
     }
 
     static Map<String, Object> extractKey(String name, String key) {
