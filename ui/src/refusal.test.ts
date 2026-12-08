@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { SERVER_CODES } from '../server/refusal';
 import { LANGUAGES, msg, textsOf } from './language';
-import { NOT_TRANSLATED, refusalKey, refusalOf, refusalText } from './refusal';
+import { isNoWorkingFolder, NOT_TRANSLATED, refusalKey, refusalOf, refusalText, unlessNoFolder } from './refusal';
 
 const repository = join(import.meta.dirname, '../..');
 
@@ -54,6 +54,29 @@ describe('refusalText', () => {
 
   test('values of another shape than a string or a number are left out', () => {
     expect(refusalOf({ error: 'x', code: 'c', values: { a: 'b', n: 2, list: ['x'], none: null } }).values).toEqual({ a: 'b', n: 2 });
+  });
+});
+
+describe('a server that has no working folder', () => {
+  /** An error that holds an RFC 9457 problem, as the mapping studio's client throws one. */
+  const withProblem = (problem: object) => Object.assign(new Error('x'), { problem });
+
+  test("is read from an error's code, or its problem's code or type, and from nothing else", () => {
+    const problem = { type: 'urn:rail8:ui:problem:no-working-folder', title: 'Not Found', status: 404, detail: 'this server has no working folder' };
+    expect(isNoWorkingFolder(Object.assign(new Error('x'), { code: 'no-working-folder' }))).toBe(true);
+    expect(isNoWorkingFolder(withProblem(problem))).toBe(true);
+    expect(isNoWorkingFolder(withProblem({ ...problem, type: 'about:blank', code: 'no-working-folder' }))).toBe(true);
+    expect(isNoWorkingFolder(withProblem({ ...problem, type: 'urn:rail8:mapping:problem:not-found' }))).toBe(false);
+    expect(isNoWorkingFolder(Object.assign(new Error('this server has no working folder'), { code: 'no-workspace' }))).toBe(false);
+    expect(isNoWorkingFolder(new Error('this server has no working folder'))).toBe(false);
+    expect(isNoWorkingFolder('no-working-folder')).toBe(false);
+    expect(isNoWorkingFolder(null)).toBe(false);
+  });
+
+  test("makes a list its empty answer; every other refusal stays", async () => {
+    expect(await unlessNoFolder(Promise.reject(Object.assign(new Error('x'), { code: 'no-working-folder' })), [])).toEqual([]);
+    expect(await unlessNoFolder(Promise.resolve(['a']), [])).toEqual(['a']);
+    await expect(unlessNoFolder(Promise.reject(Object.assign(new Error('busy'), { code: 'busy' })), [])).rejects.toThrow('busy');
   });
 });
 

@@ -30,6 +30,26 @@ export function refusalOf(body: unknown): Refusal {
   return { code, values, english };
 }
 
+/**
+ * Whether `error` refuses a list of the working folder because the server has none: the UI's server outside
+ * development answers 404 `no-working-folder` to every list of `/git`, `/files` and `/api`. Such a list reads as no
+ * folder here, as `configured: false` does. `error` keeps the refusal's `code`, or the `problem` it holds.
+ */
+export function isNoWorkingFolder(error: unknown): boolean {
+  if (!isRecord(error)) return false;
+  return ('problem' in error ? refusalOf(error.problem).code : error.code) === 'no-working-folder';
+}
+
+/** What `list` gives, or `none` when the server has no working folder. */
+export async function unlessNoFolder<T>(list: Promise<T>, none: T): Promise<T> {
+  try {
+    return await list;
+  } catch (error) {
+    if (isNoWorkingFolder(error)) return none;
+    throw error;
+  }
+}
+
 /** The message id of the UI's own text for the refusal `code`, in `ui/locales/<language>/refusal.json`. */
 export const refusalKey = (code: string) => `refusal.${code}`;
 

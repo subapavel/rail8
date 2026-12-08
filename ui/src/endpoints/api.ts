@@ -2,7 +2,7 @@ import { currentLanguage, textsIn } from '../language';
 import { bundleLoader, type TextBundle } from '../componentTexts';
 import type { NodeIngress } from './inbound';
 import type { ComponentForms, Options } from './settings';
-import { refusalText } from '../refusal';
+import { refusalOf, refusalText } from '../refusal';
 import { uiFetch } from '../session';
 
 /** One endpoint file of the working folder: its path relative to the folder, and its envelope or why it cannot be read. */
@@ -76,25 +76,30 @@ export interface EndpointsApi {
   texts(scheme: string, language: string): Promise<TextBundle | null>;
 }
 
-/** A refusal: its HTTP status (0 when the server did not answer) and the error text it gave. */
+/** A refusal: its HTTP status (0 when the server did not answer), the error text it gave and its code, if any. */
 export class EndpointsError extends Error {
   readonly status: number;
+  readonly code: string | undefined;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.name = 'EndpointsError';
     this.status = status;
+    this.code = code;
   }
 }
 
 async function refusal(res: Response): Promise<EndpointsError> {
   let text = `${res.status} ${res.statusText}`.trim();
+  let code: string | undefined;
   try {
-    text = refusalText(await res.json()) ?? text;
+    const body: unknown = await res.json();
+    text = refusalText(body) ?? text;
+    code = refusalOf(body).code;
   } catch {
     // not JSON: the status line stands
   }
-  return new EndpointsError(res.status, text);
+  return new EndpointsError(res.status, text, code);
 }
 
 /**
