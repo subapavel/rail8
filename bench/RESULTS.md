@@ -1,5 +1,51 @@
 # Bench results — Phase 2 (P2-08), Phase 1 (gate P1-10, P1-01, P1-02) and Phase 0 (gate, spikes, baselines)
 
+## What the step-path write costs a message — Postgres 18.6, cloud VM, 4 vCPU @ 2.30 GHz
+
+Date 2026-12-08. `main` at 5bfe6f4 (a step's row names it by its path of ids, `step_path`) against e692a78, the commit before
+(its names, `step_name`). The gate: throughput and latency of messages at least as good as before.
+
+Machine: the session's cloud VM, KVM, 4 vCPU Intel Xeon @ 2.30 GHz, 15.7 GB, kernel 6.18.44-fc-v1362, Docker 29.9.3. Postgres:
+the image `postgres:18.6` with its own settings (`shared_buffers` 128 MB, synchronous commits, `fsync` on), a container of
+its own; the node bench ran against it on the host network, not a native Postgres. Java 25.0.5.1. Nothing else ran during a run.
+
+### pgbench: healthy intake, charged, alternating
+
+`python3 bench/step_path_bench.py 8 100000`: per shape, two empty databases (V49 and V50, the only difference in
+`deploy/postgres`), eight rounds of 100 000 messages a side with the first side alternating, each run after a checkpoint,
+one client, the method of counts_bench.py (each side's vacuums charged to its own run). A transaction writes 100 messages
+(one row per step into `messages`, a key each into `message_keys`). Old names: `ingress`, `transform`, `deliver` (bench);
+`ingress`, `validate`, `extractKey`, `route`, `xslt`, `to` (invoice); `ingress`, `to`, `to2` … `to10` (ten `to`; names
+must be unique, so the old side's are 2 to 4 bytes). New paths: `''` for the arrival, then a 6-character id.
+
+| shape | msg/s charged, median old / new | new against old, median of 8 paired rounds (range) | runs alone | latency of a transaction | WAL B/msg, median old / new (paired difference, range) |
+|---|---|---|---|---|---|
+| bench, 3 steps | 8 283 / 7 746 | −1.3 % (−11.0 to +14.5) | +3.9 % | −3.8 % | 5 087 / 5 047 (−42 B, −72 to −31) |
+| invoice, 6 steps | 4 880 / 5 037 | +1.4 % (−10.1 to +6.0) | +3.1 % | −3.0 % | 11 337 / 11 312 (−28 B, −139 to +36) |
+| ten `to`, 11 steps (reported) | 2 948 / 2 980 | +1.3 % (−4.0 to +8.8) | +3.6 % | −3.5 % | 20 485 / 20 621 (+137 B, −332 to +188) |
+
+The rate and WAL a message fall and rise over the rounds as each database grows; the paired difference of a round is what is
+judged. The bench shape writes 31 to 72 B less a message in every round; the invoice shape's median is 28 B less; the ten
+`to` shape's is 137 B (0.7 %) more, the shape the design expected to cost, with its sign changing across rounds.
+
+### The node bench: `NodeBenchMain`, http `sync` and `ack`, c=64
+
+Each commit built with `mvn -pl :rail8-bench -am package` in its own worktree, 20 000 messages after 1 000 of warm-up,
+`--recording keep`, one database a side, a checkpoint before each run, the first side alternating. `sync`: 12 rounds, `ack`: 5.
+
+| scenario | msg/s median old / new | new against old, median of paired rounds (range) | p50 ms old / new | p99 ms old / new |
+|---|---|---|---|---|
+| sync | 1 795 / 1 854 | +2.6 % (−17.7 to +18.0), new ahead in 8 of 12 | 33.6 / 33.4 | 62.0 / 58.6 |
+| ack | 2 470 / 2 396 | −0.6 % (−4.0 to +9.7) | 25.1 / 25.2 | 50.4 / 57.6 |
+
+The WAL of a node run, from the server's position before to after (warm-up included, whatever else wrote), was 3 430 / 3 322
+B/msg old / new for sync and 4 065 / 4 065 for ack.
+
+Reading. The five-round `sync` set alone had the new side's median 8 % below (1 670 against 1 817 msg/s) with a paired median of
++2.2 %; seven more rounds put both at +2 to +3 %. A run's spread is about ±18 %, far above any difference found. `ack` p99 is 14 %
+higher at the median of five, with the paired range −11 to +14 %. Neither the invoice nor the ten `to` shape was run through the node
+(its flows are the bench's).
+
 ## The feed of message history to ClickHouse, with the undo, the repairs, refused rows and multi-body sends — PostgreSQL 16.15 native, cloud VM, 4 vCPU
 
 Date 2026-12-08, the feed's step that undoes a changed history (commit 13e13ae with a clean tree for five rounds, d3af67f for three).
