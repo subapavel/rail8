@@ -968,6 +968,11 @@ public final class Feed {
         });
     }
 
+    /** Whether this feed has a stream named {@code name}. */
+    public boolean has(String name) {
+        return streams.containsKey(name);
+    }
+
     /** The stream named {@code name}; {@link NoSuchElementException} when there is none. */
     private FeedStream stream(String name) {
         FeedStream s = streams.get(name);

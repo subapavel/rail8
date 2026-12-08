@@ -41,8 +41,9 @@ class AdminServerAccessTest extends AdminAccessFixture {
     static final Set<String> FIRST_PASSWORD = Set.of("self.read", "self.password", "self.logout");
 
     /** A value for each parameter of a path: nothing it names exists, so an act let through finds nothing to act on. */
-    static final Map<String, String> VALUES = Map.of("name", "nobody", "id", "m-404", "n", "1", "seq", "999999", "flow", "shop",
-            "plugin", "demo", "path", "ping", "key", "nobody/conn", "scheme", "nobody", "language", "cs");
+    static final Map<String, String> VALUES = Map.ofEntries(Map.entry("name", "nobody"), Map.entry("id", "m-404"), Map.entry("n", "1"),
+            Map.entry("seq", "999999"), Map.entry("flow", "shop"), Map.entry("plugin", "demo"), Map.entry("path", "ping"),
+            Map.entry("key", "nobody/conn"), Map.entry("scheme", "nobody"), Map.entry("language", "cs"), Map.entry("stream", "history"));
 
     static final Pattern PARAM = Pattern.compile(":(\\w+)");
 
