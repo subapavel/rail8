@@ -1,4 +1,5 @@
 import type { Texts } from '../language';
+import { labelWords } from '../stepLabels';
 import type { ConnectionNames, Outcome, StepRecord, Timeline } from './admin';
 
 /** The recorded steps of one attempt, in step order. */
@@ -48,42 +49,45 @@ export function duration({ intl }: Texts, nanos: number): string {
   return `${digits(nanos / 1_000_000_000, 2)} s`;
 }
 
-/** The name of step 0, which records what arrived: it times nothing, so it has no wall or CPU time to show. */
-export const INGRESS = 'ingress';
+/** What names a step: its number and its labels, from the outermost call of a local process to the step, null for none. */
+export type Labelled = Pick<StepRecord, 'step' | 'labels'>;
 
 /**
- * A recorded step's name in its parts: its own name, and the calls of the processes it ran inside, outermost first; a
- * step of a process is recorded as `<call>/<step>`, one inside another as `<call>/<call>/<step>`.
+ * A step's words in their parts: its own, and those of the calls of the processes it ran inside, outermost first. Step 0,
+ * the arrival, is named in words; a step the node keeps no labels for, by its number.
  */
-function stepParts(name: string): { own: string; calls: string[] } {
-  const parts = name.split('/');
-  return { own: parts.at(-1) ?? name, calls: parts.slice(0, -1) };
+function stepParts(texts: Texts, { step, labels }: Labelled): { own: string; calls: string[] } {
+  if (step === 0) return { own: texts.t('messages.step.arrival'), calls: [] };
+  if (labels === null || labels.length === 0) return { own: texts.t('messages.step.numbered', { step }), calls: [] };
+  const words = labels.map((label) => labelWords(texts, label));
+  return { own: words.at(-1)!, calls: words.slice(0, -1) };
 }
 
 /** The processes a step ran inside, as one name, outermost first; null for a step of the flow's own steps. */
-export function processOf(name: string): string | null {
-  const { calls } = stepParts(name);
+export function processOf(texts: Texts, step: Labelled): string | null {
+  const { calls } = stepParts(texts, step);
   return calls.length === 0 ? null : calls.join(' › ');
 }
 
-/** A step's own name as a screen shows it: the name the flow or its process gives it, the arrival in words of `texts`' language. */
-export function ownStepWords({ t }: Texts, name: string): string {
-  return name === INGRESS ? t('messages.step.arrival') : stepParts(name).own;
+/** A step's own name as a screen shows it, in words of `texts`' language where it has no name of its own. */
+export function ownStepWords(texts: Texts, step: Labelled): string {
+  return stepParts(texts, step).own;
 }
 
 /** Where a step ran, in words: "in process …", or null for a step of the flow's own steps. */
-export function processWords({ t }: Texts, name: string): string | null {
-  const process = processOf(name);
-  return process === null ? null : t('messages.step.process', { process });
+export function processWords(texts: Texts, step: Labelled): string | null {
+  const process = processOf(texts, step);
+  return process === null ? null : texts.t('messages.step.process', { process });
 }
 
 /**
  * A step's name as a screen shows it on one line: its own name, with the process it ran inside in brackets when it ran
- * inside one; the arrival in words of `texts`' language.
+ * inside one.
  */
-export function stepWords(texts: Texts, name: string): string {
-  const process = processOf(name);
-  return process === null ? ownStepWords(texts, name) : texts.t('messages.step.inProcess', { name: stepParts(name).own, process });
+export function stepWords(texts: Texts, step: Labelled): string {
+  const process = processOf(texts, step);
+  const own = ownStepWords(texts, step);
+  return process === null ? own : texts.t('messages.step.inProcess', { name: own, process });
 }
 
 const INSTANT = /^(.+T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/;
@@ -166,7 +170,7 @@ export function account(steps: readonly StepRecord[], startsAt?: Timeline['attem
           out.push({ kind: 'wait', reason: 'retry', at, nanos: Math.max(0, nanos), then: { from: 1, to: step.step - 1 } });
           shown += Math.max(0, nanos);
         } else if (nanos > 0 && (retry || nanos >= threshold)) {
-          out.push({ kind: 'wait', reason: retry ? 'retry' : previous.name === INGRESS ? 'worker' : 'between', at, nanos });
+          out.push({ kind: 'wait', reason: retry ? 'retry' : previous.step === 0 ? 'worker' : 'between', at, nanos });
           shown += nanos;
         }
       }

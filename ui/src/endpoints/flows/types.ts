@@ -123,9 +123,9 @@ export interface FlowNode {
   id: string;
   kind: 'from' | 'step' | 'destination' | 'flow' | 'end' | 'lane' | 'group';
   path: Path;
-  /** At most 8 of the names its runs have in a message's history: 'validate'; 'enrich/map'. */
+  /** At most 8 of the paths its runs have in a message's history, the ids of its calls and its own: 'k3f9x2'; 'm8q1ab/q81mzc'. */
   runsAs: string[];
-  /** How many names it runs under. */
+  /** How many paths it runs under. */
   runs: number;
   type?: string;
   /** What people read: the step's name, else the process a call calls, else its kind. */

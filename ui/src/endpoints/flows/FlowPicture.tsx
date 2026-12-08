@@ -32,9 +32,9 @@ export interface FlowPictureProps {
   api: FlowsApi;
   /** The flow file's path in the working folder. */
   path: string;
-  /** The step chosen once the flow is first drawn, by the name its runs have, `from` for the sender; none when absent. */
+  /** The step chosen once the flow is first drawn, by a path its runs have, `from` for the sender; none when absent. */
   step?: string;
-  /** Given what chooses a step as `step` names one, kept in what is being edited, while the picture is shown, and null after. */
+  /** Given what chooses a step by a path as `step` gives one, kept in what is being edited, while the picture is shown, and null after. */
   chooser?: (choose: ((step: string) => void) | null) => void;
   /** Shows the endpoint file at this path in the component's form, read-only. */
   endpointForm: (path: string) => ReactNode;
@@ -180,7 +180,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
 
   if (opening !== undefined && drawn !== null) {
     setOpening(undefined);
-    const at = drawn.view.nodes.find((n) => (opening === 'from' ? n.kind === 'from' : n.kind === 'step' && (n.runsAs.includes(opening) || n.label === opening)));
+    const at = drawn.view.nodes.find((n) => (opening === 'from' ? n.kind === 'from' : n.kind === 'step' && n.runsAs.includes(opening)));
     const chosen = at === undefined ? undefined : searchable.find((option) => pointer(option.path) === pointer(at.path));
     if (chosen !== undefined) {
       setSelected(chosen.path);

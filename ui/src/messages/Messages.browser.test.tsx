@@ -5,16 +5,27 @@ import { chooseLanguage, currentLanguage } from '../language';
 import { SessionGate } from '../SessionGate';
 import { sessionClient, type Me } from '../session';
 import { Shell } from '../Shell';
-import { AdminError, httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type Runs, type StepRecord, type Timeline } from './admin';
+import { AdminError, httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type Runs, type StepLabel, type StepRecord, type Timeline } from './admin';
 import { messagesScreen } from './screen';
 import type { Phrase } from '../phrase';
 import { opened } from '../motion-test';
+
+/**
+ * The path and labels of step `n`, written `<call>/…/<step>` in `name` here: each call unnamed, by the process it calls,
+ * and the step named; none for the arrival, step 0.
+ */
+function labelled(n: number, name: string): { path: string; labels: StepLabel[] | null } {
+  if (n === 0) return { path: '', labels: null };
+  const parts = name.split('/');
+  const labels = parts.map((part, i): StepLabel => (i < parts.length - 1 ? { name: null, type: 'process', process: part } : { name: part, type: 'xslt' }));
+  return { path: parts.map((_, i) => `p${n}c${i}`).join('/'), labels };
+}
 
 function step(attempt: number, n: number, name: string, extra: Partial<StepRecord> = {}): StepRecord {
   return {
     step: n,
     attempt,
-    name,
+    ...labelled(n, name),
     outcome: 'OK',
     error: null,
     startedAt: `2026-11-17T10:0${attempt}:0${n}Z`,
@@ -128,7 +139,7 @@ const runsNow = (attempts: number[], commit: string | null = '4f1c2e9'): Runs =>
   packageVersion: '2.4.0',
   commit,
   recording: { level: 'ends', payload: 'keep' },
-  steps: ['ingress', 'validate', 'map', 'send'].map((name, n) => ({ step: n, name, recording: { level: n === 0 ? 'all' : 'ends', payload: 'keep' } })),
+  steps: ['ingress', 'validate', 'map', 'send'].map((name, n) => ({ step: n, ...labelled(n, name), recording: { level: n === 0 ? 'all' : 'ends', payload: 'keep' } })),
   attempts,
 });
 
@@ -156,12 +167,27 @@ const inProcesses: Timeline = {
   attemptsStartAt: 'arrival',
   runs: {
     ...runsNow([1]),
-    steps: ['ingress', 'check/validate', 'check/normalize', 'enrich/customer/lookup'].map((name, n) => ({ step: n, name, recording: { level: 'ends', payload: 'keep' } })),
+    steps: ['ingress', 'check/validate', 'check/normalize', 'enrich/customer/lookup'].map((name, n) => ({ step: n, ...labelled(n, name), recording: { level: 'ends', payload: 'keep' } })),
   },
   steps: [
     step(1, 0, 'ingress', { wallNanos: 0 }),
     step(1, 1, 'check/validate', { startedAt: '2026-11-17T10:01:00.001Z' }),
     step(1, 3, 'enrich/customer/lookup', { startedAt: '2026-11-17T10:01:00.010Z', outcome: 'FAILED', error: 'lookup refused' }),
+  ],
+};
+
+/**
+ * Labelled as the flow was when its rows were written: step 1 unnamed, step 2 recorded before the node kept labels, step 3
+ * named with a slash in its name, inside a call named by its author.
+ */
+const byLabels: Timeline = {
+  id: 'm-14',
+  flow: 'demo/orders',
+  steps: [
+    step(1, 0, 'ingress', { wallNanos: 0 }),
+    step(1, 1, 'xslt', { labels: [{ name: null, type: 'xslt' }] }),
+    step(1, 2, 'map', { path: 'map', labels: null }),
+    step(1, 3, 'send', { path: 'k3f9x2/q81mzc', labels: [{ name: 'Enrich customer', type: 'process', process: 'enrich' }, { name: 'A/B to Partner', type: 'to' }] }),
   ],
 };
 
@@ -218,7 +244,7 @@ const timedOut: Timeline = {
 
 /** An admin API over the two messages above, listed newest first a page at a time; every call can be replaced in a test. */
 function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
-  const byId = new Map([failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel, timedOut, inProcesses].map((t) => [t.id, t]));
+  const byId = new Map([failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel, timedOut, inProcesses, byLabels].map((t) => [t.id, t]));
   return {
     list: vi.fn(async (_query: ListQuery, after?: string) =>
       after === undefined
@@ -686,7 +712,8 @@ describe('Messages', () => {
     await expect.element(first.getByText('Nov 17, 2026, 10:01:01.000 UTC')).toBeVisible();
     await expect.element(first.getByText('HTTP 503 from REST API')).toBeVisible();
     await expect.element(first.getByText('1.5 µs')).toBeVisible();
-    expect(first.getByText('2.5 ms').elements()).toHaveLength(2);
+    // the arrival, step 0, times nothing: only its send's wall time
+    expect(first.getByText('2.5 ms').elements()).toHaveLength(1);
     const second = page.getByRole('table', { name: 'Steps of attempt 2' });
     await expect.element(second.getByText('4 B, not kept')).toBeVisible();
 
@@ -703,8 +730,8 @@ describe('Messages', () => {
     await expect.element(timeline.getByText('Time since the arrival')).toBeVisible();
     const first = timeline.getByRole('list', { name: 'Timeline of attempt 1', exact: true }).getByRole('listitem');
     expect(first.elements().map((item) => item.getAttribute('aria-label'))).toEqual([
-      'Step 0 arrival, OK: starts at 0 ns, takes 2.5 ms',
-      'Between steps: starts at 2.5 ms, takes 997.5 ms',
+      'Step 0: the arrival, at 0 ns',
+      'Saved, waiting for a worker: starts at 2.5 ms, takes 997.5 ms',
       'Step 1 send, Failed: starts at 1.00 s, takes 2.5 ms',
     ]);
     await expect.element(first.nth(2).getByText('Failed', { exact: true })).toBeVisible();
@@ -713,8 +740,8 @@ describe('Messages', () => {
     await expect.element(timeline.getByText('Time since the attempt started')).toBeVisible();
     const second = timeline.getByRole('list', { name: 'Timeline of attempt 2', exact: true }).getByRole('listitem');
     expect(second.elements().map((item) => item.getAttribute('aria-label'))).toEqual([
-      'Step 0 arrival, OK: starts at 0 ns, takes 2.5 ms',
-      'Between steps: starts at 2.5 ms, takes 997.5 ms',
+      'Step 0: the arrival, at 0 ns',
+      'Saved, waiting for a worker: starts at 2.5 ms, takes 997.5 ms',
       'Step 1 send, Failed: starts at 1.00 s, takes 2.5 ms',
     ]);
     // the failed step's bar is the colour of an error, the others the colour of a step
@@ -725,7 +752,7 @@ describe('Messages', () => {
     expect(parseFloat(bar(second.nth(0).element()).style.left)).toBe(0);
     // each row is reached with the keyboard and says its words in a tooltip
     (first.nth(0).element() as HTMLElement).focus();
-    await expect.element(page.getByRole('tooltip').getByText('Step 0 arrival, OK: starts at 0 ns, takes 2.5 ms')).toBeVisible();
+    await expect.element(page.getByRole('tooltip').getByText('Step 0: the arrival, at 0 ns')).toBeVisible();
     // the table stays under it
     await expect.element(page.getByRole('table', { name: 'Steps of attempt 1' })).toBeVisible();
   });
@@ -990,7 +1017,7 @@ describe('Messages', () => {
 
     const payloads = page.getByRole('table', { name: 'Payloads' });
     const rows = payloads.getByRole('row');
-    await expect.element(rows.nth(1)).toHaveTextContent('10arrival11 B');
+    await expect.element(rows.nth(1)).toHaveTextContent('10Arrival11 B');
     await expect.element(rows.nth(4)).toHaveTextContent('21send4 B, not kept');
     expect(rows.nth(4).getByRole('button', { name: /expand row/i }).elements()).toHaveLength(0);
     expect(api.payload).not.toHaveBeenCalled();
@@ -1003,7 +1030,7 @@ describe('Messages', () => {
     expect(api.payload).toHaveBeenCalledExactlyOnceWith('m-1', 1, 1);
 
     await rows.nth(1).getByRole('button', { name: /expand row/i }).click();
-    await expect.element(page.getByRole('region', { name: 'Payload after step 0 (arrival), attempt 1' }).getByText('{"order":7}')).toBeVisible();
+    await expect.element(page.getByRole('region', { name: 'Payload after step 0 (Arrival), attempt 1' }).getByText('{"order":7}')).toBeVisible();
     expect(api.payload).toHaveBeenLastCalledWith('m-1', 0, 1);
 
     await rows.nth(3).getByRole('button', { name: /collapse row/i }).click();
@@ -1073,6 +1100,25 @@ describe('Messages', () => {
     }
     const text = panel.element().textContent ?? '';
     for (const recorded of ['check/', 'enrich/', 'customer/']) expect(text).not.toContain(recorded);
+  });
+
+  test("names each step by the labels its row was written with: a type's title, its number, or a name holding a slash", async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-14');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'm-14' });
+    const route = panel.getByRole('list', { name: 'Route of attempt 1' });
+    await expect.element(route).toBeVisible();
+    expect(route.getByRole('listitem').elements().map((e) => e.textContent)).toEqual([
+      'XSLT transformation',
+      'Step 2',
+      'A/B to Partner (in process Enrich customer)',
+    ]);
+    const table = panel.getByRole('table', { name: 'Steps of attempt 1' });
+    await expect.element(table.getByRole('cell', { name: 'Arrival', exact: true })).toBeVisible();
+    await expect.element(table.getByRole('cell', { name: 'A/B to Partner in process Enrich customer', exact: true })).toBeVisible();
+    const text = panel.element().textContent ?? '';
+    for (const handle of ['k3f9x2', 'q81mzc', 'xslt', 'enrich']) expect(text).not.toContain(handle);
   });
 
   test('marks Messages in the menu while a message is shown', async () => {

@@ -3217,7 +3217,7 @@ public final class Deployments {
                             .put("flow", new JsonObject().put("id", u.flow()).put("title", flowTitles.get(u.flow())))
                             .put("package", new JsonObject().put("name", u.deployment()).put("title", packageTitles.get(u.deployment()))
                                     .put("repository", repositories.get(u.deployment())))
-                            .put("step", step == null ? u.step() : step.name()).put("path", u.step())
+                            .put("path", u.step())
                             .put("labels", step == null ? null : StepChains.of(step)));
                     usedAdapters.putIfAbsent(u.connection(), u.adapter());
                 });

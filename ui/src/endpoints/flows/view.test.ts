@@ -177,11 +177,12 @@ describe('view of awkward files', () => {
     ]);
   });
 
-  it('counts the names a process step runs under, and frames what a split in a process repeats', () => {
+  it('counts the paths of ids a process step runs under, and frames what a split in a process repeats', () => {
     const drawn = view(readFileSync(join(fixtures, 'processes.yaml'), 'utf8'), demo, en);
     const byId = new Map(drawn.nodes.map((n) => [n.id, n]));
-    expect(byId.get('/processes/lines/steps/1')).toMatchObject({ runs: 2, runsAs: ['first/lines/validate', 'second/lines/validate'] });
-    expect(byId.get('/processes/enrich/steps/0')).toMatchObject({ runs: 2, runsAs: ['first/extractKey', 'second/extractKey'] });
+    expect(byId.get('/processes/lines/steps/1')).toMatchObject({ runs: 2, runsAs: ['a00001/a00007/a00009', 'a00004/a00007/a00009'] });
+    expect(byId.get('/processes/enrich/steps/0')).toMatchObject({ runs: 2, runsAs: ['a00001/a00006', 'a00004/a00006'] });
+    expect(byId.get('/steps/2')).toMatchObject({ runs: 1, runsAs: ['a00003'] });
     expect(byId.get('/processes/spare/steps/0')).toMatchObject({ runs: 0, runsAs: [] });
     expect(byId.get('/steps/0#each')).toMatchObject({ kind: 'group', label: 'each part of /Invoice/Line' });
     expect(byId.get('/steps/4#calls')).toMatchObject({ kind: 'flow', label: 'Order to partner', opens: { flow: 'demo/flows/order-partner.yaml' } });

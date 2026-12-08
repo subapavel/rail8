@@ -1125,6 +1125,8 @@ abstract class ConfigStoreContract {
         use("orders/send", "partner", API.key(), "web", "out", true);
         use("orders/send", "partner", FILES.key(), "sftp", "out", false);
         JsonObject one = read(a, ACME).json();
+        assertEquals(Set.of("flow", "path", "labels", "direction", "connection"), one.getJsonObject("usedBy").getJsonArray("flows").getJsonObject(0).fieldNames(),
+                "a use names its step by its path and labels");
         assertEquals(List.of(API.key(), FILES.key()), one.getJsonObject("usedBy").getJsonArray("flows").stream()
                 .map(u -> ((JsonObject) u).getString("connection")).toList(), "two uses that tie up to the direction, by connection");
         String ordered = HexFormat.of().formatHex(Jcs.sha256(List.of(
@@ -2041,6 +2043,7 @@ abstract class ConfigStoreContract {
         assertEquals("in-use", r.code());
         String digest = r.detail().getString("digest");
         JsonObject unserved = r.detail().getJsonArray("uses").getJsonObject(0);
+        assertEquals(Set.of("flow", "path", "labels", "direction", "address", "lacks"), unserved.fieldNames(), "a use names its step by its path and labels: " + unserved);
         assertEquals("pkg/inbound", unserved.getString("flow"));
         assertEquals("incomplete", unserved.getJsonArray("lacks").getJsonObject(0).getString("lacks"));
         use("pkg/second", "receive", "acme/api", "web", "in", false);
@@ -2088,9 +2091,9 @@ abstract class ConfigStoreContract {
         assertEquals(mocks.detail(), mocksAgain.detail(), "the same uses deployed in another order");
     }
 
-    /** Each use's flow, step and direction, in the order given. */
+    /** Each use's flow, step path and direction, in the order given. */
     private static List<String> flows(JsonArray uses) {
-        return uses.stream().map(u -> (JsonObject) u).map(u -> u.getString("flow") + " " + u.getString("step") + " " + u.getString("direction")).toList();
+        return uses.stream().map(u -> (JsonObject) u).map(u -> u.getString("flow") + " " + u.getString("path") + " " + u.getString("direction")).toList();
     }
 
     /** Each use's connection, in the order given. */

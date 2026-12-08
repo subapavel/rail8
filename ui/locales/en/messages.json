@@ -100,6 +100,7 @@
   "messages.step.failed": "Step {step} ({name}) of attempt {attempt} failed",
   "messages.step.failedInProcess": "Step {step} ({name}, in process {process}) of attempt {attempt} failed",
   "messages.step.inProcess": "{name} (in process {process})",
+  "messages.step.numbered": "Step {step}",
   "messages.step.process": "in process {process}",
   "messages.step.title": "Name",
   "messages.timeline": "Timeline",

@@ -67,6 +67,7 @@
   "systems.use": "Použití",
   "systems.use.sender": "Jako odesílatel toku",
   "systems.use.step": "V kroku {step}",
+  "systems.use.unlabelled": "V jednom z kroků",
   "systems.whereUsed": "Kde se používá",
   "systems.whereUsed.count": "Kde se používá: {name} ({count})",
   "systems.whereUsed.gone": "Prostředí už ho nemá",

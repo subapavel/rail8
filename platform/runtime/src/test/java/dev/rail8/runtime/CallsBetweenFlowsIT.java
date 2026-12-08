@@ -266,7 +266,7 @@ class CallsBetweenFlowsIT {
     /** The header {@code name} of the message {@code id} as it arrived. */
     static String ingressHeader(int admin, String id, String name) {
         JsonObject ingress = message(admin, id).getJsonArray("steps").getJsonObject(0);
-        assertEquals("ingress", ingress.getString("name"), "the first row is the arrival: " + ingress);
+        assertEquals("", ingress.getString("path"), "the first row is the arrival: " + ingress);
         return ingress.getJsonObject("headers").getString(name);
     }
 
@@ -359,7 +359,7 @@ class CallsBetweenFlowsIT {
         String callee = chain(admin, caller).iterator().next();
         JsonObject row = NodeIT.dlqItems(admin).stream().map(JsonObject.class::cast).filter(r -> caller.equals(r.getString("id"))).findFirst().orElseThrow();
         assertEquals("shop/queued", row.getString("flow"), row.encode());
-        assertEquals("checked", row.getString("name"), "parked at the call: " + row.encode());
+        assertEquals("checked", NodeIT.ownName(row), "parked at the call: " + row.encode());
         assertTrue(row.getString("error").contains(callee), "the failed row names the callee's message " + callee + ": " + row.encode());
     }
 

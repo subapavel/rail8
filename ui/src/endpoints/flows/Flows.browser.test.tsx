@@ -341,7 +341,7 @@ describe('Flows', () => {
     await expect.element(page.getByRole('heading', { name: 'Order', level: 1 })).toBeVisible();
   });
 
-  test('opens at the step it is given, chosen with its properties shown, and at its sender for from', async () => {
+  test('opens at the step whose path of ids it is given, chosen with its properties shown, and at its sender for from', async () => {
     const flows = fakeFlows();
     const at = (step: string, path = 'demo/flows/invoice.yaml', id = 'invoice') => flowTab(flows, fakeEndpoints(), path, id, step);
     const start: Screen = {
@@ -349,7 +349,7 @@ describe('Flows', () => {
       title: 'Start',
       render: (open) => (
         <>
-          <button type="button" onClick={() => open(at('partner'))}>At partner</button>
+          <button type="button" onClick={() => open(at('a00003'))}>At partner</button>
           <button type="button" onClick={() => open(at('from', 'demo/flows/order.yaml', 'order'))}>At the sender of order</button>
         </>
       ),
@@ -374,8 +374,8 @@ describe('Flows', () => {
       title: 'Start',
       render: (open) => (
         <>
-          <button type="button" onClick={() => open(at('partner'))}>At partner</button>
-          <button type="button" onClick={() => open(at('validate'))}>At validate</button>
+          <button type="button" onClick={() => open(at('a00003'))}>At partner</button>
+          <button type="button" onClick={() => open(at('a00001'))}>At validate</button>
         </>
       ),
     };

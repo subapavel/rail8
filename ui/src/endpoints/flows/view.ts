@@ -2,7 +2,8 @@ import { isSeq } from 'yaml';
 import { matching } from './edit';
 import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
-import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepKind, stepTabFields, UNDESCRIBED, type StepType } from './steps';
+import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
+import { stepKind } from '../../stepLabels';
 import { idsOf, isStepId } from './stepIds';
 import { adapterForm, checkSettings, settingsFields } from './adapterForm';
 import { adapterTitle, byTitle } from '../../adapterTitles';
@@ -15,7 +16,7 @@ import { connectionName, systemTitle } from '../../systemNames';
 import type { AdapterLine, FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, ServedSystems, StepField, StepForm } from './types';
 import type { SettingsTab } from '../settings';
 
-/** The most nodes drawn, rules listed on a route's node, names listed in `runsAs`, processes inside each other, and the deepest path. */
+/** The most nodes drawn, rules listed on a route's node, paths listed in `runsAs`, processes inside each other, and the deepest path. */
 export const MAX_NODES = 2048;
 const MAX_ROWS = 8;
 const MAX_RUNS_AS = 8;
@@ -66,7 +67,8 @@ interface Entry {
   path: Path;
   value: Record<string, unknown> | null;
   type?: string;
-  name: string;
+  /** The step's id, when it has one of the form the node takes. */
+  id?: string;
   label: string;
   defaultName: boolean;
   /** The process a call calls, when it names one of the flow. */
@@ -207,7 +209,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         problems.push({ path, message: t('flows.view.stepMapping') });
         locks.push({ path, holds: 'step', kind: 'step' });
         const number = t('flows.view.stepNumber', { number: i + 1 });
-        entries.set(pointer(path), { path, value: null, name: number, label: number, defaultName: true, owner: list.owner });
+        entries.set(pointer(path), { path, value: null, label: number, defaultName: true, owner: list.owner });
         return;
       }
       if (ofFlow) {
@@ -238,7 +240,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       // an unnamed send by an adapter that has a title reads as a send with it
       const titled = typeof item.adapter === 'string' && typeof context.ingress?.names?.get(item.adapter)?.title === 'string';
       const label = written ? name : (process ?? stepKind(texts, type, titled ? title(item.adapter as string) : undefined));
-      entries.set(pointer(path), { path, value: item, type, name, label, defaultName: !written, ...(calls === undefined ? {} : { calls }), owner: list.owner });
+      const id = ofFlow && isStepId(item.id) ? { id: item.id as string } : {};
+      entries.set(pointer(path), { path, value: item, type, ...id, label, defaultName: !written, ...(calls === undefined ? {} : { calls }), owner: list.owner });
     });
   }
   for (const places of byName.values()) {
@@ -292,7 +295,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   nesting(callsOf(null), []);
   for (const name of processNames) if (!heights.has(name)) heights.set(name, 1 + nesting(callsOf(name), [name]));
 
-  // the names each process runs under: the call chains that reach it, at most 8 deep, no loop followed
+  // the paths each process runs under, as the node records them: the ids of the call chains that reach it, at most 8 deep,
+  // no loop followed; a call without an id adds none
   const runs = new Map<string | null, { count: number; names: string[] }>([[null, { count: 1, names: [''] }]]);
   let layer = new Map<string | null, { count: number; names: string[] }>([[null, { count: 1, names: [''] }]]);
   for (let depth = 0; depth < MAX_NESTING; depth++) {
@@ -302,7 +306,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         if (loops.has(pointer(call.path))) continue;
         const to = next.get(call.calls!) ?? { count: 0, names: [] };
         to.count += reach.count;
-        for (const prefix of reach.names) if (to.names.length < MAX_RUNS_AS) to.names.push(`${prefix}${call.name}/`);
+        if (call.id !== undefined) for (const prefix of reach.names) if (to.names.length < MAX_RUNS_AS) to.names.push(`${prefix}${call.id}/`);
         next.set(call.calls!, to);
       }
     }
@@ -316,7 +320,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   }
   const runsOf = (entry: Entry) => {
     const reach = runs.get(entry.owner) ?? { count: 0, names: [] };
-    return { runs: reach.count, runsAs: reach.names.slice(0, MAX_RUNS_AS).map((prefix) => `${prefix}${entry.name}`) };
+    return { runs: reach.count, runsAs: entry.id === undefined ? [] : reach.names.slice(0, MAX_RUNS_AS).map((prefix) => `${prefix}${entry.id}`) };
   };
 
   // a process splits the rest of each list that calls it when its own list holds a split, or a call of one that does

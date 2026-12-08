@@ -67,6 +67,7 @@
   "systems.use": "Verwendung",
   "systems.use.sender": "Als Absender des Flows",
   "systems.use.step": "Im Schritt {step}",
+  "systems.use.unlabelled": "In einem Schritt",
   "systems.whereUsed": "Verwendung",
   "systems.whereUsed.count": "Verwendung: {name} ({count})",
   "systems.whereUsed.gone": "Die Umgebung enthält es nicht mehr",

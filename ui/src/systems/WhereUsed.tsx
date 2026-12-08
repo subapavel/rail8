@@ -56,7 +56,7 @@ function useOpens(): (use: ConnectionUse) => UseRow['opens'] {
     return {
       pkg: allowed(packages?.focus?.({ repository })),
       flow: file === undefined ? null : allowed(flowKind?.open(file.path)),
-      use: file === undefined ? null : allowed(flowKind?.open(file.path, use.step)),
+      use: file === undefined ? null : allowed(flowKind?.open(file.path, use.path)),
     };
   };
 }
@@ -110,7 +110,7 @@ export function WhereUsed({ api, systemKey, connectionKey, name, open }: WhereUs
   const uses: UseRow[] = connections
     .flatMap((connection) =>
       connection.flows.map((use) => ({
-        id: `${connection.key} ${use.flow.id} ${use.step}`,
+        id: `${connection.key} ${use.flow.id} ${use.path}`,
         pkg: use.package.title ?? '',
         flow: flowTitle(texts, use),
         connection: connectionName(texts, connection),

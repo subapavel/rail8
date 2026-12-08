@@ -205,18 +205,6 @@ export function stepTabFields(texts: Texts, type: string | undefined): StepField
   ];
 }
 
-/** The kinds of step whose name the UI's texts hold, by type. */
-const KINDS = new Set(['route', 'filter', 'extractKey', 'validate', 'split', 'process', 'jq', 'mapping', 'xsd', 'xslt']);
-
-/**
- * What kind of step a step of `type` is, in `texts`' language: a send names the adapter it sends with, by the name
- * people call it, when it sends with one; a type the UI has no words for, such as a plugin's, is its type.
- */
-export function stepKind(texts: Texts, type: string, adapter?: string): string {
-  if (type === 'to') return adapter === undefined ? texts.t('flows.kind.to') : texts.t('flows.kind.send', { adapter });
-  return KINDS.has(type) ? texts.t(`flows.kind.${type}`) : type;
-}
-
 /** A settings description of `fields` and `rules`, on one tab. */
 export function settingsOf(fields: StepField[], rules: SettingsRule[] = []): StepSettings {
   return { format: 1, described: true, tabs: [{ id: 'general', label: 'Settings', common: false }], fields, rules }; // untranslated: the panel names its own tabs, so this label is never shown

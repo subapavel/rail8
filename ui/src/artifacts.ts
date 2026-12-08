@@ -57,8 +57,8 @@ export interface NewArtifactProps {
 export interface ArtifactKind {
   kind: 'flow' | 'endpoint' | 'mapping';
   /**
-   * The editor's tab of the file at `path`, relative to the working folder; for a flow, `step` names the step it opens
-   * with chosen, as the node names it, `from` for its sender.
+   * The editor's tab of the file at `path`, relative to the working folder; for a flow, `step` is the path of the step it
+   * opens with chosen, as the node records it, `from` for its sender.
    */
   open(path: string, step?: string): Screen;
   /** The readable change between two versions of the file at `path`; a side is null when the file has no version there. */

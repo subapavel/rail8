@@ -267,7 +267,7 @@ class AdminServerTest {
         JsonArray steps = t.getJsonArray("steps");
         assertEquals(4, steps.size(), "one entry per step, in step order");
         // FIX-175 (P3) changed this expectation: each step object gains its attempt (additive), 1 for a first run's rows
-        Set<String> fields = Set.of("step", "attempt", "path", "labels", "name", "outcome", "error", "phrase", "startedAt", "wallNanos", "cpuNanos", "headers", "props", "keys", "body", "versions",
+        Set<String> fields = Set.of("step", "attempt", "path", "labels", "outcome", "error", "phrase", "startedAt", "wallNanos", "cpuNanos", "headers", "props", "keys", "body", "versions",
                 "log");
         for (int i = 0; i < 4; i++) {
             JsonObject s = steps.getJsonObject(i);
@@ -281,7 +281,7 @@ class AdminServerTest {
             assertEquals(new JsonObject().put("lines", new JsonArray()).put("dropped", 0), s.getJsonObject("log"), "step " + i + ": no line logged");
         }
         JsonObject ingress = steps.getJsonObject(0);
-        assertEquals("ingress", ingress.getString("name"));
+        assertEquals("ingress", ingress.getString("path"));
         assertEquals("OK", ingress.getString("outcome"));
         assertNull(ingress.getValue("error"));
         assertEquals(1_500_000L, ingress.getLong("wallNanos"), "GATE check 6: wall time per step, in nanos");
@@ -293,7 +293,7 @@ class AdminServerTest {
         assertEquals(xml.length(), inBody.getLong("size"));
         assertEquals(true, inBody.getBoolean("kept"));
         JsonObject map = steps.getJsonObject(2);
-        assertEquals("map", map.getString("name"));
+        assertEquals("map", map.getString("path"));
         assertEquals(5_000_000_123L, map.getLong("wallNanos"), "nanos beyond the int range are not truncated");
         assertEquals(4_000_000_007L, map.getLong("cpuNanos"));
         assertEquals(new JsonObject().put("invoiceId", "4711"), map.getJsonObject("keys"));
@@ -354,7 +354,7 @@ class AdminServerTest {
         assertEquals(1, steps.size(), steps.encode());
         JsonObject ingress = steps.getJsonObject(0);
         assertEquals(0, ingress.getInteger("step"));
-        assertEquals("ingress", ingress.getString("name"));
+        assertEquals("", ingress.getString("path"), "the arrival's path is empty");
         assertTrue(ingress.containsKey("cpuNanos"), "present: " + ingress);
         assertNull(ingress.getValue("cpuNanos"), "step 0 measured nothing: null, never 0 (F-21): " + ingress);
         assertEquals(0L, ingress.getLong("wallNanos"), "its wall time stays 0");
@@ -405,7 +405,7 @@ class AdminServerTest {
         JsonObject t = a.json();
         assertEquals(Set.of("id", "flow", "flowTitle", "packageTitle", "steps", "runs", "attemptsStartAt", "names", "connections"), t.fieldNames(), "the shape stays a flat steps list: " + t.encode());
         List<String> rows = t.getJsonArray("steps").stream().map(JsonObject.class::cast)
-                .map(s -> s.getValue("attempt") + " " + s.getInteger("step") + " " + s.getString("name") + " " + s.getString("outcome")).toList();
+                .map(s -> s.getValue("attempt") + " " + s.getInteger("step") + " " + s.getString("path") + " " + s.getString("outcome")).toList();
         assertEquals(List.of("1 0 ingress OK", "1 1 partner FAILED", "2 1 partner FAILED", "3 1 partner OK"), rows, t.encode());
         JsonObject second = t.getJsonArray("steps").getJsonObject(2);
         assertEquals("503 from partner (attempt 2)", second.getString("error"), "attempt 2's own failure");
@@ -985,12 +985,12 @@ class AdminServerTest {
                 Keys.empty().with("invoiceId", "4711"), new Hash("sha256-64", 9), 187, BlobKey.body("d-1", 2), Map.of("flow", "invoice-sync@0.1.0"));
         dlq.park(row).await();
         JsonObject item = admin("/admin/dlq").json().getJsonArray("items").getJsonObject(0);
-        assertEquals(Set.of("id", "flow", "step", "path", "labels", "name", "error", "phrase", "parkedAt", "headers", "props", "keys", "body", "versions"), item.fieldNames());
+        assertEquals(Set.of("id", "flow", "step", "path", "labels", "error", "phrase", "parkedAt", "headers", "props", "keys", "body", "versions"), item.fieldNames());
         assertNull(item.getValue("phrase"), "parked without a phrase");
         assertEquals("d-1", item.getString("id"));
         assertEquals("invoice-sync", item.getString("flow"));
         assertEquals(3, item.getInteger("step"));
-        assertEquals("partner", item.getString("name"));
+        assertEquals("partner", item.getString("path"));
         assertEquals("java.lang.IllegalStateException: 503", item.getString("error"));
         assertEquals(T0, Instant.parse(item.getString("parkedAt")));
         assertEquals(new JsonObject().put("content-type", "application/xml"), item.getJsonObject("headers"));

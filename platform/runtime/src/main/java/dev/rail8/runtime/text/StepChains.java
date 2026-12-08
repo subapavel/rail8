@@ -26,11 +26,6 @@ public final class StepChains {
         return chain;
     }
 
-    /** The texts of {@code chain}'s elements joined by {@code /}, as {@link StepConfig#name()} joins them: a step's interim name. */
-    public static String name(JsonArray chain) {
-        return joined(chain, "/");
-    }
-
     /** The texts of {@code chain}'s elements joined by {@code " › "}, as {@link StepConfig#label()} joins them. */
     public static String label(JsonArray chain) {
         return joined(chain, " › ");
