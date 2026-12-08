@@ -22,6 +22,9 @@ import java.util.Map;
  *   <li>{@code prefix-few}: the developer over {@code package:ben*}, which matches the bench's one package;</li>
  *   <li>{@code prefix-none}: the developer over {@code package:zz-*}, which matches nothing;</li>
  *   <li>{@code many-groups}: a member by hand of 32 groups that each hold the same three assignments;</li>
+ *   <li>{@code typical}: a member by hand of two groups, one of the team {@code typical-team}, which owns four prefixes, with three
+ *       assignments of built-in roles between them: the developer and the operator over {@code @typical-team/*}, the message
+ *       bodies over {@code package:ben*};</li>
  *   <li>{@code at-limit}: every limit of the access model at once: 16 assignments of its own naming 4 teams and 4 roles of
  *       one's own, a member of 32 groups of 8 assignments each, each group's naming 2 teams and 2 roles of one's own that no
  *       other names, so the assignments name 68 teams and 68 roles; 200 roles of one's own of 64 actions each, 200 teams of
@@ -31,7 +34,7 @@ import java.util.Map;
 final class AccessCallers {
 
     /** The callers' names, as the bench's states name them. */
-    static final List<String> NAMES = List.of("whole", "prefix-few", "prefix-none", "many-groups", "at-limit");
+    static final List<String> NAMES = List.of("whole", "prefix-few", "prefix-none", "many-groups", "typical", "at-limit");
 
     static final int GROUPS = 32;
     static final int USER_ASSIGNMENTS = 16;
@@ -74,6 +77,7 @@ final class AccessCallers {
                 case "prefix-few" -> assign(pool, user, "ben*");
                 case "prefix-none" -> assign(pool, user, "zz-*");
                 case "many-groups" -> manyGroups(pool, user);
+                case "typical" -> typical(pool, user);
                 case "at-limit" -> atLimit(pool, user);
                 default -> throw new IllegalStateException(caller);
             }
@@ -94,6 +98,20 @@ final class AccessCallers {
                 + " select g.id, a.role, a.kind, a.pattern, now(), 'bench' from groups g,"
                 + " (values ('developer', 'package', 'ben*'), ('operator', 'flow', 'bench/*'), ('message-bodies', null, 'ben*')) a(role, kind, pattern)"
                 + " where g.name like 'mg-%'", Tuple.tuple());
+    }
+
+    private static void typical(Pool pool, long user) {
+        run(pool, "insert into teams (name, created_at, created_by) values ('typical-team', now(), 'bench')", Tuple.tuple());
+        run(pool, "insert into owner_marks (kind, pattern, team, set_at, set_by) select k, 'ben*', 'typical-team', now(), 'bench'"
+                + " from unnest(array['package', 'secret', 'system', 'address']) k", Tuple.tuple());
+        run(pool, "insert into groups (name, team, created_at, created_by) values ('typical-a', 'typical-team', now(), 'bench'),"
+                + " ('typical-b', null, now(), 'bench')", Tuple.tuple());
+        run(pool, "insert into group_members (group_id, user_id, source, added_at, added_by) select id, $1, 'rail8', now(), 'bench' from groups"
+                + " where name like 'typical-%'", Tuple.of(user));
+        run(pool, "insert into assignments (group_id, role, team, kind, pattern, granted_at, granted_by)"
+                + " select g.id, a.role, a.team, a.kind, a.pattern, now(), 'bench' from groups g join (values"
+                + " ('typical-a', 'developer', 'typical-team', null, '*'), ('typical-a', 'operator', 'typical-team', null, '*'),"
+                + " ('typical-b', 'message-bodies', null, 'package', 'ben*')) a(grp, role, team, kind, pattern) on a.grp = g.name", Tuple.tuple());
     }
 
     private static void atLimit(Pool pool, long user) {

@@ -1,0 +1,289 @@
+diff --git a/bench/src/main/java/dev/rail8/bench/AccessCallers.java b/bench/src/main/java/dev/rail8/bench/AccessCallers.java
+new file mode 100644
+index 0000000..dd2d93b
+--- /dev/null
++++ b/bench/src/main/java/dev/rail8/bench/AccessCallers.java
+@@ -0,0 +1,72 @@
++package dev.rail8.bench;
++
++import io.vertx.sqlclient.Pool;
++import io.vertx.sqlclient.Tuple;
++
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.security.SecureRandom;
++import java.util.Base64;
++import java.util.HexFormat;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * The callers of the access bench as a store before the access model has them: a technical account each, with a token that lives
++ * a day, holding the developer and the operator directly, the only way this store grants roles. Every caller's authentication
++ * reads what the whole installation's does.
++ */
++final class AccessCallers {
++
++    /** The callers' names, as the bench's states name them. */
++    static final List<String> NAMES = List.of("whole", "typical", "at-limit");
++
++    private AccessCallers() {}
++
++    /** The account of {@code caller}. */
++    static String account(String caller) {
++        return "bench-" + caller;
++    }
++
++    /** Writes every caller into the database of {@code pool}, which holds no user yet: the token of each caller by name. */
++    static Map<String, String> seed(Pool pool) {
++        Map<String, String> tokens = new LinkedHashMap<>();
++        SecureRandom random = new SecureRandom();
++        for (String caller : NAMES) {
++            long user = pool.preparedQuery("insert into users (name, kind, source, created_at, created_by) values ($1, 'technical', 'rail8', now(), 'bench')"
++                    + " returning id").execute(Tuple.of(account(caller))).await().iterator().next().getLong(0);
++            tokens.put(caller, token(pool, user, random));
++            run(pool, "insert into role_assignments (user_id, role, scope, granted_at, granted_by, granted_via)"
++                    + " select $1, r, 'installation', now(), 'bench', 'session' from unnest(array['developer', 'operator']) r", Tuple.of(user));
++        }
++        return tokens;
++    }
++
++    /** A token of {@code user} that lives a day: its credential. */
++    private static String token(Pool pool, long user, SecureRandom random) {
++        byte[] id = new byte[8];
++        byte[] secret = new byte[32];
++        random.nextBytes(id);
++        random.nextBytes(secret);
++        String tokenId = HexFormat.of().formatHex(id);
++        String credential = "rail8t_" + tokenId + "_" + Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
++        run(pool, "insert into tokens (id, user_id, name, fingerprint, created_at, created_by, expires_at)"
++                + " values ($1, $2, 'bench', $3, now(), 'bench', now() + interval '1 day')",
++                Tuple.of(tokenId, user, io.vertx.core.buffer.Buffer.buffer(sha256(credential))));
++        return credential;
++    }
++
++    private static byte[] sha256(String value) {
++        try {
++            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
++        } catch (NoSuchAlgorithmException absent) {
++            throw new IllegalStateException("every Java runtime has SHA-256", absent);
++        }
++    }
++
++    private static void run(Pool pool, String sql, Tuple args) {
++        pool.preparedQuery(sql).execute(args).await();
++    }
++}
+diff --git a/bench/src/main/java/dev/rail8/bench/AdminLoad.java b/bench/src/main/java/dev/rail8/bench/AdminLoad.java
+new file mode 100644
+index 0000000..10c5bf1
+--- /dev/null
++++ b/bench/src/main/java/dev/rail8/bench/AdminLoad.java
+@@ -0,0 +1,145 @@
++package dev.rail8.bench;
++
++import io.vertx.core.json.JsonObject;
++
++import java.io.IOException;
++import java.net.URI;
++import java.net.http.HttpClient;
++import java.net.http.HttpRequest;
++import java.net.http.HttpResponse;
++import java.time.Duration;
++import java.time.Instant;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.atomic.AtomicReference;
++
++/**
++ * Admin requests sent to a node while its messages are measured, closed loop from as many virtual threads as the node's access
++ * pool has connections, so every request waits for that pool as a busy installation's would. A caller's state alternates
++ * {@code GET /admin/me} (200; its statement reads no protected mark) and {@code POST /admin/me/logout} with the caller's token
++ * (403 {@code session-required} once the statement read the marks too); {@code counts} sends {@code GET
++ * /admin/message-status-counts} over the run's messages (from an hour before the load starts to a day after) as the
++ * {@code whole} caller, all at once. Each request's latency is kept.
++ */
++final class AdminLoad {
++
++    /** The states: {@code off} (no admin request), each caller of {@link AccessCallers}, and {@code counts}. */
++    static final List<String> STATES = states();
++
++    /** The threads that send: the node's access pool's connections. */
++    static final int SENDERS = 2;
++
++    private final AtomicBoolean running = new AtomicBoolean(true);
++    /** The most requests one load sends: it stops sending at this many. */
++    static final int MAX_REQUESTS = 1_000_000;
++
++    private final LatencyStats latency = new LatencyStats(MAX_REQUESTS);
++    private final AtomicInteger requests = new AtomicInteger();
++    private final AtomicInteger unexpected = new AtomicInteger();
++    private final AtomicReference<String> first = new AtomicReference<>();
++    private final List<Thread> senders = new ArrayList<>();
++    private final String state;
++
++    private AdminLoad(String state) {
++        this.state = state;
++    }
++
++    private static List<String> states() {
++        List<String> states = new ArrayList<>(List.of("off"));
++        states.addAll(AccessCallers.NAMES);
++        states.add("counts");
++        return List.copyOf(states);
++    }
++
++    /** {@code state} checked against {@link #STATES}. */
++    static String state(String state) {
++        if (!STATES.contains(state)) throw new IllegalArgumentException("--admin-load must be one of " + STATES + ", was '" + state + "'");
++        return state;
++    }
++
++    /** The load of {@code state} on the admin API at 127.0.0.1:{@code port}, with the callers' {@code tokens}, sending from now. */
++    static AdminLoad start(String state, int port, Map<String, String> tokens) {
++        AdminLoad load = new AdminLoad(state);
++        if (state.equals("off")) return load;
++        HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
++        String base = "http://127.0.0.1:" + port;
++        Instant now = Instant.now();
++        String counts = base + "/admin/message-status-counts?from=" + now.minus(Duration.ofHours(1)) + "&to=" + now.plus(Duration.ofDays(1));
++        for (int s = 0; s < SENDERS; s++) {
++            load.senders.add(Thread.ofVirtual().name("node-bench-admin-" + s).start(() -> {
++                boolean change = false;
++                while (load.running.get()) {
++                    HttpRequest request;
++                    int expected;
++                    if (state.equals("counts")) {
++                        request = get(counts, tokens.get("whole"));
++                        expected = 200;
++                    } else if (change) {
++                        request = HttpRequest.newBuilder(URI.create(base + "/admin/me/logout")).header("Authorization", "Bearer " + tokens.get(state))
++                                .POST(HttpRequest.BodyPublishers.noBody()).build();
++                        expected = 403;
++                    } else {
++                        request = get(base + "/admin/me", tokens.get(state));
++                        expected = 200;
++                    }
++                    change = !change;
++                    load.send(client, request, expected);
++                }
++            }));
++        }
++        return load;
++    }
++
++    private static HttpRequest get(String uri, String token) {
++        return HttpRequest.newBuilder(URI.create(uri)).header("Authorization", "Bearer " + token).GET().build();
++    }
++
++    private void send(HttpClient client, HttpRequest request, int expected) {
++        long t0 = System.nanoTime();
++        try {
++            HttpResponse<String> answer = client.send(request, HttpResponse.BodyHandlers.ofString());
++            synchronized (latency) {
++                if (requests.get() >= MAX_REQUESTS) {
++                    running.set(false);
++                    return;
++                }
++                latency.record(System.nanoTime() - t0);
++                requests.incrementAndGet();
++            }
++            if (answer.statusCode() != expected) {
++                unexpected.incrementAndGet();
++                first.compareAndSet(null, request.method() + " " + request.uri().getPath() + ": " + answer.statusCode() + " " + answer.body());
++            }
++        } catch (IOException failed) {
++            unexpected.incrementAndGet();
++            first.compareAndSet(null, request.uri().getPath() + ": " + failed);
++        } catch (InterruptedException interrupted) {
++            Thread.currentThread().interrupt();
++            running.set(false);
++        }
++    }
++
++    /**
++     * Stops sending, waits for the requests in flight, and gives what was sent: {@code state}, {@code requests}, {@code unexpected}
++     * (an answer of another status, or no answer), {@code firstUnexpected}, and the latency's {@code p50Ms}, {@code p99Ms} and
++     * {@code maxMs}.
++     */
++    JsonObject stop() throws InterruptedException {
++        running.set(false);
++        for (Thread t : senders) t.join();
++        JsonObject json = new JsonObject().put("state", state).put("requests", requests.get()).put("unexpected", unexpected.get())
++                .put("firstUnexpected", first.get());
++        if (requests.get() > 0) {
++            json.put("p50Ms", latency.percentileMillis(50)).put("p99Ms", latency.percentileMillis(99)).put("maxMs", latency.maxMillis());
++        }
++        return json;
++    }
++
++    /** Whether every request was answered as expected. */
++    boolean clean() {
++        return unexpected.get() == 0;
++    }
++}
+diff --git a/bench/src/main/java/dev/rail8/bench/NodeBenchMain.java b/bench/src/main/java/dev/rail8/bench/NodeBenchMain.java
+index 644d3ca..8e1fca0 100644
+--- a/bench/src/main/java/dev/rail8/bench/NodeBenchMain.java
++++ b/bench/src/main/java/dev/rail8/bench/NodeBenchMain.java
+@@ -325,10 +325,11 @@ public final class NodeBenchMain {
+      */
+     public static int run(String[] args) throws Exception {
+         Options o = options(args);
++        String adminLoad = AdminLoad.state(BenchMain.parse(args).getOrDefault("admin-load", "off"));
+         if (!o.syncCommit()) {
+             throw new IllegalArgumentException("--sync-commit off: a node refuses synchronous_commit off (D-061); the node bench runs with on");
+         }
+-        FutureTask<Integer> run = new FutureTask<>(() -> o.scenario() == Scenario.ECHO ? echo(o) : measure(o));
++        FutureTask<Integer> run = new FutureTask<>(() -> o.scenario() == Scenario.ECHO ? echo(o) : measure(o, adminLoad));
+         Thread.ofVirtual().name("node-bench").start(run).join();
+         try {
+             return run.get();
+@@ -473,7 +474,7 @@ public final class NodeBenchMain {
+         return type.getEnumConstants()[index];
+     }
+ 
+-    static int measure(Options o) throws Exception {
++    static int measure(Options o, String adminLoad) throws Exception {
+         Migrations.Result migrated = Migrations.migrate("jdbc:postgresql://" + o.host() + ":" + o.port() + "/" + o.db(), o.user(), o.password());
+         Vertx vertx = Vertx.vertx();
+         Path data = Files.createTempDirectory("rail8-node-bench-");
+@@ -486,7 +487,7 @@ public final class NodeBenchMain {
+             }
+             Pool pool = pool(vertx, o, 2);   // opened after the ALTER DATABASE: its sessions see what the node's see
+             try {
+-                return report(o, migrated, vertx, pool, data);
++                return report(o, adminLoad, migrated, vertx, pool, data);
+             } finally {
+                 pool.close().await();
+             }
+@@ -499,7 +500,7 @@ public final class NodeBenchMain {
+         }
+     }
+ 
+-    private static int report(Options o, Migrations.Result migrated, Vertx vertx, Pool pool, Path data) throws Exception {
++    private static int report(Options o, String adminLoad, Migrations.Result migrated, Vertx vertx, Pool pool, Path data) throws Exception {
+         Buffer body = invoice(o.step() == Step.PASSTHROUGH ? 0 : XSLT_BODY_BYTES);
+         int in = freePort();
+         AtomicLong receipts = new AtomicLong();
+@@ -520,6 +521,7 @@ public final class NodeBenchMain {
+         try {
+             int admin = node.adminPort();
+             h.deploy(admin, commit(repos, benchPackage(o, echo.actualPort())));
++            AdminLoad load = AdminLoad.start(adminLoad, admin, adminLoad.equals("off") ? Map.of() : AccessCallers.seed(pool));
+             long failuresAtStart = h.snapshotWriteFailures(admin);
+             boolean http = !exclusive(o.scenario()) || beside(o.scenario());   // the feed input alone warms up nothing else
+             int warmupFailed = http ? h.load(in, IN_PATH, o.warmup()).failed() : 0;
+@@ -533,6 +535,7 @@ public final class NodeBenchMain {
+             JsonObject window = exclusive(o.scenario()) ? h.exclusive(warmedUp, admin, feed)
+                     : o.open() == null ? h.measure(warmedUp, admin, receipts::get) : h.open(warmedUp, admin, receipts);
+             measured = window.put("warmupFailed", warmupFailed)   // settled too: the node stops with nothing in flight
++                    .put("admin", load.stop())
+                     .put("cpu", h.cpu(admin));
+             measured.put("feed", drain != null);
+             if (drain != null) measured.put("feedWaiting", drain.waiting()).put("feedDrainSeconds", drain.await());
