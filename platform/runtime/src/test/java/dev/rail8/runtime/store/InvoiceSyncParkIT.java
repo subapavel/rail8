@@ -175,7 +175,7 @@ class InvoiceSyncParkIT {
         assertEquals(List.of(parked), dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items(), "durable in Postgres before the failure surfaced");
         assertEquals(in.id(), parked.messageId());
         assertEquals(5, parked.step());
-        assertEquals("partner", parked.stepPath());
+        assertEquals("a00005", parked.stepPath());
         assertEquals(BlobKey.body(in.id(), 4), parked.bodyKey(), "the mapped body by reference, no copy");
         assertTrue(parked.error().contains("503 from partner"), parked.error());
         assertEquals("4711", parked.keys().get("invoiceId"));
