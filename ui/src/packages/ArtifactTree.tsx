@@ -182,7 +182,7 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
               label: t(f.label, { count: counts.get(f.value) ?? 0 }),
             }))}
           />
-          <Input.Search allowClear aria-label={t('packages.tree.filter')} placeholder={t('packages.tree.filter')} value={text} onChange={(e) => setText(e.target.value)} style={{ width: token.controlHeight * 12 }} />
+          <Input.Search allowClear aria-label={t('packages.tree.filter')} placeholder={t('packages.tree.filter')} value={text} onChange={(e) => setText(e.target.value)} style={{ width: token.controlHeight * 9 }} />
           <Button icon={<ActionIcon name="expandAll" />} disabled={filtering} onClick={() => setClosed(new Set())}>
             {t('packages.tree.expandAll')}
           </Button>
