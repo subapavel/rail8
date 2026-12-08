@@ -56,6 +56,8 @@ final class GitHttpsServer implements AutoCloseable {
     private final Map<String, String> redirects = new ConcurrentHashMap<>();
     private volatile String basic;
     private volatile CountDownLatch holding;
+    /** The method of the request to hold; null for any. */
+    private volatile String holdingMethod;
     private final CountDownLatch release = new CountDownLatch(1);
 
     private GitHttpsServer(Path repositories, HttpsServer server, SSLContext clientTls) {
@@ -119,7 +121,13 @@ final class GitHttpsServer implements AutoCloseable {
 
     /** Holds the next request until {@link #release()}; answers a latch that opens when the request arrives. */
     CountDownLatch hold() {
+        return hold(null);
+    }
+
+    /** Holds the next request of {@code method} ({@code null} for any) until {@link #release()}; answers a latch that opens when it arrives. */
+    CountDownLatch hold(String method) {
         CountDownLatch arrived = new CountDownLatch(1);
+        holdingMethod = method;
         holding = arrived;
         return arrived;
     }
@@ -138,7 +146,8 @@ final class GitHttpsServer implements AutoCloseable {
             requests.add(new Request(exchange.getRequestMethod(), uri.getPath(),
                     Optional.ofNullable(exchange.getRequestHeaders().getFirst("Authorization"))));
             CountDownLatch arrived = holding;
-            if (arrived != null) {
+            String method = holdingMethod;
+            if (arrived != null && (method == null || method.equals(exchange.getRequestMethod()))) {
                 holding = null;
                 arrived.countDown();
                 if (!release.await(10, TimeUnit.MINUTES)) return;
