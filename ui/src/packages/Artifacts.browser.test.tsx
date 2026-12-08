@@ -1,3 +1,4 @@
+import { chooseLanguage } from '../language';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -92,6 +93,7 @@ function render(seed: Seed, registered: ReadonlyMap<string, ArtifactKind> = kind
 }
 
 afterEach(() => {
+  chooseLanguage('en');
   root?.unmount();
   root = undefined;
   document.body.innerHTML = '';
@@ -177,6 +179,17 @@ describe('the artifacts of a package', () => {
       await filter.fill(text);
       await expect.element(page.getByText('No artifact matches the filter.')).toBeVisible();
     }
+  });
+
+  test('keep their kinds, the filter and Expand all and Collapse all in one row', async () => {
+    chooseLanguage('cs');
+    render(NESTED);
+    await page.getByRole('table', { name: 'Balíčky' }).getByRole('button', { name: 'orders', exact: true }).click();
+    await page.getByRole('tab', { name: /^Artefakty \(\d+\)$/ }).click();
+    const parts = [page.getByRole('radiogroup', { name: 'Zobrazené druhy' }), page.getByRole('searchbox'), button('Rozbalit vše'), button('Sbalit vše')];
+    await expect.element(parts[3]).toBeVisible();
+    const middle = (box: DOMRect) => Math.round((box.top + box.bottom) / 2);
+    expect(new Set(parts.map((part) => middle(part.element().getBoundingClientRect())))).toHaveLength(1);
   });
 
   test('keep the folders closed while the tab lives, and Expand all opens them', async () => {
