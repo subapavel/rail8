@@ -12,6 +12,7 @@
   "users.ceiling.default": "Life of a new token by default",
   "users.ceiling.failed": "The ceiling was not changed",
   "users.ceiling.hint": "It holds for the whole installation. A lower ceiling holds for live tokens too: a token older than it is refused from the next request on. A new token lives {days} days by default, or the ceiling when that is lower.",
+  "users.ceiling.lower": "A lower ceiling holds for live tokens too: a token older than it is refused from the next request on.",
   "users.ceiling.max": "Longest life of a token",
   "users.ceiling.reading": "Reading the ceiling",
   "users.ceiling.title": "Ceiling of a token's life",

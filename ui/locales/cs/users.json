@@ -12,6 +12,7 @@
   "users.ceiling.default": "Výchozí platnost nového tokenu",
   "users.ceiling.failed": "Strop nebyl změněn",
   "users.ceiling.hint": "Platí pro celou instalaci. Nižší strop platí i pro živé tokeny: starší token je od dalšího požadavku odmítnut. Nový token platí ve výchozím stavu {days, plural, one {# den} few {# dny} many {# dne} other {# dní}}, nebo do stropu, je-li nižší.",
+  "users.ceiling.lower": "Nižší strop platí i pro živé tokeny: starší token je od dalšího požadavku odmítnut.",
   "users.ceiling.max": "Nejdelší platnost tokenu",
   "users.ceiling.reading": "Načítá se strop",
   "users.ceiling.title": "Strop platnosti tokenu",
