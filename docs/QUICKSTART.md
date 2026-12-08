@@ -71,6 +71,10 @@ not replaced either: delete it and run the line again. Without the file the node
 its start is refused with "rows of the secret store are sealed under keys this node does not hold". Then start from
 "First run" after `docker compose down -v`.
 
+The installation's name is `RAIL8_INSTALLATION`, a name you give: lower-case letters, digits and inner dashes, at most 63
+characters, the first a letter or a digit. A node does not start without it, and the quickstart's `docker-compose.yml` sets it
+to `quickstart`. Use the same name on every node of one installation.
+
 The node's first start imports the demo's two secrets, the SFTP password and the SFTP host key's fingerprint, from its
 `RAIL8_SECRET_*` variables into the store, once, and logs one INFO naming them. After that it reads no such variable: a
 value you change later is entered in the store, or the database starts empty again after `docker compose down -v`.
