@@ -193,6 +193,61 @@ sys.exit(1 if problems else 0)
 PY
 }
 
+copies_run() { # the copies scenario: the http ack open loop beside a second node's working copies saved at the pool's cap
+  local rounds="${BENCH_COPIES_ROUNDS:-3}" states=(off saves checkpoint cold) round shift state
+  local args=(--scenario ack --concurrency 64 --rate "${BENCH_COPIES_RATE:-1000}" --ramp "${BENCH_COPIES_RAMP:-PT10S}" --window "${BENCH_COPIES_WINDOW:-PT2M}")
+  for round in $(seq "$rounds"); do
+    for shift in 0 1 2 3; do
+      state="${states[$(( (round - 1 + shift) % 4 ))]}"
+      BENCH_COPIES="$state" run_node "node-copies-$state-$round" "${args[@]}"
+    done
+  done
+  BENCH_COPIES_ROUNDS="$rounds" python3 - <<'PY'
+import json, os, statistics, sys
+sys.path.insert(0, "bench")
+from check_regression import P99_LIMIT
+RECOVER_LIMIT = 10  # seconds after a checkpoint or a cold fill until the backlog is back within the copies-off peak
+rounds = range(1, int(os.environ["BENCH_COPIES_ROUNDS"]) + 1)
+runs = {s: [json.load(open(f"bench/out/node-copies-{s}-{r}.json")) for r in rounds] for s in ("off", "saves", "checkpoint", "cold")}
+opened = lambda run: run["open"]
+refusals = lambda run: opened(run)["refused503"] + sum(opened(run)["refused"].values()) + opened(run)["timeouts"]
+peak = lambda run: max(opened(run)["backlog"])
+median = lambda state, f: statistics.median(f(run) for run in runs[state])
+problems = []
+off_peak = max(peak(run) for run in runs["off"])
+off_refusals = max(refusals(run) for run in runs["off"])
+for state in runs:
+    print(f"node-copies-{state}: medians of {len(rounds)} p50 {median(state, lambda r: opened(r)['p50Ms']):.2f} ms,"
+          f" p99 {median(state, lambda r: opened(r)['p99Ms']):.2f} ms, p99.9 {median(state, lambda r: opened(r)['p999Ms']):.2f} ms,"
+          f" refusals {median(state, refusals):.0f}, backlog peak {median(state, peak):.0f}, growth {median(state, lambda r: opened(r)['backlogGrowth']):.0f}")
+    for r, run in zip(rounds, runs[state]):
+        if not opened(run)["valid"]: problems.append(f"node-copies-{state}-{r}: the open loop is invalid: {opened(run)['invalidReasons']}")
+        load = run.get("copies")
+        if state == "off":
+            continue
+        print(f"  round {r}: {load['saves']} saves, {load['savedMiBPerMinute']:.1f} MiB a minute, {load['tooFast']} 429, {load['busy']} 503,"
+              f" {load['errors']} errors, {load['disturbance']}")
+        if load["errors"]: problems.append(f"node-copies-{state}-{r}: the copies' load failed: {load['firstError']}")
+        if not load["tooFast"]: problems.append(f"node-copies-{state}-{r}: the saves never reached the pool's cap (no 429)")
+        if refusals(run) > off_refusals: problems.append(f"node-copies-{state}-{r}: {refusals(run)} intake refusals, the copies off at most {off_refusals}")
+        if opened(run)["backlogGrowth"] > off_peak: problems.append(f"node-copies-{state}-{r}: a backlog of {opened(run)['backlogGrowth']} left at the window's end")
+        if state in ("checkpoint", "cold"):
+            at = load["disturbance"]["atSeconds"] - load["rampSeconds"]
+            backlog = opened(run)["backlog"]
+            late = [i for i in range(max(0, int(at)), len(backlog)) if backlog[i] > off_peak]
+            recover = (late[-1] - int(at) + 1) if late else 0
+            print(f"  round {r}: back within the copies-off backlog peak ({off_peak}) {recover} s after the {state}")
+            if recover > RECOVER_LIMIT: problems.append(f"node-copies-{state}-{r}: {recover} s to recover (limit {RECOVER_LIMIT} s)")
+    if state != "off":
+        for m in ("p50Ms", "p99Ms"):
+            rise = 100.0 * (median(state, lambda r: opened(r)[m]) - median("off", lambda r: opened(r)[m])) / median("off", lambda r: opened(r)[m])
+            print(f"  {m} {rise:+.1f} % against the copies off")
+            if rise > P99_LIMIT: problems.append(f"node-copies-{state}: {m} {rise:.1f} % above the copies off (limit {P99_LIMIT:.0f} %)")
+for p in problems: print(f"COPIES GATE: {p}", file=sys.stderr)
+sys.exit(1 if problems else 0)
+PY
+}
+
 pg_statements() { # BENCH_PG_STATEMENTS: the extension in BENCH_DB, where the node's statements run; a refusal keeps the run going
   if ! psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$BENCH_DB" -v ON_ERROR_STOP=1 -tAc "create extension if not exists pg_stat_statements" > /dev/null; then
     echo "BENCH_PG_STATEMENTS: pg_stat_statements could not be created in $BENCH_DB (the error above); the run goes on, its statements unknown" >&2
@@ -296,6 +351,8 @@ for scenario in $BENCH_SCENARIOS; do
       (clickhouse_run) ;;
     feed)
       (feed_run) ;;
+    copies)
+      (copies_run) ;;
     open)
       open_args=(--scenario "$open_scenario" --rate "${BENCH_RATE:-5000}")
       if [[ -n "${BENCH_RAMP:-}" ]]; then open_args+=(--ramp "$BENCH_RAMP"); fi
@@ -307,7 +364,7 @@ for scenario in $BENCH_SCENARIOS; do
       if [[ -n "${BENCH_MAX_IN_FLIGHT:-}" ]]; then open_args+=(--max-in-flight "$BENCH_MAX_IN_FLIGHT"); fi
       run_node "node-open-$open_scenario-r${BENCH_RATE:-5000}${BENCH_RECORDING_LEVEL:+-$BENCH_RECORDING_LEVEL}" "${open_args[@]}" ;;
     *)
-      echo "BENCH_SCENARIOS: unknown scenario '$scenario' (batched, sync, ack, exclusive, worker, at-most-once, cpu, clickhouse, feed, open)" >&2
+      echo "BENCH_SCENARIOS: unknown scenario '$scenario' (batched, sync, ack, exclusive, worker, at-most-once, cpu, clickhouse, feed, copies, open)" >&2
       exit 2 ;;
   esac
 done

@@ -527,10 +527,23 @@ public final class NodeBenchMain {
                 warmedUp += o.warmup() - feedFailed;
             }
             h.settle(warmedUp, failuresAtStart, DRAIN, h.probe(admin));
-            JsonObject window = exclusive(o.scenario()) ? h.exclusive(warmedUp, admin, feed)
-                    : o.open() == null ? h.measure(warmedUp, admin, receipts::get) : h.open(warmedUp, admin, receipts);
+            CopiesLoad.Mode copiesMode = CopiesLoad.fromEnv();
+            if (copiesMode != null && o.open() == null) throw new IllegalArgumentException("BENCH_COPIES needs the open loop: --rate");
+            CopiesLoad copies = copiesMode == null ? null : CopiesLoad.prepare(copiesMode, o, vertx, pool, data.resolve("copies"), repos, COPIES_CORPUS);
+            JsonObject copiesRecord = null;
+            JsonObject window;
+            try {
+                // the copies save from the ramp's start to the window's end
+                if (copies != null) copies.start(o.open().ramp().plus(o.open().window()));
+                window = exclusive(o.scenario()) ? h.exclusive(warmedUp, admin, feed)
+                        : o.open() == null ? h.measure(warmedUp, admin, receipts::get) : h.open(warmedUp, admin, receipts);
+            } finally {
+                // the load started with the ramp: its seconds less the ramp's are the window's
+                if (copies != null) copiesRecord = copies.stop().put("rampSeconds", o.open().ramp().toMillis() / 1000.0);
+            }
             measured = window.put("warmupFailed", warmupFailed)   // settled too: the node stops with nothing in flight
                     .put("cpu", h.cpu(admin));
+            measured.put("copies", copiesRecord);
             measured.put("feed", drain != null);
             if (drain != null) measured.put("feedWaiting", drain.waiting()).put("feedDrainSeconds", drain.await());
         } finally {
@@ -679,6 +692,9 @@ public final class NodeBenchMain {
         }
         return NodeConfig.from(env);
     }
+
+    /** The package a cold fill of the copies reads: the mapping corpus, from the repository's root. */
+    static final Path COPIES_CORPUS = Path.of("mapping/corpus");
 
     /** The keys of the node's feed of message history that the bench passes on from its own environment, when set. */
     static final List<String> FEED_KEYS = List.of("RAIL8_CLICKHOUSE_URL", "RAIL8_CLICKHOUSE_USER", "RAIL8_CLICKHOUSE_PASSWORD", "RAIL8_FEED_TIMEOUT",
