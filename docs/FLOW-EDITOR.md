@@ -356,7 +356,7 @@ preview and markers are local to the open editor. Preparing an input does not ex
   choosing it, or the box at its end, opens the line's properties: General (the adapter, the
   connection, the settings no tab of the adapter's form holds, and the keys no field describes), then
   each other tab of the adapter's form. A problem in those settings marks the line, not the step. The
-  step keeps General and Processing; the flow's own settings keep the rest of the flow. A step added as
+  step keeps General, On error and Processing; the flow's own settings keep the rest of the flow. A step added as
   a `to` opens its line, as the adapter is chosen first. The file keeps its form: the line is drawn from
   the keys the sender and the `to` already hold, and it has no name of its own.
 - **A send that waits, and one that hands over.** A send waits for its receiver and goes on with the
@@ -449,6 +449,24 @@ Every step also has the tab "Step":
   none of them.
 
 A key no field describes keeps its own raw field and its own lines.
+
+A `to` whose adapter offers retry conditions also has the tab "On error", with its `retryOn`:
+
+- The conditions its adapter offers (`GET /admin/components`) are chips, labelled in the UI's language
+  and never by their internal names, in the adapter's order; a chosen condition that takes codes, such
+  as `status`, has a field for them. No chip chosen writes `retryOn: []`, which retries no such fault.
+- A send gets its adapter's default list as it first gets an adapter or an endpoint, in the editor and
+  in the New flow dialog. Choosing another replaces its list with the defaults of the new one's adapter,
+  or removes it when that adapter offers none.
+- A send without `retryOn`, as one written before the list, shows "Earlier rules", with an action that
+  writes its adapter's defaults.
+- The list is judged as the node judges it. One the chips cannot show (not a list, an entry the adapter
+  does not offer or names twice, codes on a condition that takes none) stays in the raw editor of the
+  step's own keys, with its problems; so does every list while the node does not tell the conditions of
+  each adapter the send may use. With a send by prop, the chips are the conditions every one of its
+  adapters offers, and a send by prop with one adapter that offers none has no tab.
+- The step's tile sums the list up in its tooltip: the conditions it retries on, that it retries no
+  fault, or that it retries by the earlier rules.
 
 Every field the UI describes has a label among the UI's texts, in every language: the built-in steps', the "Step"
 tab's, the flow's own settings' and the settings of the platform's own modules' steps. The form shows a field by its label,
