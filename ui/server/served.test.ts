@@ -177,6 +177,27 @@ describe('what it serves', () => {
     expect(target.seen.map((seen) => seen.url)).toEqual(['/admin/me']);
   });
 
+  it('sends the fixed headers as written, and a page policy that runs scripts and sends requests to its own origin alone', () => {
+    expect(FIXED_HEADERS).toEqual({
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'cross-origin-resource-policy': 'same-origin',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+      'cache-control': 'no-store',
+    });
+    const directives = new Map(PAGE_POLICY.split(';').map((part) => part.trim().split(/\s+/)).map(([name, ...sources]) => [name!, sources]));
+    expect(Object.fromEntries(['default-src', 'script-src', 'connect-src', 'frame-ancestors', 'base-uri', 'form-action'].map((name) => [name, directives.get(name)]))).toEqual({
+      'default-src': ["'none'"],
+      'script-src': ["'self'"],
+      'connect-src': ["'self'"],
+      'frame-ancestors': ["'none'"],
+      'base-uri': ["'none'"],
+      'form-action': ["'none'"],
+    });
+    const allowed = ["'self'", 'data:', 'blob:', "'unsafe-inline'"];
+    expect([...directives.values()].flat().filter((source) => !allowed.includes(source) && source !== "'none'")).toEqual([]);
+  });
+
   it("serves a screen's file by its exact path, the page alone with its policy, and never the page for an unknown path", async () => {
     const target = await node();
     const ui = await start(target.origin);
