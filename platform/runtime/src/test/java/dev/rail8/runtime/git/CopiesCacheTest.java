@@ -19,6 +19,7 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.storage.file.FileBasedConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
+import org.eclipse.jgit.util.FS;
 import org.eclipse.jgit.util.SystemReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,13 +28,16 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static dev.rail8.runtime.git.PackageRepositoriesContract.file;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -221,6 +225,20 @@ class CopiesCacheTest {
     }
 
     @Test
+    void aFillThatFindsAFolderAFetchIsStillMakingCreatesNothingInIt() throws Exception {
+        CopiesCache cache = cache();
+        String absent = "0123456789abcdef0123456789abcdef01234567";
+        assertEquals(Reason.NOT_FOUND, assertThrows(GitFailure.class, () -> cache.fill("orders", MAIN, absent)).reason());   // paused
+        Path making = Files.createDirectories(temp.resolve("copies").resolve("orders.git"));
+
+        assertEquals(Reason.NOT_FOUND, assertThrows(GitFailure.class, () -> cache.fill("orders", MAIN, absent)).reason());
+        assertEquals(Reason.NOT_FOUND, assertThrows(GitFailure.class, () -> cache.tree("orders", absent)).reason());
+        try (Stream<Path> files = Files.list(making)) {
+            assertEquals(List.of(), files.toList());
+        }
+    }
+
+    @Test
     void aFailedFetchLeavesNoRepositoryItMade() {
         CopiesCache cache = cache();
 
@@ -272,11 +290,25 @@ class CopiesCacheTest {
     void jgitReadsNoConfigurationOfTheMachineOrOfAUser() throws Exception {
         cache();
 
-        for (var config : List.of(SystemReader.getInstance().getSystemConfig(), SystemReader.getInstance().getUserConfig(),
-                SystemReader.getInstance().getJGitConfig())) {
-            assertNull(((FileBasedConfig) config).getFile(), config.toString());
+        SystemReader reader = SystemReader.getInstance();
+        for (FileBasedConfig config : List.of(reader.openSystemConfig(null, FS.DETECTED), reader.openUserConfig(null, FS.DETECTED),
+                reader.openJGitConfig(null, FS.DETECTED))) {
+            config.load();
+            assertNull(config.getFile(), config.toString());
             assertTrue(config.getSections().isEmpty(), config.toText());
         }
+    }
+
+    @Test
+    void aFileJGitMakesExecutableIsExecutableByItsOwnerOnly() throws Exception {
+        cache();
+        Path file = Files.createFile(temp.resolve("probe"));
+
+        assertTrue(FS.DETECTED.setExecute(file.toFile(), true));
+        Set<PosixFilePermission> executable = EnumSet.of(PosixFilePermission.OWNER_EXECUTE, PosixFilePermission.GROUP_EXECUTE,
+                PosixFilePermission.OTHERS_EXECUTE);
+        executable.retainAll(Files.getPosixFilePermissions(file));
+        assertEquals(EnumSet.of(PosixFilePermission.OWNER_EXECUTE), executable);
     }
 
     @Test
@@ -290,6 +322,10 @@ class CopiesCacheTest {
             cache.fetch("orders", Optional.empty());
             cache.fill("orders", MAIN, commit);
             for (Entry entry : cache.tree("orders", commit)) cache.blob("orders", entry.id());
+            // JGit asks git for the machine's configuration once per file system object: a new one asks again.
+            FS fresh = FS.detect(null);
+            SystemReader.getInstance().openSystemConfig(null, fresh).load();
+            SystemReader.getInstance().openUserConfig(null, fresh).load();
             recording.stop();
             recording.dump(recorded);
         }

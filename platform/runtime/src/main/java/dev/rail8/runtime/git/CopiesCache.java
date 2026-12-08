@@ -7,6 +7,7 @@ import dev.rail8.runtime.secret.SecretStore;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.errors.NoRemoteRepositoryException;
+import org.eclipse.jgit.errors.RepositoryNotFoundException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -73,8 +74,8 @@ import java.util.function.Supplier;
  *       fills and fetches of it wait for it, and a fill that finds the commit after waiting fetches nothing. After a fill that
  *       failed or did not bring the commit, a fill of that repository fails at once, as that fill did, for {@link #PAUSE}; a fetch
  *       that succeeds ends the pause.</li>
- *   <li>The cache holds at most {@code maxBytes}, checked before a fetch receives and while it receives. When a fetch would pass
- *       it, the repository used least recently that no operation is using is deleted first, then the next; a fetch that would still
+ *   <li>The cache holds at most {@code maxBytes}, checked before a fetch receives and while it receives, with what every fetch
+ *       running at the time has received counted. When a fetch would pass it, the repository used least recently that no operation is using is deleted first, then the next; a fetch that would still
  *       pass it stops as {@link Reason#CACHE_FULL}.</li>
  *   <li>The reads answer what the cache holds, below the package's folder ({@code RAIL8_GIT_PATH}) only, and fetch nothing: a
  *       commit or object it lacks is {@link Reason#NOT_FOUND}.</li>
@@ -141,6 +142,12 @@ public final class CopiesCache {
     private final Map<String, InUse> using = new HashMap<>();
     private final Map<String, Instant> lastUsed = new HashMap<>();
     private final Map<String, Paused> paused = new HashMap<>();
+    /** Guards the room every running fetch shares: {@link #stored} and {@link #receiving}. Taken before {@link #state}, never after. */
+    private final ReentrantLock room = new ReentrantLock();
+    /** The bytes of the cache without the packs being received; -1 when they must be measured again. */
+    private long stored = -1;
+    /** The bytes every running fetch has received so far. */
+    private long receiving;
 
     /**
      * @param settings the {@code RAIL8_GIT_*} settings: the base, the package's folder and the timeout
@@ -399,14 +406,20 @@ public final class CopiesCache {
     /** The cached repository {@code name}; one the cache does not hold is {@link Reason#NOT_FOUND} at {@code target}. */
     private Repository existing(String name, String target) throws IOException, GitFailure {
         if (!Files.isDirectory(repositoryDir(name))) throw new GitFailure(Reason.NOT_FOUND, name, target);
-        return new FileRepositoryBuilder().setGitDir(repositoryDir(name).toFile()).setBare().setMustExist(true).build();
+        try {
+            return new FileRepositoryBuilder().setGitDir(repositoryDir(name).toFile()).setBare().setMustExist(true).build();
+        } catch (RepositoryNotFoundException e) {
+            throw new GitFailure(Reason.NOT_FOUND, name, target);
+        }
     }
 
     /** Whether the cache holds the object {@code id} of {@code repository}. */
     private boolean holds(String repository, String id) {
         if (!Files.isDirectory(repositoryDir(repository))) return false;
-        try (Repository cached = openRepository(repository)) {
+        try (Repository cached = new FileRepositoryBuilder().setGitDir(repositoryDir(repository).toFile()).setBare().setMustExist(true).build()) {
             return cached.getObjectDatabase().has(ObjectId.fromString(id));
+        } catch (RepositoryNotFoundException e) {
+            return false;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -455,7 +468,7 @@ public final class CopiesCache {
         }
     }
 
-    /** The bytes of every file in the cache. */
+    /** The bytes of every file in the cache but the packs fetches are receiving. */
     private long size() {
         if (!Files.isDirectory(dir)) return 0;
         long[] bytes = {0};
@@ -463,7 +476,7 @@ public final class CopiesCache {
             Files.walkFileTree(dir, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-                    if (attributes.isRegularFile()) bytes[0] += attributes.size();
+                    if (attributes.isRegularFile() && !file.getFileName().toString().startsWith("incoming_")) bytes[0] += attributes.size();
                     return FileVisitResult.CONTINUE;
                 }
 
@@ -477,6 +490,12 @@ public final class CopiesCache {
             throw new UncheckedIOException(e);
         }
         return bytes[0];
+    }
+
+    /** The bytes of the cache without the packs being received, measured when they are not known; the caller holds {@link #room}. */
+    private long stored() {
+        if (stored < 0) stored = size();
+        return stored;
     }
 
     /** Fetches the branch, or {@code HEAD}'s, into the cache under its name; the caller holds the repository's fetch lock. */
@@ -515,7 +534,11 @@ public final class CopiesCache {
             throw new IllegalStateException("the repository's URI is not one git reads", e);
         } finally {
             deadline.cancel();
-            if (!done && !existed) forget(repository);
+            try {
+                if (!done && !existed) forget(repository);
+            } finally {
+                fetch.end();
+            }
         }
     }
 
@@ -589,7 +612,8 @@ public final class CopiesCache {
         private volatile boolean expired;
         private volatile GuardedHttps https;
         private volatile boolean unreadable;
-        private long used;
+        /** What this fetch has added to {@link #receiving}. */
+        private long counted;
         private boolean full;
         private RuntimeException local;
         private Path incoming;
@@ -620,17 +644,31 @@ public final class CopiesCache {
             if (connections != null) connections.abort();
         }
 
-        /** Before objects are received: the cache's bytes, with room made when it is full. */
+        /** Before objects are received: room for one byte at least, made when the cache is full. */
         void before() throws IOException {
+            room.lock();
             try {
-                used = size();
-                while (used >= maxBytes && evictOne()) used = size();
-                if (used < maxBytes) return;
+                while (stored() + receiving >= maxBytes && evictOne()) stored = -1;
+                if (stored() + receiving < maxBytes) return;
             } catch (RuntimeException e) {
                 local = e;
+            } finally {
+                room.unlock();
             }
             full = true;
             throw new IOException("the copies' git cache is full");
+        }
+
+        /** The fetch ended: what it received is no longer counted as being received, and the cache is measured again. */
+        void end() {
+            room.lock();
+            try {
+                receiving -= counted;
+                counted = 0;
+                stored = -1;
+            } finally {
+                room.unlock();
+            }
         }
 
         /** A failure of this node's own disk while the fetch ran: the caller's to see as it is. */
@@ -638,19 +676,26 @@ public final class CopiesCache {
             if (local != null) throw local;
         }
 
-        /** Whether what the fetch has received would pass the limit, after room was made. */
+        /** Whether what every running fetch has received would pass the limit, after room was made. */
         private boolean over() {
             if (full) return true;
             try {
-                long receiving = Math.max(received, incoming());
-                while (used + receiving > maxBytes) {
-                    if (!evictOne()) {
-                        full = true;
-                        return true;
+                long now = Math.max(received, incoming());
+                room.lock();
+                try {
+                    receiving += now - counted;
+                    counted = now;
+                    while (stored() + receiving > maxBytes) {
+                        if (!evictOne()) {
+                            full = true;
+                            return true;
+                        }
+                        stored = -1;
                     }
-                    used = size() - incoming();
+                    return false;
+                } finally {
+                    room.unlock();
                 }
-                return false;
             } catch (RuntimeException e) {
                 local = e;
                 full = true;

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -26,6 +27,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import static dev.rail8.runtime.git.PackageRepositoriesContract.file;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -192,6 +194,31 @@ class CopiesCacheHttpsTest {
         cache.fill("d", MAIN, d);
         assertFalse(Files.exists(cached("c")), "c is the one used least recently");
         assertEquals(List.of(true, true), List.of(Files.isDirectory(cached("a")), Files.isDirectory(cached("d"))));
+    }
+
+    @Test
+    void twoFetchesOfDifferentRepositoriesTogetherKeepTheLimit() throws Exception {
+        String a = commitRandom("a", 64 << 10);
+        String b = commitRandom("b", 64 << 10);
+        long limit = 100 << 10;   // one of these packages fits, two do not
+        CopiesCache cache = cache(limit, timer);
+        CountDownLatch arrived = server.hold("POST");
+        CompletableFuture<GitFailure> fillingA = later(() -> cache.fill("a", MAIN, a));   // has made room, waits for its pack
+        arrived.await();
+        clock.advance(Duration.ofSeconds(1));
+        cache.fill("b", MAIN, b);
+
+        server.release();
+        assertEquals(null, fillingA.get());
+        assertTrue(Files.isDirectory(cached("a")));
+        assertFalse(Files.exists(cached("b")), "b is the one not in use");
+        assertTrue(bytes(temp.resolve("copies")) <= limit, "the cache holds " + bytes(temp.resolve("copies")) + " bytes");
+    }
+
+    private static long bytes(Path dir) throws IOException {
+        try (Stream<Path> files = Files.walk(dir)) {
+            return files.filter(Files::isRegularFile).mapToLong(file -> file.toFile().length()).sum();
+        }
     }
 
     @Test
