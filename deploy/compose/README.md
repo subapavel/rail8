@@ -2,7 +2,7 @@
 
 A demo stack for GATE checks 1-2 (D-085), not production: the node runs `RAIL8_ENV=dev`. Services: `postgres`, `valkey`
 (persistence off), `sftp-keys` (one-shot: the SFTP host key), `sftp`, `netns` (holds the published ports and the network namespace of the node and the echo), `rail8` (the node), `echo` (the demo's partner),
-`deploy` (one-shot, profile `deploy`: `rail8 deploy rail8 HEAD --check` reads the state the pool records, then `rail8 deploy rail8 HEAD --expect` it), `clickhouse` under the `history` profile (not wired), and `kafka` (KRaft, the optional event-broker add-on) under the
+`deploy` (one-shot, profile `deploy`: `rail8 deploy rail8 HEAD --check` reads the state the pool records, then `rail8 deploy rail8 HEAD --expect` it), `clickhouse` (the copy of message history the node's feed ships to; the node does not wait for it), and `kafka` (KRaft, the optional event-broker add-on) under the
 `kafka` profile, off by default and not wired: a plain `up` does not start it.
 
 ```sh
@@ -20,7 +20,7 @@ docker compose run --rm deploy                         # exits 0 after the demo 
 curl -H "Authorization: Bearer $RAIL8_TOKEN" localhost:8081/admin/packages
 curl -X POST --data-binary @../../examples/demo/fixtures/sample-invoice.xml localhost:8080/http/in   # flow invoice-sync: the reply is the ACK
 curl -X POST --data-binary @../../examples/demo/fixtures/sample-invoice.xml localhost:8080/http/invoice/async   # flow invoice-async: 202 after the durable save
-docker compose --profile history up -d clickhouse      # optional
+curl -s localhost:8081/health | jq .feed                # the feed of message history to ClickHouse: history OK
 docker compose --profile kafka up -d kafka             # optional: the event-broker add-on
 docker compose --profile history --profile kafka down -v   # stop and remove every volume; without the key: RAIL8_SECRETS_KEY=x docker compose ... down -v
 ```

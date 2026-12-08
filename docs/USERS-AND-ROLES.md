@@ -73,7 +73,7 @@ the emergency key may not. It joins this table, and the enum, when it is built.
 
 | Action | Routes | Granted by |
 | --- | --- | --- |
-| `message.read` | `GET /admin/messages` (every form), `/admin/message-status-counts`, `/admin/messages/{id}`, `/admin/messages/{id}/audit`, `/admin/dlq`, `/admin/work/held`, `/admin/work/stopped`, `/admin/work/lost`, `/admin/work/counts` | operator |
+| `message.read` | `GET /admin/messages` (every form), `/admin/message-status-counts`, `/admin/messages/{id}`, `/admin/messages/{id}/audit`, `/admin/dlq`, `/admin/work/held`, `/admin/work/stopped`, `/admin/work/lost`, `/admin/work/counts`, `/admin/feed` | operator |
 | `message.body` | `GET /admin/messages/{id}/steps/{n}/body` | message-bodies |
 | `message.retry` | `POST /admin/dlq/{id}/retry` | operator |
 | `message.cancel` | `POST /admin/dlq/{id}/cancel`, `POST /admin/messages/{id}/cancel` | operator |

@@ -369,8 +369,24 @@ node that holds the body (see part 6).
   node without it warns at start that it keeps the cache in its own memory. Which node receives on an
   input is held in Postgres (part 6), never in Valkey.
 - **S3** is not used: packages are deployed from git.
-- **ClickHouse** is in the compose file but not used by any code. Kafka likewise: a flow asking for a
-  Kafka queue is refused.
+- **ClickHouse** receives a copy of message history, the feed. Postgres stays the record: ClickHouse's
+  content is derived and can be rebuilt from Postgres, and nothing on a message's path waits on it.
+  Each row of `messages` carries the id of the transaction that wrote it, `tx`, a column default.
+  One node at a time ships a stream, under a lease in `feed_streams` timed by the database's clock;
+  each round reads whole transactions below the oldest one still open, at most 20,000 rows and 64 MiB,
+  and sends them in one HTTP insert (Vert.x's HTTP client, no ClickHouse library) under a token
+  ClickHouse deduplicates on, so a range sent again after a crash lands once. A row whose message's
+  arrival row is not yet visible waits up to 60 s; one shipped without it counts in `orphans`. A
+  failed insert retries the same range after a back-off from 1 s doubling to 60 s. Rows from before
+  the feed are shipped once, in key order. The feed keeps the system identifier and timeline it ships
+  from and stops shipping when they change (state `RECOVERING` or `RENUMBERED`). It is on when
+  `RAIL8_CLICKHOUSE_URL` names a server and database (`http://clickhouse:8123/rail8`), with
+  `RAIL8_CLICKHOUSE_USER`, `RAIL8_CLICKHOUSE_PASSWORD` and, for https, `RAIL8_CLICKHOUSE_SSL_ROOT_CERT`;
+  `RAIL8_FEED_INTERVAL` (200 ms), `RAIL8_FEED_TIMEOUT` (30 s) and `RAIL8_FEED_LAG_WARN` (1 min) tune
+  it. It has its own pool of three connections. The node creates the tables in ClickHouse
+  (`message_rows`, and the per-message `message_arrivals` and `message_attempts` its views fill, kept 31
+  days). `/health` shows each stream under `feed` without turning 503; `GET /admin/feed` shows more.
+  Kafka is not used: a flow asking for a Kafka queue is refused.
 
 ### Retention
 
@@ -1733,6 +1749,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/modules` | the loaded modules and plugins, each with its version, api, SHA-256, where it came from and what it brings (part 5) |
 | `GET`, `POST /admin/modules/{module}/{path}` | the admin services of the node's modules (part 5) |
 | `GET /admin/git` | the node's last check of its git credentials: `credentials`, `repository`, `reason` (the formatter's text) and `checkedAt`, each null before the first (part 4) |
+| `GET /admin/feed` | where each stream of the feed of message history to ClickHouse stands: `state` (`OK`, `BEHIND`, `DOWN`, `RECOVERING`, `RENUMBERED`, or `OFF` without ClickHouse), `shipped`, `waiting`, `lagSeconds`, `backfillDone`, `dropped`, `orphans`, `holder`, `shippedAt`, `blockedByPid`, `error`, `errorAt` |
 | `POST /admin/sessions`; `GET /admin/me`, `POST /admin/me/password`, `POST /admin/me/logout` | the login; who the caller is and every action it may do, its own password change, its logout |
 | `GET /admin/users`, `GET /admin/users/{name}`, `POST /admin/users` | the users with their roles, who granted each, their block, live sessions and tokens; a new user |
 | `POST /admin/users/{name}/roles`, `/block`, `/unblock`, `/password-reset`, `/sessions/end` | roles changed by difference, a block, a reset to a first password, the end of every session of a user |
@@ -1803,6 +1820,7 @@ orchestrator mounts secrets:
 | --- | --- | --- |
 | `RAIL8_PG_PASSWORD` | `RAIL8_PG_PASSWORD_FILE` | the Postgres password |
 | `RAIL8_VALKEY_URI` | `RAIL8_VALKEY_URI_FILE` | the Valkey URI, with its user and password |
+| `RAIL8_CLICKHOUSE_PASSWORD` | `RAIL8_CLICKHOUSE_PASSWORD_FILE` | the ClickHouse password of the feed of message history |
 | `RAIL8_ADMIN_TOKEN` | `RAIL8_ADMIN_TOKEN_FILE` | the admin API's token |
 | `RAIL8_GIT_TOKEN` | `RAIL8_GIT_TOKEN_FILE` | the token for the package repositories, imported once as `rail8.git` |
 | `RAIL8_SECRET_<NAME>` | `RAIL8_SECRET_<NAME>_FILE` | the value of `secret://<name>`, imported once |
@@ -1821,8 +1839,7 @@ orchestrator mounts secrets:
   reads the file forms of these variables, `RAIL8_GIT_TOKEN_FILE` among them.
 - A secret whose variable itself ends in `_FILE`, such as `secret://db-file`, is given as a file only:
   `RAIL8_SECRET_DB_FILE_FILE`. `RAIL8_SECRET_FILE` alone is the variable of `secret://file`.
-- The node reads no S3 or ClickHouse credentials today; a secret variable added later has the file
-  form too.
+- The node reads no S3 credentials today; a secret variable added later has the file form too.
 
 ### Running it
 

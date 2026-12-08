@@ -242,7 +242,7 @@ check_stack() {
   [ "$(git rev-parse --is-shallow-repository)" = false ] || cannot "this checkout is shallow: git fetch --unshallow origin"
   build_node
   cd deploy/compose
-  local key password start reply
+  local key password start reply id rows feed
   key=$("$root"/bin/rail8 key new)
   mask "$key"
   export RAIL8_ADMIN_TOKEN=$key
@@ -257,9 +257,10 @@ check_stack() {
   done
   echo "seconds from up to /health green: $(( $(date +%s) - start ))"
   # the administrator and the deploy account, made through the admin API with the key, the deploy account a connection and
-  # secret administrator too, which the environment's script needs; the administrator's password is not kept
+  # secret administrator too, which the environment's script needs, and an operator, which reads the feed; the administrator's
+  # password is not kept
   password=$("$root"/bin/rail8 bootstrap --admin ci-admin --deploy-account ci-deploy --token-file "$tmp/deploy-token" \
-    --role connection-administrator --role secret-administrator)
+    --role connection-administrator --role secret-administrator --role operator)
   mask "$password"
   RAIL8_TOKEN=$(cat "$tmp/deploy-token")
   mask "$RAIL8_TOKEN"
@@ -271,6 +272,22 @@ check_stack() {
   reply=$(curl -sf -X POST --data-binary @"$root"/examples/demo/fixtures/sample-invoice.xml -H 'Content-Type: application/xml' localhost:8080/http/in)
   echo "$reply"
   echo "$reply" | grep -q '<PartnerInvoice number="4711" currency="CZK"'
+  # the feed copies message history to ClickHouse: the rows of an invoice saved through the async endpoint, whose 202 names the
+  # message, are there within 30 s, and the stream history reads OK
+  id=$(curl -sf -o /dev/null -D - -X POST --data-binary @"$root"/examples/demo/fixtures/sample-invoice.xml -H 'Content-Type: application/xml' \
+    localhost:8080/http/invoice/async | tr -d '\r' | sed -n 's/^x-message-id: *//Ip')
+  [ -n "$id" ] || { echo "::error::the async invoice's answer names no x-message-id"; exit 1; }
+  start=$(date +%s)
+  until rows=$(docker compose exec -T clickhouse clickhouse-client --user rail8 --password "${RAIL8_CLICKHOUSE_PASSWORD:-rail8}" \
+      --param_id="$id" --query 'select count() from rail8.message_rows where id = {id:String}' 2> /dev/null) && [ "${rows:-0}" -ge 1 ]; do
+    if [ $(( $(date +%s) - start )) -ge 30 ]; then echo "::error::no row of message $id in ClickHouse within 30 s"; exit 1; fi
+    sleep 1
+  done
+  echo "rows of message $id in ClickHouse after $(( $(date +%s) - start )) s: $rows"
+  feed=$(curl -sf -H "Authorization: Bearer $RAIL8_TOKEN" localhost:8081/admin/feed)
+  echo "$feed"
+  echo "$feed" | jq -e '.items[] | select(.stream == "history") | .state == "OK"' > /dev/null \
+    || { echo "::error::the feed's stream history is not OK"; exit 1; }
 }
 
 show_ui_log() { if [ "$1" != 0 ]; then tail -100 "$tmp/ui.log" 2> /dev/null || true; fi; }
