@@ -1,4 +1,5 @@
 {
+  "frame.about": "Nápověda: {name}",
   "frame.access.denied": "Pro tento účet není povoleno",
   "frame.access.firstPassword": "Nejprve změňte první heslo",
   "frame.access.role": "Vyžaduje roli {roles}",

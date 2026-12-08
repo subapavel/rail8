@@ -1,5 +1,6 @@
 import { Alert, Button, Flex, Form, Input, Typography } from 'antd';
 import { useId, useState } from 'react';
+import { helpTip } from '../HelpTip';
 import { useText } from '../language';
 import { ActionIcon } from '../rows';
 import { MountedModal } from '../MountedModal';
@@ -90,7 +91,6 @@ export function GetPackageDialog({ api, onPackage, onCloned, onClose }: GetPacka
       ]}
     >
       <Flex vertical gap="middle">
-        <Typography.Text>{t('packages.get.intro')}</Typography.Text>
         {shown.kind === 'refused' && (
           <Alert
             type="error"
@@ -117,9 +117,10 @@ export function GetPackageDialog({ api, onPackage, onCloned, onClose }: GetPacka
             required
             style={{ marginBottom: 0 }}
             validateStatus={source !== null && 'error' in source ? 'error' : undefined}
+            tooltip={helpTip(texts, t('packages.get.address'), t('packages.get.address.help'))}
             help={
               source === null
-                ? t('packages.get.address.help')
+                ? undefined
                 : 'error' in source
                   ? refusedIn(texts, source)
                   : t('packages.get.into', { folder: source.repository })
@@ -127,6 +128,7 @@ export function GetPackageDialog({ api, onPackage, onCloned, onClose }: GetPacka
           >
             <Input
               id={addressId}
+              aria-label={t('packages.get.address')}
               autoFocus
               disabled={getting}
               spellCheck={false}

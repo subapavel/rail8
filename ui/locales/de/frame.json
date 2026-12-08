@@ -1,4 +1,5 @@
 {
+  "frame.about": "Über {name}",
   "frame.access.denied": "Für dieses Konto nicht erlaubt",
   "frame.access.firstPassword": "Zuerst das Erstpasswort ändern",
   "frame.access.role": "Erfordert die Rolle {roles}",

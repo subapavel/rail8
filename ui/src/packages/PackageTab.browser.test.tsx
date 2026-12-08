@@ -11,6 +11,7 @@ import { AUTHOR, fakeStateOf, type Seed } from './contract/seed';
 import type { PackagesApi } from './api';
 import { fakeLock, fakePackagesApi, lockText, tagOf, type FakeLock } from './fake';
 import { packagesScreen } from './screen';
+import { helpOf } from '../help-test';
 import { opened } from '../motion-test';
 
 const NOW = new Date('2026-11-23T10:00:00Z');
@@ -234,7 +235,6 @@ describe('the tab of a package', () => {
     });
 
     await expect.element(page.getByRole('tab', { name: 'Changes (6)' })).toBeVisible();
-    await expect.element(page.getByText('Uncommitted changes are never deployed.')).toBeVisible();
     await expect.element(changeRow('notes.txt')).toMatchTextContent('notes.txtOtherModified');
     await expect.element(changeRow('first.txt')).toMatchTextContent('Deleted');
     await expect.element(changeRow('new.txt')).toMatchTextContent('Added');
@@ -1143,7 +1143,7 @@ describe('where a package is used', () => {
     });
     await page.getByRole('tab', { name: 'Used by (2)' }).click();
 
-    await expect.element(page.getByText('Packages this node runs that pin this one')).toBeVisible();
+    await expect.element(await helpOf('About Used by', 'Packages this node runs that pin this one')).toBeVisible();
     const second = ids.get('orders/second')!.slice(0, 7);
     const first = ids.get('orders/first')!.slice(0, 7);
     await expect.element(usedRow('billing')).toMatchTextContent('billing1.0.01.0.0second22 days agoSame as runningBehind 1');

@@ -2,6 +2,7 @@ import { ProCard, ProTable } from '@ant-design/pro-components';
 import { Alert, App, Button, Descriptions, Flex, Table, Typography } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { EmptyList } from '../EmptyList';
+import { HelpIcon } from '../HelpTip';
 import { instant, instantInTwo, useText } from '../language';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
@@ -156,7 +157,15 @@ export function SecretList({ api }: { api: SecretsApi }) {
             },
           ]}
         />
-        <ProCard title={<h2>{t('secrets.missing')}</h2>} headerBordered extra={<Typography.Text type="secondary">{t('secrets.missing.note')}</Typography.Text>}>
+        <ProCard
+          title={
+            <Flex align="center">
+              <h2>{t('secrets.missing')}</h2>
+              <HelpIcon name={t('secrets.missing')} help={t('secrets.missing.note')} />
+            </Flex>
+          }
+          headerBordered
+        >
           <Table<MissingSecret>
             aria-label={t('secrets.missing')}
             rowKey="name"
@@ -194,7 +203,7 @@ export function SecretList({ api }: { api: SecretsApi }) {
   }
 
   return (
-    <Page title={t('secrets.screen')} content={t('secrets.content')}>
+    <Page title={t('secrets.screen')}>
       {body}
       {dialog?.kind === 'create' && (
         <SecretDialog

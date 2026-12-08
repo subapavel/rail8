@@ -1,5 +1,6 @@
 import { Alert, Button, Flex, Form, Input, Radio, theme, Typography } from 'antd';
 import { useState } from 'react';
+import { helpTip } from '../HelpTip';
 import { useText } from '../language';
 import { MountedModal } from '../MountedModal';
 import { refusalOf } from '../refusal';
@@ -121,24 +122,25 @@ export function SecretDialog({ api, name: given, kinds = KINDS, overwrite = fals
             }
           />
         )}
-        <Typography.Text type="secondary">{t(overwrite ? 'secrets.overwrite.hint' : 'secrets.new.hint')}</Typography.Text>
+        {overwrite && <Typography.Text type="secondary">{t('secrets.overwrite.hint')}</Typography.Text>}
         <Form layout="vertical" requiredMark autoComplete="off">
           {given === undefined ? (
             <Form.Item
               label={t('secrets.name')}
               htmlFor={id('name')}
               required
+              tooltip={helpTip(texts, t('secrets.name'), t('secrets.name.help', { max: NAME_MAX }))}
               validateStatus={marked('name') ?? (name === '' || nameValid ? undefined : 'error')}
-              help={t('secrets.name.help', { max: NAME_MAX })}
+              help={name === '' || nameValid ? undefined : t('secrets.name.help', { max: NAME_MAX })}
             >
-              <Input id={id('name')} value={name} autoComplete="off" spellCheck={false} onChange={(event) => setName(event.target.value)} />
+              <Input id={id('name')} aria-label={t('secrets.name')} value={name} autoComplete="off" spellCheck={false} onChange={(event) => setName(event.target.value)} />
             </Form.Item>
           ) : (
             <Form.Item label={t('secrets.name')}>
               <Typography.Text>{given}</Typography.Text>
             </Form.Item>
           )}
-          <Form.Item label={t('secrets.kind')}>
+          <Form.Item label={t('secrets.kind')} tooltip={overwrite ? undefined : helpTip(texts, t('secrets.kind'), t('secrets.new.hint'))}>
             {kinds.length > 1 ? (
               <Radio.Group
                 aria-label={t('secrets.kind')}
@@ -165,9 +167,16 @@ export function SecretDialog({ api, name: given, kinds = KINDS, overwrite = fals
           )}
           {kind === 'key-pair' && (
             <>
-              <Form.Item label={t('secrets.privateKey')} htmlFor={id('privateKey')} required validateStatus={marked('privateKey')} help={t('secrets.privateKey.help')}>
+              <Form.Item
+                label={t('secrets.privateKey')}
+                htmlFor={id('privateKey')}
+                required
+                tooltip={helpTip(texts, t('secrets.privateKey'), t('secrets.privateKey.help'))}
+                validateStatus={marked('privateKey')}
+              >
                 <Input.TextArea
                   id={id('privateKey')}
+                  aria-label={t('secrets.privateKey')}
                   value={typed.privateKey}
                   onChange={set('privateKey')}
                   autoComplete="off"
@@ -176,9 +185,15 @@ export function SecretDialog({ api, name: given, kinds = KINDS, overwrite = fals
                   style={{ fontFamily: token.fontFamilyCode }}
                 />
               </Form.Item>
-              <Form.Item label={t('secrets.certificates')} htmlFor={id('certificates')} validateStatus={marked('certificates')} help={t('secrets.certificates.help')}>
+              <Form.Item
+                label={t('secrets.certificates')}
+                htmlFor={id('certificates')}
+                tooltip={helpTip(texts, t('secrets.certificates'), t('secrets.certificates.help'))}
+                validateStatus={marked('certificates')}
+              >
                 <Input.TextArea
                   id={id('certificates')}
+                  aria-label={t('secrets.certificates')}
                   value={typed.certificates}
                   onChange={set('certificates')}
                   autoComplete="off"

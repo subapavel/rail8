@@ -89,6 +89,15 @@ const hoverEnd = (locate) =>
     },
     { resting: true },
   );
+/** Rests the pointer on the help icon named `name`, such as "About Host", and waits for its help text. */
+const help = (name) =>
+  Object.assign(
+    async (page) => {
+      await page.getByRole('img', { name, exact: true }).hover();
+      await page.getByRole('tooltip').waitFor();
+    },
+    { resting: true },
+  );
 /** Presses `action` in the row of the user `name` on the Users screen. */
 const row = (name, action) => (page) =>
   shown(page).getByRole('table', { name: 'Users' }).getByRole('row').filter({ hasText: name }).first().getByRole('button', { name: action, exact: true }).click();
@@ -256,6 +265,15 @@ const SCENES = {
   'my-tokens-empty': [emptyAs('admin'), menu('My tokens')],
   'my-tokens-empty-cs': [emptyAs('admin'), menu('My tokens'), speak('Čeština')],
   'my-tokens-new': [visit('admin'), menu('My tokens'), press('New token'), fill('Name', 'build-server'), fill('The password you log in with', 'alice password')],
+  'my-tokens-new-cs': [visit('admin'), menu('My tokens'), speak('Čeština'), press('Nový token'), fill('Jméno', 'build-server'), fill('Heslo, kterým se přihlašujete', 'alice password')],
+  'my-tokens-new-help-cs': [
+    visit('admin'),
+    menu('My tokens'),
+    speak('Čeština'),
+    press('Nový token'),
+    fill('Jméno', 'build-server'),
+    help('Nápověda: Heslo, kterým se přihlašujete'),
+  ],
   'my-tokens-issued': [visit('admin'), menu('My tokens'), press('New token'), fill('Name', 'build-server'), fill('The password you log in with', 'alice password'), press('Issue')],
   'my-tokens-wrong-password': [visit('admin'), menu('My tokens'), press('New token'), fill('Name', 'build-server'), fill('The password you log in with', 'not it'), press('Issue')],
   tokens: [visit('admin'), menu('Tokens')],
@@ -272,6 +290,8 @@ const SCENES = {
   'endpoint-sftp-in': endpointOf('invoice-files'),
   'endpoint-sftp-in-polling': [...endpointOf('invoice-files'), tab('Polling')],
   'endpoint-http-out-cs': [...endpointOf('erp-out'), speak('Čeština')],
+  'endpoint-sftp-in-help': [...endpointOf('invoice-files'), help('About Host')],
+  'endpoint-sftp-in-help-cs': [...endpointOf('invoice-files'), speak('Čeština'), help('Nápověda: Hostitel')],
   'endpoint-sftp-in-cs': [...endpointOf('invoice-files'), speak('Čeština')],
   'endpoint-sftp-in-polling-cs': [...endpointOf('invoice-files'), tab('Polling'), speak('Čeština')],
   'endpoint-problems': [unfinished, ...endpointOf('invoice-files'), tab('Polling')],

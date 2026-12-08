@@ -1,5 +1,6 @@
 import { ProCard, ProTable } from '@ant-design/pro-components';
 import { Alert, Empty, Flex, Tooltip, Typography } from 'antd';
+import { HelpIcon } from '../HelpTip';
 import { useText, type Texts } from '../language';
 import { StateTag } from '../rows';
 import type { Consumer, PinRelation, UsedBy } from './api';
@@ -103,9 +104,13 @@ export function UsedByCard({ usedBy, now }: { usedBy: UsedBy; now: Date }) {
   }
   return (
     <ProCard
-      title={<h2>{t('packages.usedBy')}</h2>}
+      title={
+        <Flex align="center">
+          <h2>{t('packages.usedBy')}</h2>
+          {usedBy.node === 'answered' && <HelpIcon name={t('packages.usedBy')} help={t('packages.usedBy.extra')} />}
+        </Flex>
+      }
       headerBordered
-      extra={usedBy.node === 'answered' && <Typography.Text type="secondary">{t('packages.usedBy.extra')}</Typography.Text>}
     >
       {content}
     </ProCard>

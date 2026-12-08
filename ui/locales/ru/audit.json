@@ -34,7 +34,6 @@
   "audit.action.work.release": "Освобождение задержанной работы",
   "audit.anyAction": "Любое действие",
   "audit.anyUser": "Любой пользователь",
-  "audit.content": "Кто что сделал в инсталляции, сначала новые. «Выгрузить CSV» сохраняет все строки, которые оставляют фильтры.",
   "audit.detail": "Подробности",
   "audit.detail.allowed": "Разрешено.",
   "audit.detail.allowedTo": "Разрешено: {action}.",

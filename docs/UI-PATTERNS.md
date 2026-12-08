@@ -136,6 +136,17 @@ needs every pixel. Their toolbar and panes are their own.
 - Headings take the font of the card's title: `workspace.css` resets their margin and size.
 - A card on a page has 10 px corners and is raised off the page by a soft shadow.
 
+## Forms
+
+- A field's help text stands behind a question mark icon beside its label: `helpTip` of `ui/src/HelpTip.tsx` as the
+  `Form.Item`'s `tooltip`. Tab reaches the icon, its text shows on hover and on focus, and a screen reader hears it as
+  "About" the field's label. A heading's help, such as a card's, is `HelpIcon` after it, in the same way.
+- Under a field shows only what is wrong with it, in words.
+- A choice is a choice: a `Segmented` of up to three options, else a `Select`; never a text with an explanation of what
+  to type.
+- A dialog has no sentence of what it does above its fields. A warning before an action that cannot be undone stays
+  in the dialog, in words.
+
 ## Tables
 
 - `size="small"`; the header is sunken, no line parts the columns, digits are of equal width, and a row shows its

@@ -7,6 +7,7 @@ import { Shell } from '../Shell';
 import type { LiveToken, TokensApi, User } from './api';
 import { fakeTokensApi, type FakeUsers } from './fake';
 import { myTokensScreen, tokensScreen } from './screen';
+import { helpOf } from '../help-test';
 import { opened } from '../motion-test';
 
 const NOW = new Date('2026-11-24T10:00:00Z');
@@ -97,21 +98,24 @@ const revoke = async (table: string, text: string, question: string) => {
 };
 
 describe('the My tokens screen', () => {
-  test("lists the caller's own live tokens, never another user's, with the ceiling", async () => {
+  test("lists the caller's own live tokens, never another user's, and a new one lives at most the ceiling", async () => {
     render('my-tokens', { ...seed(), maxDays: 120 });
     await expect.element(page.getByRole('heading', { level: 1, name: 'My tokens' })).toBeVisible();
-    await expect.element(page.getByText(/The tokens of alice for the command line.*A token lives at most 120 days\./)).toBeVisible();
     await expect.element(rowIn('Your tokens', 'laptop')).toMatchTextContent(/laptop.*Nov 1, 2026, 10:00 UTC by alice.*Jan 30, 2027, 10:00 UTC.*Nov 24, 2026, 08:00 UTC/);
     expect(page.getByRole('table', { name: 'Your tokens' }).element().textContent).not.toContain('aaaa000000000001');
     expect(rowIn('Your tokens', 'cli').query()).toBeNull();
+    await button('New token').click();
+    await opened(dialog().getByLabelText('Valid for'));
+    await expect.element(await helpOf('About Valid for', /^1 to 120 days/)).toBeVisible();
   });
 
   test('issues a token with the password asked again, and shows it only once', async () => {
     const state = render('my-tokens');
     await button('New token').click();
     await expect.element(dialog().getByLabelText('Valid for')).toHaveValue('90');
+    await opened(dialog().getByLabelText('Valid for'));
     await expect
-      .element(dialog().getByText('It confirms that it is you: the token outlives your session. The token itself is made by Rail8 and shown once after Issue.'))
+      .element(await helpOf('About The password you log in with', 'It confirms that it is you: the token outlives your session. The token itself is made by Rail8 and shown once after Issue.'))
       .toBeVisible();
     await dialog().getByLabelText('Name').fill('Build');
     await dialog().getByLabelText('The password you log in with').fill(PASSWORD);

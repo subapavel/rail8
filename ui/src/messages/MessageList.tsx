@@ -377,7 +377,7 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: Messa
 
   const shown = result.kind === 'shown' ? result.shown : null;
   return (
-    <Page title={t('messages.screen.title')} content={t('messages.screen.description')}>
+    <Page title={t('messages.screen.title')}>
       <OpenMessage.Provider value={onOpen}>
         <Flex vertical gap="large">
           {flows.kind === 'failed' && <Alert showIcon type="error" title={t('messages.flows.unread')} description={flows.message} />}

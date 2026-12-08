@@ -11,6 +11,7 @@ import { filesScreen } from './fake/files';
 import { endpointTab } from './screen';
 import { HTTP_FORMS, SFTP_FORMS } from './fake/forms';
 import type { ComponentForms } from './settings';
+import { helpOf } from '../help-test';
 import { opened } from '../motion-test';
 
 const drop: ComponentForms = {
@@ -145,7 +146,7 @@ afterEach(() => {
   working = undefined;
 });
 
-const field = (name: string) => page.getByLabelText(name, { exact: false });
+const field = (name: string) => page.getByLabelText(name, { exact: true });
 const text = (shown: string) => page.getByText(shown, { exact: false });
 const button = (name: string) => page.getByRole('button', { name, exact: true });
 const settingsTab = (name: string) => page.getByRole('tab', { name, exact: true });
@@ -186,8 +187,8 @@ describe('Endpoints', () => {
     await page.getByRole('tab', { name: 'Files', exact: true }).click();
     await button('outbox').click();
     const panel = page.getByRole('tabpanel', { name: 'outbox' });
-    await expect.element(panel.getByLabelText('Host', { exact: false })).toHaveValue('partner');
-    await expect.element(panel.getByLabelText('URL', { exact: false })).toBeVisible();
+    await expect.element(panel.getByLabelText('Host', { exact: true })).toHaveValue('partner');
+    await expect.element(panel.getByLabelText('URL', { exact: true })).toBeVisible();
   });
 
   test('offers no Edit when the working folder is read-only', async () => {
@@ -349,7 +350,7 @@ describe('Endpoints', () => {
     await expect.element(connection.getByRole('textbox', { name: 'Timeout (ms)' })).toBeVisible();
     expect(connection.getByText('timeoutMs', { exact: true }).elements()).toHaveLength(0);
     await expect.element(connection.getByRole('textbox', { name: 'Largest reply' })).toBeVisible();
-    await expect.element(connection.getByText('The largest reply body taken, in bytes.')).toBeVisible();
+    await expect.element(await helpOf('About Largest reply', 'The largest reply body taken, in bytes.')).toBeVisible();
     await expect.element(flow.getByRole('textbox', { name: 'Path' })).toHaveValue('/orders');
     await expect.element(flow.getByRole('textbox', { name: 'Address' })).not.toBeInTheDocument();
     await expect.element(flow.getByRole('textbox', { name: 'URL' })).not.toBeInTheDocument();
@@ -541,12 +542,13 @@ describe("an adapter's form in Czech", () => {
     for (const name of ['Obecné', 'Dotazování', 'Retry', 'Záznam', 'Zabezpečení']) await expect.element(settingsTab(name)).toBeVisible();
     await expect.element(field('Hostitel')).toHaveValue('files.example');
     await expect.element(page.getByRole('group', { name: 'Koncový bod' }).getByText('Soubory přes SFTP', { exact: true })).toBeVisible();
-    await expect.element(text('Název nebo adresa serveru.')).toBeVisible();
+    await expect.element(await helpOf('Nápověda: Hostitel', 'Název nebo adresa serveru.')).toBeVisible();
     await expect.element(field('Port')).toHaveAttribute('placeholder', 'Výchozí: 22');
-    await expect.element(text("The server's port.")).toBeVisible();
+    await expect.element(await helpOf('Nápověda: Port', "The server's port.")).toBeVisible();
     await settingsTab('Dotazování').click();
-    await expect.element(field('Po úspěchu')).toHaveValue('Přesunout');
-    await expect.element(text('What becomes of a file once it is taken in.')).toBeVisible();
+    // read-only, a choice is a select that does not open, showing the chosen option
+    await expect.poll(() => field('Po úspěchu').element().closest('.ant-select')?.textContent).toBe('Přesunout');
+    await expect.element(await helpOf('Nápověda: Po úspěchu', 'What becomes of a file once it is taken in.')).toBeVisible();
     expect(texts.mock.calls).toEqual([
       ['sftp', 'cs'],
       ['rail8', 'cs'],
@@ -579,7 +581,7 @@ describe("an adapter's form in Czech", () => {
     await expect.element(settingsTab('General')).toBeVisible();
     await expect.element(settingsTab('Polling')).toBeVisible();
     await expect.element(field('Host')).toHaveValue('files.example');
-    await expect.element(text("The server's name or address.")).toBeVisible();
+    await expect.element(await helpOf('About Host', "The server's name or address.")).toBeVisible();
   });
 
   test('shows every text of the adapter in English when the node has none in Czech, or they cannot be had', async () => {
@@ -588,7 +590,7 @@ describe("an adapter's form in Czech", () => {
       for (const name of ['General', 'Polling', 'Retry', 'Recording', 'Security']) await expect.element(settingsTab(name)).toBeVisible();
       await expect.element(field('Host')).toHaveValue('files.example');
       await expect.element(field('Port')).toHaveAttribute('placeholder', 'Výchozí: 22');
-      await expect.element(text("The server's name or address.")).toBeVisible();
+      await expect.element(await helpOf('Nápověda: Host', "The server's name or address.")).toBeVisible();
       root?.unmount();
       host?.remove();
     }
@@ -598,7 +600,7 @@ describe("an adapter's form in Czech", () => {
     const texts = textsOf({ sftp: { 'sftp.field.host.label': 'Hostitel {n}', 'sftp.field.host.help': 'Pozor: <b>tučně</b> a <i>' } });
     await openInCzech(fakeApi([partner], { texts }));
     await expect.element(field('Host')).toHaveValue('files.example');
-    await expect.element(page.getByText('Pozor: <b>tučně</b> a <i>', { exact: true })).toBeVisible();
+    await expect.element(await helpOf('Nápověda: Host', 'Pozor: <b>tučně</b> a <i>')).toBeVisible();
   });
 
   test("an adapter named like a module of the UI takes none of the UI's texts", async () => {
@@ -613,6 +615,6 @@ describe("an adapter's form in Czech", () => {
     await openInCzech(fakeApi([own], { texts, components: vi.fn(async () => ({ ...components, items: [{ scheme: 'endpoints', httpPrefix: null, settings: named }] })) }), 'own');
     await expect.element(settingsTab('Obecné')).toBeVisible();
     await expect.element(field('Reply limit')).toBeVisible();
-    await expect.element(text('How big a reply may be.')).toBeVisible();
+    await expect.element(await helpOf('Nápověda: Reply limit', 'How big a reply may be.')).toBeVisible();
   });
 });

@@ -34,7 +34,6 @@
   "audit.action.work.release": "Uvolnění zadržené práce",
   "audit.anyAction": "Jakákoli akce",
   "audit.anyUser": "Jakýkoli uživatel",
-  "audit.content": "Kdo co v instalaci udělal, od nejnovějšího. Export CSV uloží každý řádek, který filtry ponechají.",
   "audit.detail": "Podrobnosti",
   "audit.detail.allowed": "Povoleno.",
   "audit.detail.allowedTo": "Povoleno: {action}.",
