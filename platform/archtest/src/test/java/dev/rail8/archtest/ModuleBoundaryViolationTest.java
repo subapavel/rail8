@@ -115,6 +115,14 @@ class ModuleBoundaryViolationTest {
     @Test void aRuntimeClassOutsideTheNodeAndTheAdminServerNamingTheFeedIsCaught() {
         assertFails(Rules.ONLY_THE_NODE_AND_THE_ADMIN_SERVER_NAME_THE_FEED, "RuntimeCallsTheFeed");
     }
+    @Test void aClassOutsideTheCopiesNamingTheirCacheIsCaught() {
+        assertFails(Rules.ONLY_THE_COPIES_NAME_THEIR_CACHE, "RuntimeNamesTheCopiesCache");
+    }
+    @Test void theCopiesCacheNamingTheMessagePathOrTheDeploysCacheIsCaught() {
+        ArchRule rule = Rules.namesNothingOfTheMessagePath(dev.rail8.runtime.violation.CopiesCacheNamesTheMessagePath.class.getName());
+        assertFails(rule, "dev.rail8.api.Envelope");
+        assertFails(rule, Rules.DEPLOY_CACHE);
+    }
     @Test void coreUsingJGitIsCaught() { assertFails(Rules.ONLY_RUNTIME_TOUCHES_JGIT, "CoreUsesJGit"); }
     @Test void cliUsingJGitIsCaught() { assertFails(Rules.ONLY_RUNTIME_TOUCHES_JGIT, "CliUsesJGit"); }
     @Test void runtimeUsingJGitIsAllowed() {

@@ -16,6 +16,7 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static com.tngtech.archunit.base.DescribedPredicate.describe;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
@@ -251,6 +252,44 @@ final class Rules {
             .should().dependOnClassesThat().resideInAPackage(FEED)
             .because("the feed runs beside a message's path, on its own threads and pool: the node starts and stops it and the admin "
                     + "server reads its status, and nothing a message passes through calls it, so no message waits on ClickHouse");
+
+    /** The copies' object cache: what the package repositories have, for the working copies alone. */
+    static final String COPIES_CACHE = "dev.rail8.runtime.git.CopiesCache";
+
+    /** The working copies, kept behind the admin API. */
+    static final String COPIES = "dev.rail8.runtime.copies..";
+
+    /** The deploy's git cache, whose objects the copies never read. */
+    static final String DEPLOY_CACHE = "dev.rail8.runtime.git.GitCache";
+
+    /** A class's name, and the names of the classes nested in it, as a pattern. */
+    private static String withNested(String className) {
+        return Pattern.quote(className) + "(\\$.*)?";
+    }
+
+    static final ArchRule ONLY_THE_COPIES_NAME_THEIR_CACHE = noClasses().that().resideInAPackage("dev.rail8..")
+            .and().resideOutsideOfPackage(COPIES)
+            .and().haveNameNotMatching(withNested(COPIES_CACHE))
+            .should().dependOnClassesThat().haveNameMatching(withNested(COPIES_CACHE))
+            .because("the copies' cache sits beside a message's path, as the copies do: no class a message passes through, and no "
+                    + "deploy, reaches it");
+
+    /**
+     * The class {@code className}, and the classes nested in it, name only the JDK, JGit, the node's timer, a secret's value and
+     * the secret store's read of it, and the git package's own classes other than the deploy's cache.
+     */
+    static ArchRule namesNothingOfTheMessagePath(String className) {
+        DescribedPredicate<JavaClass> git = describe("dev.rail8.runtime.git but " + DEPLOY_CACHE,
+                c -> c.getPackageName().equals("dev.rail8.runtime.git") && !c.getName().matches(withNested(DEPLOY_CACHE)));
+        DescribedPredicate<JavaClass> named = describe("the timer, a secret and the secret store's read", c -> c.getName().matches(
+                withNested("dev.rail8.api.Timer") + "|" + withNested("dev.rail8.api.Secret") + "|" + withNested("dev.rail8.runtime.secret.SecretStore")));
+        return classes().that().haveNameMatching(withNested(className))
+                .should().onlyDependOnClassesThat(JDK.or(resideInAPackage(JGIT)).or(git).or(named))
+                .because("the copies' cache reads nothing of a node's message work and no object of the deploy's cache")
+                .allowEmptyShould(false);
+    }
+
+    static final ArchRule THE_COPIES_CACHE_NAMES_NOTHING_OF_THE_MESSAGE_PATH = namesNothingOfTheMessagePath(COPIES_CACHE);
 
     static final ArchRule NO_CYCLES = slices().matching("dev.rail8.(*)..").should().beFreeOfCycles()
             .because("a cycle between modules would break the dependency direction");
