@@ -49,7 +49,7 @@ services:
     environment:
       RAIL8_ENV: dev
       RAIL8_NODE_ID: quickstart
-      # the installation's name, a name the operator gives: the node does not start without it
+      # the installation's name, a name the operator gives: a node requires it
       RAIL8_INSTALLATION: quickstart
       # the body journal's master key, generated once into <data dir>/journal/MASTER beside the data it protects: a dev stack of
       # one node only; the node logs a WARNING about it at every start (D-106). Any other node takes RAIL8_JOURNAL_KEY_FILE

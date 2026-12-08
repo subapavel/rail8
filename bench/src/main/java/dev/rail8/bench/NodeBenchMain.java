@@ -664,7 +664,7 @@ public final class NodeBenchMain {
      * items).
      */
     private static NodeConfig nodeConfig(Options o, Path data, Path repos, int echo, int in) {
-        Map<String, String> env = new HashMap<>(Map.ofEntries(Map.entry("RAIL8_ENV", "dev"), Map.entry("RAIL8_NODE_ID", "node-bench"),
+        Map<String, String> env = new HashMap<>(Map.ofEntries(Map.entry("RAIL8_ENV", "dev"), Map.entry("RAIL8_NODE_ID", "node-bench"), Map.entry("RAIL8_INSTALLATION", "bench"),
                 Map.entry("RAIL8_JOURNAL_KEY", JOURNAL_KEY), Map.entry("RAIL8_SECRETS_KEY", SECRETS_KEY), Map.entry("RAIL8_GIT_BASE", gitBase(repos)),
                 Map.entry("RAIL8_ADMIN_PORT", "0"), Map.entry("RAIL8_PEER_PORT", "0"), Map.entry("RAIL8_HTTP_PORT", String.valueOf(in)),
                 Map.entry("RAIL8_DATA_DIR", data.toString()),
