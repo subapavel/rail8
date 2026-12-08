@@ -298,6 +298,20 @@ describe("a step's properties", () => {
     await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toHaveTextContent('Remove');
     await expect.element(rows.nth(2).getByRole('button', { name: 'Move up', exact: true })).toHaveTextContent('Move up');
   });
+
+  test('offer Remove on the only row of a table too, disabled, and say why', async () => {
+    stepPanel(v1('  - type: route\n    id: a00009\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n    otherwise: y\n'), 'Route');
+    const remove = page.getByRole('table', { name: 'Rules' }).getByRole('row').nth(1).getByRole('button', { name: 'Remove', exact: true });
+    await expect.element(remove).toBeDisabled();
+    await userEvent.hover(remove.element().parentElement!);
+    await expect.element(page.getByRole('tooltip')).toHaveTextContent('The step needs at least one row: delete the step to remove this one.');
+  });
+
+  test('offer Remove on the only entry of a send by prop, disabled, and say why', async () => {
+    stepPanel(v1('  - type: to\n    id: a00010\n    name: partner\n    byProp: PARTNER\n    endpoints:\n      domestic: erp-out\n'), 'partner');
+    const table = page.getByRole('table', { name: 'Endpoints by value', exact: true });
+    await expect.element(table.getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
+  });
 });
 
 describe('a field that names an endpoint or a process', () => {
