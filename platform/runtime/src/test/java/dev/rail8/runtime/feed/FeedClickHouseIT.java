@@ -124,10 +124,13 @@ class FeedClickHouseIT {
         return Long.parseLong(query(sql));
     }
 
-    /** {@code n} rows of message_rows for messages {@code prefix-1} … as JSONEachRow, each an arrival row, arrived now. */
+    /** When every row of {@link #rows} arrived: a row sent again carries the same arrival, as one read again from Postgres does. */
+    static final String ARRIVED = Instant.now().toString();
+
+    /** {@code n} rows of message_rows for messages {@code prefix-1} … as JSONEachRow, each an arrival row, arrived at {@link #ARRIVED}. */
     static Buffer rows(String prefix, int n) {
         StringBuilder b = new StringBuilder();
-        String now = Instant.now().toString();
+        String now = ARRIVED;
         for (int i = 1; i <= n; i++) {
             b.append("{\"id\":\"").append(prefix).append('-').append(i).append("\",\"step\":0,\"attempt\":1,\"arrived_at\":\"").append(now)
                     .append("\",\"flow\":\"f\",\"step_name\":\"ingress\",\"outcome\":\"ok\",\"error\":\"\",\"started_at\":\"").append(now)
@@ -144,7 +147,7 @@ class FeedClickHouseIT {
         query("create settings profile " + database + "_async settings async_insert = 1, wait_for_async_insert = 0");
         query("create user " + database + "_feeder identified with plaintext_password by 'feeder-pw' settings profile '" + database + "_async'");
         query("grant all on " + database + ".* to " + database + "_feeder");
-        assertEquals("1", query(database, database + "_feeder", "feeder-pw", "select getSetting('async_insert')"), "the profile is in force");
+        assertEquals("1", query(database, database + "_feeder", "feeder-pw", "select toUInt8(getSetting('async_insert'))"), "the profile is in force");
         HttpFeedTarget feeder = target(database + "_feeder", "feeder-pw");
 
         feeder.insert("message_rows", "t-1", rows("m", 50)).await();
