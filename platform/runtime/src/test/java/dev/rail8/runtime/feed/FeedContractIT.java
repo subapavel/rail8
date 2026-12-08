@@ -590,7 +590,8 @@ class FeedContractIT {
         List<String> applied = target.applied();
         assertTrue(applied.stream().anyMatch(s -> s.startsWith("create table if not exists message_rows")), applied.toString());
         assertTrue(applied.stream().anyMatch(s -> s.startsWith("create materialized view if not exists message_attempts_mv")), applied.toString());
-        assertEquals("insert into schema_version values (1, now())", applied.getLast());
+        assertTrue(applied.stream().anyMatch(s -> s.startsWith("alter table message_rows rename column step_name to step_path")), applied.toString());
+        assertEquals("insert into schema_version values (2, now())", applied.getLast());
         drain(feed("node-b", Feed.HISTORY, OPTIONS));
         assertEquals(applied, target.applied(), "a second node finds the version recorded");
     }

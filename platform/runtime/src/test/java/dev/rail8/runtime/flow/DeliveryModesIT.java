@@ -278,7 +278,7 @@ class DeliveryModesIT {
         String id = accepted();
         // no flush: what the 202 promised is already in the database
         List<Snapshot> timeline = store.timeline(id).await();
-        assertEquals(List.of("ingress"), timeline.stream().map(Snapshot::stepPath).toList());
+        assertEquals(List.of(""), timeline.stream().map(Snapshot::stepPath).toList());
         assertTrue(timeline.get(0).bodyKey().isPresent(), "the ingress row keeps the payload's key");
         List<WorkQueue.Item> claimed = queue.claim("probe", def.id(), 10, Duration.ofSeconds(30)).await();
         assertEquals(1, claimed.size());
@@ -458,7 +458,7 @@ class DeliveryModesIT {
             });
             assertEquals(200, answers.size(), "every request answered");
             assertEquals(List.of(), other, "every answer is a Reply or a retryable Nack");
-            List<String> repliedWithoutTimeline = replied.stream().filter(id -> !",a00001".equals(rows.get(id))).sorted()
+            List<String> repliedWithoutTimeline = replied.stream().filter(id -> !",a00002".equals(rows.get(id))).sorted()
                     .map(id -> id + "=" + rows.get(id)).toList();
             assertEquals(List.of(), repliedWithoutTimeline, "every answered message has its arrival row and its row of the step to partner (" + replied.size() + " replied)");
             assertEquals(0, small.failed(), "no row write failed");
