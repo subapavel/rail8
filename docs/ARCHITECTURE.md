@@ -1582,8 +1582,10 @@ temporary file, one save at a time.
 
 `npm run dev` runs the UI in development, and `bin/rail8-ui` outside it. In development the Vite server, on localhost:5173,
 passes the UI's `/admin` requests on to the node (`RAIL8_ADMIN_URL`, default
-`http://127.0.0.1:8081`), as the node answers no browser: it takes only GET and POST from its own
-pages (`Sec-Fetch-Site: same-origin`, an `Origin` from its fixed list), drops every header but
+`http://127.0.0.1:8081`), as the node answers no browser: it takes from its own pages
+(`Sec-Fetch-Site: same-origin`, an `Origin` from its fixed list) only a closed table of methods and
+routes, GET and POST under `/admin` but the node's sessions and DELETE of a secret, each POST's body
+within the node's own limit of its route (64 KiB for a route the table does not name), drops every header but
 `Accept` and `Content-Type`, and adds the token from `RAIL8_ADMIN_TOKEN` itself, so the browser
 never holds it. It does not start for a plain `http://` URL to a host other than loopback unless
 `RAIL8_ADMIN_TLS=off`; for `https://` it trusts Node's default CA list, or only the certificates of
