@@ -242,7 +242,7 @@ describe('the Secrets screen', () => {
     expect(rowOf('old.partner').element().querySelector('.ant-tag-error')).not.toBeNull();
   });
 
-  test('keeps each name and its certificate\'s end on one line in Czech', async () => {
+  test('keeps each name on one line in Czech, the date of its certificate\'s end whole, and the actions inside the table', async () => {
     const state = seed();
     const facts = { algorithm: 'EC', size: 256, fingerprint: '00', subject: 'CN=x', issuer: 'CN=x' };
     state.secrets.push({
@@ -260,9 +260,15 @@ describe('the Secrets screen', () => {
       const name = page.getByRole('table', { name: 'Tajemství' }).getByText('old-partner.tls', { exact: true });
       await expect.element(name).toBeVisible();
       const end = name.element().closest('tr')!.querySelector('.ant-tag')!;
-      // a flex item and a tag are one box however many lines they take: a second line shows in the height
-      for (const part of [name.element(), end]) {
-        expect(part.getBoundingClientRect().height, `${part.textContent} at ${width} px`).toBeLessThan(1.5 * parseFloat(getComputedStyle(part).lineHeight));
+      // a flex item and a tag are one box however many lines they take: a further line shows in the height
+      const lines = (part: Element) => part.getBoundingClientRect().height / parseFloat(getComputedStyle(part).lineHeight);
+      expect(lines(name.element()), `old-partner.tls at ${width} px`).toBeLessThan(1.5);
+      // the certificate's end may take a second line, its date whole on one
+      expect(lines(end), `${end.textContent} at ${width} px`).toBeLessThan(2.5);
+      // the table can grow wider than its card, which then cuts it off: the card's edge is the one that counts
+      const card = page.getByRole('table', { name: 'Tajemství' }).element().closest('.ant-card')!.getBoundingClientRect();
+      for (const action of page.getByRole('table', { name: 'Tajemství' }).getByRole('button', { name: /^(Přepsat|Smazat)/ }).elements()) {
+        expect(action.getBoundingClientRect().right, `${action.textContent} at ${width} px`).toBeLessThanOrEqual(card.right);
       }
       root?.unmount();
       host?.remove();
