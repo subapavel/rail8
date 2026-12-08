@@ -29,6 +29,15 @@ body {
   flex: auto;
   min-width: 0;
 }
+/* the entry's content, which holds the tooltip, reaches the item's end edge, past the end of the name */
+.rail8-frame .ant-menu-inline .ant-menu-item:has(.rail8-menu-entry) {
+  padding-inline-end: 0;
+}
+.rail8-frame .ant-menu-inline .rail8-menu-entry > * {
+  box-sizing: border-box;
+  width: 100%;
+  padding-inline-end: var(--ant-padding);
+}
 /* beside the full-height side menu: the header, then the tabs, which fill the rest of the window */
 .rail8-frame .ant-pro-layout-content {
   display: flex;
