@@ -1,6 +1,8 @@
 // Licence check over every entry of package-lock.json (dev and transitive included).
-// Allowed list: ALLOWED below, the repository's licence list. Exceptions by package name: licence-exceptions.json; an
-// exception covers an entry only if the lockfile marks it dev: true (dev-only build tools).
+// Allowed list: ALLOWED below, the repository's licence list, and the SIL Open Font License for the fonts
+// the UI bundles (FONTS).
+// Exceptions by package name: licence-exceptions.json; an exception covers an entry only if the lockfile marks it
+// dev: true (dev-only build tools).
 // Usage: node scripts/check-licences.mjs [lockfile] [exceptions-file]
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +17,12 @@ const ALLOWED = new Set([
   'MPL-2.0', 'EPL-1.0', 'EPL-2.0',
 ]);
 
+// The fonts the UI bundles, whose packages may carry the SIL Open Font License.
+const FONTS = /^@fontsource(-variable)?\//;
+const FONT_LICENCE = 'OFL-1.1';
+
 // SPDX expression: OR (lowest) < AND < parentheses. Unknown syntax is not allowed.
-function allowed(expr) {
+function allowed(expr, font) {
   const tokens = expr.match(/\(|\)|[^\s()]+/g) ?? [];
   let i = 0;
   const parseOr = () => {
@@ -37,7 +43,7 @@ function allowed(expr) {
       return ok;
     }
     if (t === undefined || t === ')' || t === 'AND' || t === 'OR') throw new Error('unexpected token');
-    return ALLOWED.has(t);
+    return ALLOWED.has(t) || (font && t === FONT_LICENCE);
   };
   try {
     const ok = parseOr();
@@ -61,7 +67,7 @@ for (const [path, pkg] of Object.entries(lock.packages ?? {})) {
   const why = excepted ? '; its exception covers dev dependencies only' : '';
   if (typeof licence !== 'string' || licence === '') {
     failures.push(`${name} (${path}): no license field${why}`);
-  } else if (!allowed(licence)) {
+  } else if (!allowed(licence, FONTS.test(name))) {
     failures.push(`${name} (${path}): licence "${licence}" is not on the allowed list${why}`);
   }
 }

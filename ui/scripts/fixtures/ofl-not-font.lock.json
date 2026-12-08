@@ -1,0 +1,7 @@
+{
+  "lockfileVersion": 3,
+  "packages": {
+    "": { "name": "fixture" },
+    "node_modules/ofl-pkg": { "version": "1.0.0", "license": "OFL-1.1" }
+  }
+}

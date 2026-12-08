@@ -1,28 +1,26 @@
-import { AppstoreOutlined, CloseOutlined, EllipsisOutlined, FileTextOutlined, MoonOutlined, PushpinFilled, SearchOutlined, SunOutlined } from '@ant-design/icons';
-import { ProLayout, RouteContext, type ProLayoutProps } from '@ant-design/pro-components';
-import { Button, Dropdown, Empty, Tabs, theme, Tooltip, type BreadcrumbProps, type MenuProps } from 'antd';
+import { AppstoreOutlined, CloseOutlined, EllipsisOutlined, FileTextOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MoonOutlined, PushpinFilled, SearchOutlined, SunOutlined } from '@ant-design/icons';
+import { ProLayout, type ProLayoutProps } from '@ant-design/pro-components';
+import { Breadcrumb, Button, Dropdown, Empty, Tabs, theme, Tooltip, Typography, type BreadcrumbProps, type MenuProps } from 'antd';
 import {
   cloneElement,
   Suspense,
   useCallback,
-  useContext,
   useEffect,
   useRef,
   useState,
-  type AriaAttributes,
   type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   type ReactElement,
-  type ReactNode,
 } from 'react';
 import { LanguageSwitch } from './LanguageSwitch';
+import { BreadcrumbEnd } from './Page';
 import { say, useText } from './language';
 import { ReadSpinner } from './ReadSpinner';
 import { SessionActions, SessionPrompt, useAccess } from './SessionGate';
 import { groupedScreens, RegisteredScreens, WORKSPACE, type Find, type Screen } from './screens';
 import { closedBy, closeTab, isPinned, noTabs, openTab, pinTab, unpinTab, type CloseCommand } from './tabs';
-import { Rail8Theme } from './theme';
+import { frameTokens, HEADER_HEIGHT, Rail8Theme, SIDER_WIDTH, useRail8Mode } from './theme';
 import { UnsavedDialog } from './UnsavedDialog';
 import { RegisteredWorkingFiles, workingFileRegistry, WorkingTab } from './workingFiles';
 import { WorkspaceQuickOpen } from './WorkspaceQuickOpen';
@@ -55,17 +53,18 @@ interface Opened {
 }
 
 /**
- * The application's frame, in the Ant Design Pro style: a header across the top with the brand, Quick open, the
- * language switch and the theme switch, a side menu that stays in place and lists `screens` in their groups, and the content beside it. The
- * content starts with a row of tabs, one for each open screen, and shows the screen of the chosen tab under it. Choosing
- * a screen in the menu opens it in a new tab, or shows the tab it already has. A screen may open tabs of its own, such
- * as one for each message it found, through the function its `render` is given. Every open screen stays mounted while
- * another tab shows.
+ * The application's frame, in the Ant Design Pro style: a side menu the full height of the window, with the mark and
+ * the name in its first row, that stays in place and lists `screens` in their groups; beside it a header with the
+ * menu's toggle, the shown tab's breadcrumb, Quick open with its key, the language switch, the theme switch and the
+ * session; and the content under the header. The content starts with a row of tabs, one for each open screen, and
+ * shows the screen of the chosen tab under it. Choosing a screen in the menu opens it in a new tab, or shows the tab
+ * it already has. A screen may open tabs of its own, such as one for each message it found, through the function its
+ * `render` is given. Every open screen stays mounted while another tab shows.
  *
- * Each screen draws its page with `Page`, which shows the breadcrumb the shell gives its tab: the group, the screens
- * that led to it, each of which opens again when chosen, and its own title. A screen that is a canvas, such as an
- * editor, fills the content without a gutter. The menu collapses to its icons with the button on its edge or with
- * Ctrl+B or ⌘B, to give a canvas more room; on a window narrower than 1280 pixels it collapses by itself.
+ * The breadcrumb of a tab is its group, the screens that led to it, each of which opens again when chosen, and its own
+ * title, or the name its page gives with `TabBreadcrumb`. A screen draws its page with `Page`; a screen that is a
+ * canvas, such as an editor, fills the content without a gutter. The menu collapses to its icons with the header's
+ * toggle or with Ctrl+B or ⌘B, to give a canvas more room; on a window narrower than 1280 pixels it collapses by itself.
  *
  * Each tab closes with its close button. A right click on a tab, or the menu key or Shift+F10 on a focused one, opens
  * its menu: Close, Close other tabs, Close tabs to the left, Close tabs to the right, Close all but pinned, and Pin tab
@@ -85,6 +84,9 @@ export function Shell({ screens, start, find }: ShellProps) {
   const [collapsed, setCollapsed] = useState(() => matchMedia(narrow).matches);
   const [tabs, setTabs] = useState(() => (start === undefined ? noTabs : openTab(noTabs, start)));
   const [opened, setOpened] = useState<ReadonlyMap<string, Opened>>(() => new Map());
+  // the names that pages of the tabs end their breadcrumbs with, by tab, and the stable setter each tab is given
+  const [ends, setEnds] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const enders = useRef(new Map<string, (last: string | undefined) => void>());
   // the tabs opened as of the last render, for an open that hands an open tab its newer screen
   const openedNow = useRef(opened);
   useEffect(() => {
@@ -245,13 +247,35 @@ export function Shell({ screens, start, find }: ShellProps) {
     setMenu(id);
   };
 
+  /** The setter that ends the breadcrumb of the tab `id`, the same one each time. */
+  const endOf = (id: string) => {
+    let end = enders.current.get(id);
+    if (end === undefined) {
+      end = (last) =>
+        setEnds((current) => {
+          const next = new Map(current);
+          if (last === undefined) next.delete(id);
+          else next.set(id, last);
+          return next;
+        });
+      enders.current.set(id, end);
+    }
+    return end;
+  };
+
+  /** The breadcrumb the header shows: the shown tab's, ending with the name its page gave, if it gave one. */
+  const activeScreen = tabs.active === null ? undefined : screenOf(tabs.active);
+  const crumbs = activeScreen && breadcrumbOf(activeScreen);
+  const last = tabs.active === null ? undefined : ends.get(tabs.active);
+  const trail = crumbs && last !== undefined ? [...crumbs.slice(0, -1), { ...crumbs.at(-1), title: last }] : crumbs;
+
   return (
     <Rail8Theme>
       {(dark, toggle) => (
         <RegisteredScreens.Provider value={screens}>
           <Frame
             className="rail8-frame"
-            layout="mix"
+            layout="side"
             fixSiderbar
             breakpoint={false}
             disableMobile
@@ -259,42 +283,17 @@ export function Shell({ screens, start, find }: ShellProps) {
             onCollapse={setCollapsed}
             title="Rail8"
             logo={<img src={`${import.meta.env.BASE_URL}${dark ? 'rail8-mark-dark.svg' : 'rail8.svg'}`} alt="" />}
-            headerTitleRender={(logo) => (
-              <span
-                className="rail8-brand"
-                ref={(brand) => {
-                  // ProLayout puts an empty header before the fixed one to hold its place; it is no landmark.
-                  brand?.closest('header')?.previousElementSibling?.setAttribute('role', 'presentation');
-                }}
-              >
+            // The side menu runs the full height with the mark and the name in its first row; the header beside it is
+            // the frame's first child, as ProLayout draws none of its own beside a full-height menu.
+            menuHeaderRender={(logo) => (
+              <span className="rail8-brand">
                 {logo}
-                <span>Rail8</span>
+                {!collapsed && <span>Rail8</span>}
               </span>
             )}
+            headerRender={false}
             pageTitleRender={false}
-            actionsRender={() => [
-              <Button
-                key="quick-open"
-                size="small"
-                aria-label={t('frame.quickOpen')}
-                aria-keyshortcuts="Control+K Meta+K"
-                title={t('frame.quickOpen.shortcut')}
-                icon={<SearchOutlined />}
-                onClick={() => setQuickOpen(true)}
-              >
-                {t('frame.quickOpen')}
-              </Button>,
-              <LanguageSwitch key="language" />,
-              <Button
-                key="theme"
-                size="small"
-                type="text"
-                icon={dark ? <SunOutlined /> : <MoonOutlined />}
-                aria-label={t(dark ? 'frame.theme.light' : 'frame.theme.dark')}
-                onClick={toggle}
-              />,
-              <SessionActions key="session" />,
-            ]}
+            breadcrumbRender={false}
             menu={{ type: 'group' }}
             route={{
               path: '/',
@@ -338,23 +337,42 @@ export function Shell({ screens, start, find }: ShellProps) {
               </span>
             )}
             menuContentRender={(_, dom) => <nav aria-label={t('frame.screens')}>{dom}</nav>}
-            collapsedButtonRender={(folded, dom) => {
-              const label = t(folded ? 'frame.menu.expand' : 'frame.menu.collapse');
-              return cloneElement(dom as ReactElement<HTMLAttributes<HTMLElement>>, {
-                role: 'button',
-                tabIndex: 0,
-                'aria-label': label,
-                'aria-expanded': !folded,
-                'aria-keyshortcuts': 'Control+B Meta+B',
-                title: t('frame.menu.shortcut', { action: label }),
-                onKeyDown: (event) => {
-                  if (event.key !== 'Enter' && event.key !== ' ') return;
-                  event.preventDefault();
-                  setCollapsed(!folded);
-                },
-              });
-            }}
+            collapsedButtonRender={false}
           >
+            <header className="rail8-header">
+              <Button
+                type="text"
+                aria-label={t(collapsed ? 'frame.menu.expand' : 'frame.menu.collapse')}
+                aria-expanded={!collapsed}
+                aria-keyshortcuts="Control+B Meta+B"
+                title={t('frame.menu.shortcut', { action: t(collapsed ? 'frame.menu.expand' : 'frame.menu.collapse') })}
+                icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                onClick={() => setCollapsed(!collapsed)}
+              />
+              {trail && <Breadcrumb aria-label={t('frame.breadcrumb')} items={trail} />}
+              <div className="rail8-header-actions">
+                <Button
+                  size="small"
+                  aria-label={t('frame.quickOpen')}
+                  aria-keyshortcuts="Control+K Meta+K"
+                  title={t('frame.quickOpen.shortcut')}
+                  icon={<SearchOutlined />}
+                  onClick={() => setQuickOpen(true)}
+                >
+                  {t('frame.quickOpen')}
+                  <Typography.Text keyboard type="secondary">{t('frame.quickOpen.key')}</Typography.Text>
+                </Button>
+                <LanguageSwitch />
+                <Button
+                  size="small"
+                  type="text"
+                  icon={dark ? <SunOutlined /> : <MoonOutlined />}
+                  aria-label={t(dark ? 'frame.theme.light' : 'frame.theme.dark')}
+                  onClick={toggle}
+                />
+                <SessionActions />
+              </div>
+            </header>
             {tabs.active === null ? (
               <div className="rail8-empty">
                 <Empty description={<><h1>{t('frame.noScreen')}</h1>{t('frame.noScreen.hint')}</>} />
@@ -424,13 +442,13 @@ export function Shell({ screens, start, find }: ShellProps) {
                             <Empty description={<><h1>{t('frame.tab.refused', { title })}</h1>{refused}.</>} />
                           </div>
                         ) : screen && (
-                          <TabRoute breadcrumb={breadcrumbOf(screen)}>
-                            <RegisteredWorkingFiles.Provider value={workingFiles}>
-                              <WorkingTab.Provider value={id}>
+                          <RegisteredWorkingFiles.Provider value={workingFiles}>
+                            <WorkingTab.Provider value={id}>
+                              <BreadcrumbEnd.Provider value={endOf(id)}>
                                 <Suspense fallback={<ReadSpinner label={t('frame.tab.opening', { title })} />}>{screen.render(openFrom(screen))}</Suspense>
-                              </WorkingTab.Provider>
-                            </RegisteredWorkingFiles.Provider>
-                          </TabRoute>
+                              </BreadcrumbEnd.Provider>
+                            </WorkingTab.Provider>
+                          </RegisteredWorkingFiles.Provider>
                         )}
                       </div>
                     ),
@@ -478,30 +496,26 @@ export function Shell({ screens, start, find }: ShellProps) {
 }
 
 /**
- * ProLayout with the sizes of the frame taken from the theme: the header as tall as the extra large size, a page's
- * sides as wide as the large padding, and its top and bottom from the extra large padding, of which PageContainer puts
- * parts around the page's header and all of it below the page's body.
+ * ProLayout with the frame's colours and sizes: the side menu and the header white over the page, the menu 232 px wide,
+ * a page's sides and its top and bottom as wide as the large padding, of which PageContainer puts parts around the
+ * page's header and all of it below the page's body.
  */
 function Frame(props: ProLayoutProps) {
   const { token } = theme.useToken();
+  const { bgLayout, header, sider } = frameTokens(useRail8Mode());
   return (
     <ProLayout
       {...props}
+      siderWidth={SIDER_WIDTH}
       token={{
-        header: { heightLayoutHeader: token.sizeXXL },
+        bgLayout,
+        sider,
+        header: { ...header, heightLayoutHeader: HEADER_HEIGHT },
         pageContainer: {
-          paddingBlockPageContainerContent: token.paddingXL,
+          paddingBlockPageContainerContent: token.paddingLG,
           paddingInlinePageContainerContent: token.paddingLG,
         },
       }}
     />
   );
-}
-
-/** Gives the page of one tab its own breadcrumb, which PageContainer shows above the page's title. */
-function TabRoute({ breadcrumb, children }: { breadcrumb: BreadcrumbProps['items']; children: ReactNode }) {
-  const route = useContext(RouteContext);
-  const { t } = useText();
-  const trail: BreadcrumbProps & AriaAttributes = { items: breadcrumb, 'aria-label': t('frame.breadcrumb') };
-  return <RouteContext.Provider value={{ ...route, breadcrumb: trail }}>{children}</RouteContext.Provider>;
 }
