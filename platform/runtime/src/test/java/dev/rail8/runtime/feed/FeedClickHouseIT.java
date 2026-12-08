@@ -209,7 +209,7 @@ class FeedClickHouseIT {
                 + " ('m1', 0, 1, 'f', '\\x00'::bytea, 'ok'), ('m1', 1, 1, 'f', '\\x00'::bytea, 'failed'), ('m1', 1, 2, 'f', '\\x00'::bytea, 'ok'),"
                 + " ('m2', 0, 1, 'f', '\\x00'::bytea, 'ok')").execute().await();
         FakeClock clock = FakeClock.at(Instant.now());
-        Feed feed = new Feed(db, target, clock, new FakeTimer(clock), "node-a", List.of(Feed.HISTORY), FeedOptions.DEFAULTS);
+        Feed feed = new Feed(db, db, target, clock, new FakeTimer(clock), "node-a", List.of(Feed.HISTORY), FeedOptions.DEFAULTS);
 
         FeedContractIT.drain(feed);
 

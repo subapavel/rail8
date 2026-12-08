@@ -2,7 +2,8 @@
 -- that inserted the row, filled by the default: the statements that insert name their columns and do not change. The column
 -- is added without a default first: the default's function is stable, so added in one step it would be stored once as the
 -- value every earlier row reads, the migration's own transaction. Added in two, the add rewrites no row, rows from before this
--- version keep tx null, and the feed ships them once by a walk over the primary key. The index on tx is built by the feed itself, concurrently, never here.
+-- version keep tx null, and the feed ships them once by a walk over the primary key. The indexes the feed reads by are built by the feed itself,
+-- concurrently, never here.
 alter table messages add column tx bigint;
 alter table messages alter column tx set default (pg_current_xact_id()::text::bigint);
 

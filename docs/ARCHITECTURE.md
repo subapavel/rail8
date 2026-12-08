@@ -385,7 +385,10 @@ node that holds the body (see part 6).
   `RAIL8_FEED_INTERVAL` (200 ms), `RAIL8_FEED_TIMEOUT` (30 s) and `RAIL8_FEED_LAG_WARN` (1 min) tune
   it. A stream that is behind (a full batch waits) ships at most `RAIL8_FEED_CATCH_UP` rows a second
   (10,000), so a backlog after a ClickHouse outage drains beside the messages rather than ahead of
-  them; set it above the rows a second the node writes at its peak. It has its own pool of three connections. The node creates the tables in ClickHouse
+  them; set it above the rows a second the node writes at its peak. It has its own pool of three connections,
+  and one more for its two indexes on `messages`, which the holder builds concurrently before it ships:
+  `messages_tx` over `tx` and `messages_untxed` over the key of the rows without `tx`. Until
+  `messages_tx` is valid the stream ships nothing and its status counts nothing waiting. The node creates the tables in ClickHouse
   (`message_rows`, and the per-message `message_arrivals` and `message_attempts` its views fill, kept 31
   days). `/health` shows each stream under `feed` without turning 503; `GET /admin/feed` shows more.
   Kafka is not used: a flow asking for a Kafka queue is refused.

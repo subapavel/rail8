@@ -545,13 +545,15 @@ public final class Node implements AutoCloseable {
     static final int FEED_POOL_SIZE = 3;
 
     /**
-     * Starts the feed of {@code config} on a pool of its own of {@link #FEED_POOL_SIZE} connections, hands it to {@code admin}, and
-     * returns what stops it: the feed first (its rounds end and its leases are given back), then its HTTP client, then its pool.
+     * Starts the feed of {@code config} on a pool of its own of {@link #FEED_POOL_SIZE} connections and one more connection for the
+     * builds of its indexes, hands it to {@code admin}, and returns what stops it: the feed first (its rounds end and its leases are
+     * given back), then its HTTP client, then its pools.
      */
     private static Runnable startFeed(Vertx vertx, NodeConfig.Pg pg, String nodeId, FeedConfig config, Clock clock, Timer timer, AdminServer admin) {
         Pool feedPool = pool(vertx, pg, connectOptions(pg, "feed", nodeId), FEED_POOL_SIZE);
+        Pool buildPool = buildPool(vertx, pg, connectOptions(pg, "feed-index", nodeId));
         HttpFeedTarget target = new HttpFeedTarget(vertx, config, 1);
-        Feed feed = new Feed(feedPool, target, clock, timer, nodeId, List.of(Feed.HISTORY), config.options());
+        Feed feed = new Feed(feedPool, buildPool, target, clock, timer, nodeId, List.of(Feed.HISTORY), config.options());
         feed.start();
         admin.feed(feed);
         return () -> {
@@ -561,10 +563,26 @@ public final class Node implements AutoCloseable {
                 try {
                     target.close();
                 } finally {
-                    close(feedPool, "the feed pool", timer);
+                    try {
+                        close(feedPool, "the feed pool", timer);
+                    } finally {
+                        close(buildPool, "the feed's index pool", timer);
+                    }
                 }
             }
         };
+    }
+
+    /**
+     * The feed's pool for the builds of its indexes: one connection, opened with {@code connect} and {@code pg}'s bounds on waiting,
+     * and no idle timeout, since a concurrent build sends and reads nothing while it waits for every open transaction, minutes
+     * if one runs that long. TCP keepalive is on, at the operating system's timing, so a link that died under a waiting build
+     * fails at last instead of holding the round for good.
+     */
+    static Pool buildPool(Vertx vertx, NodeConfig.Pg pg, PgConnectOptions connect) {
+        PoolOptions bounds = new PoolOptions().setMaxSize(1).setConnectionTimeout(Math.toIntExact(pg.poolWait().toMillis()))
+                .setConnectionTimeoutUnit(TimeUnit.MILLISECONDS).setMaxWaitQueueSize(pg.poolQueue());
+        return PgBuilder.pool().connectingTo(connect).with(bounds).with(new NetClientOptions().setTcpKeepAlive(true)).using(vertx).build();
     }
 
     /** The longest SQL text a connection caches prepared (characters): above the client's 2048, so the intake's KEEP (2514) is cached too. */
@@ -621,7 +639,7 @@ public final class Node implements AutoCloseable {
      * {@link #connectOptions(NodeConfig.Pg)} — the one source of the server, the credentials, the session pins and TLS — with the
      * session named {@code rail8-<role>@<nodeId>} ({@code application_name}), so {@code pg_stat_activity} shows
      * which pool or connection of which node a session is: {@code intake}, {@code work}, {@code access}, {@code counts}, {@code membership},
-     * {@code listen} or {@code deploy}.
+     * {@code listen}, {@code deploy}, {@code feed} or {@code feed-index}.
      */
     public static PgConnectOptions connectOptions(NodeConfig.Pg pg, String role, String nodeId) {
         return connectOptions(pg).addProperty("application_name", "rail8-" + role + "@" + nodeId);

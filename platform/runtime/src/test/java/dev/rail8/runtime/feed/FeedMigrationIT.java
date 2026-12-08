@@ -104,7 +104,7 @@ class FeedMigrationIT {
         Migrations.migrate(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
         long migratedAt = written.get();
         FakeClock clock = FakeClock.at(Instant.now());
-        Feed feed = new Feed(db, new FakeFeedTarget(), clock, new FakeTimer(clock), "node-a", List.of(Feed.HISTORY), FeedOptions.DEFAULTS);
+        Feed feed = new Feed(db, db, new FakeFeedTarget(), clock, new FakeTimer(clock), "node-a", List.of(Feed.HISTORY), FeedOptions.DEFAULTS);
         feed.round("history");   // the holder builds the index concurrently while the writers go on
         while (written.get() < migratedAt + 1_000) Thread.onSpinWait();   // and the writers went on after both
         writing.set(false);

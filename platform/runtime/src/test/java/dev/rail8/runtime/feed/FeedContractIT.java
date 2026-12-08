@@ -5,12 +5,15 @@ import dev.rail8.testkit.FakeClock;
 import dev.rail8.testkit.FakeTimer;
 import dev.rail8.testkit.SharedPostgres;
 import io.vertx.core.Vertx;
+import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
+import io.vertx.core.net.NetClientOptions;
 import io.vertx.pgclient.PgBuilder;
 import io.vertx.pgclient.PgConnectOptions;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.PoolOptions;
 import io.vertx.sqlclient.Row;
+import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Transaction;
@@ -29,12 +32,14 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -89,15 +94,22 @@ class FeedContractIT {
     }
 
     Pool pool(int size) {
+        return pool(size, Duration.ZERO);
+    }
+
+    /** A pool of {@code size} connections; one that stays silent for {@code idle} is closed, none when it is zero. */
+    Pool pool(int size, Duration idle) {
         Pool p = PgBuilder.pool().connectingTo(new PgConnectOptions().setHost(pg.getHost()).setPort(pg.getMappedPort(5432))
                 .setDatabase(pg.getDatabaseName()).setUser(pg.getUsername()).setPassword(pg.getPassword()))
-                .with(new PoolOptions().setMaxSize(size)).using(vertx).build();
+                .with(new PoolOptions().setMaxSize(size))
+                .with(new NetClientOptions().setIdleTimeout(Math.toIntExact(idle.toMillis())).setIdleTimeoutUnit(TimeUnit.MILLISECONDS))
+                .using(vertx).build();
         pools.add(p);
         return p;
     }
 
     Feed feed(String node, FeedStream stream, FeedOptions options) {
-        return new Feed(pool(3), target, clock, timer, node, List.of(stream), options);
+        return new Feed(pool(3), pool(1), target, clock, timer, node, List.of(stream), options);
     }
 
     Feed feed() {
@@ -135,6 +147,15 @@ class FeedContractIT {
         SqlConnection s = db.getConnection().await();
         sessions.add(s);
         return s;
+    }
+
+    /** An open transaction that holds its snapshot, as a concurrent index build waits for, until the test commits it. */
+    Transaction snapshotHeld() {
+        SqlConnection c = session();
+        Transaction open = c.begin().await();
+        c.query("set transaction isolation level repeatable read").execute().await();
+        c.query("select 1").execute().await();
+        return open;
     }
 
     Row stream() {
@@ -488,7 +509,76 @@ class FeedContractIT {
         assertEquals("CREATE INDEX messages_tx ON public.messages USING btree (tx) WHERE (tx IS NOT NULL)",
                 db.query("select indexdef from pg_indexes where indexname = 'messages_tx'").execute().await().iterator().next().getString(0));
         assertEquals(1, one("select count(*) from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname = 'messages_tx' and i.indisvalid"));
+        assertEquals("CREATE INDEX messages_untxed ON public.messages USING btree (id, step, attempt) WHERE (tx IS NULL)",
+                db.query("select indexdef from pg_indexes where indexname = 'messages_untxed'").execute().await().iterator().next().getString(0),
+                "the backfill's walk over the rows without tx has its own index");
+        assertEquals(1, one("select count(*) from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname = 'messages_untxed' and i.indisvalid"));
         assertEquals(5, shippedRows().size());
+    }
+
+    /**
+     * A concurrent build waits for every open transaction and says nothing meanwhile: it runs on the feed's build pool, which no
+     * idle timeout closes, so a wait longer than the feed pool's idle timeout ends in a valid index and the rows ship.
+     */
+    @Test
+    void anIndexBuildOutlastsTheFeedPoolsIdleTimeout() {
+        message(db, "m1");
+        Transaction open = snapshotHeld();
+        Feed feed = new Feed(pool(3, Duration.ofSeconds(1)), pool(1), target, clock, timer, "node-a", List.of(Feed.HISTORY), OPTIONS);
+        started.add(feed);
+        feed.start();
+        until(() -> one("select count(*) from pg_stat_activity where query like 'create index concurrently messages_tx %'"
+                + " and now() - query_start > interval '3 seconds'") == 1, "the build has waited three times the feed pool's idle timeout");
+        open.commit().await();
+        until(() -> stream().getLong("shipped") > 0, "the rows ship once the build ends");
+        assertEquals(List.of("m1/0/1", "m1/1/1"), shippedRows());
+        assertNull(stream().getString("error"), "no round failed");
+    }
+
+    /** An index another session is building is left to it: the round ships nothing until it is valid, and drops nothing. */
+    @Test
+    void anIndexAnotherSessionBuildsIsLeftToIt() {
+        message(db, "m1");
+        Transaction open = snapshotHeld();
+        Future<RowSet<Row>> other = session().query("create index concurrently messages_tx on messages (tx) where tx is not null").execute();
+        String building = "select count(*) from pg_stat_progress_create_index p join pg_class c on c.oid = p.index_relid where c.relname = 'messages_tx'";
+        until(() -> one(building) == 1, "the other session's build is under way");
+        Feed feed = feed();
+        AtomicReference<Feed.Outcome> outcome = new AtomicReference<>();
+        Thread.ofVirtual().start(() -> outcome.set(feed.round("history")));
+        until(() -> outcome.get() != null, "the round returns while the other build waits");
+        assertEquals(Feed.Outcome.IDLE, outcome.get());
+        assertEquals(List.of(), shippedRows());
+        assertEquals(1, one(building), "the other build goes on");
+        open.commit().await();
+        other.await();
+        drain(feed);
+        assertEquals(List.of("m1/0/1", "m1/1/1"), shippedRows());
+    }
+
+    /** The indexes are built before ClickHouse is asked anything: with ClickHouse down, the round fails with both valid. */
+    @Test
+    void theIndexesAreBuiltWhileClickHouseIsDown() {
+        message(db, "m1");
+        target.schemaDown(true);
+        Feed feed = feed();
+        assertThrows(RuntimeException.class, () -> feed.round("history"));
+        assertEquals(2, one("select count(*) from pg_index i join pg_class c on c.oid = i.indexrelid"
+                + " where c.relname in ('messages_tx', 'messages_untxed') and i.indisvalid"));
+    }
+
+    /** Until the index on tx is valid, the status reads nothing of the messages: none waiting and no lag, not a scan of them all. */
+    @Test
+    void theStatusReadsNoMessagesWithoutTheIndex() {
+        Feed feed = feed();
+        drain(feed);
+        db.query("drop index messages_tx").execute().await();
+        db.query("insert into messages (id, step, attempt, flow, body_hash, created_at) values"
+                + " ('m1', 0, 1, 'f', '\\x00'::bytea, now() - interval '2 minutes')").execute().await();
+        FeedStatus s = feed.status().await().getFirst();
+        assertEquals(0, s.waiting(), s.toString());
+        assertEquals(Duration.ZERO, s.lag(), s.toString());
+        assertEquals(FeedStatus.State.OK, s.state(), s.toString());
     }
 
     @Test
