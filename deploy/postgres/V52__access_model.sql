@@ -6,7 +6,7 @@ create table roles (
   id text primary key check (id ~ '^[a-z][a-z0-9-]{1,63}$'),
   title text not null check (length(title) between 1 and 128),
   description text not null default '' check (length(description) <= 1024),
-  actions text[] not null check (cardinality(actions) <= 256),
+  actions text[] not null check (cardinality(actions) <= 64),
   version bigint not null default 1,
   changed_at timestamptz not null, changed_by text not null);
 create table teams (

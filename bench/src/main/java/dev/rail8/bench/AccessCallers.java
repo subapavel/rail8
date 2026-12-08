@@ -22,9 +22,10 @@ import java.util.Map;
  *   <li>{@code prefix-few}: the developer over {@code package:ben*}, which matches the bench's one package;</li>
  *   <li>{@code prefix-none}: the developer over {@code package:zz-*}, which matches nothing;</li>
  *   <li>{@code many-groups}: a member by hand of 32 groups that each hold the same three assignments;</li>
- *   <li>{@code at-limit}: every limit of the access model at once: 100 assignments of its own, 32 groups of 100 assignments
- *       each, the assignments naming 200 roles of one's own of 256 actions each and 200 teams of 100 owner marks each, the
- *       administrator of all 200 teams, and 500 protected objects.</li>
+ *   <li>{@code at-limit}: every limit of the access model at once: 16 assignments of its own naming 4 teams and 4 roles of
+ *       one's own, a member of 32 groups of 8 assignments each, each group's naming 2 teams and 2 roles of one's own that no
+ *       other names, so the assignments name 68 teams and 68 roles; 200 roles of one's own of 64 actions each, 200 teams of
+ *       32 owner marks each, the administrator of all 200 teams, and 500 protected objects.</li>
  * </ul>
  */
 final class AccessCallers {
@@ -33,11 +34,14 @@ final class AccessCallers {
     static final List<String> NAMES = List.of("whole", "prefix-few", "prefix-none", "many-groups", "at-limit");
 
     static final int GROUPS = 32;
-    static final int ASSIGNMENTS = 100;
+    static final int USER_ASSIGNMENTS = 16;
+    static final int GROUP_ASSIGNMENTS = 8;
+    static final int USER_NAMES = 4;
+    static final int GROUP_NAMES = 2;
     static final int ROLES = 200;
-    static final int ROLE_ACTIONS = 256;
+    static final int ROLE_ACTIONS = 64;
     static final int TEAMS = 200;
-    static final int MARKS = 100;
+    static final int MARKS = 32;
     static final int PROTECTED = 500;
 
     /** The action ids a role of one's own may hold, cycled to fill a role to {@link #ROLE_ACTIONS}. */
@@ -109,12 +113,18 @@ final class AccessCallers {
         run(pool, "insert into groups (name, created_at, created_by) select 'limit-' || g, now(), 'bench' from generate_series(1, $1) g", Tuple.of(GROUPS));
         run(pool, "insert into group_members (group_id, user_id, source, added_at, added_by) select id, $1, 'rail8', now(), 'bench' from groups"
                 + " where name like 'limit-%'", Tuple.of(user));
-        String parts = " case when a %% 2 = 0 then 'developer' end, case when a %% 2 = 1 then 'role-' || (1 + (a + %1$s) %% " + ROLES + ") end,"
-                + " 'team-' || (1 + (a + %1$s) %% " + TEAMS + "), 'package', 'p' || %1$s || '-' || a || '-*', now(), 'bench'";
+        // the user's names are teams and roles 1 to 4; group n's (from 0) are 5 + 2n and 6 + 2n; odd assignments hold a role of
+        // one's own, even ones the developer, and each assignment's pattern is its own
         run(pool, "insert into assignments (user_id, role, own_role, team, kind, pattern, granted_at, granted_by) select $1,"
-                + parts.formatted("0") + " from generate_series(1, " + ASSIGNMENTS + ") a", Tuple.of(user));
+                + " case when a % 2 = 0 then 'developer' end, case when a % 2 = 1 then 'role-' || (1 + (a / 2) % $2) end,"
+                + " 'team-' || (1 + a % $2), 'package', 'u-' || a || '-*', now(), 'bench' from generate_series(1, $3) a",
+                Tuple.of(user, USER_NAMES, USER_ASSIGNMENTS));
         run(pool, "insert into assignments (group_id, role, own_role, team, kind, pattern, granted_at, granted_by) select g.id,"
-                + parts.formatted("g.id") + " from groups g, generate_series(1, " + ASSIGNMENTS + ") a where g.name like 'limit-%'", Tuple.tuple());
+                + " case when a % 2 = 0 then 'developer' end,"
+                + " case when a % 2 = 1 then 'role-' || ($1 + 1 + $2 * (substring(g.name from 7)::int - 1) + (a / 2) % $2) end,"
+                + " 'team-' || ($1 + 1 + $2 * (substring(g.name from 7)::int - 1) + a % $2), 'package', g.name || '-' || a || '-*', now(), 'bench'"
+                + " from groups g, generate_series(1, $3) a where g.name like 'limit-%'",
+                Tuple.of(USER_NAMES, GROUP_NAMES, GROUP_ASSIGNMENTS));
     }
 
     /** A token of {@code user} that lives a day: its credential. */

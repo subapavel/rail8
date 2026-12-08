@@ -1158,6 +1158,12 @@ class MigrationsIT {
                 "a team's administration keeps the team part");
         assertEquals("23505", sqlState(() -> pool.preparedQuery(assign).execute(args.apply(new Object[] {"developer", null, "package", "czint-orders", null, null})).await()),
                 "the same assignment twice");
+        String role = "insert into roles(id, title, actions, changed_at, changed_by) values ($1, 'a role', $2, now(), 'root')";
+        pool.preparedQuery(role).execute(io.vertx.sqlclient.Tuple.tuple().addString("sixty-four")
+                .addArrayOfString(java.util.Collections.nCopies(64, "message.read").toArray(String[]::new))).await();
+        assertEquals("23514", sqlState(() -> pool.preparedQuery(role).execute(io.vertx.sqlclient.Tuple.tuple().addString("sixty-five")
+                .addArrayOfString(java.util.Collections.nCopies(65, "message.read").toArray(String[]::new))).await()),
+                "a role of one's own holds at most 64 actions");
         assertEquals("text", columnsOf("audit").get("team"));
         assertTrue(indexesOf("audit").containsKey("audit_team_at"));
         assertTrue(indexesOf("direct_roles").containsKey("direct_roles_id"));

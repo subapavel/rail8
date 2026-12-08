@@ -1136,10 +1136,13 @@ These are accepted:
   and a record of callers' addresses belong to what stands in front of it.
 - Reads are not audited, except a view of a body and every use of the emergency key.
 - A new certificate comes with a rolling restart.
-- The model's limits, each 409 `limit` at the write: 200 roles of one's own of 256 actions; 2,000 groups; 32 distinct
-  groups a user, over all sources; 100 assignments a user or a group; 200 teams, each with 16 administrators, 32
-  delegated roles and 100 owner marks; 500 protected objects; 2,000 mappings of a directory's groups. They bound what
-  one request's statement reads.
+- The model's limits, each 409 `limit` at the write, counted under the lock of what it counts: 200 roles of one's own
+  of 64 actions; 2,000 groups; 32 distinct groups a user, over all sources; 16 assignments a user and 8 a group; the
+  assignments of one user name at most 4 distinct teams and 4 distinct roles of one's own, those of one group 2 and 2;
+  200 teams, each with 16 administrators, 32 delegated roles and 32 owner marks; 500 protected objects; 2,000 mappings
+  of a directory's groups. They bound what one request's statement reads: at most 16 + 32 x 8 = 272 assignments, the
+  owner marks of 68 teams and 68 roles of one's own, about 300 KB. The access bench's caller at every limit shows that
+  messages keep their throughput and latency.
 - An assignment's end is judged by the clock of the node that admits the request, so two nodes may differ by their
   clock skew.
 - A person taken out of a directory's group keeps what the group gives here until the directory's age passes, at most
