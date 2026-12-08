@@ -80,14 +80,14 @@ export function NewFlowDialog({ api, endpoints, folder, within: chosen, onCreate
   const { t } = texts;
   // the folder within `folder` a new flow goes in, with its slash: the one chosen, its root for '', else flows/
   const within = chosen === undefined ? 'flows/' : chosen === '' ? '' : `${chosen}/`;
-  const [draft, setDraft] = useState<Draft | null>({ path: within, pathTyped: false, title: '', from: '', to: '', taken: null, inbound: null, outbound: null });
+  const [draft, setDraft] = useState<Draft>({ path: within, pathTyped: false, title: '', from: '', to: '', taken: null, inbound: null, outbound: null });
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const ids = useId();
-  const wrong = draft === null ? {} : wrongOf(texts, draft);
-  const ready = draft !== null && draft.taken !== null && draft.from !== '' && draft.to !== '' && Object.keys(wrong).length === 0;
+  const wrong = wrongOf(texts, draft);
+  const ready = draft.taken !== null && draft.from !== '' && draft.to !== '' && Object.keys(wrong).length === 0;
   const create = async () => {
-    if (draft === null || !ready) return;
+    if (!ready) return;
     const path = `${folder}/${draft.path}`;
     const title = draft.title.trim();
     const id = idOf(draft);
@@ -110,7 +110,7 @@ export function NewFlowDialog({ api, endpoints, folder, within: chosen, onCreate
       ({ items }) => {
         const mine = items.flatMap((item) => ('id' in item && item.path.startsWith(`${folder}/`) ? [item] : []));
         const named = (direction: 'in' | 'out') => mine.filter((e) => e.direction === direction).map((e) => e.id).sort((a, b) => a.localeCompare(b));
-        setDraft((d) => (d === null ? d : { ...d, inbound: named('in'), outbound: named('out') }));
+        setDraft((d) => ({ ...d, inbound: named('in'), outbound: named('out') }));
       },
       (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)),
     );
@@ -118,14 +118,13 @@ export function NewFlowDialog({ api, endpoints, folder, within: chosen, onCreate
       ({ items }) => {
         const ids = items.flatMap((item) => ('id' in item && item.path.startsWith(`${folder}/`) ? [item.id] : []));
         setDraft((d) => {
-          if (d === null) return d;
           const read = { ...d, taken: new Set(ids) };
           return d.pathTyped || d.title.trim() === '' ? read : { ...read, path: `${within}${idOf(read)}.yaml` };
         });
       },
       (error: unknown) => {
         setFailure(error instanceof Error ? error.message : String(error));
-        setDraft((d) => (d === null ? d : { ...d, taken: new Set() }));
+        setDraft((d) => ({ ...d, taken: new Set() }));
       },
     );
   }, [api, endpoints, folder, within]);
@@ -143,15 +142,15 @@ export function NewFlowDialog({ api, endpoints, folder, within: chosen, onCreate
           placeholder={t('flows.new.endpoint')}
           loading={names === null && failure === null}
           disabled={empty}
-          value={draft?.[name] || undefined}
+          value={draft[name] || undefined}
           options={(names ?? []).map((n) => ({ value: n, label: n }))}
-          onChange={(value: string) => setDraft((d) => (d === null ? d : { ...d, [name]: value }))}
+          onChange={(value: string) => setDraft((d) => ({ ...d, [name]: value }))}
         />
       </Form.Item>
     );
   };
   const field = (name: Typed, label: string, help: string) => {
-    const issue = draft?.[name] ? wrong[name] : undefined;
+    const issue = draft[name] ? wrong[name] : undefined;
     const input = (
       <Input
         required
@@ -159,14 +158,12 @@ export function NewFlowDialog({ api, endpoints, folder, within: chosen, onCreate
         aria-label={label}
         aria-describedby={`${ids}-${name}-help`}
         aria-invalid={issue !== undefined}
-        value={draft?.[name] ?? ''}
+        value={draft[name]}
         onChange={({ target: { value: text } }) =>
           setDraft((d) =>
-            d === null
-              ? d
-              : name === 'title' && !d.pathTyped
-                ? { ...d, title: text, path: text.trim() === '' ? within : `${within}${idOf({ ...d, title: text })}.yaml` }
-                : { ...d, [name]: text, ...(name === 'path' ? { pathTyped: true } : {}) },
+            name === 'title' && !d.pathTyped
+              ? { ...d, title: text, path: text.trim() === '' ? within : `${within}${idOf({ ...d, title: text })}.yaml` }
+              : { ...d, [name]: text, ...(name === 'path' ? { pathTyped: true } : {}) },
           )
         }
       />
@@ -198,8 +195,8 @@ export function NewFlowDialog({ api, endpoints, folder, within: chosen, onCreate
       <Form layout="vertical" id={`${ids}-form`} onFinish={() => void create()}>
         {field('title', t('flows.new.title'), t('flows.new.title.help'))}
         {field('path', t('flows.new.file'), t('flows.new.path.help'))}
-        {endpointField('from', draft?.inbound ?? null, t('flows.new.from'), t('flows.new.from.help'), t('flows.new.from.none'))}
-        {endpointField('to', draft?.outbound ?? null, t('flows.new.to'), t('flows.new.to.help'), t('flows.new.to.none'))}
+        {endpointField('from', draft.inbound, t('flows.new.from'), t('flows.new.from.help'), t('flows.new.from.none'))}
+        {endpointField('to', draft.outbound, t('flows.new.to'), t('flows.new.to.help'), t('flows.new.to.none'))}
         {failure !== null && <Alert type="error" showIcon title={t('flows.new.failed')} description={failure} />}
       </Form>
     </MountedModal>
