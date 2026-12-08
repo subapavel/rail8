@@ -1,0 +1,364 @@
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, get } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import tls from 'node:tls';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { ask, fakeNode, NODE_SESSION, type FakeNode } from './fakeNode';
+import { configOf, LIMITS, listenerOf, PEM_MAX_BYTES, READ, SCREENS_DIR, SCREENS_MAX_FILES, screensOf, serve, SERVER_DIR, StartRefused, type Permission } from './serve';
+
+const ui = fileURLToPath(new URL('..', import.meta.url));
+const repository = join(ui, '..');
+
+let dir: string;
+let cert: string;
+let key: string;
+let otherKey: string;
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'rail8-serve-'));
+  cert = join(dir, 'ui.crt');
+  key = join(dir, 'ui.key');
+  otherKey = join(dir, 'other.key');
+  const make = (keyOut: string, certOut: string) =>
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', keyOut, '-out', certOut,
+      '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-days', '30'], { stdio: 'ignore' });
+  make(key, cert);
+  make(otherKey, join(dir, 'other.crt'));
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** The permission model as the launcher sets it: reads of some paths only. */
+const reads: Permission = { has: (scope, reference) => scope === 'fs.read' && reference !== undefined };
+const flags = ['--permission', '--allow-fs-read=/srv/rail8/ui/server', '--allow-fs-read=/srv/rail8/ui/dist'];
+const origin = { RAIL8_UI_ORIGIN: 'https://ui.example' };
+
+function refusal(env: Record<string, string>, ...given: [permission?: Permission | undefined, execArgv?: readonly string[], version?: string]): string {
+  const permission = given.length > 0 ? given[0] : reads;
+  const [, execArgv = flags, version = '22.19.0'] = given;
+  try {
+    configOf(env, permission, execArgv, version);
+  } catch (refused) {
+    expect(refused).toBeInstanceOf(StartRefused);
+    return (refused as Error).message;
+  }
+  return 'not refused';
+}
+
+describe('configOf', () => {
+  it('starts on loopback by default: 127.0.0.1:8443, the node at 127.0.0.1:8081', () => {
+    expect(configOf(origin, reads, flags, '22.19.0')).toEqual({
+      origin: 'https://ui.example', host: '127.0.0.1', port: 8443, https: { kind: 'loopback' }, hsts: false, node: 'http://127.0.0.1:8081', nodeTlsOff: false,
+    });
+  });
+
+  it('takes a certificate and its key, off behind a proxy, HSTS on, and the node with a closing slash', () => {
+    const own = configOf({ ...origin, RAIL8_UI_HOST: '0.0.0.0', RAIL8_UI_PORT: '9443', RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: key, RAIL8_UI_HSTS: 'on' }, reads, flags, '22.19.0');
+    expect([own.host, own.port, own.https.kind, own.hsts]).toEqual(['0.0.0.0', 9443, 'certificate', true]);
+    const off = configOf({ ...origin, RAIL8_UI_HOST: '::', RAIL8_UI_TLS: 'off', RAIL8_ADMIN_URL: 'https://node.example:8443/' }, reads, flags, '22.19.0');
+    expect([off.https.kind, off.node]).toEqual(['off', 'https://node.example:8443']);
+    expect(configOf({ ...origin, RAIL8_UI_HOST: '::1', NODE_ENV: 'production', NODE_VERSION: '22', RAIL8_TOKEN: ' ' }, reads, flags, '23.0.0').https.kind).toBe('loopback');
+  });
+
+  it.each<[string, Record<string, string>, string]>([
+    ['a token', { RAIL8_TOKEN: 's3cret-token' }, 'RAIL8_TOKEN is set'],
+    ['the shared token', { RAIL8_ADMIN_TOKEN: 's3cret-token' }, 'RAIL8_ADMIN_TOKEN is set'],
+    ['a working folder', { RAIL8_WORKSPACE: '/s3cret/folder' }, 'RAIL8_WORKSPACE is set'],
+    ['no origin', { RAIL8_UI_ORIGIN: '' }, 'RAIL8_UI_ORIGIN is not set'],
+    ['a plain HTTP origin', { RAIL8_UI_ORIGIN: 'http://s3cret.example' }, 'RAIL8_UI_ORIGIN is not an https: origin'],
+    ['an origin with a slash', { RAIL8_UI_ORIGIN: 'https://s3cret.example/' }, 'RAIL8_UI_ORIGIN is not an https: origin'],
+    ['an origin with a path', { RAIL8_UI_ORIGIN: 'https://s3cret.example/ui' }, 'RAIL8_UI_ORIGIN is not an https: origin'],
+    ['an origin in capitals', { RAIL8_UI_ORIGIN: 'https://S3CRET.example' }, 'RAIL8_UI_ORIGIN is not an https: origin'],
+    ['an origin with its default port', { RAIL8_UI_ORIGIN: 'https://s3cret.example:443' }, 'RAIL8_UI_ORIGIN is not an https: origin'],
+    ['an origin that is no URL', { RAIL8_UI_ORIGIN: 's3cret' }, 'RAIL8_UI_ORIGIN is not an https: origin'],
+    ['RAIL8_UI_TLS other than off', { RAIL8_UI_TLS: 'on' }, 'RAIL8_UI_TLS must be off or not set'],
+    ['a certificate without its key', { RAIL8_UI_TLS_CERT: '/s3cret/ui.crt' }, 'RAIL8_UI_TLS_CERT and RAIL8_UI_TLS_KEY are set together'],
+    ['a key without its certificate', { RAIL8_UI_TLS_KEY: '/s3cret/ui.key' }, 'RAIL8_UI_TLS_CERT and RAIL8_UI_TLS_KEY are set together'],
+    ['a certificate with off', { RAIL8_UI_TLS: 'off', RAIL8_UI_TLS_CERT: '/s3cret/ui.crt', RAIL8_UI_TLS_KEY: '/s3cret/ui.key' }, 'RAIL8_UI_TLS=off is set with RAIL8_UI_TLS_CERT'],
+    ['a certificate that cannot be read', { RAIL8_UI_TLS_CERT: '/s3cret/ui.crt', RAIL8_UI_TLS_KEY: '/s3cret/ui.key' }, 'RAIL8_UI_TLS_CERT names a file that cannot be read'],
+    ['another host without a certificate', { RAIL8_UI_HOST: '0.0.0.0' }, 'RAIL8_UI_HOST is not loopback'],
+    ['a host that is a name', { RAIL8_UI_HOST: 's3cret.example' }, 'RAIL8_UI_HOST is no IP literal'],
+    ['a port that is none', { RAIL8_UI_PORT: 's3cret' }, 'RAIL8_UI_PORT must be an integer'],
+    ['HSTS other than on', { RAIL8_UI_HSTS: 's3cret' }, 'RAIL8_UI_HSTS must be on or not set'],
+    ['plain HTTP to another node', { RAIL8_ADMIN_URL: 'http://s3cret.example:8081' }, 'RAIL8_ADMIN_URL and RAIL8_ADMIN_TLS name no node'],
+    ['a node with a path', { RAIL8_ADMIN_URL: 'http://127.0.0.1:8081/s3cret' }, 'RAIL8_ADMIN_URL carries a path, a query or a user'],
+    ['a node with a query', { RAIL8_ADMIN_URL: 'http://127.0.0.1:8081/?s3cret' }, 'RAIL8_ADMIN_URL carries a path, a query or a user'],
+    ['a node with a user', { RAIL8_ADMIN_URL: 'http://s3cret:pw@127.0.0.1:8081' }, 'RAIL8_ADMIN_URL carries a path, a query or a user'],
+    ['a CA that cannot be read', { RAIL8_ADMIN_URL: 'https://127.0.0.1:8443', RAIL8_ADMIN_CA: '/s3cret/ca.pem' }, 'RAIL8_ADMIN_CA cannot be trusted'],
+    ['a NODE_ variable', { NODE_OPTIONS: '--s3cret' }, 'NODE_OPTIONS is set'],
+    ['another NODE_ variable', { NODE_EXTRA_CA_CERTS: '/s3cret.pem' }, 'NODE_EXTRA_CA_CERTS is set'],
+  ])('refuses %s, naming the variable and never a value', (_, env, refused) => {
+    const message = refusal({ ...origin, ...env });
+    expect(message).toContain(refused);
+    expect(message.toLowerCase()).not.toContain('s3cret');
+  });
+
+  it('refuses a certificate file that is too large, holds no PEM, or whose key is another', () => {
+    const large = join(dir, 'large.pem');
+    writeFileSync(large, Buffer.alloc(PEM_MAX_BYTES + 1, 0x41));
+    const none = join(dir, 'none.pem');
+    writeFileSync(none, 'no certificate\n');
+    expect(refusal({ ...origin, RAIL8_UI_TLS_CERT: large, RAIL8_UI_TLS_KEY: key })).toBe(`RAIL8_UI_TLS_CERT names a file of more than ${PEM_MAX_BYTES} bytes`);
+    expect(refusal({ ...origin, RAIL8_UI_TLS_CERT: none, RAIL8_UI_TLS_KEY: key })).toBe('RAIL8_UI_TLS_CERT holds no PEM certificate');
+    expect(refusal({ ...origin, RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: none })).toBe('RAIL8_UI_TLS_KEY holds no PEM private key');
+    expect(refusal({ ...origin, RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: otherKey })).toBe("RAIL8_UI_TLS_KEY is not the key of RAIL8_UI_TLS_CERT's first certificate");
+  });
+
+  it('refuses an old Node, the permission model off, a process, a worker, a write, reads of every file, and a flag off its list', () => {
+    expect(refusal(origin, reads, flags, '22.18.9')).toBe('Node 22.19 or newer is needed');
+    expect(refusal(origin, undefined)).toContain("Node's permission model is off");
+    const grants = (granted: (scope: string, reference?: string) => boolean): Permission => ({ has: (scope, reference) => granted(scope, reference) || reads.has(scope, reference) });
+    expect(refusal(origin, grants((scope) => scope === 'child'))).toContain('start a process or a worker');
+    expect(refusal(origin, grants((scope) => scope === 'worker'))).toContain('start a process or a worker');
+    expect(refusal(origin, grants((scope, reference) => scope === 'fs.write' && reference === SERVER_DIR))).toContain('write its own files');
+    expect(refusal(origin, grants((scope, reference) => scope === 'fs.write' && reference === SCREENS_DIR))).toContain('write its own files');
+    expect(refusal(origin, grants((scope, reference) => scope === 'fs.read' && reference === undefined))).toContain('read every file');
+    for (const flag of ['--allow-child-process', '--allow-fs-write=/tmp', '--no-warnings', '--experimental-permission', '--inspect', '--require=x']) {
+      expect(refusal(origin, reads, [...flags, flag])).toContain('a flag other than --permission and --allow-fs-read');
+    }
+  });
+
+  it('reads no variable off its list', () => {
+    const env = new Proxy({ ...origin, OTHER: 'x', npm_config_x: 'y' } as Record<string, string>, {
+      get(target, name) {
+        if (typeof name === 'string' && !(READ as readonly string[]).includes(name)) throw new Error(`read ${name}`);
+        return target[name as string];
+      },
+    });
+    expect(configOf(env, reads, flags, '22.19.0').origin).toBe('https://ui.example');
+  });
+});
+
+describe('screensOf', () => {
+  function folder(files: Record<string, string>): string {
+    const made = mkdtempSync(join(dir, 'dist-'));
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(made, name)), { recursive: true });
+      writeFileSync(join(made, name), text);
+    }
+    return made;
+  }
+
+  it('reads every file once, by its path, with its type, ETag and whether it never changes', () => {
+    const screens = screensOf(folder({ 'index.html': '<!doctype html>', 'assets/index-a1.js': 'x', 'assets/font a.woff2': 'f', 'rail8.svg': '<svg/>' }));
+    expect([...screens.keys()].sort()).toEqual(['/assets/font%20a.woff2', '/assets/index-a1.js', '/index.html', '/rail8.svg']);
+    const etag = `"${createHash('sha256').update('x').digest('base64url')}"`;
+    expect(screens.get('/assets/index-a1.js')).toEqual({ type: 'text/javascript; charset=utf-8', bytes: Buffer.from('x'), etag, immutable: true });
+    expect(screens.get('/index.html')?.immutable).toBe(false);
+  });
+
+  it('refuses screens without index.html, with a symbolic link, with a file of another type, or past its limits', () => {
+    const refused = (path: string) => {
+      try {
+        screensOf(path);
+      } catch (failed) {
+        expect(failed).toBeInstanceOf(StartRefused);
+        return (failed as Error).message;
+      }
+      return 'not refused';
+    };
+    expect(refused(folder({ 'other.html': 'x' }))).toContain('no index.html');
+    expect(refused(join(dir, 'missing'))).toContain('cannot be read');
+    const linked = folder({ 'index.html': 'x' });
+    symlinkSync('/etc/hostname', join(linked, 'host.txt'));
+    expect(refused(linked)).toBe('the screens hold a symbolic link');
+    const linkedFolder = folder({ 'index.html': 'x' });
+    symlinkSync('/etc', join(linkedFolder, 'etc'));
+    expect(refused(linkedFolder)).toBe('the screens hold a symbolic link');
+    expect(refused(folder({ 'index.html': 'x', 'assets/index.js.map': '{}' }))).toBe('the screens hold a file of a type this server does not serve');
+    expect(refused(folder({ 'index.html': 'x', 'run.sh': 'x' }))).toBe('the screens hold a file of a type this server does not serve');
+    const many: Record<string, string> = { 'index.html': 'x' };
+    for (let n = 0; n < SCREENS_MAX_FILES; n++) many[`assets/${n}.js`] = '';
+    expect(refused(folder(many))).toBe(`the screens pass ${SCREENS_MAX_FILES} files`);
+    const large = folder({ 'index.html': 'x' });
+    writeFileSync(join(large, 'large.js'), Buffer.alloc(64 * 1024 * 1024));
+    expect(refused(large)).toBe('the screens pass 67108864 bytes');
+  });
+
+  it('answers every screen from memory once its folder is gone', async () => {
+    const node = await fakeNode();
+    const gone = folder({ 'index.html': '<!doctype html>', 'assets/a.js': 'x' });
+    const running = await serve(
+      { origin: 'https://ui.example', host: '127.0.0.1', port: 0, https: { kind: 'loopback' }, hsts: false, node: node.origin, nodeTlsOff: false, screens: screensOf(gone) },
+      { send: fetch, deadline: () => new AbortController().signal, timer: { after: () => () => undefined }, now: () => new Date(), log: () => undefined },
+    );
+    rmSync(gone, { recursive: true });
+    const base = `http://127.0.0.1:${running.port}`;
+    expect([(await ask(base, 'GET', '/')).body, (await ask(base, 'GET', '/assets/a.js')).body]).toEqual(['<!doctype html>', 'x']);
+    await running.close();
+    await node.close();
+  });
+});
+
+describe('the listener', () => {
+  it("sets Node's parser limits, the connections, and needs no Host header", () => {
+    const server = listenerOf({ kind: 'loopback' }, () => undefined);
+    expect([server.maxHeaderSize, server.headersTimeout, server.requestTimeout, server.keepAliveTimeout, server.maxConnections]).toEqual([16 * 1024, 10_000, 30_000, 65_000, 1_024]);
+    expect((server as unknown as { requireHostHeader: boolean }).requireHostHeader).toBe(false);
+    expect(LIMITS.stopMs).toBe(10_000);
+  });
+
+  it('serves HTTPS only with its certificate, TLS 1.2 at least, with a handshake of at most 10 s, and logs when the certificate ends', async () => {
+    const config = configOf({ RAIL8_UI_ORIGIN: 'https://localhost:9443', RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: key }, reads, flags, '22.19.0');
+    const server = listenerOf(config.https, () => undefined);
+    const symbols = Object.getOwnPropertySymbols(server);
+    const handshake = symbols.find((symbol) => symbol.description === 'handshake-timeout');
+    expect(handshake === undefined ? undefined : (server as unknown as Record<symbol, unknown>)[handshake]).toBe(10_000);
+    expect(server).toBeInstanceOf(tls.Server);
+    expect(server).toBeInstanceOf(createServer().constructor);
+    const node = await fakeNode();
+    const log: string[] = [];
+    const running = await serve(
+      { ...config, port: 0, node: node.origin, screens: new Map() },
+      { send: fetch, deadline: () => new AbortController().signal, timer: { after: () => () => undefined }, now: () => new Date(Date.now() + 20 * 86_400_000), log: (line) => log.push(line) },
+    );
+    const answer = await new Promise<{ status: number; protocol: string }>((done, fail) =>
+      get({ host: 'localhost', port: running.port, path: '/live', ca: readFileSync(cert), minVersion: 'TLSv1.2' }, (res) => {
+        done({ status: res.statusCode ?? 0, protocol: (res.socket as tls.TLSSocket).getProtocol() ?? '' });
+        res.resume();
+      }).on('error', fail),
+    );
+    expect(answer.status).toBe(200);
+    expect(['TLSv1.2', 'TLSv1.3']).toContain(answer.protocol);
+    await expect(ask(`http://127.0.0.1:${running.port}`, 'GET', '/live')).rejects.toThrow();
+    expect(log.map((line) => (JSON.parse(line) as { event: string }).event)).toEqual(['started', 'certificate-ends']);
+    expect(JSON.parse(log[0]!)).toMatchObject({ https: 'certificate', origin: 'https://localhost:9443', node: new URL(node.origin).host });
+    await running.close();
+    await node.close();
+  });
+});
+
+/** The files of ui/server that serve.ts reaches: a literal list. */
+const REACHED = ['adminProxy.ts', 'places.ts', 'refusal.ts', 'serve.ts', 'served.ts', 'session.ts', 'uiPort.ts'];
+
+/** The built-ins of Node they may import. */
+const BUILT_INS = ['node:crypto', 'node:fs', 'node:http', 'node:https', 'node:net', 'node:path', 'node:stream', 'node:stream/web', 'node:tls', 'node:url'];
+
+describe('what serve.ts reaches', () => {
+  it('is a literal list of files of ui/server and of built-ins of Node, never a process, a worker or a package', () => {
+    const files = new Set<string>();
+    const builtIns = new Set<string>();
+    const walk = (name: string) => {
+      if (files.has(name)) return;
+      files.add(name);
+      const code = readFileSync(join(SERVER_DIR, name), 'utf8');
+      for (const [, imported] of code.matchAll(/^\s*(?:import|export)\b[^'"]*?\bfrom\s+'([^']+)'|^\s*import\s+'([^']+)'|\bimport\(\s*'([^']+)'\s*\)/gm).map((m) => [m[0], m[1] ?? m[2] ?? m[3]])) {
+        if (imported === undefined) continue;
+        if (imported.startsWith('node:')) builtIns.add(imported);
+        else if (imported.startsWith('./') && !imported.slice(2).includes('/')) walk(imported.slice(2));
+        else throw new Error(`${name} imports ${imported}`);
+      }
+      expect(code, name).not.toMatch(/\brequire\s*\(|\bimport\s*\(/);
+    };
+    walk('serve.ts');
+    expect([...files].sort()).toEqual(REACHED);
+    expect([...builtIns].sort().filter((builtIn) => !BUILT_INS.includes(builtIn))).toEqual([]);
+    expect(BUILT_INS).not.toContain('node:child_process');
+    expect(BUILT_INS).not.toContain('node:worker_threads');
+  });
+
+  it('keeps the handler free of the file system, the process, fetch and a listener', () => {
+    const code = readFileSync(join(SERVER_DIR, 'served.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+    expect(code).not.toMatch(/node:fs|\bprocess\b|\bfetch\b|createServer|\.listen\(/);
+  });
+
+  it('names the global fetch once, in its start', () => {
+    const named = REACHED.flatMap((name) => {
+      const code = readFileSync(join(SERVER_DIR, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1').replace(/typeof fetch/g, '');
+      return [...code.matchAll(/(?<![.\w])fetch\b/g)].map(() => name);
+    });
+    expect(named.filter((name) => name === 'serve.ts')).toEqual(['serve.ts']);
+  });
+});
+
+describe('bin/rail8-ui', () => {
+  let tree: string;
+  const children: ChildProcess[] = [];
+  let node: FakeNode;
+
+  beforeAll(() => {
+    // the launcher, the files of the list and a page, laid out as in the repository
+    tree = mkdtempSync(join(tmpdir(), 'rail8-launcher-'));
+    mkdirSync(join(tree, 'bin'));
+    mkdirSync(join(tree, 'ui', 'server'), { recursive: true });
+    mkdirSync(join(tree, 'ui', 'dist'));
+    copyFileSync(join(repository, 'bin', 'rail8-ui'), join(tree, 'bin', 'rail8-ui'));
+    for (const name of REACHED) copyFileSync(join(SERVER_DIR, name), join(tree, 'ui', 'server', name));
+    copyFileSync(join(ui, 'package.json'), join(tree, 'ui', 'package.json'));
+    writeFileSync(join(tree, 'ui', 'dist', 'index.html'), '<!doctype html><title>Rail8</title>');
+  });
+
+  afterAll(() => {
+    rmSync(tree, { recursive: true, force: true });
+  });
+
+  afterEach(async () => {
+    for (const child of children.splice(0)) child.kill('SIGKILL');
+    await node?.close();
+  });
+
+  /** A port free now. */
+  async function freePort(): Promise<number> {
+    const server = createServer();
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    await new Promise((done) => server.close(done));
+    return port;
+  }
+
+  /** Runs `command` with `args` and the environment `env` only, and gives its first line on stdout, or its exit and stderr. */
+  function run(command: string, args: string[], env: Record<string, string>): Promise<{ started: string } | { exit: number | null; stderr: string }> {
+    const child = spawn(command, args, { env: { PATH: process.env.PATH ?? '', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    children.push(child);
+    let stdout = '';
+    let stderr = '';
+    return new Promise((done) => {
+      child.stdout?.on('data', (chunk: Buffer) => {
+        stdout += chunk.toString('utf8');
+        if (stdout.includes('\n')) done({ started: stdout.split('\n')[0]! });
+      });
+      child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+      child.on('exit', (exit) => done({ exit, stderr }));
+    });
+  }
+
+  it('starts the server under the permission model with its exact flags; the node sees the session and nothing else; SIGTERM stops it', async () => {
+    node = await fakeNode();
+    const port = await freePort();
+    const started = await run(join(tree, 'bin', 'rail8-ui'), [], { RAIL8_UI_ORIGIN: 'https://ui.example', RAIL8_UI_PORT: String(port), RAIL8_ADMIN_URL: node.origin });
+    expect(started).toEqual({ started: expect.stringContaining('"event":"started"') });
+    const base = `http://127.0.0.1:${port}`;
+    expect((await ask(base, 'GET', '/live')).body).toBe('{"status":"UP"}');
+    expect((await ask(base, 'GET', '/')).body).toBe('<!doctype html><title>Rail8</title>');
+    const me = await ask(base, 'GET', '/admin/me', { 'sec-fetch-site': 'same-origin', cookie: `__Host-rail8-session=${NODE_SESSION}` });
+    expect(me.status).toBe(200);
+    await ask(base, 'POST', '/session', { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, '{"name":"anna","password":"pw"}');
+    expect(node.seen.map((seen) => [seen.url, seen.headers.authorization])).toEqual([['/admin/me', `Bearer ${NODE_SESSION}`], ['/admin/sessions', undefined]]);
+    const child = children[0]!;
+    const stopped = new Promise<number | null>((done) => child.on('exit', done));
+    child.kill('SIGTERM');
+    expect(await stopped).toBe(0);
+  }, 30_000);
+
+  it.each<[string, string[], Record<string, string>, string]>([
+    ['without the permission model', [], {}, "Node's permission model is off"],
+    ['with a process allowed', ['--permission', '--allow-fs-read=SERVER', '--allow-child-process'], {}, 'a flag other than --permission and --allow-fs-read'],
+    ['with a flag off the list', ['--permission', '--allow-fs-read=SERVER', '--no-warnings'], {}, 'a flag other than --permission and --allow-fs-read'],
+    ['with reads of every file', ['--permission', '--allow-fs-read=*'], {}, "Node's permission model lets this server read every file"],
+    ['with a NODE_ variable off the list', ['--permission', '--allow-fs-read=SERVER'], { NODE_OPTIONS: '--max-old-space-size=200' }, 'NODE_OPTIONS is set'],
+  ])('refuses to start %s: one line on stderr, exit 1', async (_, flagsGiven, env, refused) => {
+    const server = join(tree, 'ui', 'server');
+    const args = [...flagsGiven.map((flag) => flag.replace('SERVER', server)), join(server, 'serve.ts')];
+    const ended = await run(process.execPath, args, { RAIL8_UI_ORIGIN: 'https://ui.example', RAIL8_UI_PORT: String(await freePort()), ...env });
+    // Node may warn about a flag first; the server's refusal is one line of its own
+    expect(ended).toEqual({ exit: 1, stderr: expect.stringContaining(refused) });
+    expect((ended as { stderr: string }).stderr.split('\n').filter((line) => line.startsWith('rail8-ui does not start: '))).toHaveLength(1);
+  }, 30_000);
+});

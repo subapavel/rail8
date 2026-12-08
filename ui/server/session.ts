@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { isIPv4 } from 'node:net';
-import { refusalBody, type RefusalValues } from './refusal.ts';
+import { markRefusal, refusalBody, type RefusalValues } from './refusal.ts';
 
 // The UI server's session: which credential every call to the node carries, the gate in front of the proxy and the
 // halves, and the routes a page logs in and out with. Plain node:http, so a UI server outside development can mount it.
@@ -42,6 +42,8 @@ const GATED = ['/admin', '/git', '/api'] as const;
 const DECIDED = Symbol.for('rail8.uiSession');
 
 const BRAND = Symbol.for('rail8.sessionRefused');
+
+const NO_PLACE = Symbol.for('rail8.noPlace');
 
 /** How long one call of the `/session` routes to the node may take. */
 export const SESSION_CALL_MS = 10_000;
@@ -220,7 +222,30 @@ function answerOf(status: number, code: string, error: string, problem: boolean,
 
 function refuse(res: ServerResponse, status: number, code: string, error: string, problem = false, headers: Record<string, string> = {}, values: RefusalValues = {}) {
   const { type, body } = answerOf(status, code, error, problem, values);
+  markRefusal(res, code);
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...headers }).end(body);
+}
+
+/**
+ * A call to the node that found no place: the `send` a UI server gives {@link uiSession} and the `/admin` proxy rejects
+ * with it when it has as many calls to the node under way as it allows, and none ended in time.
+ */
+export class NoPlace extends Error {
+  readonly [NO_PLACE] = true;
+
+  constructor() {
+    super('the UI server has no place for another call to the node now');
+  }
+}
+
+/** Whether `error` is a {@link NoPlace}, from this copy of this file or any other: it tests the brand. */
+export function isNoPlace(error: unknown): error is NoPlace {
+  return typeof error === 'object' && error !== null && (error as Record<symbol, unknown>)[NO_PLACE] === true;
+}
+
+/** Answers a {@link NoPlace}: 503 `busy`, to be tried again after a second; problem+json when `problem`. */
+export function busy(res: ServerResponse, problem = false): void {
+  refuse(res, 503, 'busy', 'the UI server has no place for another call to the node now: try again', problem, { 'retry-after': '1' });
 }
 
 /** Answers a {@link SessionRefused} as 401, with problem+json when `problem`, clearing the cookie when the session is gone. */
@@ -300,6 +325,7 @@ function valuesOf(json: unknown): RefusalValues {
 
 /** The node's client for one request, as the gate admitted it. */
 export interface NodeCall {
+  /** The node's origin: scheme, host and port. */
   target: string;
   /** Calls a URL of `target` with this request's credential. */
   send: typeof fetch;
@@ -309,7 +335,8 @@ export interface NodeCall {
 
 /**
  * The node's client for the request `req`, which the gate has admitted; it throws when the gate has not, so a half
- * mounted without the gate in front of it never reaches the node. Its `send` takes a URL of `target` and passes on
+ * mounted without the gate in front of it never reaches the node. `target` is read for its origin alone. Its `send` takes
+ * a URL of that origin and passes on
  * only `Accept` and `Content-Type`, and `X-Rail8-Actor` in token mode; it sets `Authorization` once, from the gate's
  * decision. It follows no redirect: a 3xx rejects. In session mode a 401 rejects with a {@link SessionRefused}, which
  * clears the cookie for `unknown-credential`, `session-ended` and `blocked`; in token mode every status passes.
@@ -320,7 +347,7 @@ export function nodeFor(req: IncomingMessage, target: string, send: typeof fetch
   const origin = new URL(target).origin;
   const secret = admitted.authorization.slice('Bearer '.length);
   return {
-    target,
+    target: origin,
     redact: (text) => (secret === '' ? text : text.split(secret).join('***')),
     send: async (input, init = {}) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
@@ -378,14 +405,19 @@ async function loginOf(req: IncomingMessage): Promise<{ name: string; password: 
 /** The gate's mode, the origins it accepts, the node it calls, and the `send` and `deadline` of its own calls to the node. */
 export interface UiSessionOptions {
   mode: Mode;
-  /** The development server's own origins; a request with any other `Origin` is refused. */
+  /** The server's own origins; a request with any other `Origin` is refused. */
   origins: readonly string[];
-  /** The node's admin API, such as `http://127.0.0.1:8081`. */
+  /** The node's admin API, such as `http://127.0.0.1:8081`; read for its origin alone, so a closing `/` changes nothing. */
   target: string;
-  /** The node's client; `fetch` by default. */
+  /** The node's client; `fetch` by default. A {@link NoPlace} it rejects with is answered 503 `busy`. */
   send?: typeof fetch;
   /** Makes the signal that ends one call of the `/session` routes to the node; `AbortSignal.timeout` by default. */
   deadline?: (ms: number) => AbortSignal;
+  /**
+   * When set, a 502 names neither the node's host nor why a call failed, and each call that failed is handed here
+   * instead. Unset, a 502 names the node's host.
+   */
+  quiet?: (failed: unknown) => void;
 }
 
 /**
@@ -400,7 +432,8 @@ export interface UiSessionOptions {
  *   {@link heldDevice} (`''` for none), and 413 when that body passes {@link LOGIN_MAX_BYTES}, sending nothing. It answers
  *   200 with what the node answers of the caller, its session's id and never its secret, setting the session's cookie and,
  *   when the node issued a device of the device's form, the device's cookie after it. The node's 401, 429 and 503 pass on
- *   with `Retry-After`, the cookies left alone; anything else is 502 `node-unavailable`. No answer and no other route
+ *   with `Retry-After`, the cookies left alone; anything else is 502 `node-unavailable`, and a call that found no place
+ *   503 `busy`. No answer and no other route
  *   touches the device's cookie, and no page sees it.
  * - `POST /session/end` logs out: 404 `token-mode` in token mode, the refusals of {@link credentialOf}, then the node's
  *   `POST /admin/me/logout`. The cookie is cleared whatever the node answers: 204 when it answered 204 or 401, else 502.
@@ -414,26 +447,29 @@ export interface UiSessionOptions {
  * {@link nodeFor}, and goes on. Every other path goes on untouched.
  */
 export function uiSession(options: UiSessionOptions) {
-  const { mode, origins, target } = options;
+  const { mode, origins, quiet } = options;
+  const target = new URL(options.target).origin;
   const send = options.send ?? fetch;
   const deadline = options.deadline ?? ((ms: number) => AbortSignal.timeout(ms));
 
-  /** Calls the node once for a `/session` route; null when it gave no answer that could be read. */
-  const call = async (res: ServerResponse, path: string, init: RequestInit): Promise<{ status: number; json: unknown; retryAfter: string | null } | null> => {
+  /** Calls the node once for a `/session` route; null when it gave no answer that could be read, `busy` when it found no place. */
+  const call = async (res: ServerResponse, path: string, init: RequestInit): Promise<{ status: number; json: unknown; retryAfter: string | null } | null | 'busy'> => {
     const closed = new AbortController();
     res.on('close', () => closed.abort());
     try {
-      const answer = await send(`${target}${path}`, { ...init, redirect: 'manual', signal: AbortSignal.any([closed.signal, deadline(SESSION_CALL_MS)]) });
+      const answer = await send(new URL(path, target), { ...init, redirect: 'manual', signal: AbortSignal.any([closed.signal, deadline(SESSION_CALL_MS)]) });
       const bytes = await bodyOf(answer, ANSWER_MAX_BYTES);
       if (bytes === null) return null;
       return { status: answer.status, json: jsonOf(bytes), retryAfter: answer.headers.get('retry-after') };
-    } catch {
+    } catch (failed) {
+      if (isNoPlace(failed)) return 'busy';
+      quiet?.(failed);
       return null;
     }
   };
 
   const unavailable = (res: ServerResponse, detail: string, headers: Record<string, string> = {}) =>
-    refuse(res, 502, 'node-unavailable', `the node's admin API at ${new URL(target).host} ${detail}`, false, headers);
+    refuse(res, 502, 'node-unavailable', `the node's admin API${quiet === undefined ? ` at ${new URL(target).host}` : ''} ${detail}`, false, headers);
 
   const passOn = (res: ServerResponse, answer: { status: number; json: unknown; retryAfter: string | null }, headers: Record<string, string> = {}) => {
     const error = isRecord(answer.json) && typeof answer.json.error === 'string' ? answer.json.error : `the node answered ${answer.status}`;
@@ -451,6 +487,7 @@ export function uiSession(options: UiSessionOptions) {
       headers: { accept: 'application/json', 'content-type': 'application/json' },
       body: sent,
     });
+    if (answer === 'busy') return busy(res);
     if (answer === null) return unavailable(res, 'does not answer');
     if (answer.status === 401 || answer.status === 429 || answer.status === 503) return passOn(res, answer);
     const json = answer.json;
@@ -470,6 +507,7 @@ export function uiSession(options: UiSessionOptions) {
     if ('refused' in decided) return refuse(res, decided.refused.status, decided.refused.code, decided.refused.error);
     const answer = await call(res, '/admin/me/logout', { method: 'POST', headers: { accept: 'application/json', authorization: decided.authorization } });
     const clear = { 'set-cookie': cookieHeader(mode, '') };
+    if (answer === 'busy') return busy(res);
     if (answer === null) return unavailable(res, 'does not answer; this browser holds the session no more', clear);
     if (answer.status !== 204 && answer.status !== 401) return unavailable(res, `answered the logout with ${answer.status}; this browser holds the session no more`, clear);
     res.writeHead(204, { 'cache-control': 'no-store', ...clear }).end();
@@ -479,6 +517,7 @@ export function uiSession(options: UiSessionOptions) {
     const decided = credentialOf(mode, 'GET', req.headers);
     if ('refused' in decided) return refuse(res, decided.refused.status, decided.refused.code, decided.refused.error);
     const answer = await call(res, '/admin/me', { headers: { accept: 'application/json', authorization: decided.authorization } });
+    if (answer === 'busy') return busy(res);
     if (answer === null) return unavailable(res, 'does not answer');
     if (answer.status === 200 && isRecord(answer.json)) {
       return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(meOf(answer.json, decided.session)));
